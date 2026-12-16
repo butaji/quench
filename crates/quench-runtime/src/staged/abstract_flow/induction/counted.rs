@@ -308,9 +308,9 @@ impl super::super::Flow<'_> {
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
             && self.code.get(pc + 4)?.op() == Op::Return);
-        let (seed, visits) = if pc == 0 && receiver.is_none_or(|r| r.index() == 0) && returns {
+        let (seed, visits) = if (pc == 0 || self.code[pc - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), self.before[pc].as_ref()?, &frame.stored,
+                self.stage.get_mut(), &self.code[..pc], &self.before[..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {

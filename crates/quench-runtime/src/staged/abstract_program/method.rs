@@ -16,6 +16,7 @@ pub(in crate::staged) struct Origin {
 }
 
 mod elements;
+pub(super) use elements::discard_unread;
 mod post;
 pub(in crate::staged) use post::Post;
 use elements::Element;
@@ -191,8 +192,9 @@ impl InitialRead {
 
 impl Calls {
     pub(in crate::staged) fn counted_seed(
-        &self, stage: &mut Abstract, row: &Snapshot, stored: &[Stored],
+        &self, stage: &mut Abstract, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
     ) -> Option<(Slot, u32)> {
+        let row = rows.last()?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let (producer, prior) = stored.iter().find_map(|fact| match *fact {
@@ -202,7 +204,14 @@ impl Calls {
         })?;
         Store::own_literal(stage, site, atom)?;
         stage.watch(super::readers::Location::InitialFields(producer));
-        let seed = self.fresh[producer as usize].as_ref()?.field(stage, site, atom)?;
+        let fresh = self.fresh[producer as usize].as_ref()?;
+        if !prefix.is_empty() {
+            let write = elements::ChildWrite::prove(stage, prefix, rows)?;
+            if write.parent != site || write.atom == atom
+                || views::single(stage, fresh.field(stage, site, write.atom)?)? != write.child
+            { return None }
+        }
+        let seed = fresh.field(stage, site, atom)?;
         super::fresh::exact_int(seed)?;
         Some((seed, prior))
     }

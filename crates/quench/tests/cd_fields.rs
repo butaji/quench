@@ -921,10 +921,16 @@ fn vector_size_call_across_depths() {
 }
 
 #[test]
+fn vector_size_store_across_depths() {
+    check_first_index!("vector_size_store", 0, 9);
+}
+
+#[test]
 fn counted_field_uses_the_seed_and_signed_stride() {
     for (source, function) in [
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_call.lua"), 1),
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua"), 1),
     ] {
         check_counted_field(source, function);
     }
@@ -958,11 +964,53 @@ fn check_counted_field(source: &str, function: usize) {
 
 #[test]
 fn counted_field_on_this_requires_a_stable_compared_loop() {
+    for source in [
+        include_str!("../../../quench-bench/primitives/cd/vector_size_call.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_store.js"),
+    ] {
+        check_compared_field(source);
+    }
+}
+
+#[test]
+fn vector_size_store_preserves_observed_elements() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
+    };
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_store.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua");
+    for (output, discarded) in [
+        (None, true),
+        (Some("v.storage[1]"), false),
+        (Some("v.storage[n]"), false),
+    ] {
+        let js = js.replace("v.size()", output.unwrap_or("v.size()"));
+        let lua = lua.replace("v:size()", output.unwrap_or("v:size()"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js, "storage.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "storage.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("storage.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let method = solved[1].as_ref().unwrap();
+            let pc = program.function(1).instructions().position(|i| i.op() == Op::SetIndex).unwrap();
+            let effect = method.before[pc].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Virtual)), discarded, "{output:?} {effect:?}");
+        }
+    }
+}
+
+fn check_compared_field(source: &str) {
     use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
     };
-    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_call.js");
     for (text, expected) in [
         (source.to_owned(), Some((1, 18000))),
         (source.replace("i <= n", "i < n").replace("i = 1", "i = 3"), Some((1, 17997))),

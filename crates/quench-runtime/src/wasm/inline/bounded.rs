@@ -214,6 +214,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
             }
             _ => (&body[..0], body),
         };
+        let (writes, recurrence) = rows.split_at(rows.len().checked_sub(6)?);
         let [
             LocalGet { local_index: dst },
             LocalGet { local_index: src },
@@ -221,7 +222,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
             delta,
             I32Add | I32Sub,
             I32Store { memarg: store },
-        ] = rows
+        ] = recurrence
         else {
             return None;
         };
@@ -235,16 +236,33 @@ impl<'s, 'a> Countdown<'s, 'a> {
         {
             return None;
         }
-        match delta {
-            I32Const { .. } => {}
-            LocalGet { local_index } if local_index != counter => {}
-            _ => return None,
+        let invariant = |op: &Operator<'_>| {
+            matches!(op, I32Const { .. })
+                || matches!(op, LocalGet { local_index } if local_index != counter)
+        };
+        if !invariant(delta) {
+            return None;
+        }
+        // An ordered sequence of invariant writes is idempotent, even if
+        // they overlap each other. Only the recurrence reads memory. Prove
+        // disjoint byte ranges using the common base (offsets never wrap).
+        for write in writes.chunks(3) {
+            let [LocalGet { local_index }, value, I32Store { memarg }] = write else {
+                return None;
+            };
+            if local_index != src
+                || !invariant(value)
+                || memarg.memory != load.memory
+                || memarg.offset.abs_diff(load.offset) < 4
+            {
+                return None;
+            }
         }
         Some(Self {
             counter: *counter,
             binding,
-            operands: &rows[..4],
-            update: &rows[4..],
+            operands: &rows[..rows.len() - 2],
+            update: &recurrence[4..],
         })
     }
 
