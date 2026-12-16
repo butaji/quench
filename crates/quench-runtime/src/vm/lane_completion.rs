@@ -26,7 +26,7 @@ pub enum LaneCompletion {
 
 impl LaneCompletion {
     /// Leaves `exit` for the code the lane exits to; a raise replaces a completion not taken.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn set(&mut self, exit: LaneCompletion) {
         debug_assert!(
             matches!(self, Self::None) || matches!(exit, Self::Raised(_)),
@@ -35,17 +35,17 @@ impl LaneCompletion {
         *self = exit;
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn raise(&mut self, error: JsError) {
         self.set(Self::Raised(error));
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_raised(&self) -> bool {
         matches!(self, Self::Raised(_))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
@@ -57,7 +57,7 @@ impl LaneCompletion {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_raised(&mut self) -> Option<JsError> {
         match std::mem::take(self) {
             Self::Raised(error) => Some(error),
@@ -68,23 +68,23 @@ impl LaneCompletion {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn take_returned(&mut self) -> Option<Value> {
         self.take_value(|exit| matches!(exit, Self::Returned(_)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_native_returned(&mut self) -> Option<Value> {
         self.take_value(|exit| matches!(exit, Self::NativeReturned(_)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_suspended(&mut self) -> Option<Value> {
         self.take_value(|exit| matches!(exit, Self::Suspended(_)))
     }
 
     /// The value of a completion `kind` accepts, taken; any other stays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn take_value(&mut self, kind: impl Fn(&Self) -> bool) -> Option<Value> {
         if !kind(self) {
             return None;

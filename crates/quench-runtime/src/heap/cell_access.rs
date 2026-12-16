@@ -61,7 +61,7 @@ impl super::Heap {
     /// The object part of a builtin whose named properties are all ordinary: a collection,
     /// date, regexp, promise, iterator, DataView, buffer, weak ref or finalization registry.
     /// No proxy, exotic or integer-indexed object.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn ordinary_builtin_object(&self, value: crate::Value) -> Option<&Object> {
         // A record family reads its record at once, past `object`'s tests of the others.
         if let Some(record_id) = value.direct_iterator_index() {

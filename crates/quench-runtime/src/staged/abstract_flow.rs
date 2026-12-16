@@ -9,7 +9,7 @@ use super::abstract_calls::{realize, realize_super};
 use super::abstract_frame::{
     AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries,
 };
-use super::abstract_program::Calls;
+use super::abstract_program::{Calls, EntryPath};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::exits::Exits;
@@ -79,6 +79,7 @@ pub(super) struct Open {
 pub(super) struct Body<'code> {
     pub(super) code: Cow<'code, [WideInstruction]>,
     pub(super) blocks: Blocks,
+    guarded: Option<EntryPath>,
     pub(super) constants: Constants,
     pub(super) demand: Demand<'code>,
     masks: LiveMasks,
@@ -93,6 +94,9 @@ impl<'code> Body<'code> {
         code: Cow<'code, [WideInstruction]>,
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
+        let guarded = if function.handlers.is_empty() {
+            EntryPath::guarded(&blocks, &code, context)
+        } else { None };
         let constants = Constants::collect(&code, context);
         let induction = induction::Induction::discover(
             &blocks,
@@ -104,6 +108,7 @@ impl<'code> Body<'code> {
         Self {
             code,
             blocks,
+            guarded,
             constants,
             demand: Demand::Frame,
             masks: LiveMasks::new(),
@@ -186,6 +191,7 @@ struct Flow<'a> {
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
     blocks: &'a Blocks,
+    guarded: Option<EntryPath>,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
     /// The driver consumes every edge of a transfer before running another.
@@ -243,6 +249,7 @@ impl<'a> Flow<'a> {
             code,
             context,
             blocks,
+            guarded: body.guarded,
             stage: RefCell::new(stage),
             entry: entry_frame(body, index, entry),
             edges: Vec::new(),
@@ -277,6 +284,7 @@ impl<'a> Flow<'a> {
         let owner = self.owner();
         let mut control = None;
         let mut reaching = super::abstract_program::Reaching::new(range.start);
+        let mut post = None;
         for pc in range {
             self.induction.refine_sum(pc, frame);
             self.begin_pc(frame, pc);
@@ -296,6 +304,7 @@ impl<'a> Flow<'a> {
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.initial_field(pc, frame, &reaching);
+            self.method_effects(pc, frame, &mut post);
             if let Some(proof) = reaching.step(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
             {
                 proof.apply(&mut frame.slots);
@@ -306,6 +315,17 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    fn method_effects(&mut self, pc: usize, frame: &mut AbstractFrame, post: &mut Option<super::abstract_program::Post>) {
+        let Some((_, _, calls)) = self.program.as_ref() else { return };
+        let Some(Some(row)) = self.before.get(pc) else { return };
+        if let Some(effect) = post.take() {
+            *post = effect.step(self.stage.get_mut(), self.code[pc], row, frame);
+        }
+        if let Some(Effect::Direct(id)) = row.effect {
+            *post = calls.post(self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, self.context, id);
+        }
     }
 
     fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame, reaching: &super::abstract_program::Reaching) {
@@ -320,11 +340,13 @@ impl<'a> Flow<'a> {
 
     fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
         let (_, _, calls) = self.program.as_ref()?;
-        if pc == 0 {
-            let row = self.before.first()?.as_ref()?;
-            return super::abstract_program::entry_field(calls, self.stage.get_mut(), self.code[0], row, &frame.stored);
-        }
-        if self.blocks.leaders.contains(pc) { return None }
+        let start = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        if let Some(path) = EntryPath::at(start, self.guarded)
+            && let Some(read) = super::abstract_program::entry_field(
+                calls, self.stage.get_mut(), &self.code[..=pc], &self.before, &frame.stored, path,
+            )
+        { return Some(read) }
+        if pc == 0 || self.blocks.leaders.contains(pc) { return None }
         let rows = self.before.get(pc - 1..=pc)?;
         calls.initial_read(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)
     }

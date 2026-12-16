@@ -177,11 +177,12 @@ impl PrivateResult {
         Self::literal(stage, program, context, body, quiet)
     }
 
-    fn allocates(stage: &Abstract, body: &Solved, site: Site, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
+    fn allocates(stage: &Abstract, body: &Solved, site: Site, pc: usize, ins: WideInstruction) -> Option<bool> {
         use crate::staged::abstract_objects::Position;
-        ins.op() == Op::MakeObjectLiteral && row.effect.is_none()
-            && matches!(stage.sites[site as usize].0, Position::Allocation(owner, at)
-                if owner == body.source && at as usize == pc)
+        if matches!(stage.sites[site as usize].0, Position::Allocation(owner, at)
+            if owner == body.source && at as usize == pc) { return Some(true) }
+        quiet::literal(stage, body, pc, ins)?;
+        Some(false)
     }
 
     fn literal(
@@ -203,7 +204,12 @@ impl PrivateResult {
                 return fresh.contains(result.index()).then_some(Self::Literal(site));
             }
             let dest = ins.defined_register()?.index();
-            if Self::allocates(stage, body, site, pc, ins, row) || quiet_step(stage, ins, row.effect, site, &fresh)? {
+            let own = if ins.op() == Op::MakeObjectLiteral && row.effect.is_none() {
+                Self::allocates(stage, body, site, pc, ins)?
+            } else {
+                quiet_step(stage, ins, row.effect, site, &fresh)?
+            };
+            if own {
                 fresh.insert(dest);
             } else {
                 fresh.remove(dest);

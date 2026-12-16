@@ -128,7 +128,7 @@ impl GeneratorRecord {
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_executing(&self) -> bool {
         matches!(
             self.life,
@@ -139,14 +139,14 @@ impl GeneratorRecord {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_completed(&self) -> bool {
         matches!(self.life, GeneratorLife::Completed)
     }
 
     /// Whether the parked continuation is one a run resumes from, suspended or busy, not a
     /// running window's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn parks_resumable(&self) -> bool {
         matches!(
             self.life,
@@ -217,7 +217,7 @@ impl GeneratorRecord {
     /// `Windowed`. Its frame's address, which the box keeps while it lives, and the register
     /// that takes the sent value (`Continuation::begin_window`); `None`, leaving the generator
     /// as it was, when it holds no frame to resume.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<Register>)> {
         if !self.parks_resumable() {
             return None;
@@ -231,7 +231,7 @@ impl GeneratorRecord {
     /// The frame of a suspended generator, not busy, which a lane resumes over its register file
     /// (`resume_suspended_window`), with the register that takes the value the resume sends. The
     /// state is checked here, once: the token it mints proves it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn suspended_frame(&mut self) -> Option<Gen<generator_state::Suspended>> {
         match &mut self.life {
             GeneratorLife::Suspended(continuation) => {
@@ -243,7 +243,7 @@ impl GeneratorRecord {
 
     /// The suspended generator whose frame `suspended_frame` found resumes as a lane activation
     /// over its register file: the continuation stays in the record, which runs `Windowed`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn resume_suspended_window(
         &mut self,
         suspended: Gen<generator_state::Suspended>,
@@ -253,7 +253,7 @@ impl GeneratorRecord {
     }
 
     /// The frame of a windowed run, in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn windowed_frame_mut(&mut self) -> Option<&mut FrameRecord> {
         match &mut self.life {
             GeneratorLife::Windowed(continuation) => Some(&mut *continuation.frame),
@@ -264,7 +264,7 @@ impl GeneratorRecord {
     /// A windowed run stops in place at `completion`, the value it receives next going to
     /// `resume_register`: suspended at a `yield`, or busy (`busy`) where an async generator
     /// awaits. Nothing changes where the generator runs no window.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn park_windowed(
         &mut self,
         completion: Resumption,

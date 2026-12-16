@@ -165,7 +165,7 @@ impl JsString {
 
     /// The unit of a one-unit string, which is ASCII held inline (`FlatUnits::Short`) when
     /// its unit is ASCII; `None` for any other string.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn single_ascii_unit(&self) -> Option<u8> {
         match &self.repr {
             Repr::Flat(FlatUnits::Short(short)) if short.length == 1 => Some(short.bytes[0]),

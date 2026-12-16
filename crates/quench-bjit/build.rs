@@ -14,10 +14,10 @@
 #[path = "../build_mode.rs"]
 mod build_mode;
 #[path = "../build_write.rs"]
-mod build_write;
+pub(crate) mod build_write;
 #[path = "build/bytes.rs"]
-mod bytes;
-use quench_stencil_key::fnv;
+pub(crate) mod bytes;
+pub(crate) use quench_stencil_key::fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
@@ -29,27 +29,27 @@ mod call_name;
 #[path = "build/call_rows.rs"]
 mod call_rows;
 #[path = "build/checks.rs"]
-mod checks;
+pub(crate) mod checks;
 #[path = "build/family.rs"]
 mod family;
 #[path = "build/selection.rs"]
-mod selection;
+pub(crate) mod selection;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
 #[path = "build/catalog.rs"]
 mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
-mod class;
+pub(crate) mod class;
 #[path = "build/deps.rs"]
 mod deps;
 #[path = "build/elf.rs"]
 mod elf;
 #[path = "build/layout.rs"]
-mod layout;
+pub(crate) mod layout;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
-mod projection;
+pub(crate) mod projection;
 use catalog::{library, supernode_rules, supernodes};
 #[path = "../dep_info.rs"]
 mod dep_info;
@@ -76,15 +76,18 @@ mod shared;
 mod sources;
 #[path = "build/table.rs"]
 mod table;
+#[path = "build/columns.rs"]
+mod columns;
+use columns::{Counts, VARIANTS, write_empty_table};
 #[path = "build/transfer.rs"]
 mod transfer;
 #[macro_use]
 #[path = "../quench-runtime/src/staged/wasm_lists.rs"]
 mod wasm_lists;
 #[path = "stencils/wasm_families.rs"]
-mod wasm_families;
+pub(crate) mod wasm_families;
 #[path = "stencils/wasm_kinds.rs"]
-mod wasm_kinds;
+pub(crate) mod wasm_kinds;
 #[path = "stencils/wasm_library.rs"]
 mod wasm_library;
 
@@ -140,10 +143,6 @@ const FLAG_VALUE_STRIDE: usize = 2;
 
 /// The prefix of an exit hole (`HOLE_EXIT<k>`) that precedes its index.
 const EXIT_PREFIX: usize = "EXIT".len();
-/// The stencil libraries of an x86-64 build: the table's name and the `-C target-cpu` it is built for. Another
-/// target has the baseline table alone, which also names the second.
-const VARIANTS: [(&str, Option<&str>); 2] =
-    [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// Cargo watches the generator inputs. Each shard key binds their effects via
@@ -171,9 +170,6 @@ type StencilTarget = (Arch, RowReader);
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
-    if build_mode::BuildMode::configure() != build_mode::BuildMode::Native {
-        return None;
-    }
     match (
         var("CARGO_CFG_TARGET_ARCH").as_str(),
         var("CARGO_CFG_TARGET_OS").as_str(),
@@ -206,33 +202,40 @@ mod operation_kinds;
 #[path = "build/operations.rs"]
 mod operations;
 
-fn main() {
+pub(crate) fn main() {
     let manifest = manifest_dir();
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
     env::set_current_dir(manifest).expect("enter the quench-bjit crate");
     declare_build_cfg(manifest);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let table = out.join("rustc_stencils.rs");
-    let Some((arch, read)) = target() else {
+    build_mode::configure();
+    if const { matches!(build_mode::MODE, build_mode::BuildMode::Native) }
+        && let Some(platform) = target()
+    {
+        build_native(&out, &table, platform);
+    } else {
         write_empty_table(&out, &table);
-        return;
-    };
-    let (linked, plans) = plan_shards(&out, arch);
-    let variants = variants_for(arch, &out);
+    }
+}
+
+fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
+    let (linked, plans) = plan_shards(out, arch);
+    let variants = variants_for(arch, out);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
             let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
+                .map(|(index, plan)| shard_job(out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
                 .collect();
             (name, compile_shards(&mut jobs, (arch, read)))
         })
         .collect();
     check_wasm_routines(&built);
-    build_write::write_if_changed(&table, tables_source(&out, &built)).unwrap();
-    prune_objects(&out, &built_keys());
+    build_write::write_if_changed(table, tables_source(out, &built)).unwrap();
+    prune_objects(out, &built_keys());
 }
 
 /// Declares the cfgs the stencil build sets, the extra sources whose edits rerun it, and the shared
@@ -378,7 +381,9 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     let mut tables = String::new();
     for (name, _) in VARIANTS {
         tables += &match built.iter().find(|(built_name, _)| *built_name == name) {
-            Some((_, (rows, counts))) => library_source(out, name, *counts, rows),
+            Some((_, (rows, counts))) => columns::library_source(out, name, *counts, |files, sizes| {
+                table::write_rows(rows, files, sizes)
+            }),
             None => format!("pub(crate) use self::{} as {name};\n", built[0].0),
         };
     }
@@ -396,14 +401,6 @@ fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
         EnvFile(INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
         EnvFile(CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
     ]
-}
-
-/// What `checks` counted over a library's rows: the rows that keep a stack frame, and those whose hot path
-/// does not end in the continuation jump.
-#[derive(Clone, Copy, Default)]
-struct Counts {
-    framed: usize,
-    unchained: usize,
 }
 
 /// A library's rows as (name, row), sorted by name once merged (`shards::merge`).

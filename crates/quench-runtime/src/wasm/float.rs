@@ -27,7 +27,7 @@ macro_rules! binary_family {
             /// The operator written out on its own: the oracle the staged rules are tested
             /// against (`staged::wasm_float_tests`); execution goes through `evaluate`.
             #[cfg(test)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn apply(self, $left: $float, $right: $float) -> WasmValue {
                 type $float_alias = $float;
                 type $bits_alias = $bits;
@@ -63,7 +63,7 @@ macro_rules! unary_family {
             /// The operator written out on its own: the oracle the staged rules are tested
             /// against (`staged::wasm_float_tests`); execution goes through `evaluate`.
             #[cfg(test)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn apply(self, $value: $float) -> WasmValue {
                 type $float_alias = $float;
                 type $bits_alias = $bits;
@@ -162,7 +162,7 @@ impl F64UnaryOperator {
 macro_rules! float_evaluation {
     ($binary:ident, $unary:ident, $float:ty, $bits:ty, $variant:ident, $width:ident) => {
         impl $binary {
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             #[cfg(test)]
             pub(crate) fn evaluate(self, left: $float, right: $float) -> WasmValue {
                 let operator = self.widen();
@@ -182,7 +182,7 @@ macro_rules! float_evaluation {
         }
 
         impl $unary {
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             #[cfg(test)]
             pub(crate) fn evaluate(self, value: $float) -> WasmValue {
                 let word = ConcreteWasm.operate_float_unary(

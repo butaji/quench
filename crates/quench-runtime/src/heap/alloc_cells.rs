@@ -6,7 +6,7 @@ use super::*;
 impl Heap {
     /// `alloc(Cell::RegExp { object, meta })` of a fresh RegExp, which owns no payload: the
     /// cell is built in the slot it takes rather than moved through `alloc_cell`'s match.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_regexp(&mut self, object: Object, meta: std::rc::Rc<RegExpMeta>) -> Value {
         self.admit_object_contents(&object);
         self.mark_prototype(object.proto());
@@ -62,7 +62,7 @@ impl Heap {
 
     /// A function record of `function`: one allocation, admitted and charged as an object
     /// record is (`alloc_object_record`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn insert_function_record(&mut self, function: FunctionRecord) -> Value {
         self.admit_object_contents(&function.object);
         let Some(record_id) = self.function_records.bump_id(&mut self.allocated) else {
@@ -127,7 +127,7 @@ impl Heap {
     /// Allocates `record`, an object kind with its own record space: admitted and charged as one
     /// allocation with no payload or external bytes, inserted by `insert` (its handle `direct`),
     /// or as the legacy `cell` where the space is full or allocations are being profiled.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn alloc_object_record<T>(
         &mut self,
         record: T,
@@ -164,7 +164,7 @@ impl Heap {
     }
 
     /// `alloc_in_slot` of the cell `cell` makes, which a reused slot receives in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn alloc_in_slot_with(
         &mut self,
         track_young: bool,
@@ -190,7 +190,7 @@ impl Heap {
 
     /// A free slot's index, claimed and young: the highest of the claimed word's
     /// (`bump_bits`), else of a word newly claimed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn take_free_slot(&mut self) -> Option<usize> {
         let bits = self.bump_bits;
         if bits != 0 {

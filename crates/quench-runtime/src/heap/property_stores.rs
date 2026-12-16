@@ -51,7 +51,7 @@ pub(super) enum YoungOwner {
 /// `Heap::property_add` on the owner's storage: writes `value` at `slot`, the owner's
 /// storage length, and moves the owner to `shape`. `want` is the capacity a moved arena run
 /// takes (`ValueArena::push`), zero for the next class.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn append_property(
     data: &mut Object,
     properties: &mut ValueArena,
@@ -193,7 +193,7 @@ pub(super) fn join_object_slot_values(
 ///
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn read_exact_slot(object: &Object, stage: Concrete<Arenas>, slot: usize) -> Value {
     // SAFETY: the caller proves the exact slot exists; the stage's arenas hold the object.
     unsafe { crate::staged::concrete_own_read(object, stage, slot) }
@@ -210,7 +210,7 @@ pub(super) fn declines_widening(widened: bool, layout: PropertyStoreLayout) -> b
 /// arena values without extras need no other decoding (as `property_get_flat`), and inline
 /// values that cannot take `value` move to the arena only under MayWiden.
 /// Preserve declines before changing storage or values.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn store_exact_slot(
     stage: Concrete<Arenas>,
     data: &mut Object,
@@ -309,7 +309,7 @@ pub(super) fn store_packed_inline(
 ///
 /// # Safety
 /// As `store_exact_slot`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn store_extended_slot(
     data: &mut Object,
     properties: &mut ValueArena,

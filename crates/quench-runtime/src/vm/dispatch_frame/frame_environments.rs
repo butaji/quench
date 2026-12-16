@@ -192,13 +192,13 @@ impl Vm {
     }
 
     /// Drops the `with` scopes a finished (not suspended) activation entered.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn finish_frame_scopes(&mut self, frame: &Frame) {
         self.with_stack.truncate(frame.with_base);
     }
 
     /// Return a Wasm frame the lane pushed to the pool: its live handle is consumed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn retire_wasm_frame(&mut self, callee: FrameHandle<Live>) {
         let frame = callee.retire(&mut self.frames);
         self.finish_frame_scopes(&frame);

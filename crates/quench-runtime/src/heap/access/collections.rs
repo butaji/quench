@@ -33,7 +33,7 @@ where
 
 impl Heap {
     /// A Map's or Set's record (`CollectionRecord`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn collection(&self, value: Value) -> Option<&CollectionRecord> {
         let record_id = value.direct_collection_index()?;
         // SAFETY: a direct-collection Value names an initialized collection record.
@@ -53,25 +53,25 @@ impl Heap {
     }
 
     /// Whether `value` is a Map.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_map(&self, value: Value) -> bool {
         self.collection(value).is_some_and(CollectionRecord::is_map)
     }
 
     /// Whether `value` is a Set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_set(&self, value: Value) -> bool {
         self.collection(value).is_some_and(|record| !record.is_map())
     }
 
     /// Whether `value` is a Symbol.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_symbol(&self, value: Value) -> bool {
         value.direct_symbol_index().is_some()
     }
 
     /// A Map's entries, read in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn map_entries(&self, value: Value) -> Option<EntriesView<'_, (Value, Value)>> {
         let record = self.collection(value)?;
         record
@@ -80,7 +80,7 @@ impl Heap {
     }
 
     /// A Set's entries, read in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn set_entries(&self, value: Value) -> Option<EntriesView<'_, Value>> {
         let record = self.collection(value)?;
         (!record.is_map()).then(|| EntriesView::new(&self.collection_arenas, *record.entries()))
@@ -210,7 +210,7 @@ impl Heap {
 
     /// A Symbol's data.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn symbol_data(&self, value: Value) -> Option<&SymbolData> {
         let record_id = value.direct_symbol_index()?;
         self.symbol_records
@@ -219,7 +219,7 @@ impl Heap {
     }
 
     /// The Wasm GC object `value` names, read without the write barrier: reads take no barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn wasm_gc(&self, value: Value) -> Option<&WasmGcRecord> {
         let record_id = value.direct_wasm_gc_index()?;
         self.wasm_gc_records
@@ -228,7 +228,7 @@ impl Heap {
     }
 
     /// The Wasm GC object `value` names, mutably, past the write barrier: for a write into its payload.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn wasm_gc_mut(&mut self, value: Value) -> Option<&mut WasmGcRecord> {
         let record_id = value.direct_wasm_gc_index()?;
         if !self.wasm_gc_records.is_live(record_id) {

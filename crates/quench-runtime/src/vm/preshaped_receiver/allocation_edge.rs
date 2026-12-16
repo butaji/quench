@@ -21,7 +21,7 @@ impl Vm {
     /// The receiver of a construction by `constructor` with itself as `new.target`, born from its
     /// learned entry's edge (the module's invariant) once this cycle's sampling is done; `None`,
     /// allocating nothing, where the entry has no live edge or the nursery no room.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn edge_receiver(&mut self, constructor: Value) -> Option<Value> {
         let index = LearnedReceiver::index(constructor);
         let entry = self.call.learned_receivers[index];

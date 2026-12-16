@@ -7,7 +7,7 @@ impl ValueArena {
     /// Joins the classes and referents of a new object's initial `values` into the slots of
     /// `shape`: the shape's owner chain read once, then one load and compare per slot. `referents`
     /// is each value's referent (`referent_at`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_plan_values(
         &mut self,
         shape: ShapeId,
@@ -34,7 +34,7 @@ impl ValueArena {
     /// `plan_values_admitted` of the first `len` of the inline values `values` and their referents
     /// `referents`, taken by value so a caller keeps them in registers: no array lives in memory
     /// for the slice.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn inline_plan_values_admitted(
         &self,
         shape: ShapeId,
@@ -58,7 +58,7 @@ impl ValueArena {
 
     /// Whether `note_plan_values` of `values` into `shape` would widen nothing, read only, so a
     /// caller that may not call out of line can leave before any effect.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plan_values_admitted(
         &self,
         shape: ShapeId,
@@ -82,7 +82,7 @@ impl ValueArena {
 
     /// Whether `owner` already holds `value`'s class, and a `referent` leaves its referent
     /// unchanged: one load of each, no join.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn owner_admits(&self, owner: ShapeId, class: &Proven<SlotClass>, referent: Referent) -> bool {
         // SAFETY: owners name `owner_types` and `owner_referents` entries (`slot_owner`), which
         // the two vectors size alike.
@@ -105,7 +105,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// `shape` is a shape of this arena that holds `slot`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn note_exact_slot_word(
         &mut self,
         shape: ShapeId,
@@ -131,7 +131,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// `shape` is a shape of this arena that holds `slot`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn held_slot_word(
         &self,
         shape: ShapeId,

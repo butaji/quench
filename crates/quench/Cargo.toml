@@ -26,7 +26,6 @@ default = [
     "quench-compiled/default",
     "quench-emit/default",
     "quench-layers/default",
-    "quench-lua/default",
     "quench-wasm/default",
 ]
 # Source entries use the interpreter and the host's native module and snapshot interfaces.

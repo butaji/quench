@@ -370,7 +370,7 @@ pub(super) fn trace_string<S: TraceSpace>(space: &S, id: RecordId, work: &mut Ve
 
 /// A part a string holds: a flat string is marked where the walk finds it, and any other is
 /// pushed onto `work`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn mark_part<S: TraceSpace>(space: &S, part: RecordId, work: &mut Vec<Value>) {
     if !mark_flat(space, part) {
         work.push(Value::direct_string(part));

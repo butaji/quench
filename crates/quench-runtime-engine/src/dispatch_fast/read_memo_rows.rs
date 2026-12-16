@@ -21,7 +21,7 @@ fn memo_call_value<const SHAPE: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, 
         let identity = body.held.callee.to_bits();
         step_in_place_call_of(&mut read_stage(cx), &mut body, registers, identity, site, ())
     });
-    let value = value.map(Value::from_bits);
+    let value = value.map(|bits| complete_read_call(cx, Value::from_bits(bits)));
     if value.is_none() {
         requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
     }

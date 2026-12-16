@@ -7,7 +7,7 @@ use quench_edge::ShapeId;
 use crate::staged::Strictness;
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn set_field_cached<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
@@ -27,7 +27,7 @@ impl Vm {
 
     /// Stores `value` when it is an own-data store hit, which writes the cached slot in place
     /// and neither allocates nor throws. Adds and misses return false for `set_field_polymorphic`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_field_store_hit(
         &mut self,
         p: &ResidualProgram,
@@ -44,7 +44,7 @@ impl Vm {
 
     /// The own-store probes of `cached_field_store_hit`: the site's primary entry, then its
     /// megamorphic own slot, inline or hashed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_own_store_hit(
         &mut self,
         p: &ResidualProgram,
@@ -97,7 +97,7 @@ impl Vm {
     /// The caller must keep `object` rooted and must use the returned pointer only during the
     /// current no-allocation native operation, without reentry or type re-admission.
     /// Every stored value must fit `writes`; references require the collector's write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) unsafe fn cached_field_store_pointer(
         &mut self,
         p: &ResidualProgram,
@@ -116,7 +116,7 @@ impl Vm {
     ///
     /// # Safety
     /// As `cached_field_store_pointer`: the caller owns the raw writer's type and storage lifetime.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn own_slot_pointer(
         &mut self,
         object: Value,
@@ -196,7 +196,7 @@ impl Vm {
 
     /// A cached own-data store or a cached property add to an ordinary object: neither runs
     /// guest code nor throws, so the dispatch loop's fast match completes both.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_field_write_hit(
         &mut self,
         p: &ResidualProgram,

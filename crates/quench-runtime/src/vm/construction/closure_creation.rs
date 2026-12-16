@@ -11,7 +11,7 @@ impl Vm {
     /// The recorded template a lane closure of the active program's function `id` is made
     /// from in the running realm: none under a `with` scope, nor for a call-only closure
     /// (`Value::known_closure`), whose function has none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn closure_template_in_lane(&self, id: u32) -> Option<ClosureTemplate> {
         if self.scope.with_entered {
             return None;
@@ -25,7 +25,7 @@ impl Vm {
     /// (`ClosureTemplate::maker_reads`): `parent` itself, or for one reading further out an
     /// environment of `maker` of no slots under it, shared by the maker's activations until a
     /// collection. `None` for a closure that reads the maker's environment.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn maker_free_environment(
         &mut self,
         template: &ClosureTemplate,
@@ -90,7 +90,7 @@ impl Vm {
     }
 
     /// The template recorded for closures of the active program's function `id` in `realm`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn recorded_closure_template(
         &self,
         id: u32,
@@ -110,7 +110,7 @@ impl Vm {
     /// forms, else in the property arena. Inline: a closure's making is mostly this, and its
     /// object returns through no temporary. A wide value takes the arena rather than boxing
     /// `ObjectExtras` (`with_property_storage` has no arena of its own to widen into).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn finished_closure_object(
         &mut self,
         function_prototype: Value,

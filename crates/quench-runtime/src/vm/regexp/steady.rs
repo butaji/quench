@@ -195,7 +195,7 @@ impl Vm {
     /// `regexp_exec_is_builtin` where the realm's RegExp record already answers
     /// (`steady_exec_holds`): a RegExp of that prototype whose shape has a recorded exec proof,
     /// which holds the builtin while its RegExpExec fuse does, so no read of the slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn regexp_exec_proven(&self, regexp: Value) -> bool {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
             return false;
@@ -205,7 +205,7 @@ impl Vm {
 
     /// The proof of `regexp_builtin_exec_matcher` that `regexp`'s exec is the builtin, without
     /// the matcher: a caller that reads the matcher itself clones nothing for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn regexp_exec_is_builtin(&self, regexp: Value) -> bool {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
             return false;
@@ -256,7 +256,7 @@ impl Vm {
     /// writable data `lastIndex` (`regexp_last_index_slot`), and what its compiled regexp's
     /// prefilter says of `regexp_match_from`'s search (`Prefilter`). A `None` result leaves
     /// the call to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn regexp_steady_state(
         &mut self,
         receiver: Value,
@@ -334,7 +334,7 @@ fn steady_rope_search(
 }
 
 /// `regexp_steady_state`'s search of the flat `input` from the regexp's `lastIndex` number `index`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn steady_search(
     meta: &crate::heap::RegExpMeta,
     input: &JsString,

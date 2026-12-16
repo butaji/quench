@@ -14,27 +14,27 @@ impl Value {
 
     /// `number`, inlined where it is the hot path's own boxing (a typed or double element read): the encoding's
     /// one rule (`number_bits`) over this build's truncation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn number_inline(value: f64) -> Self {
         Self::from_bits(number_bits(value, truncate_to_i32(value)))
     }
 
     /// `number` of a value an `i32` operation overflowed to: outside the `i32` integers and
     /// never NaN, so `number` stores its bits as they are; inline, where `number` is a call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn overflowed_integer(value: f64) -> Self {
         debug_assert_eq!(Self::number(value).0, value.to_bits());
         Self::from_bits(value.to_bits())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn integer(value: i32) -> Self {
         IntegerEncoding::TAG.encode(value)
     }
 
     /// A count or index as a Number, as `number` stores it: an integer within `i32`, without
     /// the float round trip `number` makes to find that out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn length(value: usize) -> Self {
         match i32::try_from(value) {
             Ok(value) => Self::integer(value),
@@ -54,26 +54,26 @@ impl Value {
     /// space already reads as an untagged value, so only tag-space payloads
     /// need a heap box (`Cell::WasmBits64`); a static Wasm type tells the
     /// two encodings of a slot apart from its 32-bit integer encoding.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn from_bits64(bits: u64) -> Option<Self> {
         let value = Self::from_bits(bits);
         (!value.is_tagged()).then_some(value)
     }
 
     /// This word as the edge's value: `Any`, which holds of every word. Narrowing it is `quench_edge::narrow`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn edge(self) -> quench_edge::Value {
         quench_edge::Value::from_raw(self.0)
     }
 
     /// The 64-bit Wasm payload a value holds in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bits64(self) -> Option<u64> {
         (!self.is_tagged()).then_some(self.0)
     }
 
     /// Whether the value is a Number stored as a double: no tag claims its bits.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_double(self) -> bool {
         quench_edge::is_double(self.0)
     }
@@ -90,7 +90,7 @@ impl Value {
     /// A float arithmetic result held in place. A NaN whose bits fall in the
     /// tag space becomes the canonical NaN: arithmetic may produce any
     /// arithmetic NaN, and the canonical one is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn from_float_bits64(bits: u64) -> Self {
         let value = Self::from_bits(bits);
         if value.is_tagged() {
@@ -115,7 +115,7 @@ impl Value {
     /// 2^48, since no double's bits fall in the int32 tag's range (NaN is canonical). So one
     /// unsigned compare against a bound below 2^31 is the tag test, the sign test and the
     /// bounds test together.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn int_key_offset(self) -> usize {
         self.0.wrapping_sub(TAG_INT) as usize
     }
@@ -123,7 +123,7 @@ impl Value {
     /// `as_number` without branches, for loops over many values: whether the value is a
     /// Number, whether it is an int32 (whose payload is its low 32 bits), and its bits as a
     /// double (the Number itself when it is a double).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn number_parts(self) -> (bool, bool, f64) {
         let int = is_int_bits(self.0);
         (int || !self.is_tagged(), int, f64::from_bits(self.0))
@@ -132,7 +132,7 @@ impl Value {
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     /// Both operands as Numbers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn number_pair(left: Self, right: Self) -> Option<(f64, f64)> {
         Some((left.as_number()?, right.as_number()?))
     }
@@ -142,7 +142,7 @@ impl Value {
     /// it fails, each operand classified once by `number_parts`. An int32 operand's double
     /// is its integer value, the same `as_number` makes of it, so `Numbers` carries the
     /// bits `number_pair` returns.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn numeric_pair(left: Self, right: Self) -> NumericPair {
         if let Some((a, b)) = Self::int_pair(left, right) {
             return NumericPair::Ints(a, b);

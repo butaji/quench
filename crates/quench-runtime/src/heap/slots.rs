@@ -222,7 +222,7 @@ impl SlotArena {
         self.len += 1;
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut Slot> {
         // SAFETY: slots below `len` are initialized and accessible.
         (index < self.len).then(|| unsafe { &mut *self.base().add(index) })
@@ -246,7 +246,7 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the index is below `len`.
@@ -332,7 +332,7 @@ impl SlotArena {
         *self.get_mut(index).unwrap() = slot;
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get_mut(&mut self, index: usize) -> Option<&mut Slot> {
         (index < self.len).then(|| &mut self.slabs[index / SLOTS_PER_SLAB][index % SLOTS_PER_SLAB])
     }
@@ -373,7 +373,7 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the flat index is live; every slab has the

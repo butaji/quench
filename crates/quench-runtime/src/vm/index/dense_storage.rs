@@ -4,7 +4,7 @@ use super::*;
 
 impl Vm {
     /// `dense_array_element` of an array whose object is a record; `None` for any other base.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_dense_element(&self, base: Value, key: Value) -> Option<Value> {
         // One unsigned compare of the word past the int tag is the tag, sign and range test.
         let index = key.int_key_offset();
@@ -32,7 +32,7 @@ impl Vm {
     /// object (no indexed descriptors, not frozen) with no mapped `arguments` to mirror: one
     /// lookup serves the guards and the write. `false` leaves the store, unobserved, to the
     /// general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn try_replace_dense_element(&mut self, object: Value, key: Value, value: Value) -> bool {
         let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
             return false;
@@ -56,7 +56,7 @@ impl Vm {
 
     /// `object[key] = value` that fills a hole of a dense array (`fill_dense_hole`); `false`
     /// leaves the store, unobserved, to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn try_fill_dense_hole(&mut self, object: Value, key: Value, value: Value) -> bool {
         key.as_int()
             .and_then(|index| usize::try_from(index).ok())
@@ -68,7 +68,7 @@ impl Vm {
     /// (`chain_holds_no_index`, a held proof) and the write barrier passes `value` unlogged:
     /// OrdinarySet then defines a plain data element in the hole, one write in place. `false`
     /// changes nothing and leaves the store to the general steps.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn try_fill_record_hole(&mut self, object: Value, key: Value, value: Value) -> bool {
         let index = key.int_key_offset();
         if index > i32::MAX as usize {
@@ -95,29 +95,22 @@ impl Vm {
     }
 
     /// Overwrites a present dense array element after every guard has passed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn replace_dense_element(
         &mut self,
         object: Value,
         index: usize,
         value: Value,
     ) {
-        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
-            array.replace_dense_element::<true>(index, value);
-            return;
-        }
-        // Only a mapped arguments object mirrors its elements into parameter bindings.
-        let mapped = self
-            .heap
-            .object(object)
-            .is_some_and(|_| self.heap.object_arguments_map(object).is_some());
-        let Some(mut data) = self.heap.object_store_mutation(object, value) else {
-            unreachable!("dense element replacement requires an object")
+        let mapped = if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            array.replace_dense_element::<true>(index, value)
+        } else {
+            self.heap
+                .object_store_mutation(object, value)
+                .expect("dense element replacement requires an object")
+                .replace_dense_element::<false>(index, value)
         };
-        data.replace_dense_element::<false>(index, value);
-        if mapped {
-            self.sync_mapped_argument(object, index, value);
-        }
+        self.sync_mapped_argument_slot(object, mapped, value);
     }
 
     pub(super) fn array_index_uses_sparse_storage(

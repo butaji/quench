@@ -4,7 +4,7 @@ use super::*;
 
 impl ArrayElements {
     /// No values, in the shared empty run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn new() -> Self {
         Self { run: EMPTY_RUN }
     }
@@ -147,7 +147,7 @@ impl ArrayElements {
 ///
 /// # Safety
 /// `target` owns `len` writable slots disjoint from all reads by `value`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn write_generated(
     target: *mut Value,
     len: usize,

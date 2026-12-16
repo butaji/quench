@@ -176,7 +176,7 @@ pub(crate) struct Fuses {
 
 impl Fuses {
     /// Whether `fuse` holds for `holder`; `None` where no proof for `holder` is held.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn intact(&self, fuse: IntactFuse, holder: crate::Value) -> Option<bool> {
         match self.records[fuse as usize] {
             Proof::Intact { holder: proved, .. } | Proof::Absent { holder: proved, .. }
@@ -193,7 +193,7 @@ impl Fuses {
     }
 
     /// The slot where a proof of `fuse` finds its holder's intrinsic: `Some` only while intact.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn slot(&self, fuse: IntactFuse) -> Option<usize> {
         match self.records[fuse as usize] {
             Proof::Intact { slot, .. } => Some(slot as usize),
@@ -233,7 +233,7 @@ impl Fuses {
 
     /// A write to `slot` of watched prototype `subject`: each fuse it held there pops. Gives the mask of the fuses
     /// that popped, whose subscribers retire (`retire_fuses`) once the table is free.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) -> u32 {
         let mut popped: u32 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {

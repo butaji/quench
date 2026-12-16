@@ -46,14 +46,14 @@ impl ChainNames {
 }
 
 /// The slot word of `child` indexed under `hash`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn slot_of(hash: u64, child: ShapeId) -> u64 {
     (hash & !u64::from(u32::MAX)) | u64::from(child.raw())
 }
 
 /// The first slot a probe for `hash` (or a slot word holding it) reads: from the hash's high
 /// half, the part a slot keeps, so a slot is placed again from itself as the index grows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn home(hash: u64, mask: usize) -> usize {
     (hash >> HASH_HIGH_SHIFT) as usize & mask
 }

@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     /// The global object's own data field a by-name load's hint (an own entry) names, its
     /// values flat or behind extras (`Heap::global_field_hit`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn global_field_hint_hit(&self, hint: FieldCache) -> Option<Value> {
         let receiver = self
             .heap
@@ -22,7 +22,7 @@ impl Vm {
     /// record; `None` where either shape differs. The primary own and record-holder reads
     /// make it of their site's entry; a call's read memo makes it of a copy, which holds
     /// while the shapes it names do.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_field_entry_hit(&self, cache: FieldCache, object: Value) -> Option<Value> {
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         if cache.holder == NO_FIELD_HOLDER {
@@ -45,7 +45,7 @@ impl Vm {
     /// The store `cached_field_store_hit` makes to an own data field of a direct object that
     /// the site's primary entry names, without its other tiers. Without `LOGS`, `false` also
     /// leaves a store the write barrier logs (`Heap::record_property_set_flat`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_own_field_store_hit<const LOGS: bool>(
         &mut self,
         p: &ResidualProgram,
@@ -68,7 +68,7 @@ impl Vm {
 
     /// Store through an own-data entry's exact shape/slot proof. Both table entries and
     /// instruction hints use this operation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_record_field_entry<const LOGS: bool>(
         &mut self,
         record_id: u32,
@@ -158,7 +158,7 @@ impl Vm {
     /// (`TRACKED`), observed by them; otherwise with no call
     /// (`Heap::record_property_set_unobserved`), which refuses an observed store. Refusal
     /// leaves the logged path to the caller.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hinted_primary_field_store_hit<const TRACKED: bool>(
         &mut self,
         hint: FieldCache,
@@ -202,7 +202,7 @@ impl Vm {
 
     /// `hinted_primary_field_store_hit` of a site whose objects keep narrow runs: the value's narrow
     /// form in place (`concrete_narrow_store`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hinted_narrow_field_store_hit(
         &mut self,
         hint: FieldCache,
@@ -254,7 +254,7 @@ impl Vm {
     /// own-data slot its megamorphic entries, inline or hashed, record for the receiver's
     /// exact shape, stored with the write barrier; the own entry that hit, a store record's
     /// hint (`hinted_own_field_store_hit`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn polymorphic_own_field_store_hit(
         &mut self,
         p: &ResidualProgram,
@@ -282,7 +282,7 @@ impl Vm {
     /// `polymorphic_own_field_store_hit` through the own entry a store record's hint names
     /// (`LaneInstruction::field_hint`), which an earlier hit of the site's entries proved for
     /// the receiver's exact shape: `false` where the shape differs or the store is refused.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hinted_own_field_store_hit(
         &mut self,
         hint: FieldCache,

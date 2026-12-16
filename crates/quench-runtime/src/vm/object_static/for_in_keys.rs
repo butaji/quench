@@ -137,7 +137,7 @@ impl Vm {
     /// Whether the walk recorded for the snapshot `keys` still holds over `object`: `object` is the
     /// walk's receiver, and each object of the walk has its recorded shape, no side descriptors,
     /// and the prototype link the walk followed (`ForInWalk`). Nothing else is read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn for_in_walk_holds(&self, object: Value, keys: Value) -> bool {
         let walked = &self.shape.for_in.walked;
         if walked.keys != Some(keys) || walked.epoch != self.heap.collection_epoch() {
@@ -182,7 +182,7 @@ impl Vm {
     /// `base[key]` where `key` is the one the last for-in step over a receiver of `base`'s
     /// shape yielded (`ForInOwnKeys::stepped`): that key's slot in the shape, a data property
     /// as the shape has no accessor, holds the value. `None` for any other read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn enumerated_key_get(&self, base: Value, key: Value) -> Option<Value> {
         let held = self.shape.for_in.own_keys.as_ref()?;
         let (_, index) = held
@@ -209,7 +209,7 @@ impl Vm {
     /// the slot of the key a for-in just stepped to (`enumerated_key_get`), or a read by its
     /// atom as a named read is, through the (shape, key) proofs (`plain_named_load`, which
     /// refuses index atoms). `None` for any other key, or a read those decline.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_string_keyed_get(&mut self, base: Value, key: Value) -> Option<Value> {
         if let Some(value) = self.enumerated_key_get(base, key) {
             return Some(value);

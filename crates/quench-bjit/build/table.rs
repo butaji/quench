@@ -77,13 +77,11 @@ impl TableRow {
     }
 }
 
-const COLUMNS: [&str; 4] = ["index", "names", "code", "relocs"];
-
 /// Write each column in row order. Only the first occurrence of each
 /// distinct code slice occupies space in the code column.
-fn write_rows(
+pub(super) fn write_rows(
     rows: &[(String, TableRow)],
-    [index, names, code, relocs]: &mut [BufWriter<fs::File>; COLUMNS.len()],
+    [index, names, code, relocs]: &mut [BufWriter<fs::File>; columns::COLUMNS.len()],
     sizes: &mut BufWriter<fs::File>,
 ) -> std::io::Result<()> {
     let mut placed = rustc_hash::FxHashMap::default();
@@ -120,31 +118,6 @@ fn write_rows(
         writeln!(sizes, "{name} {} {}", row.hot_len, row.code.len())?;
     }
     Ok(())
-}
-
-/// Emit the binary columns and the size gate's report in a single traversal.
-pub(super) fn library_source(
-    out: &Path,
-    table: &str,
-    counts: Counts,
-    rows: &[(String, TableRow)],
-) -> String {
-    let column = |name| (name, out.join(format!("stencils_{table}_{name}.bin")));
-    let parts = COLUMNS.map(column);
-    let writer = |path: &Path| BufWriter::new(fs::File::create(path).unwrap());
-    let mut files = parts.each_ref().map(|(_, path)| writer(path));
-    let mut sizes = writer(&out.join(format!("stencils_{table}_sizes.txt")));
-    write_rows(rows, &mut files, &mut sizes).unwrap();
-    for file in files.iter_mut().chain([&mut sizes]) {
-        file.flush().unwrap();
-    }
-    let parts = parts
-        .map(|(name, file)| format!("{name}: include_bytes!({file:?})"))
-        .join(", ");
-    let Counts { framed, unchained } = counts;
-    format!(
-        "pub(crate) static {table}: RawLibrary = RawLibrary {{ stencils_with_stack_frame: {framed}, stencils_not_ending_in_continuation: {unchained}, {parts} }};\n"
-    )
 }
 
 /// The relocations of one row as (offset, class, index, addend).
@@ -219,15 +192,4 @@ fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
         _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
     };
     (class, index)
-}
-
-/// A target or metadata check without stencils needs only empty tables.
-pub(super) fn write_empty_table(out: &Path, table: &Path) {
-    fs::write(
-        table,
-        VARIANTS
-            .map(|(name, _)| library_source(out, name, Counts::default(), &[]))
-            .concat(),
-    )
-    .unwrap();
 }

@@ -77,7 +77,7 @@ impl Vm {
     /// (`unlogged_array_mutation`), with no barrier call, copy or growth. Any other
     /// store (a slot array, a logging store, a backing a collection encoded) takes
     /// `store_fresh_array_element`, which ends the same.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
         if self
             .heap

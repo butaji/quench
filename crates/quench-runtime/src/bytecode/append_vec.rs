@@ -28,7 +28,7 @@ enum Storage<T> {
 }
 
 impl<T> Storage<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn as_slice(&self) -> &[T] {
         match self {
             Self::Heap(entries) => entries,
@@ -197,7 +197,7 @@ impl<T> AppendVec<T> {
 impl<T> Deref for AppendVec<T> {
     type Target = [T];
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[T] {
         // SAFETY: `append` never moves the buffer, and writes only beyond the length read here.
         unsafe { (*self.0.get()).as_slice() }
@@ -205,7 +205,7 @@ impl<T> Deref for AppendVec<T> {
 }
 
 impl<T> std::ops::DerefMut for AppendVec<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [T] {
         self.0.get_mut().as_mut_slice()
     }

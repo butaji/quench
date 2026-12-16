@@ -615,6 +615,10 @@ fn scalar_replacement_requires_a_private_increment() {
     check_private_increment(lua);
     let method = include_str!("../../../quench-bench/primitives/cd/vector_step.lua");
     check_private_increment(method);
+    let last = include_str!("../../../quench-bench/primitives/cd/vector_last.lua");
+    check_private_increment(last);
+    let observed = last.replace("last_idx + 1", "last_idx + 5").replace("v.last_idx", "v.last_idx print(v.storage)");
+    check_increment_source(observed, true);
     let changed = method.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.replace("v:step()", "v:step() v:step()"), true);
     check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
@@ -696,13 +700,48 @@ fn indexed_write_survives_only_an_independent_update() {
     check_index(&src.replace("total = total + (v.last_idx + v.storage[1])", "print(v.last_idx + v.storage[1])"), true);
 }
 
+#[test]
+fn method_updates_require_owned_storage_and_a_single_consumer() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_push.lua");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[2]"), false);
+    check_push(&src.replace("v:push()", "v:push() v:push()"), false);
+    check_push(&src.replace("total = total", "print(v.storage) total = total"), false);
+    check_push(&src.replace("self.storage[self.last_idx]", "print(1) self.storage[self.last_idx]"), false);
+    let shared = src.replace("function Vector.new()", "local shared={n=10} function Vector.new()");
+    check_push(&shared.replace("storage = {n = size}", "storage = shared"), false);
+    let payload = include_str!("../../../quench-bench/primitives/cd/vector_payload.lua");
+    check_push(payload, true);
+    check_push(&payload.replace("push(x)", "push(unused, x)").replace("push(7)", "push(11, 7)"), true);
+    check_push(&payload.replace("v:push(7)", "v:push(i)"), false);
+    let stored = include_str!("../../../quench-bench/primitives/cd/vector_stored.lua");
+    check_push(stored, true);
+    check_push(&stored.replace("storage[1]", "storage[2]"), false);
+    check_push(&stored.replace("v.storage[1]", "v.storage[1] print(v.last_idx)"), false);
+    let guarded = include_str!("../../../quench-bench/primitives/cd/vector_guard.lua");
+    check_push(guarded, true);
+    check_push(&guarded.replace("self.storage == nil", "self.storage ~= nil"), false);
+    check_push(&guarded.replace("self.storage[", "print(1) self.storage["), false);
+}
+
+fn check_push(source: &str, folded: bool) {
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
+}
+
 fn check_index(source: &str, folded: bool) {
+    use quench_runtime::bytecode::Op;
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+}
+
+fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::bytecode::Op, quench_runtime::staged::abstract_frame::Effect)> {
     use quench_runtime::bytecode::Op;
     let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
     let bodies = project(source);
     let root = bodies[0].as_ref().unwrap();
-    let rows = || program.function(0).instructions().zip(&root.before)
-        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
-    assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
-    assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    let rows: Vec<_> = program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?))).collect();
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    rows
 }

@@ -17,9 +17,10 @@ import proc
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method")
-INCREMENTS = ("vector_increment", "vector_step")
-INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_advance")
-SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), "vector_advance": 9}
+INCREMENTS = ("vector_increment", "vector_step", "vector_last")
+ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard")
+INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", *ADVANCING)
+SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
@@ -226,8 +227,9 @@ def verify_vector(q, work, images, stem):
                 text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
             elif stem in INDEXED:
                 key = 4 if case == "rekey" else 1
-                stored = SCALE[stem] * own - (key + 1 if stem == "vector_advance" else 0)
+                stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)
                 text = source.replace("storage[1]", f"storage[{key}]").replace("] = 7", f"] = {stored}")
+                text = text.replace("push(7)", f"push({stored})")
                 text = text.replace("last_idx: 1", f"last_idx: {key}").replace("last_idx = 1", f"last_idx = {key}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"

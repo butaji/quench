@@ -38,7 +38,7 @@ macro_rules! operator_family_impl {
             }
 
             /// The operation an operator code denotes, `None` for any other code.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_operator(operator: u32) -> Option<Self> {
                 match operator {
                     $($($module::$code)|+ => Some(Self::$variant),)+
@@ -58,7 +58,7 @@ macro_rules! binary_family {
 
         impl $family {
             /// The operation on two operands, computed by the stage.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn apply<T, S: $stage<T>>(self, stage: &mut S, left: T, right: T) -> S::Output {
                 match self {
                     $(Self::$variant => stage.$method(left, right)),+
@@ -77,7 +77,7 @@ macro_rules! unary_family {
 
         impl $family {
             /// The operation on one operand, computed by the stage.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn apply<T, S: $stage<T>>(self, stage: &mut S, value: T) -> S::Output {
                 match self {
                     $(Self::$variant => stage.$method(value)),+

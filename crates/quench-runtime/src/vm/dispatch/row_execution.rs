@@ -7,7 +7,7 @@ mod runners;
 
 impl Vm {
     #[quench_macros::operation_semantics(resolve_step_operation)]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn step(
         &mut self,
         p: &ResidualProgram,
@@ -84,7 +84,7 @@ impl Vm {
 
     /// The staged row `i` decodes to under `context`: a general row, a name load (under no context:
     /// its proof is the frame's), or the lane's suspension and string-case rows.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn decode_row(
         i: WideInstruction,
         context: crate::staged::DecodeContext<'_>,
@@ -97,7 +97,7 @@ impl Vm {
     /// Whether the staged row `operation` reads and writes frame `f`'s local slots as plain storage: a
     /// checked local row does where the function's locals are plain (`Function::has_plain_locals`), and
     /// otherwise takes their binding rules from the VM; every other row does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn owns_locals(
         &self,
         p: &ResidualProgram,
@@ -115,7 +115,7 @@ impl Vm {
     /// `i` decoded under `context` and run as its staged row (`run_row`). The fast prelude already
     /// decoded this instruction and tried its row where it declined (`pending_row`): the arm runs its
     /// miss path without decoding or trying the row again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn step_row_of(
         &mut self,
         p: &ResidualProgram,
@@ -142,7 +142,7 @@ impl Vm {
 
     /// The staged row `i` decodes to under `context`, and the result flags it completes its frame by
     /// (`Operation::decode_completed`). A record whose opcode takes no result flags decodes as `decode_row` does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn decode_row_completed(
         i: WideInstruction,
         context: crate::staged::DecodeContext<'_>,
@@ -157,7 +157,7 @@ impl Vm {
 
     /// Runs `operation` as its staged row, then completes the frame as the record asks: a return of the
     /// value the row wrote to its result register, or the numeric local the result writes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn run_row_completed(
         &mut self,
         p: &ResidualProgram,

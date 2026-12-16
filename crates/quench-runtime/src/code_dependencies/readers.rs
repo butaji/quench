@@ -87,7 +87,7 @@ impl CodeReaders {
 
     /// A change of `owner` of `space`: the code that read it, which the caller retires once it holds no borrow of this
     /// table (`retire_codes`), as retiring drops code. Nothing is taken when no frame rests on the owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn retire(&mut self, space: Space, owner: u32) -> Vec<Rc<dyn DependentCode>> {
         let dependency = Dep::owner(space, owner);
         if self.registry.rests(dependency) { self.change(dependency).1 } else { Vec::new() }
@@ -191,7 +191,7 @@ pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) 
 }
 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn retire(space: Space, owner: u32) -> bool {
     let codes = readers(|table| table.retire(space, owner));
     if !codes.is_empty() {

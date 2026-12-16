@@ -95,29 +95,39 @@ pub(super) unsafe fn frame_binds_slot(
             .is_some_and(|slot| unsafe { &*(*cx).code }.root_slot_is_own_binding(usize::from(slot)))
 }
 
-/// The storage of the running frame's captured environment (`LaneContext::frame_storage`),
-/// where it binds `slot` there (`frame_binds_slot`); `None` leaves the access to the heap.
-///
-/// # Safety
-/// Callers receive a raw pointer so no `&'static mut` aliases `vm(cx)`.
+/// A captured frame's slot storage and the identities used to interpret its slots.
+/// Copy the identities before a storage miss borrows the VM again.
+pub(super) struct CapturedSlots {
+    pub(super) storage: std::ptr::NonNull<usize>,
+    pub(super) env: Value,
+    pub(super) function: u32,
+}
+
+/// The running frame's storage where it binds `slot` (`frame_binds_slot`).
+/// The pointer is valid during the lane run, which cannot collect.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
     slot: Option<u16>,
-) -> Option<*mut usize> {
+) -> Option<CapturedSlots> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
     if !frame.captured || !unsafe { frame_binds_slot(cx, frame.function, slot) } {
         return None;
     }
+    let (env, function) = (frame.env, frame.function);
     let known = unsafe { (*cx).walks.frame_storage };
-    let slots = if known.frame == index && known.env == frame.env {
+    let slots = if known.frame == index && known.env == env {
         known.slots
     } else {
-        find_frame_storage_in_lane(cx, index, frame.env)
+        find_frame_storage_in_lane(cx, index, env)
     };
-    (!slots.is_null()).then_some(slots)
+    Some(CapturedSlots {
+        storage: std::ptr::NonNull::new(slots)?,
+        env,
+        function,
+    })
 }
 
 /// `frame_storage_in_lane` past its cache: the environment's storage, recorded.

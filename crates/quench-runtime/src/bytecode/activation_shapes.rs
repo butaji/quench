@@ -4,7 +4,7 @@ use super::*;
 
 /// The fixed-width form of `packed`, a wide one read through its function's `wide` table: the one
 /// decoder of the packed encoding, for readers that hold the table apart from its function.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 /// Whether `function` can reach bindings by name at run time, given the instructions `scanned`
 /// of its code: the one predicate behind `Function::has_dynamic_scope_access`, which the
 /// validator's scan over unvalidated code shares.

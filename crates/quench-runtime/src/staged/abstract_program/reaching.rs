@@ -38,6 +38,7 @@ enum Cell {
     Indexed(i32),
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub(in crate::staged) struct Store {
     pub(super) pc: usize,
     pub(super) site: Site,
@@ -61,7 +62,7 @@ impl Store {
         Some(Self { pc, site, cell: Cell::Named(atom), receiver, value })
     }
 
-    fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+    pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
         let Effect::Element { base, write: Some(value), .. } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         if !stage.closed() || stage.escaped() { return None }
@@ -124,7 +125,7 @@ impl Store {
         None
     }
 
-    fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
+    pub(super) fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         if let Cell::Indexed(index) = self.cell {
             let Effect::Element { base, write: None, .. } = row.effect? else { return None };
             if ins.op() != Op::GetIndex
@@ -144,7 +145,7 @@ impl Store {
     }
 
     #[cold]
-    fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+    pub(super) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.written_registers().any(|r| r == receiver) { return false }
         match (ins.op(), row.effect) {
             (Op::LoadConst | Op::Move, None)

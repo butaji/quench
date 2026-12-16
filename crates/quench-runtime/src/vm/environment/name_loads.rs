@@ -74,7 +74,7 @@ impl Vm {
         })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn load_environment_binding(
         &mut self,
         p: &ResidualProgram,

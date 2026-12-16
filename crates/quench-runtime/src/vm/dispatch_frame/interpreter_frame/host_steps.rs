@@ -15,7 +15,7 @@ impl InterpreterFrame<'_> {
 impl crate::staged::HostStepFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// A name's read, `typeof` and write at the frame's site; a script-top-level lexical binding is left to
     /// the VM's own call path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_name(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -49,7 +49,7 @@ impl crate::staged::HostStepFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// The async iterator and template object steps the frame answers at its site (`protocol_row`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn protocol(
         &mut self,
         stage: &mut Concrete<Arenas>,

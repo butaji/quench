@@ -21,33 +21,33 @@ pub struct FieldCache {
 
 impl FieldCache {
     /// Decode the receiver at the boundary of the packed cache entry.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn receiver_shape(self) -> ShapeId {
         ShapeId::from_raw(self.receiver)
     }
 
     /// A formed lane hint stores the layout in place of the receiver shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn receiver_layout(self) -> LayoutId {
         LayoutId::from_raw(self.receiver)
     }
 
     /// An own read has no prototype holder.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn holder_shape(self) -> Option<ShapeId> {
         (self.holder != NO_FIELD_HOLDER).then(|| ShapeId::from_raw(self.holder))
     }
 
     /// The slot as the staged field reads take it, a `u16` word of the generated code's operand form. Every field
     /// cache slot fits one (`FIELD_CACHE_SLOT_CAPACITY`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn staged_slot(self) -> u16 {
         debug_assert!(self.slot.index() <= usize::from(u16::MAX));
         self.slot.word() as u16
     }
 
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
             receiver: receiver.raw(),
@@ -63,7 +63,7 @@ impl FieldCache {
     /// each hit reads `holder` through the receiver's live link and tests the holder's exact shape
     /// (`staged::entry::bound::holder_entry_value`, `Vm::ordinary_holder_entry_value`), and a hint
     /// formed from the entry keys by layout ids, which carry the link. Every holder entry is made here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn holder_entry(
         receiver: ShapeId,
         holder: ShapeId,
@@ -80,7 +80,7 @@ impl FieldCache {
 
     /// `self`, a holder entry, as a lane record's hint: its receiver and holder named by their
     /// layout ids (`Object::hint_layout`), which prove the storage form and the prototype link too.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn formed_holder(self, receiver: LayoutId, holder: LayoutId) -> Self {
         Self {
             receiver: receiver.raw(),
@@ -93,7 +93,7 @@ impl FieldCache {
     /// The entry of an own data field at `slot` of `receiver`, which keeps the receiver's layout
     /// id beside its shape. The layout is left out where the receiver is not of its exact shape
     /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
@@ -381,7 +381,7 @@ pub(in crate::vm) const EMPTY_CACHE: FieldCache = FieldCache {
 /// Stored as its `FieldCacheWords`, which complement the entry against `EMPTY`, so the empty entry is zero words.
 impl site_table::SiteEntry for FieldCache {
     type Stored = FieldCacheWords;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store(self) -> FieldCacheWords {
         FieldCacheWords::encode(
             self.receiver,
@@ -390,7 +390,7 @@ impl site_table::SiteEntry for FieldCache {
             self.holder_id,
         )
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load(stored: FieldCacheWords) -> Self {
         let (receiver, holder, slot, holder_id) = stored.decode();
         Self {

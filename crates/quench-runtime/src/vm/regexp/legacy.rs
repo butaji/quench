@@ -297,7 +297,7 @@ impl Vm {
 
     /// The active realm's legacy statics where a match of a RegExp whose legacy owner is
     /// `owner` records them: an enabled owner that is the realm's `RegExp` constructor.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enabled_regexp_legacy(
         &mut self,
         owner: crate::heap::RegExpLegacyOwner,
@@ -349,7 +349,7 @@ impl RegExpIntrinsics {
     /// `bytes`: the same matcher over the same input storage from the same start, as a loop
     /// testing one regexp on one string records. Read from the record a steady call already
     /// looked up (`Vm::steady_ascii_plan`), with no second lookup of the realm's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn legacy_pending_holds(
         &self,
         meta: &crate::heap::RegExpMeta,

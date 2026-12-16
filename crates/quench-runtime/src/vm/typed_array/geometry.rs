@@ -15,7 +15,7 @@ impl Vm {
 
     /// `typed_array_geometry_read` inlined into its caller: a typed array's `length` site
     /// (`TYPED_LENGTH_SITE`) reads it once per loop test.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn typed_array_geometry_read_inline(&mut self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.virtual_field_view(object)?;
         if data.has_side_descriptors(self.heap.extras_arena()) {

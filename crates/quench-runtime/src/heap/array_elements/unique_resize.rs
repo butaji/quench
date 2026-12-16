@@ -14,7 +14,7 @@ impl UniqueElements {
 
     /// Room for `additional` more values, growing by half (`GrowthPolicy::Half`). Inline: a run
     /// with room, the common append, tests its capacity alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn reserve(&mut self, arena: &mut ElementArena, additional: usize) {
         let required = self
             .0
@@ -56,7 +56,7 @@ impl UniqueElements {
         self.0.run = arena.resize(self.0.run, capacity as u32);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push(&mut self, arena: &mut ElementArena, value: Value) {
         let len = self.0.len(arena);
         self.reserve(arena, 1);
@@ -66,7 +66,7 @@ impl UniqueElements {
         self.set_len(arena, len + 1);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn pop(&mut self, arena: &mut ElementArena) -> Option<Value> {
         let len = self.0.len(arena).checked_sub(1)?;
         let value = self.0.read(arena, len);

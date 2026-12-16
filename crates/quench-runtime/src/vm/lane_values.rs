@@ -49,29 +49,29 @@ impl LaneValues {
         Self { stack }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn capacity(&self) -> usize {
         self.stack.capacity()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn top(&self) -> *mut Value {
         self.stack.top_ptr()
     }
 
     /// The address of the top word, which emitted code bumps through a pointer as the lane does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn top_word(&self) -> *mut *mut Value {
         self.stack.top_word()
     }
 
     /// The values that fit above the top.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn room(&self) -> usize {
         self.stack.room()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn clear(&mut self) {
         // SAFETY: `CONTEXT` slots at `base` are always initialized within backing capacity.
         unsafe { self.stack.set_len(CONTEXT) };
@@ -84,7 +84,7 @@ impl LaneValues {
     }
 
     /// The addresses of the allocation, `base..end`: where the windows the stack allocated lie.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn span(&self) -> std::ops::Range<usize> {
         self.stack.span()
     }
@@ -94,7 +94,7 @@ impl LaneValues {
     ///
     /// # Safety
     /// As `set_top`, for a stack window's word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn release_window(&mut self, window: usize) {
         if window & HEAP_WINDOW == 0 {
             unsafe { self.stack.set_top(window as *mut Value) };
@@ -105,14 +105,14 @@ impl LaneValues {
     ///
     /// # Safety
     /// `top` lies in `base..=end`, and the values below it are initialized.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn set_top(&mut self, top: *mut Value) {
         unsafe { self.stack.set_top(top) };
     }
 
     /// # Safety
     /// As `Vec::set_len`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn set_len(&mut self, len: usize) {
         unsafe { self.stack.set_len(len) };
     }

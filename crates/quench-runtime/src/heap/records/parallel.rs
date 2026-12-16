@@ -24,19 +24,19 @@ impl<T> Copy for ParallelRecordMarks<'_, T> {}
 
 impl<'space, T> ParallelRecordMarks<'space, T> {
     /// Marks record `id` when it is occupied and unmarked: `true` for the one caller that set it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn mark_if_new(&self, id: RecordId) -> bool {
         mark_in(self.blocks, id)
     }
 
     /// Whether record `id` is occupied and marked.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn is_marked(&self, id: RecordId) -> bool {
         marked_in(self.blocks, id)
     }
 
     /// Whether record `id` is occupied.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn occupied(&self, id: RecordId) -> bool {
         let (block_index, record_index) = (
             id as usize / RECORDS_PER_BLOCK,
@@ -52,7 +52,7 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
     /// # Safety
     /// `mark_if_new(id)` must have answered `true` (or the record be otherwise known to be
     /// occupied) through this view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) unsafe fn get(&self, id: RecordId) -> &'space T {
         // SAFETY: an occupied id names an initialized record, which no one writes or frees
         // while the view lives.

@@ -12,7 +12,7 @@ pub(super) const fn canonical_relation_op(op: u32) -> u32 {
 }
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn binary_truthy(
         &mut self,
         p: &ResidualProgram,
@@ -29,7 +29,7 @@ impl Vm {
 
     /// `binary_truthy` for a comparison of two numbers, which runs no guest code; `None` for
     /// any other operator or operand. The result is `number_relation`'s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn number_comparison_truthy(
         &mut self,
         op: u32,
@@ -67,7 +67,7 @@ impl Vm {
         matches!(self.heap.get(value), Some(Cell::ExactInt64(_)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn identity_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         if op >= BINARY_OP_VALUE_EQUAL
             || self.is_exact_int_cell(left)

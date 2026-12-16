@@ -21,7 +21,7 @@ impl Vm {
 
     /// The user function `callee` names when it belongs to the current realm: the one
     /// target an in-loop frame push can enter without switching realm or program state.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn same_realm_user_target(
         &self,
         callee: Value,
@@ -40,7 +40,7 @@ impl Vm {
     }
 
     /// `same_realm_user_target`, and whether its body is numeric (`DispatchClass::Numeric`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn same_realm_script_target(
         &self,
         callee: Value,

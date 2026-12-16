@@ -105,7 +105,7 @@ impl Vm {
         false
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn field_add_prototype_chain_matches(
         &self,
         mut prototype: Value,
@@ -142,7 +142,7 @@ impl Vm {
                 && self.typed_store_needs_general(object, atom, value, false))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// Store through the field cache when it covers the write: a plain data
     /// object whose shape hits the site. Strictness only shapes failures, so
     /// a hit is the same store either way; a miss changes nothing.

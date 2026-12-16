@@ -23,13 +23,13 @@ impl Vm {
     /// side-table descriptors or a boxed primitive (a String wrapper's indices), whose shape
     /// is no dictionary. A memo entry for that shape was made from such an object, so it
     /// answers for this one too.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enum_cache_shape(&self, object: Value) -> Option<ShapeId> {
         self.enum_cache_shape_of(self.heap.object_record(object)?)
     }
 
     /// `enum_cache_shape` of the ordinary object record `data`, for a caller that holds it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enum_cache_shape_of(&self, data: &Object) -> Option<ShapeId> {
         if data.has_exotic_access()
             || data.has_side_descriptors(&self.heap.extras_arena)

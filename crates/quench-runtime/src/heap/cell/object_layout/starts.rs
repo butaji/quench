@@ -8,7 +8,7 @@ impl Object {
     /// extras: its payload word is then that start alone (`set_properties`), and its upper
     /// half is zero, which an extras word (`EXTRAS_TAG`) never is. `None` for inline storage
     /// or extras, whose start `storage_position` decodes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain_storage_start(&self) -> Option<usize> {
         // An array's word is its backing; one with values in the arena has extras.
         let plain = self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0
@@ -19,7 +19,7 @@ impl Object {
     /// `hinted_plain_start` of a narrow run (`value_vec::NARROW_FORM`): the run's first word
     /// where the layout id equals `hint` (`hint_layout`), a narrow form without inline storage
     /// or extras, so slot `i` is half `i` of the run counted in `u32`s from twice that word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn formed_narrow_start(&self, hint: LayoutId) -> Option<usize> {
         use crate::value_vec::{NARROW_FORM, STORAGE_FORM};
         let narrow = self.layout_id() == hint
@@ -30,7 +30,7 @@ impl Object {
 
     /// The arena storage start of an object whose layout's form a hint proved the arena form
     /// (`staged::ic::layout_form` 0): its payload word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn proved_arena_start(&self) -> usize {
         debug_assert_eq!(self.plain_arena_start(), Some(self.payload as usize));
         self.payload as usize
@@ -38,7 +38,7 @@ impl Object {
 
     /// The arena storage start of an object whose auxiliary word is `shape` whole, an exact
     /// shape, which only the arena form's word equals; `None` for any other word or form.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn formed_plain_start(&self, shape: ShapeId) -> Option<usize> {
         // The arena form (`STORAGE_FORM` clear) has neither inline storage nor extras, so the
         // payload is the start (`plain_arena_start`) once the whole word matches.
@@ -50,7 +50,7 @@ impl Object {
     /// `plain_storage_start` as one compare of the payload: a start never exceeds
     /// `VALUE_VEC_START_BITS`, and an extras word always does, so without inline storage a
     /// payload at most that bound is the start itself.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain_arena_start(&self) -> Option<usize> {
         let plain = self.meta() & OBJECT_INLINE_STORAGE == 0
             && self.payload <= u64::from(VALUE_VEC_START_BITS);

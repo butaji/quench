@@ -16,7 +16,7 @@ struct Sweeper<'v, D, V> {
 
 /// Calls `visit` with the record id of each set bit of `bits`, lowest first: `base` plus the bit's
 /// position.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn for_each_set_id(base: RecordId, mut bits: u64, mut visit: impl FnMut(RecordId)) {
     while bits != 0 {
         visit(base + bits.trailing_zeros());
@@ -191,7 +191,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Sweeps one occupancy word: frees its occupied, unmarked records and shows `visit` its
     /// marked ones among `shown`. Returns the live and freed counts it saw.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sweep_word(
         &mut self,
         block_index: usize,

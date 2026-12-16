@@ -9,7 +9,7 @@ use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
 
 /// The record ids a record holds: its parts' text ids, or a rope's halves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn for_each_held(
     parts: &Slab<Parts>,
     record: &StringRecord,
@@ -32,7 +32,7 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live string, retained by a reachable Value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn record_units(&self, record_id: u32) -> Units<'_> {
         if let Some(local) = super::small_strings::small_string_local(record_id) {
             // SAFETY: the caller's contract.
@@ -54,7 +54,7 @@ impl Heap {
 
     /// `alloc_string` of the string of `parts` (`Vm::parts_string`): its record, which holds
     /// the parts until a read writes them out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_parts_string(&mut self, parts: Parts) -> Value {
         self.allocated += 1;
         let slot = self

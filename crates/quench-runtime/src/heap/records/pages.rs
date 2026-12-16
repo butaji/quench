@@ -48,7 +48,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_occupied(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks
@@ -56,12 +56,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             .is_some_and(|block| block.is_occupied(record_index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn is_live(&self, id: RecordId) -> bool {
         id < self.next_id && self.is_occupied(id)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn split_id(id: RecordId) -> (usize, usize) {
         let id = id as usize;
         (id / RECORDS_PER_BLOCK, id % RECORDS_PER_BLOCK)

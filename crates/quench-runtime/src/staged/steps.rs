@@ -43,7 +43,7 @@ where
 /// always-inlined row locals across nested guest and host calls.
 #[cfg(not(stencil_build))]
 #[inline(never)]
-fn run_arm<T>(arm: impl FnOnce() -> T) -> T {
+pub(super) fn run_arm<T>(arm: impl FnOnce() -> T) -> T {
     arm()
 }
 
@@ -59,8 +59,8 @@ macro_rules! arm_frame {
 #[cfg(not(stencil_build))]
 macro_rules! arm_frame {
     ($kind:ty, $body:expr) => {
-        if const { cfg!(quench_unoptimized) || <$kind as super::op_kind::KindGroup>::OUTLINE_ARMS } {
-            super::run_arm(|| $body)
+        if const { cfg!(quench_unoptimized) || <$kind as $crate::staged::op_kind::KindGroup>::OUTLINE_ARMS } {
+            $crate::staged::steps::run_arm(|| $body)
         } else {
             $body
         }
@@ -71,20 +71,22 @@ macro_rules! arm_frame {
 /// and `Unresolved` for a dispatcher that admits none of them: an operation of another kind is not this arm's.
 macro_rules! admitted_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
-        if const { super::op_kind::admits::<$KIND, $group>() } {
-            arm_frame!($KIND, $body)
+        if const { $crate::staged::op_kind::admits::<$KIND, $group>() } {
+            $crate::staged::steps::arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }
     };
 }
 
+pub(super) use {admitted_arm, arm_frame};
+
 /// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
 /// that do not run the arms `$group` names, and `Unresolved` for those that do.
 macro_rules! excluded_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
-        if const { super::op_kind::outside::<$KIND, $group>() } {
-            arm_frame!($KIND, $body)
+        if const { $crate::staged::op_kind::outside::<$KIND, $group>() } {
+            $crate::staged::steps::arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }

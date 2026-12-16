@@ -56,7 +56,7 @@ impl Heap {
     }
 
     /// An iterator's record (`IteratorRecord`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iterator(&self, value: Value) -> Option<&IteratorRecord> {
         let record_id = value.direct_iterator_index()?;
         // SAFETY: a direct-iterator Value names an initialized iterator record.
@@ -65,13 +65,13 @@ impl Heap {
 
     /// The first iterator record, which compiled code and the staged array values step index by a
     /// direct iterator's handle (`NATIVE_ITERATOR_LAYOUT`); `None` before the first exists.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iterator_record_base(&self) -> Option<*const IteratorRecord> {
         self.iterator_records.base_ptr()
     }
 
     /// `iterator`, mutably, past the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iterator_mut(&mut self, value: Value) -> Option<&mut IteratorRecord> {
         let record_id = value.direct_iterator_index()?;
         // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
@@ -81,7 +81,7 @@ impl Heap {
     /// Stores `position` as iterator `value`'s position (`IteratorExt::store_position`) past
     /// the write barrier: a position is no reference, so the store adds no edge and removes
     /// none, as `get_mut_unbarriered` writes (a built-in iterator's step, one store a step).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_iterator_position(&mut self, value: Value, position: usize) {
         let record: &mut IteratorRecord = if let Some(record_id) = value.direct_iterator_index() {
             // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive; the
@@ -95,7 +95,7 @@ impl Heap {
     }
 
     /// A promise, in its record or in a slot (`PromiseCell`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn promise(&self, value: Value) -> Option<&PromiseCell> {
         if let Some(record_id) = value.direct_promise_index() {
             // SAFETY: a direct-promise Value names an initialized promise record.
@@ -108,7 +108,7 @@ impl Heap {
     }
 
     /// The string `value` names, if it is one: a copy of its text (`string_record_by_id`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string(&self, value: Value) -> Option<crate::vm::wtf16::JsString> {
         let record_id = value.direct_string_index()?;
         // SAFETY: string Values come only from `alloc_string` and stay live while reachable.
@@ -120,19 +120,19 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live string, retained by a reachable Value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn string_record_by_id(&self, record_id: u32) -> crate::vm::wtf16::JsString {
         crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
     }
 
     /// Whether `value` is a string.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_string(&self, value: Value) -> bool {
         value.direct_string_index().is_some()
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn await_state_mut(&mut self, value: Value) -> Option<&mut AwaitState> {
         if let Some(record_id) = value.direct_await_index() {
             // SAFETY: direct-await Values name live records; `&mut self` is exclusive.
@@ -185,7 +185,7 @@ impl Heap {
     }
 
     /// `promise`, mutably, past the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {
         if let Some(record_id) = value.direct_promise_index() {
             // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
@@ -198,7 +198,7 @@ impl Heap {
     }
 
     /// A function, in its function record (`FunctionRecord`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn function(&self, value: Value) -> Option<&FunctionRecord> {
         let record_id = value.direct_function_index()?;
         // SAFETY: a direct-function Value names an initialized function record.
@@ -212,14 +212,14 @@ impl Heap {
         Some(unsafe { self.function_records.get_live_mut(record_id) })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_function_value(&self, value: Value) -> bool {
         self.function(value).is_some()
     }
 
     /// The ArrayBuffer `value`, mutably, for a write of its bytes: bytes hold no heap
     /// reference, so the write passes no write barrier. `None` for any other value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn buffer_bytes_mut(&mut self, value: Value) -> Option<&mut Cell> {
         self.get_mut_unbarriered(value)
             .filter(|cell| matches!(cell, Cell::ArrayBuffer { .. }))
@@ -228,7 +228,7 @@ impl Heap {
     /// The object part of an array, function or ordinary builtin, whose own layout a held
     /// read guards (`IcOp::Held`): an array's and a Map's or Set's inline (the receivers of
     /// their methods' reads), the rest out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn held_other_receiver(&self, value: Value) -> Option<&Object> {
         if let Some(array) = self.record_array(value) {
             return Some(array);
@@ -242,7 +242,7 @@ impl Heap {
 
     /// The object part of a function, inline: the receiver an own read of a function's static
     /// field guards (`CELL_OWN_SITE`); `None` for any other value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn function_receiver(&self, value: Value) -> Option<&Object> {
         value
             .direct_function_index()

@@ -6,7 +6,7 @@ use super::*;
 
 /// A comparison operator applied to two numbers, or to two integers, which compare as the
 /// numbers they denote.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn number_comparison<T: PartialOrd>(op: u32, a: T, b: T) -> bool {
     NumberRelation::from_operator(op)
         .expect("comparison operators end at GreaterEqualThan")
@@ -32,19 +32,19 @@ pub(super) const NUMERIC_BINARY_OPERATORS: [BinaryOperator; NUMERIC_BINARY_OPERA
     BinaryOperator::BitwiseAnd,
 ];
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn numeric_binary_operator(immediate: u32) -> Option<BinaryOperator> {
     let index = immediate.checked_sub(FIRST_NUMERIC_BINARY_OPERATOR)? as usize;
     let operator = *NUMERIC_BINARY_OPERATORS.get(index)?;
     (operator as u32 == immediate).then_some(operator)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn is_numeric_binary_operator(immediate: u32) -> bool {
     (FIRST_NUMERIC_BINARY_OPERATOR..=LAST_NUMERIC_BINARY_OPERATOR).contains(&immediate)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn numeric_number_result(operator: BinaryOperator, left: f64, right: f64) -> f64 {
     if let Some(operation) = NumberArithmetic::from_operator(operator as u32) {
         return number_arithmetic_result(operation, left, right);
@@ -80,7 +80,7 @@ pub fn static_number_binary(op: u32, left: f64, right: f64) -> Option<Constant> 
 /// `null`, a Boolean), whose ToPrimitive is itself, so no guest code runs: the operands a
 /// numeric operator computes as Numbers. The deleted marker is no value but a hole whose
 /// read continues on the prototype chain, so it declines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm) fn immediate_number_pair(left: Value, right: Value) -> Option<(f64, f64)> {
     // A heap operand, a string's above all, is the common miss: one tag test declines it.
     if left.is_heap() || right.is_heap() || left.is_deleted() || right.is_deleted() {
@@ -90,7 +90,7 @@ pub(in crate::vm) fn immediate_number_pair(left: Value, right: Value) -> Option<
 }
 
 /// ToNumber of an int32 Number, a Boolean or `null` as an int32: `None` for any other value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn immediate_int(value: Value) -> Option<i32> {
     value.as_int().or_else(|| {
         if value == Value::TRUE {

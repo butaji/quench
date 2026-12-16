@@ -221,7 +221,7 @@ impl PromiseRecord {
     }
 
     /// The record's rare part, where it has one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn rare_ref<'a>(&self, table: &'a PromiseRareTable) -> Option<&'a PromiseRare> {
         table.get(self.rare?.get())
     }
@@ -237,7 +237,7 @@ impl PromiseRecord {
     }
 
     /// The host context the promise was created under.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn host_context(&self, table: &PromiseRareTable) -> StoredHostContext {
         self.rare_ref(table)
             .map_or(StoredHostContext::NONE, |rare| rare.host_context)
@@ -293,7 +293,7 @@ impl PromiseRecord {
     }
 
     /// [[PromiseResult]]: undefined while pending.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn result(&self) -> Value {
         if self.state() == PromiseState::Pending {
             Value::UNDEFINED

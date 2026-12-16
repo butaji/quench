@@ -4,7 +4,7 @@ use super::*;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// The write barrier for a write into record `id`: the generational log (`remember`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn barrier(&mut self, id: RecordId) {
         self.remember(id);
     }
@@ -15,7 +15,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// # Safety
     /// `id` must come from a live direct Value of this record family, and
     /// the caller must have exclusive access to the heap.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) unsafe fn get_live_mut_unbarriered(&mut self, id: RecordId) -> &mut T {
         debug_assert!(
             self.is_occupied(id),
@@ -28,21 +28,21 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Whether storing `stored` into record `id` logs it (`remember`): a reference into a
     /// record the last collection left marked and no store has logged since. Any other
     /// store passes the barrier without effect.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
         stored.heap_index().is_some() && self.store_logs_reference(id)
     }
 
     /// `store_logs` of a store whose value is a heap reference, by the value's proof: only the
     /// record's mark bit is asked (`Proven<SlotClass>` with `may_reference`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn store_logs_reference(&self, id: RecordId) -> bool {
         self.barrier_marked(id)
     }
 
     /// Whether record `id` is marked (left marked by the last collection and not yet logged): the
     /// staged mark-bit row (`staged::barrier::mark_bit`) over this space's block table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn barrier_marked(&self, id: RecordId) -> bool {
         // A live id belongs to an initialized block, so the staged bit test reads within the table.
         let mut stage = crate::staged::Concrete::new();
@@ -50,7 +50,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             != 0
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn remember(&mut self, id: RecordId) {
         if self.barrier_marked(id) {
             self.unmark_and_log(id);
@@ -58,7 +58,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Clears the mark of record `id` (set by the caller's `barrier_marked` test) and logs it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn unmark_and_log(&mut self, id: RecordId) {
         let (block_index, record_index) = Self::split_id(id);
         // SAFETY: a live id belongs to an initialized block.

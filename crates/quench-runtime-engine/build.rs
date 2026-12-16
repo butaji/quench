@@ -8,7 +8,6 @@ mod build_input;
 #[path = "../build_mode.rs"]
 mod build_mode;
 use build_input::BuildInput;
-use build_mode::BuildMode;
 
 #[path = "../quench-runtime/build_shared.rs"]
 mod shared;
@@ -74,11 +73,9 @@ fn main() -> io::Result<()> {
     println!("cargo::rerun-if-changed=../quench-runtime/build_shared.rs");
     // Only linked artifacts need a compatibility stamp. In a metadata
     // check rustc already tracks the source inputs of each crate.
-    match BuildMode::configure() {
-        BuildMode::Check => {}
-        BuildMode::Native | BuildMode::WithoutStencils => {
-            println!("cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}", build_id()?);
-        }
+    build_mode::configure();
+    if !build_mode::CHECK {
+        println!("cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}", build_id()?);
     }
     lane_cfgs();
     Ok(())

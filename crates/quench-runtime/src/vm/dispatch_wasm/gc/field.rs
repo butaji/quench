@@ -26,7 +26,7 @@ pub struct FieldOperands {
 impl Vm {
     /// The operands of the field step `step` (`struct.get`/`set`, `array.get`/`set`) of the
     /// instruction `i`, read from its registers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_field_operands(
         &self,
         step: GcStep,
@@ -115,7 +115,7 @@ impl Vm {
 
     /// The field access the GC rules make on the heap (`staged::wasm_gc`): the value it reads, or
     /// the trap or validation error a miss raises.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wasm_field_rule(&mut self, operands: FieldOperands) -> Result<Option<Value>, JsError> {
         let FieldOperands {
             reference,
@@ -152,7 +152,7 @@ impl Vm {
     }
 
     /// The field step `step`, raising the trap a miss makes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn wasm_field_step(
         &mut self,
         step: GcStep,

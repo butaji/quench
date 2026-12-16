@@ -380,7 +380,7 @@ impl Heap {
             ..Self::default()
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn prototype_shape_mutations(&self) -> u64 {
         self.properties.prototype_shape_mutations()
     }

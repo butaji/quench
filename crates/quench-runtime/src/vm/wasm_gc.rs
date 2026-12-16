@@ -207,7 +207,7 @@ impl Vm {
     /// (`staged::wasm_gc::field_read`): a 32-bit word or a packed integer as the register's
     /// integer, a 64-bit number as the register's `Value` (boxed only where its bits are in the tag
     /// space), a reference's bits as they are.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_field_value(&mut self, field: GcField, access: GcFieldAccess, bits: u64) -> Value {
         match (access, field.value()) {
             (GcFieldAccess::ReadSigned | GcFieldAccess::ReadUnsigned, _)

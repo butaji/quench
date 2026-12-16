@@ -14,14 +14,15 @@ name = "quench-lua"
 path = "src/bin/quench_lua.rs"
 
 [features]
-default = ["jit", "native-execution"]
-lane = ["quench-runtime/lane", "quench-layers/lane"]
-native-execution = ["quench-runtime/native-execution", "quench-layers/native-execution"]
-jit = ["lane", "quench-runtime/jit", "quench-layers/jit"]
+default = ["layers", "jit", "native-execution"]
+layers = ["dep:quench-layers"]
+lane = ["quench-runtime/lane", "quench-layers?/lane"]
+native-execution = ["quench-runtime/native-execution", "quench-layers?/native-execution"]
+jit = ["lane", "quench-runtime/jit", "quench-layers?/jit"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
-quench-layers = { path = "../quench-layers", default-features = false }
+quench-layers = { path = "../quench-layers", default-features = false, optional = true }
 rustc-hash = "2.1"
 
 [target.'cfg(unix)'.dependencies]

@@ -188,7 +188,7 @@ pub(super) fn decode_uri(
 /// ECMAScript's `Decode` over `len` code units read through `at`: each `%XX` escape run that
 /// spells one UTF-8 sequence becomes its UTF-16 units, and an escaped reserved character
 /// stays escaped unless decoding a URI component.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_uri_units(
     len: usize,
     at: impl Fn(usize) -> u16,
@@ -208,7 +208,7 @@ fn decode_uri_units(
 }
 
 /// Decodes the escape run that starts at `index` into `output`; answers where the run ends.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_uri_escape(
     len: usize,
     at: &impl Fn(usize) -> u16,

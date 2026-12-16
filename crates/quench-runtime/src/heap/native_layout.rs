@@ -29,7 +29,7 @@ impl Heap {
     /// string record range is reserved. A reader takes them from a current live, rooted direct-string Value,
     /// and finishes before any safepoint (a parts string is written out there, and a rope or parts kind
     /// leaves the row).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_unit_bases(&self) -> Option<(u64, u64)> {
         self.string_records.base_ptr().map(|_| {
             let (latin1, wide) = self.string_arenas.unit_bases();
@@ -38,7 +38,7 @@ impl Heap {
     }
 
     /// The string record range's base, the `StringRecords` family's table (`Table::StringRecords`), where reserved.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_record_base(&self) -> Option<*const u8> {
         self.string_records.base_ptr().map(|base| base as *const u8)
     }
@@ -46,7 +46,7 @@ impl Heap {
     /// The fixed base of the Wasm GC record range once it has been reserved (`NATIVE_WASM_GC_LAYOUT`
     /// gives a record's payload words, the record's stride is `size_of::<WasmGcRecord>()`). Native code
     /// combines it with a live, rooted direct Wasm GC Value's record ID; the base never moves once reserved.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_gc_record_base(&self) -> Option<*const WasmGcRecord> {
         self.wasm_gc_records.base_ptr()
     }

@@ -10,7 +10,7 @@ impl Vm {
     ///
     /// Inlined into each caller, so a caller with a constant native folds the admission and
     /// the body choice to that one body.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn pure_string_method_call(
         &mut self,
         p: &ResidualProgram,
@@ -31,7 +31,7 @@ impl Vm {
 
     /// The admission of `pure_string_method_call`: a pure String method on a string receiver,
     /// with no object-like argument.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn pure_string_admitted(
         &self,
         native: Native,
@@ -46,7 +46,7 @@ impl Vm {
     /// The one in-place body that serves `native` among the pure String methods, or `None`
     /// where that body leaves the call to `pure_string_general`. Each native belongs to one
     /// body only, so no other body is tried.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn pure_string_in_place(
         &mut self,
         native: Native,

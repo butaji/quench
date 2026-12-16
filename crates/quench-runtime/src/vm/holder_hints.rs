@@ -163,7 +163,7 @@ impl Vm {
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
     /// `object`: the value the hint recorded, for the hinted object itself. A write to its values
     /// empties the hint (`hold_values`), so none is tested here. `None` for any other receiver or name.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn own_constant_hint_hit(
         &self,
         index: u16,
@@ -224,7 +224,7 @@ impl Vm {
     /// words prove the hinted object, whatever site made the hint at that index: no atom compare.
     /// A swept prototype's record id is withheld, or its epoch advances, before another object may
     /// take the id, so a held hint never names another object.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn own_constant_word_operands(&self, index: u16) -> Option<(u64, u64)> {
         read_hint(&self.field.holder_hints.own, index, |hint| {
             Some((hint.holder.to_bits(), hint.value.to_bits()))

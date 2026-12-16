@@ -41,7 +41,8 @@ const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
 fn main() {
     // qcheck selects the freestanding crate directly. Its sources then
     // invalidate only that check, and the host needs no LLVM object.
-    if build_mode::BuildMode::configure() != build_mode::BuildMode::Check {
+    build_mode::configure();
+    if !build_mode::CHECK {
         build_replay_support();
     }
     discover_strict_link();

@@ -66,7 +66,7 @@ impl Vm {
     /// the method's bits, the collection epoch (a slot names the same cell while it is unchanged)
     /// and the realm, so a loop's later steps make three compares instead of reading the method's
     /// record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn proved_step_native(&self, method: Value, step: StepNative) -> bool {
         let proof = &self.proof.step_native[step as usize];
         (proof.method.get() == method.to_bits()
@@ -194,7 +194,7 @@ impl Vm {
     /// this realm's `%ArrayIteratorPrototype%.next` of an array iterator
     /// (`steps_as_array_iterator`), this realm's `Generator.prototype.next` of a generator
     /// that is not running (`steps_as_generator`), or another call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iteration_step(&self, iterator: Value, method: Value) -> IterationStep {
         match self.heap.iterator(iterator) {
             Some(record)
