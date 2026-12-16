@@ -198,13 +198,17 @@ impl Abstract {
 
     /// A named read from a String or a Number, which has no own property but a String's `length` and indices: the
     /// length an int32 at least 0, any other atom what its realm prototype (`String.prototype`, `Number.prototype`)
-    /// holds, read through its holder's site as from a record linked to it. `None` where `base` may be another value.
+    /// holds, read through its holder's site as from a record linked to it. A Lua string reads its metatable's
+    /// `__index`, the `string` library, and has no `length`. `None` where `base` may be another value.
     #[cold]
     fn primitive_load(&mut self, base: Slot, atom: Atom) -> Option<Slot> {
         let string = Type::language(ValueType::String);
         let holder = [(string, Holder::StringPrototype), (Type::NUMBER, Holder::NumberPrototype)]
             .into_iter()
             .find(|&(kind, _)| base.ty != Type::NEVER && base.ty.is_subtype(kind))?;
+        if holder.0 == string && self.typed_keys() {
+            return Some(if self.escaped() { Slot::ANY } else { self.string_library_load(atom) });
+        }
         if holder.0 == string && atom == self.objects.length {
             return crate::typed_ir::IntRange::bounds(0, i64::from(i32::MAX)).map(Slot::of_ints);
         }
@@ -213,6 +217,19 @@ impl Abstract {
         }
         let site = self.holder_site(holder.1);
         Some(self.site_load(site, atom, &mut Vec::new(), &[]))
+    }
+
+    /// The read of `atom` through a Lua string's metatable: the `string` library table the host binds, read as a
+    /// record of its own site, whose methods are its host rows. `ANY` where the host binds no such table.
+    #[cold]
+    fn string_library_load(&mut self, atom: Atom) -> Slot {
+        let Some(library) = self.host_global("string") else {
+            return Slot::ANY;
+        };
+        let &[site] = self.sites(library.value) else {
+            return Slot::ANY;
+        };
+        self.site_load(site, atom, &mut Vec::new(), &[])
     }
 
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads. A
