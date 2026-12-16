@@ -174,7 +174,7 @@ impl<W: Copy> Span<W> {
             inside,
             |s| {
                 let at = s.add(self.bytes, pos);
-                let byte = s.load_u8(Region::Fields.readonly(), at, -1);
+                let byte = s.load_u8(Region::HeapMeta.readonly(), at, -1);
                 super::integer::nibble(s, byte)
             },
             |s| s.constant(0),
