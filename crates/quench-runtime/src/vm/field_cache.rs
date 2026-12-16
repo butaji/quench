@@ -185,6 +185,21 @@ impl Vm {
         self.shape_property_lookup_cell(self.heap.get(value)?, class)
     }
 
+    /// The record a cached add of `atom` to `value` extends: an ordinary object's, or an array's
+    /// (a Lua table's) for a name that is neither an index nor a virtual field, which its
+    /// shape stores as an ordinary object's does.
+    pub(super) fn add_receiver(&self, value: Value, atom: Atom) -> Option<&Object> {
+        if let Some(object) = self.heap.ordinary_object(value) {
+            return Some(object);
+        }
+        let class = self.atom_class(atom);
+        let array = self.heap.array(value)?;
+        if class.contains(AtomClass::ARRAY_INDEX) {
+            return None;
+        }
+        self.shape_answers(array, class, ReceiverKind::Exotic)
+    }
+
     /// A function's shape answers what it stores, but not its restricted `caller` and
     /// `arguments`, which reflection computes (`AtomClass::RESTRICTED_FUNCTION_PROPERTY`),
     /// nor its `length`, function information a read prepares outside the shape

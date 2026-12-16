@@ -226,7 +226,7 @@ impl Vm {
         {
             return false;
         }
-        let Some(data) = self.heap.ordinary_object(object) else {
+        let Some(data) = self.add_receiver(object, atom) else {
             return false;
         };
         if !self.object_admits_cached_add(data) {
