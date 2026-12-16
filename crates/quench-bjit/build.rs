@@ -320,7 +320,7 @@ fn project_shards(
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(&path, &quench_stencil_key::tokens(source.as_bytes()));
+            digest.field(&path, &quench_stencil_key::RowSource::tokens(source));
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
