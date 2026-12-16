@@ -167,7 +167,7 @@ impl Vm {
                     key: PropertyKey::String(atom),
                     attributes,
                     ..
-                } if attributes == DEFAULT_DATA_ATTRIBUTES => atoms.push(atom),
+                } if attributes == AddAttributes::data(DEFAULT_DATA_ATTRIBUTES) => atoms.push(atom),
                 _ => return None,
             }
             current = parent;

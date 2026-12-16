@@ -282,7 +282,7 @@ mod tests {
             ShapeTransition::Add {
                 key,
                 slot: 0,
-                attributes,
+                attributes: crate::vm::AddAttributes::data(attributes),
             },
             1,
             None,
@@ -309,12 +309,12 @@ mod tests {
         let key = PropertyKey::string(Atom::from_raw(0));
         let (added, wrapped) = push_add_and_dictionary(&mut shapes, key, attributes);
         let child = if dictionary { wrapped } else { added };
-        let add = ShapeTransitionKey::Add(key, attributes);
+        let add = ShapeTransitionKey::Add(key, crate::vm::AddAttributes::data(attributes));
         index.insert(&mut shapes, root, add, child);
         assert!(index.slots().is_empty());
         assert_eq!(index.get(&shapes, root, add), Some(child));
         let second = PropertyKey::string(Atom::from_raw(1));
-        let other = ShapeTransitionKey::Add(second, attributes);
+        let other = ShapeTransitionKey::Add(second, crate::vm::AddAttributes::data(attributes));
         assert_eq!(index.get(&shapes, root, other), None);
         let (sibling, _) = push_add_and_dictionary(&mut shapes, second, attributes);
         index.insert(&mut shapes, root, other, sibling);
