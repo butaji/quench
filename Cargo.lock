@@ -2246,6 +2246,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-memo"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "quench-stack",
+ "tempfile",
+]
+
+[[package]]
 name = "quench-node"
 version = "0.1.0"
 dependencies = [
