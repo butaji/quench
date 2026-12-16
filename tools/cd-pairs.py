@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare matched CD primitives in JS and Lua with one C++ oracle per primitive."""
+"""Compare matched CD primitives in JS, Lua and optionally Wasm with one C++ oracle per primitive."""
 import argparse
 import hashlib
 import json
@@ -70,7 +70,12 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
+    if source.suffix == ".wasm":
+        # A process calls its sole exported scalar body directly.
+        allowed = allowed | {"quench_string_value_number"}
+        if reachable_edges(report) != 1 or len(symbols) != 2:
+            raise RuntimeError((source, "unexpected Wasm call graph"))
+    elif source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
         if source.stem in VECTORS:
             if reachable_edges(report):
@@ -300,6 +305,8 @@ def verify(q, stem, images, work, full, modes):
     failures = []
     for (args, expected), (_, oracle) in zip(cases(stem), cases(stem, full), strict=True):
         checked([images["cpp"], *args], expected)
+        if "wasm" in images:
+            checked([images["wasm"], *scalar_args(args)], expected)
         if not full:
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
@@ -355,7 +362,8 @@ def compile_all(q, stem, work, samples):
     for i in range(aot_metrics.COUNTS["compile"]):
         for lang in rotate(list(samples), i):
             image = work / f"{stem}-{lang}-{i}"
-            seconds, reason = build(q, stem, lang, image)
+            directory = work if lang == "wasm" else FIXTURES
+            seconds, reason = build(q, stem, lang, image, directory)
             if i and (lang in refused) != (seconds is None):
                 raise RuntimeError(f"inconsistent compile status for {stem}.{lang}")
             if seconds is None:
@@ -371,10 +379,19 @@ def rotate(items, i):
     return items[at:] + items[:at]
 
 
-def measure(q, stem, work, full, modes=MODES):
+def scalar_args(args):
+    """The Wasm export takes the lookup addend selected by argc in the other twins."""
+    return [str({(): 0, ("run",): 18000, ("run", "alt"): 9}[args])]
+
+
+def measure(q, stem, work, full, modes=MODES, wasm=None):
+    languages = ["cpp", "js", "lua"]
+    if wasm:
+        (work / f"{stem}.wasm").write_bytes(wasm.read_bytes())
+        languages.append("wasm")
     samples = {lang: {k: [] for k in ("compile", "startup", "rss", "runtime")}
-               for lang in ("cpp", "js", "lua")}
-    sources = {lang: hashlib.sha256((FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
+               for lang in languages}
+    sources = {lang: hashlib.sha256((wasm if lang == "wasm" else FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
                for lang in samples}
     images, refused = compile_all(q, stem, work, samples)
     failures = verify(q, stem, images, work, full, modes)
@@ -385,13 +402,14 @@ def measure(q, stem, work, full, modes=MODES):
         for i in range(count):
             for lang in rotate(list(images), i):
                 fresh = board.fresh_copy(str(images[lang]), work)
-                run = checked([fresh, *args], expected, peak=metric == "rss")
+                inputs = scalar_args(args) if lang == "wasm" else args
+                run = checked([fresh, *inputs], expected, peak=metric == "rss")
                 value = run.peak if metric == "rss" else run.seconds
                 if not value or value <= 0:
                     raise RuntimeError(f"missing {metric} for {lang}")
                 samples[lang][metric].append(value)
     metrics = {}
-    for lang in ("js", "lua"):
+    for lang in languages[1:]:
         if lang in refused:
             print(stem, lang, "refused", refused[lang], flush=True)
             continue
@@ -444,7 +462,10 @@ def main():
     mode.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
     parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
+    parser.add_argument("--wasm", type=Path, help="binary assembled from the selected lookup primitive's .wat")
     args = parser.parse_args()
+    if args.wasm and args.primitive not in LOOKUPS:
+        parser.error("--wasm requires a scalar lookup --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
@@ -454,7 +475,7 @@ def main():
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
-        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes)
+        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))

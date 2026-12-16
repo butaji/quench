@@ -42,7 +42,7 @@ impl<'a> NativeContext<'a> {
     pub fn array_like_values_rooted(&mut self, root: RootId) -> Result<Vec<RootId>, RootedError> {
         let result = self.vm.embedding_array_like_values(root);
         let roots = result.map_err(|error| self.error(error))?;
-        self.roots.extend(roots.iter().copied());
+        self.listed_roots().extend(roots.iter().copied());
         Ok(roots)
     }
 
@@ -50,7 +50,7 @@ impl<'a> NativeContext<'a> {
     pub fn own_keys_rooted(&mut self, root: RootId) -> Result<Vec<RootId>, RootedError> {
         let result = self.vm.embedding_own_keys(root);
         let roots = result.map_err(|error| self.error(error))?;
-        self.roots.extend(roots.iter().copied());
+        self.listed_roots().extend(roots.iter().copied());
         Ok(roots)
     }
 
@@ -93,7 +93,7 @@ impl<'a> NativeContext<'a> {
     ) -> Result<Vec<RootId>, RootedError> {
         let result = self.vm.embedding_non_index_own_keys(root, enumerable_only);
         let roots = result.map_err(|error| self.error(error))?;
-        self.roots.extend(roots.iter().copied());
+        self.listed_roots().extend(roots.iter().copied());
         Ok(roots)
     }
 
@@ -108,7 +108,7 @@ impl<'a> NativeContext<'a> {
             .vm
             .embedding_enumerable_own_keys(root, include_symbols, include_indices);
         let roots = result.map_err(|error| self.error(error))?;
-        self.roots.extend(roots.iter().copied());
+        self.listed_roots().extend(roots.iter().copied());
         Ok(roots)
     }
 
