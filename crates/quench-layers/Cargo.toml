@@ -15,7 +15,15 @@ path = "src/bin/quench-runtime.rs"
 
 [features]
 # The core's features, enabled on the core and the engine together (the engine's code is compiled for them).
-default = ["jit", "native-execution", "intl", "tzdb", "wasm"]
+default = [
+    "jit",
+    "native-execution",
+    "intl",
+    "tzdb",
+    "wasm",
+    "quench-runtime/default",
+    "quench-runtime-engine/default",
+]
 lane = ["quench-runtime/lane", "quench-runtime-engine/lane"]
 jit = ["lane", "quench-runtime/jit", "quench-runtime-engine/jit", "dep:quench-stencils"]
 native-execution = ["quench-runtime/native-execution", "quench-runtime-engine/native-execution"]

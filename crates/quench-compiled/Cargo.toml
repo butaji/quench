@@ -12,7 +12,7 @@ doctest = false
 test = false
 
 [features]
-default = ["jit", "native-execution"]
+default = ["jit", "native-execution", "quench-runtime/default", "quench-emit/default"]
 # The same features as quench-runtime's, which quench-runtime-engine enables together with its own.
 jit = ["quench-runtime/jit", "quench-emit/jit"]
 native-execution = ["quench-runtime/native-execution"]

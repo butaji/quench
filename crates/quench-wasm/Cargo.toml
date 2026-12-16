@@ -10,12 +10,16 @@ license = "MIT"
 doctest = false
 
 [features]
-default = ["jit"]
+default = ["jit", "quench-runtime/default"]
 jit = ["quench-runtime/jit"]
+text = ["dep:wast"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 wasmparser = "0.247"
+wast = { version = "247", optional = true }
+
+[dev-dependencies]
 wast = "247"
 
 [lints]

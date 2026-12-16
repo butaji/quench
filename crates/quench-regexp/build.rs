@@ -1,5 +1,8 @@
 //! Tabulates the inverse of case canonicalization for each mode (`canonical_preimages`).
 
+#[path = "../build_write.rs"]
+mod build_write;
+
 include!("src/canonical.rs");
 
 fn main() {
@@ -20,5 +23,6 @@ fn main() {
         tables.push_str("];\n");
     }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    std::fs::write(out.join("canonical_preimages.rs"), tables).expect("OUT_DIR is writable");
+    build_write::write_if_changed(&out.join("canonical_preimages.rs"), tables)
+        .expect("OUT_DIR is writable");
 }

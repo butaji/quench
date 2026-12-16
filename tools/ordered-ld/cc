@@ -8,17 +8,38 @@
 # find. Try the last resolution for this output, then resolve again from the actual symbols.
 # A changed resolution needs one corrective link. Unordered links go straight to cc.
 set -euo pipefail
-args=() order="" output="" previous=""
+args=() order="" output="" previous="" has_fuse_ld=0
 for argument in "$@"; do
     case $argument in
         -Wl,--symbol-ordering-file=*) order=${argument#-Wl,--symbol-ordering-file=} ;;
         *) args+=("$argument") ;;
     esac
+    case $argument in
+        -fuse-ld=*|-Wl,-fuse-ld=*) has_fuse_ld=1 ;;
+    esac
     [ "$previous" = -o ] && output=$argument
     previous=$argument
 done
+
+lld_flags() {
+    lld=()
+    [ "$(uname -s)" = Linux ] || return
+    [ "$has_fuse_ld" -eq 1 ] && return
+    if command -v ld.lld >/dev/null 2>&1; then
+        lld=(-fuse-ld=lld)
+        return
+    fi
+    local rustc_bin="${RUSTC:-rustc}" libdir="" gcc_ld=""
+    libdir=$("$rustc_bin" --print target-libdir 2>/dev/null) || return
+    gcc_ld="$(dirname "$libdir")/bin/gcc-ld"
+    if [ -x "$gcc_ld/ld.lld" ]; then
+        lld=("-B$gcc_ld/" -fuse-ld=lld)
+    fi
+}
+
 if [ -z "$order" ] || [ -z "$output" ]; then
-    exec cc "$@"
+    lld_flags
+    exec cc "${lld[@]}" "$@"
 fi
 resolved="$output.order"
 ordering=()

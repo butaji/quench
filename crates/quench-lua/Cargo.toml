@@ -31,7 +31,7 @@ quench-alloc = { path = "../quench-alloc" }
 libc = "0.2"
 
 [dev-dependencies]
-quench-wasm = { path = "../quench-wasm", default-features = false }
+quench-wasm = { path = "../quench-wasm", default-features = false, features = ["text"] }
 
 [lints]
 workspace = true

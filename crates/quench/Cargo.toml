@@ -13,7 +13,21 @@ name = "quench"
 path = "src/bin/quench.rs"
 
 [features]
-default = ["jit", "bundled-sources", "native-execution", "source", "intl", "tzdb", "wasm"]
+default = [
+    "jit",
+    "bundled-sources",
+    "native-execution",
+    "source",
+    "intl",
+    "tzdb",
+    "wasm",
+    "quench-runtime/default",
+    "quench-compiled/default",
+    "quench-emit/default",
+    "quench-layers/default",
+    "quench-lua/default",
+    "quench-wasm/default",
+]
 # Source entries use the interpreter and the host's native module and snapshot interfaces.
 # Static image support selects native-execution alone.
 source = ["native-execution", "quench-runtime/source", "quench-lua/lane"]
@@ -84,6 +98,9 @@ quench-alloc = { path = "../quench-alloc" }
 # Darwin reads the shared native OS facts directly; retain other platforms' backend.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 sysinfo = "0.32"
+
+[dev-dependencies]
+quench-wasm = { path = "../quench-wasm", default-features = false, features = ["text"] }
 
 [lints]
 workspace = true

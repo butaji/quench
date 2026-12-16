@@ -35,8 +35,8 @@ tier-stress = []
 
 [dependencies]
 quench-alloc = { path = "../quench-alloc" }
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
-serde_json = "1"
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std", "write", "write_core", "write_std", "coff", "pe", "xcoff"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 quench-macros = { path = "../quench-macros" }
 quench-stack = { path = "../quench-stack" }
 quench-rows = { path = "../quench-rows" }
@@ -44,7 +44,7 @@ quench-rows = { path = "../quench-rows" }
 quench-edge = { path = "../quench-edge" }
 quench-layout = { path = "../quench-layout" }
 quench-facts = { path = "../quench-facts" }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono = { version = "0.4", features = ["clock"] }
 chrono-tz = { version = "0.10", optional = true }
 oxc_allocator = { workspace = true }
 oxc_ast = { workspace = true }
@@ -78,13 +78,16 @@ libc = "0.2"
 # fdlibm atan is part of the shared binary64 Math rounding policy.
 libm = "=0.2.16"
 unicode-normalization = "0.1"
-# Feature pins, not used here. quench's dependencies (oxc_resolver, openssl, tracing)
-# enable more features on crates this one shares. Cargo resolves features per selected
-# package, so without these `-p quench-runtime` and `-p quench` built oxc, cranelift and
-# this crate twice under different hashes. `cargo tree -e features` on both selections must
-# list the same features for this crate's dependencies.
+# Feature pins, not used here. quench's dependencies (oxc_resolver, openssl, tracing,
+# turso_core, cranelift-object) enable more features on crates this one shares. Cargo resolves
+# features per selected package, so without these `-p quench-runtime` and `-p quench` built
+# oxc, cranelift and this crate twice under different hashes. `cargo tree -e features` on
+# both selections must list the same features for this crate's dependencies.
 serde = { version = "1", features = ["derive"] }
 indexmap = "2"
+bumpalo = { version = "3", features = ["collections", "allocator-api2"] }
+crossbeam-epoch = "0.9"
+either = "1"
 
 [build-dependencies]
 # Feature pin, not used by build.rs: quench's proc-macros enable syn "visit-mut", and
