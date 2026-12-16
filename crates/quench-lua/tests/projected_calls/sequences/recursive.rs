@@ -53,7 +53,7 @@ fn recursive_reads_observe_prior_writes_and_initial_contents() {
         let bodies = project(&source);
         let root = bodies[0].as_ref().unwrap();
         assert_eq!(
-            effects(root).any(|row| matches!(row, Effect::Abrupt)),
+            effects(root).any(|row| matches!(row, Effect::Abrupt(_))),
             abrupt,
             "{source}"
         );
@@ -88,7 +88,7 @@ fn private_counter_updates_do_not_widen_after_repeated_calls() {
             folded
         );
         if folded {
-            assert!(!effects(root).any(|row| matches!(row, Effect::Abrupt)));
+            assert!(!effects(root).any(|row| matches!(row, Effect::Abrupt(_))));
         }
     }
 }
@@ -122,7 +122,7 @@ fn repeated_literal_allocations_keep_distinct_links_and_nil() {
     let bodies = project(CHAIN);
     let root = bodies[0].as_ref().unwrap();
     assert!(effects(root).any(|row| matches!(row, Effect::Constant(n) if n.as_int()==Some(4321))));
-    assert!(!effects(root).any(|row| matches!(row, Effect::Abrupt)));
+    assert!(!effects(root).any(|row| matches!(row, Effect::Abrupt(_))));
     assert_eq!(bodies.iter().flatten().count(), 1);
 }
 
@@ -184,7 +184,7 @@ fn packed_calls_preserve_argument_order_and_delegated_tail_returns() {
                 .any(|row| matches!(row, Effect::Constant(n) if n.as_int() == Some(expected)))
         );
         assert_eq!(
-            effects(root).any(|row| matches!(row, Effect::Abrupt)),
+            effects(root).any(|row| matches!(row, Effect::Abrupt(_))),
             expected != 4
         );
     }

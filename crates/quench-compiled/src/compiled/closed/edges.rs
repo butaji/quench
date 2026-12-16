@@ -9,7 +9,7 @@ use quench_runtime::staged::closed_numbers::Absent;
 use quench_facts::host_edges::HostEdge;
 use quench_facts::thrown::Thrown;
 use quench_runtime::staged::closed_words::{self, AbsentNumbers};
-use quench_runtime::staged::proofs::{Host, TextPart, text_word};
+use quench_runtime::staged::proofs::{Host, Raised, TextPart, text_word};
 
 /// The caller's edges: calls the host edge `edge` over `arguments` (words of its parameters' wires), and returns its
 /// results in its declared order. A closed frame reaches the image's support imports only through this.
@@ -172,6 +172,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             Some(Host::ParseNumber { source, default }) => self.parse_number(stage, source, default),
             Some(Host::Concatenate(parts)) => self.concatenate(stage, parts),
             Some(Host::Assert { source, message, thrown }) => self.assert_value(stage, source, message, thrown),
+            Some(Host::Raise { raised, thrown }) => self.raise(stage, raised, thrown),
             _ => self.plans.host,
         }
     }
@@ -193,26 +194,52 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let (pass, fail) = (stage.builder.create_block(), closed_code::cold_block(stage.builder));
         closed_code::branch(stage.builder, holds, pass, fail);
         stage.builder.switch_to_block(fail);
-        self.raise_assertion(stage, message, thrown)?;
+        self.raise_message(stage, message, thrown)?;
         stage.builder.switch_to_block(pass);
         Some((word, Rep::Word))
     }
 
-    /// Raises the message of a failed assert through the throw edge, which never returns. The message's word is its kind's:
-    /// a Number's bits, else the word; with no message, the assertion text. An Error record message is refused.
-    fn raise_assertion(&mut self, stage: &mut Emit<'_, '_>, message: Option<Register>, thrown: Thrown) -> Option<()> {
-        let kind = thrown.kind()?;
-        let word = match (message, thrown) {
-            (None, _) => self.plans.assertion?,
+    /// A row that always raises (`Host::Raise`): throws its value through the throw edge. The block after the throw is
+    /// unreachable, so the row defines a placeholder on no path.
+    fn raise(&mut self, stage: &mut Emit<'_, '_>, raised: Raised, thrown: Thrown) -> Option<(ir::Value, Rep)> {
+        let message = match raised {
+            Raised::Value(register) => Some(register),
+            Raised::Text | Raised::Nil => None,
+        };
+        self.raise_message(stage, message, thrown)?;
+        let after = stage.builder.create_block();
+        stage.builder.switch_to_block(after);
+        Some((stage.constant(0), Rep::Static))
+    }
+
+    /// Raises a message of kind `thrown` through the throw edge (`throw_value`). Shared by an assert's failure and a raise.
+    fn raise_message(&mut self, stage: &mut Emit<'_, '_>, message: Option<Register>, thrown: Thrown) -> Option<()> {
+        let word = self.thrown_word(stage, message, thrown)?;
+        self.throw_value(stage, word, thrown.kind()?)
+    }
+
+    /// The word a throw of kind `thrown` passes: the message register's (a Number's bits, else the word), or with no
+    /// message the assertion text (`Thrown::Text`) or nil (`Thrown::Nil`). Kinds no throw edge names, and a Mixed value,
+    /// are refused.
+    fn thrown_word(&mut self, stage: &mut Emit<'_, '_>, message: Option<Register>, thrown: Thrown) -> Option<ir::Value> {
+        match (message, thrown) {
+            (None, Thrown::Text) => self.plans.assertion,
+            (None, Thrown::Nil) => Some(closed_code::absent(stage.builder, Absent::Undefined)),
+            (None, Thrown::Number | Thrown::ErrorRecord | Thrown::Other | Thrown::Mixed) => None,
             (Some(register), Thrown::Number) => {
                 let number = self.as_rep(stage, Operand::register(register), Rep::Float64)?;
-                stage.number_bits(number)
+                Some(stage.number_bits(number))
             }
-            (Some(register), Thrown::Text | Thrown::Other) => {
-                self.as_rep(stage, Operand::register(register), Rep::Word)?
+            (Some(register), Thrown::Text | Thrown::ErrorRecord | Thrown::Other) => {
+                self.as_rep(stage, Operand::register(register), Rep::Word)
             }
-            (Some(_), Thrown::ErrorRecord | Thrown::Mixed) => return None,
-        };
+            (Some(_), Thrown::Nil | Thrown::Mixed) => None,
+        }
+    }
+
+    /// Throws `word` of thrown kind `kind` through the throw edge, which never returns: the one emission of a throw the
+    /// closed frame makes (an assert's, a raise's). The block after it is unreachable.
+    fn throw_value(&mut self, stage: &mut Emit<'_, '_>, word: ir::Value, kind: i32) -> Option<()> {
         let kind = closed_code::constant(stage.builder, ir::types::I32, i64::from(kind));
         self.edge_call(stage, HostEdge::Throw, &[word, kind])?;
         closed_code::unreachable(stage.builder);

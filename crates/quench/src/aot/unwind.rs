@@ -371,12 +371,14 @@ pub(crate) enum Described<'a> {
 /// What an uncaught throw of `error`, of kind `kind`, prints.
 ///
 /// # Safety
-/// `error` must be the thrown word of kind `kind`: an error record, a string value, or a Number's bits.
+/// `error` must be the thrown word of kind `kind`: an error record, a string value, a Number's bits, or nil's word.
 pub(crate) unsafe fn describe<'a>(error: usize, kind: i32) -> Described<'a> {
     match kind {
         // SAFETY: the caller's contract: a string value's word.
         thrown_kind::TEXT => Described::Text(unsafe { super::edges::string_text(error as *const u8) }),
         thrown_kind::NUMBER => Described::Number(f64::from_bits(error as u64)),
+        // Nil prints as its text: `nil`.
+        thrown_kind::NIL => Described::Text(b"nil"),
         // SAFETY: the caller's contract: an error record.
         _ => {
             let (name, message) = unsafe { record(error) };

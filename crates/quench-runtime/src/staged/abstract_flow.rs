@@ -287,7 +287,7 @@ impl<'a> Flow<'a> {
             if let Some(proof) = frame.present.take() {
                 frame.present = self.follow_read(pc, frame, proof);
             }
-            self.escapes(block, frame, control);
+            self.escapes(block, pc, frame, control);
             self.literal_filled(frame, pc, end);
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));

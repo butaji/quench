@@ -3,6 +3,7 @@
 //! and the kinds each handler binds (`Flow::caught_targets`).
 use super::*;
 use quench_facts::thrown::{Caught, Thrown};
+use crate::staged::abstract_frame::Raised;
 use crate::staged::thrown::raised;
 use crate::bitset::BitSet;
 use crate::bytecode::ControlEdge;
@@ -28,7 +29,7 @@ impl Flow<'_> {
         }
         // An undecided assert may raise its message: it stays a may-raise row although its result is normal.
         if let Some(Effect::Assert { message, .. }) = effect {
-            let kinds = self.assert_kinds(pc, message);
+            let kinds = self.raised_kinds(pc, message.map_or(Raised::Text, Raised::Value));
             self.escape_kinds(block, Slot::ANY, kinds);
             return;
         }
@@ -45,16 +46,47 @@ impl Flow<'_> {
             (Some((_, _, calls)), Some(body)) => {
                 (calls.abrupt[body as usize], calls.abrupt_kinds[body as usize])
             }
+            (Some(_), None) => (Slot::ANY, self.callee_set_kinds(pc)),
             _ => (Slot::ANY, Caught::ALL),
         };
         self.escape_kinds(block, thrown, kinds);
         self.escape_edge_test(block, pc);
     }
 
-    /// The kinds an undecided assert at `pc` may raise: the message's kind where one is passed, else the assertion text's.
-    fn assert_kinds(&self, pc: usize, message: Option<crate::bytecode::Register>) -> Caught {
-        let Some(register) = message else {
-            return Caught::of(Thrown::Text);
+    /// The kinds a call at `pc` throws where its callee is a set of closures the solve names all of (`Effect::Callee`):
+    /// the join of the kinds of each of their bodies. Every other callee may throw any kind.
+    fn callee_set_kinds(&self, pc: usize) -> Caught {
+        match self.effect_at(pc) {
+            Some(Effect::Callee(slot)) => self.closure_kinds(slot).unwrap_or(Caught::ALL),
+            _ => Caught::ALL,
+        }
+    }
+
+    /// The join of `calls.abrupt_kinds` over the bodies of the closures `slot` names, where the solve names them all:
+    /// every site is a closure and the value holds no other kind of record (`closures`, `records`). `None` otherwise.
+    fn closure_kinds(&self, slot: Slot) -> Option<Caught> {
+        let (_, _, calls) = self.program.as_ref()?;
+        let stage = self.stage.borrow();
+        let functions = crate::staged::abstract_program::closures(&stage, slot)?;
+        if functions.is_empty() || !crate::staged::abstract_objects::records(&stage, slot) {
+            return None;
+        }
+        let kinds = calls
+            .abrupt_kinds
+            .iter()
+            .enumerate()
+            .filter(|(body, _)| functions.contains(&calls.source(*body as u32)))
+            .fold(Caught::NONE, |kinds, (_, &body)| kinds.join(body));
+        Some(kinds)
+    }
+
+    /// The kinds a raise at `pc` of `raised` throws: the kinds of the value its register holds before the row, the
+    /// assertion text's kind, or the kind nil has (`Other`). A register the solve does not type raises every kind.
+    fn raised_kinds(&self, pc: usize, raised: Raised) -> Caught {
+        let register = match raised {
+            Raised::Text => return Caught::of(Thrown::Text),
+            Raised::Nil => return Caught::of(Thrown::Nil),
+            Raised::Value(register) => register,
         };
         let slot = self.before.get(pc).and_then(Option::as_ref).map(|row| row.slots[register.index()]);
         slot.map_or(Caught::ALL, |slot| crate::staged::thrown::raised(&self.stage.borrow(), slot))
@@ -75,14 +107,15 @@ impl Flow<'_> {
         self.escape_kinds(block, record, Caught::of(Thrown::ErrorRecord));
     }
 
-    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
-    /// row always raises (`Effect::Abrupt`).
-    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+    /// Joins what the row at `pc` of `control` throws out of this function: the value a throw raises, or the kinds of
+    /// the value an always-raising row throws (`Effect::Abrupt`), whose word is unknown here.
+    pub(super) fn escapes(&mut self, block: usize, pc: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
         if let Some(AbstractControl::Raise(register)) = control {
             self.escape(block, frame.slot(register));
         }
-        if matches!(frame.effect, Some(Effect::Abrupt)) {
-            self.escape(block, Slot::ANY);
+        if let Some(Effect::Abrupt(raised)) = frame.effect {
+            let kinds = self.raised_kinds(pc, raised);
+            self.escape_kinds(block, Slot::ANY, kinds);
         }
     }
 

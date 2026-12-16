@@ -15,8 +15,10 @@ const TEXT_BIT: u8 = 1 << 1;
 const ERROR_RECORD_BIT: u8 = 1 << 2;
 /// The bit of any other kind in a `Caught` set.
 const OTHER_BIT: u8 = 1 << 3;
+/// The bit of the nil kind in a `Caught` set.
+const NIL_BIT: u8 = 1 << 4;
 /// Every kind's bit: the set of a value whose kind is unknown.
-const ALL_BITS: u8 = NUMBER_BIT | TEXT_BIT | ERROR_RECORD_BIT | OTHER_BIT;
+const ALL_BITS: u8 = NUMBER_BIT | TEXT_BIT | ERROR_RECORD_BIT | OTHER_BIT | NIL_BIT;
 
 /// The kind of a thrown value: a Number, a string, or an Error record the solve types (every site it may hold is an
 /// Error class's), else `Other`.
@@ -30,6 +32,8 @@ pub enum Thrown {
     ErrorRecord,
     /// Any other value, which no throw edge prints.
     Other,
+    /// Nil, which an `error()` with no argument raises (`Raised::Nil`); the throw edge passes `thrown_kind::NIL`.
+    Nil,
     /// A value that may be a Number and another kind, which no single kind names: a raise of it is refused where a
     /// throw edge passes its kind (`kind` is `None`).
     Mixed,
@@ -44,6 +48,7 @@ impl Thrown {
             Self::Text => (Some(thrown_kind::TEXT), TEXT_BIT),
             Self::ErrorRecord => (Some(thrown_kind::ERROR_RECORD), ERROR_RECORD_BIT),
             Self::Other => (None, OTHER_BIT),
+            Self::Nil => (Some(thrown_kind::NIL), NIL_BIT),
             Self::Mixed => (None, ALL_BITS),
         }
     }

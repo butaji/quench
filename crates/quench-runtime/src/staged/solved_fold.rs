@@ -188,7 +188,7 @@ fn signature(at: &RowAt<'_>) -> Option<Effects> {
         return Some(CallSig::EFFECTS);
     }
     match at.effect {
-        Some(Effect::Abrupt) => Some(Effects::MAY_THROW),
+        Some(Effect::Abrupt(_)) => Some(Effects::MAY_THROW),
         Some(
             Effect::Field { access: Access::Store(_), .. }
             | Effect::Element { write: Some(_), .. }
