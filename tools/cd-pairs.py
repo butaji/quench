@@ -17,7 +17,7 @@ import proc
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method")
-INCREMENTS = ("vector_increment", "vector_step")
+INCREMENTS = ("vector_increment", "vector_step", "vector_last")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload")
 INDEXED = ("vector_index", "vector_slot", "vector_key", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}

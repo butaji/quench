@@ -655,12 +655,17 @@ fn vector_increment_across_depths() {
         ("vector_step", include_str!("../../../quench-bench/primitives/cd/vector_step.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_step.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_step.wat")),
+        ("vector_last", include_str!("../../../quench-bench/primitives/cd/vector_last.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_last.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_last.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("last_idx = 1", "last_idx = 7").replace("last_idx + 1", "last_idx + 3");
         let changed = wasm.replace("(i32.const 4) (i32.const 1)", "(i32.const 4) (i32.const 7)")
+            .replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 7)")
+            .replace("(i32.const 4))) (i32.const 1)", "(i32.const 4))) (i32.const 3)")
             .replace("(i32.const 0))) (i32.const 1)", "(i32.const 0))) (i32.const 3)")
             .replace("(i32.load (local.get $v)) (i32.const 1)", "(i32.load (local.get $v)) (i32.const 3)");
         check_reduction(cap, "changed_increment", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 90)]);
@@ -673,6 +678,10 @@ fn scalar_replacement_requires_a_private_increment() {
     check_private_increment(js);
     let method = include_str!("../../../quench-bench/primitives/cd/vector_step.js");
     check_private_increment(method);
+    let last = include_str!("../../../quench-bench/primitives/cd/vector_last.js");
+    check_private_increment(last);
+    let observed = last.replace("last_idx + 1", "last_idx + 5").replace("v.last_idx", "v.last_idx; console.log(v.storage)");
+    check_increment_source(observed, true);
     let changed = method.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.replace("v.step();", "v.step(); v.step();"), true);
     check_increment_source(changed.replace("this.last_idx = this.", "console.log(1); this.last_idx = this."), true);

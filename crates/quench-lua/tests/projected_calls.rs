@@ -615,6 +615,10 @@ fn scalar_replacement_requires_a_private_increment() {
     check_private_increment(lua);
     let method = include_str!("../../../quench-bench/primitives/cd/vector_step.lua");
     check_private_increment(method);
+    let last = include_str!("../../../quench-bench/primitives/cd/vector_last.lua");
+    check_private_increment(last);
+    let observed = last.replace("last_idx + 1", "last_idx + 5").replace("v.last_idx", "v.last_idx print(v.storage)");
+    check_increment_source(observed, true);
     let changed = method.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.replace("v:step()", "v:step() v:step()"), true);
     check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);

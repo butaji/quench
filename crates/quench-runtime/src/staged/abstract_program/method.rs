@@ -204,14 +204,16 @@ impl Chain {
     fn apply(self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
         readers: &mut super::Readers, index: usize) -> Option<()> {
         let read = self.store.consumer(stage, source, body)?;
-        let path = self.element.map(|child| child.consumer(stage, source, body, self.origin.receiver, read));
-        let last = match path {
-            Some(Some((_, end))) => end,
-            Some(None) => return None,
-            None => read,
-        };
+        // An owned child cannot outlive its sole receiver. Without a proven
+        // element read, require the receiver to die at the named read itself.
+        // A later observable use (including a different key) fails private_uses.
+        let path = self.element.and_then(|child| {
+            let pair = child.consumer(stage, source, body, self.origin.receiver, read)?;
+            Some((child, pair))
+        });
+        let last = path.map_or(read, |(_, (_, end))| end);
         self.private_uses(program, source, body, last)?;
-        if let (Some(child), Some(Some(pair))) = (self.element, path) {
+        if let Some((child, pair)) = path {
             child.retire(stage, readers, (program, source), body, index, pair)?;
         }
         let pc = self.store.pc;
