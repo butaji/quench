@@ -851,6 +851,9 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_child_dead_loop", include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.wat")),
+        ("vector_child_chain", include_str!("../../../quench-bench/primitives/cd/vector_child_chain.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_chain.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_chain.wat")),
         ("vector_child_call", include_str!("../../../quench-bench/primitives/cd/vector_child_call.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_call.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_call.wat")),
@@ -1082,5 +1085,19 @@ fn scalar_helper_requires_a_silent_body() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_child_call.js");
     check_push(src, true);
     check_push(&src.replace("return 7", "console.log(1); return 7"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn scalar_calls_compose_only_through_proven_targets() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_chain.js");
+    check_push(src, true);
+    check_push(&src.replace("return base()", "const x = base(); return x"), true);
+    check_push(&src.replace("return base()", "const x = base(); return base()"), true);
+    check_push(&src.replace("return 7", "return base()"), false);
+    let nested = src.replace("return 7", "return inner()");
+    check_push(&format!("function inner() {{return 7;}}\n{nested}"), true);
+    check_push(&src.replace("return 7", "console.log(1); return 7"), false);
+    check_push(&src.replace("return base()", "console.log(1); return base()"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }
