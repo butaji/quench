@@ -12,7 +12,7 @@ impl<'a> NativeContext<'a> {
 
     pub(super) fn error(&mut self, error: JsError) -> RootedError {
         let error = RootedError::retain(self.vm, error);
-        self.roots.extend(error.exception);
+        self.listed_roots().extend(error.exception);
         error
     }
 
@@ -223,7 +223,7 @@ impl<'a> NativeContext<'a> {
     pub fn iterator_rooted(&mut self, source: RootId) -> Result<RootedIterator, RootedError> {
         let result = self.vm.embedding_iterator_record(source);
         let (iterator, next) = result.map_err(|error| self.error(error))?;
-        self.roots.extend([iterator, next]);
+        self.listed_roots().extend([iterator, next]);
         Ok(RootedIterator { iterator, next })
     }
 
@@ -370,13 +370,13 @@ impl<'a> NativeContext<'a> {
     /// Create an exact integer primitive without consulting the guest BigInt binding.
     pub fn bigint_rooted(&mut self, value: i128) -> RootId {
         let root = self.vm.bigint_rooted(value);
-        self.roots.push(root);
+        self.listed_roots().push(root);
         root
     }
 
     pub fn string_rooted(&mut self, text: &str) -> RootId {
         let root = self.vm.string_rooted(text);
-        self.roots.push(root);
+        self.listed_roots().push(root);
         root
     }
 
@@ -385,14 +385,14 @@ impl<'a> NativeContext<'a> {
     /// hashing a long decoded text to find no atom cost as much as copying it.
     pub fn decoded_string_rooted(&mut self, text: &str) -> RootId {
         let root = self.vm.decoded_string_rooted(text);
-        self.roots.push(root);
+        self.listed_roots().push(root);
         root
     }
 
     /// Create a JavaScript string from UTF-16 code units without Unicode-scalar loss.
     pub fn string_units_rooted(&mut self, units: &[u16]) -> RootId {
         let root = self.vm.string_units_rooted(units);
-        self.roots.push(root);
+        self.listed_roots().push(root);
         root
     }
 
