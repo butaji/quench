@@ -59,6 +59,10 @@ pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         frame.write(stage, register, value, frame.int_fact());
     }
     let taken = if matches!(phase, LoopPhase::Prep) {
+        // The bounded edge compares the counter directly. Neither the
+        // general row's remaining count nor its mode has a definition.
+        frame.discard_scratch(stage, window.remaining());
+        frame.discard_scratch(stage, window.mode());
         stage.not(within)
     } else {
         within

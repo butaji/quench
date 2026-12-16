@@ -533,6 +533,24 @@ fn nil_initializer_requires_a_terminal_miss() {
 }
 
 #[test]
+fn bounded_loop_drops_only_unused_window_facts() {
+    use quench_runtime::{bytecode::Op, staged::LoopWindow};
+    for (bounds, bounded) in [("1,n", true), ("1.5,n,0.5", false)] {
+        let source = format!("local n=arg[1] and 18000 or 0 local t=0 for i={bounds} do t=t+1 end print(t)");
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let (pc, prep) = program.function(0).instructions().enumerate()
+            .find(|(_, ins)| ins.op() == Op::CountedLoopPrep).unwrap();
+        let window = LoopWindow::from_base(prep.register_a());
+        let bodies = project(&source);
+        let row = bodies[0].as_ref().unwrap().before[pc + 1].as_ref().unwrap();
+        assert_ne!(row.slots[window.counter().index()], Slot::UNSET);
+        for reg in [window.remaining(), window.mode()] {
+            assert_eq!(row.slots[reg.index()] == Slot::UNSET, bounded, "{source}");
+        }
+    }
+}
+
+#[test]
 fn guarded_counted_sum_includes_skipped_steps() {
     for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
         let source = format!(
