@@ -105,6 +105,17 @@ fn lower_functions(
             &sections.function_imports,
             &sections.tags,
         ),
+        None if sections.code_section.as_ref().is_some_and(|span| span.len() <= 4096)
+            && sections.functions.len() == sections.bodies.len()
+            && sections.memories.len() == 1 && sections.memories[0].import.is_none()
+            && !sections.memories[0].ty.shared && !sections.memories[0].ty.memory64
+            && sections.globals.is_empty() && sections.data.is_empty() && sections.tags.is_empty()
+            && sections.function_imports.is_empty() && sections.tables.is_empty()
+            && sections.elements.is_empty() && sections.start.is_none() =>
+            Engine::lower_wasm_with_private_memory(
+                name, sections.lazy_code(bytes, sections.code_section.as_ref().unwrap()),
+                &sections.types, &sections.memories[0],
+            ),
         None => Engine::lower_wasm_module_for(
             name,
             sections.function_inputs()?,

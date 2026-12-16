@@ -926,11 +926,23 @@ fn vector_size_store_across_depths() {
 }
 
 #[test]
+fn vector_size_index_across_depths() {
+    check_first_index!("vector_size_index", 0, 9);
+    // The byte at the ninth destination changes exactly on visit nine.
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size_index.wat")
+        .replace("(call $size (local.get $v))", "(i32.load8_u offset=25 (local.get $v))");
+    across_depths(|cap| {
+        check_wasm(cap, &wasm, "reduce", &[([0], 0), ([8], 0), ([9], 7), ([18000], 7)]);
+    });
+}
+
+#[test]
 fn counted_field_uses_the_seed_and_signed_stride() {
     for (source, function) in [
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_call.lua"), 1),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua"), 1),
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_index.lua"), 1),
     ] {
         check_counted_field(source, function);
     }
@@ -967,6 +979,7 @@ fn counted_field_on_this_requires_a_stable_compared_loop() {
     for source in [
         include_str!("../../../quench-bench/primitives/cd/vector_size_call.js"),
         include_str!("../../../quench-bench/primitives/cd/vector_size_store.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_index.js"),
     ] {
         check_compared_field(source);
     }
@@ -974,13 +987,22 @@ fn counted_field_on_this_requires_a_stable_compared_loop() {
 
 #[test]
 fn vector_size_store_preserves_observed_elements() {
+    for (js, lua) in [
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_store.js"),
+         include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua")),
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_index.js"),
+         include_str!("../../../quench-bench/primitives/cd/vector_size_index.lua")),
+    ] {
+        check_store_observers(js, lua);
+    }
+}
+
+fn check_store_observers(js: &str, lua: &str) {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
     };
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_size_store.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua");
     for (output, discarded) in [
         (None, true),
         (Some("v.storage[1]"), false),

@@ -45,11 +45,30 @@ impl Command {
             }
             _ => return Err("expected at most one private initial Wasm page"),
         };
+        // This edge owns the instance for one invocation. A reusable
+        // instance can expose its memory even without a memory export.
+        let module = match module.replay.as_deref() {
+            Some(code) => crate::Engine::lower_memory_body(
+                "wasm-instance", code, module.types(), &module.memories[0], Some(index as usize),
+            ).map_err(|_| "invalid isolated Wasm entry")?,
+            None => module,
+        };
         Ok(Self {
             module,
             index,
             bytes,
         })
+    }
+
+    /// Run the same isolated body in the current runtime tier. No instance
+    /// handle escapes the call, including on a trap.
+    pub fn invoke<H: crate::Host>(&self, runtime: &mut crate::Runtime<H>, input: i32)
+        -> Result<Option<crate::WasmValue>, crate::JsError>
+    {
+        let instance = runtime.instantiate_wasm_module(&self.module)?;
+        let result = runtime.invoke_wasm(&instance, self.index, &[crate::WasmValue::I32(input)]);
+        runtime.release_wasm(instance);
+        result
     }
 
     pub fn program(&self) -> &ResidualProgram {

@@ -246,6 +246,7 @@ impl Round {
 /// in the first round never becomes one (inlining only adds operators and
 /// numeric locals), so a later round considers only the previous one's leaves.
 pub(super) struct LeafPlan<'m, 'a, I> {
+    pub(super) isolated: Option<usize>,
     name: &'m str,
     sources: &'m dyn SourceTable<'a, I>,
     bindings: Bindings<'m>,
@@ -273,6 +274,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         budget: usize,
     ) -> Result<Self, Diagnostic> {
         let mut plan = Self {
+            isolated: None,
             name,
             sources,
             bindings,
@@ -326,6 +328,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         facts: &PlanFacts,
     ) -> Self {
         Self {
+            isolated: None,
             name,
             sources,
             bindings,
@@ -382,6 +385,19 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         form: &Form,
         sink: &mut Sink<'_, 'a>,
     ) -> Result<(), Diagnostic> {
+        if self.isolated == Some(index) && form.length <= 128 {
+            let mut rows = Vec::with_capacity(form.length);
+            self.stream(self.rounds.len(), index, form, &mut |op| {
+                rows.push(op);
+                Ok(())
+            }).map_err(|halt| match halt {
+                Halt::Failed(err) => err,
+                Halt::Enough => unreachable!(),
+            })?;
+            if bounded::isolated(&rows, self.bindings.memories, sink)? {
+                return Ok(());
+            }
+        }
         let mut stream = bounded::Stream::default();
         match self.stream(self.rounds.len(), index, form, &mut |operator| {
             stream.push(operator, self.bindings.memories, sink).map_err(Halt::Failed)

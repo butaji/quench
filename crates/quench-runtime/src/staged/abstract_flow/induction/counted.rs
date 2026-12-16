@@ -291,8 +291,19 @@ impl super::super::Flow<'_> {
         &mut self, pc: usize, frame: &AbstractFrame,
     ) -> Option<(Register, Slot)> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
-        let &[read, update, write, exit] = self.code.get(pc..pc + 4)? else { return None };
+        // The same receiver field can supply the key before the update.
+        // Match the update once and carry its prior range to either read.
+        let at = if pc == 1 && self.code[0].op() == Op::GetField {
+            let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
+            if self.code[store].op() != Op::SetIndex { return None }
+            store + 1
+        } else { pc };
+        let &[read, update, write, exit] = self.code.get(at..at + 4)? else { return None };
         let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
+        if at != pc {
+            let FieldLookup::Atom { atom: key, base: owner, .. } = self.code[pc].field_lookup()? else { return None };
+            if owner != base || key != atom { return None }
+        }
         let receiver = match (base, write.op()) {
             (FieldBase::THIS, Op::SetThisFieldStrict) => None,
             (_, Op::SetField) if base.register_index()? == write.register_b() => Some(write.register_b()),
@@ -300,20 +311,21 @@ impl super::super::Flow<'_> {
         };
         if write.atom_index() != atom { return None }
         let Operation::Number(NumberOperation::Arithmetic(add)) =
-            decoded((update, &self.code[pc + 2..]), self.context, false, None)? else { return None };
+            decoded((update, &self.code[at + 2..]), self.context, false, None)? else { return None };
         if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
             || write.register_a() != add.destination || add.right.constant_index().is_none()
             || receiver.is_some_and(|r| [read.register_a(), add.destination].contains(&r))
         { return None }
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
-            && self.code.get(pc + 4)?.op() == Op::Return);
-        let (seed, visits) = if (pc == 0 || self.code[pc - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
+            && self.code.get(at + 4)?.op() == Op::Return);
+        let (seed, visits) = if (at == 0 || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[..pc], &self.before[..=pc], &frame.stored,
+                self.stage.get_mut(), &self.code[..at], &self.before[..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {
+            if at != pc { return None }
             let (call, visits) = self.counted_visits(pc, receiver?)?;
             let (_, seed) = calls.initial_read(
                 self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
@@ -324,6 +336,6 @@ impl super::super::Flow<'_> {
         let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
         let changes = frame.operand_slot(add.right)?.ty.int_range()?.multiply(IntRange::singleton(sign))?;
         let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
-        Some((read.register_a(), Slot::of_ints(prior)))
+        Some((self.code[pc].register_a(), Slot::of_ints(prior)))
     }
 }

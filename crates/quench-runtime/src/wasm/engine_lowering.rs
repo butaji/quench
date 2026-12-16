@@ -254,7 +254,27 @@ impl Engine {
             imports,
             tags,
         };
-        Self::lower_wasm_sources(name, function_types, &sources, None, declarations)
+        Self::lower_wasm_sources(name, function_types, &sources, None, declarations, None)
+    }
+
+    /// Keep a small, self-contained module's original operators available
+    /// for a later lifetime refinement. The same bytes supply both passes.
+    pub fn lower_wasm_with_private_memory(
+        name: &str, code: WasmLazyCode, types: &WasmTypes, memory: &WasmMemory,
+    ) -> Result<WasmModule, Diagnostic> {
+        let mut module = Self::lower_memory_body(name, &code, types, memory, None)?;
+        module.replay = Some(Rc::new(code));
+        Ok(module)
+    }
+
+    pub(crate) fn lower_memory_body(
+        name: &str, code: &WasmLazyCode, types: &WasmTypes, memory: &WasmMemory, isolated: Option<usize>,
+    ) -> Result<WasmModule, Diagnostic> {
+        let declarations = ModuleDeclarations {
+            types, memories: std::slice::from_ref(memory),
+            globals: &[], data: &[], tables: &[], elements: &[], imports: &[], tags: &[],
+        };
+        Self::lower_wasm_sources(name, code.callable_types(), &code, None, declarations, isolated)
     }
 
     /// A module whose functions lower on their first calls, for the interpreter: `code`
@@ -293,6 +313,7 @@ impl Engine {
             &sources,
             Some(code.clone()),
             declarations,
+            None,
         )
     }
 
@@ -304,13 +325,15 @@ impl Engine {
         sources: &dyn inline::SourceTable<'a, I>,
         lazy: Option<Rc<WasmLazyCode>>,
         declarations: ModuleDeclarations<'_>,
+        isolated: Option<usize>,
     ) -> Result<WasmModule, Diagnostic>
     where
         I: inline::Operators<'a>,
     {
         let mut signature_pool = check_module_declarations(name, declarations, function_types)?;
         let mut constants = ConstantPool::with([Constant::Number(0.0), Constant::Undefined]);
-        let plan = leaf_plan(name, sources, declarations, &signature_pool)?;
+        let mut plan = leaf_plan(name, sources, declarations, &signature_pool)?;
+        plan.isolated = isolated;
         let bindings = ModuleBindings {
             name,
             globals: declarations.globals,

@@ -206,7 +206,13 @@ impl Calls {
         stage.watch(super::readers::Location::InitialFields(producer));
         let fresh = self.fresh[producer as usize].as_ref()?;
         if !prefix.is_empty() {
-            let write = elements::ChildWrite::prove(stage, prefix, rows)?;
+            let write = if rows.len() <= prefix.len() {
+                let path = elements::ChildWrite::path(stage, prefix, rows)?;
+                if path.key_field()? != atom { return None }
+                path
+            } else {
+                elements::ChildWrite::prove(stage, prefix, rows)?
+            };
             if write.parent != site || write.atom == atom
                 || views::single(stage, fresh.field(stage, site, write.atom)?)? != write.child
             { return None }

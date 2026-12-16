@@ -151,28 +151,66 @@ pub(super) struct ChildWrite {
     pub(super) atom: Atom,
     pub(super) child: Site,
     register: Register,
+    key: Option<(Atom, Register)>,
 }
 
 impl ChildWrite {
-    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+    /// The key can read a second own field. Establish independence before
+    /// visiting the write so the induction range also reaches its operand.
+    pub(super) fn path(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
         let [load, setup @ .., store] = code else { return None };
         if load.op() != Op::GetField || store.op() != Op::SetIndex
             || code.iter().any(|i| i.returns_from_frame() || i.writes_current_this() || super::clobbers_receiver(stage, *i))
         { return None }
         let Effect::Field { base, atom, access: Access::Read(register, _) } = rows[0].as_ref()?.effect? else { return None };
-        if store.register_b() != register || setup.iter().any(|i| i.op() != Op::LoadConst || i.defined_register() == Some(register)) {
-            return None;
-        }
         let parent = views::single(stage, base)?;
         Store::own_literal(stage, parent, atom)?;
+        let next = rows.get(1)?.as_ref()?;
+        let child = views::single(stage, next.slots[register.index()])?;
+        stage.plain_indexed_literal(child)?;
+        if parent == child || store.register_b() != register { return None }
+        let (key, constants) = match setup {
+            [read, rest @ ..] if read.op() == Op::GetField => {
+                let Effect::Field { base, atom: field, access: Access::Read(dst, _) } = next.effect? else { return None };
+                if field == atom || views::single(stage, base)? != parent
+                    || dst == register || dst != store.register_c() { return None }
+                Store::own_literal(stage, parent, field)?;
+                (Some((field, dst)), rest)
+            }
+            _ => (None, setup),
+        };
+        for ins in constants {
+            let dst = ins.defined_register()?;
+            if ins.op() != Op::LoadConst || dst == register || key.is_some_and(|(_, r)| r == dst) {
+                return None;
+            }
+        }
+        Some(Self { parent, atom, child, register, key })
+    }
+
+    pub(super) fn key_field(&self) -> Option<Atom> {
+        self.key.map(|(field, _)| field)
+    }
+
+    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        let path = Self::path(stage, code, rows)?;
         let pc = code.len() - 1;
-        let child = Store::indexed(stage, pc, *store, rows[pc].as_ref()?)?.site;
-        (parent != child).then_some(Self { parent, atom, child, register })
+        let row = rows[pc].as_ref()?;
+        // A range proves a nonthrowing integer key, but cannot forward
+        // one particular element. Exact forwarding stays with Store.
+        let child = match (path.key, row.effect?) {
+            (Some((_, key)), Effect::Element { base, write: Some(value), .. }) => {
+                if !row.slots[key.index()].ty.is_int32() { return None }
+                super::super::fresh::exact_int(value)?;
+                views::single(stage, base)?
+            }
+            _ => Store::indexed(stage, pc, code[pc], row)?.site,
+        };
+        (path.child == child).then_some(path)
     }
 }
 
-// Keep all operand producers. Only the plain write and its dead base read
-// vanish. Whole-object observers and aliases subscribe to the same site.
+// Keep live operand producers. Only the plain write and dead reads vanish. Whole-object observers and aliases subscribe to the same site.
 #[cold]
 pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::ELEMENTS;
@@ -181,12 +219,20 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for (pc, ins) in source.code.iter().enumerate() {
             if ins.op() != Op::SetIndex { continue }
-            let Some(start) = source.code[..pc].iter().rposition(|i| i.op() != Op::LoadConst) else { continue };
+            let Some(last) = source.code[..pc].iter().rposition(|i| i.op() != Op::LoadConst) else { continue };
+            let start = if last > 0 && source.code[last].op() == Op::GetField
+                && source.code[last].register_a() == ins.register_c() { last - 1 } else { last };
             let Some(write) = ChildWrite::prove(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
             if (start+1..=pc).any(|at| body.leaders.contains(at))
                 || solution.readers.observers(write.child, ELEMENTS).next().is_some()
                 || !source.dead_at(program, body.source, pc + 1, write.register)
             { continue }
+            if let Some((field, dst)) = write.key
+                && source.dead_at(program, body.source, pc + 1, dst)
+            {
+                body.before[start + 1].as_mut().unwrap().effect = Some(Effect::Virtual);
+                solution.readers.retire_read(write.parent, field, (index, start + 1));
+            }
             body.before[start].as_mut().unwrap().effect = Some(Effect::Virtual);
             body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
             solution.readers.retire_read(write.parent, write.atom, (index, start));
