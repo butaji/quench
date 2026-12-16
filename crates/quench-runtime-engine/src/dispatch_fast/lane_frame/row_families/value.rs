@@ -5,10 +5,12 @@ use super::*;
 /// A value row may read `this` (the context word, else the frame's, `this_in_lane`, read lazily), and a
 /// capture row reads the running function's dense slots (its miss walks: `row_miss`) and stores through the
 /// lane's own store.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
+    _i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
     let (capture_slots, captures) = (
@@ -29,7 +31,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
 
 /// A `LoadCapture` past the running function's own scope reads through the lane's remembered walks
 /// (`Reads::of_captures`) before its walk miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
     if const { OP == quench_runtime::bytecode::index::LOAD_CAPTURE } {
         Reads::of_captures(cx)
@@ -48,10 +50,12 @@ fn operators_of<const OP: u16>(cx: *mut LaneContext) -> Option<*mut LaneContext>
 /// A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`); its operands
 /// may name a constant, a plain local or a capture, and a comparison pair its words leave is the VM's steady
 /// decision (`staged::step` over the comparison). Its `ToPropertyKey` answers through the names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn generic_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
+    _i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
     LaneFrame::<ACC> {
@@ -65,10 +69,12 @@ pub(super) fn generic_frame<const ACC: u8>(
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names
 /// its memory by register, which `wasm_memory_of` resolves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn wasm_memory_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
+    _i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
     // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
@@ -81,10 +87,12 @@ pub(super) fn wasm_memory_frame<const ACC: u8>(
 }
 
 /// A SIMD row reads and defines vector cells through the lane context's heap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn wasm_vector_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
+    _i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
     LaneFrame::<ACC> {
@@ -95,10 +103,11 @@ pub(super) fn wasm_vector_frame<const ACC: u8>(
 
 /// A `GetField` of a local slot reads the plain local its record names (`plain_local_operand`), which the
 /// row's base is; any other local leaves to the record's miss (`local_field_miss`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn local_object_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
@@ -115,10 +124,11 @@ pub(super) fn local_object_frame<const ACC: u8>(
 /// (`FLAG_WINDOW`) in an activation that holds an environment reads the window's locals. An env-free
 /// activation reads a Wasm activation's window locals, else its frame's, which a root body's frame does not
 /// hold. Other local accesses take the bare frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
+    _ip: super::super::Ip,
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {

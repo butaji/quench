@@ -67,7 +67,7 @@ pub(super) unsafe fn allocation_value(
 /// The frame `generated_row` steps opcode `OP`'s row over: the register file and the carried view, and
 /// the running frame's local slots where the row is a local one (`Decoder::Local`).
 /// The carried accumulator stands for the record's field B alone (`LaneFrame::accumulated`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn row_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
