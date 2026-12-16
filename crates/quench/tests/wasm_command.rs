@@ -314,3 +314,21 @@ fn last_byte_requires_the_saved_count_and_unit_stride() {
         compile(name, &variant, false);
     }
 }
+
+#[test]
+fn indexed_payload_is_evaluated_at_the_observed_byte() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_key_write.wat");
+    let last = compile("key-last", source, true);
+    for n in [0, 1, 9, 255, 256, 257, 18000, 65515] {
+        check(&last, n, Some(n & 255));
+    }
+    check(&last, 65516, None);
+    let first = source.replace("offset=20 (local.get $limit)", "(i32.const 21)");
+    check(&compile("key-first", &first, true), 9, Some(1));
+    let moved = source.replace("const 12) (i32.const 1)", "const 12) (i32.const 3)")
+        .replace("offset=20", "offset=22");
+    check(&compile("key-shift", &moved, true), 9, Some(11));
+    let other = source.replace(")) (i32.load offset=8 (local.get $this)))", ")) (i32.load offset=4 (local.get $this)))");
+    assert_ne!(other, source);
+    compile("key-other", &other, false);
+}

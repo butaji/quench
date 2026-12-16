@@ -3,7 +3,7 @@
 //! unchanged, including the back edge and its normal interrupt checks.
 use super::{BlockType, Diagnostic, Operator, Sink};
 use crate::wasm::I32BinaryOperator;
-use crate::staged::induction::UnitWrites;
+use crate::staged::induction::{IndexedValue, UnitWrites};
 
 const WINDOW: usize = 32;
 
@@ -302,6 +302,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
 /// Only constructed when the instance dies at return.
 struct Span<'s, 'a> {
     write: &'s [Operator<'a>],
+    value: IndexedValue<i32>,
     limit: i32,
     last: Option<u64>,
 }
@@ -325,7 +326,7 @@ impl<'s, 'a> Span<'s, 'a> {
         sink(If {
             blockty: BlockType::Empty,
         })?;
-        let I32Store8 { memarg } = self.write[5] else {
+        let I32Store8 { memarg } = self.write[self.write.len() - 1] else {
             unreachable!()
         };
         sink(I32Const { value: self.limit })?;
@@ -335,8 +336,21 @@ impl<'s, 'a> Span<'s, 'a> {
         // The zero-trip branch dominates this replay. The range check
         // above proves that the last address fits and cannot wrap.
         if let Some(offset) = self.last {
-            sink(count)?;
-            sink(self.write[4].clone())?;
+            sink(count.clone())?;
+            match self.value {
+                IndexedValue::Constant(value) => sink(I32Const { value })?,
+                IndexedValue::Key => {
+                    // The index cell still holds the seed. Compute the
+                    // final key before store8 truncates it to a byte.
+                    for op in &self.write[..2] {
+                        sink(op.clone())?;
+                    }
+                    sink(count)?;
+                    sink(I32Add)?;
+                    sink(I32Const { value: 1 })?;
+                    sink(I32Sub)?;
+                }
+            }
             sink(I32Store8 { memarg: wasmparser::MemArg { offset, ..memarg } })?;
         }
         Ok(())
@@ -496,7 +510,19 @@ pub(super) fn isolated<'a>(
         I32Load { memarg: index },
         LocalGet { local_index: b },
         I32Add,
-        I32Const { .. },
+        rest @ ..,
+    ] = body
+    else {
+        return Ok(false);
+    };
+    let (value, remaining) = match rest {
+        [I32Const { value }, tail @ ..] => (IndexedValue::Constant(*value), tail),
+        [LocalGet { local_index }, I32Load { memarg }, tail @ ..]
+            if local_index == a && memarg.memory == index.memory && memarg.offset == index.offset =>
+            (IndexedValue::Key, tail),
+        _ => return Ok(false),
+    };
+    let [
         I32Store8 { memarg: byte },
         LocalGet { local_index: dst },
         _,
@@ -506,10 +532,11 @@ pub(super) fn isolated<'a>(
         _,
         End,
         ..,
-    ] = body
+    ] = remaining
     else {
         return Ok(false);
     };
+    let after_write = body.len() - remaining.len() + 1;
     let [memory] = memories else { return Ok(false) };
     if memory.import.is_some()
         || memory.ty.shared
@@ -517,11 +544,11 @@ pub(super) fn isolated<'a>(
         || byte.offset == 0
         || [a, b, dst] != [param; 3]
         || index.offset != load.offset
-        || body.len() != 26
+        || remaining.len() != 14
     {
         return Ok(false);
     }
-    let reduced: Vec<_> = body[..7].iter().chain(&body[13..]).cloned().collect();
+    let reduced: Vec<_> = body[..7].iter().chain(&body[after_write..]).cloned().collect();
     let Some(update) = Countdown::prove(&reduced, memories) else {
         return Ok(false);
     };
@@ -569,7 +596,8 @@ pub(super) fn isolated<'a>(
     update.emit(
         sink,
         Some(Span {
-            write: &body[7..13],
+            write: &body[7..after_write],
+            value,
             last: addresses.last,
             limit,
         }),

@@ -293,7 +293,10 @@ impl super::super::Flow<'_> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
         // The same receiver field can supply the key before the update.
         // Match the update once and carry its prior range to either read.
-        let at = if pc == 1 && self.code[0].op() == Op::GetField {
+        let at = if (pc == 1 || pc == 2) && self.code[0].op() == Op::GetField
+            && self.code.get(2)?.op() == Op::GetField && self.code.get(3)?.op() == Op::SetIndex {
+            4
+        } else if pc == 1 && self.code[0].op() == Op::GetField {
             let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
             if self.code[store].op() != Op::SetIndex { return None }
             store + 1
@@ -355,7 +358,7 @@ impl super::super::Flow<'_> {
     /// A lower bound on the original limit at the read proves that the
     /// first visit took place. Never use the widened counter at loop exit.
     #[cold]
-    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::Value)> {
+    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
         use crate::bytecode::Op;
         use crate::staged::{Invocation, abstract_frame::Effect};
         let previous = pc.checked_sub(1)?;

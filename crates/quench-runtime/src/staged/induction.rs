@@ -218,3 +218,27 @@ impl UnitWrites {
         first_key.checked_sub(first_limit)
     }
 }
+
+/// A repeated store can vary between visits while remaining a pure
+/// function of its key. Resolve the key only at an observed element.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum IndexedValue<T> {
+    Constant(T),
+    Key,
+}
+
+impl<T> IndexedValue<T> {
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> IndexedValue<U> {
+        match self {
+            Self::Constant(value) => IndexedValue::Constant(f(value)),
+            Self::Key => IndexedValue::Key,
+        }
+    }
+
+    pub(crate) fn at(self, key: impl FnOnce() -> T) -> T {
+        match self {
+            Self::Constant(value) => value,
+            Self::Key => key(),
+        }
+    }
+}
