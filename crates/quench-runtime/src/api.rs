@@ -1,5 +1,6 @@
 use crate::vm::Vm;
-use crate::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
+mod first_realm;
+pub(crate) use first_realm::FirstRealm;
 use crate::vm::builtins::RealmScope;
 use crate::vm::engine_calls::EngineVm;
 use crate::{Diagnostic, Engine, Host, JsError, ResidualProgram, RootId, Value};
@@ -159,7 +160,7 @@ impl<H: Host> Runtime<H> {
     pub fn load_ahead_images(&mut self, images: crate::AheadImages) -> Result<(), String> {
         self.vm.load_ahead_images(images)
     }
-    /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
+    /// Choose how JavaScript and Wasm functions execute; see [`crate::ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {
         self.vm.set_execution_mode(mode);
         if mode.compiles() {
@@ -481,50 +482,4 @@ pub fn wrapper_origin(prefix: &str) -> Option<(u32, u32)> {
     )
     .ok()?;
     Some((lines, columns))
-}
-
-/// A single-use borrow issued only while constructing an entry, before the VM has escaped.
-pub(crate) struct FirstRealm<'a>(&'a mut Vm);
-
-impl<'a> FirstRealm<'a> {
-    pub(crate) fn into_vm(self) -> &'a mut Vm {
-        self.0
-    }
-}
-
-impl<H: Host> EntryRuntime<H> {
-    /// Execute an owned chunk with host-provided globals and no job drain.
-    pub fn run_bare(
-        host: H,
-        program: impl Into<Rc<ResidualProgram>>,
-        mode: ExecutionMode,
-        memory: MemoryPolicy,
-        teardown: Teardown,
-    ) -> Result<(), JsError> {
-        Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run(program.into(), RealmScope::Bare, false)
-        })
-    }
-
-    /// Execute a script in a new complete realm and drain its jobs.
-    pub fn run_script(
-        host: H,
-        program: impl Into<Rc<ResidualProgram>>,
-        mode: ExecutionMode,
-        memory: MemoryPolicy,
-        teardown: Teardown,
-    ) -> Result<(), JsError> {
-        Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run(program.into(), RealmScope::Complete, true)
-        })
-    }
-}
-
-impl FirstRealm<'_> {
-    fn run(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
-        self.0.check_entry(&program)?;
-        let vm = self.install(&program, scope)?;
-        vm.run_main(&program, drain).map(drop)
-    }
 }

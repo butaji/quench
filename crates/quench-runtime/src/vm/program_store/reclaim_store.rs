@@ -156,7 +156,7 @@ impl ProgramStore {
         }
     }
 
-    pub(crate) fn reset(&mut self, main: Rc<ResidualProgram>) -> ProgramId {
+    pub(in crate::vm) fn discard_programs(&mut self) {
         self.global_eval_programs.clear();
         self.direct_eval_programs.clear();
         self.strict_direct_eval_code.clear();
@@ -170,12 +170,16 @@ impl ProgramStore {
         if let Some(diagnostics) = &mut self.js_jit_diagnostics {
             diagnostics.clear();
         }
+    }
+
+    /// Construction, replacement and snapshot restore all publish slot zero first.
+    pub(in crate::vm) fn insert_main(&mut self, main: Rc<ResidualProgram>) {
         let module = main.is_module();
-        let id = self.insert_shared(main).unwrap_or(ProgramId::MAIN);
-        if module && let Some(entry) = self.entry_mut(id) {
+        let id = self.insert_shared(main);
+        debug_assert_eq!(id, Some(ProgramId::MAIN));
+        if module && let Some(entry) = self.entry_mut(ProgramId::MAIN) {
             entry.module = true;
         }
-        id
     }
 
     #[quench_macros::test_visible]

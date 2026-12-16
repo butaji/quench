@@ -8,14 +8,12 @@
 //! `this` or `new.target`. The analyses then run over an empty body, and each run compiles as
 //! the statements would in the whole body.
 use oxc_ast::ast::{
-    AssignmentExpression, AssignmentTarget, Expression, Function, IdentifierReference,
-    ImportExpression, ImportMeta, NewTarget, PrivateFieldExpression, PrivateInExpression, Program,
-    RegExpLiteral, SimpleAssignmentTarget, Statement, Super, TaggedTemplateExpression,
-    ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression,
+    AssignmentExpression, AssignmentTarget, Expression, Function, IdentifierReference, Program,
+    SimpleAssignmentTarget, Statement, UnaryExpression, UnaryOperator, UpdateExpression,
 };
-use oxc_ast_visit::{Visit, walk};
 
 use super::FunctionCompiler;
+use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 
 /// The least body, in bytes of source, that streams: below it the tree is small.
 pub(in crate::compile) const STREAM_MIN_BODY: u32 = 256 << 10;
@@ -99,13 +97,11 @@ pub(super) fn streamable_start(program: &Program<'_>) -> Option<u32> {
 
 /// Whether `statements` leave every function-wide analysis of their body unchanged.
 fn straight_line(statements: &[Statement<'_>]) -> bool {
-    let mut check = StraightLine { fine: true };
     statements.iter().all(|statement| {
         let Statement::ExpressionStatement(statement) = statement else {
             return false;
         };
-        check.visit_expression(&statement.expression);
-        check.fine
+        !ast_visit::visit_expression(&mut StraightLine, &statement.expression)
     })
 }
 
@@ -144,77 +140,57 @@ pub(super) fn body_streams(
 }
 
 /// Whether expressions leave every function-wide analysis of their body unchanged.
-struct StraightLine {
-    fine: bool,
-}
+struct StraightLine;
 
-impl<'a> Visit<'a> for StraightLine {
-    stop_at_nested_scopes!(fine = false);
-    fn visit_this_expression(&mut self, _: &ThisExpression) {
-        self.fine = false;
+impl<'a> AstVisitor<'a> for StraightLine {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::IdentifierReference,
+            AstKind::AssignmentExpression,
+            AstKind::UpdateExpression,
+            AstKind::UnaryExpression,
+        ])
+        .with_stop(AstMask::NESTED_SCOPES.or(AstMask::of(&[
+            AstKind::ThisExpression,
+            AstKind::Super,
+            AstKind::NewTarget,
+            AstKind::ImportMeta,
+            AstKind::ImportExpression,
+            AstKind::TaggedTemplateExpression,
+            AstKind::RegExpLiteral,
+            AstKind::PrivateFieldExpression,
+            AstKind::PrivateInExpression,
+        ])))
     }
-    fn visit_super(&mut self, _: &Super) {
-        self.fine = false;
+
+    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) -> WalkControl {
+        WalkControl::stop_if(matches!(identifier.name.as_str(), "arguments" | "eval"))
     }
-    fn visit_new_target(&mut self, _: &NewTarget) {
-        self.fine = false;
-    }
-    fn visit_import_meta(&mut self, _: &ImportMeta) {
-        self.fine = false;
-    }
-    fn visit_import_expression(&mut self, _: &ImportExpression<'a>) {
-        self.fine = false;
-    }
-    fn visit_tagged_template_expression(&mut self, _: &TaggedTemplateExpression<'a>) {
-        self.fine = false;
-    }
-    fn visit_reg_exp_literal(&mut self, _: &RegExpLiteral<'a>) {
-        self.fine = false;
-    }
-    fn visit_private_field_expression(&mut self, _: &PrivateFieldExpression<'a>) {
-        self.fine = false;
-    }
-    fn visit_private_in_expression(&mut self, _: &PrivateInExpression<'a>) {
-        self.fine = false;
-    }
-    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
-        if matches!(identifier.name.as_str(), "arguments" | "eval") {
-            self.fine = false;
-        }
-    }
-    fn visit_assignment_expression(&mut self, expression: &AssignmentExpression<'a>) {
-        if !matches!(
+
+    fn visit_assignment_expression(&mut self, expression: &AssignmentExpression<'a>) -> WalkControl {
+        WalkControl::stop_if(!matches!(
             expression.left,
             AssignmentTarget::StaticMemberExpression(_)
                 | AssignmentTarget::ComputedMemberExpression(_)
-        ) {
-            self.fine = false;
-            return;
-        }
-        walk::walk_assignment_expression(self, expression);
+        ))
     }
-    fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) {
-        if !matches!(
+
+    fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) -> WalkControl {
+        WalkControl::stop_if(!matches!(
             expression.argument,
             SimpleAssignmentTarget::StaticMemberExpression(_)
                 | SimpleAssignmentTarget::ComputedMemberExpression(_)
-        ) {
-            self.fine = false;
-            return;
-        }
-        walk::walk_update_expression(self, expression);
+        ))
     }
-    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
-        if expression.operator == UnaryOperator::Delete
-            && matches!(
-                expression.argument.without_parentheses(),
-                Expression::Identifier(_)
-            )
-        {
-            self.fine = false;
-            return;
-        }
-        walk::walk_unary_expression(self, expression);
+
+    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) -> WalkControl {
+        WalkControl::stop_if(
+            expression.operator == UnaryOperator::Delete
+                && matches!(
+                    expression.argument.without_parentheses(),
+                    Expression::Identifier(_)
+                ),
+        )
     }
 }
 

@@ -52,7 +52,7 @@ pub(in crate::compile) fn function_tree_facts(
             error: None,
         },
     };
-    walk.visit_program(program);
+    ast_visit::visit_program(&mut walk, program);
     FunctionTreeFacts {
         functions: walk.functions,
         restricted_assignment: walk.restricted.found,
@@ -102,8 +102,20 @@ pub(super) fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool
         .any(|directive| directive.directive == "use strict")
 }
 
-impl<'a> Visit<'a> for FunctionTreeWalk {
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+impl<'a> AstVisitor<'a> for FunctionTreeWalk {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::Function,
+            AstKind::ArrowFunctionExpression,
+            AstKind::FormalParameters,
+            AstKind::IdentifierReference,
+            AstKind::AssignmentExpression,
+            AstKind::UpdateExpression,
+            AstKind::UnaryExpression,
+        ])
+    }
+
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) -> WalkControl {
         self.functions += 1;
         let own_strict = function
             .body
@@ -121,11 +133,15 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         self.parameters.in_parameters = false;
         self.parameters.async_parameters = function.r#async;
         self.parameters.yield_parameters_forbidden = function.generator;
-        walk::walk_function(self, function, flags);
+        ast_visit::walk_function(self, function, flags);
         self.restore(enclosing);
+        WalkControl::Skip
     }
 
-    fn visit_arrow_function_expression(&mut self, function: &ArrowFunctionExpression<'a>) {
+    fn visit_arrow_function_expression(
+        &mut self,
+        function: &ArrowFunctionExpression<'a>,
+    ) -> WalkControl {
         self.functions += 1;
         let own_strict = match &function.body {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => has_use_strict(&body.directives),
@@ -143,18 +159,23 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         self.parameters.in_parameters = false;
         self.parameters.async_parameters = function.r#async;
         self.parameters.yield_parameters_forbidden = false;
-        walk::walk_arrow_function_expression(self, function);
+        ast_visit::walk_arrow_function_expression(self, function);
         self.restore(enclosing);
+        WalkControl::Skip
     }
 
-    fn visit_formal_parameters(&mut self, params: &FormalParameters<'a>) {
+    fn visit_formal_parameters(&mut self, params: &FormalParameters<'a>) -> WalkControl {
         let previous = self.parameters.in_parameters;
         self.parameters.in_parameters = true;
-        walk::walk_formal_parameters(self, params);
+        ast_visit::walk_formal_parameters(self, params);
         self.parameters.in_parameters = previous;
+        WalkControl::Skip
     }
 
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> WalkControl {
         let parameters = &mut self.parameters;
         let name = identifier.name.as_str();
         if name == "yield"
@@ -166,10 +187,10 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
             parameters.error =
                 Some("SyntaxError: await identifier is not allowed in async parameters".into());
         }
-        walk::walk_identifier_reference(self, identifier);
+        WalkControl::Continue
     }
 
-    fn visit_assignment_expression(&mut self, expression: &AssignmentExpression<'a>) {
+    fn visit_assignment_expression(&mut self, expression: &AssignmentExpression<'a>) -> WalkControl {
         if self.restricted.strict
             && let Some(name) = expression
                 .left
@@ -178,20 +199,20 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         {
             self.restricted.found.get_or_insert(name);
         }
-        walk::walk_assignment_expression(self, expression);
+        WalkControl::Continue
     }
 
-    fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) {
+    fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) -> WalkControl {
         if self.restricted.strict
             && let Some(name) =
                 StrictRestrictedAssignmentEarlyError::restricted_target(&expression.argument)
         {
             self.restricted.found.get_or_insert(name);
         }
-        walk::walk_update_expression(self, expression);
+        WalkControl::Continue
     }
 
-    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) -> WalkControl {
         if self.restricted.strict
             && expression.operator == oxc_syntax::operator::UnaryOperator::Delete
             && let Expression::Identifier(identifier) = &expression.argument
@@ -200,6 +221,6 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         {
             self.restricted.found.get_or_insert(name);
         }
-        walk::walk_unary_expression(self, expression);
+        WalkControl::Continue
     }
 }

@@ -178,6 +178,26 @@ fn observe_trace<'a>(
     Ok(())
 }
 
+// lld keeps input order within a wildcard. Bound that reordering without a
+// separate scan of the input sections for every constant.
+const SELECTORS_PER_GROUP: usize = 16;
+
+fn write_selectors(mut output: impl Write, entries: &[&str]) -> io::Result<()> {
+    let mut used = 0;
+    for entry in entries {
+        // The standalone boundary is a comment, even at the end of a full group.
+        if entry.starts_with('.') {
+            if used == SELECTORS_PER_GROUP {
+                writeln!(output, ") *(")?;
+                used = 0;
+            }
+            used += 1;
+        }
+        writeln!(output, "{entry}")?;
+    }
+    Ok(())
+}
+
 /// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
 fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
@@ -197,9 +217,7 @@ fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool])
         }
         let name = region.name();
         writeln!(output, "{name} : {{ *(")?;
-        for entry in entries {
-            writeln!(output, "{entry}")?;
-        }
+        write_selectors(&mut output, entries)?;
         writeln!(output, ") *({name} {name}.*) }}")?;
     }
     writeln!(output, "}}")
@@ -231,6 +249,21 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_group_ends_only_when_another_selector_follows() {
+        let mut entries = vec![".rodata.first"; SELECTORS_PER_GROUP];
+        entries.push("/* standalone .rodata */");
+        let render = |entries: &[&str]| {
+            let mut output = Vec::new();
+            write_selectors(&mut output, entries).unwrap();
+            String::from_utf8(output).unwrap()
+        };
+        let prefix = render(&entries);
+        assert!(!prefix.contains(") *("));
+        entries.push(".rodata.next");
+        assert_eq!(render(&entries), format!("{prefix}) *(\n.rodata.next\n"));
+    }
 
     #[test]
     fn first_touch_within_each_region() {

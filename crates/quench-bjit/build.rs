@@ -367,7 +367,10 @@ fn family_inputs(
                     .unwrap_or_else(|| sources::watched(manifest_dir()))
             });
         }
-        let sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
+        let mut sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
+        for (_, path) in family.inactive_leaves() {
+            sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
+        }
         let mut digest = cache::Inputs::new();
         for source in sources.into_iter().chain(dependencies) {
             files.add(&mut digest, source);

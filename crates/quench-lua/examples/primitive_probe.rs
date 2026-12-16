@@ -2,7 +2,7 @@
 //! Build with --no-default-features --features lane,quench-runtime/source.
 //! This is a diagnostic embedding, not the CLI used for startup or RSS scores.
 use quench_lua::{compiler, stdlib::LuaHost};
-use quench_runtime::{Engine, EntryRuntime, ExecutionMode, MemoryPolicy, Runtime, SystemHost, Teardown};
+use quench_runtime::{Engine, EntryRuntime, ExecutionMode, MemoryPolicy, SystemHost, Teardown};
 
 #[path = "../../cli_unwind.rs"]
 mod cli_unwind;
@@ -43,9 +43,11 @@ fn main() {
             .iter()
             .map(|arg| WasmValue::I32(arg.parse().unwrap()))
             .collect();
-        let mut runtime = EntryRuntime::new(Runtime::new(SystemHost), MODE, MEMORY, Teardown::Free);
-        let instance = runtime.instantiate_wasm_module(&module).unwrap();
-        match runtime.invoke_wasm(&instance, entry.index, &args).unwrap() {
+        let result = EntryRuntime::with_wasm_module(
+            SystemHost, &module, MODE, MEMORY, Teardown::Free,
+            |runtime, instance| runtime.invoke_wasm(instance, entry.index, &args),
+        ).unwrap();
+        match result {
             Some(WasmValue::I32(value)) => println!("{value}"),
             Some(WasmValue::I64(value)) => println!("{value}"),
             Some(WasmValue::F64(bits)) => println!("{}", f64::from_bits(bits)),

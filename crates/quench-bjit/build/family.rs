@@ -13,21 +13,26 @@ macro_rules! dependencies {
         }
 
         impl Family {
-            /// JS module switches only add inputs. Discover each leaf once,
-            /// including the numeric root with every numeric leaf.
+            /// Discover the shared numeric root once with all its additive leaves.
             pub(super) fn components(self) -> Vec<Self> {
                 let Self::Js(m) = self else { return vec![self] };
                 let mut parts = Vec::new();
                 if m.heap {
                     parts.push(Self::heap());
                 }
-                if m.numeric && !($(m.$module)||+) {
-                    parts.push(Self::Js(Modules { numeric: true, ..Modules::default() }));
+                if m.numeric {
+                    parts.push(Self::Js(Modules { heap: false, numeric: true, $($module: true,)+ }));
                 }
-                $(if m.$module {
-                    parts.push(Self::Js(Modules { numeric: true, $module: true, ..Modules::default() }));
-                })+
                 parts
+            }
+
+            /// Only the dispatcher's own module paths are conditional. Keep
+            /// every other input rustc found, including transitive dependencies.
+            pub(super) fn inactive_leaves(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+                [$(
+                    matches!(self, Self::Js(m) if m.numeric && !m.$module)
+                        .then_some(($label, $path)),
+                )+].into_iter().flatten()
             }
         }
 
@@ -125,7 +130,8 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
     let guard = Family::number(GUARD);
     let add = Family::number(ADD);
     let mixed = guard.join(add).join(Family::heap());
-    assert_eq!(mixed.components(), [Family::heap(), add, guard]);
+    assert_eq!(mixed.components(), [Family::heap(), add.components()[0]]);
+    assert_eq!(add.components(), guard.components());
     assert_eq!(guard.join(Family::number(UNBOX)), guard);
     assert_eq!(mixed, Family::heap().join(add.join(guard)));
     assert_eq!(mixed.name(), "numeric_heap_arith_guard");
@@ -133,7 +139,7 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
 }
 
 #[test]
-fn discovery_components_recompose_every_selection() {
+fn discovery_projects_every_module_selection() {
     use std::collections::BTreeSet;
     let leaves: BTreeSet<_> = (0..=u8::MAX).map(Family::number).collect();
     let mut selections = BTreeSet::from([Family::heap()]);
@@ -144,7 +150,16 @@ fn discovery_components_recompose_every_selection() {
     }
     for family in selections {
         let parts = family.components();
-        assert_eq!(parts.iter().copied().reduce(Family::join), Some(family));
+        let union = parts.iter().copied().reduce(Family::join).unwrap();
+        assert_eq!(family.join(union), union);
+        assert_eq!(union.inactive_leaves().count(), 0);
+        let excluded: BTreeSet<_> = family.inactive_leaves().collect();
+        assert_eq!(family.args().len() + 2 * excluded.len(), union.args().len());
+        for (name, _) in excluded {
+            let flag = format!("stencil_family=\"{name}\"");
+            assert!(union.args().contains(&flag));
+            assert!(!family.args().contains(&flag));
+        }
         for part in parts {
             assert_eq!(part.components(), [part]);
         }
