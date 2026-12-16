@@ -43,30 +43,33 @@ impl Transfer {
     }
 }
 
-/// Below this limit no later edge can bring an older receiver state back
-/// into the prefix. Every intervening transfer still needs a decision from
-/// the current solve. A handler or an unsupported terminator ends the path.
+/// A backedge may bring a later receiver state into its loop. After the
+/// last such edge, a prefix is usable only if the selected path bypasses
+/// every backedge. A live backward transfer is still rejected by the reader.
 #[derive(Clone, Copy)]
-pub(in crate::staged) struct EntryPath(usize);
+pub(in crate::staged) struct EntryPath { stop: usize, resume: usize }
 
 impl EntryPath {
     #[cold]
     pub(in crate::staged) fn prepare(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, handlers: bool) -> Self {
-        let Some(entry) = blocks.ranges.first() else { return Self(0) };
-        if handlers || Transfer::decode(context, code[entry.end - 1]).is_none() {
-            return Self(entry.end)
+        let end = blocks.ranges.first().map_or(0, |entry| entry.end);
+        if handlers || end == 0 || Transfer::decode(context, code[end - 1]).is_none() {
+            return Self { stop: end, resume: code.len() }
         }
-        let mut limit = code.len();
+        let mut path = Self { stop: code.len(), resume: 0 };
         for (from, targets) in blocks.targets.iter().enumerate() {
             for &to in targets {
-                if to <= from { limit = limit.min(blocks.ranges[to].start); }
+                if to <= from {
+                    path.stop = path.stop.min(blocks.ranges[to].start);
+                    path.resume = blocks.ranges[from].end;
+                }
             }
         }
-        Self(limit)
+        path
     }
 
     pub(in crate::staged) fn at<'a>(self, pc: usize, code: &'a [WideInstruction], context: DecodeContext<'a>) -> Option<Prefix<'a>> {
-        (pc < self.0).then(|| Prefix { code: &code[..=pc], context })
+        (pc < self.stop || pc >= self.resume).then(|| Prefix { code: &code[..=pc], context })
     }
 }
 
@@ -79,23 +82,27 @@ pub(in crate::staged) struct Prefix<'a> {
 impl Prefix<'_> {
     pub(super) fn prior<'a>(&'a self, rows: &'a [Option<Snapshot>]) -> impl Iterator<Item = (usize, WideInstruction)> + 'a {
         let end = self.code.len() - 1;
-        self.code[..end].iter().copied().enumerate().filter(selected(self.context, &rows[..end]))
+        selected(self.context, &rows[..end], self.code[..end].iter().copied())
     }
 }
 
-/// Consume only rows on the proven path, never a syntactically skipped arm.
-pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapshot>])
-    -> impl FnMut(&(usize, WideInstruction)) -> bool + 'a {
-    let mut next = 0;
-    move |&(pc, ins)| {
-        if pc < next { return false }
+/// Both packed function bodies and already widened prefixes seek directly
+/// to the next proven row. No decoding or cache hints for a skipped arm.
+pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapshot>],
+    code: impl Iterator<Item = WideInstruction> + 'a) -> impl Iterator<Item = (usize, WideInstruction)> + 'a {
+    let mut code = code.enumerate();
+    let mut skip = 0;
+    std::iter::from_fn(move || loop {
+        let (pc, ins) = code.nth(std::mem::take(&mut skip))?;
         if let Some(transfer) = Transfer::decode(context, ins)
             && let Some(taken) = rows[pc].as_ref().and_then(|row| transfer.decision(row)) {
             let target = if taken { ins.jump_target() as usize } else { pc + 1 };
-            if !(pc + 1..=rows.len()).contains(&target) { return true }
-            next = target;
-            return false
+            if (pc + 1..=rows.len()).contains(&target) {
+                skip = target - (pc + 1);
+                if skip != 0 && let Some(next) = rows.get(target) { crate::prefetch::read(next) }
+                continue
+            }
         }
-        true
-    }
+        return Some((pc, ins))
+    })
 }

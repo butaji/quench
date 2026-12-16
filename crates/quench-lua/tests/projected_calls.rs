@@ -842,6 +842,11 @@ fn assigned_element_composes_with_receiver_increment() {
 #[test]
 fn forward_jump_preserves_only_the_selected_arm() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua");
+    let skipped = include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua");
+    check_push(skipped, true);
+    check_push(&skipped.replace("while j < 1 do j = j + 1 end",
+        "while j < 1 do while j < 1 do j = j + 1 end end"), true);
+    check_push(&skipped.replace("v.storage[1]", "v.storage[2]"), false);
     check_push(src, true);
     check_push(&src.replace("else return", "else print(1) return"), true);
     check_push(&src.replace("self.storage = {n = 10}", "print(1) self.storage = {n = 10}"), false);
