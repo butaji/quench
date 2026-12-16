@@ -5,13 +5,14 @@ mod numeric_modules;
 
 /// Only the standalone row compiler sees these cfgs. Their order is part of the shard cache key.
 pub(super) const FAMILY_CFG: &str =
-    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "staged", "wasm", "regexp", "call"))"#;
+    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "element", "staged", "wasm", "regexp", "call"))"#;
 
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
         #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
         pub(super) struct Modules {
             heap: bool,
+            element: bool,
             staged: bool,
             numeric: bool,
             $($module: bool,)+
@@ -23,7 +24,7 @@ macro_rules! dependencies {
             }
 
             pub(super) fn javascript() -> Self {
-                Self::Js(Modules { heap: true, staged: true, numeric: true, $($module: true,)+ })
+                Self::Js(Modules { heap: true, element: true, staged: true, numeric: true, $($module: true,)+ })
             }
 
         }
@@ -57,6 +58,7 @@ macro_rules! dependencies {
             fn join(self, other: Self) -> Self {
                 Self {
                     heap: self.heap || other.heap,
+                    element: self.element || other.element,
                     staged: self.staged || other.staged,
                     numeric: self.numeric || other.numeric,
                     $($module: self.$module || other.$module,)+
@@ -64,7 +66,7 @@ macro_rules! dependencies {
             }
 
             fn names(self) -> impl Iterator<Item = &'static str> {
-                [(self.numeric, "numeric"), (self.heap, "heap"), (self.staged, "staged"), $((self.$module, $label),)+]
+                [(self.numeric, "numeric"), (self.heap, "heap"), (self.element, "element"), (self.staged, "staged"), $((self.$module, $label),)+]
                     .into_iter().filter_map(|(active, name)| active.then_some(name))
             }
         }
@@ -81,17 +83,37 @@ pub(super) enum Family {
     Call,
 }
 
+/// One step has one entry point. Only composition can require several.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeapRoot {
+    Heap,
+    Element,
+    Staged,
+}
+
+impl HeapRoot {
+    pub(super) fn of(kind: u8) -> Self {
+        use super::library::*;
+        match kind {
+            STAGED_FIRST..=STAGED_LAST => Self::Staged,
+            ARRAY_ROW | APPEND_ROW | INDEX_ROW | STORE_ROW | LENGTH_ROW | TYPED_LENGTH_ROW
+            | TYPED_INDEX_ROW..=TYPED_INDEX_LAST | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Element,
+            _ => Self::Heap,
+        }
+    }
+}
+
 impl Family {
     pub(super) fn number(kind: u8) -> Self {
         Self::Js(Modules::number(kind))
     }
 
     pub(super) fn heap(kind: u8) -> Self {
-        use super::library::{STAGED_FIRST, STAGED_LAST};
-        let staged = matches!(kind, STAGED_FIRST..=STAGED_LAST);
+        let root = HeapRoot::of(kind);
         Self::Js(Modules {
-            heap: !staged,
-            staged,
+            heap: root == HeapRoot::Heap,
+            element: root == HeapRoot::Element,
+            staged: root == HeapRoot::Staged,
             ..Modules::default()
         })
     }
@@ -109,6 +131,10 @@ impl Family {
 
     pub(super) fn uses_heap(self) -> bool {
         matches!(self, Self::Js(m) if m.heap)
+    }
+
+    pub(super) fn element(self) -> bool {
+        matches!(self, Self::Js(m) if m.element)
     }
 
     pub(super) fn staged(self) -> bool {
@@ -171,10 +197,9 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
 #[test]
 fn discovery_projects_every_module_selection() {
     use std::collections::BTreeSet;
-    let leaves: BTreeSet<_> = (0..=u8::MAX).map(Family::number).collect();
-    let heap = Family::heap(super::library::FIELD_ROW);
-    let staged = Family::heap(super::library::STAGED_FIRST);
-    let mut selections = BTreeSet::from([heap, staged, heap.join(staged)]);
+    let roots = super::library::heap_library().into_iter().map(|c| Family::heap(c.0));
+    let leaves: BTreeSet<_> = (0..=u8::MAX).map(Family::number).chain(roots).collect();
+    let mut selections = BTreeSet::<Family>::new();
     for leaf in leaves {
         let joined: Vec<_> = selections.iter().map(|&f| f.join(leaf)).collect();
         selections.insert(leaf);
@@ -193,7 +218,7 @@ fn discovery_projects_every_module_selection() {
             .into_iter()
             .filter(|arg| !family.args().contains(arg))
             .count();
-        let roots = [family.numeric(), family.uses_heap(), family.staged()];
+        let roots = [family.numeric(), family.uses_heap(), family.element(), family.staged()];
         assert_eq!(missing, excluded.len() + roots.iter().filter(|&&on| !on).count());
         for (name, _) in excluded {
             let flag = format!("stencil_family=\"{name}\"");

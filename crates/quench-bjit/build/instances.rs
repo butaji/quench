@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::Write;
 use supernode_rules::Node;
+use family::HeapRoot;
 
 /// Facts that compose the same way at a fusion edge and a shard boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,14 +271,16 @@ impl Node {
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
-            Self::Heap((kind, _, dst, a, b)) if Family::heap(kind).staged() => {
-                write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))")
-            }
             Self::Heap((kind, entry, dst, a, b)) => {
-                write!(
-                    out,
-                    ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"
-                )
+                let module = match HeapRoot::of(kind) {
+                    HeapRoot::Heap => "heap_rows",
+                    HeapRoot::Element => "element_rows",
+                    HeapRoot::Staged => {
+                        write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))").unwrap();
+                        return;
+                    }
+                };
+                write!(out, ", {module}::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)")
             }
         }
         .unwrap();
@@ -321,7 +324,9 @@ fn fusion_and_packing_require_the_same_sources() {
     let code = library::library()[0];
     let numeric = Family::number(code.0);
     let number = Node::Number(code);
-    use library::{FIELD_ROW, MEM, STAGED_FIRST};
+    use library::{FIELD_ROW, MEM, STAGED_FIRST, INDEX_ROW};
+    let element = Node::Heap((INDEX_ROW, false, MEM, MEM, MEM));
+    let arrays = Family::heap(INDEX_ROW);
     let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
     let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
     let fields = Family::heap(FIELD_ROW);
@@ -331,6 +336,8 @@ fn fusion_and_packing_require_the_same_sources() {
         ([number, heap], numeric.join(fields)),
         ([heap, number], numeric.join(fields)),
         ([heap, heap], fields),
+        ([element, heap], arrays.join(fields)),
+        ([number, element], numeric.join(arrays)),
         ([staged, staged], values),
         ([heap, staged], fields.join(values)),
         ([staged, number], numeric.join(values)),
