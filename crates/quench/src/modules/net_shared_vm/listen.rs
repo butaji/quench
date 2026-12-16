@@ -69,7 +69,7 @@ pub(crate) fn connect_resolved(
     if !is_looking_up(transport, id) {
         return Ok(());
     }
-    let (sender, receiver) = mpsc::channel();
+    let (sender, receiver) = Completion::channel();
     let wake = crate::modules::napi::thread_wake().ok();
     std::thread::Builder::new()
         .name(format!("quench-tcp-{id}"))

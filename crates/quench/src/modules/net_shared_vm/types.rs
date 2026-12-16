@@ -255,7 +255,7 @@ pub(crate) struct TcpKeepAlive {
 }
 pub(crate) enum ConnectCompletion {
     ExternalLookup,
-    NativeRequest(Receiver<Result<SocketStream, ConnectFailure>>),
+    NativeRequest(Completion<Result<SocketStream, ConnectFailure>>),
 }
 pub(crate) struct ClosingSocket {
     pub(crate) referenced: RefState,
