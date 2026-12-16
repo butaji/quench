@@ -105,7 +105,7 @@ pub(in crate::staged) fn entry(
     let (ins, prefix) = path.code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
     for (pc, prior) in path.prior(rows) {
-        field.preserves(stage, pc, prior, rows[pc].as_ref()?, stored)?;
+        field.preserves(stage, pc, prior, rows, stored)?;
     }
     stage.watch(super::readers::Location::InitialFields(field.producer));
     let fresh = calls.fresh[field.producer as usize].as_ref()?;
@@ -136,9 +136,9 @@ fn clobbers_receiver(stage: &Abstract, ins: WideInstruction) -> bool {
 
 impl InitialRead {
     #[cold]
-    fn preserves(&self, stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, stored: &[Stored]) -> Option<()> {
-        if ins.returns_from_frame() || ins.writes_current_this() { return None }
-        if clobbers_receiver(stage, ins) { return None }
+    fn preserves(&self, stage: &Abstract, pc: usize, ins: WideInstruction, rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<()> {
+        let row = rows[pc].as_ref()?;
+        if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
         match (ins.op(), row.effect) {
             (Op::GetField, _) if leaf::silent(stage, row) => Some(()),
             (Op::GetField, _) => {
@@ -146,6 +146,11 @@ impl InitialRead {
                 Store::private_field(stage, read.site, read.atom)
             }
             (Op::LoadConst, None) => Some(()),
+            (Op::MakeObjectLiteral, None) => {
+                let slot = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
+                stage.plain_indexed_literal(views::single(stage, slot)?)
+            }
+            (Op::SetField | Op::SetThisFieldStrict, _) => self.sibling(stage, ins, row),
             (Op::SetIndex, _) => {
                 let write = Store::indexed(stage, pc, ins, row)?;
                 (write.site != self.site).then_some(())
@@ -169,16 +174,6 @@ impl InitialRead {
 
 mod update;
 pub(super) use update::Update;
-
-impl Update {
-    fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
-        let (atom, value) = self.fields.single().or_else(|| {
-            let atom = Store::first_field(stage, source, body, pc, receiver)?;
-            Some((atom, self.fields.get(atom)?))
-        })?;
-        Some(Store::returned(pc, self.site, atom, receiver, value))
-    }
-}
 
 struct Chain {
     origin: Origin,
