@@ -33,3 +33,5 @@ pub mod dsl;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod interp_tests;
