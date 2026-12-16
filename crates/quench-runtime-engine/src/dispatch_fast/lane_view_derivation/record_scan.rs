@@ -13,8 +13,6 @@ use selection::selected_handler;
 #[cfg(feature = "lane")]
 pub(super) struct Scanned {
     pub(super) records: Vec<RecordDraft>,
-    /// Per instruction: the row its record runs before any fusion.
-    pub(super) selected: Vec<LaneRow>,
     /// Per instruction: the general path executes it, and its record reads
     /// the accumulator.
     pub(super) exits: BitSet,
@@ -22,9 +20,8 @@ pub(super) struct Scanned {
     /// there, `NO_ACCUMULATOR` for a record that reads none; a record reads the accumulator
     /// exactly when this is not `NO_ACCUMULATOR`.
     pub(super) accumulator_registers: Vec<u16>,
-    /// Per instruction: the register its selected record carries as the
-    /// accumulator to the record after it.
-    pub(super) produced: Vec<Option<u16>>,
+    /// Only vector region construction reads the full column of producers.
+    pub(super) produced: Option<Vec<Option<u16>>>,
 }
 
 /// The function-wide facts every record of one derivation reads.
@@ -51,16 +48,17 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
     let count = scan.function.code.len();
     let mut out = Scanned {
         records: Vec::with_capacity(count),
-        selected: Vec::new(),
         exits: BitSet::new(count),
         accumulator_registers: Vec::with_capacity(count),
-        produced: Vec::with_capacity(count),
+        produced: (scan.wasm && scan.decoded.iter().any(|instruction| {
+            quench_runtime::staged::wasm_simd(instruction.op())
+                || quench_runtime::staged::wasm_simd_shuffle(instruction.op())
+        })).then(|| Vec::with_capacity(count)),
     };
     let mut producer: Option<u16> = None;
     for pc in 0..count {
         scan_record(scan, pc, &mut producer, &mut out);
     }
-    out.selected = out.records.iter().map(RecordDraft::row).collect();
     out
 }
 
@@ -93,7 +91,9 @@ fn scan_record<'live>(
         .filter(|selected| selected.produces)
         .map(|_| instruction.a());
     let reads = selected.is_some() && acc != ACC_NONE;
-    out.produced.push(*producer);
+    if let Some(column) = &mut out.produced {
+        column.push(*producer);
+    }
     if selected.is_none() {
         out.exits.insert(pc);
     }

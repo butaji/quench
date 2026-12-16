@@ -12,8 +12,7 @@ mod hazards;
 mod state;
 #[path = "passes/view_facts.rs"]
 mod view_facts;
-use hazards::{hazard, plain_served};
-use quench_runtime::bitset::BitSet;
+use hazards::{Source, plain_served};
 use state::{FunctionFacts, Specialized};
 use view_facts::{
     has_operand_feedback_in, hinted_records, loop_backedge_index,
@@ -28,6 +27,7 @@ pub(super) struct Lane<'a, 'live> {
     facts: FunctionFacts<'a, 'live>,
     scanned: Scanned,
     spec: Specialized,
+    sources: Vec<Source>,
 }
 
 /// The register masks of `live`, which the lane derives on first use.
@@ -54,7 +54,13 @@ impl<'a, 'live> Lane<'a, 'live> {
         // One function-wide fact, consulted per local load; it scans the whole body.
         let kept_arguments = quench_stack::lazy::Lazy::derived(Function::kept_arguments);
         let scanned = scan_records(facts.scan(&kept_arguments));
+        let sources = if !facts.wasm && scanned.accumulator_registers.iter().any(|&r| r != NO_ACCUMULATOR) {
+            scanned.records.iter().map(|r| Source::Original(r.kind())).collect()
+        } else {
+            Vec::new()
+        };
         Self {
+            sources,
             facts,
             scanned,
             spec: Specialized::default(),
@@ -68,13 +74,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) {
-        let vectors = self.facts.wasm
-            && self.facts.decoded.iter().any(|instruction| {
-                quench_runtime::staged::wasm_simd(instruction.op())
-                    || quench_runtime::staged::wasm_simd_shuffle(instruction.op())
-            });
+        let Some(produced) = &self.scanned.produced else { return };
         let regions: Box<[vector_region::VectorRegion]> =
-            match vectors.then(self.facts.live).flatten() {
+            match (self.facts.live)() {
                 Some(live) => vector_region::vector_regions(
                     &self.facts.decoded,
                     self.facts.constants,
@@ -83,7 +85,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                     live,
                     &self.facts.entered,
                     &self.scanned.exits,
-                    &self.scanned.produced,
+                    produced,
                 ),
                 None => Vec::new(),
             }
@@ -251,16 +253,19 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// (its last link's `Carried`, `fused_rows`, `chain_rows`), so it does not count as a change
     /// there, as long as the link publishes the register the reader takes.
     pub(super) fn fall_back_hazards(&mut self, fused: Vec<(usize, usize)>) {
-        if self.facts.wasm {
+        if self.sources.is_empty() {
             return;
         }
-        let changed = self.changed_records();
-        let mut fused_last: Vec<Option<usize>> = vec![None; self.scanned.records.len()];
         for (head, last) in fused {
-            fused_last[head] = Some(last);
+            let current = self.scanned.records[head].kind();
+            if !matches!(self.sources[head], Source::Original(kind) if kind == current) {
+                self.sources[head] = Source::Fused(last);
+            }
         }
-        for pc in 1..self.scanned.records.len() {
-            if self.reaches_hazard(&changed, &fused_last, pc) {
+        // Walk backwards so the preceding records still have exactly their
+        // post-fusion kinds when a reader inspects them.
+        for pc in (1..self.scanned.records.len()).rev() {
+            if self.scanned.accumulator_registers[pc] != NO_ACCUMULATOR && self.reaches_hazard(pc) {
                 self.fall_back_reader(pc);
             }
         }
@@ -283,20 +288,12 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
     }
 
-    /// The records whose handler differs from the one the scan selected.
-    fn changed_records(&self) -> BitSet {
-        let records = &self.scanned.records;
-        BitSet::from_fn(records.len(), |pc| {
-            records[pc].kind() != self.scanned.selected[pc].kind()
+    /// A reader exists only if the previous handler produced its register.
+    fn reaches_hazard(&self, pc: usize) -> bool {
+        let publishes = lane_frame::row_produces(self.facts.decoded[pc - 1].op());
+        (pc.saturating_sub(FUSED_REACH)..pc).any(|head| {
+            self.sources[head].hazard(self.scanned.records[head].kind(), pc, publishes)
         })
-    }
-
-    /// Whether a change within reach of the reader at `pc` can leave it without the carry it expects.
-    fn reaches_hazard(&self, changed: &BitSet, fused_last: &[Option<usize>], pc: usize) -> bool {
-        let publishes = self.scanned.produced[pc - 1].is_some()
-            && lane_frame::row_produces(self.facts.decoded[pc - 1].op());
-        (pc.saturating_sub(FUSED_REACH)..pc)
-            .any(|head| changed.contains(head) && hazard(fused_last, head, pc, publishes))
     }
 
     /// The operator specializations that run last, past the fusions and the accumulator check.
@@ -327,23 +324,13 @@ impl<'a, 'live> Lane<'a, 'live> {
         } else {
             LANE_ENTRY_MIN_CALL_RUN
         };
-        let runs = runs_ahead_in_lane(
+        self.spec.entries = lane_entries(
             &self.facts.decoded,
             &self.scanned.exits,
+            &self.scanned.accumulator_registers,
             min_run,
             !self.facts.wasm,
         );
-        let mut entries = vec![0u64; runs.len().div_ceil(u64::BITS as usize)];
-        for (pc, (run, &register)) in runs
-            .iter()
-            .zip(&self.scanned.accumulator_registers)
-            .enumerate()
-        {
-            if *run >= min_run && register == NO_ACCUMULATOR {
-                entries[pc / u64::BITS as usize] |= 1 << (pc % u64::BITS as usize);
-            }
-        }
-        self.spec.entries = entries.into_boxed_slice();
         self.spec.returns_from_entry = self.scanned.accumulator_registers.first()
             == Some(&NO_ACCUMULATOR)
             && entry_run_returns(&self.facts.decoded, &self.scanned.exits);
