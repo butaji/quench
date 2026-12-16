@@ -89,7 +89,30 @@ function tail_recursive() {
   return total;
 }
 
-const kernels = {own_walk, new_and_link, length, direct_compare, method_compare, tail_base, tail_recursive};
+// Record the same pairs of suffixes as tail, using their stored lengths.
+function paired_walk() {
+  const xs = [], ys = [];
+  function record(x, y, z) {
+    xs.push(y);
+    ys.push(x);
+    if (y.val < x.val) {
+      return record(record(x.next, y, z),
+                    record(y.next, z, x),
+                    record(z.next, x, y));
+    }
+    return z;
+  }
+  record(list.make_list(15), list.make_list(10), list.make_list(6));
+  let total = 0;
+  for (let r = 0; r < rounds; r++) {
+    for (let i = 0; i < xs.length; i++) {
+      if (list.is_shorter_than(xs[i], ys[i])) total += i + 1;
+    }
+  }
+  return total;
+}
+
+const kernels = {own_walk, paired_walk, new_and_link, length, direct_compare, method_compare, tail_base, tail_recursive};
 const kernel = kernels[primitive];
 if (kernel === undefined) throw new Error(`unknown List primitive: ${primitive}`);
 console.log(kernel());
