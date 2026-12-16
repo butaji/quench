@@ -16,7 +16,7 @@ pub(crate) fn url_to_http_options(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let url = arg(c, args, 0);
-    ensure_built(!c.is_object_rooted(url)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(c.is_object_rooted(url)?, || crate::modules::util_shared_vm::argument_type_error(
             c, url, "url", "Object",
         ))?;
     let options = c.null_object_rooted()?;

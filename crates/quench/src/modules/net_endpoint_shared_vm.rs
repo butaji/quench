@@ -160,7 +160,7 @@ fn select_path(
     selection: &mut Selection,
 ) -> Result<(), RootedError> {
     if context.string_text(path)?.is_none() {
-        ensure_built(!operation.connects(), || invalid_options(context, options))?;
+        ensure_built(operation.connects(), || invalid_options(context, options))?;
         return Err(super::util_shared_vm::argument_type_error(
             context,
             path,

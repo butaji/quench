@@ -122,7 +122,7 @@ fn validate_function_options(
 
 /// `parsingContext`: undefined, or a context.
 fn validate_parsing_context(c: &mut Context<'_>, context: RootId) -> Result<(), RootedError> {
-    ensure_built(!(is_undefined(c, context) && contextify::find_record(c, context)?.is_none()), || argument_type_error(
+    ensure_built(!(!is_undefined(c, context) && contextify::find_record(c, context)?.is_none()), || argument_type_error(
             c,
             context,
             "options.parsingContext",

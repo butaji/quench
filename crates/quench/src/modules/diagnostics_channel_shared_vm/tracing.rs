@@ -46,7 +46,7 @@ fn event_channel(
             && !is_nullish(c, source) =>
         {
             let channel = get(c, source, event)?;
-            ensure_built(!is_channel(c, channel)?, || {
+            ensure_built(is_channel(c, channel)?, || {
                 crate::modules::util_shared_vm::argument_type_error(
                     c,
                     channel,

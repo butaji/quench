@@ -11,7 +11,7 @@ pub(super) fn buffer_size(
 ) -> Outcome {
     let valid = number_option(c, size)
         .is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
-    ensure(!valid, || {
+    ensure(valid, || {
         crate::modules::node_errors_shared_vm::throw_coded_type_error(
             c,
             crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
@@ -105,7 +105,7 @@ pub(crate) fn set_multicast_interface(
 fn membership(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
     let handle = running_handle(c, socket)?;
     let (group, interface) = (arg(c, args, 0), arg(c, args, 1));
-    ensure(!c.truthy_rooted(group)?, || {
+    ensure(c.truthy_rooted(group)?, || {
         crate::modules::node_errors_shared_vm::throw_coded_type_error(
             c,
             crate::modules::codes::MISSING_ARGS,

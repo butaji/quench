@@ -45,7 +45,7 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
     if is_undefined(c, value) {
         return Ok(options);
     }
-    ensure_built(!(c.is_object_rooted(value)? || c.is_array_rooted(value)?), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(!c.is_object_rooted(value)? || c.is_array_rooted(value)?), || crate::modules::util_shared_vm::argument_type_error(
             c, value, "options", "Object",
         ))?;
     for (name, field) in [
@@ -245,7 +245,7 @@ impl Copy {
         let metadata = failure::check(c, metadata, Syscall::at(syscall, &source.shown))?;
         let kind = metadata.file_type();
         if kind.is_dir() {
-            ensure(!self.options.recursive, || self.refuse(c, Refusal::Directory, &source.shown, &destination.shown))?;
+            ensure(self.options.recursive, || self.refuse(c, Refusal::Directory, &source.shown, &destination.shown))?;
             return self.directory(c, source, destination, &metadata);
         }
         if kind.is_file() || kind.is_char_device() || kind.is_block_device() {

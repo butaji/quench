@@ -185,7 +185,7 @@ fn check_measure_options(
     end_mark: RootId,
     options: &MeasureOptions,
 ) -> Result<(), RootedError> {
-    ensure(!is_undefined(c, end_mark), || {
+    ensure(is_undefined(c, end_mark), || {
         invalid_measure(c, "endMark must not be specified")
     })?;
     if !is_undefined(c, options.start)

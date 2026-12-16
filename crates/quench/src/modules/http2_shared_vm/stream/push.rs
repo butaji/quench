@@ -14,7 +14,7 @@ pub(super) fn push_stream(
     options: RootId,
     callback: RootId,
 ) -> Result<(), RootedError> {
-    ensure(!push_allowed(c, stream)?, || {
+    ensure(push_allowed(c, stream)?, || {
         throw(c, Fault::PushDisabled, &[])
     })?;
     let id = slot_number(c, stream, Slot::Id)?;

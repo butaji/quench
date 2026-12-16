@@ -68,7 +68,7 @@ fn collect_positional(
     token: RootId,
     positionals: RootId,
 ) -> Result<(), RootedError> {
-    ensure_built(!allow_positionals, || unexpected_positional(c, token))?;
+    ensure_built(allow_positionals, || unexpected_positional(c, token))?;
     let value = get(c, token, "value")?;
     op.push(c, positionals, value)
 }

@@ -126,8 +126,7 @@ pub(super) fn matches(
 ) -> Result<(), RootedError> {
     let (string, regexp, message) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, MESSAGE_ARG));
     let assertion = call.assertion;
-    ensure_built(
-        !c.has_builtin_brand_rooted(regexp, quench_runtime::BuiltinBrand::RegExp)?,
+    ensure_built(c.has_builtin_brand_rooted(regexp, quench_runtime::BuiltinBrand::RegExp)?,
         || crate::modules::util_shared_vm::argument_type_error(c, regexp, "regexp", "RegExp"),)?;
     let expect_match = assertion == Assertion::Match;
     let is_string = c.value_type_rooted(string) == Some(ValueType::String);

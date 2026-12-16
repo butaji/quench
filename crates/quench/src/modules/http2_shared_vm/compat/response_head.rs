@@ -323,8 +323,7 @@ fn once_finished(
 
 /// `res.writeEarlyHints(hints)`.
 fn write_early_hints(c: &mut Context<'_>, response: RootId, hints: RootId) -> Outcome {
-    ensure_built(
-        !(c.is_object_rooted(hints)? || c.is_array_rooted(hints)?),
+    ensure_built(!(!c.is_object_rooted(hints)? || c.is_array_rooted(hints)?),
         || crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object"),)?;
     let link = get(c, hints, "link")?;
     let link = link_header_value(c, link)?;
@@ -370,8 +369,7 @@ fn write_information(
     }
     let headers = c.null_object_rooted()?;
     if !is_nullish(c, given) {
-        ensure_built(
-            !(c.is_object_rooted(given)? || c.is_array_rooted(given)?),
+        ensure_built(!(!c.is_object_rooted(given)? || c.is_array_rooted(given)?),
             || crate::modules::util_shared_vm::argument_type_error(c, given, "headers", "Object"),)?;
         for key in c.enumerable_own_keys_rooted(given, false, true)? {
             let value = c.get_property_rooted(given, key)?;

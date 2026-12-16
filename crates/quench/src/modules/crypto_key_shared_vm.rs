@@ -272,7 +272,7 @@ pub(crate) fn generated_secret(
     define_data(c, record, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        ensure(!c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
+        ensure(c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,
@@ -321,7 +321,7 @@ pub(crate) fn generated_asymmetric(
     super::crypto_asymmetric_shared_vm::register(c, handle, key)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        ensure(!c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
+        ensure(c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,

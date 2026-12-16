@@ -354,7 +354,7 @@ fn resolve_patterns(patterns: &[String]) -> Result<Vec<String>, String> {
     for pattern in patterns {
         if !pattern.contains(GLOB_CHARACTERS) {
             let path = base.join(pattern);
-            ensure(!path.exists(), || pattern.clone())?;
+            ensure(path.exists(), || pattern.clone())?;
             files.push(path.to_string_lossy().into_owned());
             continue;
         }

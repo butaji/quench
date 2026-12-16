@@ -322,7 +322,7 @@ pub(crate) fn write(
     if c.value_type_rooted(input) == Some(quench_runtime::ValueType::String) {
         return Ok(input);
     }
-    ensure_built(!c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?, || super::util_shared_vm::argument_type_error_with_expected(
+    ensure_built(c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?, || super::util_shared_vm::argument_type_error_with_expected(
             c,
             input,
             "buf",

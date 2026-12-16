@@ -175,8 +175,7 @@ pub(super) fn own_signal(c: &mut Context<'_>, init: RootId, parent_signal: RootI
     } else if is_nullish(c, signal) {
         c.undefined()
     } else {
-        ensure(
-            !crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)?,
+        ensure(crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)?,
             || {
                 type_error(
                     c,
@@ -289,7 +288,7 @@ fn enum_member(
         return Ok(None);
     }
     let text = usv_string(c, value)?;
-    ensure(!allowed.contains(&text.as_str()), || {
+    ensure(allowed.contains(&text.as_str()), || {
         type_error(
             c,
             &format!(
@@ -314,8 +313,7 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
         define_value(c, error, "cause", cause, Attrs::HIDDEN)?;
         return Err(c.throw(error));
     };
-    ensure(
-        !(url.username().is_empty() || url.password().is_some()),
+    ensure(!(!url.username().is_empty() || url.password().is_some()),
         || {
             type_error(
                 c,
@@ -347,7 +345,7 @@ fn method(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         && method
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
-    ensure(!token, || {
+    ensure(token, || {
         type_error(c, &format!("'{method}' is not a valid HTTP method."))
     })?;
     let upper = method.to_ascii_uppercase();

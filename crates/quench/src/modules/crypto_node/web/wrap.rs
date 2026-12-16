@@ -17,7 +17,7 @@ pub(super) fn wrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) ->
         &normalized,
         &wrapping_algorithm,
     )?;
-    ensure(!extractable, || {
+    ensure(extractable, || {
         errors::dom(c, "key is not extractable", "InvalidAccessException")
     })?;
     let bytes = if format == KeyFormat::Jwk {

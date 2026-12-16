@@ -265,7 +265,7 @@ fn source(c: &mut Context<'_>, record: RootId, stream: RootId) -> Outcome {
         let options = stage_options(c, record)?;
         let undefined = c.undefined();
         let produced = c.call_rooted(stream, undefined, &[options])?;
-        ensure(!is_iterable(c, produced, None)?, || errors::throw(
+        ensure(is_iterable(c, produced, None)?, || errors::throw(
                 c,
                 StreamError::InvalidReturnValue(
                     "Iterable, AsyncIterable or Stream",
@@ -345,7 +345,7 @@ fn stage_input(c: &mut Context<'_>, previous: RootId) -> Outcome {
 
 /// The value a reading function stage returns: an async iterable.
 fn read_output(c: &mut Context<'_>, produced: RootId, index: usize) -> Outcome {
-    ensure(!is_iterable(c, produced, Some(true))?, || errors::throw(
+    ensure(is_iterable(c, produced, Some(true))?, || errors::throw(
             c,
             StreamError::InvalidReturnValue(
                 "AsyncIterable",

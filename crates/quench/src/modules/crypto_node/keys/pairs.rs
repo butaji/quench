@@ -37,7 +37,7 @@ fn generate_pair(c: &mut Context<'_>, request: &PairRequest) -> Result<OwnedKey,
             divisor_bits: *divisor_bits,
         }),
         PairRequest::Ec { curve, explicit } => {
-            ensure(!crate::modules::crypto_asymmetric_generate::curve_available(curve), || errors::throw(c, CryptoError::InvalidCurve))?;
+            ensure(crate::modules::crypto_asymmetric_generate::curve_available(curve), || errors::throw(c, CryptoError::InvalidCurve))?;
             OwnedKey::generate(Generation::Ec {
                 curve,
                 explicit: *explicit,

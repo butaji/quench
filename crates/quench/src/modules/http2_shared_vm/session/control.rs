@@ -170,8 +170,7 @@ pub(super) fn goaway(
 
 /// `opaqueData`, when given, is a buffer view.
 fn check_goaway_data(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    ensure_built(
-        !(is_undefined(c, data) && c.view_bytes_rooted(data).is_none()),
+    ensure_built(!(!is_undefined(c, data) && c.view_bytes_rooted(data).is_none()),
         || {
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,

@@ -175,7 +175,7 @@ pub(crate) fn server_options(
     if is_nullish(c, options) {
         return Ok((c.object_rooted()?, listener));
     }
-    ensure(!(c.is_object_rooted(options)? || c.is_array_rooted(options)?), || 
+    ensure(!(!c.is_object_rooted(options)? || c.is_array_rooted(options)?), || 
             crate::modules::util_shared_vm::argument_type_error(
                 c, options, "options", "Object",
             ).unwrap_or_else(|error| error),

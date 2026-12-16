@@ -250,7 +250,7 @@ fn validate_transfer_ports(
             .ports
             .get(*id)
             .is_some_and(|port| port.liveness.is_open());
-        ensure(!usable, || data_clone_error(
+        ensure(usable, || data_clone_error(
                 c,
                 "MessagePort in transfer list is already detached",
             ))?;

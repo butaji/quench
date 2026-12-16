@@ -169,7 +169,7 @@ fn strings(c: &mut Context<'_>, value: RootId, name: &str) -> Result<Vec<String>
     if let Some(text) = c.string_text(value)? {
         return Ok(vec![text]);
     }
-    ensure_built(!c.is_array_rooted(value)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(c.is_array_rooted(value)?, || crate::modules::util_shared_vm::argument_type_error(
             c, value, name, "string",
         ))?;
     let mut texts = Vec::new();

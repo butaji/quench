@@ -342,7 +342,7 @@ pub(crate) fn sync_options(
     let options = if is_nullish(context, original) {
         context.null_object_rooted()?
     } else {
-        ensure_built(!(context.is_object_rooted(original)? || context.is_array_rooted(original)?), || super::util_shared_vm::argument_type_error(
+        ensure_built(!(!context.is_object_rooted(original)? || context.is_array_rooted(original)?), || super::util_shared_vm::argument_type_error(
                 context, original, "options", "object",
             ))?;
         snapshot(context, original)?

@@ -349,7 +349,7 @@ pub(crate) fn register_server(
     let shared = node_state(context);
     let key = context.string_rooted("__quenchNetServerId");
     let value = context.number(listener as f64);
-    ensure(!context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot tag net server"))?;
+    ensure(context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot tag net server"))?;
     let retained = context.retain(server)?;
     shared.borrow_mut().net.servers.insert(
         listener,

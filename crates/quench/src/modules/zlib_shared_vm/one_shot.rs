@@ -164,7 +164,7 @@ fn crc_seed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) else {
         return Err(invalid_type(c, value, "value", "of type number"));
     };
-    ensure(!(number.is_finite() || number.fract() != 0.0), || out_of_range(c, "value", "an integer", value, Decoration::Shown))?;
+    ensure(!(!number.is_finite() || number.fract() != 0.0), || out_of_range(c, "value", "an integer", value, Decoration::Shown))?;
     ensure(!(0.0..=f64::from(u32::MAX)).contains(&number), || out_of_range(
             c,
             "value",
@@ -176,7 +176,7 @@ fn crc_seed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 /// `crc32(data, value = 0)`.
 pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let data = arg(c, args, 0);
-    ensure(!(crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)?), || invalid_type(
+    ensure(!(!crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)?), || invalid_type(
             c,
             data,
             "data",

@@ -138,7 +138,7 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 
 /// The element size and byte length of a fill target, or the `buf` type error.
 fn fill_target(c: &mut Context<'_>, buffer: RootId) -> Result<(usize, usize), RootedError> {
-    ensure(!(super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)?), || errors::invalid_type(
+    ensure(!(!super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)?), || errors::invalid_type(
             c,
             buffer,
             "buf",
@@ -303,7 +303,7 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     if !is_undefined(c, options) {
         super::object_argument(c, options, "options")?;
         let cache = get(c, options, "disableEntropyCache")?;
-        ensure(!(is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean)), || errors::invalid_type(
+        ensure(!(!is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean)), || errors::invalid_type(
                 c,
                 cache,
                 "options.disableEntropyCache",
@@ -334,7 +334,7 @@ pub(crate) fn random_values(c: &mut Context<'_>, array: RootId) -> Outcome {
     for brand in INTEGER_ARRAYS {
         integer = integer || c.has_builtin_brand_rooted(array, brand)?;
     }
-    ensure(!integer, || errors::dom(
+    ensure(integer, || errors::dom(
             c,
             "The data argument must be an integer-type TypedArray",
             "TypeMismatchError",

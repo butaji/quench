@@ -214,7 +214,7 @@ fn checked_name(
         return Ok(None);
     }
     if name.starts_with(':') {
-        ensure(!headers::is_valid_pseudo_header(&name), || throw(c, Fault::InvalidPseudoheader, &[&name]))?;
+        ensure(headers::is_valid_pseudo_header(&name), || throw(c, Fault::InvalidPseudoheader, &[&name]))?;
     } else {
         let root = c.string_rooted(&name);
         if !crate::modules::http_shared_vm::outgoing::is_token(c, root)? {

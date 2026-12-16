@@ -84,7 +84,7 @@ impl HostScan {
 
     fn finish(self, question: String) -> Result<Host, Status> {
         let aliased = self.first_target.is_some();
-        ensure(!(self.any || (self.nodes.is_empty() && !aliased)), || {
+        ensure(!(!self.any || (self.nodes.is_empty() && !aliased)), || {
             Status::NoData
         })?;
         let cname_ttl = self.cname_ttl;

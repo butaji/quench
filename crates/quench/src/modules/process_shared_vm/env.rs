@@ -133,7 +133,7 @@ fn copy_environment_entries(
         context.scoped(|context| {
             let key = context.string_rooted(&name);
             let value = context.string_rooted(&value);
-            ensure(!context.set_property_rooted(env, key, value, env)?, || RootedError::host("cannot install process.env entry"))?;
+            ensure(context.set_property_rooted(env, key, value, env)?, || RootedError::host("cannot install process.env entry"))?;
             Ok(())
         })?;
     }
@@ -319,7 +319,7 @@ fn check_data_descriptor(
     for flag in ["configurable", "writable", "enumerable"] {
         let key = context.string_rooted(flag);
         let value = context.get_property_rooted(descriptor, key)?;
-        ensure_built(!context.strict_equal_rooted(value, yes)?, || invalid_env_descriptor(
+        ensure_built(context.strict_equal_rooted(value, yes)?, || invalid_env_descriptor(
                 context,
                 "'process.env' only accepts a configurable, writable, and enumerable data descriptor",
             ))?;

@@ -282,7 +282,7 @@ fn encoding_write_offset(
     } else {
         c.to_number(offset)?
     };
-    ensure_built(!(0.0..=length as f64).contains(&start), || {
+    ensure_built((0.0..=length as f64).contains(&start), || {
         out_of_bounds(c, Some("offset"))})?;
     Ok(start as usize)
 }
@@ -299,7 +299,7 @@ fn encoding_write_count(
     } else {
         c.to_number(count)?
     };
-    ensure_built(!(0.0..=(length - start) as f64).contains(&count), || {
+    ensure_built((0.0..=(length - start) as f64).contains(&count), || {
         out_of_bounds(c, Some("length"))})?;
     Ok(count as usize)
 }

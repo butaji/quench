@@ -104,7 +104,7 @@ fn new_handle(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErro
 
 fn init_handle(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedError> {
     let value = lookup(c, call.state, "handles", call.receiver)?;
-    ensure(!c.is_object_rooted(value)?, || fail(c, "Invalid key handle"))?;
+    ensure(c.is_object_rooted(value)?, || fail(c, "Invalid key handle"))?;
     let kind = c.to_number(call.arg)?;
     if kind != KEY_TYPE_SECRET {
         return init_non_secret(c, call, value);
@@ -175,7 +175,7 @@ fn init_non_secret(
 
 fn base_slots(c: &mut Context<'_>, call: &Call<'_>, op: &str) -> Result<RootId, RootedError> {
     let handle = lookup(c, call.state, "handles", call.arg)?;
-    ensure(!c.is_object_rooted(handle)?, || fail(c, "Invalid key handle"))?;
+    ensure(c.is_object_rooted(handle)?, || fail(c, "Invalid key handle"))?;
     let kind = get(c, handle, "type")?;
     if c.rooted_value(kind).is_some_and(|v| v.is_undefined()) {
         return Err(fail(c, "Uninitialized key handle"));
@@ -220,7 +220,7 @@ fn share_secret_brand(
 
 fn key_object_field(c: &mut Context<'_>, call: &Call<'_>, op: &str) -> Result<RootId, RootedError> {
     let slots = key_slots(c, call.state, call.arg)?;
-    ensure(!c.is_object_rooted(slots)?, || fail(c, "Invalid key receiver"))?;
+    ensure(c.is_object_rooted(slots)?, || fail(c, "Invalid key receiver"))?;
     if op == "getKeyObjectHandle" {
         return get(c, slots, "1");
     }
@@ -258,7 +258,7 @@ fn slot_tuple(c: &mut Context<'_>, call: &Call<'_>, op: &str) -> Result<RootId, 
     if op.starts_with("is") {
         return Ok(c.boolean(c.rooted_value(slots).is_some_and(|v| !v.is_undefined())));
     }
-    ensure(!c.is_object_rooted(slots)?, || invalid_this(c, op))?;
+    ensure(c.is_object_rooted(slots)?, || invalid_this(c, op))?;
     // Source owns its lazy cache tuple; it must not mutate native slots.
     slot_values(c, slots, op)
 }

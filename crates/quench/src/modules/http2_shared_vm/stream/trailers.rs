@@ -34,7 +34,7 @@ pub(super) fn send_trailers(
     if c.truthy_rooted(sent)? {
         return Err(throw(c, Fault::TrailersAlreadySent, &[]));
     }
-    ensure(!slot_truthy(c, stream, Slot::TrailersReady)?, || {
+    ensure(slot_truthy(c, stream, Slot::TrailersReady)?, || {
         throw(c, Fault::TrailersNotReady, &[])
     })?;
     assert_is_object(c, given, "headers", "Object")?;

@@ -65,7 +65,7 @@ fn microtask_mode(c: &mut Context<'_>, value: RootId, name: &str) -> Result<bool
 
 /// `isContext(object)`'s validation: any object, arrays and functions included.
 fn validate_context_object(c: &mut Context<'_>, value: RootId) -> Result<(), RootedError> {
-    ensure_built(!c.is_object_rooted(value)?, || {
+    ensure_built(c.is_object_rooted(value)?, || {
         argument_type_error(c, value, "object", "Object")})?;
     Ok(())
 }

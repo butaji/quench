@@ -68,7 +68,7 @@ fn initialize(
 /// Bind the socket to the session, and listen for its errors and its close.
 fn bind_socket(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<(), RootedError> {
     let bound = get_slot(c, socket, Slot::BoundSession)?;
-    ensure(!is_undefined(c, bound), || throw(c, Fault::SocketBound, &[]))?;
+    ensure(is_undefined(c, bound), || throw(c, Fault::SocketBound, &[]))?;
     put_slot(c, socket, Slot::BoundSession, this)?;
     let socket_error = class(c, Class::SocketError)?;
     on(c, socket, "error", socket_error)?;

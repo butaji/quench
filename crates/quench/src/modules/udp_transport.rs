@@ -303,7 +303,7 @@ pub(crate) enum SocketOption {
 }
 impl<T> Endpoint<T> {
     pub(crate) fn set_option(&self, kind: SocketOption, value: i32) -> io::Result<()> {
-        ensure(!option_value_valid(kind, value), || io::Error::from_raw_os_error(libc::EINVAL))?;
+        ensure(option_value_valid(kind, value), || io::Error::from_raw_os_error(libc::EINVAL))?;
         let socket = self.socket()?;
         let ipv6 = socket.local_addr()?.is_ipv6();
         let socket = socket2::SockRef::from(&*socket);

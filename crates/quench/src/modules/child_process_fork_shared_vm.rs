@@ -45,7 +45,7 @@ fn array(
     value: RootId,
     name: &str,
 ) -> Result<Vec<RootId>, RootedError> {
-    ensure_built(!context.is_array_rooted(value)?, || invalid(context, value, name, "an instance of Array"))?;
+    ensure_built(context.is_array_rooted(value)?, || invalid(context, value, name, "an instance of Array"))?;
     let length = get(context, value, "length")?;
     let length = context
         .rooted_value(length)

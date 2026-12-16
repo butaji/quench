@@ -75,7 +75,7 @@ pub(crate) fn valid_mode(
         return Err(c.throw(error));
     };
     let mode = number.trunc();
-    ensure(!(0.0..=f64::from(maximum)).contains(&mode), || {
+    ensure((0.0..=f64::from(maximum)).contains(&mode), || {
         failure::plain(
             c,
             crate::modules::codes::OUT_OF_RANGE,

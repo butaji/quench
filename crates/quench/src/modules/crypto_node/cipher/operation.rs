@@ -88,7 +88,7 @@ impl CipherState {
     }
 
     pub(super) fn update(&mut self, input: &[u8]) -> Result<Vec<u8>, UpdateError> {
-        ensure(!self.is_active(), || UpdateError::State)?;
+        ensure(self.is_active(), || UpdateError::State)?;
         if self.mode == mode::CCM && input.len() > self.max_message_size {
             return Err(UpdateError::MessageSize);
         }

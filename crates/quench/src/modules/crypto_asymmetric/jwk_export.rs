@@ -38,7 +38,7 @@ const MAX_EXTRA_PRIMES: i32 = 8;
 
 fn export_multi_prime(k: &Rsa<Private>, jwk: &mut Jwk) -> Result<(), KeyError> {
     let count = unsafe { RSA_get_multi_prime_extra_count(k.as_ptr()) };
-    ensure(!(0..=MAX_EXTRA_PRIMES).contains(&count), || {
+    ensure((0..=MAX_EXTRA_PRIMES).contains(&count), || {
         KeyError::InvalidJwk
     })?;
     if count == 0 {

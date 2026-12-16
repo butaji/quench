@@ -104,7 +104,7 @@ fn read_request(
     flavor: Flavor,
 ) -> Result<ReadRequest, RootedError> {
     let (mut request, options) = read_layout(c, args, given, flavor)?;
-    ensure_built(!args::is_view(c, request.buffer)?, || 
+    ensure_built(args::is_view(c, request.buffer)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 request.buffer,

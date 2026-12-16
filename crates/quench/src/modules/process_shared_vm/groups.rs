@@ -11,7 +11,7 @@ pub(crate) fn setgroups(
     let Some(groups) = args.first().copied() else {
         return Err(groups_type_error(context, None)?);
     };
-    ensure_built(!is_array(context, groups)?, || {
+    ensure_built(is_array(context, groups)?, || {
         groups_type_error(context, Some(groups))})?;
     let length_key = context.string_rooted("length");
     let length = context.get_property_rooted(groups, length_key)?;

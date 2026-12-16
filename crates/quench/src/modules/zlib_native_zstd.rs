@@ -368,7 +368,7 @@ impl Codec {
             .after_frame_prefix
             .as_ref()
             .is_some_and(|p| p.size < FRAME_MAGIC.len());
-        ensure(!partial_prefix, || Failure {
+        ensure(partial_prefix, || Failure {
             errno: TRUNCATED_STREAM_ERRNO,
             code: FailureCode::Library("Z_BUF_ERROR".into()),
             message: "unexpected end of file".into(),
@@ -402,7 +402,7 @@ impl Codec {
         let result = unsafe {
             match self.state {
                 State::Compress(p) => {
-                    ensure(!(self.frame_complete && self.frame_output_emitted), || {
+                    ensure(!(!self.frame_complete && self.frame_output_emitted), || {
                         Failure {
                             errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
                             code: FailureCode::Node(crate::modules::codes::ZLIB_INCOMPLETE_FRAME),

@@ -154,7 +154,7 @@ pub(crate) fn diffie_hellman_constructor(
         arg(c, args, GENERATOR_ARG),
         arg(c, args, GENERATOR_ENCODING_ARG),
     );
-    ensure(!finite_field::number_or_bytes(c, size_or_key)?, || errors::invalid_type(
+    ensure(finite_field::number_or_bytes(c, size_or_key)?, || errors::invalid_type(
             c,
             size_or_key,
             "sizeOrKey",

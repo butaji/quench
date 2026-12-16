@@ -30,7 +30,7 @@ fn is_signal_shaped(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedE
 
 /// `addAbortSignal(signal, stream)`, validated.
 pub(crate) fn add_abort_signal(c: &mut Context<'_>, signal: RootId, stream: RootId) -> Outcome {
-    ensure_built(!is_signal_shaped(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(is_signal_shaped(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
             c,
             signal,
             "signal",

@@ -184,7 +184,7 @@ pub(crate) fn on_throw(
     let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
-    ensure_built(!(c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(!c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?), || crate::modules::util_shared_vm::argument_type_error(
             c,
             error,
             "EventEmitter.AsyncIterator",

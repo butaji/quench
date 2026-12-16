@@ -152,8 +152,7 @@ fn serialize_options_transfer(
     {
         return Ok(Vec::new());
     }
-    ensure(
-        !(context.is_object_rooted(options)? && !context.is_callable_rooted(options)?),
+    ensure(!(!context.is_object_rooted(options)? && !context.is_callable_rooted(options)?),
         || conversion_error(context, NOT_DICTIONARY),
     )?;
     let transfer = context.get_named_property_rooted(options, "transfer")?;
@@ -163,7 +162,7 @@ fn serialize_options_transfer(
     {
         return Ok(Vec::new());
     }
-    ensure(!context.is_object_rooted(transfer)?, || {
+    ensure(context.is_object_rooted(transfer)?, || {
         conversion_error(context, NOT_SEQUENCE)
     })?;
     transfer_objects(context, transfer)
@@ -183,8 +182,7 @@ fn transfer_objects(
     };
     let mut transfers = Vec::new();
     while let Some(item) = context.iterator_step_rooted(&iterator)? {
-        ensure(
-            !(context.is_object_rooted(item)? && !context.is_callable_rooted(item)?),
+        ensure(!(!context.is_object_rooted(item)? && !context.is_callable_rooted(item)?),
             || conversion_error(context, NOT_OBJECT),
         )?;
         transfers.push(item);

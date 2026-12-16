@@ -180,7 +180,7 @@ fn iterable_pairs(
     method: RootId,
     iterator_key: RootId,
 ) -> Result<Pairs, RootedError> {
-    ensure(!c.is_callable_rooted(method)?, || {
+    ensure(c.is_callable_rooted(method)?, || {
         throw_coded(
             c,
             ErrorClass::TypeError,
@@ -264,7 +264,7 @@ fn pair_elements(
         let method = c.get_property_rooted(pair, iterator_key)?;
         c.is_callable_rooted(method)?
     };
-    ensure_built(!iterable, || invalid_tuple(c))?;
+    ensure_built(iterable, || invalid_tuple(c))?;
     let iterator = c.iterator_rooted(pair)?;
     let mut elements = Vec::new();
     while let Some(element) = c.iterator_step_rooted(&iterator)? {

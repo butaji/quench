@@ -87,7 +87,7 @@ pub(super) fn build_class(
 
 /// Close the server when `signal` aborts (`listen({ signal })`).
 fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result<(), RootedError> {
-    ensure_built(!is_abort_signal(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(is_abort_signal(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
             c,
             signal,
             "options.signal",

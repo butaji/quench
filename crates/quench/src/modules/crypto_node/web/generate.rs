@@ -53,7 +53,7 @@ fn generate_aes(
 ) -> Outcome {
     let kind = normalized.algorithm;
     let length = number_member(c, normalized, "AesKeyGenParams", "length")? as u32;
-    ensure(!AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
+    ensure(AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
     check_usages(c, kind, &usages, kind.usages().0)?;
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.length = Some(length);
