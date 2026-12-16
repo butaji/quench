@@ -316,8 +316,9 @@ end -- object mandelbrot
 return mandelbrot
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 500
 local bench = require('mandelbrot')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(500) then error('Mandelbrot: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Mandelbrot: incorrect result') end
 end
 print('Mandelbrot ok ' .. iterations)

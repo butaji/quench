@@ -106,7 +106,7 @@ pub(crate) trait EnvironmentRead: RunRead<EnvironmentRunHeader> {
 
     /// A dense run's slot, its ordinary value: `None` past the slots or for any internal marker it
     /// holds (`Value::is_internal_marker`), which the caller resolves the long way.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn dense_plain(&self, run: EnvironmentRun, slot: usize) -> Option<Value> {
         debug_assert!(self.is_dense(run));
         let value = as_slots(self.body(run)).get(slot)?.0;
@@ -114,7 +114,7 @@ pub(crate) trait EnvironmentRead: RunRead<EnvironmentRunHeader> {
     }
 
     /// The value of a slot this environment owns; a shared slot lives in its owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn owned(&self, run: EnvironmentRun, slot: usize) -> Option<Value> {
         match self.state(run, slot)? {
             EnvironmentSlotState::Owned(value) => Some(value),

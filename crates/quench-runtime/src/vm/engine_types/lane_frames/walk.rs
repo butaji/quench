@@ -26,7 +26,7 @@ pub struct Walk<'a> {
 impl Iterator for Walk<'_> {
     type Item = (ActivationView, Walked);
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn next(&mut self) -> Option<(ActivationView, Walked)> {
         loop {
             if self.headers != 0 {
@@ -46,7 +46,7 @@ pub struct Frames<'a>(pub Walk<'a>);
 impl Iterator for Frames<'_> {
     type Item = ActivationView;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn next(&mut self) -> Option<ActivationView> {
         self.0.next().map(|(frame, _)| frame)
     }
@@ -78,7 +78,7 @@ impl Walk<'_> {
     }
 
     /// The next plain header's frame, below the window the walk is at.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn next_header(&mut self) -> (ActivationView, Walked) {
         self.headers -= 1;
         let (window, program) = (self.window, self.program);

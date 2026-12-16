@@ -42,7 +42,7 @@ pub(crate) struct VectorLoad {
 
 impl VectorLoad {
     /// The value of the load of the zero-extended lane `word` (its `bytes` bytes).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn value(self, word: u64) -> u128 {
         match self.shape {
             VectorShape::Plain | VectorShape::Zero => u128::from(word),
@@ -62,7 +62,7 @@ const HALF_WORD_BYTES: usize = 2;
 
 /// The rule of the vector load `tag`, in `MemoryLoad` tag order. Total: a tag that is no vector load
 /// takes the fallback arm below, which the runtime never asks for.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn vector_load(tag: u32) -> VectorLoad {
     if tag == Load::V128Load as u32 {
         VectorLoad { bytes: V128_BYTES, shape: VectorShape::Plain }
@@ -127,7 +127,7 @@ const fn zero_load(tag: u32) -> Option<VectorLoad> {
 }
 
 /// The v128 at `index + offset`: the check of `Access::VECTOR`, then the 16 bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn load_vector<S: WasmMemory>(
     stage: &mut S,
     index: S::Word,
@@ -139,7 +139,7 @@ pub fn load_vector<S: WasmMemory>(
 }
 
 /// Writes the v128 `value` at `index + offset`: the check of `Access::VECTOR`, then the 16 bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn store_vector<S: WasmMemoryWrite>(
     stage: &mut S,
     index: S::Word,
@@ -154,7 +154,7 @@ pub fn store_vector<S: WasmMemoryWrite>(
 
 /// The access of a lane of `bytes` bytes (1, 2, 4 or 8) that a splat or widening load reads: its
 /// word zero-extended to 64 bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn lane(bytes: usize) -> Access {
     Access {
         ty: WasmType::I64,
@@ -164,7 +164,7 @@ pub(crate) const fn lane(bytes: usize) -> Access {
 }
 
 /// The zero-extended lane of `bytes` bytes at `index + offset`: the staged `load` of `lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn load_lane<S: WasmMemory>(
     stage: &mut S,
     bytes: usize,

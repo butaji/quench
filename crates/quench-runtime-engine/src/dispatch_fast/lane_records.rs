@@ -39,7 +39,7 @@ const _: () = assert!(
 ///
 /// # Safety
 /// `ip` is a call record of the running region.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn prove_plain_link(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) {
     if i.call_link.get() & PLAIN_LINK != 0 {
         return;
@@ -106,7 +106,7 @@ impl LaneInstruction {
     /// (`row_get_field_own_refresh`) or a polymorphic store hit it (`POLY_SITE`).
     /// Between shape compactions, which clear every hint (`LaneView::invalidate_shape_bindings`), a
     /// shape's slots never change, so the pair holds whatever the entry holds now.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_hint(&self) -> quench_runtime::vm::FieldCache {
         // SAFETY: the view writes `field` for every `GetField` and `SetField` record, the only
         // records whose handlers read the hint.
@@ -117,26 +117,26 @@ impl LaneInstruction {
     }
 
     /// The receiver layout a baked hint's held row compares (`bake_hint_answer`): the record's own word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn baked_layout(&self) -> u64 {
         // SAFETY: the view writes `field` for every `GetField` record whose held rows read the word.
         u64::from(unsafe { self.operand.field.shape })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn imm(&self) -> u32 {
         // SAFETY: the view writes `imm` for every role other than a jump
         // target or constant index, and only those handlers read it.
         unsafe { self.operand.imm }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn jump(&self) -> isize {
         // SAFETY: the view writes `jump` for every jump-target immediate.
         unsafe { self.operand.jump }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(&self) -> Value {
         // SAFETY: the view writes `constant` for every constant index.
         unsafe { self.operand.constant }
@@ -147,7 +147,7 @@ impl LaneInstruction {
         self.mode = site as *const LoopSite as usize as u64;
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn vector_region(&self) -> *const vector_region::VectorRegion {
         // SAFETY: the view writes `region` for the records it gives `vector_region_row`, the
         // only handler that reads it.

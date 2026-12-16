@@ -3,8 +3,8 @@
 use super::*;
 
 use crate::dispatch_fast::rewrite;
-use crate::dispatch_fast::proof::operands::prove_unshared_array;
 use crate::dispatch_fast::rewrite::Why;
+use quench_edge::{LoopInvariantArrayBase, Proven};
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and leaves to the protocol row where that declines.
@@ -36,29 +36,28 @@ fn proved_row_of<const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
 }
 
 /// The span a proved element row reads or stores through (`ElementFrame::proved_view`): the proof in
-/// `register`'s slot, made on the access where the slot does not yet prove `base` (`proved_span`);
+/// `base`'s slot, made on the access where the slot does not yet prove `base` (`proved_span`);
 /// `None` where `base` is no array the lane proves, or one the run settled as a double backing
 /// (`ArrayStorageProofs::declines`), which proves nothing again.
 ///
 /// # Safety
 /// `context` is the running lane context, live for the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn proof_span(
     context: *mut u8,
-    register: Register,
     base: Value,
     writable: bool,
 ) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
     // SAFETY: the context's proofs are the running lane's, live for the run.
     let proofs = unsafe { &(*context.cast::<LaneContext>()).proofs };
-    if let Some(span) = proofs.span(register.raw(), base, writable) {
+    if let Some(span) = proofs.span(base, writable) {
         return Some(span);
     }
-    if proofs.declines(register.raw(), base) {
+    if proofs.declines(base) {
         return None;
     }
     // SAFETY: as above.
-    unsafe { proved_span(context, register, base, writable) }
+    unsafe { proved_span(context, base, writable) }
 }
 
 /// `proof_span` where the slot does not prove `base`: proves it (`Vm::prove_array_storage`), out of
@@ -70,7 +69,6 @@ pub(crate) unsafe fn proof_span(
 #[inline(never)]
 unsafe fn proved_span(
     context: *mut u8,
-    register: Register,
     base: Value,
     writable: bool,
 ) -> Option<(std::ptr::NonNull<Value>, usize, u8)> {
@@ -78,18 +76,30 @@ unsafe fn proved_span(
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
     // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
-    if proofs.holds(register.raw(), base) || !vm.prove_array_storage(proofs, register, base) {
+    if proofs.holds(base) {
         return None;
     }
-    proofs.span(register.raw(), base, writable)
+    // A prefix a keyed miss forgot is still exact while the backing keeps its length: no new proof.
+    let restored = proofs.forgot(base) && restore_prefix(proofs, vm, base);
+    if !restored && !vm.prove_array_storage(proofs, base) {
+        return None;
+    }
+    proofs.span(base, writable)
+}
+
+/// Gives back the prefix `base`'s slot forgot for `base` where its backing keeps that length (`restore`).
+#[cold]
+#[inline(never)]
+fn restore_prefix(proofs: &mut quench_runtime::tier_surface::ArrayStorageProofs, vm: &Vm, base: Value) -> bool {
+    vm.record_element_len(base).is_some_and(|live| proofs.restore(base, live))
 }
 
 /// Gives each element read and store whose register base its innermost loop does not
 /// redefine the proved row (`proved_row`), which reaches the element through the
 /// run's proof of the array's storage (`ArrayStorageProofs`) instead of decoding the array:
 /// the loop proves the array once, at its first access, and each access after checks only
-/// that its slot still proves the base. A base whose proof slot another such base of the
-/// same loop takes keeps its record, as their accesses would evict each other's proofs.
+/// that its slot still proves the base. Slots are keyed by the array, not the register,
+/// so bases of one loop do not evict each other's proofs (`ArrayStorageProofs`).
 /// V8-v7 NavierStokes, whose `lin_solve` row loop reads four elements and stores one each
 /// iteration: 795.3 -> 717.4 instructions per element stored, Callgrind, no-JIT static
 /// production build, compile cache and startup snapshot off, x86_64 4 vCPU, 2026-11-01;
@@ -104,11 +114,8 @@ pub(crate) fn specialize_proved_arrays(
     typed: bool,
 ) {
     let loops = loop_ranges(decoded);
-    let candidates = proved_candidates(typed, decoded, records, &loops);
-    for &(pc, proved, base, index) in &candidates {
-        if let Some(proof) = prove_unshared_array(&candidates, base, index) {
-            rewrite::draft(&mut records[pc], proved, Why::quicken(proof).rule());
-        }
+    for (pc, proved, proof) in proved_candidates(typed, decoded, records, &loops) {
+        rewrite::draft(&mut records[pc], proved, Why::quicken(proof).rule());
     }
 }
 
@@ -131,8 +138,8 @@ fn proved_candidates(
     decoded: &[WideInstruction],
     records: &[RecordDraft],
     loops: &[std::ops::RangeInclusive<usize>],
-) -> Vec<(usize, LaneRow, u16, usize)> {
-    // Each candidate: its record, proved row, base register and innermost loop.
+) -> Vec<(usize, LaneRow, Proven<LoopInvariantArrayBase>)> {
+    // Each candidate: its record, proved row and the proof that its innermost loop keeps the base.
     (0..records.len())
         .filter_map(|pc| {
             let proved = proved_row(typed, records[pc].kind())?;
@@ -142,10 +149,10 @@ fn proved_candidates(
                 .enumerate()
                 .filter(|(_, body)| body.contains(&pc))
                 .min_by_key(|(_, body)| body.end() - body.start())?;
-            decoded[loops[index].clone()]
+            let invariant = decoded[loops[index].clone()]
                 .iter()
-                .all(|instruction| instruction.defined_register() != Some(Register::from_raw(base)))
-                .then_some((pc, proved, base, index))
+                .all(|instruction| instruction.defined_register() != Some(Register::from_raw(base)));
+            Some((pc, proved, quench_edge::prove_loop_invariant_array_base(invariant)?))
         })
         .collect()
 }

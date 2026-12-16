@@ -5,7 +5,7 @@ use super::*;
 
 /// The plan of `call`'s call to `target`, its `this` bound as `direct_call_this_in_lane` binds it: lexical
 /// (and plain) as the bound `this`, sloppy through `bind_this` with the global object, else as it is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_plan(
     call: &LaneCall,
     target: &ScriptCallTarget,
@@ -54,7 +54,7 @@ pub(super) fn frame_plan(callee: Value) -> quench_runtime::staged::CallEntry {
 
 /// A getter's entry (`getters::invoke_getter`), a plain call where it is one: a read that writes its register,
 /// an entry that activates its registers alone, of the running program; else `Helper`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn getter_entry(
     call: &LaneCall,
     site: &quench_runtime::staged::Invocation,
@@ -108,7 +108,7 @@ pub(super) fn relink_callee(
 
 /// Whether the admitted `target` serves the call `call` makes with `count` arguments: its admission is the lane's, its
 /// parameters take the argument count (`call::concrete_fits`), and a leaf form names its leaf.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admits_call(
     call: &LaneCall,
     stack: &LaneStack,
@@ -143,7 +143,7 @@ pub(super) fn admits_call(
 /// receiver register and a window, whose returning form the call's `returns` matches, and which does not forward. A
 /// returning call is admitted by its form alone (`CallForm::returns`, which `specialize_script_calls` sets where
 /// `returning_call_admitted` holds for the function); a forwarding call is never.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn proved_form(
     call: &LaneCall,
     site: &quench_runtime::staged::Invocation,
@@ -159,7 +159,7 @@ pub(super) fn proved_form(
 
 /// The cache entry a call site admits for `callee` (`call_entry`): the entry its link names where that entry holds
 /// `callee`, else the callee's own entry in the cache (`relink_callee`). `None` where the cache holds no entry of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn cached_target<'a>(
     call: &LaneCall,
     stack: &'a LaneStack,

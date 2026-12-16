@@ -284,7 +284,7 @@ impl std::fmt::Debug for Dependencies {
 }
 
 impl Dependencies {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table(&self) -> &Table {
         // SAFETY: the table is reached only through this owner and the `Watch`es it hands
         // out, all on the heap's thread; no reference outlives the call that made it: accessors
@@ -292,13 +292,13 @@ impl Dependencies {
         unsafe { &*self.0.get() }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_mut(&mut self) -> &mut Table {
         self.0.get_mut()
     }
 
     /// Whether a recorded chain from this link still has no indexed property.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn index_free_chain_holds(&self, link: crate::heap::ProtoLink) -> bool {
         self.table().proofs.index_free_chains.contains(&link.bits())
     }
@@ -400,7 +400,7 @@ impl Dependencies {
     }
 
     /// The intrinsic-builtin fuses (`code_dependencies::Fuses`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fuses(&self) -> &crate::code_dependencies::Fuses {
         &self.table().fuses
     }
@@ -447,7 +447,7 @@ impl Watch {
 
     /// Pops the fuses this subject holds at `slot`: a write stores another value there, and the code
     /// that rests on each popped fuse retires.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_slot_write(&self, slot: usize) {
         if let Some((table, subject)) = self.0 {
             // SAFETY: as `retire`.

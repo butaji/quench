@@ -29,9 +29,15 @@ impl Dataflow for Flow<'_> {
         _out: &AbstractFrame,
         into: &mut AbstractFrame,
     ) -> bool {
-        let back = self.edges(from)[index] <= from;
-        into.join_round(&mut self.stage.borrow_mut(), &self.sent[index], back)
-            || self.induction.changed(self.edges[index])
+        let target = self.edges(from)[index];
+        // A mask describes the input of the destination, including uses on
+        // subsequent iterations. Never project the edge's non-register facts.
+        let live = match self.demand {
+            super::Demand::LiveOperands(masks) => masks.get(self.blocks.ranges[target].start),
+            _ => None,
+        };
+        into.join_round(&mut self.stage.borrow_mut(), &self.sent[index], target <= from, live.as_ref())
+            || self.induction.changed(target)
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
         let mut frame = state.clone();

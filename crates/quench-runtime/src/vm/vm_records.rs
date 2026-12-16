@@ -57,7 +57,7 @@ pub enum FrameOutcome {
 
 impl FrameOutcome {
     /// The value a call's completed activation yields: a return, or a constructor's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn into_value(self) -> Result<Value, JsError> {
         match self {
             Self::Complete(value) | Self::ConstructComplete { value, .. } => Ok(value),

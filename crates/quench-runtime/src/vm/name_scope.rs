@@ -60,7 +60,7 @@ pub struct DynamicScopeNames {
 
 impl DynamicScopeNames {
     /// Whether a scope declared `atom` dynamically at any time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn declared(&self, atom: Atom) -> bool {
         self.declared.contains(atom.index())
     }

@@ -3,23 +3,20 @@
 //! that can reach dynamic source needs the interpreter and JIT linked beside its
 //! native code, and one that cannot is linked execution-only.
 
+mod hazards;
+
 use super::{NativeSourceKey, constructors};
 use crate::Engine;
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 use oxc_ast::ast::{
-    AssignmentExpression, AssignmentTargetPropertyProperty, BinaryExpression, BindingIdentifier,
-    BindingPattern, BindingProperty, CallExpression, ComputedMemberExpression, Expression,
-    IdentifierReference, NewExpression, Program, SimpleAssignmentTarget, StaticMemberExpression,
-    UpdateExpression, VariableDeclarator, WithStatement,
+    AssignmentExpression, BindingIdentifier, BindingPattern, Expression, Program,
+    SimpleAssignmentTarget, UpdateExpression, VariableDeclarator,
 };
-use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{Scoping, SymbolId};
-use oxc_syntax::operator::{AssignmentOperator, BinaryOperator};
+use oxc_syntax::operator::AssignmentOperator;
 use std::collections::{HashMap, HashSet};
 
 const EVAL: &str = "eval";
-const FUNCTION: &str = "Function";
-const CONSTRUCTOR: &str = "constructor";
-const REFLECT: &str = "Reflect";
 
 /// Source obligations of one program: literal constructor sources to precompile,
 /// and the offsets of every site that may receive other source at execution.
@@ -63,20 +60,6 @@ impl SourceDemands {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Hazard {
-    Eval,
-    Reflective,
-}
-
-fn named(name: &str) -> Option<Hazard> {
-    match name {
-        EVAL => Some(Hazard::Eval),
-        FUNCTION | CONSTRUCTOR => Some(Hazard::Reflective),
-        _ => None,
-    }
-}
-
 /// Bindings that only ever hold numbers, so a member read keyed by one names an index, never
 /// `constructor`, `eval` or a method. A binding qualifies when it has exactly one declaration, a
 /// variable declarator initialized with a numeric literal, and every write to it keeps a number:
@@ -87,7 +70,6 @@ struct NumericBindings<'s> {
     declarations: HashMap<SymbolId, usize>,
     numeric_init: HashSet<SymbolId>,
     numeric_writes: HashMap<SymbolId, usize>,
-    with_statement: bool,
 }
 
 fn numeric_literal(expression: &Expression<'_>) -> bool {
@@ -104,10 +86,8 @@ impl NumericBindings<'_> {
             declarations: HashMap::new(),
             numeric_init: HashSet::new(),
             numeric_writes: HashMap::new(),
-            with_statement: false,
         };
-        bindings.visit_program(program);
-        if bindings.with_statement {
+        if ast_visit::visit_program(&mut bindings, program) {
             return HashSet::new();
         }
         bindings
@@ -139,29 +119,43 @@ impl NumericBindings<'_> {
     }
 }
 
-impl<'a> Visit<'a> for NumericBindings<'_> {
-    fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) {
+impl<'a> AstVisitor<'a> for NumericBindings<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::BindingIdentifier,
+            AstKind::VariableDeclarator,
+            AstKind::UpdateExpression,
+            AstKind::AssignmentExpression,
+        ])
+        .with_stop(AstMask::of(&[AstKind::WithStatement]))
+    }
+
+    fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) -> WalkControl {
         if let Some(symbol) = binding.symbol_id.get() {
             *self.declarations.entry(symbol).or_default() += 1;
         }
+        WalkControl::Continue
     }
 
-    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) -> WalkControl {
         if let (BindingPattern::BindingIdentifier(binding), Some(init)) =
             (&declarator.id, &declarator.init)
             && let (Some(symbol), true) = (binding.symbol_id.get(), numeric_literal(init))
         {
             self.numeric_init.insert(symbol);
         }
-        walk::walk_variable_declarator(self, declarator);
+        WalkControl::Continue
     }
 
-    fn visit_update_expression(&mut self, update: &UpdateExpression<'a>) {
+    fn visit_update_expression(&mut self, update: &UpdateExpression<'a>) -> WalkControl {
         self.numeric_write(&update.argument, true);
-        walk::walk_update_expression(self, update);
+        WalkControl::Continue
     }
 
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
+    fn visit_assignment_expression(
+        &mut self,
+        assignment: &AssignmentExpression<'a>,
+    ) -> WalkControl {
         let keeps_number = match assignment.operator {
             AssignmentOperator::Assign | AssignmentOperator::Addition => {
                 numeric_literal(&assignment.right)
@@ -171,148 +165,7 @@ impl<'a> Visit<'a> for NumericBindings<'_> {
         if let Some(target) = assignment.left.as_simple_assignment_target() {
             self.numeric_write(target, keeps_number);
         }
-        walk::walk_assignment_expression(self, assignment);
-    }
-
-    fn visit_with_statement(&mut self, statement: &WithStatement<'a>) {
-        self.with_statement = true;
-        walk::walk_with_statement(self, statement);
-    }
-}
-
-struct Hazards<'s> {
-    scoping: &'s Scoping,
-    numeric: HashSet<SymbolId>,
-    eval: Vec<u32>,
-    reflective: Vec<u32>,
-    computed: Vec<u32>,
-}
-
-impl Hazards<'_> {
-    /// A member key's hazard where the key names its property: literal names are exact, and a
-    /// numeric literal or a numeric binding names an index. `None` where the key may be any
-    /// name (a computed read, `a[c]`).
-    fn literal_key(&self, key: &Expression<'_>) -> Option<Option<Hazard>> {
-        match key.get_inner_expression() {
-            Expression::StringLiteral(text) => Some(named(text.value.as_str())),
-            Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) => Some(None),
-            Expression::TemplateLiteral(template) => {
-                template.single_quasi().map(|text| named(text.as_str()))
-            }
-            Expression::Identifier(name)
-                if name
-                    .reference_id
-                    .get()
-                    .and_then(|id| self.scoping.get_reference(id).symbol_id())
-                    .is_some_and(|symbol| self.numeric.contains(&symbol)) =>
-            {
-                Some(None)
-            }
-            _ => None,
-        }
-    }
-
-    /// Whether a call or `new` of `callee` calls a computed read (`o[k]()`), which may reach
-    /// any method, `constructor` included.
-    fn calls_computed(&self, callee: &Expression<'_>) -> bool {
-        matches!(callee.get_inner_expression(), Expression::ComputedMemberExpression(member) if self.literal_key(&member.expression).is_none())
-    }
-
-    fn note(&mut self, hazard: Option<Hazard>, offset: u32) {
-        match hazard {
-            Some(Hazard::Eval) => {
-                self.eval.push(offset);
-            }
-            Some(Hazard::Reflective) => {
-                self.reflective.push(offset);
-            }
-            None => {}
-        }
-    }
-
-    fn global_value(&self, name: &IdentifierReference<'_>) -> bool {
-        name.reference_id
-            .get()
-            .map(|id| self.scoping.get_reference(id))
-            .is_some_and(|reference| {
-                reference.is_value()
-                    && !reference.flags().is_value_as_type()
-                    && reference.symbol_id().is_none()
-            })
-    }
-
-    fn key(&mut self, key: &oxc_ast::ast::PropertyKey<'_>, computed: bool, offset: u32) {
-        let hazard = match key.static_name() {
-            Some(name) => named(&name),
-            None => computed.then_some(Hazard::Reflective),
-        };
-        self.note(hazard, offset);
-    }
-}
-
-impl<'a> Visit<'a> for Hazards<'_> {
-    fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
-        if self.global_value(name) {
-            let hazard = match name.name.as_str() {
-                EVAL => Some(Hazard::Eval),
-                FUNCTION | REFLECT => Some(Hazard::Reflective),
-                _ => None,
-            };
-            self.note(hazard, name.span.start);
-        }
-    }
-
-    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-        self.note(named(member.property.name.as_str()), member.span.start);
-        walk::walk_static_member_expression(self, member);
-    }
-
-    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
-        // A literal key names its property (`o["eval"]`); a numeric key, or a binding that only
-        // ever holds numbers (`NumericBindings`), is an index; any other key is a computed read
-        // (`a[c]`), which is no dynamic source unless it is called.
-        match self.literal_key(&member.expression) {
-            Some(hazard) => self.note(hazard, member.span.start),
-            None => self.computed.push(member.span.start),
-        }
-        walk::walk_computed_member_expression(self, member);
-    }
-
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if self.calls_computed(&call.callee) {
-            self.note(Some(Hazard::Reflective), call.span.start);
-        }
-        walk::walk_call_expression(self, call);
-    }
-
-    fn visit_new_expression(&mut self, call: &NewExpression<'a>) {
-        if self.calls_computed(&call.callee) {
-            self.note(Some(Hazard::Reflective), call.span.start);
-        }
-        walk::walk_new_expression(self, call);
-    }
-
-    fn visit_binding_property(&mut self, property: &BindingProperty<'a>) {
-        self.key(&property.key, property.computed, property.span.start);
-        walk::walk_binding_property(self, property);
-    }
-
-    fn visit_assignment_target_property_property(
-        &mut self,
-        property: &AssignmentTargetPropertyProperty<'a>,
-    ) {
-        self.key(&property.name, property.computed, property.span.start);
-        walk::walk_assignment_target_property_property(self, property);
-    }
-
-    fn visit_binary_expression(&mut self, expression: &BinaryExpression<'a>) {
-        let type_test = expression.operator == BinaryOperator::Instanceof
-            && matches!(expression.right.get_inner_expression(), Expression::Identifier(name) if name.name == FUNCTION);
-        if type_test {
-            self.visit_expression(&expression.left);
-        } else {
-            walk::walk_binary_expression(self, expression);
-        }
+        WalkControl::Continue
     }
 }
 
@@ -325,20 +178,8 @@ impl Engine {
         specialized: bool,
     ) -> SourceDemands {
         let (keys, function) = constructors::analyze(program, scoping, specialized);
-        let mut hazards = Hazards {
-            scoping,
-            numeric: NumericBindings::symbols(program, scoping),
-            eval: Vec::new(),
-            reflective: Vec::new(),
-            computed: Vec::new(),
-        };
-        hazards.visit_program(program);
-        for sites in [&mut hazards.eval, &mut hazards.reflective] {
-            sites.sort_unstable();
-            sites.dedup();
-        }
-        hazards.computed.sort_unstable();
-        hazards.computed.dedup();
+        let numeric = NumericBindings::symbols(program, scoping);
+        let hazards = hazards::Hazards::analyze(program, scoping, numeric);
         SourceDemands {
             keys,
             eval: hazards.eval,

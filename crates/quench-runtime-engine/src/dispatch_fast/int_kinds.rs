@@ -112,9 +112,14 @@ pub(crate) fn analyze<'live>(
     {
         return None;
     }
-    let width = covered(masks()?)?.min(registers);
+    let masks = masks()?;
+    let width = covered(masks)?.min(registers);
     let handlers = !function.handlers.is_empty();
-    let demand = if handlers || native_exits { Demand::Frame } else { Demand::Operands };
+    let demand = if handlers || native_exits {
+        Demand::Frame
+    } else {
+        Demand::LiveOperands(masks)
+    };
     let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
     Some((kinds_of(region, width, decoded.len(), handlers), placements))
 }
@@ -125,7 +130,7 @@ fn solve(
     constants: &[Value],
     decoded: &[WideInstruction],
     speculate: bool,
-    demand: Demand,
+    demand: Demand<'_>,
 ) -> (RegionFacts, PlacementColumns) {
     let constant_at = |at: usize| {
         constants

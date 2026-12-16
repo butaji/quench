@@ -114,3 +114,7 @@ engine_shim!(unsafe quench_engine_fn_js_semantic_callout_single(operation: Optio
         crate::compiled::js_semantic_callout_with(operation, context, function, arguments, result)
     }
 });
+engine_shim!(quench_engine_fault_handler_prepare(signal: i32) -> () => <NativeFaultHandler as crate::api::NativeFaultHandlerOps1>::prepare(signal));
+engine_shim!(unsafe quench_engine_fault_handler_resume(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) -> bool => unsafe {
+    <NativeFaultHandler as crate::api::NativeFaultHandlerOps1>::resume(signal, info, context)
+});

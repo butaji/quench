@@ -34,7 +34,7 @@ impl EntryFacts {
     }
 
     /// The locals the entry binds, known without resolving the running activation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn locals(&self) -> Option<BodyLocals> {
         self.locals
     }

@@ -73,7 +73,7 @@ impl LaneStack {
 
     /// Sets condition `bit` of the lane's admission. A condition that starts to hold retires every link, which
     /// compares its callee alone; one that stops holding retires nothing, as no target resolves while it holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn set_condition(&mut self, bit: u64, holds: bool) {
         let starts = holds && self.refused & bit == 0;
         let ends_diagnosed = !holds && bit == Admission::DIAGNOSED && self.refused & bit != 0;
@@ -85,7 +85,7 @@ impl LaneStack {
     }
 
     /// The frames below the innermost plain headers: the records and the headers they sealed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn frames_below_plain(&self) -> usize {
         // SAFETY: reads the length alone.
         unsafe { (*self.activation_records.get()).len() + self.sealed.get() }
@@ -185,7 +185,7 @@ impl LaneStack {
 impl LaneStack {
     /// Every frame, innermost first, where it is (`walk_innermost`). A reader calls no
     /// `activations` while it walks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn frames_innermost(&self) -> impl Iterator<Item = ActivationView> + '_ {
         walk::Frames(self.walk_innermost())
     }
@@ -254,7 +254,7 @@ impl LaneStack {
     /// Every frame innermost first, where it is (`Walk`). The side records, seals and
     /// records change only through `&mut self` and `spill_plain`, which no walk calls: a reader
     /// calls no `activations` while it walks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn walk_innermost(&self) -> Walk<'_> {
         // SAFETY: the walk's contract above.
         let (records, sides, segments) = unsafe {
@@ -285,7 +285,7 @@ impl LaneStack {
     /// # Safety
     /// No `activations` call (which may spill through a shared reference) happens while the
     /// returned reference lives.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn records_unspilled(&self) -> &LaneActivations {
         // SAFETY: the caller's contract; only `spill_plain` writes through a shared reference.
         unsafe { &*self.activation_records.get() }
@@ -305,7 +305,7 @@ impl LaneStack {
     /// record, caller registers and base its step holds. Its caller registers are the next
     /// plain activation's window where one remains below. The one definition the walk, the
     /// innermost's read, the pop and the spill share.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_frame(
         &self,
         window: Registers,

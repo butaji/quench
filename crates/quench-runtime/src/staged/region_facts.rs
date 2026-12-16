@@ -57,15 +57,16 @@ impl RegionFacts {
         context: DecodeContext<'_>,
         decoded: &[WideInstruction],
         speculate: bool,
-        demand: Demand,
+        demand: Demand<'_>,
     ) -> (Self, PlacementColumns) {
-        let body = Body::new(function, context, decoded.into());
+        let mut body = Body::new(function, context, decoded.into());
+        body.demand = demand;
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
-        let (assumed, columns) = solve_once(&body, (function, index), context, demand, speculate);
+        let (assumed, columns) = solve_once(&body, (function, index), context, speculate);
         if !assumed.speculated {
             return (Self { proved: assumed.int32, assumed: None }, columns);
         }
-        let (proved, columns) = solve_once(&body, (function, index), context, demand, false);
+        let (proved, columns) = solve_once(&body, (function, index), context, false);
         let region = Self {
             proved: proved.int32,
             assumed: Some((assumed.int32, operand_kinds)),
@@ -158,12 +159,11 @@ fn solve_once(
     body: &Body<'_>,
     (function, index): (&Function, u32),
     context: DecodeContext<'_>,
-    demand: Demand,
     speculate: bool,
 ) -> (Open, PlacementColumns) {
     let entry = AbstractFrame::entry(function, Slot::ANY);
     let mut stage = Abstract::open(speculate);
-    let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
+    let (open, solved) = body.solve_open(&mut stage, context, (index, entry));
     let columns = if !open.speculated && !function.kind.is_async() && !function.kind.is_generator() {
         PlacementColumns::for_interpreter(&stage, &[Some(solved)])
     } else {

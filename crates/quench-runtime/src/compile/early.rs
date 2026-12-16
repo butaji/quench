@@ -9,7 +9,6 @@ use oxc_ast::ast::{
     FormalParameterKind, FormalParameters, Function, Program, SimpleAssignmentTarget, Statement,
     UnaryExpression, UpdateExpression, VariableDeclarationKind,
 };
-use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;

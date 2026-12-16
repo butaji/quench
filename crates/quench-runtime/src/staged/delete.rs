@@ -8,7 +8,7 @@ use super::*;
 use crate::staged::Strictness;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>, T: Strictness>(
     stage: &mut S,
     frame: &mut F,

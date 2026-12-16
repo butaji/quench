@@ -28,14 +28,14 @@ impl Vm {
 
     /// Whether a collection is due (`Heap::should_collect`): an allocating tier helper leaves first,
     /// and the interpreter collects at the instruction.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn collection_due(&self) -> bool {
         self.heap.should_collect()
     }
 
     /// The function record of `value`, a closure, native or bound function (`Heap::function`): a tier
     /// reads a callee's kind, environment and program through it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn function_record(&self, value: Value) -> Option<&FunctionRecord> {
         self.heap.function(value)
     }
@@ -58,19 +58,19 @@ impl Vm {
 impl Vm {
     /// The write barrier of `cell` before a tier's raw stores into it (`Heap::remember_cell`): the
     /// collector then rescans it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn write_barrier(&mut self, cell: Value) {
         self.heap.remember_cell(cell)
     }
 
     /// `Heap::environment_slot_ordinary`: slot `slot` of `environment`, through a shared slot's owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_slot_ordinary(&self, environment: Value, slot: usize) -> Option<Value> {
         self.heap.environment_slot_ordinary(environment, slot)
     }
 
     /// `Heap::store_environment_slot_ordinary`: the store to slot `slot` of `environment`, through a shared slot's owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn store_environment_slot_ordinary(
         &mut self,
         environment: Value,
@@ -93,7 +93,7 @@ impl Vm {
     }
 
     /// A new object of record `object` (`Heap::alloc_object`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_object(&mut self, object: Object) -> Value {
         self.heap.alloc_object(object)
     }
@@ -135,14 +135,14 @@ impl Vm {
     }
 
     /// A new heap string (`Heap::alloc_string`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_string(&mut self, string: JsString) -> Value {
         self.heap.alloc_string(string)
     }
 
     /// A new object of a construct plan's `header` and `prototype` holding the first `len` of `values`
     /// (`Heap::alloc_planned_object`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_planned_object<const N: usize>(
         &mut self,
         header: crate::heap::InlineObjectHeader,
@@ -155,63 +155,63 @@ impl Vm {
     }
 
     /// Holds the roots `code` folded into its machine code until the code is dropped (`Heap::hold_folded_roots`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hold_folded_roots(&mut self, code: &std::rc::Rc<dyn crate::folded_roots::RootedCode>) {
         self.heap.hold_folded_roots(code)
     }
 
     /// A new iterator of record `iterator` (`Heap::alloc_iterator`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_iterator(&mut self, iterator: crate::heap::IteratorRecord) -> Value {
         self.heap.alloc_iterator(iterator)
     }
 
     /// The record of the iterator `value`, for a library step that advances it (`Heap::iterator_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iterator_mut(&mut self, value: Value) -> Option<&mut crate::heap::IteratorRecord> {
         self.heap.iterator_mut(value)
     }
 
     /// A new string of `units` (`Heap::alloc_unit_run`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_unit_run(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
         self.heap.alloc_unit_run(units)
     }
 
     /// Charges a materialized text to the collector's pacing (`Heap::charge_materialized_text`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn charge_materialized_text(&mut self) {
         self.heap.charge_materialized_text()
     }
 
     /// A new symbol (`Heap::alloc_symbol`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
         self.heap.alloc_symbol(description)
     }
 
     /// A new cell (`Heap::alloc`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_cell(&mut self, cell: Cell) -> Value {
         self.heap.alloc(cell)
     }
 
     /// Adds `value` as the next property of `object`, which moves to `shape` (`Heap::property_add`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn add_property(&mut self, object: Value, value: Value, shape: ShapeId) {
         self.heap.property_add(object, value, shape)
     }
 
     /// Marks `prototype` as some object's prototype (`Heap::mark_prototype`): its writes then invalidate
     /// the facts proved over it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn mark_prototype(&mut self, prototype: Value) {
         self.heap.mark_prototype(prototype)
     }
 
     /// Admits the writes of `shape`'s `slot` as `writes` (`Heap::admit_slot_writes`), before a tier
     /// stores raw words of that type.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn admit_slot_writes(
         &mut self,
         shape: ShapeId,
@@ -263,7 +263,7 @@ impl Vm {
     }
 
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn arenas_mut(
         &mut self,
     ) -> (
@@ -274,7 +274,7 @@ impl Vm {
     }
 
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
         self.heap.environment_slot_mut(environment, slot)
     }
@@ -315,7 +315,7 @@ pub struct FactWatch<'a> {
 
 impl Vm {
     /// The fact subscriptions of a publication, beside the program store that publishes the code.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn fact_watch(&mut self) -> (FactWatch<'_>, &crate::vm::program_store::ProgramStore) {
         (
             FactWatch {
@@ -328,30 +328,30 @@ impl Vm {
 
 impl<'a> FactWatch<'a> {
     /// The stamp that observes a departure from `shape` (`Heap::record_shape`); `None` where the table holds no such shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_shape(&self, shape: ShapeId) -> Option<Stamp> {
         self.heap.record_shape(shape)
     }
 
     /// The stamp of a slot's observation (`Heap::record_slot_observation`); `None` where it changed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_slot_observation(&self, dependency: SlotDependency) -> Option<Stamp> {
         self.heap.record_slot_observation(dependency)
     }
     /// The stamps of the prototypes of `chain` (`Heap::record_prototype_chain`). Walking a chain may mark a prototype,
     /// so a publication records every chain before any other fact.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_prototype_chain(&mut self, chain: PrototypeChain) -> Stamps {
         self.heap.record_prototype_chain(chain)
     }
     /// Subscribes `code` to `stamps`, which the records above took: `code` retires when any of them changes, and is
     /// refused where one has moved on (`code_dependencies::subscribe_stamps`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn subscribe_stamps(&self, stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
         crate::code_dependencies::subscribe_stamps(stamps, code)
     }
     /// Keeps the heap identities `code` embeds alive until it retires (`PublishedCode::hold_roots`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hold_roots<T: 'static>(
         &mut self,
         code: &Rc<PublishedCode<T>>,
@@ -371,7 +371,7 @@ impl<'a> FactWatch<'a> {
 /// The `len` field values of a planned object, each `field(index)`, in a fixed array of `N` with
 /// the rest undefined (`Vm::allocate_planned_object`): a loop the caller inlines, not a closure
 /// call per slot.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn planned_fields<const N: usize>(len: usize, field: impl Fn(usize) -> Value) -> [Value; N] {
     let mut values = [Value::UNDEFINED; N];
     for (index, value) in values.iter_mut().enumerate().take(len) {

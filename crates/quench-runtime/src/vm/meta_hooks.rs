@@ -99,19 +99,19 @@ pub struct HookSet(u32);
 
 impl HookSet {
     /// The set of `hook` alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(hook: MetaHook) -> Self {
         Self(1 << hook as u32)
     }
 
     /// Whether `hook` is in the set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn contains(self, hook: MetaHook) -> bool {
         self.0 & (1 << hook as u32) != 0
     }
 
     /// The union of both sets.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
@@ -173,20 +173,20 @@ impl Vm {
     }
 
     /// Reports whether any descriptor with `MetaHook::NewIndex` has been attached or written.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn meta_newindex_installed(&self) -> bool {
         self.meta_hook_installed(MetaHook::NewIndex)
     }
 
     /// Whether some metatable has held `hook` while attached (`MetaHookState::installed`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn meta_hook_installed(&self, hook: MetaHook) -> bool {
         self.atom.meta_hooks.installed.contains(hook)
     }
 
     /// Whether `raw_meta_hook` can find `hook` on `value`: a table only when `hook` is installed;
     /// a primitive always, since its prototype metatable is not tracked by `installed`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn meta_hook_reachable(&self, hook: MetaHook, value: Value) -> bool {
         self.meta_hook_installed(hook) || self.object_data(value).is_none()
     }
@@ -199,7 +199,7 @@ impl Vm {
     }
 
     /// Reports whether any prototype shape changed after a typed `nil` assignment was retained.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proto_mutated_after_nil(&self) -> bool {
         self.atom.meta_hooks.proto_mutated_after_nil
             || matches!(
@@ -211,7 +211,7 @@ impl Vm {
     /// A field read may trust a stored prototype only while both the descriptor's
     /// index and any retained nil slots still describe the chain. Resolve the
     /// receiver lazily so a direct site need not load its record twice.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn stale_field_chain<'a>(
         &self,
         receiver: impl FnOnce() -> Option<&'a Object>,
@@ -221,12 +221,12 @@ impl Vm {
     }
 
     /// Reports whether an object admits a cached property add transition under current hook state.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
         data.admits_cached_add(&self.heap.extras_arena) && !(self.meta_newindex_installed() && self.has_metatable(data))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn is_prototype_atom(&self, atom: Atom) -> bool {
         atom_bit(&self.atom.meta_hooks.prototype_atoms, atom)
     }
@@ -336,7 +336,7 @@ impl Vm {
 
     /// The prototype-shape count before an add of `key`, which `sync_prototype_nil_invalidation`
     /// takes after it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn prototype_mutations_before_add(&self) -> u64 {
         self.heap.prototype_shape_mutations()
     }
@@ -346,7 +346,7 @@ impl Vm {
     /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
     /// names moves the baseline; any other change latches. Every atom a prototype gains is named a
     /// prototype's, for the store gate.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
         let now = self.heap.prototype_shape_mutations();
         if now != before
@@ -415,7 +415,7 @@ impl Vm {
     }
 
     /// Reports whether a typed-value store to `atom` of `value` must use the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn typed_store_needs_general(
         &mut self,
         receiver: Value,
@@ -481,7 +481,7 @@ impl Vm {
 }
 
 /// Whether `atom`'s bit is set in an atom-indexed bitset.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn atom_bit(bits: &[u64], atom: Atom) -> bool {
     let idx = atom.index();
     bits.get(idx / u64::BITS as usize)

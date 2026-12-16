@@ -5,7 +5,6 @@ use crate::staged::CallKind;
 use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
 use super::*;
-use crate::Value;
 use crate::typed_ir::Type;
 
 /// A global-name step the host makes by the binding rules of the running activation
@@ -39,7 +38,7 @@ pub enum GlobalName {
 
 /// The host's step `name`, storing the register `source` where it has one, defining `destination` where
 /// it has one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn host_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -54,7 +53,7 @@ fn host_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `GlobalTypeof`: the frame's own `typeof` of the global, else the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn global_typeof<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -75,7 +74,7 @@ pub(super) fn global_typeof<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `SetFunctionName`: the frame's own naming of the function in `function`, which defines no register;
 /// where the frame holds no naming, the row leaves to the interpreter.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -91,7 +90,7 @@ pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>
 }
 
 /// `GlobalWrite`: the frame's own store to the global name, else the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn global_write<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -124,7 +123,7 @@ pub(super) fn global_write<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// `GlobalLexicalLoad`: the initialized binding the declaration names, where the frame proves only it
 /// answers the name (`GlobalFrame::global_lexical_declared`); else the VM's read, which raises in a
 /// dead zone and searches a scope that may shadow the name.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn global_lexical_load<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -146,7 +145,7 @@ pub(super) fn global_lexical_load<S: NumericStage + ArenaStage, F: NumericFrame<
 /// `GlobalLexicalStore`: an assignment of an initialized, mutable binding written by the frame under the
 /// load's proof (`GlobalFrame::global_lexical_assign`); a declaration's initialization, which ends the
 /// dead zone, and every other store are the VM's, which make its errors.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn global_lexical_store<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -170,7 +169,7 @@ pub(super) fn global_lexical_store<S: NumericStage + ArenaStage, F: NumericFrame
 }
 
 /// The global-name read, by what the frame's binding time leaves known of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn global_row<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -205,7 +204,7 @@ fn global_row<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `LoadName`: the global the frame resolves, whose call receiver is `undefined`; else the VM's
 /// read, or a call's read of the callee and its `this` (`name_call`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn load_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -260,7 +259,7 @@ fn name_call<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `LoadName` of a name no binding holds: the ReferenceError the frame raises, else the VM's read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unbound_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -277,23 +276,14 @@ fn unbound_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// The call receiver of a resolved global name: `undefined`, where the call has a receiver register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     receiver: Option<Register>,
 ) {
     if let Some(receiver) = receiver {
-        let undefined = Value::UNDEFINED;
-        let (word, fact) = frame.constant(
-            stage,
-            Constant {
-                value: undefined,
-                ty: Type::UNDEFINED,
-                string_index: None,
-                argument: None,
-            },
-        );
+        let (word, fact) = frame.constant(stage, Constant::UNDEFINED);
         frame.write(stage, receiver, word, fact);
     }
 }

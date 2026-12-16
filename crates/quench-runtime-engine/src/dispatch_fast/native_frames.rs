@@ -19,7 +19,7 @@ struct CallerState {
 }
 
 impl CallerState {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of_context(cx: *mut LaneContext) -> Self {
         // SAFETY: the running lane's context, which nothing else accesses.
         unsafe {
@@ -45,7 +45,7 @@ impl CallerState {
     }
 
     /// Makes this the context's state; the program is the run's, which no direct call changes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn install(self, cx: *mut LaneContext) {
         // SAFETY: as `of_context`.
         unsafe {
@@ -59,7 +59,7 @@ impl CallerState {
 impl Vm {
     /// Links the native frames on top of the activations, if any: the one test a helper
     /// that observes the lane stack makes before it does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn link_natives(&mut self, cx: *mut LaneContext) {
         if self.lane_stack.top_is_native() {
             link_unlinked(cx);
@@ -83,7 +83,7 @@ fn link_unlinked(cx: *mut LaneContext) {
 }
 
 /// The NATIVE_FLAG bit of a plain header's packed word, read through `window`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn header_packed(window: Registers) -> u64 {
     // SAFETY: a plain header's words lie below its window, which the lane stack holds.
     unsafe { *window.0.sub(CONTEXT_PACKED).cast::<u64>() }
@@ -274,7 +274,7 @@ fn enter_linked_window(vm: &mut Vm, window_at: usize, this: u64, callee: &Direct
 /// no activation yet, becomes one (`materialize_running_leaf_in_lane`): the record the helper runs
 /// is that activation's, not the frame below it. The owner's state returns unless the helper left
 /// the lane in an activation of its own or ended the run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
     let vm = unsafe { vm(cx) };
     vm.link_natives(cx);
@@ -301,7 +301,7 @@ pub(crate) fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> 
 /// the lane's own activations (their prefix no longer names a callee, and a skipped
 /// forwarding constructor rides in its side record, `SidePayload::Forwarder`), and the context becomes the
 /// innermost's. Its view and the body it ran, where the run left inside frames.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn advance_into_frames(
     cx: *mut LaneContext,
 ) -> Option<(&'static LaneView, &'static crate::compiled::LaneMethod)> {
@@ -313,7 +313,7 @@ pub(crate) fn advance_into_frames(
 }
 
 /// Whether the run that just ended left native frames on the lane stack, linked or not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn left_native_frames(cx: *mut LaneContext) -> bool {
     let stack = &unsafe { vm(cx) }.lane_stack;
     stack.top_is_native() || stack.native_depth() != 0

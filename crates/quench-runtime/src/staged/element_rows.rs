@@ -53,7 +53,7 @@ impl<W, P> Operation<W, P> {
     /// The element rows of `decode`: `GetIndex` of a register base and a register or immediate
     /// key (the tier defines the result register), and `SetIndex`; `None` where the instruction
     /// completes a frame or an operand names a local or a field.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_element(instruction: WideInstruction) -> Option<Self> {
         if instruction.result_flags() != 0 {
             return None;
@@ -83,7 +83,7 @@ impl<W, P> Operation<W, P> {
 }
 
 /// The dense view of `base` this access proves and keeps, from the array records.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -103,7 +103,7 @@ fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
 /// origin (0 or 1), a negative int32 still lands at or beyond i32::MAX. Every other
 /// tag lands farther away. The span's unsigned bounds check therefore proves all
 /// three facts together, provided the distance stays full width until that check.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn span_access<S: Stage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -116,7 +116,7 @@ pub(super) fn span_access<S: Stage>(
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
 /// host read.
 // Keep the frame and arena projection visible to scalar replacement.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -133,11 +133,11 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     frame.element_probed(
         stage,
         miss,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, _, absent| {
             super::elements::any_backing_element(stage, object, index, absent)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, frame, miss| read_host(stage, frame, object, key, miss),
     )
 }
@@ -170,9 +170,9 @@ fn read_view<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
             frame.element_probed(
                 stage,
                 miss,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, _, absent| read_element(stage, view, index, absent),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, frame, miss| read_host(stage, frame, object, key, miss),
             )
         }
@@ -195,7 +195,7 @@ fn named_lookup(base: crate::bytecode::FieldBase, atom: Atom) -> crate::bytecode
 /// frame kept the view of one. The array and the key's int32 are proved first, and leave at the
 /// frame's miss edge where they do not hold, so the host read only ever follows a hole or an
 /// index past the backing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -216,7 +216,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     let object = frame.tagged(stage, base);
     let view = match frame.kept_view(stage, object, false) {
         Some(view) => view,
-        None => match frame.proved_view(stage, (base, object), false) {
+        None => match frame.proved_view(stage, object, false) {
             Some(view) => {
                 let word = frame.key_word(stage, key)?;
                 let (view, index) = span_access(stage, view, word);
@@ -233,7 +233,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -277,7 +277,7 @@ pub(super) fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// The VM's indexed read of `base[key]` into `destination`, which the frame takes where the dense
 /// arm leaves it and it makes general loads (`general_loads`): a frame that makes none leaves here, in
 /// line, so the cold call never takes it, and a row whose frame never escapes keeps it in registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -309,7 +309,7 @@ fn element_load_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// The VM's keyed store of `object[index] = value`, which the frame takes where the dense arm
 /// leaves it and it makes general stores (`general_stores`): a frame that makes none leaves here, in
 /// line, as `load_element`'s does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -345,7 +345,7 @@ fn element_store_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -363,7 +363,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
 /// records with `value`, which the caller's gate proved needs no barrier log: the
 /// row's store arm without a frame; `false` for any other base, a backing or array that is not
 /// the array's own to write in place, a hole or an index past the elements.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(test)]
 pub(crate) fn concrete_record_replace(
     heap: &mut crate::heap::Heap,

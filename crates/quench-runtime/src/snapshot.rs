@@ -266,7 +266,7 @@ impl<'a> Reader<'a> {
 
     /// Runs one wire read after giving the bytes read so far to `release` once they fill a
     /// stride, so each read releases what the reads before it left behind.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read<T>(
         &mut self,
         read: impl FnOnce(&mut WireReader<'a>) -> Result<T, WireError>,

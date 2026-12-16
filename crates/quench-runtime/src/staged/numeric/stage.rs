@@ -37,7 +37,7 @@ pub trait NumericStage: Stage {
     ) -> (Self::Word, Self::Cond);
     /// `operation` of two int32 words as its wrapped result alone, for a row whose overflow mode reads no
     /// overflow (`Overflow::Wrap`, `Overflow::Impossible`): a stage that emits code computes no flag nobody reads.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn int_wrapping(
         &mut self,
         operation: NumberArithmetic,
@@ -69,7 +69,7 @@ pub trait NumericStage: Stage {
     /// `float_unary` of a machine primitive (`Floor`, `Ceil`, `Trunc`, `Abs`, `Sqrt`, `Fround`): what the
     /// composite bodies (`math::round`, `math::sign`) build on, so the interpreter's instantiation of
     /// them calls no composite again and inlines whole (a stencil holds no call).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn float_primitive(
         &mut self,
         operation: super::super::math::FloatUnary,

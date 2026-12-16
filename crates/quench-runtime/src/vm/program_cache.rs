@@ -138,7 +138,7 @@ impl Vm {
 
     /// Makes `program` the executing program and caches its layout, the projection every cache
     /// index reads. A program's layout is appended before the program can run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn set_active_program(&mut self, program: ProgramId) {
         let context = self.program_context(program);
         // SAFETY: `program_context` of this VM.
@@ -147,7 +147,7 @@ impl Vm {
 
     /// `program`'s context (`ProgramContext`), derived again where something it comes from
     /// changed since.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn program_context(&mut self, program: ProgramId) -> *const ProgramContext {
         let epoch = self.programs.context_epoch();
         match self.program.contexts.get(program.raw() as usize) {
@@ -198,7 +198,7 @@ impl Vm {
 
     /// `program_context` of a program the lane runs, whose view table it makes if the
     /// program has none yet. The program is one the store holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn program_context_in_lane(&mut self, program: ProgramId) -> *const ProgramContext {
         let context = self.program_context(program);
         // SAFETY: a context stays in its box while the VM lives.
@@ -244,7 +244,7 @@ impl Vm {
     ///
     /// # Safety
     /// `context` is `program_context(program)` of this VM, whose box outlives the VM's run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn activate_context(&mut self, program: ProgramId, context: *const ProgramContext) {
         self.active.program = program;
         self.lane_stack.enter_program(program);
@@ -282,7 +282,7 @@ impl Vm {
     }
 
     /// Constant `index` of the active program.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn active_constant(&self, index: usize) -> Option<Value> {
         // SAFETY: the active context is derived again whenever the active program or its
         // constants change, and an installed constant buffer stays put until the store is
@@ -299,7 +299,7 @@ impl Vm {
     /// `restore_active_program` makes executing again. The active program's projections hold
     /// while it stays active (`active_constant`, `active_cache_layout`), so a call within the
     /// running program re-derives nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn replace_active_program(&mut self, program: ProgramId) -> ProgramId {
         let previous = self.active.program;
         self.restore_active_program(program);
@@ -308,14 +308,14 @@ impl Vm {
 
     /// `set_active_program` of `previous`, the program `replace_active_program` replaced,
     /// where it is not still the executing one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn restore_active_program(&mut self, previous: ProgramId) {
         if self.active.program != previous {
             self.set_active_program(previous);
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn active_cache_layout(&self) -> ProgramCacheLayout {
         // SAFETY: a context stays in its box while the VM lives.
         let layout = unsafe { (*self.active.context).layout };
@@ -331,7 +331,7 @@ impl Vm {
         layout
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn field_cache_index(&self, site: u16) -> usize {
         self.active_cache_layout().field_base + usize::from(site)
     }

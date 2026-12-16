@@ -16,12 +16,12 @@ pub(in crate::compile) mod deferred;
 pub(super) use deferred::{compiles_at_load, invoked_where_made};
 
 use crate::compile::StartSet;
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     CallExpression, Expression, ExpressionStatement, Function, IdentifierReference,
     SequenceExpression, VariableDeclarator,
 };
-use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{ReferenceId, Scoping, Semantic, SymbolId};
 use oxc_span::Span;
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
@@ -63,7 +63,8 @@ pub(super) fn prototype_unobservable_functions<'a>(
     let scoping = semantic.scoping();
     let evaluated = direct_eval_scopes(scoping);
     let mut uses = References::default();
-    uses.visit_program(program);
+    ast_visit::visit_program(&mut uses, program);
+    uses.finish();
     let root = scoping.root_scope_id();
     let mut found = StartSet::default();
     for (symbol, initial) in &uses.declarators {
@@ -160,11 +161,8 @@ impl References {
             self.mark(target, Use::StoresFunction(start));
         }
     }
-}
 
-impl<'a> Visit<'a> for References {
-    fn visit_program(&mut self, it: &oxc_ast::ast::Program<'a>) {
-        walk::walk_program(self, it);
+    fn finish(&mut self) {
         let reads = std::mem::take(&mut self.arguments_reads);
         for function in std::mem::take(&mut self.functions) {
             if !reads
@@ -179,36 +177,51 @@ impl<'a> Visit<'a> for References {
             self.plain_functions.insert_growing(arrow);
         }
     }
+}
 
-    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+impl<'a> AstVisitor<'a> for References {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::IdentifierReference,
+            AstKind::CallExpression,
+            AstKind::ExpressionStatement,
+            AstKind::SequenceExpression,
+            AstKind::VariableDeclarator,
+            AstKind::ArrowFunctionExpression,
+            AstKind::Function,
+        ])
+    }
+
+    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) -> WalkControl {
         if it.name == "arguments" {
             self.arguments_reads.push(it.span);
         }
         self.mark(it, Use::Other);
+        WalkControl::Continue
     }
 
-    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) -> WalkControl {
         if let Expression::Identifier(callee) = &it.callee {
             self.mark(callee, Use::Callee);
         }
-        walk::walk_call_expression(self, it);
+        WalkControl::Continue
     }
 
-    fn visit_expression_statement(&mut self, it: &ExpressionStatement<'a>) {
+    fn visit_expression_statement(&mut self, it: &ExpressionStatement<'a>) -> WalkControl {
         self.discarded(&it.expression);
-        walk::walk_expression_statement(self, it);
+        WalkControl::Continue
     }
 
-    fn visit_sequence_expression(&mut self, it: &SequenceExpression<'a>) {
+    fn visit_sequence_expression(&mut self, it: &SequenceExpression<'a>) -> WalkControl {
         if let Some((_, discarded)) = it.expressions.split_last() {
             for expression in discarded {
                 self.discarded(expression);
             }
         }
-        walk::walk_sequence_expression(self, it);
+        WalkControl::Continue
     }
 
-    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) -> WalkControl {
         if let oxc_ast::ast::BindingPattern::BindingIdentifier(binding) = &it.id
             && let Some(symbol) = binding.symbol_id.get()
         {
@@ -218,23 +231,26 @@ impl<'a> Visit<'a> for References {
             };
             self.declarators.push((symbol, initial));
         }
-        walk::walk_variable_declarator(self, it);
+        WalkControl::Continue
     }
 
-    fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
+    fn visit_arrow_function_expression(
+        &mut self,
+        it: &ArrowFunctionExpression<'a>,
+    ) -> WalkControl {
         // An arrow has no `prototype`, no own `arguments` (a read names its maker's) and no name
         // its body could read it by: stored only into a binding read only as a callee, its value
         // goes nowhere else. Its `this` is its maker's, read through the environment either way.
         if !it.r#async {
             self.plain_arrows.insert_growing(it.span.start as usize);
         }
-        walk::walk_arrow_function_expression(self, it);
+        WalkControl::Continue
     }
 
-    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, it: &Function<'a>, _flags: ScopeFlags) -> WalkControl {
         if it.is_expression() && it.id.is_none() && !it.r#async && !it.generator {
             self.functions.push(it.span);
         }
-        walk::walk_function(self, it, flags);
+        WalkControl::Continue
     }
 }

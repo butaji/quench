@@ -259,3 +259,59 @@ fn publication_through_a_cached_table_preserves_only_definite_methods() {
         assert_eq!(matches!(effects(root).last(), Some(Effect::Direct(3))), direct);
     }
 }
+
+#[test]
+fn only_definite_own_numbers_shadow_an_index_redirect() {
+    use super::{Effect, effects};
+    for (initializer, write, folded) in [
+        ("17", "", true),
+        ("17", "v.first = 22", false),
+        ("17", "v[arg[1]] = 22", false),
+        ("17", "v.first = nil", false),
+        ("arg[1] and 17 or nil", "", false),
+        ("nil", "", false),
+    ] {
+        let input = format!(
+            "local parent = {{first = 89}}
+             local function new()
+                local obj = {{storage = nil, first = {initializer}, last = 1}}
+                return setmetatable(obj, {{__index = parent}})
+             end
+             local v = new()
+             {write}
+             print(v.first)"
+        );
+        let bodies = project(&input);
+        let entry = bodies[0].as_ref().unwrap();
+        let constant = effects(entry).any(|e| matches!(e,
+            Effect::Constant(value) if value.as_int() == Some(17)));
+        assert_eq!(constant, folded, "{input}");
+    }
+}
+
+#[test]
+fn discard_only_quiet_constructions_with_no_surviving_identity() {
+    use super::{Effect, effects};
+    let input = include_str!("../../../../quench-bench/primitives/cd/vector_own.lua");
+    for (inside, after, discard) in [
+        ("", "", true),
+        ("print(7)", "", false),
+        ("Vector.saved = obj", "", false),
+        ("if arg[2] then error('invalid') end", "", false),
+        ("", "print(v == Vector)", false),
+        ("", "print(v[arg[2]])", false),
+        ("", "Vector.saved = v", false),
+    ] {
+        let src = input
+            .replace("return setmetatable", &format!("{inside}\n    return setmetatable"))
+            .replace("total + v.first_idx", &format!("total + v.first_idx\n    {after}"));
+        let solved = project(&src);
+        let root = solved[0].as_ref().unwrap();
+        let called = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(!called, discard, "{src}");
+        if discard {
+            assert_eq!(solved.iter().flatten().count(), 1);
+            assert!(effects(root).any(|e| matches!(e, Effect::Constant(v) if v.as_int() == Some(1))));
+        }
+    }
+}

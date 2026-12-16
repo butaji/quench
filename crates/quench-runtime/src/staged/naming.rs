@@ -20,7 +20,7 @@ use crate::typed_ir::Type;
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
 /// as the record says at run time; any other is an arena run. The slot already holds a value, so
 /// no room is needed, unlike an add (`add_plan::Transition::form`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn name_form(slot: u16) -> Form {
     if usize::from(slot) < OBJECT.inline_property_count {
         Form::Either
@@ -35,7 +35,7 @@ pub fn name_form(slot: u16) -> Form {
 /// edge's after-shape; `None` (leaving at `miss`, before any write) otherwise. The name is written
 /// before the shape, as the add row writes its value, so no reader sees the shape without it. `fact` is
 /// the name's type (`Type::ANY` where no caller knows one).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn set_function_name<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,

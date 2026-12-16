@@ -16,7 +16,6 @@ pub use codes::*;
 pub(crate) mod number_rows;
 use number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
 
-use std::collections::BTreeSet;
 use std::fmt::Write;
 
 /// The kinds of one Number operation family, in the table's order.
@@ -36,17 +35,19 @@ number_row_kinds!(family_kinds);
 /// A row as codes: kind, destination, operands, speculate.
 pub type Code = (u8, u8, u8, u8, bool);
 
-/// The operands a kind reads, the others fixed to `MEM`.
-fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
+/// Project either a single request or the generator's operand domains.
+/// An unread place has one choice, the frame slot.
+#[inline]
+fn read_operands<T: Copy>(kind: u8, dst: T, a: T, b: T, mem: T) -> (T, T, T) {
     match kind {
-        _ if is_copy(kind) => (dst, a, MEM),
-        _ if is_compare(kind) => (MEM, a, b),
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT => (MEM, MEM, MEM),
-        COUNTED_STEP => (dst, MEM, MEM),
-        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, MEM),
-        JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (MEM, a, MEM),
-        BIT_TEST => (MEM, a, b),
-        NULLISH_EQ | NULLISH_NE | BOOL_TRUE | BOOL_FALSE => (MEM, a, MEM),
+        _ if is_copy(kind) => (dst, a, mem),
+        _ if is_compare(kind) => (mem, a, b),
+        JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT => (mem, mem, mem),
+        COUNTED_STEP => (dst, mem, mem),
+        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, mem),
+        JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (mem, a, mem),
+        BIT_TEST => (mem, a, b),
+        NULLISH_EQ | NULLISH_NE | BOOL_TRUE | BOOL_FALSE => (mem, a, mem),
         _ => (dst, a, b),
     }
 }
@@ -71,7 +72,7 @@ fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
 /// The row whose stencil computes `code`: operands and speculation a row ignores are fixed.
 pub fn canonical((kind, dst, a, b, spec): Code) -> Code {
     // The operands a kind ignores are fixed first, so the float test sees only the ones it reads.
-    let (dst, a, b) = read_operands(kind, dst, a, b);
+    let (dst, a, b) = read_operands(kind, dst, a, b, MEM);
     let (a, b) = if commutes(kind) && a > b {
         (b, a)
     } else {
@@ -91,7 +92,7 @@ impl Node {
     // One discriminator, four byte fields and a flag, separated by underscores.
     pub(super) const MAX_NAME: usize = "n_255_255_255_255_1".len();
 
-    pub(super) fn write_symbol(self, out: &mut String) {
+    pub(super) fn write_symbol(self, out: &mut impl Write) {
         match self {
             Self::Number((kind, dst, a, b, spec)) =>
                 write!(out, "n_{kind}_{dst}_{a}_{b}_{}", u8::from(spec)),
@@ -118,7 +119,8 @@ struct Places {
     ints_src: Vec<u8>,
     floats_dst: Vec<u8>,
     floats_src: Vec<u8>,
-    floats_pins: Vec<u8>,
+    dst: Vec<u8>,
+    src: Vec<u8>,
 }
 
 fn int_pins() -> impl Iterator<Item = u8> {
@@ -131,45 +133,74 @@ fn double_pins() -> impl Iterator<Item = u8> {
 
 impl Places {
     fn all() -> Places {
+        let ints_dst: Vec<_> = [MEM, MEMINT].into_iter().chain(int_pins()).collect();
+        let ints_src: Vec<_> = [MEM, MEMINT, CONST, IMM].into_iter().chain(int_pins()).collect();
         Places {
-            ints_dst: [MEM, MEMINT].into_iter().chain(int_pins()).collect(),
-            ints_src: [MEM, MEMINT, CONST, IMM]
-                .into_iter()
-                .chain(int_pins())
-                .collect(),
-            floats_dst: double_pins().chain([MEM]).collect(),
+            dst: ints_dst.iter().copied().chain(double_pins()).collect(),
+            src: ints_src.iter().copied().chain(double_pins()).collect(),
+            ints_dst,
+            ints_src,
+            floats_dst: [MEM].into_iter().chain(double_pins()).collect(),
             floats_src: [MEM, CONST, MEMINT]
                 .into_iter()
                 .chain(int_pins())
                 .chain(double_pins())
                 .collect(),
-            floats_pins: double_pins().collect(),
         }
     }
 }
 
-/// A bitwise row reads a pinned double as its ToInt32 (`x | 0`): either operand may be one.
-fn bitwise_over_doubles(places: &Places, rows: &mut BTreeSet<Code>) {
-    for &kind in NumberBitwise::KINDS {
-        for &dst in &places.ints_dst {
-            let sources = || places.ints_src.iter().chain(&places.floats_pins);
-            for (a, b) in sources().flat_map(|&a| sources().map(move |&b| (a, b))) {
-                if a >= PINF || b >= PINF {
-                    rows.insert(canonical((kind, dst, a, b, true)));
-                    // A general row (an int32 speculation that failed) writes a frame word.
-                    rows.insert(canonical((kind, MEM, a, b, false)));
+/// Products overlap. For each (kind, destination, left), a bit records
+/// each (right, speculation) pair in the same order as the Code tuple.
+const PLACES: usize = PLACE_CODE_COUNT as usize;
+const FLAGS: u8 = 2;
+const _: () = assert!(PLACES * FLAGS as usize <= u32::BITS as usize);
+
+#[derive(Default)]
+struct Rows(Vec<[[u32; PLACES]; PLACES]>);
+
+impl Rows {
+    fn insert(&mut self, (kind, dst, a, b, spec): Code) {
+        let index = usize::from(kind);
+        if index >= self.0.len() {
+            self.0.resize(index + 1, [[0; PLACES]; PLACES]);
+        }
+        self.0[index][usize::from(dst)][usize::from(a)] |= 1 << (FLAGS * b + u8::from(spec));
+    }
+
+    fn codes(self) -> Vec<Code> {
+        let mut rows = Vec::new();
+        for (kind, destinations) in self.0.iter().enumerate() {
+            for (dst, sources) in destinations.iter().enumerate() {
+                for (a, &mask) in sources.iter().enumerate() {
+                    let mut rest = mask;
+                    while rest != 0 {
+                        let bit = rest.trailing_zeros() as u8;
+                        rows.push((kind as u8, dst as u8, a as u8, bit / FLAGS, bit % FLAGS != 0));
+                        rest &= rest - 1;
+                    }
                 }
             }
         }
+        rows
     }
 }
 
 /// Every kind in `kinds` over every destination and operand pair from `dsts` and `srcs`.
-fn product(rows: &mut BTreeSet<Code>, kinds: &[u8], dsts: &[u8], srcs: &[u8], specs: &[bool]) {
+fn product(rows: &mut Rows, kinds: &[u8], dsts: &[u8], srcs: &[u8], specs: &[bool]) {
     for &kind in kinds {
-        for &dst in dsts {
-            for (&a, &b) in srcs.iter().flat_map(|a| srcs.iter().map(move |b| (a, b))) {
-                rows.extend(specs.iter().map(|&spec| canonical((kind, dst, a, b, spec))));
+        let symmetric = commutes(kind);
+        let (destinations, left, right) = read_operands(kind, dsts, srcs, srcs, &[MEM]);
+        for &dst in destinations {
+            for &a in left {
+                for &b in right {
+                    if symmetric && a > b {
+                        continue;
+                    }
+                    for &spec in specs {
+                        rows.insert((kind, dst, a, b, speculates(kind, [dst, a, b], spec)));
+                    }
+                }
             }
         }
     }
@@ -178,22 +209,27 @@ fn product(rows: &mut BTreeSet<Code>, kinds: &[u8], dsts: &[u8], srcs: &[u8], sp
 /// The arithmetic, bitwise, compare and copy rows over ints and over doubles. The arithmetic, bitwise and
 /// compare kinds are the runtime's `number_row_kinds!` families; an int32 row never divides (`Divide`
 /// has a double result), so the int arithmetic is the family but `DIV`.
-fn products(places: &Places, rows: &mut BTreeSet<Code>) {
-    let copy: Vec<u8> = (MOVE..=COPY).collect();
+fn products(places: &Places, rows: &mut Rows) {
+    let copy = [MOVE, COPY];
     int_products(places, rows, &copy);
     double_products(places, rows, &copy);
 }
 
 /// The int32 rows of [`products`]: arithmetic, bitwise, compare, copy, `REM` and `IMUL`.
-fn int_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
+fn int_products(places: &Places, rows: &mut Rows, copy: &[u8]) {
     let int_arith: Vec<u8> = NumberArithmetic::KINDS
         .iter()
         .copied()
         .filter(|&kind| kind != DIV)
         .collect();
-    let int_kinds: [&[u8]; 8] = [
+    // Bitwise rows accept pinned doubles via ToInt32. A general row over
+    // those operands always writes a frame word.
+    let bitwise = NumberBitwise::KINDS;
+    product(rows, bitwise, &places.ints_dst, &places.src, &[true]);
+    product(rows, bitwise, &[MEM], &places.src, &[false]);
+    product(rows, bitwise, &places.ints_dst, &places.ints_src, &[false]);
+    let int_kinds: &[&[u8]] = &[
         &int_arith,
-        NumberBitwise::KINDS,
         NumberRelation::KINDS,
         copy,
         &[REM],
@@ -201,7 +237,7 @@ fn int_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
         &[EXACT_ADD, EXACT_SUB, EXACT_MUL],
         &[FLOOR_REM],
     ];
-    for kinds in int_kinds {
+    for &kinds in int_kinds {
         product(
             rows,
             kinds,
@@ -213,14 +249,14 @@ fn int_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
 }
 
 /// The double rows of [`products`]: arithmetic, compare, copy, `MIN` and `MAX`.
-fn double_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
-    let double_kinds: [&[u8]; 4] = [
+fn double_products(places: &Places, rows: &mut Rows, copy: &[u8]) {
+    let double_kinds: &[&[u8]] = &[
         NumberArithmetic::KINDS,
         NumberRelation::KINDS,
         copy,
         &[MIN, MAX],
     ];
-    for kinds in double_kinds {
+    for &kinds in double_kinds {
         product(
             rows,
             kinds,
@@ -233,7 +269,7 @@ fn double_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
 
 /// The int32 `+` and `-` the planner proved exact (`ADD_NO_OVERFLOW`, `SUB_NO_OVERFLOW`): int operands and an int
 /// destination only, always speculating, as no overflow leaves them.
-fn exact_arithmetic(places: &Places, rows: &mut BTreeSet<Code>) {
+fn exact_arithmetic(places: &Places, rows: &mut Rows) {
     product(
         rows,
         &[ADD_NO_OVERFLOW, SUB_NO_OVERFLOW],
@@ -245,11 +281,11 @@ fn exact_arithmetic(places: &Places, rows: &mut BTreeSet<Code>) {
 
 /// Jumps, entry tagging, guards and spills (of a pinned double to a canonical word, of a pinned
 /// int32 back to a tagged int word).
-fn control(places: &Places, rows: &mut BTreeSet<Code>) {
+fn control(places: &Places, rows: &mut Rows) {
     for kind in [JUMP, JUMP_POLL, JUMP_WATCH, POLL, POLL_COUNT, TAG_INIT] {
         rows.insert(canonical((kind, MEM, MEM, MEM, true)));
     }
-    for &dst in places.floats_dst.iter().chain(&places.ints_dst) {
+    for &dst in &places.dst {
         rows.insert(canonical((GUARD, dst, MEM, MEM, true)));
     }
     for dst in int_pins() {
@@ -266,74 +302,35 @@ fn control(places: &Places, rows: &mut BTreeSet<Code>) {
     }
 }
 
-/// The jumps and logical negations over every operand a truthiness is read from.
-fn truthiness_jumps(rows: &mut BTreeSet<Code>) {
-    let tested: Vec<u8> = [MEM, MEMINT]
-        .into_iter()
-        .chain(int_pins())
-        .chain(double_pins())
-        .collect();
-    for &a in &tested {
-        for kind in [JUMP_TRUE, JUMP_FALSE, NOT, JUMP_TRUE_NF, JUMP_FALSE_NF, NOT_NF] {
-            rows.insert(canonical((kind, MEM, a, MEM, true)));
-        }
-    }
-}
-
 /// The truthiness jumps over every operand a truthiness is read from, the logical negation into
 /// a frame slot, and the Number negation over every destination.
-fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
-    truthiness_jumps(rows);
-    let dsts: Vec<u8> = places
-        .ints_dst
-        .iter()
-        .chain(&places.floats_dst)
-        .copied()
-        .collect();
-    let srcs: Vec<u8> = places
-        .ints_src
-        .iter()
-        .copied()
-        .chain(double_pins())
-        .collect();
+fn truthiness(places: &Places, rows: &mut Rows) {
+    product(
+        rows,
+        &[JUMP_TRUE, JUMP_FALSE, NOT, JUMP_TRUE_NF, JUMP_FALSE_NF, NOT_NF],
+        &[MEM],
+        &places.dst,
+        &[true],
+    );
     product(
         rows,
         &[NEG, SQRT, FLOOR, CEIL, TRUNC, ABS, ROUND, FROUND, SIGN],
-        &dsts,
-        &srcs,
+        &places.dst,
+        &places.src,
         &[true],
     );
     // `Math.clz32` writes an int32 (0..=32) to an int destination, from an int32 or a Number.
-    for &dst in &places.ints_dst {
-        rows.extend(srcs.iter().map(|&a| canonical((CLZ32, dst, a, MEM, true))));
-    }
+    product(rows, &[CLZ32], &places.ints_dst, &places.src, &[true]);
 }
 
-/// The jumps a staged compare names with no Number relation: `if (a & b)` over the int32 and Number operands a
-/// bitwise row reads, and the nullish and identity tests over every operand a truthiness is read from.
-fn tests(places: &Places, rows: &mut BTreeSet<Code>) {
-    let bit_operands: Vec<u8> = places
-        .ints_src
-        .iter()
-        .copied()
-        .chain(double_pins())
-        .collect();
-    product(rows, &[BIT_TEST], &[MEM], &bit_operands, &[true]);
-    let tested: Vec<u8> = [MEM, MEMINT]
-        .into_iter()
-        .chain(int_pins())
-        .chain(double_pins())
-        .collect();
-    for &a in &tested {
-        rows.extend(
-            [NULLISH_EQ, NULLISH_NE, BOOL_TRUE, BOOL_FALSE]
-                .map(|kind| canonical((kind, MEM, a, MEM, true))),
-        );
-    }
+/// Bitwise tests read either Number place. Identity tests read a truthiness operand.
+fn tests(places: &Places, rows: &mut Rows) {
+    product(rows, &[BIT_TEST], &[MEM], &places.src, &[true]);
+    product(rows, &[NULLISH_EQ, NULLISH_NE, BOOL_TRUE, BOOL_FALSE], &[MEM], &places.dst, &[true]);
 }
 
 /// `switch`'s case slot (`INT_CASE`): an int destination and int operand, the minimum as the immediate.
-fn int_case(places: &Places, rows: &mut BTreeSet<Code>) {
+fn int_case(places: &Places, rows: &mut Rows) {
     for &dst in &places.ints_dst {
         for &a in &places.ints_src {
             rows.insert(canonical((INT_CASE, dst, a, IMM, true)));
@@ -344,15 +341,14 @@ fn int_case(places: &Places, rows: &mut BTreeSet<Code>) {
 /// Every row the library holds, canonical, once.
 pub fn library() -> Vec<Code> {
     let places = Places::all();
-    let mut rows = BTreeSet::new();
-    bitwise_over_doubles(&places, &mut rows);
+    let mut rows = Rows::default();
     products(&places, &mut rows);
     exact_arithmetic(&places, &mut rows);
     control(&places, &mut rows);
     int_case(&places, &mut rows);
     truthiness(&places, &mut rows);
     tests(&places, &mut rows);
-    rows.into_iter().collect()
+    rows.codes()
 }
 
 /// A heap row as codes: the heap operation (`heap_rows.rs`), entry-record variant, destination
@@ -360,23 +356,24 @@ pub fn library() -> Vec<Code> {
 pub type HeapCode = (u8, bool, u8, u8, u8);
 
 impl Slot {
-    /// The places the slot ranges over.
-    fn set(self, places: &Places) -> Vec<u8> {
+    fn set(self, places: &Places) -> &[u8] {
         match self {
-            Slot::Unread => vec![MEM],
-            Slot::Dst => places
-                .ints_dst
-                .iter()
-                .copied()
-                .chain(double_pins())
-                .collect(),
-            Slot::Float => places.floats_dst.clone(),
-            Slot::Src => places
-                .ints_src
-                .iter()
-                .copied()
-                .chain(double_pins())
-                .collect(),
+            Slot::Unread => &[MEM],
+            Slot::Dst => &places.dst,
+            Slot::Float => &places.floats_dst,
+            Slot::Src => &places.src,
+        }
+    }
+}
+
+impl Entry {
+    /// Select a site's flag or its set of possible flags by the same policy.
+    #[inline]
+    fn select<T>(self, never: T, kept: T, always: T) -> T {
+        match self {
+            Self::Never => never,
+            Self::Kept => kept,
+            Self::Always => always,
         }
     }
 }
@@ -408,11 +405,7 @@ fn heap_uses(heap: u8) -> Uses {
 /// The heap row whose stencil computes `code`: the places a row ignores are fixed.
 pub fn heap_canonical((heap, entry, dst, a, b): HeapCode) -> HeapCode {
     let row = heap_uses(heap);
-    let entry = match row.entry {
-        Entry::Never => false,
-        Entry::Kept => entry,
-        Entry::Always => true,
-    };
+    let entry = row.entry.select(false, entry, true);
     let read = |slot: Slot, place: u8| {
         if matches!(slot, Slot::Unread) {
             MEM
@@ -434,21 +427,20 @@ pub fn heap_name(code: HeapCode) -> String {
     Node::Heap(code).symbol()
 }
 
-/// Every heap row the library holds, canonical, once: each group's rows over both entry flags and every
-/// combination of the places its operands range over (`heap_canonical` folds the ones a row ignores).
+/// Catalog ranges, entry flags and place domains are already in code order.
+/// Expand only the dimensions the row reads, so every tuple occurs once.
 pub fn heap_library() -> Vec<HeapCode> {
     let places = Places::all();
-    let mut rows = BTreeSet::new();
+    let mut rows = Vec::new();
     for table in HEAP_TABLES {
         for &(first, count, row) in table.iter() {
-            let (dst_set, a_set, b_set) =
-                (row.dst.set(&places), row.a.set(&places), row.b.set(&places));
+            let entries = row.entry.select::<&[bool]>(&[false], &[false, true], &[true]);
             for heap in (first..first + count).filter(|&heap| has_row(heap)) {
-                for entry in [false, true] {
-                    for &dst in &dst_set {
-                        for &a in &a_set {
-                            for &b in &b_set {
-                                rows.insert(heap_canonical((heap, entry, dst, a, b)));
+                for &entry in entries {
+                    for &dst in row.dst.set(&places) {
+                        for &a in row.a.set(&places) {
+                            for &b in row.b.set(&places) {
+                                rows.push((heap, entry, dst, a, b));
                             }
                         }
                     }
@@ -456,5 +448,38 @@ pub fn heap_library() -> Vec<HeapCode> {
             }
         }
     }
-    rows.into_iter().collect()
+    rows
+}
+
+#[test]
+fn generated_rows_are_ordered_unique_and_canonical() {
+    let numbers = library();
+    assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(numbers.iter().all(|&row| canonical(row) == row));
+    let heap = heap_library();
+    assert!(heap.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(heap.iter().all(|&row| heap_canonical(row) == row));
+}
+
+#[test]
+fn projected_product_matches_canonical_requests() {
+    let places = Places::all();
+    let kinds = [ADD, SUB, EQ, COPY, BIT_TEST, CLZ32, EXACT_MUL];
+    let mut rows = Rows::default();
+    let mut expected = Vec::new();
+    product(&mut rows, &kinds, &places.dst, &places.src, &[false, true]);
+    for kind in kinds {
+        for &dst in &places.dst {
+            for &a in &places.src {
+                for &b in &places.src {
+                    for spec in [false, true] {
+                        expected.push(canonical((kind, dst, a, b, spec)));
+                    }
+                }
+            }
+        }
+    }
+    expected.sort_unstable();
+    expected.dedup();
+    assert_eq!(rows.codes(), expected);
 }

@@ -11,7 +11,7 @@ use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::staged::ArenaStage;
 
 /// `identity`: `source` holds exactly the word `expected` (bit identity, no conversion).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn identity<S: Stage>(
     stage: &mut S,
     source: S::Word,
@@ -24,7 +24,7 @@ pub(crate) fn identity<S: Stage>(
 
 /// `same_word`: `held` is exactly the word `expected` holds (bit identity of two run-time words:
 /// a callee's identity, an iteration's remembered epoch or key).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn same_word<S: Stage>(
     stage: &mut S,
     held: S::Word,
@@ -38,7 +38,7 @@ pub(crate) fn same_word<S: Stage>(
 
 /// `realm`: the active realm's global object word is the one `expected` the code folded its facts
 /// of (`Vm::realm_globals_offset`). The frame reads the word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn realm<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -52,7 +52,7 @@ pub(crate) fn realm<S: Stage, F: Frame<S>>(
 
 /// `declared`: the language bits the tag of `source` alone decides (`tag_languages`) meet the
 /// declared `mask`. A word no tag decides sets no bit, so it fails.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn declared<S: Stage>(
     stage: &mut S,
     source: S::Word,
@@ -67,7 +67,7 @@ pub(crate) fn declared<S: Stage>(
 
 /// `prototype`: `source` is a direct object whose record has exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
 /// receiver check). Any other word leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn prototype<S: ArenaStage>(
     stage: &mut S,
     source: S::Word,
@@ -82,7 +82,7 @@ pub(crate) fn prototype<S: ArenaStage>(
 /// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the auxiliary word equal to the
 /// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
 /// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
     source: S::Word,
@@ -103,7 +103,7 @@ pub(crate) fn shape<S: ArenaStage>(
 
 /// `stores`: the run's dispatch word `specialized` says its stores specialize (`slot_store::store_admitted`). A region's entry
 /// checks it once; the stores it admits without a test of their own hold until a call (`base_region::proofs`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn stores<S: Stage>(stage: &mut S, specialized: S::Word, miss: S::Miss) -> Option<()> {
     super::slot_store::store_admitted(stage, specialized, miss)
 }
@@ -111,7 +111,7 @@ pub(crate) fn stores<S: Stage>(stage: &mut S, specialized: S::Word, miss: S::Mis
 /// `back_edge`: a taken backward edge polls for an interrupt or a due collection first (the
 /// frame's `safepoint`), then counts in the loop's counter (the frame's `count_edge`). A failed poll
 /// counts nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn back_edge<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -7,7 +7,7 @@ use quench_runtime::vm::engine_types::frame_lens::{FrameHead, Resume};
 impl Vm {
     /// Defers the lane's call at `call_pc` beside its activations: the first observer makes them frames
     /// (`DeferredLaneCall`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn defer_lane_call(&mut self, cx: *mut LaneContext, call_pc: usize) {
         self.lane.deferred = Some(DeferredLaneCall {
             cx: cx.cast(),

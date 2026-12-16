@@ -267,8 +267,8 @@ impl Abstract {
 impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     type Number = super::Proven<AbstractValue>;
 
-    fn number_by_facts(&self, decoded: super::NumberOperation) -> super::NumberOperation {
-        self.exact_arithmetic(decoded)
+    fn integer_input(&mut self, operand: Operand) -> Option<crate::typed_ir::IntRange> {
+        self.operand_slot(operand)?.ty.int_range()
     }
 
     fn general_operators(&self) -> bool {
@@ -414,7 +414,12 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         _stage: &mut T,
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
-        comparison(self.operand_slot(left)?.ty, self.operand_slot(right)?.ty)
+        let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
+        let absent = |ty: Type| ty != Type::NEVER && ty.is_subtype(Type::NULLISH);
+        if (absent(left) && absent(right)) || object_and_absent(left, right) {
+            return Some(super::compare::PairFact::Absent);
+        }
+        comparison(left, right)
     }
     /// A number and a missing value differ. Two optional values can
     /// agree on either outcome, so the solve must retain both edges.
@@ -423,15 +428,33 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         &mut self,
         _stage: &mut T,
         [left, right]: [Operand; 2],
-        _strict: bool,
+        strict: bool,
     ) -> Option<AbstractCond> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
-        Some(if number_and_absent(left, right) {
+        // Null and undefined compare loosely alike. Strict equality requires
+        // both kinds to be known, even when the two unions are identical.
+        Some(if left.is_subtype(Type::NULLISH) && right.is_subtype(Type::NULLISH) {
+            if !strict {
+                AbstractCond::True
+            } else if left == Type::NULLISH || right == Type::NULLISH {
+                AbstractCond::Unknown
+            } else {
+                AbstractCond::of(left == right)
+            }
+        } else if number_and_absent(left, right) || object_and_absent(left, right) {
             AbstractCond::False
         } else {
             AbstractCond::Unknown
         })
     }
+}
+
+/// Neither loose nor strict comparison to null or undefined converts an
+/// ordinary object. This proof needs no concrete pointer representation.
+fn object_and_absent(left: Type, right: Type) -> bool {
+    let object = |ty: Type| ty != Type::NEVER && ty.is_subtype(objects());
+    let absent = |ty: Type| ty != Type::NEVER && ty.is_subtype(Type::NULLISH);
+    (object(left) && absent(right)) || (object(right) && absent(left))
 }
 
 /// Whether one of two types is a number and the other `null` or `undefined`.

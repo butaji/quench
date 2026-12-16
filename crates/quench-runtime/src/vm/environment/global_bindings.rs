@@ -199,7 +199,7 @@ impl Vm {
 
     /// Whether `slot` of a root environment owned by `program` (the active program when
     /// `None`) is the binding itself rather than a projection.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn root_environment_slot_is_binding(&self, program: Option<u32>, slot: u16) -> bool {
         let owner = program.map_or(self.active.program, super::super::ProgramId::from_raw);
         match self.programs.root_slot(owner, slot) {
@@ -222,7 +222,7 @@ impl Vm {
     /// realm declares no global lexical binding of that name, which every started script
     /// records before it runs. None of the dynamic layers `locate_name_without_with` searches
     /// can then hold the name.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn names_resolve_to_global_object(
         &self,
         p: &ResidualProgram,
@@ -237,7 +237,7 @@ impl Vm {
     /// resolved statically where only global bindings lie beyond them
     /// (`ProgramStore::names_are_global`): a by-name load there can only denote a
     /// global binding.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn global_scope_names_resolve_statically(
         &self,
         p: &ResidualProgram,

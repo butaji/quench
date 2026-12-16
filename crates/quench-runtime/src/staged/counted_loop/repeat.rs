@@ -89,14 +89,10 @@ impl Operation<u64, ()> {
         else {
             return None;
         };
-        if base == value
-            || key != register
-            || destination != value
-            || constant.string_index.is_some()
-        {
+        if base == value || key != register || destination != value {
             return None;
         }
-        Some((window, register, base, value, constant.value))
+        Some((window, register, base, value, constant.immediate()?))
     }
 
     /// After a successful load, store and taken latch, repeat only whole

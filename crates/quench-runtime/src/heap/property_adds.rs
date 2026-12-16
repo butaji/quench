@@ -18,7 +18,7 @@ impl Heap {
     ///
     /// # Safety
     /// `shape` is a shape outside dictionary storage holding a property at `slot`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn cell_property_set_exact(
         &mut self,
         object: Value,
@@ -77,7 +77,7 @@ impl Heap {
     }
 
     /// `cell_property_set_exact` for the array record `id`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn array_property_set_exact(
         &mut self,
         id: u32,
@@ -109,14 +109,14 @@ impl Heap {
     /// in the arena, into which the add that outgrows the inline values moves them. One owner
     /// lookup, which passes the write barrier only for a stored reference; the arena borrow
     /// is disjoint from the owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn property_add(&mut self, object: Value, value: Value, shape: ShapeId) {
         self.append_property_slot(object, value, shape);
     }
 
     /// The barrier, append and cache publication all refer to the same slot.
     /// Neither the barrier nor the exclusive arena borrow changes the run length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn append_property_slot(
         &mut self,
         object: Value,
@@ -129,14 +129,14 @@ impl Heap {
     }
 
     /// The storage length of the property owner `object`: the slot an add to it appends at.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn storage_len(&self, object: Value) -> usize {
         let data = self.object(object).expect("property owner is an object");
         self.properties.len(data.properties(&self.extras_arena))
     }
 
     /// Append at the slot supplied by the owner or a cached shape transition.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_property_add_at(
         &mut self,
         object: Value,
@@ -149,7 +149,7 @@ impl Heap {
 
     /// `record_property_add_at` whose move, if the add makes one, takes the run capacity `want`
     /// (`ValueArena::grow`); zero takes the next class.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn record_property_add_wanting(
         &mut self,
         object: Value,
@@ -200,7 +200,7 @@ impl Heap {
     /// (`Object::admits_plain_append`): the store into storage that does not move. A store
     /// the write barrier would log is left to the caller (`false`, nothing changed), as for
     /// `record_property_set_flat`, so this one makes no call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_property_append_plain(
         &mut self,
         record_id: u32,
@@ -218,7 +218,7 @@ impl Heap {
     /// The append `append` makes to object record `record_id`'s data over the property arena,
     /// answering whether it stored `value`. A store the write barrier would log is left to the
     /// caller (`false`, nothing changed).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn append_unlogged(
         &mut self,
         record_id: u32,

@@ -148,7 +148,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// Checks the `this` the call bound (`bind_this_with`) once, where the frame's tier holds the lane's
     /// `this` trust (`Vm::this_trust`): the callee takes it as a direct object, so one that is none leaves at
     /// `miss`, where the interpreter binds it and retires the trust. Nothing for a frame that holds none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_this_bound(&mut self, _stage: &mut S, _this: S::Word, _miss: S::Miss) -> Option<()> {
         Some(())
     }
@@ -346,7 +346,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
 /// The call of `site`: by the frame's direct entry where it has one (a unit's inlined callee is a
 /// `CallEntry::Inline` the unit spliced, whose entry stays the fallback), else by the VM. A
 /// guard that fails leaves at `miss`, where the VM's call runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -383,7 +383,7 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 
 /// Preserve the direct outcome until the caller consumes it. The site's call form
 /// and activation function are constants where the interpreter supplies the plan.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn planned_entry<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -410,7 +410,7 @@ enum Direct<W, C> {
 
 /// The direct call of `site` through `plan`: the call protocol's rows in order, on the words the
 /// frame keeps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -442,7 +442,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 
 /// The callee's entry of a direct call whose window is filled: the frame calls the entry of its
 /// cell, the call's completion is taken, and the frame settles the call with the value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_cell<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -471,7 +471,7 @@ mod rows;
 
 
 /// Complete the activation with the value of `source`, where the frame can.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn ret<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,

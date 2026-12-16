@@ -12,7 +12,7 @@ use crate::staged::{ArenaStage};
 /// are not read here: a row that writes through this header is installed under the proof of
 /// `Heap::holds_ordinary_elements`, which every edge that breaks those facts retires. Any other
 /// value or object leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -26,7 +26,7 @@ pub(crate) fn object_writable_header<S: ArenaStage>(
 }
 
 /// The header of the element run `header` proved owned by its array alone (`owners` is one).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<S::Word> {
     let owners = stage.load_u32(
         Region::Elements.mutable(),
@@ -40,7 +40,7 @@ fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> O
 
 /// The extras record of the object at `record`, which holds its element run: the object has extras,
 /// else it leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn extras_of_record<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let payload = stage.load_u64(
@@ -59,7 +59,7 @@ fn extras_of_record<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss
 /// exotic bits are not read here: a row that writes through this backing rests on the
 /// ordinary-elements proof (`Heap::holds_ordinary_elements`, `space::INTEGRITY`), which every edge
 /// that breaks those bits retires. `None` leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn writable_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
@@ -70,7 +70,7 @@ pub fn writable_backing<S: Stage>(
 
 /// `writable_backing` of an array that is also extensible, which a change of its length
 /// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn resizable_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
@@ -89,7 +89,7 @@ pub(crate) fn resizable_backing<S: ArenaStage>(
 
 /// The private backing constructor already proved a plain payload. Ownership
 /// and the requested integrity bits are the only remaining obligations.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unbarred_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
@@ -100,7 +100,7 @@ fn unbarred_backing<S: ArenaStage>(
     unbarred_record(stage, backing.record, barred, miss)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in super::super) fn unbarred_record<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,

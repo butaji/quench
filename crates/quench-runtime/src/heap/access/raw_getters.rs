@@ -3,7 +3,7 @@
 use super::*;
 
 impl Heap {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn get(&self, value: Value) -> Option<&Cell> {
         let HeapReference::LegacySlot(index) = value.heap_reference()? else {
             return None;
@@ -11,7 +11,7 @@ impl Heap {
         self.get_legacy(index)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get_legacy(&self, index: u32) -> Option<&Cell> {
         let index = index as usize;
         if index >= self.slots.len() {
@@ -65,7 +65,7 @@ impl Heap {
     /// `get_mut` for a store of `stored` into the cell: as for a record
     /// (`get_live_mut_storing`), only a heap reference passes the write barrier, as no other
     /// value adds an edge from the cell.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get_mut_storing(&mut self, value: Value, stored: Value) -> Option<&mut Cell> {
         if stored.heap_index().is_some() {
             return self.get_mut(value);
@@ -74,7 +74,7 @@ impl Heap {
     }
 
     /// `get_mut` for a write that adds no edge from the cell, past the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get_mut_unbarriered(&mut self, value: Value) -> Option<&mut Cell> {
         let HeapReference::LegacySlot(index) = value.heap_reference()? else {
             return None;

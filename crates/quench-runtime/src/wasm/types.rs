@@ -215,7 +215,7 @@ impl WasmTypes {
 
     /// Defined-type subtyping follows declared ancestry, never an accidental
     /// structural match between unrelated declarations.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_subtype(&self, index: usize, other: &Self, other_index: usize) -> bool {
         if Rc::ptr_eq(&self.0, &other.0)
             && let Some(subtype) = self.ancestry_subtype(index, other_index)

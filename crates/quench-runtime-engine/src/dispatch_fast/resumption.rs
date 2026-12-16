@@ -12,12 +12,12 @@ pub(super) struct Executor {
 }
 
 impl Executor {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn at(cx: *mut LaneContext, origin: Ip) -> Self {
         Self { cx, origin }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn resume(
         self,
         outcome: LaneBodyLeft,

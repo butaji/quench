@@ -25,7 +25,7 @@ impl Arenas {
     /// property values, object records, array records, extras records, element runs, environment runs,
     /// function records, string records, iterator records, collection records, and the Latin-1 and wide
     /// unit arenas (zero where the heap has none).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
         objects: u64,
@@ -55,7 +55,7 @@ impl Arenas {
 
     /// Match the static table directly so a row only materializes the base it reads.
     /// An indirect slot lookup forces the entire snapshot onto the stack across crates.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn base(&self, table: Table) -> u64 {
         match table {
             Table::PropertyValues => self.values,

@@ -40,11 +40,11 @@ impl LoopTier {
     /// code retires through its dependency and no residual is published for the site until it compiles again
     /// (`resumable` finds none). Where the loop's measured trips repay an entry (`loop_model::trip_repays_entry`),
     /// the next compilation versions no loop bound on entry, once. The miss itself is weighed as a decline.
-    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite) {
+    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite, region: &LoopRegion) {
         let trip = self.mean_trip().unwrap_or(0);
         if !self.unbounded
             && self.compilations < site.tiers.loops.max_compilations
-            && loop_model::trip_repays_entry(site.tiers, site.span(), trip)
+            && site.repays_region(self, region, trip)
         {
             self.unbounded = true;
         }
@@ -119,7 +119,7 @@ impl LoopTier {
 
     /// Whether this entry passes to the interpreter's jump while the code compiles: entries
     /// between looks count down, and a look publishes code that is ready.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn awaits_code(&mut self, vm: &mut Vm, site: &LoopSite) -> bool {
         // A site with published code, or none under way, has nothing to wait for. A look still
         // counting down is one decrement here; only the look itself leaves the inline path.

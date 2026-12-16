@@ -6,7 +6,7 @@
 #   edge:               quench-edge
 #   facts:              quench-facts
 #   rows:               quench-rows
-#   projections:        quench-bjit, quench-emit, quench-compiled, quench-stencils, quench-regexp
+#   projections:        quench-bjit, quench-emit, quench-compiled, quench-stencil-key, quench-stencils, quench-regexp
 #   runtime:            quench-runtime, quench-runtime-engine, quench-layers, quench
 # Crates outside this vocabulary (quench-intl, quench-temporal, ...) are not yet assigned a layer.
 # Still outer: quench-emit and quench-compiled (projections) depend on quench-runtime (runtime).
@@ -27,6 +27,7 @@ members = [
     "crates/quench-lua",
     "crates/quench-macros",
     "crates/quench",
+    "crates/quench-node",
     "crates/quench-node-test",
     "crates/quench-runtime",
     "crates/quench-runtime-intl",
@@ -40,6 +41,7 @@ members = [
     "crates/quench-facts",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",
+    "crates/quench-stencil-key",
     "crates/quench-stencils",
     "crates/quench-alloc",
     "crates/quench-regexp",
@@ -59,7 +61,7 @@ members = [
 # suffices. `quench-lint` enforces the same law for duplicated functions and constants.
 [workspace.lints.rust]
 # `stencil_build` is set on the stencil crate's compile (`quench-bjit/build.rs`); the build script mounts the same files without it.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(stencil_build)", "cfg(quench_unoptimized)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(quench_metadata)", "cfg(stencil_build)", "cfg(quench_unoptimized)"] }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"
@@ -72,6 +74,15 @@ redundant_clone = "warn"
 set_contains_or_insert = "warn"
 
 [workspace.dependencies]
+quench-stencil-key = { path = "crates/quench-stencil-key" }
+rustc-hash = "2.1"
+# The runtime's operation_kinds expander runs once for all JS shards.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+
 oxc_allocator = "=0.153.0"
 oxc_ast = "=0.153.0"
 oxc_ast_visit = "=0.153.0"
@@ -93,10 +104,18 @@ split-debuginfo = "unpacked"
 incremental = true
 codegen-units = 256
 
+# Optimize the repeated LLVM scans without optimizing the whole build script.
+[profile.dev.package.quench-stencil-key]
+opt-level = 2
+codegen-units = 1
+
 [profile.dev.package.quench-runtime-engine]
 codegen-units = 1024
 
 [profile.dev.package.quench-compiled]
+codegen-units = 1024
+
+[profile.dev.package.quench-runtime]
 codegen-units = 1024
 
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
@@ -111,6 +130,10 @@ lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
+
+[profile.release.package.quench-stencil-key]
+opt-level = 2
+codegen-units = 1
 
 # Fast optimized execution for iterative conformance work, without whole-
 # program LTO invalidating the incremental build graph after each runtime edit.
@@ -168,6 +191,14 @@ incremental = false
 incremental = false
 
 [profile.experiment.package.quench-rows]
+incremental = false
+
+# The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,
+# from a clean target. `experiment` code generation, but nothing incremental: an incremental build re-partitions
+# its codegen units after a cache clear and moves inlining, which swung no-jit AWFY Ir by ~5% on one tree
+# (12-16). A non-incremental build of one tree partitions the same way every time.
+[profile.measure]
+inherits = "experiment"
 incremental = false
 
 [profile.aot-compact]

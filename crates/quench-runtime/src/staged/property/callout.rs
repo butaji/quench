@@ -6,7 +6,7 @@ use super::{FieldPlan, Owner, PropertyFrame};
 
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
 /// a length, an entry lookup, a private name, a sealed record's place.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn callout_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

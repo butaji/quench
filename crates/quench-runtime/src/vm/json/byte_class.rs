@@ -54,13 +54,13 @@ const JSON_BYTE_CLASSES: [JsonByteClass; 1 << u8::BITS] = {
 };
 
 /// The class of `byte`. The table holds every byte, so the lookup needs no bounds check.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn byte_class_of(byte: u8) -> JsonByteClass {
     JSON_BYTE_CLASSES[usize::from(byte)]
 }
 
 /// The class of `unit`, which is `Other` past the bytes the table holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn byte_class(unit: u16) -> JsonByteClass {
     match u8::try_from(unit) {
         Ok(byte) => byte_class_of(byte),
@@ -69,7 +69,7 @@ pub(super) fn byte_class(unit: u16) -> JsonByteClass {
 }
 
 /// Whether `unit` is an exponent mark, `e` or `E`, which may follow a number's digits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn exponent_mark(unit: Option<u16>) -> bool {
     unit.is_some_and(|unit| unit == b'e' as u16 || unit == b'E' as u16)
 }

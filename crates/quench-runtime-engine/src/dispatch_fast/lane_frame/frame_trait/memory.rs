@@ -14,7 +14,7 @@ const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>
 ];
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_scoped_name(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -40,7 +40,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         .then_some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_scoped_store(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -55,7 +55,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         .then_some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_scoped_local_store(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -78,7 +78,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// Inlined, as `Reads::word`: a call would take the frame's address and keep the whole frame in memory,
     /// initialized in full before the capture row's read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_capture_slot(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -101,15 +101,15 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         let EnvironmentReads { context, window } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
-        let storage = unsafe { environment_read(context, window) }?;
+        let (storage, _) = unsafe { environment_of(context, None, window) }?;
         Some((storage as u64, Boxing::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_environment_write(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -144,7 +144,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         stored.then_some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_return_raw(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -157,7 +157,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(LaneControl::Resumed(resumed))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_ret(
         &mut self,
         _stage: &mut Concrete<Arenas>,

@@ -21,7 +21,7 @@ impl Heap {
     /// (the plan holds only while the prototype layout does) and whose first `len` of `values`
     /// the one owner-chain join admits (`ValueArena::note_plan_values`): no prototype scan, no
     /// per-slot shape lookup.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_planned_object<const N: usize>(
         &mut self,
         header: InlineObjectHeader,
@@ -75,7 +75,7 @@ impl Heap {
 
     /// `alloc_planned_object` of a receiver whose `len` fields fit its inline slots, passed as
     /// those slots themselves (`undefined` past `len`): no gathered values array.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_planned_inline(
         &mut self,
         header: InlineObjectHeader,
@@ -95,7 +95,7 @@ impl Heap {
 
     /// The referents of the inline values `inline` in the slots of `shape` (`stored_referent_at`),
     /// all `Unseen` where the arena does not track: no object is read for an untracked arena.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn inline_referents(
         &self,
         shape: ShapeId,
@@ -114,7 +114,7 @@ impl Heap {
     /// `alloc_planned_inline` where it calls nothing out of line: `None`, before any effect,
     /// where a value widens its slot's type, has no narrow form, or the record space needs its
     /// slow path, so a handler's hit path builds no frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_planned_inline_quick(
         &mut self,
         header: InlineObjectHeader,
@@ -148,7 +148,7 @@ impl Heap {
     /// then allocates as `alloc_planned_object` does). Allocation never collects, so the
     /// address stays valid until the next safepoint; the caller must write the whole record,
     /// and admit its values (`ValueArena::note_plan_values`), before then.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn claim_object_record(&mut self) -> Option<(Value, *mut Object)> {
         let id = self.object_records.bump_id(&mut self.allocated)?;
         Some((Value::direct_object(id), self.object_records.record_ptr(id)))
@@ -180,7 +180,7 @@ impl Heap {
     /// `header` (`InlineObjectHeader::of_run`) under a prototype already flagged as one: the
     /// record `reserve_receiver_run` rewrites, written once. `None`, allocating nothing, where
     /// the nursery has no room.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_reserved_receiver(
         &mut self,
         header: InlineObjectHeader,
@@ -223,7 +223,7 @@ impl Heap {
 
     /// Whether object record `record_id`, which admits a cached add, keeps its values in the run
     /// reserved for it with room for one at `slot` (`Object::admits_reserved_append`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_admits_reserved_append(&self, record_id: u32, slot: usize) -> bool {
         self.object_record_by_id(record_id)
             .admits_reserved_append(&self.properties, slot)
@@ -234,7 +234,7 @@ impl Heap {
     /// store alone, where `record_property_append_plain` would find no room. A store the write
     /// barrier would log, or a record without the reservation's room, is left to the caller
     /// (`false`, nothing changed).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_property_append_reserved(
         &mut self,
         record_id: u32,
@@ -254,7 +254,7 @@ impl Heap {
 
     /// `alloc_object` of a fresh object of `prototype` with no properties (`Object::new`),
     /// which admits no slot values: the prototype as given, not decoded back from the layout.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_empty_object(&mut self, prototype: Value) -> Value {
         let object = Object::new(prototype);
         debug_assert!(

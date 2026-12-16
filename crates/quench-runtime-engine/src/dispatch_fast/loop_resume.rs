@@ -77,7 +77,7 @@ pub(crate) fn target<'a>(
         Ok(code) => Target::Residual(Entered { site, region, code, entry }),
         Err(continuation) => {
             if matches!(continuation, LoopContinuation::Jump) {
-                site.note_decline();
+                site.note_decline(&region);
             }
             Target::Unspecialized
         }
@@ -98,7 +98,7 @@ pub(crate) fn resume_residual(
     let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
     count_continuation(cx, &region, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
-        site.note_decline();
+        site.note_decline(&region);
     }
     continuation_left(cx, r, &region, pc, continuation)
 }

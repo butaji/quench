@@ -1,5 +1,6 @@
 //! Minimal Lua 5.4 front-end compiled onto `quench-runtime`'s bare VM realm.
 
+#[cfg(feature = "layers")]
 extern crate quench_layers;
 
 pub mod ast;
@@ -10,7 +11,7 @@ pub mod parser;
 pub mod stdlib;
 
 use quench_runtime::experiments::{self, Experiments};
-use quench_runtime::{DepthCap, EntryRuntime, ExecutionMode, MemoryPolicy, Runtime, Teardown, jit_mode};
+use quench_runtime::{DepthCap, EntryRuntime, ExecutionMode, MemoryPolicy, Teardown, jit_mode};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -50,13 +51,8 @@ fn execute_chunk(
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name).map_err(|err| err.to_string())?;
     let host = stdlib::LuaHost::new(source_name, script_args);
-    EntryRuntime::with(
-        || Runtime::new_bare(host),
-        mode,
-        memory_policy(mode),
-        teardown,
-        |runtime| runtime.execute_bare(program).map_err(|err| format!("{err}")),
-    )
+    EntryRuntime::run_bare(host, program, mode, memory_policy(mode), teardown)
+        .map_err(|err| format!("{err}"))
 }
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.

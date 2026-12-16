@@ -235,7 +235,7 @@ impl FieldSites {
 
     /// Drops every add set, keyed add, accessor and inherited entry, resting record and owner, and the interned add chains. They name
     /// shape ids, so shape compaction renumbers them away (`forget_shape_keyed_caches`), and a program's install
-    /// replaces the cache sites they index (`reset_field_caches`).
+    /// replaces the cache sites they index (`install_sites`).
     pub(in crate::vm) fn clear_fact_entries(&mut self) {
         self.facts.clear();
         *self.tables.borrow_mut() = FieldFactTables::new();

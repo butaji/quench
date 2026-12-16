@@ -49,7 +49,7 @@ pub(super) fn loop_ready_in_lane(
             .and_then(|publication| publication.lease())
             .expect("compiled above")
     };
-    lane_admits_code_in_lane(cx, site, &code)?;
+    lane_admits_code_in_lane(cx, site, region, &code)?;
     Ok(code)
 }
 
@@ -59,10 +59,11 @@ pub(super) fn loop_ready_in_lane(
 fn lane_admits_code_in_lane(
     cx: *mut LaneContext,
     site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
     code: &crate::compiled::CompiledOsrRegion,
 ) -> Result<(), LoopContinuation> {
     if code.needs_frame() && !unsafe { &*cx }.has_frame() {
-        return Err(declined_entry(site, RegionDecline::Frame));
+        return Err(declined_entry(site, region, RegionDecline::Frame));
     }
     if region_admits_in_lane(cx, code) {
         return Ok(());
@@ -70,12 +71,12 @@ fn lane_admits_code_in_lane(
     if frame_holds_window_in_lane(cx, &code.calls) {
         room_prepare_in_lane(cx, code.calls.recovery_space());
     }
-    Err(declined_entry(site, RegionDecline::Room))
+    Err(declined_entry(site, region, RegionDecline::Room))
 }
 
 /// Counts an entry the lane declined before any run for `reason`, and returns the interpreter's jump.
-fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
-    site.note_decline();
+fn declined_entry(site: &LoopSite, region: &crate::compiled::LoopRegion, reason: RegionDecline) -> LoopContinuation {
+    site.note_decline(region);
     site.declined(reason)
 }
 
@@ -162,7 +163,7 @@ pub(super) fn loop_run_left_in_lane(
     use crate::compiled::{LaneExit, RegionRun};
     let RegionRun { exit, nested } = run;
     if run.entered_nothing() {
-        return loop_entry_missed_in_lane(cx, site, exit);
+        return loop_entry_missed_in_lane(cx, site, region, exit);
     }
     if matches!(exit, LaneExit::Terminated) {
         return LoopContinuation::Safepoint;
@@ -174,7 +175,7 @@ pub(super) fn loop_run_left_in_lane(
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it
     // A run pays for its entry with the iterations it completed, wherever it leaves.
-    site.note_run(entry.backedge_count());
+    site.note_run(region, code.crossing, entry.backedge_count());
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }
@@ -186,11 +187,12 @@ pub(super) fn loop_run_left_in_lane(
 fn loop_entry_missed_in_lane(
     cx: *mut LaneContext,
     site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
     // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
-    site.tier.borrow_mut().missed_entry(unsafe { code_memo(cx) }, site);
-    site.note_decline();
+    site.tier.borrow_mut().missed_entry(unsafe { code_memo(cx) }, site, region);
+    site.note_decline(region);
     site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
         RegionDecline::Stub
     } else {
@@ -256,7 +258,7 @@ pub(super) unsafe fn region_run_in_lane(
 /// has the room to make the activations of the calls it inlines should it leave inside one
 /// (`room_admits_in_lane`), and the activation keeps its locals apart from the window past its
 /// registers, which the registers of those callees occupy (`CompiledOsrRegion::run_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn region_admits_in_lane(
     cx: *mut LaneContext,
     code: &crate::compiled::CompiledOsrRegion,
@@ -272,7 +274,7 @@ pub(super) fn region_admits_in_lane(
 /// activation's value stack has the room `room_admits_in_lane` proved (`CallCode::recovery_space` covers
 /// the reach); a VM frame's register file, sized to its own words, needs that much capacity past its
 /// registers (`INLINED_WINDOW_ROOM`, which an environment window reserves).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_holds_window_in_lane(
     cx: *mut LaneContext,
     calls: &crate::compiled::CallCode,
@@ -287,7 +289,7 @@ pub(super) fn frame_holds_window_in_lane(
 /// Whether the running VM frame's register file holds `reach` words past its `registers`, where code
 /// writes past them (`base_region::function::inline_base`); a lane activation's storage, at the top of
 /// the value stack, is proved by its room instead (`room_admits_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_reaches_in_lane(cx: *mut LaneContext, registers: u16, reach: usize) -> bool {
     let vm = unsafe { vm(cx) };
     reach == 0

@@ -21,7 +21,7 @@ pub(crate) fn step_array_iteration_in_lane(
 
 /// The step of the innermost lane iteration whose callback returned `mapped`
 /// (`staged::array_iteration::apply`): the method's value where the step ends it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn apply_array_step_in_lane(cx: *mut LaneContext, mapped: Value) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     let step: *mut LaneArrayStep = vm
@@ -47,7 +47,7 @@ fn apply_step_if_results(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -
 /// activation is entered again over the window its return left, as the lane's own loop of calls
 /// would make the next one. `None` where the iteration has no such element, which an absent one
 /// counts as visited.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn reenter_next_element_in_place(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -90,7 +90,7 @@ fn reenter_next_element_in_place(
 ///
 /// The step runs inside the returning handler: a `forEach` applies nothing, and the next
 /// element is read from the receiver's dense storage by its index alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_array_iteration_in_place_in_lane(
     cx: *mut LaneContext,
     mapped: Value,
@@ -137,7 +137,7 @@ fn retire_array_step_in_lane(cx: *mut LaneContext, applied: Option<Value>) -> Re
 /// restored, after a step that `applied`: the iteration retires, and the call completes with
 /// the method's value where the step ended it, else goes on as `resume_array_iteration_in_lane`
 /// does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn finish_array_step_in_lane(cx: *mut LaneContext, call: Ip, applied: Option<Value>) -> Resumed {
     let vm = unsafe { vm(cx) };
     let depth = vm.lane_stack.steps.len() - 1;
@@ -157,7 +157,7 @@ fn finish_array_step_in_lane(cx: *mut LaneContext, call: Ip, applied: Option<Val
 /// callback entered for the step's element. The entry is pushed first, so a spill of the
 /// header finds its step (`LaneStack::plain_frame`). `None`, which changes nothing, where the
 /// lane stack lacks room.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn push_array_step_in_lane(
     cx: *mut LaneContext,
     shape: &PreparedShape,
@@ -277,7 +277,7 @@ impl CallbackReturned<Concrete<Arenas>> for LaneCallbackReturned<'_> {
 /// again over the window the return released, at the values' top, which holds the room its first
 /// admission found (no window moves while activations exist), and the callback entered for the
 /// element. `None` leaves the step to finish with its iteration as it was.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_header_again_in_lane(
     cx: *mut LaneContext,
     step: &mut LaneArrayStep,
@@ -338,7 +338,7 @@ fn finish_step_header_in_lane(
 ///
 /// # Safety
 /// As the entry's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn enter_array_step_in_lane<const AGAIN: bool>(
     cx: *mut LaneContext,
     entry: &PreparedEntry,

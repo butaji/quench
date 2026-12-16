@@ -41,7 +41,7 @@ pub struct DenseView<W> {
 /// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
 /// for any other value or a narrow backing. A writable view reads no integrity bit: the caller
 /// holds the ordinary-elements proof of `base` (`Heap::holds_ordinary_elements`), or checks it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn prove_view<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -68,7 +68,7 @@ pub(crate) fn prove_view<S: ArenaStage>(
 
 /// The header of `base`'s indexed store where it may be written: a direct array's among the array
 /// records (`writable_array_backing`), or a direct object's (`object_writable_header`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn writable_indexed_header<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -77,9 +77,9 @@ fn writable_indexed_header<S: ArenaStage>(
     let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| writable_array_backing(stage, base, miss).map(|backing| backing.header),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| object_writable_header(stage, base, miss),
     )
 }
@@ -88,7 +88,7 @@ fn writable_indexed_header<S: ArenaStage>(
 /// (`DenseView::double`), and the 1-based origin bit (`0` or `1`); `None` (leaving at `miss`) for
 /// a narrow backing, whose decode only the interpreter's and the b-jit's reads make
 /// (`any_backing_element`, `record_element`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn wide_or_double<S: Stage>(
     stage: &mut S,
     length: S::Word,
@@ -106,7 +106,7 @@ pub(super) fn wide_or_double<S: Stage>(
 /// The element `index` of `view`: `None` (leaving at `miss`) past the backing or, unless the view is
 /// packed (a wide backing's proof), at a hole. A double backing's element is its Number's `Value`
 /// (`double_element`, or raw word when `origin != 0`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_element<S: Stage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -123,14 +123,14 @@ pub(crate) fn read_element<S: Stage>(
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
         double,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| read_double(stage, view, slot, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| wide_read(stage, view, slot, miss),
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read_double<S: Stage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -147,7 +147,7 @@ fn read_double<S: Stage>(
 }
 
 /// `read_element` of a view whose backing is wide.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn wide_read<S: Stage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -168,7 +168,7 @@ fn wide_read<S: Stage>(
 /// would add an element. A double backing takes a Number that is no int32 in place
 /// (`replace_double`); any other value leaves, for the VM's store to convert or make the
 /// backing generic (`ArrayElements::replace_in_place`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(test)]
 pub(crate) fn replace_present<S: super::super::NumericStage>(
     stage: &mut S,
@@ -182,7 +182,7 @@ pub(crate) fn replace_present<S: super::super::NumericStage>(
 
 /// A frame may admit a known hole on a wide view. Residual accesses
 /// without this proof keep the ordinary present-element guard.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn replace_with<S: super::super::NumericStage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -207,16 +207,16 @@ pub(crate) fn replace_with<S: super::super::NumericStage>(
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
         double,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| replace_double(stage, view, slot, value, miss).map(|()| value),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| replace_wide(stage, view, slot, value, miss, |_| None).map(|()| value),
     )?;
     Some(())
 }
 
 /// `replace_present` of a view whose backing is wide.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn replace_wide<S: Stage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -252,7 +252,7 @@ fn replace_wide<S: Stage>(
 /// in the compiled store. A 1-based double backing leaves for int32 so it widens instead of
 /// coercing integer to float. A present element is replaced, so the backing's count (of holes)
 /// stays. Any other value leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn replace_double<S: super::super::NumericStage>(
     stage: &mut S,
     view: DenseView<S::Word>,
@@ -279,7 +279,7 @@ fn replace_double<S: super::super::NumericStage>(
 }
 
 /// Stores a replaced element: an integer is widened to a double first, any other value as is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_replacement<S: super::super::NumericStage>(
     stage: &mut S,
     int: S::Cond,
@@ -288,13 +288,13 @@ fn store_replacement<S: super::super::NumericStage>(
 ) {
     stage.effect_if(
         int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let integer = stage.narrow(value);
             let number = stage.i32_to_f64(integer);
             stage.store_f64(Region::Elements.mutable(), address, 0, number);
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.store_u64(Region::Elements.mutable(), address, 0, value),
     );
 }

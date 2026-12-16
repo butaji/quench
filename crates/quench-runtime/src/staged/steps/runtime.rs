@@ -151,7 +151,7 @@ const fn value_row_step(op: Op) -> RowStep {
 
 /// `step_keyed` of an element row (`Decoder::Element`): the element capability (`ElementFrame`) alone, which a
 /// frame holding no host steps answers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -163,7 +163,7 @@ pub fn step_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 kind_group!(WasmJumps_ = super::op_kind::kind_types::WasmJump_, super::op_kind::kind_types::BranchTable_);
 
 /// `step` of a Wasm i32 jump row (`RowStep::WasmJump`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

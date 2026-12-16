@@ -13,17 +13,17 @@ impl HeaderRow {
         Self(std::cell::Cell::new(row))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn get(&self) -> LaneRow {
         self.0.get()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn set(&self, row: LaneRow) {
         self.0.set(row);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn replace(&self, row: LaneRow) -> LaneRow {
         self.0.replace(row)
     }

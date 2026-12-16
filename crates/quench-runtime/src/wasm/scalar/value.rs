@@ -97,7 +97,7 @@ impl WasmValue {
 
     /// The scalar of type `ty` with bits `bits`, as `bits` reads it back
     /// (the low word for 32-bit types).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn from_bits(ty: WasmType, bits: u64) -> Self {
         match ty {
             WasmType::I32 => Self::I32(bits as u32 as i32),
@@ -108,7 +108,7 @@ impl WasmValue {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bits(self) -> Option<ScalarBits> {
         Some(match self {
             Self::I32(value) => ScalarBits::Bits32(value as u32),

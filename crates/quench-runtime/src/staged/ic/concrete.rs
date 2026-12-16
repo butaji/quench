@@ -15,7 +15,7 @@ use crate::staged::ArenaStage;
 /// # Safety
 /// `object` is a live record, and `heap` is the heap that holds its
 /// run; a hint's slot is one its shape covers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_own_field_hit(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
@@ -33,7 +33,7 @@ pub unsafe fn concrete_own_field_hit(
 /// any other word still takes.
 /// # Safety
 /// As for `concrete_own_field_hit`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_global_field_hit(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
@@ -82,7 +82,7 @@ unsafe fn global_field_fallback(
 
 /// The word at `slot` of the record `hint` names: the layout `hint` proves at `word` (`guard_layout`), read in the
 /// storage form `form` (`HINTED_FORM`: the hint's own bits).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn hinted_slot_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -127,7 +127,7 @@ fn hinted_slot_word<S: ArenaStage>(
 /// # Safety
 /// As for `concrete_own_field_hit`; for a fixed `FORM`, a hint some object's layout equals
 /// names `FORM`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
@@ -159,7 +159,7 @@ pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
 /// # Safety
 /// `entries` is the table of the running program and `offset` a site's byte offset in it, and
 /// `heap` the heap that holds the record's run; none outlives the call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_site_own_read(
     heap: &crate::heap::Heap,
     entries: u64,
@@ -193,7 +193,7 @@ pub unsafe fn concrete_site_read(
 ///
 /// # Safety
 /// As `concrete_site_own_read`, for both offsets.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_site_own_chain(
     heap: &crate::heap::Heap,
     entries: u64,
@@ -211,7 +211,7 @@ pub unsafe fn concrete_site_own_chain(
 ///
 /// # Safety
 /// As `concrete_site_read`, with `heap` the heap whose table `entries` is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub unsafe fn concrete_site_store(
     heap: &crate::heap::Heap,

@@ -39,41 +39,51 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
     }
 }
 
-/// A family's cfg selects its source modules. Generated rows only invoke macros
-/// in those modules, so discover dependencies with the fixed shard's empty
-/// includes. Each real shard binds its own generated inputs in `shard_inputs`.
-pub(super) struct Discovery {
-    deps: PathBuf,
-    args: Vec<String>,
-    generated: GeneratedFiles,
+/// JS module switches are additive. Wasm and RegExp each replace parts of
+/// the JS machine, so each needs its own dependency closure and link inputs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Discovery {
+    Machine,
+    Wasm,
+    Regexp,
 }
 
 impl Discovery {
-    pub(super) fn new(out: &Path, family: Family, base: &[String]) -> Self {
-        let args = base
-            .iter()
-            .filter(|arg| !arg.starts_with("--emit"))
-            .cloned()
-            .chain(family.args())
-            .chain([SOURCE.to_owned()])
-            .collect();
-        Self {
-            deps: out.join(format!("rows_{}.d", family.name())),
-            args,
-            generated: generated_files(out, FIXED_ROWS_SHARD),
+    pub(super) fn of(family: Family) -> Self {
+        match family {
+            Family::Wasm => Self::Wasm,
+            Family::Regexp => Self::Regexp,
+            Family::Fixed | Family::Call | Family::Js(_) => Self::Machine,
         }
     }
 
+    fn rule(self) -> (String, Vec<String>) {
+        let family = match self {
+            Self::Machine => return ("machine".into(), Family::machine_args()),
+            Self::Wasm => Family::Wasm,
+            Self::Regexp => Family::Regexp,
+        };
+        (family.name(), family.args())
+    }
+
+    /// Empty generated includes are sufficient for discovery. Each real
+    /// shard binds its own generated inputs in project_shards.
     pub(super) fn sources(
-        &self,
+        self,
+        out: &Path,
+        base: &[String],
         files: &mut cache::Sources,
     ) -> Option<std::collections::BTreeSet<PathBuf>> {
+        let (name, flags) = self.rule();
+        let deps = out.join(format!("rows_{name}.d"));
+        let generated = generated_files(out, FIXED_ROWS_SHARD);
         let mut command = Command::new(rustc());
-        command.args(&self.args)
-            .args(["--emit=dep-info", "-o"])
-            .arg(&self.deps)
-            .envs(bindings(&self.generated));
-        Product::Discovery(&self.generated).resolve(&self.deps, files, command)
+        command.args(base.iter().filter(|arg| !arg.starts_with("--emit")))
+            .args(flags)
+            .args([SOURCE, "--emit=dep-info", "-o"])
+            .arg(&deps)
+            .envs(bindings(&generated));
+        Product::Discovery(&generated).resolve(&deps, files, command)
     }
 }
 
@@ -94,9 +104,9 @@ impl Product<'_> {
         let rule = fs::read_to_string(deps).ok()?;
         let sources = dep_info::sources(manifest_dir(), deps.parent()?, &rule)?;
         let inputs = match self {
-            Self::Discovery(generated) => files.dependencies(&rule, &sources, *generated)?,
+            Self::Discovery(generated) => files.dependencies(&rule, &sources, Some(*generated))?,
             Self::Library { linked, output } => {
-                let mut inputs = files.dependencies(&rule, &sources, &[])?;
+                let mut inputs = files.dependencies(&rule, &sources, None)?;
                 for (_, path) in *linked {
                     files.bind(&mut inputs, path)?;
                 }

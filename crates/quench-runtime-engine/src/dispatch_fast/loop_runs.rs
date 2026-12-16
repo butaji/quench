@@ -4,7 +4,7 @@
 use crate::ext_traits::*;
 
 use crate::compiled::loop_model;
-use quench_rows::cost::{CostKind, Runs, executed_ir};
+use quench_rows::cost::{Runs, Unit, executed_ir};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
@@ -25,14 +25,28 @@ impl super::LoopSite {
         u64::from(self.backedge - self.header + 1)
     }
 
+    /// Work attributable to a body entry. The first region entry can start partway
+    /// through an activation. It earns credit for the region's own budget immediately,
+    /// but does not establish a repeatable trip count for compiling the whole body.
+    pub(crate) fn body_work(&self) -> u64 {
+        let tier = self.tier.borrow();
+        let trips = body_trips(Runs::measured(tier.runs()), tier.mean_trip());
+        trips.scaled(self.span()).get()
+    }
+
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
-    pub(crate) fn note_run(&self, backedges: u64) {
+    pub(crate) fn note_run(
+        &self,
+        region: &crate::compiled::LoopRegion,
+        crossing: quench_runtime::vm::engine_types::Crossing,
+        backedges: u64,
+    ) {
         self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
-        note_executed(self.tiers.priors.costs.ir(CostKind::RegionEntry));
+        note_executed(self.tiers.priors.costs.ir(loop_model::crossing_cost(crossing)));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
-        self.settle(&mut tier);
+        self.settle(region, &mut tier);
     }
 
     /// Counts the Ir that `trips` trips of this site's span execute at `depth` (`cost_facts`'s executed total).
@@ -45,18 +59,18 @@ impl super::LoopSite {
     /// untried, so a cause that persists is retried at doubling distances. The entries passed
     /// since the last decline weigh as declined ones too: each took the site's backward jump
     /// and ran no iteration natively, so the site retires where it would retrying every entry.
-    pub(crate) fn note_decline(&self) {
+    pub(crate) fn note_decline(&self, region: &crate::compiled::LoopRegion) {
         let before = self.declines_in_row.get();
         let declines = before.saturating_add(1);
         self.declines_in_row.set(declines);
         self.skipped_entries.set(backoff(declines));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_declines(1 + backoff(before));
-        self.settle(&mut tier);
+        self.settle(region, &mut tier);
     }
 
     /// Whether this entry passes to the interpreter untried, counting it off the backoff.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn skips_entry(&self) -> bool {
         let skipped = self.skipped_entries.get();
         if skipped == 0 {
@@ -70,7 +84,7 @@ impl super::LoopSite {
     /// weighed when its entries double (Lindy), past the prior's weight in entries (`prior_runs`), over the runs
     /// since its last weighing: a loop whose runs stop paying (a value outgrew the region's representation, so
     /// every run leaves at once) retires within a doubling, and a paying one costs a compare per run.
-    fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
+    fn settle(&self, region: &crate::compiled::LoopRegion, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
         if !tier.pressure.due(entries, self.tiers.loops.prior_runs) {
             return;
@@ -78,9 +92,25 @@ impl super::LoopSite {
         let iterations = tier.iterations();
         let (entries_since, iterations_since) = tier.pressure.window(entries, iterations);
         let trip = iterations_since / entries_since;
-        if !loop_model::trip_repays_entry(self.tiers, self.span(), trip) {
+        if !self.repays_region(tier, region, trip) {
             self.entering.set(false);
         }
+    }
+
+    /// Only reads whose receiver changes need a cache probe on every turn.
+    /// Count them at a decision boundary, never on the hot backedge.
+    pub(crate) fn repays_region(
+        &self,
+        tier: &super::loop_tier::LoopTier,
+        region: &crate::compiled::LoopRegion,
+        trip: u64,
+    ) -> bool {
+        let mut unit = Unit::region(self.span(), Runs::measured(trip));
+        if let Some(code) = tier.code().and_then(|publication| publication.lease()) {
+            unit.entry = loop_model::crossing_cost(code.crossing);
+        }
+        let probes = region.dynamic_field_reads.iter().flatten().count() as u64;
+        loop_model::trip_repays_entry(self.tiers, unit, probes)
     }
 
     /// Whether a loop enclosing this one is admitted by the region analysis and still enters native code
@@ -120,7 +150,7 @@ impl super::LoopSite {
     /// The warm-up part of `interprets`, as a loop site's backward jump row takes it in the activation whose
     /// registers are `frame`: true, with the same count `interprets` makes, while the site warms up; false,
     /// changing nothing, once warm, where `interprets` decides.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn warm_backedge(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken >= needed {
@@ -132,7 +162,7 @@ impl super::LoopSite {
 
     /// Whether the interpreter takes this backward jump in the activation whose registers are `frame`: while the
     /// site warms up, and until the model, weighing the compile where the count reaches `needed`, finds it pays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn interprets(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
@@ -143,7 +173,7 @@ impl super::LoopSite {
     }
 
     /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn count_warm_jump(&self, taken: u32, frame: Registers) {
         self.taken.set(taken + 1);
         let frame = frame.0.addr();
@@ -177,5 +207,25 @@ impl super::LoopSite {
         };
         self.needed.set(needed);
         true
+    }
+}
+
+fn body_trips(samples: Runs, mean: Option<u64>) -> Runs {
+    match mean {
+        Some(trips) if samples > Runs::ONE => Runs::measured(trips),
+        _ => Runs::ONE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_partial_region_run_does_not_establish_body_work() {
+        assert_eq!(body_trips(Runs::ZERO, None), Runs::ONE);
+        assert_eq!(body_trips(Runs::ONE, Some(120)), Runs::ONE);
+        assert_eq!(body_trips(Runs::measured(2), Some(6)), Runs::measured(6));
+        assert_eq!(body_trips(Runs::measured(2), Some(0)), Runs::ZERO);
     }
 }

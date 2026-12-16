@@ -21,14 +21,14 @@ use std::sync::{Arc, MutexGuard};
 static BUFFER_RELOCATIONS: AtomicU64 = AtomicU64::new(0);
 
 /// The current `BUFFER_RELOCATIONS`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn buffer_relocations() -> u64 {
     BUFFER_RELOCATIONS.load(Ordering::Relaxed)
 }
 
 /// Where native code reads `BUFFER_RELOCATIONS`: inlined, so a typed element row reads the
 /// static's address as a constant, not by a call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn buffer_relocations_address() -> *const u64 {
     BUFFER_RELOCATIONS.as_ptr().cast_const()
 }
@@ -51,7 +51,7 @@ pub struct BufferBytes(Rc<BufferStore>);
 static VIEW_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The current typed array view epoch (`VIEW_EPOCH`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn view_epoch() -> u64 {
     VIEW_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -313,7 +313,7 @@ impl BufferBytes {
     /// The bytes of a store this heap owns, read in place with no lock: the typed array
     /// element hit path (`Vm::typed_element_quick`). `None` for a shared, atomic or Wasm
     /// store, which the general read serves.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn owned(&self) -> Option<&[u8]> {
         match &*self.0 {
             BufferStore::Owned(bytes) | BufferStore::AddressPinned(bytes) => Some(bytes),
@@ -341,7 +341,7 @@ impl BufferBytes {
 
     /// A non-allocating mutable view for fast-lane operations. Shared,
     /// address-pinned, Wasm and atomic backing stores stay on the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn mut_in_lane(&mut self) -> Option<&mut [u8]> {
         match Rc::get_mut(&mut self.0)? {
             BufferStore::Owned(bytes) => Some(bytes),
@@ -398,7 +398,7 @@ pub(crate) type BufferWrite<'a> = BufferAccess<'a, &'a mut [u8]>;
 
 impl<B: std::ops::Deref<Target = [u8]>> std::ops::Deref for BufferAccess<'_, B> {
     type Target = [u8];
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[u8] {
         match self {
             Self::Borrowed(b) => b,
@@ -407,7 +407,7 @@ impl<B: std::ops::Deref<Target = [u8]>> std::ops::Deref for BufferAccess<'_, B> 
     }
 }
 impl std::ops::DerefMut for BufferWrite<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [u8] {
         match self {
             Self::Borrowed(b) => b,

@@ -5,7 +5,7 @@ use super::*;
 
 /// A call, a construction, a return or a suspension: the operations that leave or enter an
 /// activation (`step`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -32,7 +32,7 @@ pub(super) fn call_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 }
 
 /// The suspension arm of `call_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn suspend_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -56,7 +56,7 @@ fn suspend_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFram
 /// `Return` of `source`: a raw record's word completes through `Frame::return_raw`
 /// (`Frame::returns_raw`), any other register through `Frame::ret`. Both leave the function, so
 /// both answer `Step::Control`, or `Step::Unresolved` where the frame does not complete them.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn return_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

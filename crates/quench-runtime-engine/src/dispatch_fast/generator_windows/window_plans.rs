@@ -53,7 +53,7 @@ impl WindowPlan {
     }
 
     /// Whether it was derived under `key`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn holds(&self, key: PlanKey) -> bool {
         (
             self.collection_epoch,
@@ -64,7 +64,7 @@ impl WindowPlan {
     }
 
     /// How the window carries its locals, where it carries an environment.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn locals(&self) -> Option<WindowLocals> {
         self.has_locals.then_some(WindowLocals {
             captured: self.locals_captured,
@@ -74,7 +74,7 @@ impl WindowPlan {
 }
 
 /// The key a window plan of `frame` holds under.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plan_key(vm: &Vm, frame: &FrameRecord) -> PlanKey {
     (
         vm.heap_reads().collection_epoch(),
@@ -89,7 +89,7 @@ fn plan_key(vm: &Vm, frame: &FrameRecord) -> PlanKey {
 /// (`LaneStack::last_window_plan`), else laid out as its function's plan says
 /// (`Vm::window_layout`). Whether the record needs it stored (`store_window_plan`): only a
 /// plan it does not hold already.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn cached_window_plan(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -109,7 +109,7 @@ pub(crate) fn cached_window_plan(
 ///
 /// # Safety
 /// The owner keeps `frame` boxed, and nothing else accesses it, while the reference lives.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn record_window_plan<'a>(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -149,7 +149,7 @@ fn shared_window_plan(
 }
 
 /// Keeps `plan` on the record of `frame` when `cached_window_plan` derived it anew.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_window_plan(frame: *mut FrameRecord, (plan, fresh): (WindowPlan, bool)) {
     if fresh {
         // SAFETY: the owner keeps the frame boxed for the run.

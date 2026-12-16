@@ -57,7 +57,7 @@ pub(super) fn capture_read_value(cx: *mut LaneContext, depth: u16, slot: u16) ->
 
 /// `capture_read_value`, with `PLAIN` also a root projection's plain read
 /// (`Vm::plain_capture`), for a `LoadCapture` record, which takes the value however held.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 /// Whether a capture of `depth` in the running activation's environment settles on a root binding
 /// (the root `walked_capture_slots` reports), which a record's root row answers (`FLAG_ROOT`).
 pub(super) fn capture_settles_on_root(cx: *mut LaneContext, depth: u16) -> bool {
@@ -235,7 +235,7 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
 }
 
 /// The window of property values a `MakeObjectLiteral` record reads.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn literal_window_in_lane(
     i: &LaneInstruction,
 ) -> quench_runtime::bytecode::RegisterWindow {
@@ -247,7 +247,7 @@ pub(super) fn literal_window_in_lane(
 
 /// The object a staged object literal row makes: its site's shape over the window of property
 /// values (`Vm::object_site_shape`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn object_literal_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -308,7 +308,7 @@ pub(super) fn new_hole_array_in_lane(
 }
 
 /// The object of literal `site`'s shape holding registers `first` and `second` (`Vm::object_pair`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn object_pair_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -332,7 +332,7 @@ pub(super) fn object_pair_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn super_parts_in_lane(
     cx: *mut LaneContext,
     index: usize,

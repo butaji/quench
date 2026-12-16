@@ -71,7 +71,7 @@ impl ArrayIteration {
 
     /// The method's value once every element was visited without a step ending it
     /// (`staged::array_iteration::completion`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn completion(&self) -> Value {
         match step_rules::completion(Kind::of(self.native), self.result) {
             Answer::Value(value) => value,
@@ -84,7 +84,7 @@ impl Kind {
     /// The step kind of an array callback method: the one mapping from the runtime's natives
     /// to the staged step semantics, which the native loop and the lane both read. Only the
     /// eleven natives `Native::is_array_callback` names reach an iteration.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn of(native: Native) -> Self {
         match native {
             Native::ArrayForEach => Self::ForEach,

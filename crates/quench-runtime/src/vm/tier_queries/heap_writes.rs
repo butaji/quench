@@ -2,14 +2,13 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
-use crate::bytecode::Register;
 use crate::heap::ArrayObject;
 use crate::heap::mutation::WideView;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
     /// The storage span and logical origin of the array `base` (`Heap::array_storage_span`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_storage_span(
         &mut self,
         base: Value,
@@ -18,7 +17,7 @@ impl Vm {
     }
     /// The raw double words and logical origin of the array `base` (`Heap::array_double_span`),
     /// which a tier reads and writes as f64 elements.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_double_span(
         &mut self,
         base: Value,
@@ -26,32 +25,38 @@ impl Vm {
         self.heap.array_double_span(base)
     }
     /// Widens the elements of the array `base` to tagged values (`Heap::widen_array_elements`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn widen_array_elements(&mut self, base: Value) {
         self.heap.widen_array_elements(base)
     }
     /// Proves the storage of the array `base` in `register` (`Heap::prove_array_storage`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut crate::heap::ArrayStorageProofs,
-        register: Register,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register.raw(), base)
+        self.heap.prove_array_storage(proofs, base)
+    }
+    /// The element count of the record array `value`'s backing: the live length a storage proof's bound
+    /// (`ArrayStorageProofs::forget_prefix`) is held against. `None` for any other value.
+    #[inline]
+    pub fn record_element_len(&self, value: Value) -> Option<usize> {
+        let array = self.heap.array(value)?;
+        Some(array.element_len(self.heap.extras_arena(), self.heap.element_arena()))
     }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn spill_inline_properties(&mut self, object: Value) {
         self.heap.spill_inline_properties(object)
     }
     /// A new v128 cell (`Heap::alloc_v128`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_v128(&mut self, bytes: [u8; crate::wasm::V128_BYTES]) -> Value {
         self.heap.alloc_v128(bytes)
     }
     /// A new array of record `object` (`Heap::alloc_array`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
@@ -77,13 +82,13 @@ impl Vm {
 
     /// A new array of `values`, copied into a run of its own, with the object of `prototype`
     /// (`Heap::alloc_array_of`), for the library's arrays built from a list of values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
         self.heap.alloc_array_of(prototype, values)
     }
     /// The handle of `scope`, an environment's scope (`Heap::intern_scope`): shared when it names
     /// only its program, else owned by the heap until the environment dies.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn intern_environment_scope(
         &mut self,
         scope: crate::heap::EnvironmentScope,
@@ -92,7 +97,7 @@ impl Vm {
     }
 
     /// A new environment and the header address of its slots' storage (`Heap::alloc_environment`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_environment(
         &mut self,
         parent: Value,
@@ -105,7 +110,7 @@ impl Vm {
     }
 
     /// Links `child`'s run to `parent`'s for the current collection (`Heap::link_environment_runs`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn link_environment_runs(&mut self, child: Value, parent: Value) {
         self.heap.link_environment_runs(child, parent);
     }
@@ -115,7 +120,7 @@ impl Vm {
     ///
     /// # Safety
     /// As `EnvironmentRuns::copy_from_captured`: `values` holds a readable value at each captured index.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn captured_environment_run(
         &mut self,
         len: usize,
@@ -126,7 +131,7 @@ impl Vm {
         unsafe { self.heap.environment_runs.copy_from_captured(len, captured, values) }
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_planned_inline(
         &mut self,
         header: crate::heap::InlineObjectHeader,
@@ -138,7 +143,7 @@ impl Vm {
             .alloc_planned_inline(header, prototype, inline, len)
     }
     /// `allocate_planned_inline` where the nursery has room, else none (`Heap::alloc_planned_inline_quick`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn allocate_planned_inline_quick(
         &mut self,
         header: crate::heap::InlineObjectHeader,
@@ -148,12 +153,12 @@ impl Vm {
         self.heap.alloc_planned_inline_quick(header, inline, len)
     }
     /// The record of the environment `value`, for a store (`Heap::environment_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
         self.heap.environment_mut(value)
     }
     /// Logs `owner` for a reference-capable field store it admits (`Heap::log_self_store`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn log_self_store(&mut self, owner: Value) -> Option<()> {
         self.heap.log_self_store(owner)
     }
@@ -177,12 +182,12 @@ impl Vm {
         self.heap.make_module_namespace(value, bindings)
     }
     /// Charges `bytes` of payload growth to the collector's pacing (`Heap::charge_payload_growth`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn charge_payload_growth(&mut self, bytes: usize) {
         self.heap.charge_payload_growth(bytes)
     }
     /// Visits every Wasm table's elements for a store (`Heap::for_each_wasm_table_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn for_each_wasm_table_mut(
         &mut self,
         visit: impl FnMut(&mut crate::heap::WasmTableElements),

@@ -140,3 +140,33 @@ fn reclaimable_programs_make_a_full_collection_due_as_old_growth() {
         assert!(!heap.should_full_collect());
     }
 }
+
+#[test]
+fn builtin_headroom_preserves_charges_and_pending_requests() {
+    for policy in MemoryPolicy::ALL {
+        let mut heap = Heap::new();
+        heap.set_memory_policy(policy);
+        let floor = heap.pacing().minimum_young;
+        heap.charge_payload_growth((floor - 1) * payload_unit());
+        let start = heap.begin_builtins();
+        heap.charge_payload_growth(2 * payload_unit());
+        heap.finish_builtins(start);
+        assert_eq!(heap.allocated_weight(), floor + 1);
+        assert!(!heap.should_collect());
+        heap.charge_payload_growth(payload_unit());
+        assert!(heap.should_collect());
+
+        heap.reset();
+        let start = heap.begin_builtins();
+        heap.charge_payload_growth(floor * payload_unit());
+        heap.request_collection();
+        heap.finish_builtins(start);
+        assert!(heap.should_collect());
+
+        heap.reset();
+        let start = heap.begin_builtins();
+        heap.charge_payload_growth(2 * floor * payload_unit());
+        heap.finish_builtins(start);
+        assert!(heap.should_collect());
+    }
+}

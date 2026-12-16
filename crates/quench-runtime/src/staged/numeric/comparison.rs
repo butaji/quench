@@ -4,7 +4,7 @@
 use super::*;
 
 /// A relation of two operands in `domain`; its predicate word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn relation<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -23,7 +23,7 @@ pub(super) fn relation<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// A relation of two operands in `domain`, defining its Boolean in `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn relation_value<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -99,7 +99,7 @@ fn identical_value<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// Whether `relation` holds of two operands in `domain`; `None` where the frame proves neither.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn relation_holds<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -126,7 +126,7 @@ pub(in crate::staged) fn relation_holds<S: NumericStage, F: ArithFrame<S>>(
 /// `relation` of two Number operands: where both are int32 at run time it is one int32 compare, and every
 /// other pair takes the binary64 compare (`relation_float`). A choice yields a predicate word, so the two
 /// arms each keep their own compare, and the word is read back as the condition.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn relation_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -144,12 +144,12 @@ fn relation_number<S: NumericStage, F: ArithFrame<S>>(
     };
     let word = stage.choose_leaving(
         tests,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let holds = stage.relation(relation, Domain::Int32, left_int, right_int);
             Some(stage.cond_word(holds))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let holds = relation_float(stage, frame, (left, right), relation)?;
             Some(stage.cond_word(holds))
@@ -159,7 +159,7 @@ fn relation_number<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `relation` of two Number operands as binary64 (`float_word`); `None` where an operand is no Number.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn relation_float<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

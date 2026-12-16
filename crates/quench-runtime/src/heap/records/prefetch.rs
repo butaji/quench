@@ -6,7 +6,7 @@ use std::mem::MaybeUninit;
 /// Brings in the record the allocation after this one takes: the highest id still free in
 /// `free_word`, whose bits name ids from `free_word_base`. An empty word names a stray address,
 /// which a prefetch hint ignores.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn next_free_record<T>(
     base: *const MaybeUninit<T>,
     free_word_base: RecordId,

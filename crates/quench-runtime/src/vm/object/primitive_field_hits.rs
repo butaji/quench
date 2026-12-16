@@ -7,7 +7,7 @@ impl Vm {
     /// The field cache's answer for a string primitive's read of `atom`, which
     /// `String.prototype` answers: `None` when its shape cannot answer it, else the site's
     /// hit, if any.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn string_field_cache_read(
         &self,
         atom: Atom,
@@ -17,7 +17,7 @@ impl Vm {
     }
 
     /// `string_field_cache_read` for a primitive whose reads `prototype` answers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn primitive_field_cache_read(
         &self,
         prototype: Value,
@@ -108,7 +108,7 @@ impl Vm {
 
     /// The `String.prototype` data property site `site` caches, at a site that
     /// `string_field_site_cacheable` admits.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_prototype_field_hit(&self, site: u16) -> Option<Value> {
         self.prototype_field_hit(self.proto.string, site)
     }
@@ -125,13 +125,13 @@ impl Vm {
     }
 
     /// The `Number.prototype` data property site `site` caches.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn number_prototype_field_hit(&self, site: u16) -> Option<Value> {
         self.prototype_field_hit(self.proto.number, site)
     }
 
     /// The data property of `prototype`'s own storage that site `site` caches.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn prototype_field_hit(&self, prototype: Value, site: u16) -> Option<Value> {
         let prototype = self.heap.object_record(prototype)?;
         // SAFETY: the active program's layout reserves every compiler-emitted site.
@@ -145,7 +145,7 @@ impl Vm {
 
     /// The field cache's answer for an object cell other than a string or a
     /// proxy: a hit, a miss at the resolved site, or no cacheable receiver.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn object_field_cache_read(
         &self,
         cell: &Cell,
@@ -161,7 +161,7 @@ impl Vm {
 
     /// The field cache's answer for a receiver whose shape answers the read (`None`: it
     /// does not).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn receiver_field_cache_read(
         &self,
         receiver: Option<&Object>,
@@ -181,7 +181,7 @@ impl Vm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_field_value(
         &self,
         site: usize,
@@ -212,7 +212,7 @@ impl Vm {
 
     /// The monomorphic prototype-holder hit when the immediate prototype is an ordinary object;
     /// any other holder takes `cached_holder_field_value` on the uncached path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_ordinary_holder_field_value(
         &self,
         site: usize,
@@ -223,7 +223,7 @@ impl Vm {
     }
 
     /// `cached_ordinary_holder_field_value` of the site entry `cache`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ordinary_holder_entry_value(
         &self,
         cache: FieldCache,
@@ -254,7 +254,7 @@ impl Vm {
         Some(FieldCacheHit { value })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_holder_field_value(
         &self,
         site: usize,
@@ -297,7 +297,7 @@ impl Vm {
     /// of its own: it carries a dictionary shape id, which no recorded holder shape equals (the
     /// same argument as `cached_holder_matches`). Every other case is decided by the lookup,
     /// which is also what a cache hit compares against.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn non_record_hit_holder(&self, proto: Value, atom: Atom) -> Option<&Object> {
         if let Some(holder) = self.heap.object(proto)
             && !holder.has_exotic_access()

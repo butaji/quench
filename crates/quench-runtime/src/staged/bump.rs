@@ -39,7 +39,7 @@ fn cursor_bump<S: Stage>(stage: &mut S, cursor: S::Word, next: S::Word) {
 
 /// The next id of the cursor run at `cursor`, bumped; a spent run leaves at `miss` (the refill is
 /// the allocator's slow path).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn cursor_take<S: Stage>(stage: &mut S, cursor: S::Word, miss: S::Miss) -> Option<S::Word> {
     let (next, room) = cursor_next(stage, cursor);
     stage.guard(room, miss)?;
@@ -60,7 +60,7 @@ pub struct CellRun {
 /// The next cell of the class `run` names in the bump record at `record`, and whether a site may take it in line: the
 /// cursor masked by `open`, which is below no end while a region is open, is below its run's end. Where it may not,
 /// the site calls the bump row, whose answer is the same cell where the record holds one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn cell_next<S: Stage>(stage: &mut S, record: S::Word, run: CellRun) -> (S::Word, S::Cond) {
     let open = stage.load_u64(Region::HeapMeta.mutable(), record, run.open);
     let cell = stage.load_u64(Region::HeapMeta.mutable(), record, run.cursor);
@@ -70,7 +70,7 @@ pub fn cell_next<S: Stage>(stage: &mut S, record: S::Word, run: CellRun) -> (S::
 }
 
 /// Moves the cursor of `run` in the bump record at `record` past `cell`, the cell of `size` bytes just taken.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn cell_bump<S: Stage>(stage: &mut S, record: S::Word, run: CellRun, cell: S::Word, size: u64) {
     let next = stage.add_imm(cell, size);
     stage.store_u64(Region::HeapMeta.mutable(), record, run.cursor, next);
@@ -87,7 +87,7 @@ pub struct Template<W> {
 
 /// A templated record of family `F` from the cursor run at `cursor`: its payload word and layout
 /// written, answered as the tagged value. A spent run or a site with no template leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn bump_record<S: ArenaStage, F: Family>(
     stage: &mut S,
     cursor: S::Word,

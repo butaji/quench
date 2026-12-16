@@ -357,7 +357,7 @@ impl Vm {
 
     /// The `with` objects an activation inherits from `env`, or `None` where it inherits no `with`
     /// scope, so the common activation builds no list.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn captured_with_objects_for_function(
         &self,
         env: Value,
@@ -373,7 +373,7 @@ impl Vm {
     }
 
     /// The contiguous argument registers of a call window.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn register_window(
         &self,
         f: usize,
@@ -398,7 +398,7 @@ impl Vm {
 
     /// An operand's value when reading it can run no guest code and cannot throw: a register
     /// or a constant. Field and local operands go through `resolve_operand`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn inert_operand(
         &self,
         frame: usize,
@@ -415,7 +415,7 @@ impl Vm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn read(&self, f: usize, r: Register) -> Value {
         debug_assert!(std::ptr::eq(
             self.active.registers,
@@ -428,7 +428,7 @@ impl Vm {
         unsafe { *self.active.registers.add(r.index()) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn write(&mut self, f: usize, r: Register, v: Value) {
         debug_assert!(std::ptr::eq(
             self.active.registers,
@@ -439,7 +439,7 @@ impl Vm {
         unsafe { *self.active.registers.add(r.index()) = v };
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// Reads a local whose slot was checked by residual validation.
     ///
     /// # Safety
@@ -453,7 +453,7 @@ impl Vm {
         unsafe { *self.frames.get_unchecked(frame).locals.get_unchecked(slot) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// Writes a local whose slot was checked by residual validation.
     ///
     /// # Safety

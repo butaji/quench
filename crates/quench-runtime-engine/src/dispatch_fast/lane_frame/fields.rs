@@ -64,7 +64,7 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
     fn register_b(self) -> Register {
         Register::from_raw(self.0.b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn boolean_field(self, field: quench_runtime::bytecode::InstructionField) -> Option<bool> {
         if const { Self::OPCODE.is_truthiness_jump() } && field == quench_runtime::bytecode::InstructionField::B {
             match FLAG {
@@ -75,11 +75,11 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         }
         self.wide().boolean_field(field)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(self, _: quench_runtime::staged::DecodeContext<'_>) -> Option<Constant> {
         Some(Constant::untyped(self.0.constant()))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wide(self) -> WideInstruction {
         let a = self.wide_a();
         self.assert_fields_fit(a);
@@ -214,7 +214,7 @@ pub(crate) const fn returns_raw_row(op: Op) -> bool {
 impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     /// The `a` field of the decode: a flagged record's register, its flags stripped where its row reads the
     /// register alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wide_a(self) -> u16 {
         if const {
             FLAG == super::super::SINK_SITE
@@ -230,7 +230,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 
     /// Tells the optimizer the register fields fit (`fields_fit_in_lane`): flagged records are stripped here
     /// or missed first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn assert_fields_fit(self, a: u16) {
         // SAFETY: registers fit (`fields_fit_in_lane`); flagged records are stripped here or missed first.
         unsafe {
@@ -253,7 +253,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     }
 
     /// The immediate of the decode, by the flag's role and the site fact.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wide_imm(self) -> u32 {
         // A flag the compiler writes is 0 or 1; any other word reads as set, so the flag's decode
         // is the one test.
@@ -276,7 +276,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 
     /// The `b` and `c` fields of the decode. Both operands of a two-operand arithmetic row the view proved
     /// registers (`FLAG_REGISTERS`) keep only their payloads, so the decode's operand kind tests fold.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wide_operands(self) -> (u16, u16) {
         if FLAG == FLAG_REGISTERS {
             (
@@ -306,13 +306,13 @@ pub(super) fn keyed_row<const ACC: u8>(
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {
-    let base = operation.element_base();
     let step = quench_runtime::staged::step_keyed(stage, frame, operation);
+    // An unresolved step wrote nothing, so the base register still holds the array.
     if let Step::Unresolved = step
-        && let (Some(cx), Some(base)) = (frame.element_span, base)
+        && let (Some(cx), Some(base)) = (frame.element_span, operation.element_base())
     {
         // SAFETY: the row has finished using the running lane's span.
-        unsafe { (*cx).proofs.forget_prefix(base.raw()) };
+        unsafe { (*cx).proofs.forget_prefix(frame.registers.get(base)) };
     }
     step
 }

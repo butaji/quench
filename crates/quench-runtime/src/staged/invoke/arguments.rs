@@ -9,7 +9,7 @@ use crate::staged::{Arguments, Invocation, Passed, Stage, word_bytes};
 /// The callee's window at `top` of `registers` words, filled from the bound function's arguments
 /// the plan folded, then the call's: a window of the caller's file, or the registers of the list
 /// the frame resolves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn fill_arguments<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &F,

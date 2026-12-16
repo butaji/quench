@@ -21,7 +21,7 @@ use tsrs_checker::TypeFlags as F;
 /// The nesting depth past which a type's language is not judged.
 const LANGUAGE_DEPTH_LIMIT: u32 = 4;
 
-#[path = "../../../crates/quench/src/host/ts_checker/protocol.rs"]
+#[path = "../../../crates/quench-node/src/host/ts_checker/protocol.rs"]
 #[allow(dead_code)]
 mod protocol;
 use protocol::*;

@@ -13,7 +13,7 @@ impl ShortAscii {
 
     /// The code-unit order of two inline texts, as big-endian word compares: both pad
     /// their unused bytes with zero, so a padded tie is a prefix, which the lengths order.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn order(&self, other: &Self) -> std::cmp::Ordering {
         let words = |text: &Self| {
             let mut padded = [0; COMPARED_WORDS * COMPARED_WORD];
@@ -32,7 +32,7 @@ impl ShortAscii {
 
     /// This text then `tail`, when both fit inline: whole fixed-size copies, as both pad their
     /// unused bytes with zero.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn joined(&self, tail: &Self) -> Option<Self> {
         let (head_length, length) = (
             usize::from(self.length),

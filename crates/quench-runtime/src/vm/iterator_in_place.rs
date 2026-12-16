@@ -25,7 +25,7 @@ impl Vm {
     /// The element an array values step of `iterator` by `method` yields, the iterator moved past
     /// it, as the staged row makes it (`staged::iteration_steps::array_values_next`) over this
     /// heap's records; `None`, before any effect, where the row does not prove the step.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_values_next(&mut self, iterator: Value, method: Value) -> Option<Value> {
         let next = self.native.table.get(Native::ArrayIteratorNext)?;
         crate::staged::iteration_steps::concrete_array_values_next(&self.heap, (iterator, method, next))
@@ -34,7 +34,7 @@ impl Vm {
     /// The step calling `method` of `iterator`, made where it runs no guest code
     /// (`InPlaceStep`). An array values step is decided and made from one read of the
     /// record; the other kinds are decided as `iteration_step` decides them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn step_in_place(&mut self, iterator: Value, method: Value) -> InPlaceStep {
         let Some(record) = self.heap.iterator(iterator) else {
             return InPlaceStep::Call;
@@ -67,7 +67,7 @@ impl Vm {
     /// or the iterator done past the end (`Some(None)`). `None` for a hole some prototype
     /// may fill, or a source that is no plain array, or one with indexed descriptors, an
     /// arguments mapping or sparse elements.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn step_present_element(
         &mut self,
         iterator: Value,
@@ -99,7 +99,7 @@ impl Vm {
     }
 
     /// The value a Get of array `source`'s slot at `position` reads: a hole reads through the prototype chain.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read_array_slot(&self, source: Value, value: Value, position: usize) -> Option<Value> {
         if value.is_deleted() {
             self.absent_array_element(source, Value::number(position as f64))

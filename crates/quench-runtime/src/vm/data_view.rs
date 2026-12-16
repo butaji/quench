@@ -197,7 +197,7 @@ data_view_elements! {
 }
 
 /// Whether `native` is a DataView element `set` method.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn data_view_setter(native: Native) -> bool {
     data_view_element_of(native).is_some_and(|element| element.setter)
 }
@@ -213,7 +213,7 @@ const fn data_view_endian_argument(setter: bool) -> usize {
 }
 
 /// The bytes the DataView element `native` gets or sets.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn data_view_width(native: Native) -> usize {
     data_view_element_of(native).map_or(DATA_VIEW_BYTE_WIDTH, |element| element.width)
 }

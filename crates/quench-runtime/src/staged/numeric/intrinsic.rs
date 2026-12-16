@@ -4,7 +4,7 @@ use super::super::Float64;
 use super::*;
 
 /// The Math function `operation` of one Number `source`, as a double.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn math<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -24,7 +24,7 @@ pub(super) fn math<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `Math.max` or `Math.min` of two Numbers, a double; any other operand leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn extreme<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -44,7 +44,7 @@ pub(super) fn extreme<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `Math.imul` of two int32s: their wrapping product, `math::multiply`; any other operand leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn imul<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

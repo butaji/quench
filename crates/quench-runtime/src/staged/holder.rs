@@ -10,7 +10,7 @@ use super::ic::{Reached, holder_read};
 
 #[cfg(not(stencil_build))]
 /// The interpreter's reading of `holder_read`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_holder_read(
     record: &crate::heap::Object,
     guard: u64,
@@ -29,7 +29,7 @@ pub(crate) fn concrete_holder_read(
 
 #[cfg(not(stencil_build))]
 /// The interpreter's reading of `own_constant_read` for the object part `record`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_own_constant_read(
     record: &crate::heap::Object,
     expected: u64,

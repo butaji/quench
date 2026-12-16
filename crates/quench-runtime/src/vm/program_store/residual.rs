@@ -50,7 +50,7 @@ impl Residual {
 impl std::ops::Deref for Residual {
     type Target = Rc<ResidualProgram>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &Rc<ResidualProgram> {
         match self.decoded.get() {
             Some(program) => program,

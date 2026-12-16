@@ -31,7 +31,7 @@ pub(super) const MATH_CALL2_ARITY: usize = 2;
 /// values; an object whose values a collection narrowed (`NARROW_FORM`) is read through the
 /// entry formed to its word (`form_hint`), so its record settles on the narrow handler instead
 /// of missing on every read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn own_entry_hit(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -273,7 +273,7 @@ pub(super) fn general_handler(at: FieldSite, base: FieldBase) -> LaneRow {
 /// (`generated_row`'s `GENERAL_*` answer): a register's hint answers first (`primary_record_holder_field_hit`,
 /// `proved_inherited_field_hit`), then the caches' probe (`field_step_in_lane`), with `record` the
 /// instruction's address for a private name's site. `None` leaves to `general_step_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn general_field_read(
     cx: *mut LaneContext,
     record: usize,
@@ -324,7 +324,7 @@ pub(crate) const fn sink_site(site: u8) -> bool {
 }
 
 /// The cache of the store the sinking read `i` makes (`SINK_SITE`): its site's sink.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn sink_operands(cx: *mut LaneContext, i: &LaneInstruction) -> Option<u16> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };

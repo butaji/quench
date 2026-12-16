@@ -1,5 +1,6 @@
 //! Both integer row selection and elimination require the same proof.
 //! An integral binary64 operand alone cannot establish integer semantics.
+use crate::bytecode::Operand;
 use super::{IntRange, Intervals, NumberArithmetic};
 use crate::staged::abstract_frame::{AbstractFrame, Effect};
 use crate::staged::numeric::{ArithmeticMode, ArithmeticOperation, NumberOperation};
@@ -13,21 +14,29 @@ pub(in crate::staged) struct ExactInteger {
 
 impl AbstractFrame {
     pub(in crate::staged) fn exact_integer(&self, decoded: NumberOperation) -> Option<ExactInteger> {
-        let NumberOperation::Arithmetic(op) = decoded else { return None };
-        if op.mode != ArithmeticMode::Exact || !op.operation.integral() {
+        decoded.integer_proof(|operand| self.operand_slot(operand)?.ty.int_range())
+    }
+}
+
+impl NumberOperation {
+    fn integer_proof(self, mut range: impl FnMut(Operand) -> Option<IntRange>) -> Option<ExactInteger> {
+        let NumberOperation::Arithmetic(op) = self else { return None };
+        // Canonical addition and subtraction of two int32s agree with the
+        // integer row when the result fits. Multiplication can produce -0.
+        if !op.operation.integral() || (op.mode != ArithmeticMode::Exact && !op.operation.is_additive()) {
             return None;
         }
-        let integer = |operand| self.operand_slot(operand)?.ty.int_range().filter(IntRange::fits_int32);
+        let mut integer = |operand| range(operand).filter(IntRange::fits_int32);
         let (left, right) = (integer(op.left)?, integer(op.right)?);
         let result = op.operation.apply(&mut Intervals, left, right)?;
         Some(ExactInteger { op, left, right, result })
     }
 
-    pub(in crate::staged) fn exact_arithmetic(&self, decoded: NumberOperation) -> NumberOperation {
-        if self.exact_integer(decoded).is_some() {
-            return decoded.by_facts(|_| true, None);
+    pub(in crate::staged) fn exact_from(self, range: impl FnMut(Operand) -> Option<IntRange>) -> Self {
+        if self.integer_proof(range).is_some() {
+            return self.by_facts(|_| true, None);
         }
-        decoded
+        self
     }
 }
 

@@ -136,8 +136,9 @@ end -- object queens
 return queens
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 1000
 local bench = require('queens')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(1000) then error('Queens: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Queens: incorrect result') end
 end
 print('Queens ok ' .. iterations)

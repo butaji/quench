@@ -63,7 +63,7 @@ pub struct ActivationShape {
 
 impl ActivationShape {
     /// The window words a frame of this shape holds: its registers, then its locals.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn window_words(self) -> usize {
         usize::from(self.registers) + usize::from(self.locals)
     }
@@ -182,7 +182,7 @@ pub const MAX_IN_PLACE_ROWS: usize = 256;
 pub type Ip = *const LaneInstruction;
 
 /// Whether a result register `a` returns from its frame (`RETURN_REGISTER`): the one test of that flag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn returns_from_frame_bits(a: u16) -> bool {
     a & crate::bytecode::RETURN_REGISTER != 0
 }
@@ -195,7 +195,7 @@ impl LaneInstruction {
     }
 
     /// Whether the record's result returns from its frame (`RETURN_REGISTER` in field `a`): the one test of that flag.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn returns_from_frame(&self) -> bool {
         self.a & crate::bytecode::RETURN_REGISTER != 0
     }
@@ -351,7 +351,7 @@ impl ExitKind {
 }
 
 impl<T: Copy> Slot<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(value: T) -> Self {
         Self(std::mem::MaybeUninit::new(value))
     }
@@ -360,7 +360,7 @@ impl<T: Copy> Slot<T> {
 impl LaneInstruction {
     /// The loop site of a loop's backward jump record (`set_loop_site`): its address, in `mode`, which no jump row
     /// that can close a loop reads, so the record keeps its operands and its distance for its own step.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn loop_site(&self) -> &LoopSite {
         // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
         unsafe { &*(self.mode as usize as *const LoopSite) }
@@ -374,7 +374,7 @@ impl LaneInstruction {
 ///
 /// # Safety
 /// `ip` is a held header record of a live view.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn loop_header_site(ip: *const LaneInstruction) -> *const LoopSite {
     // SAFETY: the jump lies `call_link` records past its header in the same view.
     unsafe { (*ip.add(usize::from((*ip).call_link.get()))).loop_site() }

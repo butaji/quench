@@ -45,7 +45,7 @@ pub(crate) const fn element_row(op: Op) -> bool {
 
 /// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand
 /// feedback at `ip` where `notes`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn operator_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -68,7 +68,7 @@ pub(crate) fn operator_frame<const OP: u16, const ACC: u8>(
 
 /// The constants and plain locals opcode `OP`'s operands may name (`Reads::of_jump`): none for a value row (`Unary`,
 /// `IncDec`, `ToNumeric`), whose operands are registers, as the lane frame's value rows read them.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
     if const {
         matches!(
@@ -84,7 +84,7 @@ fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
 
 impl<const ACC: u8> OperatorFrame<ACC> {
     /// Opcode `OP`'s operator row stepped over this frame: `step_number` for a number row, else `step_arith`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn step<const OP: u16>(
         &mut self,
         operation: Operation<u64, ()>,
@@ -104,14 +104,14 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     }
 
     /// The element read's step over this frame (`step_element`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn step_element(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
         quench_runtime::staged::step_element(&mut read_stage(self.cx), self, operation)
     }
 
     /// The value of `register` as the row reads it: a proven int32 operand re-tagged (`LaneFrame::read_value`), else
     /// the carried accumulator for the register it stands for.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read_value(&self, register: Register) -> Value {
         if self.operands_int {
             return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
@@ -120,7 +120,7 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     }
 
     /// The lane's pure operators, unless the row widens instead (`general`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operators(&self) -> Option<*mut LaneContext> {
         self.general.then_some(self.cx)
     }
@@ -142,20 +142,20 @@ lane_arith_frame!(OperatorFrame);
 impl<const ACC: u8> Frame<Concrete<Arenas>> for OperatorFrame<ACC> {
     value_frame_steps!();
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.read_value(register).to_bits()
     }
 
     /// The truth its word decides; a string's or another cell's is the row's miss, as the lane frame without a
     /// heap leaves it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         self.read_value(register).truthiness()
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn type_of(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -166,14 +166,14 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for OperatorFrame<ACC> {
     }
 
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn typeof_string(&mut self, _stage: &mut Concrete<Arenas>, name: u64) -> Option<(u64, Boxing)> {
         // SAFETY: as `type_of`.
         unsafe { typeof_string_in_lane(self.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
     }
 
     /// `value instanceof constructor` by the steady decision (`Decisions::instance`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn instance_of(&mut self, _stage: &mut Concrete<Arenas>, value: u64, constructor: u64) -> Option<bool> {
         self.decisions()?
             .instance(Value::from_bits(value), Value::from_bits(constructor))
@@ -200,7 +200,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 /// reads every backing in place, as values.
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the running lane's context and heap, live for the row.
         let machine = unsafe { vm(self.cx) };
@@ -209,7 +209,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for O
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(quench_runtime::tier_surface::index_free_chain_link())
     }
@@ -225,7 +225,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for O
     }
 
     /// The array's write barrier admits `value` unlogged (`Heap::array_store_unlogged`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn array_store_gate(
         &mut self,
         _stage: &mut Concrete<Arenas>,

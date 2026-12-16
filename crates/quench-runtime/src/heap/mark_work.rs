@@ -117,7 +117,7 @@ impl Heap {
     /// or, with `ROUNDS`, until more than `round_minimum` values wait (`true`): a parallel
     /// round then takes them. Without `ROUNDS` the loop tests nothing per value but the
     /// stack, as the serial mark did before rounds existed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn drain_work<const ROUNDS: bool, R>(
         &mut self,
         ctx: &mut MarkCtx<'_, '_, R>,

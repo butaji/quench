@@ -62,12 +62,12 @@ macro_rules! i32_direct_operators {
                 match self { $(Self::$name => I64BinaryOperator::$name,)+ }
             }
             #[cfg(not(stencil_build))]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_register_op(op: Op) -> Option<Self> {
                 match op { $(Op::$register => Some(Self::$name),)+ _ => None }
             }
             #[cfg(not(stencil_build))]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_immediate_op(op: Op) -> Option<Self> {
                 match op { $(Op::$immediate => Some(Self::$name),)+ _ => None }
             }
@@ -119,7 +119,7 @@ macro_rules! i32_comparison_jumps {
             }
             /// The comparison a `WasmCompareRoute` names, which the rows of both jump forms carry.
             #[cfg(not(stencil_build))]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_compare_route(route: WasmCompareRoute) -> Option<Self> {
                 match route { $(WasmCompareRoute::$name => Some(Self::$name),)+ WasmCompareRoute::None => None }
             }
@@ -129,7 +129,7 @@ macro_rules! i32_comparison_jumps {
 #[cfg(not(stencil_build))]
 impl I32BinaryOperator {
     /// The comparison a register-form conditional jump computes, by its route.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_jump_op(op: Op) -> Option<Self> {
         match op.wasm_jump_route() {
             WasmJumpRoute::CompareRegister => Self::from_compare_route(op.wasm_compare_route()),
@@ -142,7 +142,7 @@ impl I32BinaryOperator {
     }
 
     /// The comparison a constant-operand conditional jump computes, by its route.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_immediate_jump_op(op: Op) -> Option<Self> {
         match op.wasm_jump_route() {
             WasmJumpRoute::CompareImmediate => Self::from_compare_route(op.wasm_compare_route()),

@@ -69,13 +69,13 @@ impl LaneRoot {
 impl LaneContext {
     /// The VM frame the lane runs, for the code a frame's run reads; `NO_FRAME` where a job's
     /// activations run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn frame(&self) -> usize {
         self.root.frame().unwrap_or(NO_FRAME)
     }
 
     /// Whether the lane runs a VM frame, which a region's activation reads (`CompiledOsrRegion::needs_frame`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_frame(&self) -> bool {
         self.root.frame().is_some()
     }
@@ -188,7 +188,7 @@ impl Vm {
     }
 
     /// The context of a lane run that starts as `start` says; its other state starts empty.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
         self.bind_start_registers(&start);
         let (views, constants) = self.programs.tables_in_lane(start.program);

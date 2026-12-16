@@ -13,6 +13,8 @@ mod host_state;
 mod lazy_groups;
 #[path = "api_native_tests/module_graphs.rs"]
 mod module_graphs;
+#[path = "api_native_tests/realm_pacing.rs"]
+mod realm_pacing;
 #[path = "api_native_tests/snapshots_and_views.rs"]
 mod snapshots_and_views;
 #[path = "api_native_tests/startup_intrinsics.rs"]

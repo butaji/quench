@@ -71,10 +71,13 @@ impl Slot {
             (false, true) => value.reals = right.value.reals(),
             _ => {}
         }
-        Self {
-            value,
-            ty: self.ty.join(other.ty),
+        // Joining negative and nonnegative words spans every low bit.
+        // Keep their signed interval when a later row reads the word alone.
+        let ty = self.ty.join(other.ty);
+        if let Some(range) = ty.int_range().filter(IntRange::fits_int32) {
+            value.ints = value.ints.intersect(range).unwrap_or(range);
         }
+        Self { value, ty }
     }
 
     /// Whether the slot may hold a Number: its reals then describe it.
@@ -158,7 +161,7 @@ pub struct AbstractFrame {
     pub bounds: Vec<(Register, Reals, Edge)>,
     /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
     /// it, its callers' paths included: a read of one sees no `undefined` it started as.
-    pub stored: Vec<super::abstract_bindings::Stored>,
+    pub stored: super::abstract_bindings::StoredFacts,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -195,7 +198,7 @@ impl AbstractFrame {
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
-            stored: Vec::new(),
+            stored: Default::default(),
         }
     }
 
@@ -234,37 +237,6 @@ impl AbstractFrame {
         operand
             .constant_index()
             .and_then(|index| self.constants.0.get(usize::from(index)).copied().flatten())
-    }
-
-    /// The pointwise join with `other`: the registers and receiver either path reaches.
-    pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
-        self.merge(stage, other, false)
-    }
-
-    /// A call entry can be recursive. Only backedges can cycle within a body.
-    /// Count actual growth on every edge, including forward edges.
-    pub(super) fn join_round(&mut self, stage: &mut Abstract, incoming: &Self, cyclic: bool) -> bool {
-        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
-        let grew = self.merge(stage, incoming, widen);
-        self.rounds += u32::from(grew);
-        grew
-    }
-
-    fn merge(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
-        let mut grew = false;
-        if let Some(joined) = self.this.join_delta(stage, &other.this, false) {
-            self.this = joined;
-            grew = true;
-        }
-        // A binding is stored on every path here only where it is on each joined one.
-        grew |= super::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
-        if self.present.is_some() && self.present != other.present {
-            self.present = None;
-            grew = true;
-        }
-        grew |= self.copies.intersect(&other.copies);
-        grew |= self.slots.join(stage, &other.slots, widen);
-        grew
     }
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).

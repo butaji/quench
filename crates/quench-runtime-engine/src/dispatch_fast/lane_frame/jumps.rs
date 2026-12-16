@@ -7,7 +7,7 @@ use quench_runtime::staged::JumpEffect;
 
 /// Project a single, paired or chained jump through the same continuation.
 /// The row is a thunk so admission always precedes any window writes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn project_jump<const OP: u16>(
     cx: *mut LaneContext,
     r: Registers,

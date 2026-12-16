@@ -7,12 +7,12 @@
 //! before its declaration runs. `admit` replaces the reads of the enums this pass returns.
 
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::enums::member_name;
 use crate::bitset::BitSet;
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 
 /// The plain enums of `program` whose member reads may fold. `bindings` counts the bindings
 /// of each name; a name that is bound more than once (a merge, a shadow) never folds.
@@ -28,7 +28,7 @@ pub(super) fn foldable(
         allowed: BitSet::default(),
         dynamic: false,
     };
-    uses.visit_program(program);
+    uses.dynamic |= ast_visit::visit_program(&mut uses, program);
     if uses.dynamic {
         return FxHashSet::default();
     }
@@ -158,41 +158,50 @@ fn target_base<'e, 'a>(target: &'e SimpleAssignmentTarget<'a>) -> Option<&'e str
     }
 }
 
-impl<'a, 'b> Visit<'a> for Uses<'b> {
-    fn visit_program(&mut self, program: &Program<'a>) {
+impl<'a, 'b> AstVisitor<'a> for Uses<'b> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::Program,
+            AstKind::Function,
+            AstKind::FunctionBody,
+            AstKind::IdentifierReference,
+            AstKind::StaticMemberExpression,
+            AstKind::SimpleAssignmentTarget,
+            AstKind::UnaryExpression,
+        ])
+        .with_skip(AstMask::of(&[AstKind::TSType]))
+        .with_stop(AstMask::of(&[AstKind::WithStatement]))
+    }
+
+    fn visit_program(&mut self, program: &Program<'a>) -> WalkControl {
         if program.source_type.is_module() {
             self.scope(&program.body);
         }
-        walk::walk_program(self, program);
+        WalkControl::Continue
     }
 
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) -> WalkControl {
         let frame = self.depth;
         self.depth += 1;
         if function.r#type == FunctionType::FunctionDeclaration {
             self.hoisted.insert_growing(frame);
         }
-        walk::walk_function(self, function, flags);
+        let stopped = ast_visit::walk_function(self, function, flags);
         self.depth -= 1;
         self.hoisted.remove(frame);
+        self.dynamic |= stopped;
+        WalkControl::stop_or_skip(self.dynamic)
     }
 
-    fn visit_function_body(&mut self, body: &FunctionBody<'a>) {
+    fn visit_function_body(&mut self, body: &FunctionBody<'a>) -> WalkControl {
         self.scope(&body.statements);
-        walk::walk_function_body(self, body);
+        WalkControl::Continue
     }
 
-    /// Types are erased: a name in a type position does not reach the object.
-    fn visit_ts_type(&mut self, _: &TSType<'a>) {}
-
-    fn visit_with_statement(&mut self, statement: &WithStatement<'a>) {
-        self.dynamic = true;
-        walk::walk_with_statement(self, statement);
-    }
-
-    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
+    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) -> WalkControl {
         if identifier.name == "eval" {
             self.dynamic = true;
+            return WalkControl::Stop;
         }
         let allowed = self.allowed.contains(identifier.span.start as usize);
         if let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
@@ -200,31 +209,35 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
         {
             candidate.escaped = true;
         }
+        WalkControl::Continue
     }
 
-    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) -> WalkControl {
         if let Some(identifier) = base_identifier(&member.object)
             && let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
         {
             self.allowed.insert_growing(identifier.span.start as usize);
             candidate.hoisted_read |= self.hoisted.iter().any(|frame| frame >= candidate.depth);
         }
-        walk::walk_static_member_expression(self, member);
+        WalkControl::Continue
     }
 
-    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'a>,
+    ) -> WalkControl {
         if let Some(name) = target_base(target) {
             self.written(name);
         }
-        walk::walk_simple_assignment_target(self, target);
+        WalkControl::Continue
     }
 
-    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) -> WalkControl {
         if unary.operator == UnaryOperator::Delete
             && let Some(name) = member_base(&unary.argument)
         {
             self.written(name);
         }
-        walk::walk_unary_expression(self, unary);
+        WalkControl::Continue
     }
 }

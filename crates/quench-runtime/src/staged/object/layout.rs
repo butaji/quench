@@ -11,7 +11,7 @@ use crate::staged::{ArenaStage};
 /// An object whose values extras displaced is read where the stage knows it has extras (the
 /// interpreter); a specializer leaves through `miss` for it, so its residual handles the two
 /// common forms only. A form the site proved is guarded, not decoded.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_layout<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -43,7 +43,7 @@ pub(crate) fn own_layout<S: ArenaStage>(
 /// `own_layout` of the record at `record` whose auxiliary word `word` the caller loaded to prove
 /// its exact shape: the word's storage-form bits (`storage_form`) stand for the header's inline
 /// flag and the payload's extras tag, so neither is loaded to be tested.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn formed_own_layout<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -86,7 +86,7 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
 /// neither the inline flag, the extras tag nor a narrow run is tested. Values behind extras (a
 /// watched prototype's, a global object's) are the extras' wide inline values or the run whose
 /// start the extras hold, as `extras_slots` reads them. `None` for any other bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn proved_own_layout<S: ArenaStage>(
     stage: &mut S,
     shaped: super::super::Shaped<S::Word>,
@@ -124,7 +124,7 @@ pub(crate) fn proved_own_layout<S: ArenaStage>(
 
 /// `own_layout` past its loads: `payload` is the record's payload word, `inline` and `extras`
 /// its inline flag and extras tag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 fn layout_of<S: ArenaStage>(
     stage: &mut S,
@@ -158,7 +158,7 @@ fn layout_of<S: ArenaStage>(
 /// The layout of the object record at `record` whose `storage_len` values the arena holds behind
 /// its extras (`Object::extras_storage_start`), as a global object by name does, `inline` being
 /// its `inline_storage`: a record without extras, or with its values inline, leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn arena_extras_layout<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -183,7 +183,7 @@ pub fn arena_extras_layout<S: ArenaStage>(
 
 /// The slots of an object whose payload word points at its extras, which hold the inline
 /// values wide or the run's start (`Object::extras_storage_start`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn extras_slots<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,

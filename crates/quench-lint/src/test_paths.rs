@@ -138,7 +138,7 @@ mod tests {
             assert!(in_test_path(test), "{test}");
         }
         for production in [
-            "crates/quench/src/modules/test_runner/run.rs::drive",
+            "crates/quench-node/src/modules/test_runner/run.rs::drive",
             "crates/a/src/latest.rs",
             "crates/a/src/test_host.rs",
         ] {

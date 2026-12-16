@@ -97,13 +97,31 @@ impl Abstract {
     }
 
     pub(in crate::staged) fn private_literal(&self, site: Site) -> Option<&[Atom]> {
-        let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
-            return None;
-        };
-        if !self.typed_table(site) || self.objects.released.contains(site as usize) {
+        if !self.typed_table(site) { return None }
+        self.literal_keys(site)
+    }
+
+    pub(in crate::staged) fn literal_keys(&self, site: Site) -> Option<&[Atom]> {
+        let (Allocation::ObjectLiteral { site: shape, .. } | Allocation::ObjectPair { site: shape, .. }) = self.allocation(site) else { return None };
+        if self.objects.released.contains(site as usize) { return None }
+        self.objects.literals.get(shape as usize).map(Vec::as_slice)
+    }
+
+    /// An indexed assignment can invoke inherited behavior even when its
+    /// receiver is private. Check the default prototype as well as redirects.
+    pub(in crate::staged) fn plain_indexed_literal(&self, site: Site) -> Option<()> {
+        self.literal_keys(site)?;
+        if self.objects.links.contains_key(&site)
+            || self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
+            || self.objects.cells.contains_key(&(site, self.objects.proto_atom)) { return None }
+        if !self.typed_table(site)
+            && let Some(&parent) = self.site_index.get(&Position::Intrinsic(Holder::ObjectPrototype))
+            && (self.objects.released.contains(parent as usize) || self.objects.links.contains_key(&parent)
+                || self.objects.cells_of(parent).next().is_some())
+        {
             return None;
         }
-        self.objects.literals.get(shape as usize).map(Vec::as_slice)
+        Some(())
     }
 
     #[cold]

@@ -18,6 +18,11 @@ pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;
 mod forward;
+mod fresh;
+mod method;
+pub(super) use method::{EntryPath, Origin, Post, entry as entry_field, nested as nested_field};
+mod reaching;
+pub(super) use reaching::Reaching;
 mod payload;
 mod predicates;
 mod parameters;
@@ -26,11 +31,14 @@ mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
 mod observers;
+mod quiet;
+mod nested;
+mod receivers;
 mod worklist;
 pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
-use super::abstract_bindings::Stored;
+use super::abstract_bindings::{Stored, StoredFacts};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
@@ -58,6 +66,8 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
+    fresh: Vec<Option<fresh::Fresh>>,
+    updates: Vec<Option<method::Update>>,
     fixed: Vec<(usize, Slot)>,
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
@@ -67,7 +77,7 @@ pub struct Calls {
     pub(super) abrupt_kinds: Vec<Caught>,
     pub(super) counts: Vec<Count>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
-    normal: Vec<Option<Vec<Stored>>>,
+    normal: Vec<Option<StoredFacts>>,
     rounds: crate::dataflow::Widening<usize>,
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
@@ -91,6 +101,8 @@ impl Calls {
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
             fixed: Vec::new(),
+            updates: vec![None; functions],
+            fresh: (0..functions).map(|_| None).collect(),
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             abrupt: vec![Slot::UNSET; functions],
@@ -166,6 +178,8 @@ impl Calls {
         versions.push((key, body));
         self.origins.push(source);
         self.entries.push(None);
+        self.fresh.push(None);
+        self.updates.push(None);
         self.returned.push(Slot::UNSET);
         self.abrupt.push(Slot::UNSET);
         self.abrupt_kinds.push(Caught::NONE);
@@ -224,7 +238,7 @@ impl Calls {
         }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => known.join_round(stage, &frame, true),
+            Some(known) => known.join_round(stage, &frame, true, None),
             slot => {
                 *slot = Some(frame);
                 true
@@ -283,10 +297,10 @@ impl Calls {
         let index = body as usize;
         match &mut self.normal[index] {
             None => {
-                self.normal[index] = Some(Stored::shared(&frame.stored).collect());
+                self.normal[index] = Some(frame.stored.shared());
             }
             Some(cells) => {
-                if !Stored::intersect(cells, &frame.stored) {
+                if !cells.intersect(&frame.stored) {
                     return;
                 }
             }

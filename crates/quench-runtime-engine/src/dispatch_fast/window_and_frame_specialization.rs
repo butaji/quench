@@ -6,7 +6,7 @@ use quench_runtime::bitset::BitSet;
 use crate::dispatch_fast::rewrite;
 
 /// An environment-window record's own immediate and the window's register count.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, Register) {
     let imm = i.imm();
     (

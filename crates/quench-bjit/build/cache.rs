@@ -1,11 +1,15 @@
 //! The key of a shard's object, the name it is kept under in `OUT_DIR/objects/` and in the shared cache: the
 //! toolchain (rustc's path and its `-vV`), the target, every argument of the shard's optimized compile (cpu, cfgs, the
-//! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
+//! flags file's flags), and the closure of IR its rows reach (`quench_stencil_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use crate::fnv::Fnv128;
+use quench_stencil_key::tokens;
+
+#[path = "leaf.rs"]
+mod leaf;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -14,29 +18,12 @@ use std::{
 /// A file passed to rustc through the environment. The key binds both its name and its bytes.
 pub(super) struct EnvFile<'a>(pub(super) &'a str, pub(super) PathBuf);
 
-/// Width of a `\x` escape: the backslash and the byte it escapes.
-const ESCAPE_WIDTH: usize = 2;
-/// Width of a comment's opening or closing delimiter (`//`, `/*`, `*/`).
-const DELIMITER_WIDTH: usize = 2;
-/// Width of a character literal's two quotes.
-const CHAR_QUOTES_WIDTH: usize = 2;
-/// Width of a raw string's opening `r` and quote, before its hashes.
-const RAW_OPEN_WIDTH: usize = 2;
-/// How far before a literal the byte that could end an identifier lies, past a `b` prefix.
-const BYTE_PREFIX_LOOKBEHIND: usize = 2;
-/// The first byte of a multi-byte UTF-8 sequence is at or above this value.
-const UTF8_LEAD_LIMIT: u8 = 0x80;
-/// Leading bytes from which a UTF-8 sequence is four bytes long.
-const UTF8_FOUR_BYTE_LEAD: u8 = 0xf0;
-/// Leading bytes from which a UTF-8 sequence is three bytes long.
-const UTF8_THREE_BYTE_LEAD: u8 = 0xe0;
-/// Byte widths of the UTF-8 sequences led by a byte at or above `UTF8_LEAD_LIMIT`.
-const UTF8_TWO_BYTES: usize = 2;
-const UTF8_THREE_BYTES: usize = 3;
-const UTF8_FOUR_BYTES: usize = 4;
-
 /// Hex digits in one FNV-128 digest.
 const DIGEST_WIDTH: usize = 32;
+
+pub(super) fn digest(hash: Fnv128) -> String {
+    format!("{:0DIGEST_WIDTH$x}", hash.0)
+}
 
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
 pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
@@ -48,19 +35,41 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
         hash.field(arg.as_bytes());
     }
     hash.fragments(closure);
-    format!("{:0DIGEST_WIDTH$x}", hash.0)
+    digest(hash)
 }
 
-/// Shared within one build. Source discovery needs exact bytes, while object
-/// reuse ignores comments and spacing. Both projections read the same file.
+/// One read supplies the exact library input, the discovery dependency
+/// and the normalized shard input.
 pub(super) struct Sources {
+    proofs: leaf::Proofs,
+    root: PathBuf,
     start: std::time::SystemTime,
-    files: BTreeMap<PathBuf, Source>,
+    files: rustc_hash::FxHashMap<PathBuf, Source>,
+}
+
+/// Partial application of both ordered folds to the unconditional inputs.
+pub(super) struct Prefix {
+    paths: BTreeSet<PathBuf>,
+    fold: Fold,
+}
+
+/// An exact source sequence and its token projection advance together.
+#[derive(Clone, Copy)]
+struct Fold {
+    raw: Inputs,
+    normalized: Inputs,
+}
+
+impl Prefix {
+    pub(super) fn into_paths(self) -> BTreeSet<PathBuf> {
+        self.paths
+    }
 }
 
 struct Source {
-    raw: Fnv128,
-    normalized: Vec<u8>,
+    raw: [u8; size_of::<u128>()],
+    dependency: [u8; size_of::<u128>()],
+    body: Body,
     // Consecutive families share most of their sorted source prefix.
     transition: Option<(Fnv128, Fnv128)>,
 }
@@ -68,9 +77,22 @@ struct Source {
 impl Sources {
     pub(super) fn new() -> Self {
         Self {
+            proofs: leaf::Proofs::default(),
+            root: super::manifest_dir().join("stencils"),
             start: std::time::SystemTime::now(),
-            files: BTreeMap::new(),
+            files: rustc_hash::FxHashMap::default(),
         }
+    }
+
+    pub(super) fn load(out: &Path) -> Self {
+        Self {
+            proofs: leaf::Proofs::load(out),
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn save(&self, out: &Path) {
+        self.proofs.save(out);
     }
 
     /// Never persist a dependency graph for a moving source tree.
@@ -83,7 +105,7 @@ impl Sources {
     }
 
     fn read(&mut self, path: &Path) -> std::io::Result<&mut Source> {
-        use std::collections::btree_map::Entry;
+        use std::collections::hash_map::Entry;
         Ok(match self.files.entry(path.to_owned()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -91,12 +113,48 @@ impl Sources {
                 let mut raw = Fnv128::new();
                 raw.field(&bytes);
                 entry.insert(Source {
-                    raw,
-                    normalized: normalize(path, bytes),
+                    raw: raw.0.to_le_bytes(),
+                    dependency: self
+                        .proofs
+                        .dependency(&self.root, path, &bytes, raw.0)
+                        .to_le_bytes(),
+                    body: Body::new(path, bytes),
                     transition: None,
                 })
             }
         })
+    }
+
+    pub(super) fn source(&mut self, path: &Path) -> Option<&str> {
+        std::str::from_utf8(self.read(path).ok()?.body.get()).ok()
+    }
+
+    /// Reuse an expansion only while its rule, exact input and generated bytes agree.
+    /// Reading the output here also supplies the source later bound by each shard.
+    pub(super) fn generate(
+        &mut self,
+        output: &Path,
+        mut key: Fnv128,
+        source: &str,
+        expand: fn(&str) -> String,
+    ) -> std::io::Result<()> {
+        key.field(toolchain(&super::rustc()));
+        key.field(source.as_bytes());
+        let expected = self.proofs.lookup(key.0);
+        if let Some(hash) = expected
+            && self.read(output).is_ok_and(|file| file.raw == hash.to_le_bytes())
+        {
+            self.proofs.record(key.0, hash);
+            return Ok(());
+        }
+        let generated = expand(source);
+        super::build_write::write_if_changed(output, &generated)?;
+        self.invalidate(output);
+        // Certify the expansion itself, never bytes read back after a concurrent edit.
+        let mut hash = Fnv128::new();
+        hash.field(generated.as_bytes());
+        self.proofs.record(key.0, hash.0);
+        Ok(())
     }
 
     pub(super) fn invalidate(&mut self, output: &Path) {
@@ -104,11 +162,52 @@ impl Sources {
     }
 
     pub(super) fn bind(&mut self, inputs: &mut Inputs, path: &Path) -> Option<()> {
-        inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+        inputs.field(path, &self.read(path).ok()?.raw);
         Some(())
     }
 
-    pub(super) fn add(&mut self, inputs: &mut Inputs, path: &Path) {
+    pub(super) fn prefix(&mut self, paths: BTreeSet<PathBuf>) -> Prefix {
+        let seed = Fold {
+            raw: Inputs(Fnv128(quench_stencil_key::TOKEN_RULE)),
+            normalized: Inputs::new(),
+        };
+        let fold = self.project(seed, paths.iter());
+        Prefix { paths, fold }
+    }
+
+    pub(super) fn family<'a>(
+        &mut self,
+        prefix: &Prefix,
+        paths: impl Iterator<Item = &'a PathBuf> + Clone,
+    ) -> Inputs {
+        self.project(prefix.fold, paths).normalized
+    }
+
+    /// A prefix is itself a complete projection. Persist the same proof at
+    /// both boundaries so a changed tail only normalizes its own inputs.
+    fn project<'a>(
+        &mut self,
+        mut fold: Fold,
+        paths: impl Iterator<Item = &'a PathBuf> + Clone,
+    ) -> Fold {
+        for path in paths.clone() {
+            self.bind(&mut fold.raw, path)
+                .unwrap_or_else(|| panic!("read family input {}", path.display()));
+        }
+        let Inputs(Fnv128(key)) = fold.raw;
+        if let Some(value) = self.proofs.lookup(key) {
+            fold.normalized = Inputs(Fnv128(value));
+        } else {
+            for path in paths {
+                self.add(&mut fold.normalized, path);
+            }
+        }
+        let Inputs(Fnv128(value)) = fold.normalized;
+        self.proofs.record(key, value);
+        fold
+    }
+
+    fn add(&mut self, inputs: &mut Inputs, path: &Path) {
         let file = self
             .read(path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
@@ -119,7 +218,7 @@ impl Sources {
         {
             inputs.0 = to;
         } else {
-            inputs.0.field(&file.normalized);
+            inputs.0.field(file.body.get());
             file.transition = Some((prefix, inputs.0));
         }
     }
@@ -130,24 +229,52 @@ impl Sources {
         &mut self,
         rule: &str,
         files: &BTreeSet<PathBuf>,
-        generated: &[EnvFile<'_>],
+        generated: Option<&[EnvFile<'_>]>,
     ) -> Option<Inputs> {
         let mut inputs = Inputs::new();
         inputs.0.field(rule.as_bytes());
-        for EnvFile(name, path) in generated {
+        for EnvFile(name, path) in generated.unwrap_or_default() {
             inputs.field(path, name.as_bytes());
         }
-        for path in files.iter().chain(generated.iter().map(|file| &file.1)) {
+        for path in files {
+            let source = self.read(path).ok()?;
+            inputs.field(
+                path,
+                if generated.is_some() {
+                    &source.dependency
+                } else {
+                    &source.raw
+                },
+            );
+        }
+        for EnvFile(_, path) in generated.unwrap_or_default() {
             self.bind(&mut inputs, path)?;
         }
         Some(inputs)
     }
 }
 
-fn normalize(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("rs") => tokens(&bytes),
-        _ => bytes,
+enum Body {
+    Rust(Vec<u8>),
+    Ready(Vec<u8>),
+}
+
+impl Body {
+    fn new(path: &Path, bytes: Vec<u8>) -> Self {
+        match path.extension().and_then(|ext| ext.to_str()) {
+            Some("rs") => Self::Rust(bytes),
+            _ => Self::Ready(bytes),
+        }
+    }
+
+    fn get(&mut self) -> &[u8] {
+        if let Self::Rust(bytes) = self {
+            *self = Self::Ready(tokens(bytes));
+        }
+        let Self::Ready(bytes) = self else {
+            unreachable!()
+        };
+        bytes
     }
 }
 
@@ -168,8 +295,7 @@ impl Inputs {
     }
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
-        let Self(Fnv128(hash)) = self;
-        object_key(rustc, args, &[&format!("{hash:0DIGEST_WIDTH$x}")])
+        object_key(rustc, args, &[&digest(self.0)])
     }
 }
 
@@ -180,13 +306,13 @@ pub(super) struct History {
     previous: Option<Stamp>,
 }
 
-struct Stamp {
+pub(super) struct Stamp {
     inputs: String,
     key: String,
 }
 
 impl Stamp {
-    fn parse(line: &str) -> Option<Self> {
+    pub(super) fn parse(line: &str) -> Option<Self> {
         let (inputs, key) = line.split_once(' ')?;
         let digest = |s: &str| s.len() == DIGEST_WIDTH && s.bytes().all(|b| b.is_ascii_hexdigit());
         (digest(inputs) && digest(key)).then(|| Self {
@@ -213,6 +339,23 @@ impl History {
             .map(|stamp| stamp.key.as_str())
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.current.is_none() && self.previous.is_none()
+    }
+
+    /// A shared hit behaves like a rollback. Recording it still writes the
+    /// local stamp and keeps the displaced object alive for the next edit.
+    pub(super) fn seed(&mut self, inputs: &str, stamp: Stamp) -> bool {
+        if stamp.inputs != inputs {
+            return false;
+        }
+        if let Some(key) = self.lookup(inputs) {
+            return key == stamp.key;
+        }
+        self.previous = Some(stamp);
+        true
+    }
+
     /// Keep the displaced object live even on a warm build. A hit on the
     /// previous version promotes it, so the next edit evicts the older one.
     pub(super) fn record(
@@ -235,132 +378,6 @@ impl History {
         write(text);
         self.current.as_ref().map(|stamp| stamp.key.as_str())
     }
-}
-
-/// A Rust source's tokens as text: its comments and runs of whitespace each one space, its literals as written. A
-/// shard's IR depends on its sources only through their tokens (the stencil flags drop panic locations, the one place
-/// a line number reaches IR), so an edit that only moves lines or rewrites comments leaves every shard key, and so
-/// the digest, as it was, and no shard's IR is emitted again.
-pub fn tokens(source: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(source.len());
-    let (mut start, mut at) = (0, 0);
-    while at < source.len() {
-        let skip = match source[at] {
-            b'/' => comment(&source[at..]),
-            b'"' | b'\'' | b'r' => {
-                at += literal(source, at).unwrap_or(1);
-                continue;
-            }
-            byte => byte.is_ascii_whitespace().then_some(1),
-        };
-        if let Some(width) = skip {
-            append_run(&mut out, &source[start..at]);
-            at += width;
-            start = at;
-        } else {
-            at += 1;
-        }
-    }
-    append_run(&mut out, &source[start..]);
-    out
-}
-
-fn append_run(out: &mut Vec<u8>, run: &[u8]) {
-    if !run.is_empty() {
-        if !out.is_empty() {
-            out.push(b' ');
-        }
-        out.extend_from_slice(run);
-    }
-}
-
-/// The width of the comment `text` starts with: a line comment through its line, a block comment through its
-/// matching close (block comments nest).
-fn comment(text: &[u8]) -> Option<usize> {
-    if text.starts_with(b"//") {
-        return Some(text.iter().position(|&b| b == b'\n').unwrap_or(text.len()));
-    }
-    if !text.starts_with(b"/*") {
-        return None;
-    }
-    let (mut depth, mut at) = (0usize, 0);
-    while at < text.len() {
-        if text[at..].starts_with(b"/*") {
-            (depth, at) = (depth + 1, at + DELIMITER_WIDTH);
-        } else if text[at..].starts_with(b"*/") {
-            (depth, at) = (depth - 1, at + DELIMITER_WIDTH);
-            if depth == 0 {
-                return Some(at);
-            }
-        } else {
-            at += 1;
-        }
-    }
-    Some(text.len())
-}
-
-/// The width of the string, raw string or character literal at `at` of `source`, if one starts there.
-fn literal(source: &[u8], at: usize) -> Option<usize> {
-    let text = &source[at..];
-    let ident = |i: usize| source[i].is_ascii_alphanumeric() || source[i] == b'_';
-    let prefix_free = at == 0
-        || !ident(at - 1)
-        || (source[at - 1] == b'b'
-            && (at < BYTE_PREFIX_LOOKBEHIND || !ident(at - BYTE_PREFIX_LOOKBEHIND)));
-    match text[0] {
-        b'"' => Some(escaped(text, b'"')),
-        b'\'' => character(text),
-        b'r' if prefix_free => raw(text),
-        _ => None,
-    }
-}
-
-/// The width of the literal `text` starts with, closed by the first unescaped `close` past its opening byte.
-fn escaped(text: &[u8], close: u8) -> usize {
-    let mut at = 1;
-    while at < text.len() {
-        match text[at] {
-            b'\\' => at += ESCAPE_WIDTH,
-            byte if byte == close => return at + 1,
-            _ => at += 1,
-        }
-    }
-    text.len()
-}
-
-/// The width of the character literal `text` starts with (`'a'`, `'\n'`, `'é'`); `None` for a lifetime (`'a`).
-fn character(text: &[u8]) -> Option<usize> {
-    if text.get(1) == Some(&b'\\') {
-        return Some(escaped(text, b'\''));
-    }
-    let width = utf8_width(*text.get(1)?);
-    (text.get(1 + width) == Some(&b'\'')).then_some(CHAR_QUOTES_WIDTH + width)
-}
-
-/// The byte width of the UTF-8 sequence that starts with `lead`.
-fn utf8_width(lead: u8) -> usize {
-    match lead {
-        byte if byte < UTF8_LEAD_LIMIT => 1,
-        byte if byte >= UTF8_FOUR_BYTE_LEAD => UTF8_FOUR_BYTES,
-        byte if byte >= UTF8_THREE_BYTE_LEAD => UTF8_THREE_BYTES,
-        _ => UTF8_TWO_BYTES,
-    }
-}
-
-/// The width of the raw string `text` starts with (`r"…"`, `r#"…"#`); `None` where `r` starts no raw string.
-fn raw(text: &[u8]) -> Option<usize> {
-    let hashes = text[1..].iter().take_while(|&&b| b == b'#').count();
-    if text.get(1 + hashes) != Some(&b'"') {
-        return None;
-    }
-    let close: Vec<u8> = std::iter::once(b'"')
-        .chain(std::iter::repeat_n(b'#', hashes))
-        .collect();
-    let body = RAW_OPEN_WIDTH + hashes;
-    let end = text[body..]
-        .windows(close.len())
-        .position(|window| window == close.as_slice())?;
-    Some(body + end + close.len())
 }
 
 /// `rustc -vV`, read once.

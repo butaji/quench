@@ -9,7 +9,7 @@ macro_rules! direct_accesses {
             pub(crate) const fn direct_op(self) -> Option<crate::bytecode::Op> {
                 match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ $(Self::$plain => None,)* }
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_direct_op(op: crate::bytecode::Op) -> Option<Self> {
                 match op.wasm_memory_route() {
                     $(crate::bytecode::WasmMemoryRoute::$op => Some(Self::$name),)+

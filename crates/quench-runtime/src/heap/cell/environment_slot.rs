@@ -37,7 +37,7 @@ impl EnvironmentSlot {
         Self(Value::shared_environment_slot(owner))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn state(self) -> EnvironmentSlotState {
         match self.0.shared_environment_owner() {
             Some(owner) => EnvironmentSlotState::Shared(owner),

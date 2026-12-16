@@ -8,7 +8,7 @@ use quench_edge::ShapeId;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn note_value_slot(
         &mut self,
         object: Value,
@@ -29,14 +29,14 @@ impl Heap {
     }
 
     /// The referent a store of `value` at `slot` of `shape` joins (`joined_referent`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn stored_referent_at(&self, shape: ShapeId, slot: usize, value: Value) -> Referent {
         joined_referent(&self.object_records, &self.properties, shape, slot, value)
     }
 
     /// `stored_referent_at` for a store into the object record `record_id` at `slot`, whose
     /// referent gate reads the record's shape. The caller proves `record_id` live.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn record_stored_referent(
         &self,
         record_id: u32,
@@ -158,7 +158,7 @@ impl Heap {
 
     /// Stores `value` at inline `slot` of `object`, whose payload word cannot hold it: its
     /// values move to the arena. The caller has applied the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn property_set_unchecked(
         &mut self,
         object: Value,
@@ -190,7 +190,7 @@ impl Heap {
     /// # Safety
     /// `record_id` names a live object record outside dictionary storage (its exact shape
     /// matched a recorded one) holding a property at `slot`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn record_property_set_flat<const LOGS: bool>(
         &mut self,
         record_id: u32,
@@ -227,7 +227,7 @@ impl Heap {
     /// Whether the write barrier logs a store of `value` into the object record `record_id`
     /// (`RecordSpace::store_logs`). A caller runs this once per store and passes the verdict
     /// on: `record_property_set_unlogged` for a store it did not log.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn object_store_logs(&self, record_id: u32, value: Value) -> bool {
         self.object_records.store_logs(record_id, value)
     }
@@ -238,7 +238,7 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live object record; `object_store_logs(record_id, value)` is false.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn record_property_set_unlogged(
         &mut self,
         record_id: u32,
@@ -272,7 +272,7 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live object record; the hint's slot is one its shape holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn hinted_tracked_store(
         &mut self,
         record_id: u32,
@@ -377,7 +377,7 @@ impl Heap {
     /// `record_id` names a live object record of exact `shape` whose values are a plain arena
     /// run (`Object::plain_arena_start`), `shape` holds `slot`, and `object_store_logs(record_id,
     /// value)` is false.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn held_arena_store(
         &mut self,
         record_id: u32,
@@ -413,7 +413,7 @@ impl Heap {
 /// `records` only where the join can change: `Mixed` where the arena does not track (nothing is
 /// joined) or the slot's owner already holds `Mixed` (the join keeps it whatever `value` is),
 /// else `direct_referent`. Both answers join alike, so the stored state is the same.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn joined_referent(
     records: &ObjectRecordSpace,
     arena: &ValueArena,

@@ -143,6 +143,31 @@ pub(crate) use op_roles::{
     SLOPPY_ELEMENT_STORE, env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
+// A dynamic opcode reads one shared column. For properties that select
+// executable rows, make the initializer visible to the optimizer across
+// codegen units too. The intrinsic resolves at compile time. Layout-only
+// reads use the static directly, including in const evaluation.
+macro_rules! opcode_column {
+    ($vis:vis $method:ident -> $ty:ty, $values:expr $(, $mode:ident)?) => {
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        $vis const fn $method(self) -> $ty {
+            const VALUES: [$ty; Op::COUNT] = $values;
+            static COLUMN: [$ty; Op::COUNT] = VALUES;
+            opcode_column!(@read self, VALUES, COLUMN $(, $mode)?)
+        }
+    };
+    (@read $op:ident, $values:ident, $column:ident, specialize) => {
+        if core::intrinsics::is_val_statically_known($op as u16) {
+            $values[$op as usize]
+        } else {
+            $column[$op as usize]
+        }
+    };
+    (@read $op:ident, $values:ident, $column:ident) => {
+        $column[$op as usize]
+    };
+}
+
 macro_rules! opcodes {
     ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? ; class $class:ident ; staged $decoder:ident ; spread_route $spread:ident ; method_receiver $receiver:ident ; allocation_route $allocation:ident; protocol_class_route $pc:ident; protocol_literal_route $pl:ident; protocol_owned_route $po:ident; protocol_value_route $pv:ident; protocol_wasm_route $pw:ident; wasm_atomic_route $wa:ident; wasm_exception_route $we:ident; wasm_jump_route $wj:ident; wasm_float_route $wf:ident; wasm_memory_route $wm:ident; wasm_operand_route $wo:ident; wasm_compare_route $wc:ident $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,49 +181,30 @@ macro_rules! opcodes {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];
             crate::bytecode::op_routes::route_tables! { $($name $pc $pl $po $pv $pw $wa $we $wj $wc $wf $wm $wo;)+ }
-            const CLASSES: [Class; Self::COUNT] = [$(opcodes!(@class $class)),+];
-            #[inline(always)] pub const fn class(self) -> Class { Self::CLASSES[self as usize] }
-            const TRAITS: [Traits; Self::COUNT] = [$(opcodes!(@traits $($($trait)+)?)),+];
-            #[inline(always)] pub const fn traits(self) -> Traits { Self::TRAITS[self as usize] }
-            const DECODERS: [Option<Decoder>; Self::COUNT] = [$(opcodes!(@staged $decoder)),+];
-            #[inline(always)] pub const fn staged(self) -> Option<Decoder> { Self::DECODERS[self as usize] }
+            opcode_column!(pub class -> Class, [$(opcodes!(@class $class)),+], specialize);
+            opcode_column!(pub traits -> Traits, [$(opcodes!(@traits $($($trait)+)?)),+], specialize);
+            opcode_column!(pub staged -> Option<Decoder>, [$(opcodes!(@staged $decoder)),+], specialize);
             /// The spread or super call row the staged spread decoder reads (`staged::spread`).
             #[inline(always)] pub(crate) const fn spread_route(self) -> SpreadRoute { match self { $(Self::$name => SpreadRoute::$spread),+ } }
             /// The receiver a method call row takes (`staged::forms`).
             #[inline(always)] pub(crate) const fn method_receiver(self) -> MethodReceiver { match self { $(Self::$name => MethodReceiver::$receiver),+ } }
             /// The allocation a literal row makes (`staged::allocation`).
             #[inline(always)] pub(crate) const fn allocation_route(self) -> AllocationRoute { match self { $(Self::$name => AllocationRoute::$allocation),+ } }
-            const GENERIC_STEPS: [Option<GenericStep>; Self::COUNT] = [$(opcodes!(@step $($step)?)),+];
-            #[inline(always)] pub(crate) const fn generic_step(self) -> Option<GenericStep> { Self::GENERIC_STEPS[self as usize] }
-            const OWNED_STEPS: [Option<OwnedStep>; Self::COUNT] = [$(opcodes!(@owned $($owned)?)),+];
-            #[inline(always)] pub(crate) const fn owned_step(self) -> Option<OwnedStep> { Self::OWNED_STEPS[self as usize] }
-            const VALUE_STEPS: [Option<ValueStep>; Self::COUNT] = [$(opcodes!(@value $($value)?)),+];
-            #[inline(always)] pub const fn value_step(self) -> Option<ValueStep> { Self::VALUE_STEPS[self as usize] }
+            opcode_column!(pub(crate) generic_step -> Option<GenericStep>, [$(opcodes!(@step $($step)?)),+], specialize);
+            opcode_column!(pub(crate) owned_step -> Option<OwnedStep>, [$(opcodes!(@owned $($owned)?)),+], specialize);
+            opcode_column!(pub value_step -> Option<ValueStep>, [$(opcodes!(@value $($value)?)),+], specialize);
             #[cfg(feature = "native-execution")]
             pub fn native_semantic_entry(self) -> crate::NativeJsOperationEntry {
                 match self {
                     $(Self::$name => crate::native_js_operation_entry::<{ Self::$name as usize }>),+
                 }
             }
-            const RESULT_LAYOUTS: [ResultLayout; Self::COUNT] = [$(
-                opcodes!(@result $result)),+
-            ];
-            const CONTROL_FLOW_LAYOUTS: [ControlFlowLayout; Self::COUNT] = [$(
-                opcodes!(@flow $($flow)?)),+
-            ];
-            const IMMEDIATE_LAYOUTS: [ImmediateLayout; Self::COUNT] = [$(
-                opcodes!(@layout $layout)),+
-            ];
-
-            const OPERAND_LAYOUTS: [OperandLayout; Self::COUNT] = [$(
-                opcodes!(@fields $a, $b, $c)),+
-            ];
-            const IMMEDIATE_ROLES: [ImmediateRole; Self::COUNT] = [$(
-                opcodes!(@immediate $($immediate_role)?; $layout)),+
-            ];
-            const JS_DENOTATIONS: [JsDenotation; Self::COUNT] = [$(
-                opcodes!(@js $($js_denotation)?)),+
-            ];
+            opcode_column!(pub result_layout -> ResultLayout, [$(opcodes!(@result $result)),+]);
+            opcode_column!(pub control_flow_layout -> ControlFlowLayout, [$(opcodes!(@flow $($flow)?)),+], specialize);
+            opcode_column!(pub immediate_layout -> ImmediateLayout, [$(opcodes!(@layout $layout)),+]);
+            opcode_column!(operand_layout -> OperandLayout, [$(opcodes!(@fields $a, $b, $c)),+], specialize);
+            opcode_column!(pub immediate_role -> ImmediateRole, [$(opcodes!(@immediate $($immediate_role)?; $layout)),+], specialize);
+            opcode_column!(pub js_denotation -> JsDenotation, [$(opcodes!(@js $($js_denotation)?)),+], specialize);
 
             /// Whether the opcode's step may allocate or call guest code, so a collection may be due
             /// after it (`Effects::ALLOCATES`).
@@ -211,37 +217,16 @@ macro_rules! opcodes {
                 crate::staged::op_summary::effects_of_op(self).contains(Effects::WRITES_HEAP)
             }
 
-            #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {
-                Self::IMMEDIATE_LAYOUTS[self as usize]
-            }
-
-            #[inline]
-            pub const fn result_layout(self) -> ResultLayout {
-                Self::RESULT_LAYOUTS[self as usize]
-            }
-
-            #[inline(always)] pub const fn control_flow_layout(self) -> ControlFlowLayout {
-                Self::CONTROL_FLOW_LAYOUTS[self as usize]
-            }
-
             #[inline(always)] pub const fn field_layout(self, field: InstructionField) -> FieldLayout {
-                Self::OPERAND_LAYOUTS[self as usize].field(field)
+                self.operand_layout().field(field)
             }
 
-            #[inline(always)] pub const fn immediate_role(self) -> ImmediateRole {
-                Self::IMMEDIATE_ROLES[self as usize]
-            }
-
-            #[inline(always)] pub const fn js_denotation(self) -> JsDenotation {
-                Self::JS_DENOTATIONS[self as usize]
-            }
-
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) const fn is_wide_marker(self) -> bool {
                 matches!(self.immediate_role(), ImmediateRole::WideInstructionIndex)
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_index(index: usize) -> Option<Self> {
                 if index < Self::COUNT {
                     // SAFETY: `opcodes!` emits a contiguous repr(u16) enum.
@@ -254,16 +239,16 @@ macro_rules! opcodes {
 
         const _: () = {
             let mut index = 0;
-            while index < Op::COUNT {
-                let fields = Op::OPERAND_LAYOUTS[index];
-                let immediate_role = Op::IMMEDIATE_ROLES[index];
-                let immediate_layout = Op::IMMEDIATE_LAYOUTS[index];
+            while let Some(op) = Op::from_index(index) {
+                let fields = op.operand_layout();
+                let immediate_role = op.immediate_role();
+                let immediate_layout = op.immediate_layout();
                 assert!(!matches!(
                     (immediate_role, immediate_layout),
                     (ImmediateRole::LayoutEncoded, ImmediateLayout::Scalar)
                 ));
                 assert!(
-                    matches!(Op::RESULT_LAYOUTS[index], ResultLayout::Register)
+                    matches!(op.result_layout(), ResultLayout::Register)
                         || matches!(fields.a, FieldLayout::ResultRegister)
                 );
                 if matches!(fields.a, FieldLayout::NumericLocalStoreMarker)

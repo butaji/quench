@@ -23,22 +23,22 @@ pub(crate) trait Output {
 }
 
 impl Output for Vec<u8> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn push(&mut self, byte: u8) {
         Vec::push(self, byte);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn extend_from_slice(&mut self, bytes: &[u8]) {
         self.append_bytes(bytes);
     }
 }
 
 impl<const N: usize> Output for smallvec::SmallVec<[u8; N]> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn push(&mut self, byte: u8) {
         smallvec::SmallVec::push(self, byte);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn extend_from_slice(&mut self, bytes: &[u8]) {
         self.append_bytes(bytes);
     }
@@ -47,7 +47,7 @@ impl<const N: usize> Output for smallvec::SmallVec<[u8; N]> {
 impl<const N: usize> AppendBytes for smallvec::SmallVec<[u8; N]> {
     /// One reservation and a short copy: SmallVec's own `extend_from_slice` inserts as at any
     /// index.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn append_bytes(&mut self, bytes: &[u8]) {
         self.reserve(bytes.len());
         // SAFETY: the reservation holds `bytes.len()` bytes past the length, which `bytes`
@@ -67,7 +67,7 @@ pub(crate) trait AppendBytes {
 }
 
 impl AppendBytes for Vec<u8> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn append_bytes(&mut self, bytes: &[u8]) {
         if self.capacity() - self.len() < bytes.len() {
             self.reserve(bytes.len());
@@ -92,7 +92,7 @@ const NARROW_WORD: usize = size_of::<u32>();
 /// The longest run `copy_short` moves without `memcpy`: two overlapping wide words.
 const SHORT_RUN: usize = 2 * WIDE_WORD;
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn copy_short(bytes: &[u8], to: *mut u8) {
     let (from, len) = (bytes.as_ptr(), bytes.len());
     // SAFETY: every read is within `bytes` and every write within `to`'s `len` bytes; the

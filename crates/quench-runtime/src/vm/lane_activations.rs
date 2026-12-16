@@ -32,29 +32,29 @@ impl LaneActivations {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn len(&self) -> usize {
         self.stack.len()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn capacity(&self) -> usize {
         self.stack.capacity()
     }
 
     /// The address the next activation is written at.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn top_ptr(&self) -> *mut Activation {
         self.stack.top_ptr()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_empty(&self) -> bool {
         self.stack.is_empty()
     }
 
     /// The address of the top word, which emitted code bumps through a pointer as the lane does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn top_word(&self) -> *mut *mut Activation {
         self.stack.top_word()
     }
@@ -64,14 +64,14 @@ impl LaneActivations {
     ///
     /// # Safety
     /// `slot` is below `top`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn tag(slot: *const Activation) -> u8 {
         unsafe { slot.cast::<u8>().add(KIND_OFFSET).read() }
     }
 
     /// Whether the innermost activation is a native frame the lane has not linked
     /// (`ActivationKind::Native`): the one test a helper makes before it observes the stack.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn top_is_native(&self) -> bool {
         // SAFETY: a non-empty region's slot below `top` holds at least its tag.
         !self.is_empty() && unsafe { Self::tag(self.top_ptr().sub(1)) } == KIND_NATIVE
@@ -120,7 +120,7 @@ impl LaneActivations {
 
     /// The slot of the activation `depth` above the base, which holds at least its prefix
     /// below `top`: written whole once linked.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn slot(&mut self, depth: usize) -> *mut Activation {
         self.stack.as_mut_ptr().wrapping_add(depth)
     }
@@ -130,26 +130,26 @@ impl LaneActivations {
     ///
     /// # Safety
     /// The region is not empty.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn discard_top(&mut self) {
         unsafe { self.stack.discard_top() };
     }
 
     /// # Safety
     /// `len` activations below it are initialized, within the capacity.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn set_len(&mut self, len: usize) {
         unsafe { self.stack.set_len(len) };
     }
 
     /// # Safety
     /// The activations' room holds one more.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn push_unchecked(&mut self, activation: Activation) {
         unsafe { self.stack.push_unchecked(activation) };
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn pop(&mut self) -> Option<Activation> {
         self.stack.pop()
     }

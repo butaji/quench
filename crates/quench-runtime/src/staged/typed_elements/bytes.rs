@@ -53,7 +53,7 @@ impl NativeKind {
 /// The bytes of `field` in native order, in an eight-byte word whose first `field.len()` bytes
 /// they fill: `field` reversed where `little_endian` is not the host's order (the byte swap a
 /// DataView field needs; the Stage rows have no swap).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn native_word(field: &[u8], little_endian: bool) -> [u8; TYPED_FIELD_WORD_BYTES] {
     let mut word = [0; TYPED_FIELD_WORD_BYTES];
     let width = field.len();
@@ -71,7 +71,7 @@ pub fn native_word(field: &[u8], little_endian: bool) -> [u8; TYPED_FIELD_WORD_B
 /// `little_endian` order): the element's load (`load_number`) over the field in native order, or
 /// binary16 for Float16. Both the typed array reads and the DataView gets (`staged::typed_view`)
 /// are this body. Panics for the BigInt kinds, which are no Number.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -> f64 {
     if little_endian == NATIVE_LITTLE_ENDIAN
         && let Some(NativeKind { element, .. }) = NativeKind::new(kind)
@@ -103,7 +103,7 @@ pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -
 /// The int32 of the element of `kind` whose native bytes are `field`, for a kind whose every
 /// element is an int32 (the integer kinds of at most 32 bits but Uint32); `None` otherwise. The
 /// integer load (`load_integer`), with no Number made of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn element_integer(kind: TypedArrayKind, field: &[u8]) -> Option<i32> {
     match NativeKind::new(kind)?.element {
         Element::Integer(Integer::Unsigned32) | Element::Float32 | Element::Float64 => None,
@@ -122,7 +122,7 @@ pub(crate) fn element_integer(kind: TypedArrayKind, field: &[u8]) -> Option<i32>
 /// The encoding of `number` as an element of `kind` (ToInt32 modulo the width, the clamped byte,
 /// the binary32 or binary16 rounding), in native order in the first `kind.width()` bytes: the
 /// element's store (`store_number`) into a word. Panics for the BigInt kinds, which take BigInts.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; TYPED_FIELD_WORD_BYTES] {
     let mut word = [0; TYPED_FIELD_WORD_BYTES];
     match kind {
@@ -148,7 +148,7 @@ pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; TYPED_FIEL
 
 /// Writes `number` as an element of `kind` into `field` (`kind.width()` bytes) in `little_endian`
 /// order: `element_word`, byte-swapped where the order differs from the host's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_element_number(
     kind: TypedArrayKind,
     number: f64,
@@ -168,7 +168,7 @@ pub(crate) fn store_element_number(
 
 /// The unsigned integer `field` holds in `little_endian` order (at most eight bytes): a DataView
 /// element's bits, the byte-swapped load the Stage rows do not have.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn field_bits(field: &[u8], little_endian: bool) -> u64 {
     let width = field.len();
     let mut word = [0; TYPED_FIELD_WORD_BYTES];
@@ -183,7 +183,7 @@ pub(crate) fn field_bits(field: &[u8], little_endian: bool) -> u64 {
 
 /// Stores the low `field.len()` bytes of `bits` into `field` in `little_endian` order: the
 /// inverse of `field_bits`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_field_bits(field: &mut [u8], bits: u64, little_endian: bool) {
     let width = field.len();
     if little_endian {
@@ -197,7 +197,7 @@ pub(crate) fn store_field_bits(field: &mut [u8], bits: u64, little_endian: bool)
 /// `%TypedArray%.prototype.at`: a negative index counts from the end, and the position lies in
 /// `[0, length)` or the answer is `None` (`undefined`). `index` is already a ToIntegerOrInfinity
 /// result (an integer, or an infinity that lies outside any length).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn element_at(index: f64, length: usize) -> Option<usize> {
     let position = if index < 0.0 {
         length as f64 + index
@@ -211,7 +211,7 @@ pub(crate) fn element_at(index: f64, length: usize) -> Option<usize> {
 ///
 /// # Safety
 /// `target` is valid for a write of one `T`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn write_raw<T>(target: *mut u8, element: T) {
     // SAFETY: the caller's contract.
     unsafe { target.cast::<T>().write_unaligned(element) }
@@ -227,7 +227,7 @@ unsafe fn write_raw<T>(target: *mut u8, element: T) {
 ///
 /// # Safety
 /// `target` is valid for a write of one element of `kind`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn store_number_element(kind: TypedArrayKind, target: *mut u8, value: Value) -> bool {
     macro_rules! store {
         ($element:expr) => {
@@ -259,7 +259,7 @@ pub unsafe fn store_number_element(kind: TypedArrayKind, target: *mut u8, value:
 ///
 /// # Safety
 /// As `store_number_element`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn store_float_element(kind: TypedArrayKind, target: *mut u8, value: Value) -> bool {
     let Some(number) = value.as_number() else {
         return false;

@@ -9,7 +9,7 @@ impl RecordPlan {
     /// of the first object), `second` the site's entry for the intermediate object, each with the
     /// storage form its site fixed, and `base` the base the first hop reads. One shape compare and
     /// one slot load per hop.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn nested(
         first: (u32, u16, Form),
         second: (u32, u16, Form),
@@ -84,7 +84,7 @@ impl RecordPlan {
 
     /// A read the frame's host answers (`plan`, a `FieldPlan::Geometry` or `FieldPlan::Length`):
     /// no record is addressed, so the plan's operands are the receiver's word alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn host_read(plan: quench_runtime::staged::property::DirectRead<'static>) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardShape(ShapeId::from_raw(0));
         Self {
@@ -114,7 +114,7 @@ pub(crate) struct LanePlans {
 impl quench_runtime::staged::property::PlanSource for LanePlans {
     type Read<'a> = quench_runtime::staged::property::DirectRead<'a>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_plan(
         &self,
         _lookup: quench_runtime::bytecode::FieldLookup,

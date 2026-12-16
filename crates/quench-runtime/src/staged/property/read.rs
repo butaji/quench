@@ -28,7 +28,7 @@ pub(crate) use inherited::inherited;
 mod tests;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn receiver<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
@@ -43,7 +43,7 @@ pub fn receiver<S: ArenaStage>(
 
 /// The base of a field access: the activation's bound `this`, or a register's tagged word;
 /// a local or nested base is the tier's own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn base_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -57,7 +57,7 @@ pub(in crate::staged) fn base_word<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The prototype constants a polymorphic read's arms fold, each held under a code dependency.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn hold_arms<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -71,7 +71,7 @@ pub(super) fn hold_arms<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The arm the frame proved the receiver's shape for, read with the fact that proof holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn proven_arm<S: ArenaStage>(
     stage: &mut S,
     arm: &Arm<'_>,
@@ -87,7 +87,7 @@ pub(super) fn proven_arm<S: ArenaStage>(
 
 /// The arms of a receiver whose shape the frame has not proved: the shape is read once, and the
 /// arms test it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn arms_at<S: ArenaStage>(
     stage: &mut S,
     plans: &[Arm<'_>],
@@ -116,7 +116,7 @@ pub(super) fn arms_at<S: ArenaStage>(
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
 /// prototype's constants held under its shape. Only the ops plan is inline; the others leave
 /// through `record_read_other`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -165,7 +165,7 @@ fn record_read_other<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The plans that read through a nested plan or a chain of links.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -184,7 +184,7 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
             object,
             (atom, site),
             miss,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage, frame, miss| read_nested(stage, frame, (owner, readable), object, *fast, miss),
         ),
         FieldPlan::Chain(links) => chain(stage, frame, (owner, readable), object, links, miss),
@@ -218,7 +218,7 @@ fn read_nested<S: ArenaStage, F: PropertyFrame<S>>(
 /// The first of `plans` whose shape set holds the record's shape reads it; the last is the guard
 /// of the whole. The member test is the arm's shape guard (`Shaped`): its shapes share the slots
 /// it reads.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn arms<S: ArenaStage>(
     stage: &mut S,
     plans: &[Arm<'_>],
@@ -242,13 +242,13 @@ fn arms<S: ArenaStage>(
     stage.choose_leaving(
         member,
         hit,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| arms(stage, rest, at, miss),
     )
 }
 
 /// `ops` over the receiver's record, which is the read of a record-held plan.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -264,7 +264,7 @@ pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 impl ReadPlan for OwnRead {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read<S: ArenaStage, F: PropertyFrame<S>>(
         self,
         stage: &mut S,
@@ -280,7 +280,7 @@ impl ReadPlan for OwnRead {
 }
 
 /// `ops` over the receiver's record, where they miss the VM's entry lookup of `entry`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn hinted_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -296,13 +296,13 @@ fn hinted_read<S: ArenaStage, F: PropertyFrame<S>>(
         object,
         entry,
         miss,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, frame, miss| ops_read(stage, frame, (owner, readable), object, ops, miss),
     )
 }
 
 /// One own hop of a nested read: `object`'s record, under `guard`, its `slot` in `form`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nested_hop<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -326,7 +326,7 @@ fn nested_hop<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// `GetField`: `base`'s value, as the loop's entry or the record of an OSR region already
 /// holds it, else read through `lookup`'s plan.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn get_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -337,7 +337,7 @@ pub(in crate::staged) fn get_field<S: ArenaStage, F: PropertyFrame<S>>(
     get_field_with(stage, frame, base, lookup, miss, F::plans)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn get_field_with<S: ArenaStage, F: PropertyFrame<S>, P: PlanSource>(
     stage: &mut S,
     frame: &mut F,
@@ -378,7 +378,7 @@ pub(super) fn get_field_with<S: ArenaStage, F: PropertyFrame<S>, P: PlanSource>(
 /// The two own hops of a nested lookup `a.b.c`. Its base is the site's, which the frame names;
 /// its links keep no proof. The two hops are written out, not looped, so each hop's guard
 /// folds to its own compare.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nested_field<S: ArenaStage, F: PropertyFrame<S>, P: PlanSource>(
     stage: &mut S,
     frame: &mut F,
@@ -396,7 +396,7 @@ mod direct;
 pub use direct::DirectRead;
 
 impl ReadPlan for FieldPlan<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read<S: ArenaStage, F: PropertyFrame<S>>(
         self,
         stage: &mut S,
@@ -410,7 +410,7 @@ impl ReadPlan for FieldPlan<'_> {
 }
 
 impl FieldPlan<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read_at<const COMPOUND: bool, S: ArenaStage, F: PropertyFrame<S>>(
         self,
         stage: &mut S,

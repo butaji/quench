@@ -14,12 +14,10 @@
 #[path = "../build_mode.rs"]
 mod build_mode;
 #[path = "../build_write.rs"]
-mod build_write;
+pub(crate) mod build_write;
 #[path = "build/bytes.rs"]
-mod bytes;
-#[allow(dead_code)]
-#[path = "../quench-runtime/src/fnv.rs"]
-mod fnv;
+pub(crate) mod bytes;
+pub(crate) use quench_stencil_key::fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
@@ -31,27 +29,27 @@ mod call_name;
 #[path = "build/call_rows.rs"]
 mod call_rows;
 #[path = "build/checks.rs"]
-mod checks;
+pub(crate) mod checks;
 #[path = "build/family.rs"]
 mod family;
+#[path = "build/selection.rs"]
+pub(crate) mod selection;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
 #[path = "build/catalog.rs"]
 mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
-mod class;
+pub(crate) mod class;
 #[path = "build/deps.rs"]
 mod deps;
 #[path = "build/elf.rs"]
 mod elf;
-#[path = "build/ir_key.rs"]
-mod ir_key;
 #[path = "build/layout.rs"]
-mod layout;
+pub(crate) mod layout;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
-mod projection;
+pub(crate) mod projection;
 use catalog::{library, supernode_rules, supernodes};
 #[path = "../dep_info.rs"]
 mod dep_info;
@@ -78,15 +76,18 @@ mod shared;
 mod sources;
 #[path = "build/table.rs"]
 mod table;
+#[path = "build/columns.rs"]
+mod columns;
+use columns::{Counts, VARIANTS, write_empty_table};
 #[path = "build/transfer.rs"]
 mod transfer;
 #[macro_use]
 #[path = "../quench-runtime/src/staged/wasm_lists.rs"]
 mod wasm_lists;
 #[path = "stencils/wasm_families.rs"]
-mod wasm_families;
+pub(crate) mod wasm_families;
 #[path = "stencils/wasm_kinds.rs"]
-mod wasm_kinds;
+pub(crate) mod wasm_kinds;
 #[path = "stencils/wasm_library.rs"]
 mod wasm_library;
 
@@ -142,10 +143,6 @@ const FLAG_VALUE_STRIDE: usize = 2;
 
 /// The prefix of an exit hole (`HOLE_EXIT<k>`) that precedes its index.
 const EXIT_PREFIX: usize = "EXIT".len();
-/// The stencil libraries of an x86-64 build: the table's name and the `-C target-cpu` it is built for. Another
-/// target has the baseline table alone, which also names the second.
-const VARIANTS: [(&str, Option<&str>); 2] =
-    [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// Cargo watches the generator inputs. Each shard key binds their effects via
@@ -173,9 +170,6 @@ type StencilTarget = (Arch, RowReader);
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
-    if build_mode::BuildMode::configure() != build_mode::BuildMode::Native {
-        return None;
-    }
     match (
         var("CARGO_CFG_TARGET_ARCH").as_str(),
         var("CARGO_CFG_TARGET_OS").as_str(),
@@ -205,55 +199,43 @@ use naming::{screaming, snake};
 #[path = "../quench-macros/src/operation_kinds.rs"]
 mod operation_kinds;
 
-/// Expand the runtime's operation catalog once, before shard rustc invocations.
-/// Keep cfgs on the generated markers so kind numbers match the runtime's.
-fn write_operation_kinds(out: &Path) {
-    use quote::ToTokens;
-    const SOURCE: &str = "../quench-runtime/src/staged/operation/variants.rs";
-    println!("cargo::rerun-if-changed={SOURCE}");
-    let source = fs::read_to_string(SOURCE).expect("read operation variants");
-    let file = syn::parse_file(&source).expect("parse operation variants");
-    let mut tokens = proc_macro2::TokenStream::new();
-    for item in file.items {
-        match item {
-            syn::Item::Enum(mut op) if op.ident == "Operation" => {
-                op.attrs.retain(|attr| !attr.path().segments.last().is_some_and(|s| s.ident == "operation_kinds"));
-                tokens.extend(operation_kinds::derive_operation_kinds(op));
-            }
-            other => other.to_tokens(&mut tokens),
-        }
-    }
-    build_write::write_if_changed(&out.join("operation_kinds.rs"), tokens.to_string())
-        .expect("write stencil operation kinds");
-}
+#[path = "build/operations.rs"]
+mod operations;
 
-fn main() {
+pub(crate) fn main() {
     let manifest = manifest_dir();
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
     env::set_current_dir(manifest).expect("enter the quench-bjit crate");
     declare_build_cfg(manifest);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let table = out.join("rustc_stencils.rs");
-    let Some((arch, read)) = target() else {
+    build_mode::configure();
+    if const { matches!(build_mode::MODE, build_mode::BuildMode::Native) }
+        && let Some(platform) = target()
+    {
+        build_native(&out, &table, platform);
+    } else {
         write_empty_table(&out, &table);
-        return;
-    };
-    let (linked, plans) = plan_shards(&out, arch);
-    let variants = variants_for(arch, &out);
+    }
+}
+
+fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
+    let (linked, plans) = plan_shards(out, arch);
+    let variants = variants_for(arch, out);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
-            let jobs: Vec<_> = plans
+            let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
+                .map(|(index, plan)| shard_job(out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
                 .collect();
-            (name, compile_shards(&jobs, (arch, read)))
+            (name, compile_shards(&mut jobs, (arch, read)))
         })
         .collect();
     check_wasm_routines(&built);
-    build_write::write_if_changed(&table, tables_source(&out, &built)).unwrap();
-    prune_objects(&out, &built_keys());
+    build_write::write_if_changed(table, tables_source(out, &built)).unwrap();
+    prune_objects(out, &built_keys());
 }
 
 /// Declares the cfgs the stencil build sets, the extra sources whose edits rerun it, and the shared
@@ -293,56 +275,57 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
     parts
 }
 
-/// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
-/// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
-fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+/// Each generated file is written and bound to its family in the same pass.
+/// Only the fixed shard's empty includes are needed before discovery.
+fn project_shards(
+    out: &Path,
+    parts: &[Part<'_>],
+    inputs: &BTreeMap<Family, cache::Inputs>,
+) -> Vec<ShardPlan> {
     use std::fmt::Write;
+    let mut plans = Vec::with_capacity(parts.len());
     let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
         for (unit, members) in part.body.iter().enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
+            let mut source = quench_stencil_key::RowSource(&mut rows);
             for member in *members {
-                member.body.emit(&mut rows);
+                member.body.emit(&mut source);
             }
             rows.push_str("}\n");
         }
-        let (calls, generated) = if part.needs.family == Family::Call {
-            (rows.as_str(), "")
-        } else {
-            ("", rows.as_str())
+        let generated = match part.needs.family {
+            Family::Call => ["", rows.as_str()],
+            _ => [rows.as_str(), ""],
         };
-        let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
-        build_write::write_if_changed(&instances, generated).unwrap();
-        build_write::write_if_changed(&call_rows, calls).unwrap();
+        let mut digest = inputs[&part.needs.family];
+        for (EnvFile(_, path), source) in generated_files(out, shard).into_iter().zip(generated) {
+            if shard != FIXED_ROWS_SHARD {
+                build_write::write_if_changed(&path, source).unwrap();
+            }
+            digest.field(&path, &quench_stencil_key::RowSource::tokens(source));
+        }
+        plans.push(ShardPlan { body: digest, needs: part.needs });
     }
+    plans
 }
 
 /// Finish the CPU-independent work and release the row catalog and source
 /// buffers before any LLVM workers start.
 fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
-    write_operation_kinds(out);
+    let mut files = cache::Sources::load(out);
+    operations::write(out, &mut files);
     let (listed, _) = supernodes::load(manifest_dir());
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
-    write_shard_files(out, &parts);
-    let mut files = cache::Sources::new();
+    for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
+        build_write::write_if_changed(&path, "").unwrap();
+    }
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
-    let plans = parts
-        .iter()
-        .enumerate()
-        .map(|(shard, part)| {
-            let mut digest = inputs[&part.needs.family];
-            for EnvFile(_, path) in generated_files(out, shard) {
-                files.add(&mut digest, &path);
-            }
-            ShardPlan {
-                body: digest,
-                needs: part.needs,
-            }
-        })
-        .collect();
+    files.save(out);
+    let plans = project_shards(out, &parts, &inputs);
     (linked, plans)
 }
 
@@ -355,27 +338,27 @@ fn family_inputs(
 ) -> BTreeMap<Family, cache::Inputs> {
     use std::collections::BTreeSet;
     let mut discovered = BTreeMap::new();
+    let selection = selection::Selection::new(files);
     let mut inputs = BTreeMap::new();
     let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
-        let components = family.components();
-        for &part in &components {
-            discovered.entry(part).or_insert_with(|| {
-                Discovery::new(out, part, args)
-                    .sources(files)
-                    .unwrap_or_else(|| sources::watched(manifest_dir()))
-            });
-        }
-        let sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
-        let mut digest = cache::Inputs::new();
-        for source in sources.into_iter().chain(dependencies) {
-            files.add(&mut digest, source);
-        }
-        inputs.insert(family, digest);
+        let group = Discovery::of(family);
+        let (prefix, tail) = discovered.entry(group).or_insert_with(|| {
+            let all = group.sources(out, args, files)
+                .unwrap_or_else(|| sources::watched(manifest_dir()));
+            let (common, tail) = selection.split(all);
+            (files.prefix(common), tail)
+        });
+        let sources = selection.project(family, tail);
+        let paths = sources.iter().copied().chain(dependencies);
+        inputs.insert(family, files.family(prefix, paths));
     }
-    watch(&discovered.into_values().flatten().collect());
+    let watched = discovered.into_values()
+        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail))
+        .collect();
+    watch(&watched);
     inputs
 }
 
@@ -398,7 +381,9 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     let mut tables = String::new();
     for (name, _) in VARIANTS {
         tables += &match built.iter().find(|(built_name, _)| *built_name == name) {
-            Some((_, (rows, counts))) => library_source(out, name, *counts, rows),
+            Some((_, (rows, counts))) => columns::library_source(out, name, *counts, |files, sizes| {
+                table::write_rows(rows, files, sizes)
+            }),
             None => format!("pub(crate) use self::{} as {name};\n", built[0].0),
         };
     }
@@ -418,20 +403,11 @@ fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
     ]
 }
 
-/// What `checks` counted over a library's rows: the rows that keep a stack frame, and those whose hot path
-/// does not end in the continuation jump.
-#[derive(Clone, Copy, Default)]
-struct Counts {
-    framed: usize,
-    unchained: usize,
-}
-
 /// A library's rows as (name, row), sorted by name once merged (`shards::merge`).
 type Rows = Vec<(String, TableRow)>;
 
 /// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
 /// (offset, class, index, addend).
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct TableRow {
     code: Vec<u8>,
     hot_len: usize,

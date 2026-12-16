@@ -45,48 +45,48 @@ impl RegisterFile {
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn clear(&mut self) {
         self.words.truncate(FRAME_CONTEXT);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn reserve(&mut self, additional: usize) {
         self.words.reserve(additional);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn capacity(&self) -> usize {
         self.words.capacity() - FRAME_CONTEXT
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn shrink_to(&mut self, capacity: usize) {
         self.words.shrink_to(FRAME_CONTEXT + capacity);
     }
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn resize(&mut self, len: usize, value: Value) {
         self.words.resize(FRAME_CONTEXT + len, value);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn extend_from_slice(&mut self, values: &[Value]) {
         self.words.extend_from_slice(values);
     }
 
     /// # Safety
     /// As `Vec::set_len`, for the registers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) unsafe fn set_len(&mut self, len: usize) {
         // SAFETY: as the caller's contract, past the context words, which always hold values.
         unsafe { self.words.set_len(FRAME_CONTEXT + len) }
     }
 
     /// Register 0's address; the context words sit just below it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn as_mut_ptr(&mut self) -> *mut Value {
         // SAFETY: the words always hold the context.
         unsafe { self.words.as_mut_ptr().add(FRAME_CONTEXT) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn as_ptr(&self) -> *const Value {
         // SAFETY: as `as_mut_ptr`.
         unsafe { self.words.as_ptr().add(FRAME_CONTEXT) }
@@ -95,7 +95,7 @@ impl RegisterFile {
 
 impl std::ops::Deref for RegisterFile {
     type Target = [Value];
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[Value] {
         // SAFETY: the words always hold the context.
         unsafe { self.words.get_unchecked(FRAME_CONTEXT..) }
@@ -103,7 +103,7 @@ impl std::ops::Deref for RegisterFile {
 }
 
 impl std::ops::DerefMut for RegisterFile {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [Value] {
         // SAFETY: as `deref`.
         unsafe { self.words.get_unchecked_mut(FRAME_CONTEXT..) }

@@ -5,7 +5,7 @@ use super::*;
 
 /// The arguments' scalar kind of a JavaScript import's plan (`JS_IMPORT_I32`, `_F32`, `_F64`) as
 /// the Wasm type it converts from.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn import_kind(kind: u8) -> quench_runtime::WasmType {
     match kind {
         JS_IMPORT_I32 => quench_runtime::WasmType::I32,
@@ -17,7 +17,7 @@ fn import_kind(kind: u8) -> quench_runtime::WasmType {
 /// The JavaScript arguments of an activated import: each window word converted by its kind
 /// (`staged::wasm_activation::import_argument`). `None` where a word is of another
 /// representation, which leaves for the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn import_arguments(
     vm: &Vm,
     window: &[Value],
@@ -39,7 +39,7 @@ fn import_arguments(
 
 /// The memory binding a JavaScript import's return reads again: `Some(None)` for no memory, the
 /// binding of the run's resolved view, or `None` for a view of another binding, which leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn import_memory(cx: *mut LaneContext, memory: MemoryView) -> Option<Option<Value>> {
     let (binding, resolved) = unsafe { (*cx).resolved };
     if memory.bytes.is_null() {
@@ -53,7 +53,7 @@ fn import_memory(cx: *mut LaneContext, memory: MemoryView) -> Option<Option<Valu
 
 /// The cross-program target an import's activation enters, where the lane may activate it with
 /// `argc` arguments: a JavaScript callee of another program that activates across.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn import_activation_target(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -82,7 +82,7 @@ fn import_activation_target(
 /// The activation of the import `plan`'s callee with the window's arguments converted, where the lane may
 /// activate it (`None`, before any effect, else): the Wasm caller's memory binding and the callee's
 /// receiver are read first, so a declined activation changes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn js_import_entry(
     cx: *mut LaneContext,
     r: Registers,
@@ -113,7 +113,7 @@ pub(super) fn js_import_entry(
 /// The activation of a JavaScript import's callee, whose return gives the Wasm caller the result
 /// (`Completion::ToWasm`): the callee's frame takes the converted arguments, its caller's
 /// instance, memory and result type are kept for the return.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn push_import_activation(
     cx: *mut LaneContext,
     r: Registers,
@@ -162,7 +162,7 @@ fn enter_import_return(
 
 /// The call facts of the import `wrapper`, from the lane's cache of its last import, else
 /// derived (`js_import_plan`) and cached.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn js_import_of(vm: &mut Vm, wrapper: Value) -> Option<JsImportPlan> {
     match vm.lane_stack.callees.js_import {
         Some(plan) if plan.wrapper == wrapper => Some(plan),

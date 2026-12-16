@@ -34,7 +34,7 @@ impl Heap {
 /// Widens a direct object's narrow run (`value_vec::NARROW_FORM`) before a general mutable
 /// borrow hands it out: its writers (`ValueArena::set`, `push`, extras) take wide values only.
 /// The exact-shape stores (`store_exact_slot`) keep a narrow run narrow.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn widen_narrow_run(
     object: &mut super::Object,
     properties: &mut ValueArena,

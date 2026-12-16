@@ -173,13 +173,13 @@ impl Vm {
 
     /// A 64-bit Wasm payload as a slot value: in place unless it falls in
     /// the tag space (`Value::from_bits64`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_bits64(&mut self, bits: u64) -> Value {
         Value::from_bits64(bits).unwrap_or_else(|| self.heap.alloc(Cell::WasmBits64(bits)))
     }
 
     /// The 64-bit Wasm payload of a slot value typed i64 or f64.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_bits64(&self, value: Value) -> Option<u64> {
         value.bits64().or_else(|| match self.heap.get(value) {
             Some(Cell::WasmBits64(bits)) => Some(*bits),

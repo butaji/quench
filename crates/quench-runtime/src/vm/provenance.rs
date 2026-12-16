@@ -47,43 +47,30 @@ impl FunctionNameShapes {
     }
 }
 
-/// A memo of `Vm::constructed_shape`: the shape an object of `shape` takes when
-/// `constructor` constructs it. The answer depends only on that key, the constructor's
-/// immutable original name and the shape tree, so it holds until a collection, which can
-/// renumber shapes or reuse a dead constructor's cell and so clears every entry.
-#[derive(Clone, Copy)]
-pub(super) struct ConstructedShape {
+/// Only successful transitions enter this memo. A constructor can acquire
+/// its first name later, so an unnamed constructor has no stable answer.
+/// Collection and heap replacement retire the ids in both key and result.
+pub(super) type ConstructedShapes = super::lazy_table::LazyEntries<
+    Option<(Construction, ShapeId)>,
+    CONSTRUCTED_SHAPE_ENTRIES,
+>;
+
+const CONSTRUCTED_SHAPE_ENTRIES: usize = 64;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Construction {
     shape: ShapeId,
     constructor: Value,
     new_target_is_base: bool,
-    constructed: ShapeId,
 }
 
-/// Entries in the direct-mapped `Vm::constructed_shapes` memo; a power of two.
-pub(super) const CONSTRUCTED_SHAPE_ENTRIES: usize = 64;
-
-impl ConstructedShape {
-    /// An entry no construction matches: no constructor is `undefined`.
-    pub(super) const EMPTY: Self = Self {
-        shape: ShapeId::from_raw(u32::MAX),
-        constructor: Value::UNDEFINED,
-        new_target_is_base: false,
-        constructed: ShapeId::from_raw(u32::MAX),
-    };
-
+impl Construction {
     #[inline]
     fn cache_index(&self) -> usize {
         // Heap handles differ in their low payload bits; the shape separates one
         // constructor's bases.
         let handle = self.constructor.heap_index().unwrap_or_default() as usize;
         (handle ^ self.shape.index()) & (CONSTRUCTED_SHAPE_ENTRIES - 1)
-    }
-
-    #[inline]
-    fn same_construction(&self, other: &Self) -> bool {
-        self.shape == other.shape
-            && self.constructor == other.constructor
-            && self.new_target_is_base == other.new_target_is_base
     }
 }
 
@@ -173,10 +160,6 @@ impl Vm {
         let Some(shape) = self.object_data(function).map(Object::shape) else {
             return;
         };
-        // A first original name makes the function record what it constructs.
-        if shape_names(&self.shapes, shape).0.is_none() {
-            self.call.constructed_shapes.fill(ConstructedShape::EMPTY);
-        }
         self.append_function_name(function, shape, name);
     }
 
@@ -331,7 +314,7 @@ impl Vm {
 
     /// V8's named native-info load enters prototype lookup mode, whereas
     /// Reflect.get and computed-key reads retain the setup-mode accessor view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn prepare_named_function_info_lookup(&mut self, object: Value, atom: Atom) {
         if !self.reads_function_info(atom) {
             return;

@@ -29,7 +29,7 @@ impl IterationSource {
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
     /// property holding the realm's intrinsic.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn fuse_intact(&mut self, fuse: IntactFuse) -> bool {
         let holder = self.fuse_holder(fuse);
         self.fuse_intact_at(fuse, holder)
@@ -86,7 +86,7 @@ impl Vm {
     }
 
     /// The current realm's object that holds `fuse`'s method.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn fuse_holder(&self, fuse: IntactFuse) -> Value {
         match fuse {
             // `ArraySpecies` is proved for the constructor `Array.prototype.constructor` holds

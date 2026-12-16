@@ -35,7 +35,7 @@ impl Access {
     /// The word an access moves, from the `bytes` little-endian bytes it read (`raw`, zero
     /// above them): sign-extended where a narrow load asks, in the width of its type. Every
     /// stage that reads bytes (the interpreter's slices, the b-jit's raw memory) decodes here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn loaded(self, raw: u64) -> u64 {
         let unused = u64::BITS - self.bytes as u32 * u8::BITS;
         let value = if self.signed {
@@ -51,7 +51,7 @@ impl Access {
 
     /// The value of this scalar access at `address` of `bytes`: out of bounds traps.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn read(self, bytes: &[u8], address: u64) -> Result<WasmValue, WasmTrap> {
         let word = load(
             &mut ConcreteBytes { memory: bytes },
@@ -66,7 +66,7 @@ impl Access {
     /// Writes `value` of this scalar access at `address` of `bytes`: out of bounds traps before
     /// any byte changes.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn write(
         self,
         bytes: &mut [u8],
@@ -86,7 +86,7 @@ impl Access {
     /// The access a scalar load makes; a vector load has none. Always inlined: a handler's
     /// constant load folds to its width and sign, so the bytes move as one word, not by memcpy.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn of_load(load: MemoryLoad) -> Option<Self> {
         let ty = match load {
             MemoryLoad::I32Load
@@ -129,7 +129,7 @@ impl Access {
     };
 
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn of_store(store: MemoryStore) -> Self {
         Self {
             ty: store.value_type(),
@@ -246,7 +246,7 @@ pub trait WasmMemory: WasmStage {
     /// The flag that the `extent` bytes from `index` pass the end of the memory: the length
     /// compared with the end of the range, which a stage whose index is not a bounded word
     /// answers by its own range check (`checked_range`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn range_exceeds(&mut self, index: Self::Word, extent: Self::Word) -> Self::Word {
         let end = self.operate(Binary::Add, Width::I64, index, extent);
         let length = self.memory_length();
@@ -277,7 +277,7 @@ pub trait WasmMemoryGrow: WasmStage {
 }
 
 /// A trap where the `extent` bytes from `index` pass the end of the memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn check_range<S: WasmMemory>(
     stage: &mut S,
     index: S::Word,
@@ -290,7 +290,7 @@ pub(crate) fn check_range<S: WasmMemory>(
 /// The `access` at `index + offset`, `index` being the `I64` index of the address
 /// (`WasmMemory::memory_index`): out of bounds traps. The one place the check of an access is
 /// written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn load<S: WasmMemory>(
     stage: &mut S,
     access: Access,
@@ -302,7 +302,7 @@ pub fn load<S: WasmMemory>(
     Ok(stage.memory_load(access, index, offset))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn store<S: WasmMemoryWrite>(
     stage: &mut S,
     access: Access,
@@ -318,7 +318,7 @@ pub fn store<S: WasmMemoryWrite>(
 
 /// The effective address of a vector access: the 32-bit `address` plus its static `offset`, as an
 /// `I64` word that cannot wrap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn effective_address<S: WasmMemory>(stage: &mut S, address: S::Word, offset: u64) -> S::Word {
     let index = stage.memory_index(address);
     let offset = stage.constant(Width::I64, offset as i64);
@@ -327,7 +327,7 @@ pub fn effective_address<S: WasmMemory>(stage: &mut S, address: S::Word, offset:
 
 /// The length in pages of `1 << page_bits` bytes each, as an `I64` word: `page_bits` is the
 /// memory type's page size (`page_size_log2`), 0 for one-byte pages.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn pages<S: WasmMemory>(stage: &mut S, page_bits: u32) -> S::Word {
     let length = stage.memory_length();
     let bits = stage.constant(Width::I64, i64::from(page_bits));
@@ -335,7 +335,7 @@ pub(crate) fn pages<S: WasmMemory>(stage: &mut S, page_bits: u32) -> S::Word {
 }
 
 /// `memory.size`: the length in pages of `1 << page_bits` bytes, an `I32` word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn size<S: WasmMemory>(stage: &mut S, page_bits: u32) -> S::Word {
     let count = pages(stage, page_bits);
     stage.convert(ScalarConversionOperator::WrapI64, count)
@@ -343,7 +343,7 @@ pub fn size<S: WasmMemory>(stage: &mut S, page_bits: u32) -> S::Word {
 
 /// `WasmMemoryAddress`: the effective address of a scalar access, the `I64` `index` of the
 /// address plus its static `offset`. A sum that wraps traps, as the arm's checked add did.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn scalar_address<S: WasmStage>(
     stage: &mut S,
     index: S::Word,
@@ -358,7 +358,7 @@ pub(crate) fn scalar_address<S: WasmStage>(
 }
 
 /// `memory.fill`: the range checks before any byte is written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill<S: WasmMemoryWrite>(
     stage: &mut S,
     destination: S::Word,
@@ -372,7 +372,7 @@ pub fn fill<S: WasmMemoryWrite>(
 }
 
 /// `memory.copy`: both ranges check, the destination first, before any byte moves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn copy<S: WasmMemoryWrite>(
     stage: &mut S,
     destination: S::Word,
@@ -405,7 +405,7 @@ pub(crate) trait WasmMemoryPair: WasmStage {
 /// `memory.copy` between two memories: the source's range checks, then the destination's, and
 /// only then do bytes move. A trap leaves both memories untouched.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn copy_across<S: WasmMemoryPair>(
     stage: &mut S,
     destination: S::Word,

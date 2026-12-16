@@ -2,9 +2,9 @@
 //! places (`codes.rs`) instead of typed one per row. `build.rs` writes them to the files `QUENCH_STENCIL_CALL_ROWS`
 //! names, which `call_rows.rs` includes in place of its own lists. `build.rs` splits them by weight into call shards (`Family::Call`), each compiling its slice.
 
-use crate::library::{DOUBLE_PINS, INT_PINS, PIN, PINF};
+use super::library::{DOUBLE_PINS, INT_PINS, PIN, PINF};
 use std::fmt::Write;
-use crate::{DirectArgs, call_name::ThisRow, direct_args::MAX_DIRECT_ARGC};
+use super::{DirectArgs, call_name::ThisRow, direct_args::MAX_DIRECT_ARGC};
 
 pub(super) enum Call {
     Direct {
@@ -16,7 +16,7 @@ pub(super) enum Call {
 }
 
 impl Call {
-    pub(super) fn emit(&self, out: &mut String) {
+    pub(super) fn emit(&self, out: &mut impl Write) {
         match self {
             Self::Direct {
                 receiver,
@@ -24,12 +24,12 @@ impl Call {
                 args,
             } => {
                 let (argc, placed) = args.parts();
-                out.push_str("direct_row!(");
+                out.write_str("direct_row!(").unwrap();
                 receiver.write_symbol(out, *args, *checked);
                 let mode = receiver.names().1;
                 writeln!(out, ", {argc}, {mode}, {checked}, {placed});")
             }
-            Self::Reload(place) => writeln!(out, "reload_row!({}, {place});", crate::call_name::reload(*place)),
+            Self::Reload(place) => writeln!(out, "reload_row!({}, {place});", super::call_name::reload(*place)),
         }
         .unwrap();
     }

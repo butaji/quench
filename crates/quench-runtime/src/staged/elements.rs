@@ -47,7 +47,7 @@ pub(super) use write::{admit_span_hole, append_at_end, other, recount};
 
 /// The length and origin of every backed layout. The origin varies per array,
 /// but the position of its bit is known even across codegen units.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn length_and_origin<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
     let count = stage.and_imm(header, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let shifted = stage.shr_imm(header, const { crate::heap::Origin::header_shift() });
@@ -58,7 +58,7 @@ fn length_and_origin<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::W
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the
 /// caller resolves the long way. `index` and `length` share one width; the address widens
 /// the index first, as an in-bounds int32 index's byte offset can pass `u32::MAX`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn dense_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -73,7 +73,7 @@ pub fn dense_element<S: Stage>(
 
 /// `dense_element` where the hole's bits are a value like another, which the caller's proof
 /// rejects (`DenseView::packed`): only the backing's end leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn packed_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -88,7 +88,7 @@ pub fn packed_element<S: Stage>(
 
 /// `dense_element` of an `index` the caller proved below the backing's length (a range
 /// proof, `lane_region::int_ranges`): only a hole leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn present_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -102,7 +102,7 @@ pub fn present_element<S: Stage>(
 }
 
 /// The address and bits of element `index` of the backing at `values`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn loaded_element<S: Stage>(stage: &mut S, values: S::Word, index: S::Word) -> (S::Word, S::Word) {
     let offset = stage.uextend32(index);
     let offset = stage.mul_imm(offset, std::mem::size_of::<crate::Value>() as u64);
@@ -118,7 +118,7 @@ fn loaded_element<S: Stage>(stage: &mut S, values: S::Word, index: S::Word) -> (
 /// (`Stage::box_number`, canonical: 3.0's bits read as the int32 3); `None` (leaving at `miss`)
 /// at a hole, `Value::DELETED`'s word, which no box may canonicalize away. A double word is as
 /// wide as a `Value`, so the element's address is a wide element's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn double_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -133,7 +133,7 @@ fn double_element<S: Stage>(
 }
 
 /// The guard of an `index` against `length` a view did not prove below it (`DenseView::within`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bounded<S: Stage>(
     stage: &mut S,
     within: bool,

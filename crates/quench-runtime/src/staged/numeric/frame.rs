@@ -22,7 +22,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     fn int_operand(&mut self, stage: &mut S, operand: Operand, miss: S::Miss) -> Option<IntOf<S>>;
     /// A register selected by the row layout has no operand kind to decode.
     /// Frames that carry operand facts can use the same proof as a general read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn int_register(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<IntOf<S>> {
         self.int_operand(stage, Operand::register(register), miss)
     }
@@ -70,7 +70,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
     /// The tagged word of `operand`: a register's, or a constant the frame holds; `None` for any
     /// other operand, which leaves the row to the interpreter.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operand_word(&mut self, stage: &mut S, operand: Operand) -> Option<S::Word> {
         operand
             .register_index()
@@ -80,7 +80,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// `operand`'s ToInt32, as a bitwise operator reads it: an int32 as it is, a Number by
     /// truncation; `None` where it is no Number, which leaves the row to the interpreter. A frame
     /// that proves int32 operands only reads them as such.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn int32_operand(
         &mut self,
         stage: &mut S,
@@ -110,7 +110,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The miss edge a local access uses, where this frame guards it. A frame whose locals
     /// are plain storage reads and writes them without a guard returns `None`, and its
     /// `load_local`/`store_local` then ignore the edge.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn local_miss(&self) -> Option<S::Miss> {
         Some(self.miss())
     }
@@ -206,6 +206,13 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<(S::Word, Self::Fact)> {
         None
     }
+    /// The int32 interval at this use, independent of the operand's home.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    fn integer_input(&mut self, _operand: Operand) -> Option<crate::typed_ir::IntRange> {
+        None
+    }
+
     /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
     /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.
     #[cfg(not(stencil_build))]
@@ -282,14 +289,14 @@ pub struct Proven<W>(W);
 
 impl<W> Proven<W> {
     /// The proof of a Number the word `word` holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(word: W) -> Self {
         Proven(word)
     }
 }
 
 impl<S: Stage> NumberProof<S> for Proven<S::Word> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn word(self, _stage: &mut S) -> S::Word {
         self.0
     }
@@ -298,7 +305,7 @@ impl<S: Stage> NumberProof<S> for Proven<S::Word> {
 /// The interpreter's Number proof: a tagged value a `Value<Number>` checked, its word.
 #[cfg(not(stencil_build))]
 impl<A: Copy> NumberProof<Concrete<A>> for quench_edge::Value<quench_edge::Number> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn word(self, _stage: &mut Concrete<A>) -> u64 {
         self.word()
     }
@@ -306,7 +313,7 @@ impl<A: Copy> NumberProof<Concrete<A>> for quench_edge::Value<quench_edge::Numbe
 
 /// The b-jit place proof: a binary64 the place holds, its IEEE bits.
 impl<A: Copy> NumberProof<Concrete<A>> for Float64<u64> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn word(self, _stage: &mut Concrete<A>) -> u64 {
         self.word()
     }

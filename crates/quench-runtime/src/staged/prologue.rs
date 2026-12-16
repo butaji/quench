@@ -42,7 +42,7 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
 
 /// The activation entry `operation` denotes, on any stage whose frame answers `PrologueFrame`; any other
 /// operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -3,12 +3,12 @@
 use super::*;
 
 impl Heap {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn marked(marks: &[AtomicU64], index: usize) -> bool {
         let (word, mask) = slot_bit(index);
         marks[word].load(Ordering::Relaxed) & mask != 0
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn mark_serial(marks: &[AtomicU64], index: usize) -> bool {
         let (word, mask) = slot_bit(index);
         mark_word_if_new(&marks[word], mask)

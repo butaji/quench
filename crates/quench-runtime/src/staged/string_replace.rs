@@ -172,7 +172,7 @@ pub(crate) fn replaced_ascii(
 
 /// Copies `bytes` into `out` at `at`, returning the offset past them; a short piece is written
 /// byte by byte, as a call to copy a few bytes costs more than the bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn put(out: &mut [MaybeUninit<u8>], at: usize, bytes: &[u8]) -> usize {
     let target = &mut out[at..at + bytes.len()];
     if bytes.len() <= INLINE_PIECE_BYTES {

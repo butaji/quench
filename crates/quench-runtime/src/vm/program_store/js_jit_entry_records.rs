@@ -86,7 +86,7 @@ impl ProgramStore {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_js_jit_lane_entry(&mut self, id: ProgramId, function: u32) {
         if self.js_jit_diagnostics.is_some() {
             self.record_diagnosed_lane_entry(id, function);

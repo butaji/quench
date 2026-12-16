@@ -5,6 +5,7 @@ use crate::staged::host_rows::HostRow;
 use crate::staged::{Operation, abstract_stage::AbstractValue};
 
 pub(super) struct Solution {
+    pub(super) fresh: Vec<Option<super::fresh::Fresh>>,
     pub(super) readers: Readers,
     pub(super) callers: Vec<Vec<u32>>,
     pub(super) entry: usize,
@@ -86,6 +87,7 @@ impl Solution {
             bodies,
             readers,
             callers: calls.callers,
+            fresh: calls.fresh,
             entry: entry as usize,
         }
     }
@@ -124,4 +126,28 @@ impl Solution {
             }
         }
     }
+}
+
+/// A syntactic join can have just one executable predecessor. Only a
+/// decided forward branch can remove an incoming edge here.
+pub(super) fn linear(program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize) -> bool {
+    if !body.leaders.contains(pc) { return true }
+    if !program.function(body.source as usize).handlers.is_empty() { return false }
+    let blocks = &source.blocks;
+    let target = blocks.block_of[pc];
+    let mut fallthrough = false;
+    for (from, edges) in blocks.targets.iter().enumerate() {
+        if !edges.contains(&target) { continue }
+        let at = blocks.ranges[from].end - 1;
+        let Some(row) = body.before[at].as_ref() else { continue };
+        let ins = source.code[at];
+        let decided = ins.op() == crate::bytecode::Op::JumpBinaryFalse
+            && matches!(row.effect, Some(Effect::Branch(false)));
+        if at + 1 == pc {
+            fallthrough = edges.len() == 1 || decided;
+        } else if !decided || ins.jump_target() as usize != pc {
+            return false;
+        }
+    }
+    fallthrough
 }

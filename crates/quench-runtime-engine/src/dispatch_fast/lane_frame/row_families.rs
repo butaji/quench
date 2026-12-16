@@ -334,7 +334,7 @@ fn string_case_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 /// The case table of a string-case row: its filter is the record's (`FLAG_CASE_FILTER`), else none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_cases_of<const FLAG: u8>(
     cx: *mut LaneContext,
     i: &LaneInstruction,

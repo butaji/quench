@@ -248,8 +248,9 @@ end -- object nbody
 return nbody
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 250000
 local bench = require('nbody')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(250000) then error('NBody: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('NBody: incorrect result') end
 end
 print('NBody ok ' .. iterations)

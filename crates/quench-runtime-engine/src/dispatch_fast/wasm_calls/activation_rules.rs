@@ -7,12 +7,12 @@ impl WasmActivation for LaneCall<'_> {
     type Full = LaneStackFull;
     type Pushed = (FrameHandle<Live>, quench_runtime::stack::GuestCallGuard);
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn caller_registers(&mut self) -> u64 {
         self.r.0.expose_provenance() as u64
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn reference(&mut self) -> CallTarget {
         if let Some(function) = self.indirect_callee() {
             return CallTarget::Function(function);
@@ -38,12 +38,12 @@ impl WasmActivation for LaneCall<'_> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn inline_calls(&mut self) -> bool {
         unsafe { (*self.cx).inline_calls }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shape(&mut self, function: u32) -> Option<(ActivationShape, Ip)> {
         // SAFETY: the running lane's context; a Wasm call names a function of its program.
         let (program, vm) = unsafe { ((*self.cx).program, vm(self.cx)) };
@@ -52,12 +52,12 @@ impl WasmActivation for LaneCall<'_> {
         Some((lane_view.activation?, lane_view.records()))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shape_registers(shape: Self::Shape) -> usize {
         shape.0.window_words()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn activation_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
         // A full record array grows in place; a limit the thread or a due collection sets stays.
@@ -67,14 +67,14 @@ impl WasmActivation for LaneCall<'_> {
         vm.lane_stack.activation_count() < vm.lane_stack.activation_limit.get()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frame_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
         vm.frames.len() + vm.lane_stack.activation_count()
             < super::dispatch_frame::WASM_ACTIVATION_LIMIT
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn storage_room(&mut self, registers: usize) -> bool {
         // Depth and room are per call: each activation the lane pushes or pops moves them, so
         // they are not facts a link proves once.
@@ -84,7 +84,7 @@ impl WasmActivation for LaneCall<'_> {
                 .saturating_sub(vm.lane_stack.wasm_storage_bytes)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn values_room(&mut self, registers: usize) -> bool {
         let room = fill_room::<ACTIVATION_FILL_BLOCK>(registers);
         let vm = unsafe { vm(self.cx) };
@@ -96,7 +96,7 @@ impl WasmActivation for LaneCall<'_> {
         vm.lane_stack.values.room() >= room
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn push_activation(&mut self, function: u32, shape: Self::Shape) -> Resumed {
         let (shape, base) = shape;
         let vm = unsafe { vm(self.cx) };
@@ -118,7 +118,7 @@ impl WasmActivation for LaneCall<'_> {
         Resumed::At(callee, base, view)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frame_window_room(&mut self) -> usize {
         // SAFETY: the context's code outlives the lane run.
         let code = unsafe { &*(*self.cx).code };
@@ -126,7 +126,7 @@ impl WasmActivation for LaneCall<'_> {
         fill_room::<ACTIVATION_FILL_BLOCK>(count)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn stack_full(&mut self, room: usize) -> LaneStackFull {
         let vm = unsafe { vm(self.cx) };
         vm.lane_stack.full(room)
@@ -143,7 +143,7 @@ impl WasmActivation for LaneCall<'_> {
         vm.lane_stack.grow(self.cx, full, room);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn caller_frame(&mut self) -> usize {
         unsafe { (*self.cx).frame() }
     }
@@ -195,7 +195,7 @@ impl WasmActivation for LaneCall<'_> {
     /// (`Completion::ToWasm`). The import's wrapper is of the running realm and its native
     /// boundary is never observed: the callee runs as the wrapper's call of it would. `None`,
     /// which changes nothing, for any other import, callee or call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn activate_import(&mut self) -> Option<Resumed> {
         let (cx, r, ip, memory) = (self.cx, self.r, self.ip, self.memory);
         // SAFETY: called only from the call handler of the record at `ip`, while the lane runs.
@@ -216,7 +216,7 @@ impl WasmActivation for LaneCall<'_> {
         js_import_entry(cx, r, ip, memory, plan, window)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn import_native(&mut self) -> NativeCall {
         let vm = unsafe { vm(self.cx) };
         let callee = self.r.get(Register::from_raw(self.i.b));

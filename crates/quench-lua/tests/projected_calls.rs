@@ -497,3 +497,284 @@ fn one_integer_cell_requires_a_reaching_store_and_a_unique_key() {
 
 #[path = "projected_calls/forwarding.rs"]
 mod forwarding;
+
+#[test]
+fn nested_record_reads_preserve_mutations_and_effects() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_storage.lua");
+    for (change, replacement, retained) in [
+        ("Vector.new(1)", "Vector.new(7)", false),
+        ("t.n = n", "print(n) t.n = n", true),
+        ("t.n = n", "error(n) t.n = n", true),
+        ("total = total", "a.storage.n = 3 total = total", true),
+        ("total = total", "print(a.storage == a) total = total", true),
+    ] {
+        let source = lua.replace(change, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = root.before.iter().flatten().any(|r| matches!(r.effect, Some(Effect::Direct(_))));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
+
+#[test]
+fn nil_initializer_requires_a_terminal_miss() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_empty.lua");
+    for (prototype, retained) in [
+        ("{first_idx = 79}", false),
+        ("{storage = 7}", true),
+        ("{storage = function() end}", true),
+    ] {
+        let source = lua.replace("{first_idx = 79}", prototype);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
+
+#[test]
+fn guarded_counted_sum_includes_skipped_steps() {
+    for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
+        let source = format!(
+            "local total={seed}
+             local n=arg[1] and 18000 or 0
+             for i=1,n do if i>4 then total=total {op} 1 end end
+             print(total)"
+        );
+        let bodies = project(&source);
+        let output = effects(bodies[0].as_ref().unwrap()).any(|r| matches!(r, Effect::Line));
+        assert_eq!(output, bounded, "{source}");
+    }
+}
+
+#[test]
+fn assignment_keeps_observable_builders_and_aliases() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_assign.lua");
+    for (needle, replacement, retained, expected) in [
+        ("alloc_array(10)", "alloc_array(20)", false, Some(20)),
+        ("t.n = n", "print(n) t.n = n", true, None),
+        ("t.n = n", "error(n) t.n = n", true, None),
+        ("__index = Vector", "__index = Vector, __newindex = function(t,k,v) print(17) end", true, None),
+        ("total = total", "local alias = v alias.storage = nil total = total", true, None),
+        ("total = total", "local alias = v alias.storage = {n=11} total = total", true, None),
+        ("total = total", "v = {storage = {n=5}} total = total", true, Some(5)),
+        ("total = total", "print(v.storage == v) total = total", true, None),
+        ("total = total", "v.storage.n = 7 total = total", true, None),
+    ] {
+        let source = lua.replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+        let folded = |value| effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(value)));
+        if let Some(value) = expected { assert!(folded(value), "{source}"); }
+        if needle == "total = total" { assert!(!folded(10), "{source}"); }
+    }
+}
+
+#[test]
+fn guarded_assignment_respects_inherited_storage_and_control_flow() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_init.lua");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
+        ("v.storage == nil", "i == 1", false),
+        ("total = total", "v.storage.n = 7 total = total", false),
+    ] {
+        let source = lua.replace("(10)", "(20)").replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let capacity = effects(root).any(|r| matches!(r, Effect::Constant(n) if n.as_int() == Some(20)));
+        assert_eq!(capacity, folded, "{source}");
+    }
+}
+
+#[test]
+fn receiver_entry_facts_expire_on_aliases_and_repeat_calls() {
+    let literal = include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.lua");
+    let local = literal.replace("if self.storage", "local size = 10\n    if self.storage").replace("n = 10", "n = size");
+    for lua in [
+        include_str!("../../../quench-bench/primitives/cd/vector_method.lua"),
+        literal, &local,
+    ] {
+        for (needle, replacement, folded) in [
+            ("first_idx = 1", "first_idx = 3", true),
+            ("v:init()", "v:init() v:init()", false),
+            ("v:init()", "v:init() print(v.storage)", false),
+            ("v:init()", "v:init() v.storage.n = 7", false),
+            ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
+            ("if self.storage", "print(1) if self.storage", false),
+            ("if self.storage", "error(3) if self.storage", false),
+        ] {
+            let source = lua.replace("10", "20").replace(needle, replacement);
+            let bodies = project(&source);
+            let root = bodies[0].as_ref().unwrap();
+            assert_eq!(effects(root).any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
+            assert_eq!(effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
+        }
+    }
+}
+
+#[test]
+fn scalar_replacement_requires_a_private_increment() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_increment.lua");
+    check_private_increment(lua);
+    let method = include_str!("../../../quench-bench/primitives/cd/vector_step.lua");
+    check_private_increment(method);
+    let last = include_str!("../../../quench-bench/primitives/cd/vector_last.lua");
+    check_private_increment(last);
+    let observed = last.replace("last_idx + 1", "last_idx + 5").replace("v.last_idx", "v.last_idx print(v.storage)");
+    check_increment_source(observed, true);
+    let changed = method.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.replace("v:step()", "v:step() v:step()"), true);
+    check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
+}
+
+#[test]
+fn private_method_writes_select_the_last_definition_of_the_observed_field() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling.lua");
+    let changed = src.replace("last_idx = 2", "last_idx = 6");
+    check_private_increment(&changed);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
+}
+
+fn check_private_increment(lua: &str) {
+    for (prefix, retained) in [
+        ("", false),
+        ("local alias = v alias.last_idx = 7", true),
+        ("print(v)", true),
+    ] {
+        let source = lua.replace("last_idx + 1", "last_idx + 5").replace("total = total", &format!("{prefix} total = total"));
+        check_increment_source(source, retained);
+    }
+}
+
+fn check_increment_source(source: String, retained: bool) {
+    let bodies = project(&source);
+    let root = bodies[0].as_ref().unwrap();
+    let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+    let pc = program.function(0).instructions().position(|i| i.op() == quench_runtime::bytecode::Op::Call).unwrap();
+    let call = root.before[pc].as_ref().unwrap().effect;
+    assert_eq!(matches!(call, Some(Effect::Virtual)), !retained, "{source}");
+    if retained {
+        assert!(matches!(call, Some(Effect::Direct(_) | Effect::Callee(_))), "{source}");
+    }
+    let reads_six = program.function(0).instructions().zip(&root.before).any(|(ins, row)| {
+        ins.op() == quench_runtime::bytecode::Op::GetField
+            && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
+    });
+    assert_eq!(reads_six, !retained, "{source}");
+}
+
+#[test]
+fn indexed_store_requires_same_key_and_private_lifetime() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
+    let direct = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=storage a[1]=9 total = total", false),
+        ("total = total", "print(storage) total = total", false),
+        ("storage[1] =", "setmetatable(storage,{__newindex=print}) storage[1] =", false),
+    ];
+    let slot = include_str!("../../../quench-bench/primitives/cd/vector_slot.lua");
+    let nested = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=v.storage a[1]=9 total = total", false),
+        ("total = total", "v.storage={n=9} total = total", false),
+        ("total = total + v.storage[1]", "total = total + v.storage[1] print(v.storage)", false),
+    ];
+    for (input, cases) in [(lua, direct), (slot, nested)] {
+        for (from, to, folded) in cases {
+            check_index(&input.replace(from, to), folded);
+        }
+    }
+    check_index(&slot.replace("v.storage[1] = 7", "if i == 2 then v.storage[1] = 7 end"), false);
+}
+
+#[test]
+fn sibling_index_requires_a_stable_key_and_receiver() {
+    let key = include_str!("../../../quench-bench/primitives/cd/vector_key.lua");
+    check_index(key, true);
+    check_index(&key.replace("last_idx = 1", "last_idx = 4"), true);
+    check_index(&key.replace("total = total", "v.last_idx=2 total = total"), false);
+    check_index(&key.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&key.replace("total = total", "local a=v.storage a[1]=9 total = total"), false);
+}
+
+#[test]
+fn indexed_write_survives_only_an_independent_update() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_advance.lua");
+    check_index(src, true);
+    check_index(&src.replace("storage[1]", "storage[v.last_idx]"), false);
+    check_index(&src.replace("storage[1]", "storage[2]"), false);
+    check_index(&src.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&src.replace("total = total", "print(v) total = total"), false);
+    // Resolving a global callee between the write and its arguments preserves both cells.
+    check_index(&src.replace("total = total + (v.last_idx + v.storage[1])", "print(v.last_idx + v.storage[1])"), true);
+}
+
+#[test]
+fn method_updates_require_owned_storage_and_a_single_consumer() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_push.lua");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[2]"), false);
+    check_push(&src.replace("v:push()", "v:push() v:push()"), false);
+    check_push(&src.replace("total = total", "print(v.storage) total = total"), false);
+    check_push(&src.replace("self.storage[self.last_idx]", "print(1) self.storage[self.last_idx]"), false);
+    let shared = src.replace("function Vector.new()", "local shared={n=10} function Vector.new()");
+    check_push(&shared.replace("storage = {n = size}", "storage = shared"), false);
+    let payload = include_str!("../../../quench-bench/primitives/cd/vector_payload.lua");
+    check_push(payload, true);
+    check_push(&payload.replace("push(x)", "push(unused, x)").replace("push(7)", "push(11, 7)"), true);
+    check_push(&payload.replace("v:push(7)", "v:push(i)"), false);
+    let stored = include_str!("../../../quench-bench/primitives/cd/vector_stored.lua");
+    check_push(stored, true);
+    check_push(&stored.replace("storage[1]", "storage[2]"), false);
+    check_push(&stored.replace("v.storage[1]", "v.storage[1] print(v.last_idx)"), false);
+    let guarded = include_str!("../../../quench-bench/primitives/cd/vector_guard.lua");
+    check_push(guarded, true);
+    check_push(&guarded.replace("self.storage == nil", "self.storage ~= nil"), false);
+    check_push(&guarded.replace("self.storage[", "print(1) self.storage["), false);
+    let bounded = include_str!("../../../quench-bench/primitives/cd/vector_bound.lua");
+    check_push(bounded, true);
+    check_push(&bounded.replace("size = 10", "size = 1"), true);
+    check_push(&bounded.replace("size = 10", "size = 0"), false);
+    check_push(&bounded.replace("storage.n", "storage.absent"), false);
+}
+
+#[test]
+fn guarded_method_reads_require_a_silent_path() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_guards.lua");
+    let bound = "if self.last_idx > self.storage.n then return end";
+    check_push(src, true);
+    check_push(&src.replace(bound, &format!("{bound} {bound}")), true);
+    check_push(&src.replace("size = 10", "size = 0"), false);
+    check_push(&src.replace(bound, &format!("print(1) {bound}")), false);
+}
+
+fn check_push(source: &str, folded: bool) {
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
+}
+
+fn check_index(source: &str, folded: bool) {
+    use quench_runtime::bytecode::Op;
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+}
+
+fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::bytecode::Op, quench_runtime::staged::abstract_frame::Effect)> {
+    use quench_runtime::bytecode::Op;
+    let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+    let bodies = project(source);
+    let root = bodies[0].as_ref().unwrap();
+    let rows: Vec<_> = program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?))).collect();
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    rows
+}

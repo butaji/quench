@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trains the dynamic x86_64 link order (crates/quench/link/x86_64-linux.order) the
-# experiment build links with: every function the layout corpus executes under --no-jit and
+# selected build links with: every function the layout corpus executes under --no-jit and
 # in default mode (so the compiler's code is packed too),
 # ordered within runtime and feature groups by how many corpus programs execute it,
 # then by exactly which, then first
@@ -24,14 +24,19 @@
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+# Set QUENCH_LAYOUT_PROFILE=measure to train the non-incremental stencil build.
 source tools/lib/layout.sh
 training=full
 case ${1:-} in
     --start-only|--lua-only) training=$1; shift ;;
 esac
 target="${CARGO_TARGET_DIR:-$root_dir/target}"
-binary="$(realpath "${1:-$target/experiment/quench}")"
-symbols="$target/experiment/symbol-order"
+if [[ $training == --lua-only && $# == 0 ]]; then
+    cargo build "${LAYOUT_BUILD[@]}" -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}"
+    set -- "$target/$LAYOUT_PROFILE/quench-lua"
+fi
+binary="$(realpath "${1:-$target/$LAYOUT_PROFILE/quench}")"
+symbols="$target/$LAYOUT_PROFILE/symbol-order"
 work="$target/link-order"
 order=crates/quench/link/x86_64-linux.order
 corpus="$work/corpus"
@@ -39,7 +44,7 @@ profiles="$work/profiles"
 packages="$work/packages"
 mkdir -p "$work"
 
-cargo build --locked --profile experiment -p quench-symbols --bin symbol-order >/dev/null
+cargo build "${LAYOUT_BUILD[@]}" -p quench-symbols --bin symbol-order >/dev/null
 
 if [ "$training" != full ]; then
     # The corpus part as trained: the order after the start's block.
@@ -91,7 +96,7 @@ cp "$binary" "$start/bin/quench"
 start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
 if [ "$training" = --lua-only ]; then
     # Recover the two overlapping startup sets from their marks. The combined
-    # CLI has entry points absent from a standalone link, so keep their ranks.
+    # CLI has entry points absent from a standalone link, so keep their membership.
     sed '/^quench_start_text_end$/q' "$order" >"$work/start.order"
     sed -n '/^quench_interpreter_start_text_begin$/,$p' "$work/start.order" >"$work/interpreter.order"
     sed -n '/^quench_lua_start_text_begin$/,/^quench_lua_start_text_end$/p' "$order" >"$work/previous-lua.order"
@@ -142,14 +147,18 @@ done
 "$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Match the embedding's own symbol table before unifying names across links.
 cargo build "${LAYOUT_HOST[@]}"
-host="$target/experiment/examples/primitive_probe"
+host="$target/$LAYOUT_PROFILE/examples/primitive_probe"
 profile_embedding() {
-    local profile="$start/host-${1##*.}.out"
+    local profile="$start/$1-${2##*/}.out"
+    shift
     env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
         valgrind --tool=cachegrind --cache-sim=no --demangle=no --cachegrind-out-file="$profile" \
         "$host" "$@" >/dev/null 2>&1
 }
-layout_embedding profile_embedding
+profile_entry() { profile_embedding host "$@"; }
+profile_run() { profile_embedding run "$@"; }
+layout_embedding "$host" profile_entry profile_run
+"$symbols" "$host" "$work/host-run.order" --sets "$start"/run-*.out
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
@@ -159,6 +168,9 @@ for set in start interpreter lua lua-run host; do unhash "$work/$set.order" >"$w
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
 # what both run; after the block, the code only a Lua start runs, then a Lua program's.
 only() { grep -vxFf "$2" "$1" || true; }
+# Restrict the embedding's guest-set order to a span without crossing its markers.
+host_order() { grep -xFf "$1" "$work/host.names" || [[ $? == 1 ]]; }
+host_last() { only "$1" "$work/host.names"; host_order "$1"; }
 {
     echo quench_start_text_begin
     only "$work/start.names" "$work/interpreter.names" | { grep -vxFf "$work/lua.names" || true; }
@@ -167,17 +179,27 @@ only() { grep -vxFf "$2" "$1" || true; }
     # startup. Both starts retain their contiguous spans, and the shared
     # paths no longer bring unrelated JS bootstrap pages into the run.
     only "$work/interpreter.names" "$work/lua.names" >"$work/js-only.names"
-    only "$work/js-only.names" "$work/lua-run.names"
-    grep -xFf "$work/lua-run.names" "$work/js-only.names" || true
+    # Within the JS-only span, pack embedding users against the shared edge.
+    # The host order already groups functions by their exact set of guests.
+    only "$work/js-only.names" "$work/lua-run.names" >"$work/js-private.names"
+    host_last "$work/js-private.names"
+    grep -xFf "$work/lua-run.names" "$work/js-only.names" >"$work/js-run.names" || true
+    host_last "$work/js-run.names"
     echo quench_lua_start_text_begin
-    grep -xFf "$work/lua.names" "$work/start.names" || true
+    grep -xFf "$work/lua.names" "$work/start.names" >"$work/common.names" || true
+    host_order "$work/common.names"
+    only "$work/common.names" "$work/host.names"
     echo quench_start_text_end
-    only "$work/lua.names" "$work/start.names"
+    only "$work/lua.names" "$work/start.names" >"$work/lua-only.names"
+    host_last "$work/lua-only.names"
     echo quench_lua_start_text_end
     # Common API paths first, then the remaining standalone and embedding
     # paths. Keep previously trained symbols that this build did not reach.
-    grep -xFf "$work/host.names" "$work/lua-run.names" || true
+    host_order "$work/lua-run.names"
     cat "$work/lua-run.names" "$work/host.names"
+    # Additional embedding operations fill the next span. Their overlap
+    # with startup must not displace a function from its first-touch group.
+    unhash "$work/host-run.order"
     unhash "$work/hashed.order"
 } | awk '!seen[$0]++' >"$work/order"
 mv "$work/order" "$order"

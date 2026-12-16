@@ -28,6 +28,8 @@ pub enum Binding {
 /// come from the shared store, including all later writes through aliases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stored {
+    /// Entry-only fact about this invocation’s receiver, intersected across calls.
+    Receiver(super::abstract_stage::Site, u32),
     Binding(Binding),
     /// This activation wrote its own slot on every path to the read.
     /// The fact expires at a call boundary, including recursive calls.
@@ -52,28 +54,11 @@ impl Stored {
         required
     }
 
-    /// Intersection is unchanged when the incoming path retains every
-    /// guarantee. No sorting or temporary set is needed on this path.
-    pub(super) fn intersect(known: &mut Vec<Self>, incoming: &[Self]) -> bool {
-        if Self::unchecked_suffix(known, incoming).is_empty() {
-            return false;
-        }
-        let before = known.len();
-        known.retain(|cell| incoming.contains(cell));
-        known.len() != before
-    }
 
-    /// Only cells with the same identity in caller and callee can carry
-    /// definite initialization across a synchronous call in either direction.
-    /// Field reads recheck singleton ownership, escape and possible deletion.
-    pub(super) fn shared(cells: &[Self]) -> impl Iterator<Item = Self> + '_ {
-        cells.iter().copied().filter(|cell| match cell {
-            Self::Binding(_) | Self::Field(..) => true,
-            Self::Local(_) | Self::Captured(_) => false,
-        })
-    }
 }
 
+mod facts;
+pub use facts::StoredFacts;
 mod activations;
 pub(super) use activations::DirectEdge;
 mod host_steps;
@@ -317,7 +302,7 @@ impl AbstractFrame {
 
     pub(super) fn remember(&mut self, cell: Stored) {
         if !self.stored.contains(&cell) {
-            self.stored.push(cell);
+            self.stored.extend([cell]);
         }
     }
 

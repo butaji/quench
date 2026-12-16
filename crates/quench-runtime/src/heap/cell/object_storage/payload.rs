@@ -10,7 +10,7 @@ impl Object {
 
     /// The half of the payload word that holds inline `slot`, the first the lower: one
     /// half-word access, which neither shifts nor touches the other slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn payload_half(slot: usize) -> usize {
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
         if cfg!(target_endian = "little") {
@@ -21,7 +21,7 @@ impl Object {
     }
 
     /// The narrow form at inline `slot` of the payload word, which holds the inline values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn payload_narrow(&self, slot: usize) -> u32 {
         // SAFETY: `payload` is a `u64`, two in-bounds `u32` halves.
         unsafe {
@@ -34,7 +34,7 @@ impl Object {
 
     /// Stores the narrow form `narrow` at inline `slot` of the payload word, which holds the
     /// inline values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn store_payload_narrow(&mut self, slot: usize, narrow: u32) {
         // SAFETY: `payload` is a `u64`, two in-bounds `u32` halves; `&mut self` is exclusive.
         unsafe {

@@ -100,7 +100,7 @@ impl OwnedRootFilter {
         filter
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bit(&self, owner: Value) -> usize {
         use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
@@ -108,7 +108,7 @@ impl OwnedRootFilter {
         (hasher.finish() >> HASH_HIGH_HALF_SHIFT) as usize & self.mask
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn may_hold(&self, owner: Value) -> bool {
         if self.words.is_empty() {
             return false;
@@ -278,9 +278,7 @@ impl Vm {
         } else {
             self.host.before_collection();
         }
-        self.call
-            .constructed_shapes
-            .fill(super::provenance::ConstructedShape::EMPTY);
+        self.call.constructed_shapes.clear();
         // Atom strings are not kept, so a collection may free a cached key string. The atoms stay.
         self.shape.enumerable_key_table.clear_values();
         self.call.preshaped_receivers.clear();

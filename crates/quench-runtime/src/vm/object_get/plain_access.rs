@@ -82,7 +82,7 @@ impl Vm {
     /// A symbol-keyed read at lane site `site` (a record's address) of the own data slot its
     /// site entry names for `object`'s shape (`SymbolLoadProofs::site_own_slot`). An arguments
     /// object's own symbols are read the same way.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn site_keyed_own_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
         let data = self.heap.ordinary_object(object)?;
         let slot = self

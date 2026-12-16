@@ -18,7 +18,7 @@ impl Vm {
     /// A native call's value where its common case completes in place: the steady cases
     /// first (`Vm::steady_native_value`), then Math, the pure string methods, objects, collections
     /// and arrays, and primitives. `None` leaves the call to the native itself.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn in_place_native_value(
         &mut self,
         code: &ResidualProgram,
@@ -70,7 +70,7 @@ impl Vm {
     /// `value`, the in-place body's answer for `native`. Where that body declined (`None`), the
     /// call goes on to `native`'s general call with `declined_fast` naming it, so the general
     /// native skips the same body a second time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fast_declined(&mut self, native: Native, value: Option<Value>) -> Option<Value> {
         if value.is_none() {
             self.call.declined_fast = Some(native);
@@ -81,7 +81,7 @@ impl Vm {
     /// `fast_declined` for `indexOf` and `includes`, whose dense walk (`dense_search_resume`)
     /// can stop at a hole with the general steps still to run: the walk's index is recorded
     /// with `declined_fast`, so the general native resumes there.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fast_search_declined(
         &mut self,
         native: Native,

@@ -195,7 +195,7 @@ pub(crate) struct YoungRuns {
 
 impl YoungRuns {
     /// Whether `vector` holds one of these runs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn hold(self, vector: ValueVec) -> bool {
         !vector.is_dictionary() && vector.start().wrapping_sub(self.floor) < self.top - self.floor
     }
@@ -221,7 +221,7 @@ struct Reservation {
 }
 
 impl Reservation {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(start: usize) -> usize {
         // Fibonacci hashing: reserved runs lie a few classes apart.
         crate::fibonacci::slot32(start as u32, RESERVATIONS.trailing_zeros())
@@ -291,7 +291,7 @@ impl ValueVec {
     /// bit above the shapes, `SHAPE_LIMIT_BITS`): equal
     /// to `auxiliary` exactly when the vector is neither in dictionary storage nor an exotic
     /// object's, so one comparison with a recorded shape proves all three.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn exact_auxiliary(self) -> u32 {
         self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS)
     }
@@ -317,7 +317,7 @@ impl ValueVec {
     }
 
     /// Whether the vector holds no values at all: an empty compact range.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds_no_values(self) -> bool {
         !self.is_dictionary() && self.start() == EMPTY_START as usize
     }

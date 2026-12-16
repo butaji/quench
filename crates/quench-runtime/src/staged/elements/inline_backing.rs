@@ -3,7 +3,7 @@
 use super::*;
 use crate::staged::ArenaStage;
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn inline_array_element<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
@@ -29,14 +29,14 @@ pub(super) fn inline_array_element<S: ArenaStage>(
     let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
     stage.choose_leaving(
         present,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| Some(value),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| empty_inline_slot_value(stage, object, aux, miss),
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn empty_inline_slot_value<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
@@ -54,7 +54,7 @@ fn empty_inline_slot_value<S: ArenaStage>(
     Some(stage.constant(crate::Value::UNDEFINED.to_bits()))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn double_with_origin<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -65,21 +65,23 @@ pub(super) fn double_with_origin<S: Stage>(
     let one_based = stage.ne_imm(origin, 0u32);
     stage.choose_leaving(
         one_based,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let word = loaded_element(stage, values, slot).1;
             let present = stage.ne_imm(word, crate::Value::DELETED.to_bits());
             stage.guard(present, miss)?;
             Some(word)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| double_element(stage, values, slot, miss),
     )
 }
 
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-pub(super) fn encoded_element<S: Stage>(
+/// Every backing shares the same origin and bounds. Keep the format choice
+/// in the row so a wide read need not materialize the whole arena snapshot
+/// for a possible call to the other decoders.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn backed_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
     length: S::Word,
@@ -95,14 +97,14 @@ pub(super) fn encoded_element<S: Stage>(
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
         double,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| double_with_origin(stage, values, slot, origin, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| narrow_or_wide_element(stage, values, length, slot, miss),
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn narrow_or_wide_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -114,7 +116,7 @@ fn narrow_or_wide_element<S: Stage>(
     let narrow = stage.ne_imm(flag, 0u32);
     let value = stage.choose(
         narrow,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let offset = stage.uextend32(slot);
             let offset = stage.mul_imm(offset, std::mem::size_of::<u32>() as u64);
@@ -122,7 +124,7 @@ fn narrow_or_wide_element<S: Stage>(
             let narrow = stage.load_u32(Region::Elements.mutable(), address, 0);
             super::super::object::decode_narrow(stage, narrow)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| loaded_element(stage, values, slot).1,
     );
     let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());

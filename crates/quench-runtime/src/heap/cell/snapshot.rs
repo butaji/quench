@@ -57,20 +57,8 @@ mod tag {
 }
 
 impl Native {
-    /// One past the last native's discriminant.
-    pub const COUNT: u16 = Native::PrintError as u16 + 1;
-
-    pub const fn from_discriminant(index: u16) -> Option<Self> {
-        if index >= Self::COUNT {
-            return None;
-        }
-        // SAFETY: Native is a fieldless repr(u16) enum with consecutive implicit
-        // discriminants from zero to COUNT - 1.
-        Some(unsafe { std::mem::transmute::<u16, Native>(index) })
-    }
-
     pub(crate) fn write_snapshot(self, writer: &mut Writer) {
-        writer.u16(self as u16);
+        writer.u16(self.code());
     }
 
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {

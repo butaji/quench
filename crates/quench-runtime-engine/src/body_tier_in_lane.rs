@@ -148,24 +148,22 @@ impl LaneView {
     }
 
     /// The bytecodes one entry runs in the interpreter inside its loops: each loop that runs in no
-    /// region, its iteration span times its mean trip count (one iteration without a native run).
+    /// region, priced by the same repeatable observations as the whole body.
     pub(crate) fn loop_work(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64 {
         self.loops
             .iter()
             .filter(|site| !site.runs_region(memo))
-            .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
-            .sum()
+            .map(|site| site.body_work())
+            .fold(0, u64::saturating_add)
     }
 
     /// The bytecodes one entry runs inside its loops, whether they run in a region or in the
-    /// interpreter: each loop's iteration span times its mean trip count (one iteration before any
-    /// run). A body's entry repays itself on this work (`lane_facts::EntryWork`), as its code runs
-    /// every one of those loops itself.
+    /// interpreter: each loop contributes to the body entry budget (`lane_facts::EntryWork`).
     pub(crate) fn entry_loop_work(&self) -> u64 {
         self.loops
             .iter()
-            .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
-            .sum()
+            .map(|site| site.body_work())
+            .fold(0, u64::saturating_add)
     }
 
     /// Warms again a body declined for its length alone, once a caller's compile meets a call to

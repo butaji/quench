@@ -135,7 +135,7 @@ impl ValueArena {
     /// appends in place up to that length (`reserved_room`). The tail is the owner's alone until
     /// the young cycle ends, which `forget_reservations` marks, and an entry another run evicts
     /// only loses that room.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn reserve_predicted_run(&mut self, start: usize, capacity: usize, class: usize) {
         if capacity > class {
             self.reservations[Reservation::index(start)] = Reservation {
@@ -178,7 +178,7 @@ impl ValueArena {
 
     /// The address of the first arena value, which a flat run's position offsets
     /// (`staged::Table::PropertyValues`). Valid until the arena grows or compacts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn values_base(&self) -> *const Value {
         self.values.as_ptr()
     }
@@ -209,7 +209,7 @@ impl ValueArena {
     /// The capacity of the range of an ordered (neither inline nor dictionary) `vector` of
     /// `len` values: ranges are allocated at the size classes of `capacity_class`, and an
     /// empty vector without a range has none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ordered_capacity(vector: ValueVec, len: usize) -> usize {
         // A narrow run's capacity is in words, the class of the words its values fill.
         let len = if vector.is_narrow() {
@@ -237,7 +237,7 @@ impl ValueArena {
 
     /// Whether `vector`, an arena vector outside dictionary storage of `len` values, has room
     /// for one more value without moving its range (`push`'s `grow`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn appends_in_place(vector: ValueVec, len: usize) -> bool {
         !vector.is_narrow() && len < Self::ordered_capacity(vector, len)
     }
@@ -248,7 +248,7 @@ impl ValueArena {
     /// # Safety
     /// `vector` is an arena vector outside dictionary storage of `len` values, whose range has
     /// room for one more (`appends_in_place`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn push_in_place(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(!vector.has_inline_property_storage() && !vector.is_dictionary());
         debug_assert!(len == self.len(vector) && Self::appends_in_place(vector, len));
@@ -262,7 +262,7 @@ impl ValueArena {
     /// # Safety
     /// `vector` is a young arena run outside dictionary storage of `len` values whose
     /// reservation holds the capacity of `len + 1`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn push_reserved(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(len == self.len(vector) && self.reserved_room(vector, len + 1));
         // SAFETY: the reservation holds the range from `start` past `len`, reserved in `values`.
@@ -271,7 +271,7 @@ impl ValueArena {
 
     /// A range of `capacity`: a released one of its size class, else, out of line, one past
     /// the arena's end (`allocate_fresh`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn allocate(&mut self, capacity: usize, max_start: usize) -> Option<usize> {
         let bucket = Self::bucket(capacity);
         if let Some(start) = self.pop_free(bucket) {
@@ -334,7 +334,7 @@ impl ValueArena {
 
     /// The free list of a size class (`capacity_class`): `MIN_CAPACITY` and its step first,
     /// then four per doubling, the power of two and the quarter steps above it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn bucket(capacity: usize) -> usize {
         debug_assert_eq!(
             capacity_class(capacity),

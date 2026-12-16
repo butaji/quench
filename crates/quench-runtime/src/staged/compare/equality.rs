@@ -5,7 +5,7 @@ use super::*;
 use crate::staged::generic;
 
 /// The equality of `[left, right]` for the flags of its row: the instance `STRICT` and `NEGATED` name.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -23,7 +23,7 @@ pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
 /// Whether the pair is equal (unequal for `NEGATED`): the words decide it where they can
 /// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
 /// leaves a pair the words do not decide at the frame's miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -45,7 +45,7 @@ pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT:
 /// Whether the pair is value-equal (unequal for `negated`): inline Numbers, identical words and
 /// non-matching primitive/single-heap pairs settle in registers; two heap cells or a legacy slot
 /// paired with an inline Number defer to the VM.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -59,7 +59,7 @@ pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn value_equality_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -140,7 +140,7 @@ pub(in crate::staged) fn stored_equality<S: NumericStage, F: ArithFrame<S>>(
     Some(Step::Value(word))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn resolve_equality<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -156,7 +156,7 @@ fn resolve_equality<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
 
 /// The word of an equality the words left `decided` (`decision` is their boolean): the VM's call where the
 /// words leave it, the frame's miss edge where no call carries the pair (an operand that is no register).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn equality_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -176,7 +176,7 @@ fn equality_word<S: NumericStage, F: ArithFrame<S>>(
         Some(call) => stage.choose_leaving(
             decided,
             |_| Some(decision),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| vm_word(stage, frame, call),
         ),
         None => {

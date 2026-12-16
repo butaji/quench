@@ -6,7 +6,7 @@
 use super::tier_model::pricing;
 use super::tier_policy::{Priors, Tiers};
 use crate::compiled::admission::{Tier, tier_runs};
-use quench_rows::cost::{DependencyClass, Runs, Unit, repays_entry, threshold};
+use quench_rows::cost::{CostKind, DependencyClass, Runs, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::{BJit, CapFor, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
@@ -126,10 +126,22 @@ fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
     Admission::Wait(seen.taken.saturating_mul(2))
 }
 
-/// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:
-/// the Ir the trips save exceed the entry's cost.
-pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
-    repays_entry(&tiers.priors.costs, Unit::region(span, Runs::measured(trip)), Depth::Zero, REGION_DEPTH)
+/// A lean stencil builds a lane activation on every run (`run_fresh`). Bare regions
+/// use the registers directly and general regions park their dispatch for reuse.
+pub fn crossing_cost(crossing: quench_runtime::vm::engine_types::Crossing) -> CostKind {
+    use quench_runtime::vm::engine_types::Crossing;
+    match crossing {
+        Crossing::Lean => CostKind::BodyEntry,
+        Crossing::Bare | Crossing::General => CostKind::RegionEntry,
+    }
+}
+
+/// The savings must cover the published entry and the field probes left on each trip.
+pub fn trip_repays_entry(tiers: &Tiers, unit: Unit, probes: u64) -> bool {
+    use quench_rows::cost::entry_saving;
+    let costs = &tiers.priors.costs;
+    entry_saving(costs, unit, Depth::Zero, REGION_DEPTH)
+        .is_some_and(|net| net > costs.ir(CostKind::ProbeRead) * unit.trips.scaled(probes))
 }
 
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region

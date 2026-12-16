@@ -8,7 +8,7 @@ use quench_edge::ShapeId;
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
 /// function and the environment its frame would capture from: the lane's frame, or a
 /// frameless activation's function and closure environment (`Vm::site_private_brand`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn private_brand_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -21,7 +21,7 @@ pub(crate) fn private_brand_in_lane(
 
 /// The running function's private-name scope: the environment its frame, or its activation,
 /// captures from, the function, and whether it runs in a frame (`Vm::site_private_brand`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, bool)> {
     let vm = unsafe { vm(cx) };
     Some(match vm.lane_stack.top_frame() {
@@ -45,7 +45,7 @@ pub(crate) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
 
 /// The private field `atom` of `object` at the record `ip` (`private_field_slot_at_in_lane`), whose
 /// slot becomes the record's hint (`hint_private_field`), which the row reads next.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn hinting_private_field(cx: *mut LaneContext, ip: Ip, code: &ResidualProgram, object: Value, atom: quench_runtime::bytecode::Atom) -> Option<Value> {
     let slot = super::private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)?;
     let vm = unsafe { vm(cx) };

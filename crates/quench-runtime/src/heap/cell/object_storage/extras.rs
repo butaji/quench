@@ -5,7 +5,7 @@ use super::*;
 impl Object {
 
     /// Whether the object owns extras (`ExtrasRecord`): the data a plain object lacks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_extras(&self) -> bool {
         self.extras_id().is_some()
     }

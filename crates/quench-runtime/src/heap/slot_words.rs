@@ -6,7 +6,7 @@ use quench_edge::ShapeId;
 
 impl Heap {
     /// The epoch under which slot encodings are current (`ValueArena::owner_epoch`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn slot_encoding_epoch(&self) -> u64 {
         self.properties.owner_epoch()
     }

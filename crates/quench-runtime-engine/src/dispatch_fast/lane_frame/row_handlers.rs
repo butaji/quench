@@ -141,14 +141,20 @@ pub(crate) fn row_near<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
     keyed_by_kind::<OP, ACC_NONE, FLAG_UNREAD, FLAG_SET>(kind)
 }
 
+/// The `RowKind` of `generated_row::<OP, ACC, FLAG, TYPED>` without instantiating its handler.
+const fn generated_row_kind<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>()
+-> RowKind {
+    RowKind::of("generated_row", &[OP as u64, ACC as u64, FLAG as u64, TYPED as u64])
+}
+
 /// Opcode `OP`'s row at `ACC`, `TO` for the key rule (`TYPED`) its `FROM` row (`kind`) names: both key rules are
 /// linked (`lane_handlers`), so the kind decides which instance continues it.
 fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(
     kind: RowKind,
 ) -> Option<LaneRow> {
-    if kind == lane_row!(generated_row; OP, ACC, FROM, false).kind() {
+    if kind == const { generated_row_kind::<OP, ACC, FROM, false>() } {
         Some(lane_row!(generated_row; OP, ACC, TO, false))
-    } else if kind == lane_row!(generated_row; OP, ACC, FROM, true).kind() {
+    } else if kind == const { generated_row_kind::<OP, ACC, FROM, true>() } {
         Some(lane_row!(generated_row; OP, ACC, TO, true))
     } else {
         None
@@ -156,7 +162,7 @@ fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(
 }
 
 /// Whether both operand fields of record `i` are registers (their tags are the register tag, 0).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
     (i.b | i.c) & !quench_runtime::bytecode::REGISTER_MASK == 0
 }
@@ -181,14 +187,16 @@ pub(super) fn is_row_flagged<const OP: u16, const FLAG: u8>(kind: RowKind) -> bo
 
 /// `is_row_flagged` for one key rule (`TYPED`).
 fn is_row_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(kind: RowKind) -> bool {
-    let rows: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_B, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_C, FLAG, TYPED),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG, TYPED),
-    ];
-    rows.iter().any(|row| row.kind() == kind)
+    const {
+        [
+            generated_row_kind::<OP, ACC_NONE, FLAG, TYPED>(),
+            generated_row_kind::<OP, ACC_A, FLAG, TYPED>(),
+            generated_row_kind::<OP, ACC_B, FLAG, TYPED>(),
+            generated_row_kind::<OP, ACC_C, FLAG, TYPED>(),
+            generated_row_kind::<OP, ACC_PAIR, FLAG, TYPED>(),
+        ]
+    }
+    .contains(&kind)
 }
 
 /// The row of a local read of a keeping activation's `arguments` binding (`kind`, a local read row's at its unread
@@ -220,13 +228,15 @@ pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(kind: RowKind) -> Optio
 fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(
     kind: RowKind,
 ) -> Option<LaneRow> {
-    let unread: [LaneRow; ACC_POSITIONS] = [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED),
-        lane_row!(generated_row; OP, ACC_A, FLAG_UNREAD, TYPED),
-        lane_row!(generated_row; OP, ACC_B, FLAG_UNREAD, TYPED),
-        lane_row!(generated_row; OP, ACC_C, FLAG_UNREAD, TYPED),
-        lane_row!(generated_row; OP, ACC_PAIR, FLAG_UNREAD, TYPED),
-    ];
+    let unread: [RowKind; ACC_POSITIONS] = const {
+        [
+            generated_row_kind::<OP, ACC_NONE, FLAG_UNREAD, TYPED>(),
+            generated_row_kind::<OP, ACC_A, FLAG_UNREAD, TYPED>(),
+            generated_row_kind::<OP, ACC_B, FLAG_UNREAD, TYPED>(),
+            generated_row_kind::<OP, ACC_C, FLAG_UNREAD, TYPED>(),
+            generated_row_kind::<OP, ACC_PAIR, FLAG_UNREAD, TYPED>(),
+        ]
+    };
     let kept: [LaneRow; ACC_POSITIONS] = [
         lane_row!(generated_row; OP, ACC_NONE, FLAG, TYPED),
         lane_row!(generated_row; OP, ACC_A, FLAG, TYPED),
@@ -236,7 +246,7 @@ fn row_at_flag_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(
     ];
     unread
         .iter()
-        .position(|row| row.kind() == kind)
+        .position(|&unread_kind| unread_kind == kind)
         .map(|position| kept[position])
 }
 /// Whether opcode index `op` runs its jumps by row (`jumps_by_row`).
@@ -281,8 +291,8 @@ pub(super) fn jump_row_backward(kind: RowKind) -> bool {
 /// no operand note and no stack frame. Any other pair runs the `FLAG_REGISTERS` row, which the step here
 /// has not reached.
 pub(crate) fn int_pair_row<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
-    let registers = lane_row!(generated_row; OP, ACC_NONE, FLAG_REGISTERS, false).kind();
-    let typed = lane_row!(generated_row; OP, ACC_NONE, FLAG_REGISTERS, true).kind();
+    let registers = const { generated_row_kind::<OP, ACC_NONE, FLAG_REGISTERS, false>() };
+    let typed = const { generated_row_kind::<OP, ACC_NONE, FLAG_REGISTERS, true>() };
     (kind == registers || kind == typed).then_some(lane_row!(int_pair_steady_row::<OP>; OP))
 }
 

@@ -45,6 +45,14 @@ impl Solution {
         if (stage.bare.is_some() || stage.host_names.is_some()) && set.programs().count() == 1 {
             let entry = self.entry as u32;
             let (program, _) = set.function(entry);
+            if stage.bare.is_none() && stage.closed() && !stage.escaped()
+                && self.solved[self.entry].as_ref().is_some_and(|b| b.returned.ty == super::Type::UNDEFINED)
+            {
+                super::method::fold(stage, program, set.context(entry), &mut self);
+                super::nested::fold(stage, program, &mut self);
+                super::observers::discard_private(stage, program, set.context(entry), &mut self);
+                super::receivers::unread_defaults(stage, program, &mut self);
+            }
             place(stage, program, set.context(entry), &mut self);
             super::payload::replace_borrowed(stage, set, &mut self.solved);
             super::tails::compose(stage, program, set.context(entry), &mut self);

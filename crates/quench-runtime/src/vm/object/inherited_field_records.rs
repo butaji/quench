@@ -47,7 +47,7 @@ impl Vm {
     /// The value an inherited entry of `site` answers for `receiver`, with its index: the live entry for the receiver's
     /// shape and prototype, which rests on its fact, so it answers with no chain walk. A function receiver needs an
     /// entry whose chain may hold functions.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_inherited_field_value(
         &self,
         site: usize,
@@ -97,7 +97,7 @@ impl Vm {
     /// `atom` (`shape_property_lookup`); a function only where `function_links`
     /// (`function_links_answer`), as Node's classes inherit from their parent constructors
     /// (`Readable` from `Stream`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn inherited_chain_link(
         &self,
         value: Value,

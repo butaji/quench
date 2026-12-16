@@ -254,7 +254,7 @@ impl GlobalValues {
     }
 
     /// Notes a write to slot `slot`, skipped for a slot known `Mutable`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_slot_write(&mut self, slot: usize) {
         if !known_mutable(&self.mutable, slot) {
             note_new_write(self.table, GlobalCell::Slot(slot as u32), &mut self.mutable);
@@ -262,7 +262,7 @@ impl GlobalValues {
     }
 
     /// Notes a write to the lexical binding at `index`, skipped for a binding known `Mutable`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_binding_write(&mut self, index: u32) {
         if !known_mutable(&self.mutable_bindings, index as usize) {
             note_new_write(
@@ -274,7 +274,7 @@ impl GlobalValues {
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn known_mutable(bits: &[u64], index: usize) -> bool {
     let (word, bit) = (
         index / u64::BITS as usize,
@@ -330,7 +330,7 @@ impl super::Object {
 
     /// A change of this object's shape, integrity or prototype use: where it is a global object
     /// by name, the code that holds its layout retires.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_global_layout_change(&self, extras: &impl ExtrasRead) {
         if let Some(table) = self.global_values(extras) {
             note_global_layout(table);
@@ -346,7 +346,7 @@ impl super::Object {
 
     /// A write to slot `slot` of this object: what it offers its inheritors, or as a global
     /// object by name, may change.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_value_write(&mut self, extras: &mut ExtrasArena, slot: usize) {
         self.note_constant_write();
         if self.was_used_as_prototype(extras) {

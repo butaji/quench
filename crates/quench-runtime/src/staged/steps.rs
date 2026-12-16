@@ -41,16 +41,26 @@ where
 /// Keep dynamic projections from paging in unrelated families. In
 /// unoptimized builds a separate frame also bounds the stack used by
 /// always-inlined row locals across nested guest and host calls.
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn run_arm<T>(arm: impl FnOnce() -> T) -> T {
+#[cfg(not(stencil_build))]
+#[inline(never)]
+pub(super) fn run_arm<T>(arm: impl FnOnce() -> T) -> T {
     arm()
 }
 
+// Stencils have a static kind and never run the analysis projection.
+// Select the frame policy before expanding the body into two copies.
+#[cfg(stencil_build)]
 macro_rules! arm_frame {
     ($kind:ty, $body:expr) => {
-        if const { cfg!(quench_unoptimized) || <$kind as super::op_kind::KindGroup>::OUTLINE_ARMS } {
-            super::run_arm(|| $body)
+        $body
+    };
+}
+
+#[cfg(not(stencil_build))]
+macro_rules! arm_frame {
+    ($kind:ty, $body:expr) => {
+        if const { cfg!(quench_unoptimized) || <$kind as $crate::staged::op_kind::KindGroup>::OUTLINE_ARMS } {
+            $crate::staged::steps::run_arm(|| $body)
         } else {
             $body
         }
@@ -61,20 +71,22 @@ macro_rules! arm_frame {
 /// and `Unresolved` for a dispatcher that admits none of them: an operation of another kind is not this arm's.
 macro_rules! admitted_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
-        if const { super::op_kind::admits::<$KIND, $group>() } {
-            arm_frame!($KIND, $body)
+        if const { $crate::staged::op_kind::admits::<$KIND, $group>() } {
+            $crate::staged::steps::arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }
     };
 }
 
+pub(super) use {admitted_arm, arm_frame};
+
 /// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
 /// that do not run the arms `$group` names, and `Unresolved` for those that do.
 macro_rules! excluded_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
-        if const { super::op_kind::outside::<$KIND, $group>() } {
-            arm_frame!($KIND, $body)
+        if const { $crate::staged::op_kind::outside::<$KIND, $group>() } {
+            $crate::staged::steps::arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }
@@ -85,6 +97,7 @@ macro_rules! excluded_arm {
 mod arith;
 #[path = "steps/calls.rs"]
 mod calls;
+#[cfg(not(stencil_build))]
 #[path = "steps/dispatch.rs"]
 mod dispatch;
 #[path = "steps/guards.rs"]
@@ -95,13 +108,19 @@ mod locals;
 mod registers;
 #[path = "steps/rows.rs"]
 mod rows;
+#[cfg(not(stencil_build))]
 #[path = "steps/run.rs"]
 mod run;
 #[path = "steps/values.rs"]
 mod values;
 
+#[cfg(stencil_build)]
+pub(super) use {guards::guard_step_of, registers::register_step_of, values::value_step_of};
 pub use arith::step_arith_of;
+#[cfg(not(stencil_build))]
 pub use dispatch::{step, step_of};
+#[cfg(not(stencil_build))]
+pub use run::run_op;
 pub use guards::step_back_edge_of;
 
 // Runtime rows select a family by opcode. Stencils already know the operation
@@ -113,7 +132,6 @@ mod runtime;
 pub use runtime::*;
 
 pub use rows::{step_number_of, step_property_of};
-pub use run::run_op;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
     step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of,
@@ -121,9 +139,11 @@ pub(crate) use rows::{
 };
 
 /// The out-of-line step shards a frame's `STEP_SHARD` picks among.
+#[cfg(not(stencil_build))]
 const STEP_SHARDS: u8 = 4;
 
 /// The shard index of `out_of_line::s2`, which the match names as a constant.
+#[cfg(not(stencil_build))]
 const SHARD_TWO: u8 = 2;
 
 /// `step` out of line, for a generated row whose opcode has no family step (`RowStep::Full`): one instance per
@@ -131,7 +151,8 @@ const SHARD_TWO: u8 = 2;
 /// The instance sits in its frame type's shard module (`NumericFrame::STEP_SHARD`): all instances of one function
 /// share one codegen unit, and four lane frame instances of ~110 KB each in one unit were one thread for 74 s at
 /// the end of a hot numeric edit.
-#[inline(always)]
+#[cfg(not(stencil_build))]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_out_of_line<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -148,6 +169,7 @@ pub fn step_out_of_line<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     shard(stage, frame, operation)
 }
 
+#[cfg(not(stencil_build))]
 mod out_of_line {
     use super::*;
     macro_rules! shards { ($($shard:ident)*) => { $(pub(super) mod $shard {

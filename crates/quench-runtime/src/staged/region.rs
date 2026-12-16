@@ -100,7 +100,7 @@ impl Region {
 
     // Inlined into every `Concrete` read: an access tag the interpreter ignores must cost nothing,
     // and a plain call would cross codegen units.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn mutable(self) -> Access {
         Access {
             region: self,
@@ -109,7 +109,7 @@ impl Region {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn readonly(self) -> Access {
         Access {
             region: self,

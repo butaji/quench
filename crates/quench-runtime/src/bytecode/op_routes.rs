@@ -227,29 +227,29 @@ pub(crate) enum WasmOperandRoute {
 /// The route accessors of `Op`, one `match` over every row per column (the rows of `opcodes!`).
 macro_rules! route_tables {
     ($($name:ident $pc:ident $pl:ident $po:ident $pv:ident $pw:ident $wa:ident $we:ident $wj:ident $wc:ident $wf:ident $wm:ident $wo:ident;)+) => {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn protocol_class_route(self) -> crate::bytecode::ProtocolClassRoute { match self { $(Self::$name => crate::bytecode::ProtocolClassRoute::$pc,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn protocol_literal_route(self) -> crate::bytecode::ProtocolLiteralRoute { match self { $(Self::$name => crate::bytecode::ProtocolLiteralRoute::$pl,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn protocol_owned_route(self) -> crate::bytecode::ProtocolOwnedRoute { match self { $(Self::$name => crate::bytecode::ProtocolOwnedRoute::$po,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn protocol_value_route(self) -> crate::bytecode::ProtocolValueRoute { match self { $(Self::$name => crate::bytecode::ProtocolValueRoute::$pv,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn protocol_wasm_route(self) -> crate::bytecode::ProtocolWasmRoute { match self { $(Self::$name => crate::bytecode::ProtocolWasmRoute::$pw,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_atomic_route(self) -> crate::bytecode::WasmAtomicRoute { match self { $(Self::$name => crate::bytecode::WasmAtomicRoute::$wa,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_exception_route(self) -> crate::bytecode::WasmExceptionRoute { match self { $(Self::$name => crate::bytecode::WasmExceptionRoute::$we,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_jump_route(self) -> crate::bytecode::WasmJumpRoute { match self { $(Self::$name => crate::bytecode::WasmJumpRoute::$wj,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_compare_route(self) -> crate::bytecode::WasmCompareRoute { match self { $(Self::$name => crate::bytecode::WasmCompareRoute::$wc,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_float_route(self) -> crate::bytecode::WasmFloatRoute { match self { $(Self::$name => crate::bytecode::WasmFloatRoute::$wf,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_memory_route(self) -> crate::bytecode::WasmMemoryRoute { match self { $(Self::$name => crate::bytecode::WasmMemoryRoute::$wm,)+ } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn wasm_operand_route(self) -> crate::bytecode::WasmOperandRoute { match self { $(Self::$name => crate::bytecode::WasmOperandRoute::$wo,)+ } }
     };
 }

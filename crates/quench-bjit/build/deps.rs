@@ -34,7 +34,7 @@ impl Linked {
             args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
             path
         }).collect();
-        files.push(out.join("operation_kinds.rs"));
+        files.push(out.join(operations::FILE));
         args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
         Self {
             standalone: Inputs { args: flags, files: Vec::new() },
@@ -45,9 +45,9 @@ impl Linked {
     /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
     /// dependency on a machine crate fails compilation instead of bypassing the cache key.
     pub(super) fn for_family(&self, family: Family) -> &Inputs {
-        match family {
-            Family::Wasm | Family::Regexp => &self.standalone,
-            _ => &self.machine,
+        match Discovery::of(family) {
+            Discovery::Wasm | Discovery::Regexp => &self.standalone,
+            Discovery::Machine => &self.machine,
         }
     }
 }
@@ -122,7 +122,7 @@ fn library_command(
         .args(rlib_flags(flags))
         .args(["--edition", edition(&manifest_text), "--crate-type", "rlib"])
         .args(["--crate-name", name])
-        .args(["--check-cfg", "cfg(test)", "--check-cfg", "cfg(feature, values(\"test-support\"))"])
+        .args(TEST_GATES)
         .args(linked.iter().flat_map(|(dep, path)| {
             ["--extern".to_string(), format!("{dep}={}", path.display())]
         }))

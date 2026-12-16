@@ -99,7 +99,7 @@ fn returns_true(
 /// # Safety
 /// `target` belongs to this lane's program and has entry `AppendsCapture`; its load record
 /// and capture storage remain live until a collection, which concatenation only schedules.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn run(
     cx: *mut LaneContext,
     target: &ScriptCallTarget,

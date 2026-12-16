@@ -107,7 +107,7 @@ pub(super) fn return_windows(solved: &mut [Option<Solved>]) {
 /// results has a complete set of observers in the solution.
 #[cold]
 pub(super) fn unobserved(
-    stage: &Abstract,
+    stage: &mut Abstract,
     program: &ResidualProgram,
     context: super::DecodeContext<'_>,
     solution: &mut super::Solution,
@@ -128,8 +128,11 @@ pub(super) fn unobserved(
     unread_stores(context, solution);
     unused_reads(stage, program, solution);
     super::forward::fields(stage, program, context, solution);
+    super::method::fold(stage, program, context, solution);
+    super::nested::fold(stage, program, solution);
     literal_reads(stage, solution);
     unread_literals(stage, solution);
+    super::observers::discard_private(stage, program, context, solution);
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only
@@ -225,7 +228,8 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
             let Some(PrivateRead { site, atom, reg }) = PrivateRead::of(stage, row) else {
                 continue;
             };
-            if pair[1].register_a() == reg
+            if !stage.objects.links.contains_key(&site)
+                && pair[1].register_a() == reg
                 && !pair[0].returns_from_frame()
                 && source.dead_at(program, body.source, pc + pair.len(), reg)
             {
@@ -236,8 +240,8 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
     }
 }
 
-/// A plain own lookup on a private literal. Neither a prototype nor an
-/// escaped alias can redirect it to user code.
+/// A lookup on a private literal. Each consumer must rule out delegation
+/// before retiring the read.
 struct PrivateRead {
     site: crate::staged::abstract_stage::Site,
     atom: crate::bytecode::Atom,
@@ -252,30 +256,39 @@ impl PrivateRead {
         };
         let site = super::views::single(stage, base)?;
         stage.private_literal(site)?;
-        (!stage.objects.links.contains_key(&site)).then_some(Self { site, atom, reg })
+        stage.data_field(site, atom).then_some(Self { site, atom, reg })
     }
 
-    /// Only a definite initializer whose value agrees across every instance
-    /// can replace the read. A later store, including an unknown key, revokes it.
-    fn initializer(&self, stage: &Abstract) -> Option<crate::Value> {
+    /// A nil cell does not shadow an index redirect. Ask the same lookup
+    /// that solved the row for its result after all parent writes converged.
+    fn initializer(&self, stage: &mut Abstract, row: &Snapshot) -> Option<crate::Value> {
         let key = (self.site, self.atom);
         if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
             return None;
         }
-        crate::staged::abstract_host::numbers::exact_number(*stage.objects.cells.get(&key)?)
+        let Effect::Field { base, .. } = row.effect? else { return None };
+        scalar_value(stage.named_load(base, self.atom))
     }
+}
+
+/// The same scalar facts suffice for a literal lookup and an own constructor store.
+pub(super) fn scalar_value(slot: Slot) -> Option<crate::Value> {
+    if slot.ty == Type::UNDEFINED {
+        return Some(crate::Value::UNDEFINED);
+    }
+    crate::staged::abstract_host::numbers::exact_number(slot)
 }
 
 /// Consume the converged cell before testing which initializers are still
 /// observed. Both named and indexed reads carry the same field proof.
 #[cold]
-fn literal_reads(stage: &Abstract, solution: &mut super::Solution) {
+fn literal_reads(stage: &mut Abstract, solution: &mut super::Solution) {
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         for (pc, row) in body.before.iter_mut().enumerate() {
             let Some(row) = row else { continue };
             let Some(read) = PrivateRead::of(stage, row) else { continue };
-            let Some(value) = read.initializer(stage) else { continue };
+            let Some(value) = read.initializer(stage, row) else { continue };
             row.effect = Some(Effect::Constant(value));
             solution.readers.retire_read(read.site, read.atom, (index, pc));
         }

@@ -60,7 +60,7 @@ impl Vm {
     /// a symbol any object but a Proxy, since exotic objects differ only on string keys (a
     /// typed array's, iterator's or collection's `@@iterator`). An array's reads walk unproved
     /// (`plain_keyed_get`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn proved_read_receiver(
         &self,
         object: Value,
@@ -70,7 +70,7 @@ impl Vm {
         (!(self.proto_mutated_after_nil() && self.has_metatable(data))).then_some(data)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn proved_read_receiver_data(&self, object: Value, key: PropertyKey) -> Option<&Object> {
         if let Some(data) = self.heap.ordinary_object(object) {
             return Some(data);
@@ -100,7 +100,7 @@ impl Vm {
     /// An object `plain_property_lookup` walks through as ordinary for `key`: what a proved
     /// read starts from (`proved_read_receiver`), or an array where `array_ordinary` says
     /// the key is none of its exotic ones.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn plain_link(
         &self,
         object: Value,
@@ -117,7 +117,7 @@ impl Vm {
     /// `plain_property_get` of a symbol key or a key `plain_named_key` admits, answered by
     /// the proof of where the walk from a receiver of the same shape found it
     /// (`symbol_load_proofs`), or by `prove_symbol_load`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn plain_proved_get(&mut self, object: Value, key: PropertyKey) -> Option<Value> {
         let Some(data) = self.heap.ordinary_object(object) else {
             return self.plain_proved_get_past_own(object, key, None);

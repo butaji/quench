@@ -13,7 +13,7 @@ use crate::ext_traits::*;
 /// The word a row's double result publishes where it may stay raw (`raw_result`): its raw bits, except a
 /// NaN, which keeps the canonical form `LaneFrame::write` gives it (its raw bits could fall in the boxed
 /// values' tag space).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn raw_word(raw: bool, value: u64) -> Value {
     let double = f64::from_bits(value);
     if raw && double.is_nan() {
@@ -55,14 +55,14 @@ struct Then<const L: u16, Rest>(std::marker::PhantomData<Rest>);
 struct Last<const L: u16>;
 
 /// Runs the run `S` from the record `ip`, as the head record's family and direction.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_seq<S: Seq, const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip) -> SeqFlow {
     S::run::<FAMILY, BACKWARD>(head, ip, 0)
 }
 
 /// The fused head has no key policy of its own. Project the protocol of the
 /// original store site only when the store needs it, just as an unfused leaf does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_leaf<const L: u16>(head: &Head, ip: Ip, i: &LaneInstruction) -> Result<(), Handler> {
     span_store::<L>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip), rests_on_ordinary(i), || {
         crate::dispatch_fast::quickening::field_site_at(head.cx, ip).typed()
@@ -71,7 +71,7 @@ fn store_leaf<const L: u16>(head: &Head, ip: Ip, i: &LaneInstruction) -> Result<
 
 /// Leaf `L` at the record `ip` as a value link (`value_leaf`): its flag is its family's (a window's at
 /// `FLAG_WINDOW`), its raw result the `raw` bit of the head's settings.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_leaf<const L: u16, const FAMILY: u8>(head: &Head, ip: Ip, raw: u64) -> Result<(), Handler> {
     // SAFETY: the record `ip` of the running view (the install checked the record count).
     let i = unsafe { &*ip };
@@ -94,7 +94,7 @@ fn value_leaf<const L: u16, const FAMILY: u8>(head: &Head, ip: Ip, raw: u64) -> 
 /// Composing a read must retain access to the lane's array storage proof.
 /// Like a fused store, an indexed leaf requests the span from the frame.
 /// The proof owner decides its lifetime across mutations and calls.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_frame<const L: u16, const FLAG: u8>(
     head: &Head,
     ip: Ip,
@@ -109,7 +109,7 @@ fn value_frame<const L: u16, const FLAG: u8>(
 
 /// `value_leaf` at its flag `FLAG`: a value row's step, its result written to its register unless the head's dead-first
 /// bit skips it. A miss or a control other than a value is `Err` with its row's miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Result<(), Handler> {
     // SAFETY: as `value_leaf`.
     let i = unsafe { &*ip };
@@ -129,14 +129,35 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
             }
             Ok(())
         }
-        Step::Control(_) | Step::Unresolved => {
-            Err(const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch())
-        }
+        Step::Control(_) | Step::Unresolved => Err(value_miss::<L, FLAG>(head, ip)),
+    }
+}
+
+/// Where value link `L` at the record `ip` leaves: its record's own miss. An element read past its dense arm takes the
+/// element row's host read (`get_index_miss_in_lane`, under the site's key rule), as the record's own row would,
+/// rather than the general step.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn value_miss<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> Handler {
+    if const { !quench_runtime::staged::element_read_family(LaneFields::<L>::OPCODE) } {
+        return const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch();
+    }
+    element_read_miss(head.cx, ip)
+}
+
+/// The element row's host read for the element read record `ip` under its site's key rule (`value_miss`), out of the
+/// links' hot code.
+#[cold]
+#[inline(never)]
+fn element_read_miss(cx: *mut LaneContext, ip: Ip) -> Handler {
+    if crate::dispatch_fast::quickening::field_site_at(cx, ip).typed() {
+        crate::dispatch_fast::miss_handlers::get_index_miss_in_lane::<true> as Handler
+    } else {
+        crate::dispatch_fast::miss_handlers::get_index_miss_in_lane::<false> as Handler
     }
 }
 
 impl<const L: u16, Rest: Seq> Seq for Then<L, Rest> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run<const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip, link: u8) -> SeqFlow {
         match value_leaf::<L, FAMILY>(head, ip, quench_runtime::staged::raw_bit(link)) {
             Err(miss) => SeqFlow::Miss(miss, ip),
@@ -146,7 +167,7 @@ impl<const L: u16, Rest: Seq> Seq for Then<L, Rest> {
 }
 
 impl<const L: u16> Seq for Last<L> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run<const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip, _link: u8) -> SeqFlow {
         if const { jumps_by_row(LaneFields::<L>::OPCODE) } {
             return last_jump::<L, BACKWARD>(head, ip);
@@ -175,7 +196,7 @@ impl<const L: u16> Seq for Last<L> {
 
 /// The run's last leaf `L` as a jump (`jumps_by_row`): its target, or its fall-through, carried on as the jump's result.
 /// A branch table reads `BACKWARD` (its entry edges); any other jump reads the head's `MODE_BACKWARD`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn last_jump<const L: u16, const BACKWARD: bool>(head: &Head, ip: Ip) -> SeqFlow {
     // SAFETY: as `value_leaf`.
     let i = unsafe { &*ip };
@@ -206,7 +227,7 @@ fn last_jump<const L: u16, const BACKWARD: bool>(head: &Head, ip: Ip) -> SeqFlow
 
 /// The run's last leaf `L` at its flag `FLAG` as a value row: its result stays raw where the head's `MODE_RAW_OUT` says,
 /// and its accumulator is carried where the row produces one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
     // SAFETY: as `value_leaf`.
     let i = unsafe { &*ip };
@@ -229,9 +250,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
             }
             SeqFlow::Next(following(ip), head.view)
         }
-        Step::Control(_) | Step::Unresolved => {
-            SeqFlow::Miss(const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch(), ip)
-        }
+        Step::Control(_) | Step::Unresolved => SeqFlow::Miss(value_miss::<L, FLAG>(head, ip), ip),
     }
 }
 
@@ -318,7 +337,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
 }
 
 /// The second link can inherit the first link's literal classification.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn stored_kind(head: &Head, ip: Ip) -> Option<crate::dispatch_fast::operand_feedback::OperandKinds> {
     if ip == following(head.first) { passes::stored_kind(head.mode) } else { None }
 }

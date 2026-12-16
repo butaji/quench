@@ -34,14 +34,14 @@ pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with}
 pub const ROOT_MAP_REGISTERS: u16 = RegisterSet::BITS as u16;
 
 /// Whether `register` is in `set`; a register past the set's width never is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn register_in(set: RegisterSet, register: usize) -> bool {
     register < RegisterSet::BITS as usize && set.contains(register)
 }
 
 /// Whether `set`, a live set, proves `register` dead: it covers the register and leaves it
 /// out. A register past the set's width may be live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn register_dead(set: RegisterSet, register: usize) -> bool {
     register < RegisterSet::BITS as usize && !register_in(set, register)
 }
@@ -188,7 +188,7 @@ impl FixedTransfer {
     }
 
     /// The registers of `instruction`'s fields that `flags` marks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn registers(instruction: WideInstruction, fields: FieldSet) -> RegisterSet {
         let mut set = RegisterSet::default();
         let mut index = 0;
@@ -201,7 +201,7 @@ impl FixedTransfer {
         set
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn uses(self, instruction: WideInstruction) -> RegisterSet {
         let result = if self.reads_result {
             register_bit(instruction.result_register())

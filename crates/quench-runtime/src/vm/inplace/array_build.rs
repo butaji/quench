@@ -193,7 +193,7 @@ impl Vm {
 }
 
 /// Copies `bytes` into `out` at `at`, returning the offset past them; a single byte is one store.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn put(out: &mut [MaybeUninit<u8>], at: usize, bytes: &[u8]) -> usize {
     if let [byte] = bytes {
         out[at].write(*byte);

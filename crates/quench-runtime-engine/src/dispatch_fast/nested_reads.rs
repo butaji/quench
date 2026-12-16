@@ -8,7 +8,7 @@ const NESTED_BASE_SHIFT: u32 = 48;
 
 /// The intrinsic geometry getter's value of `atom` on `base` (`Vm::typed_array_geometry_read`)
 /// for a geometry name (`AtomClass::VIRTUAL_FIELD`); `None` for any other read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn geometry_read_in_lane(
     vm: &mut Vm,
     base: Value,
@@ -26,7 +26,7 @@ pub(super) fn geometry_read_in_lane(
 /// The `length` of a receiver that is no array or string (`FieldPlan::Length`): an arguments
 /// object's or a user function's own data `length`, else a typed view's intrinsic geometry
 /// (`Vm::typed_array_geometry_read_inline`); `None` for any other receiver.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn length_read(vm: &mut Vm, receiver: Value) -> Option<Value> {
     let atom = vm.atom.length;
     vm.arguments_object_length(receiver)
@@ -62,7 +62,7 @@ pub(super) fn field_site_tier_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context and `i` the nested record at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn nested_hit_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -85,7 +85,7 @@ pub(super) unsafe fn nested_hit_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context and `i` a nested record of it naming `site`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn nested_hinted_first_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -101,7 +101,7 @@ pub(super) unsafe fn nested_hinted_first_in_lane(
 
 /// A nested site's read of `base` where both steps hit primary own entries
 /// (`Vm::nested_field_without_guest`), which runs no guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn nested_own_field_hit(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -119,7 +119,7 @@ pub(crate) fn nested_own_field_hit(
 
 /// A nested site's last step from `first`, the first step's value: none, an array's or a
 /// string's own `length`, or the second step's primary own entry.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nested_last_step(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -242,7 +242,7 @@ pub(super) const fn nested_mode(
 }
 
 /// The second hop and base `nested_mode` packed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn nested_mode_parts(
     mode: u64,
 ) -> (u32, u16, quench_runtime::bytecode::FieldBase) {

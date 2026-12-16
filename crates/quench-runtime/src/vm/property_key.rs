@@ -27,7 +27,7 @@ pub enum PropertyKey {
 /// generic lookup, where a derived hash wrote the discriminant and each field in turn. Equal
 /// keys write equal words; distinct keys may share one, as any hash allows.
 impl std::hash::Hash for PropertyKey {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(match *self {
             Self::String(atom) => u64::from(atom.raw()),
@@ -59,7 +59,7 @@ impl PropertyKey {
     /// The key's one-word image (K-ENTRY's key32): a string's atom below `1 << 30`, a
     /// symbol's record id with bit 30 set (symbols are records, so no slot index can name one). `None` for a private name and any key outside
     /// those ranges, which the fact table does not hold.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn key32(self) -> Option<u32> {
         const SYMBOL_CLASS: u32 = 1 << 30;
         match self {

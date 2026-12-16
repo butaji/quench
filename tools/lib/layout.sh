@@ -40,14 +40,37 @@ layout_install_packages() {
     (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund --silent)
 }
 
-# Resolve each embedding's text and constants against the same build.
-LAYOUT_FEATURES=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
-LAYOUT_HOST=(--locked --profile experiment -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
+# Keep the traced image, its map and the embedding on the same profile.
+# The measurement build links the default stencil layers, including for --no-jit.
+LAYOUT_PROFILE=${QUENCH_LAYOUT_PROFILE:-experiment}
+LAYOUT_BUILD=(--locked --profile "$LAYOUT_PROFILE")
+case "$LAYOUT_PROFILE" in
+    experiment) LAYOUT_FEATURES=(--no-default-features --features layers,lane,native-execution) ;;
+    measure) LAYOUT_FEATURES=() ;;
+    *) echo "unsupported layout profile: $LAYOUT_PROFILE" >&2; exit 2 ;;
+esac
+LAYOUT_FEATURES+=(--features quench-runtime/source,quench-layers/intl,quench-layers/wasm)
+LAYOUT_HOST=("${LAYOUT_BUILD[@]}" -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
 
-# Exercise argument decoding and a small data-dependent loop in each frontend.
+# Check each guest against an independent answer before adding any trace.
+layout_example() {
+    local host=$1 visit=$2 expected=$3 actual
+    shift 3
+    actual=$("$host" "$@") || return 1
+    if [[ "$actual" != "$expected" ]]; then
+        echo "layout fixture $* returned '$actual', expected '$expected'" >&2
+        return 1
+    fi
+    "$visit" "$@"
+}
+
+# The text trainer separates entry and execution. Data traces use one visitor
+# to keep the combined first-touch order across both kinds of work.
 layout_embedding() {
-    local visit=$1 guest
+    local host=$1 visit=$2 run=${3:-$2} guest
     for guest in lua js wat; do
-        "$visit" "tools/layout-corpus/embedding/gcd.$guest" 462 1071
+        layout_example "$host" "$visit" 21 "tools/layout-corpus/embedding/gcd.$guest" 462 1071 || return 1
+        layout_example "$host" "$run" 116144 "tools/layout-corpus/embedding/energy.$guest" 7 32 || return 1
+        layout_example "$host" "$run" 959 "tools/layout-corpus/embedding/pyramid.$guest" 4 17 || return 1
     done
 }

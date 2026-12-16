@@ -74,7 +74,7 @@ impl ProtoLink {
     pub(crate) const NULL: Self = Self(PROTO_NULL);
 
     /// The link naming `prototype`, an object or null (`Object::encode_proto`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn of(prototype: Value) -> Self {
         Self(Object::encode_proto(prototype))
     }
@@ -101,13 +101,13 @@ impl ProtoLink {
 
     /// The window link naming object record `id`; `None` past the object window, where the
     /// record's link (if it is a prototype) is an overflow link (`heap::prototypes`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn object_record(id: u32) -> Option<Self> {
         ((id as usize) < OBJECT_PROTO_WINDOW).then_some(Self(PROTO_OBJECT_RECORD_BASE + id))
     }
 
     /// The object record this link names, if it names one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn object_record_id(self) -> Option<u32> {
         // The object range starts at a power of two above its own power-of-two span, so a
         // link in it holds the record id in its low bits: a mask, which addresses the record
@@ -118,7 +118,7 @@ impl ProtoLink {
     }
 
     /// The prototype this link names, decoded (`Object::encode_proto`'s inverse).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn prototype(self) -> Value {
         match self.0 {
             PROTO_NULL => Value::NULL,

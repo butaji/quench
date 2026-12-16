@@ -5,19 +5,23 @@ use crate::staged::op_kind::{KindGroup, admitted, route, kind_types::*};
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_back_edge_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
-    super::dispatch::step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
+    admitted_arm!(
+        KIND,
+        BackEdge_,
+        guard_step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
+    )
 }
 
 /// A tier guard, or a taken back edge's poll and count (`step`): `Step::Value` where the proof holds,
 /// `Step::Unresolved` where the row leaves.
-#[inline(always)]
-pub(super) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(in crate::staged) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -30,7 +34,7 @@ pub(super) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// A declined guard and a kind outside the admitted set both leave the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn guard_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

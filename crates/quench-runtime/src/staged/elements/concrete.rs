@@ -14,7 +14,7 @@ use core::num::NonZeroU32;
 pub(in super::super) type Immediate = proof::ImmediateElement;
 
 /// The first use of a tagged value as an unlogged element.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in super::super) fn immediate(value: crate::Value) -> Option<Immediate> {
     Immediate::element(value, &FactEdge::at(EdgeEvent::Miss))
 }
@@ -25,7 +25,7 @@ pub(in super::super) fn immediate(value: crate::Value) -> Option<Immediate> {
 ///
 /// # Safety
 /// The backing is its array's own, alive, and holds `index`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_replace_element(
     values: *mut crate::Value,
     index: usize,
@@ -49,7 +49,7 @@ pub(crate) unsafe fn concrete_replace_element(
 ///
 /// # Safety
 /// As `concrete_replace_element`, for every index.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_replace_elements(
     backing: *mut crate::Value,
     first: isize,
@@ -89,7 +89,7 @@ pub unsafe fn concrete_replace_elements(
 /// nothing) leaves the append to the VM, which grows the backing. A reference passes the write
 /// barrier and a hole is no element, so neither is a word the row appends. This generic reading
 /// checks the array's ordinary elements once (`Heap::holds_ordinary_elements`); a proved row does not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_append_in_room(
     heap: &mut crate::heap::Heap,
     array: crate::Value,
@@ -105,13 +105,13 @@ pub(crate) fn concrete_append_in_room(
 }
 
 /// The interpreter's reading of `other`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_other(value: crate::Value) -> u32 {
     other(&mut Concrete::new(), value.to_bits()) as u32
 }
 
 /// The interpreter's reading of `recount`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_recount(others: u32, added: u32, removed: u32) -> u32 {
     recount(
         &mut Concrete::new(),
@@ -123,7 +123,7 @@ pub(crate) fn concrete_recount(others: u32, added: u32, removed: u32) -> u32 {
 
 /// The interpreter's reading of `dense_element` over `elements`.
 #[cfg(test)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_dense_element(
     elements: &[crate::Value],
     index: usize,
@@ -141,7 +141,7 @@ pub(crate) fn concrete_dense_element(
 
 /// The interpreter's reading of `array_length`: the `length` of the direct array `base` among the
 /// array records, as the int32 it reads as.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_array_length(
     heap: &crate::heap::Heap,
     base: crate::Value,
@@ -151,7 +151,7 @@ pub(crate) fn concrete_array_length(
 }
 
 /// `any_backing_element` on `Concrete`: the interpreter's read of element `index` of `base`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_record_element(
     heap: &crate::heap::Heap,
     base: crate::Value,

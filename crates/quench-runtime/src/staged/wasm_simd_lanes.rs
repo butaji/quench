@@ -47,31 +47,31 @@ const LANE_RATIO: u32 = 2;
 const SHUFFLE_INDEX_MASK: u8 = 31;
 
 /// `width`-bit lane mask, as a v128 value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn lane_mask(width: u32) -> u128 {
     u128::MAX >> (u128::BITS - width)
 }
 
 /// `width`-bit lane mask, as a scalar.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn mask64(width: u32) -> u64 {
     u64::MAX >> (u64::BITS - width)
 }
 
 /// The lanes of a `width`-bit lane in a v128 (a power of two; no division).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn lanes_of(width: u32) -> u32 {
     V128_BITS >> width.trailing_zeros()
 }
 
 /// Lane `index` of `bits`, `width` bits wide, zero-extended.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lane(bits: u128, width: u32, index: u8) -> u64 {
     ((bits >> (width * u32::from(index))) & lane_mask(width)) as u64
 }
 
 /// `bits` with lane `index` set to the low `width` bits of `value`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn replace(bits: u128, width: u32, index: u8, value: u64) -> u128 {
     let shift = width * u32::from(index);
     let mask = lane_mask(width);
@@ -79,14 +79,14 @@ pub(crate) fn replace(bits: u128, width: u32, index: u8, value: u64) -> u128 {
 }
 
 /// The `width`-bit lane `bits` holds, read as two's complement and sign-extended.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn signed(bits: u64, width: u32) -> i64 {
     let shift = u64::BITS - width;
     ((bits << shift) as i64) >> shift
 }
 
 /// The `width`-bit lane `bits` holds as an integer: signed when `sign`, else zero-extended.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn lane_as(bits: u64, width: u32, sign: bool) -> i64 {
     if sign {
         signed(bits, width)
@@ -97,13 +97,13 @@ fn lane_as(bits: u64, width: u32, sign: bool) -> i64 {
 
 /// All ones in a `width`-bit lane where `holds`, zero where not. Opaque in the stencil build, where
 /// the backend would otherwise gather sixteen byte masks through constant-pool shuffles.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn when(holds: bool, width: u32) -> u64 {
     opaque(if holds { mask64(width) } else { 0 })
 }
 
 /// `value` clamped to the `width`-bit lane's range (signed or unsigned), as the lane's bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn saturate(value: i64, width: u32, sign: bool) -> u64 {
     let (low, high) = if sign {
         let bound = 1i64 << (width - 1);
@@ -121,7 +121,7 @@ fn saturate(value: i64, width: u32, sign: bool) -> u64 {
 }
 
 /// Each lane of `bits` through `operation`, `width` bits wide.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn each(bits: u128, width: u32, operation: impl Fn(u64) -> u64) -> u128 {
     let mut result = 0;
     let mut index = 0;
@@ -134,7 +134,7 @@ fn each(bits: u128, width: u32, operation: impl Fn(u64) -> u64) -> u128 {
 }
 
 /// Each lane pair of `left` and `right` through `operation`, `width` bits wide.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn zip(left: u128, right: u128, width: u32, operation: impl Fn(u64, u64) -> u64) -> u128 {
     let mut result = 0;
     let mut index = 0;
@@ -152,46 +152,46 @@ fn zip(left: u128, right: u128, width: u32, operation: impl Fn(u64, u64) -> u64)
 }
 
 /// Each lane pair where `holds` is all ones, the rest zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn compare(left: u128, right: u128, width: u32, holds: impl Fn(u64, u64) -> bool) -> u128 {
     zip(
         left,
         right,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x, y| when(holds(x, y), width),
     )
 }
 
 /// Every lane set to `value`'s low `width` bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn splat(value: u64, width: u32) -> u128 {
     each(
         0,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| value,
     )
 }
 
 /// Each lane negated (wrapping).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn negate(bits: u128, width: u32) -> u128 {
     each(
         bits,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| 0u64.wrapping_sub(x),
     )
 }
 
 /// Each lane's magnitude (wrapping at the minimum).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn absolute(bits: u128, width: u32) -> u128 {
     each(
         bits,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| {
             if signed(x, width) < 0 {
                 0u64.wrapping_sub(x)
@@ -203,7 +203,7 @@ fn absolute(bits: u128, width: u32) -> u128 {
 }
 
 /// 1 where every lane is nonzero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn all_true(bits: u128, width: u32) -> u128 {
     let mut all = true;
     let mut index = 0;
@@ -215,7 +215,7 @@ fn all_true(bits: u128, width: u32) -> u128 {
 }
 
 /// Each lane's sign bit gathered into the low bits, lane 0 lowest.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bitmask(bits: u128, width: u32) -> u128 {
     let mut result: u128 = 0;
     let mut index = 0;
@@ -227,60 +227,60 @@ fn bitmask(bits: u128, width: u32) -> u128 {
 }
 
 /// Each byte's population count.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn population_count(bits: u128) -> u128 {
     each(
         bits,
         u8::BITS,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| u64::from(x.count_ones()),
     )
 }
 
 /// Each lane shifted left by `count` modulo the lane width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn shift_left(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
     each(
         bits,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| x << amount,
     )
 }
 
 /// Each lane shifted right, zero-filled, by `count` modulo the lane width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn shift_right_unsigned(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
     each(
         bits,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| x >> amount,
     )
 }
 
 /// Each lane shifted right, sign-filled, by `count` modulo the lane width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn shift_right_signed(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
     each(
         bits,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x| (signed(x, width) >> amount) as u64,
     )
 }
 
 /// Each lane's minimum (`greater` false) or maximum (`greater` true) of the pair.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn extrema(left: u128, right: u128, width: u32, sign: bool, greater: bool) -> u128 {
     zip(
         left,
         right,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x, y| {
             let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
             let keeps = if greater { a > b } else { a < b };
@@ -290,13 +290,13 @@ fn extrema(left: u128, right: u128, width: u32, sign: bool, greater: bool) -> u1
 }
 
 /// Each lane's saturating sum or difference of the pair.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn saturating(left: u128, right: u128, width: u32, sign: bool, subtract: bool) -> u128 {
     zip(
         left,
         right,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x, y| {
             let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
             saturate(if subtract { a - b } else { a + b }, width, sign)
@@ -305,25 +305,25 @@ fn saturating(left: u128, right: u128, width: u32, sign: bool, subtract: bool) -
 }
 
 /// Each lane's unsigned rounding average of the pair.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn average(left: u128, right: u128, width: u32) -> u128 {
     zip(
         left,
         right,
         width,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x, y| (x + y + 1) >> 1,
     )
 }
 
 /// Q15 fixed-point multiply with rounding and saturation, per i16 lane.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn q15(left: u128, right: u128) -> u128 {
     zip(
         left,
         right,
         I16_BITS,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |x, y| {
             let product = signed(x, I16_BITS) * signed(y, I16_BITS);
             saturate((product + Q15_ROUNDING) >> Q15_SHIFT, I16_BITS, true)
@@ -332,7 +332,7 @@ fn q15(left: u128, right: u128) -> u128 {
 }
 
 /// `indices`' sixteen bytes select from `bits`; an index of 16 or more selects zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
@@ -352,7 +352,7 @@ pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
 /// `left` and `right`'s bytes, `left` first, selected by `indices` (each taken modulo 32): an index
 /// below 16 names a byte of `left`, the rest of `right`. The bytes are indexed, not shifted out of
 /// the 128-bit words, so each selected byte is one load.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn shuffle(left: u128, right: u128, indices: [u8; crate::wasm::V128_BYTES]) -> u128 {
     let sources = [left.to_le_bytes(), right.to_le_bytes()];
     let mut bytes = [0u8; crate::wasm::V128_BYTES];
@@ -367,7 +367,7 @@ pub(crate) fn shuffle(left: u128, right: u128, indices: [u8; crate::wasm::V128_B
 
 /// Each source lane (`source` bits wide) converted by the scalar rule into a `result`-bit lane; the
 /// lanes past the conversion's count stay zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn convert_lanes(bits: u128, operator: Conversion, source: u32, result: u32) -> u128 {
     let count = lanes_of(if source > result { source } else { result });
     let mut out = 0;
@@ -399,7 +399,7 @@ macro_rules! define_simd_operators {
 
             /// The operator whose tag is `tag`, in a const context (a row's OP folds to it).
             #[cfg(stencil_build)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) const fn from_tag(tag: u32) -> Option<Self> {
                 let mut index = 0;
                 while index < Self::ALL.len() {
@@ -413,7 +413,7 @@ macro_rules! define_simd_operators {
 
             /// The operator on `left` and `right` (a scalar's bits in the low bits), with `lane` its
             /// lane immediate (zero for an operator without one): the result's bits.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn bits(self, left: u128, right: u128, lane: u8) -> u128 {
                 match self {
                     $(Self::$name => {

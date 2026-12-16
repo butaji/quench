@@ -25,7 +25,7 @@ pub enum Call {
 
 #[cfg(not(stencil_build))]
 impl Call {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(op: Op) -> Option<Self> {
         match op.class() {
             Class::CallKnown => Some(Self::Known),
@@ -90,7 +90,7 @@ pub trait WasmTable: WasmStage {
 /// only where they differ, and traps in the same order. `null` is the canonical null signature's
 /// word, which the caller names (a stencil's cold path never reaches it, see `unless_equal`).
 /// The result is the reference and the element's row, read once after the checks.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn indirect_target_word<S: WasmTable>(
     stage: &mut S,
     index: S::Word,
@@ -105,7 +105,7 @@ pub(crate) fn indirect_target_word<S: WasmTable>(
     let accepted = stage.unless_equal(
         signature,
         expected,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let uninitialized = stage.operate(Binary::Equal, Width::I64, signature, null);
             stage.trap_when(uninitialized, WasmTrap::UninitializedElement)?;
@@ -120,7 +120,7 @@ pub(crate) fn indirect_target_word<S: WasmTable>(
 
 /// `indirect_target_word` over the canonical signature the program's type names.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn indirect_target<S: WasmTable>(
     stage: &mut S,
     index: S::Word,
@@ -190,7 +190,7 @@ pub(crate) trait WasmCall: WasmStage {
 
 /// After any call that may reach the VM or run another function: the memory is reloaded, then the
 /// status is checked (a nonzero status leaves).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn finish_call<S: WasmCall>(
     stage: &mut S,
@@ -204,7 +204,7 @@ pub(crate) fn finish_call<S: WasmCall>(
 /// A compiled Wasm function's call (`call` row, or `call_keep` when `RELOAD` is false): its entry,
 /// then the memory's reload (`finish_call`), or its restore where the callee cannot have grown the
 /// memory (`restore_memory`), then the status check. `length_at` is read only when reloading.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn call_entry<S: WasmCall, const RELOAD: bool>(
     stage: &mut S,
@@ -223,7 +223,7 @@ pub(crate) fn call_entry<S: WasmCall, const RELOAD: bool>(
 }
 
 /// A call of a defined function through the VM (`call_vm` row), then `finish_call`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn call_defined<S: WasmCall>(
     stage: &mut S,
@@ -239,7 +239,7 @@ pub(crate) fn call_defined<S: WasmCall>(
 
 /// The indirect call's slow path: the VM resolves the reference, relates its signature and calls
 /// it, then `finish_call`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn call_reference<S: WasmCall>(
     stage: &mut S,
@@ -255,7 +255,7 @@ pub(crate) fn call_reference<S: WasmCall>(
 
 /// A table operation's callout (`callout` row), then `finish_call`; a `wrap` result is an i32, so
 /// its word is zero-extended from its low 32 bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn call_table_op<S: WasmCall>(
     stage: &mut S,
@@ -279,7 +279,7 @@ pub(crate) fn call_table_op<S: WasmCall>(
 
 /// The allocating step (`gc_allocate` row): its status is checked, then a step with a result
 /// writes it to `destination`. No memory reload: the step runs no interpreter code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn allocate_step<S: WasmCall>(
     stage: &mut S,

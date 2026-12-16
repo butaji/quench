@@ -21,7 +21,7 @@ const WIDE_SPACE_UNITS: [u64; 5] = [0x1680, 0x202F, 0x205F, 0x3000, 0xFEFF];
 /// Whether the code unit `unit` is ECMAScript WhiteSpace or LineTerminator (what `trim` strips):
 /// U+0009..U+000D, U+0020, U+00A0, and, of a wide string, U+1680, U+2000..U+200A, U+2028, U+2029,
 /// U+202F, U+205F, U+3000 and U+FEFF. A narrow unit is at most U+00FF, so it tests the first three.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn is_trim_space<S: Stage>(stage: &mut S, width: UnitWidth, unit: S::Word) -> S::Cond {
     let in_range = |stage: &mut S, first: u64, count: u64| {
         let offset = stage.add_imm(unit, first.wrapping_neg());
@@ -51,7 +51,7 @@ pub fn is_trim_space<S: Stage>(stage: &mut S, width: UnitWidth, unit: S::Word) -
 /// The units `trim` keeps of the flat string of `width` at `units`, `length` long: the start and end
 /// left once the whitespace (`is_trim_space`) at the chosen ends is stripped. `trimStart` keeps the
 /// end, `trimEnd` the start. The one body of `trim`, `trimStart` and `trimEnd` for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn trim_bounds<S: Stage>(
     stage: &mut S,
     width: UnitWidth,
@@ -84,19 +84,19 @@ fn leading_space_end<S: Stage>(
 ) -> S::Word {
     let [start] = stage.loop_words(
         [zero],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, [index]| {
             let inside = stage.ult(index, length);
             let space = stage.choose(
                 inside,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     let unit = code_unit(stage, width == UnitWidth::Wide, units, index);
                     let space = is_trim_space(stage, width, unit);
                     let (one, none) = (stage.constant(1), stage.constant(0));
                     stage.select(space, one, none)
                 },
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| stage.constant(0),
             );
             let more = stage.ne_imm(space, 0u64);
@@ -117,12 +117,12 @@ fn trailing_space_end<S: Stage>(
 ) -> S::Word {
     let [end] = stage.loop_words(
         [length],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, [end]| {
             let inside = stage.ult(start, end);
             let space = stage.choose(
                 inside,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     let last = stage.add_imm(end, u64::MAX);
                     let unit = code_unit(stage, width == UnitWidth::Wide, units, last);
@@ -130,7 +130,7 @@ fn trailing_space_end<S: Stage>(
                     let (one, none) = (stage.constant(1), stage.constant(0));
                     stage.select(space, one, none)
                 },
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| stage.constant(0),
             );
             let more = stage.ne_imm(space, 0u64);

@@ -36,7 +36,7 @@ pub trait ScriptReturn {
 /// The return with `value` of the running activation as one op, making no call: a running leaf
 /// of the caller's program completes, a plain frame pops its header. `None`, which changes
 /// nothing, for any other, which `step_activation_return_of` decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_return_one_op_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
@@ -51,7 +51,7 @@ pub fn step_return_one_op_of<S: ScriptReturn>(
 /// The return with `value` of the running script activation past its header: a run of plain frames
 /// that return their callee's completion (`return f()`) pops, which the run proved, and the
 /// outermost one's header returns; else the side record's completion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_return_past_header_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
@@ -66,7 +66,7 @@ pub fn step_return_past_header_of<S: ScriptReturn>(
 /// The return with `value` of a record past its one op (`step_return_one_op_of`): a leaf's record
 /// returns as the running activation does (`step_activation_return_of`), whose one op was the leaf
 /// header's; any other returns past its header, whose one op was its plain header.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_return_past_op_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
@@ -83,7 +83,7 @@ pub fn step_return_past_op_of<S: ScriptReturn>(
 /// activation a call that took no leaf entry made, so no leaf runs) the activation returns its header
 /// plainly, else past it (`step_return_past_header_of`). `None`, which changes nothing, leaves the
 /// completion to the general returns.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_activation_return_of<S: ScriptReturn>(
     stage: &mut S,
     value: S::Value,
@@ -159,7 +159,7 @@ pub trait ReturningChain {
 /// The outermost frame of the run the innermost one completes, each returning the completion of
 /// the call above it: how many lie above it, the frame, and whether the run crosses programs.
 /// A flagged completion, or a frame that is not a script one, declines it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn returning_chain<S: ReturningChain>(
     frames: impl Iterator<Item = Option<S::Frame>>,
 ) -> Option<(usize, S::Frame, bool)> {
@@ -183,7 +183,7 @@ pub fn returning_chain<S: ReturningChain>(
 /// the value: the inner ones drop, and the outermost returns as its completion says (across
 /// programs, or plainly, back in its caller's program where the run crossed).
 /// `None`, which changes nothing, leaves any other completion to the general returns.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_returning_chain_of<S: ReturningChain>(
     stage: &mut S,
     value: S::Value,
@@ -203,7 +203,7 @@ pub fn step_returning_chain_of<S: ReturningChain>(
 /// The return with `value` of another program's activation, which enters its caller's program:
 /// a plain frame crosses by its header's flag, so one without it declines before its side record
 /// is read. `None`, which changes nothing, for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_cross_return_of<S: ReturningChain>(
     stage: &mut S,
     value: S::Value,

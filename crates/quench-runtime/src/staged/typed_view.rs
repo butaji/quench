@@ -48,7 +48,7 @@ impl ViewAccess {
 }
 
 /// The record of the typed array `base`: `None` (leaving at `miss`) for any other value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn view_record<S: Stage>(
     stage: &mut S,
     records: TypedRecords<S::Word>,
@@ -76,7 +76,7 @@ pub(crate) fn view_record<S: Stage>(
 /// The view of the typed array `base`, proved for `access`: `None` (leaving at `miss`) for any
 /// other value, another kind than the one asked, a stale or detached record, or (to store) bytes
 /// another buffer shares. A fixed kind is `prove_viewed`'s proof; any kind dispatches on the record's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn prove_typed_view<S: Stage>(
     stage: &mut S,
     records: TypedRecords<S::Word>,
@@ -101,7 +101,7 @@ pub fn prove_typed_view<S: Stage>(
 /// The one guard of a typed array's view of kind `native`: the record of `base` (`view_record`)
 /// is of that kind, current, attached and (to store) unshared. Its proof (`Viewed`) is what the
 /// rows take; a code dependency keeps it past a call (`HeldViews`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn prove_viewed<S: Stage>(
     stage: &mut S,
     records: TypedRecords<S::Word>,
@@ -117,7 +117,7 @@ pub fn prove_viewed<S: Stage>(
 /// The address and count the record of `base` publishes, where it is of kind `kind` (a
 /// `TypedArrayKind`'s discriminant, or `NO_KIND` for a DataView: `data_view::prove_data_view`),
 /// current, attached and (to store) unshared: every view's one guard.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn kind_view<S: Stage>(
     stage: &mut S,
     records: TypedRecords<S::Word>,
@@ -135,7 +135,7 @@ pub(super) fn kind_view<S: Stage>(
 
 /// The address and count `record` publishes, where its stamp is the current relocation count, it
 /// is attached and (to store) its bytes are its own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn attached_view<S: Stage>(
     stage: &mut S,
     records: TypedRecords<S::Word>,
@@ -173,7 +173,7 @@ fn attached_view<S: Stage>(
 /// without a frame; `None` for any other value, a record the VM has not published (or has
 /// withdrawn) or one whose published address is stale.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_typed_view(
     directory: (*const usize, usize),
     base: crate::Value,
@@ -186,7 +186,7 @@ concrete_projection!(
     /// and whether it stores), among the record pages of `directory_pages`: the element row's proof
     /// without a frame, a store's `unshared` test included.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_typed_access(
         directory_pages: (*const usize, usize),
         base: crate::Value,
@@ -196,7 +196,7 @@ concrete_projection!(
 
 /// `concrete_typed_access`'s view on `Concrete`, over the record pages of `directory_pages`.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn typed_access_of(
     (directory, pages): (*const usize, usize),
     base: crate::Value,
@@ -214,7 +214,7 @@ fn typed_access_of(
 /// The interpreter's Number (an `f64`'s bits) at element `index` of `view`: the element row
 /// without a frame; `None` for a kind without a native element or an index past the elements.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_typed_read(view: TypedView<u64>, index: usize) -> Option<u64> {
     typed_read(&mut Concrete::new(), view, index as u64, ())
 }
@@ -223,7 +223,7 @@ pub(crate) fn concrete_typed_read(view: TypedView<u64>, index: usize) -> Option<
 /// `little_endian` order: the bounds check and the element's read (`element_number`). The fast
 /// path and the native DataView get are this one body. `None` past the bytes.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn data_view_get(
     bytes: &[u8],
     index: usize,
@@ -237,7 +237,7 @@ pub(crate) fn data_view_get(
 /// `data_view_get`'s set: the Number `number` written as the element `kind` at byte `index` of
 /// `bytes` (`store_element_number`). `None` past the bytes, writing nothing.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn data_view_set(
     bytes: &mut [u8],
     index: usize,
@@ -253,7 +253,7 @@ pub(crate) fn data_view_set(
 /// The unsigned `width`-byte field at byte `index` of `bytes`, in `little_endian` order: a DataView
 /// BigInt element's bits (`field_bits`). `None` past the bytes.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn data_view_bits(
     bytes: &[u8],
     index: usize,
@@ -267,7 +267,7 @@ pub(crate) fn data_view_bits(
 /// `data_view_bits`' set: the low `width` bytes of `bits` at byte `index` of `bytes`
 /// (`store_field_bits`). `None` past the bytes, writing nothing.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn data_view_store_bits(
     bytes: &mut [u8],
     index: usize,

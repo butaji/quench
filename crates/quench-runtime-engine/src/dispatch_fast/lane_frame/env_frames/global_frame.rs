@@ -4,7 +4,7 @@ use super::*;
 /// The by-name load's binding as the row asks for it: the global `undefined` is a constant; any
 /// other is the lane's own read (`GlobalFrame::global_read`) of what its record resolved.
 impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for LaneFrame<ACC> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.host.and_then(|host| host.name) {
             Some(NameBinding::Undefined) => GlobalBinding::Constant(Value::UNDEFINED),
@@ -12,7 +12,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_constant(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -23,7 +23,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
         Some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_read(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -45,7 +45,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
 
     /// `LoadNameTypeof`'s read of the name: the binding's value, where the binding answers it. An
     /// absent name answers nothing, which the row's miss settles (`typeof` reads it as `undefined`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_typeof(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -64,7 +64,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
         self.registers.set(destination, value);
         Some(())
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_write(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -79,7 +79,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
     }
 
     /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_lexical_declared(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -92,7 +92,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for La
     }
 
     /// A non-initializing `StoreGlobalLexical`'s write in the lane context (`global_lexical_assign_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_lexical_assign(
         &mut self,
         _stage: &mut Concrete<Arenas>,

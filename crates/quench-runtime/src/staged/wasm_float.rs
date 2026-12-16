@@ -67,7 +67,7 @@ pub(crate) const fn is_float_comparison(operator: FloatBinary) -> bool {
 
 /// `operator` on `left` and `right`: an extremum with a NaN operand is the canonical NaN. The
 /// one place that rule is written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn float_binary<S: WasmStage>(
     stage: &mut S,
     operator: FloatBinary,
@@ -86,7 +86,7 @@ pub fn float_binary<S: WasmStage>(
 
 /// `operator` on `value`: a truncation to integer traps on a NaN, then outside the integers'
 /// range. The one place these rules are written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn convert<S: WasmStage>(
     stage: &mut S,
     operator: ScalarConversionOperator,
@@ -186,13 +186,13 @@ mod operation {
 
     /// Whether opcode `op` is a raw f64 operator (`staged::raw_representation`): the raw and boxed forms
     /// share every rule, and differ only in the f64 representation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn raw_float(op: Op) -> bool {
         crate::staged::raw_representation(op)
     }
 
     /// The representation a scalar of type `ty` takes, raw where the operator is raw.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn rep_of(ty: WasmType, raw: bool) -> WasmRep {
         match ty {
             WasmType::I32 | WasmType::F32 => WasmRep::Int32,
@@ -204,7 +204,7 @@ mod operation {
     impl WasmFloatOperation {
         /// The float operation `instruction` denotes: its operator is the tag of `WasmOperation::of`,
         /// and `WasmSelect`'s condition is the first register of its immediate pair.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
             match instruction.op().wasm_float_route() {
                 WasmFloatRoute::WasmSelect => {
@@ -222,7 +222,7 @@ mod operation {
         }
 
         /// The float or conversion record `op` denotes: its operator is `WasmOperation::of`'s.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn decode_scalar(instruction: WideInstruction, op: Op) -> Option<Self> {
             let (destination, b) = (instruction.register_a(), instruction.register_b());
             let raw = raw_float(op);
@@ -256,7 +256,7 @@ mod operation {
     type Computed = (Register, u64, WasmRep);
 
     /// `Binary`: the operands in their representation, `float_binary`'s word (a comparison's flag).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -286,7 +286,7 @@ mod operation {
     }
 
     /// `Unary`: the machine's float operator on its source.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -312,7 +312,7 @@ mod operation {
     }
 
     /// `Convert`: the scalar conversion, a trap leaves at the miss edge.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn computed_convert<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -332,7 +332,7 @@ mod operation {
     }
 
     /// `Select`: the condition's word chooses between the tagged values, copied as they are.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn computed_select<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -360,7 +360,7 @@ mod operation {
     /// Run `operation` on the interpreter's frame: the Wasm rules over machine words, read and
     /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
     /// at the miss edge (`Step::Unresolved`), where the general path decides.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,

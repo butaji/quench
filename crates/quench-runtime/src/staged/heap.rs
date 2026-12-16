@@ -15,7 +15,7 @@ use sites::site_step_of;
 
 /// The heap operations: literal allocation, the host helpers and element access. A frame with
 /// no heap for the operation leaves it `Unresolved` for its host path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -42,7 +42,7 @@ pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 }
 
 /// The step of an operation whose frame answer defined `word`; a declined answer leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn defined_step<W, C>(word: W, done: Option<()>) -> Step<W, C> {
     match done {
         Some(()) => Step::Value(word),
@@ -51,7 +51,7 @@ fn defined_step<W, C>(word: W, done: Option<()>) -> Step<W, C> {
 }
 
 /// An allocation row over a frame's heap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn allocation_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -64,7 +64,7 @@ fn allocation_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
 }
 
 /// Run a decoded allocation, consuming its proof once.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn allocation_row<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -79,7 +79,7 @@ pub(super) fn allocation_row<S: Stage, F: AllocationFrame<S>>(
 }
 
 /// `allocation_step_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn allocation_step<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -89,7 +89,7 @@ pub(super) fn allocation_step<S: Stage, F: AllocationFrame<S>>(
 }
 
 /// An array literal's element definition over a frame's definer (`AllocationFrame::define_element`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_define_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -109,7 +109,7 @@ fn element_define_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
 }
 
 /// `element_define_step_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn element_define_step<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -119,7 +119,7 @@ pub(super) fn element_define_step<S: Stage, F: AllocationFrame<S>>(
 }
 
 /// A host helper callout (the element store's helper) over the frame's proof.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn helper_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,7 +136,7 @@ fn helper_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
 }
 
 /// The element store's index-set helper: the stored value is the word it defines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn index_set_helper_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -156,7 +156,7 @@ fn index_set_helper_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// A field store that missed its shape: the stored value is the word it defines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn field_store_miss_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -177,7 +177,7 @@ fn field_store_miss_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// A dense element write over a frame's view proof.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn index_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

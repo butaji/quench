@@ -35,7 +35,7 @@ pub struct Edge<W> {
 /// bit: the site recorded it from an extensible, unfrozen object), plain storage (no extras, so it never was a prototype and no
 /// shape reader or method cache can name it) and an open store gate (no slot representation
 /// observes the write, no barrier log is due). Answers the payload word the storage reads from.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admitted<S: Stage>(
     stage: &mut S,
     space: StagedRecordSpace,
@@ -50,7 +50,7 @@ pub(super) fn admitted<S: Stage>(
 
 /// `admitted`, gated by the barrier's log alone where `HELD` (`Stage::held_store_gate`): the
 /// slot's observed type already holds the value, so slot observation would see nothing of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn admitted_gated<S: Stage, const HELD: bool>(
     stage: &mut S,
     space: StagedRecordSpace,
@@ -88,7 +88,7 @@ fn admitted_gated<S: Stage, const HELD: bool>(
 /// is `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
 /// reader sees a shape without its slot; the transition retires no shape reader because only an
 /// object with extras, which a prototype or holder has, is read through one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn write_added<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -122,7 +122,7 @@ pub(super) fn write_added<S: ArenaStage>(
 /// store gate admits the write and `form` holds its values; `None` (leaving at `miss`, before any
 /// write) otherwise. Where `HELD`, the after-shape's slot observation already holds the value
 /// (`Heap::add_observation_holds`), so the barrier's log alone gates the write (`admitted_gated`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
     stage: &mut S,
     record: S::Word,
@@ -149,7 +149,7 @@ pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
 /// a Stable fact for exactly that prototype) the object's prototype link is it. The chain's own
 /// shapes are not read: a change to the layout of a prototype on it retires the code
 /// (`Heap::record_prototype_chain`), so only what varies per receiver, its link, is tested.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn site_add<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,

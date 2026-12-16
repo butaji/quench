@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Allocation watermark immediately after materializing the program constants.
+/// Consumed before host initialization, only on a successful builtin install.
+pub(crate) struct BuiltinStart(usize);
+
 impl Heap {
     /// Counts collections; a slot index names the same cell for as long as this is unchanged.
     #[inline]
@@ -31,7 +35,7 @@ impl Heap {
     /// The string operations that make it allocate or return through the places that call
     /// this (generic allocation, native and host calls, each collection); safepoints, which
     /// run far more often, never pay for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn charge_materialized_text(&mut self) {
         let text = crate::vm::wtf16::take_materialized_text();
         if text != crate::vm::wtf16::MaterializedText::default() {
@@ -52,9 +56,30 @@ impl Heap {
     /// Makes a collection due at the next safepoint, through a shared heap.
     #[inline]
     pub(crate) fn request_collection(&self) {
-        self.collect_at
-            .set(self.collect_at.get().min(self.allocated));
+        // Zero stays due even if the initial allocation budget is still being
+        // planned. A request made after crossing the floor must survive too.
+        self.collect_at.set(0);
     }
+    pub(crate) fn begin_builtins(&self) -> BuiltinStart {
+        BuiltinStart(self.allocated)
+    }
+
+    /// The first young interval starts with a realm's resident builtins. Give
+    /// them at most one policy floor of headroom, leaving constants and host
+    /// allocations charged. Keep the actual allocation and survival ledgers
+    /// intact. An explicit request or an intervening collection owns its trigger.
+    pub(crate) fn finish_builtins(&mut self, start: BuiltinStart) {
+        let installed = self.allocated.saturating_sub(start.0);
+        if installed == 0 || self.collections != 0 {
+            return;
+        }
+        let pacing = self.pacing();
+        let floor = pacing.minimum_young;
+        if self.collect_at.get() == floor {
+            self.set_young_budget((floor + installed.min(floor)).min(pacing.maximum_young));
+        }
+    }
+
     /// The weight charged since the heap began: unchanged across a call that allocated nothing.
     #[inline]
     pub fn allocated_weight(&self) -> usize {

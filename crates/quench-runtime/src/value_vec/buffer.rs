@@ -69,7 +69,7 @@ impl Default for PropertyBuffer {
 
 impl Deref for PropertyBuffer {
     type Target = [Value];
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[Value] {
         // SAFETY: every slot below length is initialized and accessible, even
         // when a reservation has inaccessible pages beyond capacity.
@@ -78,7 +78,7 @@ impl Deref for PropertyBuffer {
 }
 
 impl DerefMut for PropertyBuffer {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [Value] {
         // SAFETY: as above, with exclusive access inherited from the buffer.
         unsafe { std::slice::from_raw_parts_mut(self.head.base.as_ptr(), self.head.length) }

@@ -25,7 +25,7 @@ impl Family for IteratorRecords {
 
 /// The record of the direct iterator `iterator` among the iterator records, which must be present:
 /// else leave at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn iterator_record<S: ArenaStage>(
     stage: &mut S,
     iterator: S::Word,
@@ -43,7 +43,7 @@ fn iterator_record<S: ArenaStage>(
 /// The low half of the position of the iterator record `record`, where it steps an array's values,
 /// is not done, and its position fits that half (an array's dense backing never passes it): else
 /// leave at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     let at = Region::Records.mutable();
     let kind = stage.load_u8(at, record, ITERATOR.kind_offset as i32);
@@ -65,7 +65,7 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 /// without extras with a wide backing (among the array records: no indexed descriptor,
 /// arguments map, sparse or encoded elements) and a present element at its position. Anything else leaves at `miss` before any
 /// write: the general step decides it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn array_values_next<S: ArenaStage>(
     stage: &mut S,
     (iterator, method, next): (S::Word, S::Word, S::Word),
@@ -99,7 +99,7 @@ pub(crate) fn array_values_next<S: ArenaStage>(
 concrete_projection!(
     /// The interpreter's reading of `array_values_next` over the iterator and array records of `heap`;
     /// `None` leaves the step to the general one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_array_values_next(
         heap: &crate::heap::Heap,
         values: (crate::Value, crate::Value, crate::Value),
@@ -107,7 +107,7 @@ concrete_projection!(
 );
 
 /// `array_values_next` on the interpreter's `Concrete` reading of `heap`'s records.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_values_next_of(
     heap: &crate::heap::Heap,
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),

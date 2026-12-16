@@ -87,7 +87,7 @@ impl Vm {
 
     /// The `then` a resolution reads from promise `value` (`PromiseThenMemo`), where the memo
     /// holds for it: one layout compare, its watch's flag and a cell's instead of the read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
         let memo = self.shape.promise_then_memo.borrow();
         let memo = memo.as_ref()?;

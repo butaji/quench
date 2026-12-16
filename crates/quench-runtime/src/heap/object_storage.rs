@@ -27,7 +27,7 @@ impl Heap {
 
     /// Inline into the literal-pair paths (`Vm::object_pair`): as a call, its frame cost ~21
     /// Ir of the ~120 an allocation took.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_object_pair(
         &mut self,
         proto: Value,

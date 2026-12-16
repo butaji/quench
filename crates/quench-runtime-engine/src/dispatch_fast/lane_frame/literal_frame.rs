@@ -17,28 +17,28 @@ macro_rules! value_frame_steps {
             Boxing::Value
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, fact: Boxing) {
             self.registers.set(register, fact.boxed(value, false));
         }
 
         /// A value row reads no `this`: the frame holds none.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
             Value::DELETED.to_bits()
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
             self.write(stage, destination, this, Boxing::Value);
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, Boxing) {
             (constant.value.to_bits(), Boxing::Value)
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
             LaneControl::branch(condition)
         }
@@ -48,7 +48,7 @@ macro_rules! value_frame_steps {
             LaneControl::Edge(Edge::Target)
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, Boxing) {
             (Value::boolean(condition).to_bits(), Boxing::Value)
         }
@@ -76,7 +76,7 @@ pub(crate) const fn literal_row(op: Op) -> bool {
 }
 
 /// The step of opcode `OP`'s literal row (`RowStep::Literal`) at the record `ip`, over its own frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -102,12 +102,12 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
 impl<const ACC: u8, const FLAG: u8> Frame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     value_frame_steps!();
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         carried_value::<ACC>(self.registers, self.view, self.accumulated, register).to_bits()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truthiness(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         Value::from_bits(self.read(stage, register)).truthiness()
     }
@@ -116,7 +116,7 @@ impl<const ACC: u8, const FLAG: u8> Frame<Concrete<Arenas>> for LiteralFrame<ACC
 impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     /// The value made in the lane context (`allocation_in_lane`); a window's closure over the window's scope
     /// (`ScopeReads::closure`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn allocate_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -133,7 +133,7 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for Litera
     }
 
     /// The VM's definition into the literal's fresh hole (`define_element_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn define_element(
         &mut self,
         _stage: &mut Concrete<Arenas>,

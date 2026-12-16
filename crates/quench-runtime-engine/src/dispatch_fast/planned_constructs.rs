@@ -25,7 +25,7 @@ pub(super) struct LaneReturnedConstruct {
 
 /// The lane's construct admission (`ConstructGate`): its run's script calls and constructions, and no
 /// construction pending.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn lane_construct_gate(cx: *mut LaneContext) -> ConstructGate<u64> {
     // SAFETY: the running lane's context.
     let (calls, constructs) = unsafe { (hosts_script_calls_in_lane(cx), (*cx).script_constructs) };
@@ -41,12 +41,12 @@ impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstru
     type Out = ();
     type Declined = ();
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn gate(&mut self, _stage: &mut Concrete<Arenas>) -> Option<ConstructGate<u64>> {
         (!FULL).then(|| lane_construct_gate(self.cx))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn receiver(&mut self, _stage: &mut Concrete<Arenas>) -> Result<u64, ()> {
         let (vm, i) = (unsafe { vm(self.cx) }, unsafe { &*self.i });
         let planned = if FULL {
@@ -57,7 +57,7 @@ impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstru
         planned.map(Value::to_bits).ok_or(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn finish(&mut self, _stage: &mut Concrete<Arenas>, this: u64) {
         // Allocating the receiver can make a collection due.
         note_allocation(unsafe { vm(self.cx) });
@@ -69,12 +69,12 @@ impl PlannedConstruct<Concrete<Arenas>> for LaneReturnedConstruct {
     type Out = Resumed;
     type Declined = ();
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn gate(&mut self, _stage: &mut Concrete<Arenas>) -> Option<ConstructGate<u64>> {
         Some(lane_construct_gate(self.cx))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn receiver(&mut self, _stage: &mut Concrete<Arenas>) -> Result<u64, ()> {
         // SAFETY: `ip` is a record of the running view.
         let i = unsafe { &*self.ip };
@@ -84,7 +84,7 @@ impl PlannedConstruct<Concrete<Arenas>> for LaneReturnedConstruct {
         planned.flatten().map(Value::to_bits).ok_or(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn finish(&mut self, _stage: &mut Concrete<Arenas>, this: u64) -> Resumed {
         // Allocating the receiver can make a collection due.
         note_allocation(unsafe { vm(self.cx) });

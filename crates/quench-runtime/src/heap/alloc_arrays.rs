@@ -12,7 +12,7 @@ impl Heap {
     }
 
     /// Allocates `cell`. A cell is never an array: an array takes its record (`alloc_array`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc(&mut self, cell: Cell) -> Value {
         self.alloc_cell(cell)
     }
@@ -20,7 +20,7 @@ impl Heap {
     /// A new array record of `object`, admitted and charged as any allocation (its element
     /// storage through `charge_payload_allocation`). The array space holds
     /// `ARRAY_RECORD_CAPACITY` (2^30) records, so a full space is a panic.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_array(&mut self, object: ArrayObject) -> Value {
         let prototype = object.proto();
         self.admit_object_contents(&object);
@@ -34,14 +34,14 @@ impl Heap {
     }
 
     /// A new array of `values`, copied into a run of its own, of the object `Object::new(prototype)`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
         let elements = ArrayElements::from_slice(&mut self.element_arena, values);
         self.alloc_new_array(Object::new(prototype), elements)
     }
 
     /// `alloc_array` of `ArrayObject::new(object, elements)`, with the object's extras taken from the arena.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_new_array(&mut self, object: Object, elements: ArrayElements) -> Value {
         let array = self.new_array(object, elements);
         self.alloc_array(array)
@@ -59,7 +59,7 @@ impl Heap {
 
     /// `alloc_array` of a fresh array (`ArrayObject::fresh`) of `prototype` and `elements`,
     /// with the prototype as given rather than decoded back from the header.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
         let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
@@ -79,7 +79,7 @@ impl Heap {
     /// Places `object` in the array space once its slots are in the slot-type ledger: a fresh
     /// array (`ArrayObject::fresh`) has none to note, and `alloc_array` admitted the named
     /// properties of any other (an arguments object's) first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
         let bytes = array_payload_bytes(&object, &self.extras_arena, &self.element_arena);
@@ -95,7 +95,7 @@ impl Heap {
     /// A new array of `prototype`, with no properties, of the `len` elements `element` gives
     /// for each index, as a young run (`ArrayElements::young`) until a write or a collection
     /// makes it the array's own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_literal_array(
         &mut self,
         prototype: Value,
@@ -116,7 +116,7 @@ impl Heap {
     /// (`ArrayElements::double_holes`): `new Array(len)`, whose Numbers then store and load as
     /// their own bits. A hole reads `undefined` still, and a value that is no Number widens
     /// the backing once (`ArrayElements::make_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_holes_array(&mut self, prototype: Value, len: usize) -> Value {
         let elements = ArrayElements::double_holes(&mut self.element_arena, len);
         let object = self.fresh_array(prototype, elements);
@@ -125,7 +125,7 @@ impl Heap {
 
     /// A new array of `prototype`, with no properties, whose elements are the values of `parts`
     /// in order, copied once into a young run (`ArrayElements::young_from_parts`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_literal_array_from_parts(
         &mut self,
         prototype: Value,
@@ -143,14 +143,14 @@ impl Heap {
 
     /// The allocation ledger's charge for one cell owning `payload` bytes beyond its slot, of
     /// which `external` are external buffers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn charge_allocation(&mut self, payload: usize, external: usize) {
         self.charge_payload_allocation(payload);
         self.charge_external_growth(external);
     }
 
     /// `charge_allocation` of a cell that owns no external buffer, as an array.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn charge_payload_allocation(&mut self, payload: usize) {
         self.charge_materialized_text();
         let weight = 1 + payload / payload_unit();
@@ -160,7 +160,7 @@ impl Heap {
 
     /// The payload charge of an array record: its record's own unit is charged with its run
     /// (`RecordSpace::bump_id`), so only the payload weight moves per allocation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn charge_array_payload(&mut self, payload: usize) {
         self.charge_materialized_text();
         self.payload_bytes = self.payload_bytes.saturating_add(payload);
@@ -225,7 +225,7 @@ impl Heap {
 
     /// `alloc(Cell::BigInt(value))` without the dispatch on the cell's kind: a BigInt has no
     /// prototype, payload or external bytes, so its weight is one allocation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_bigint(&mut self, value: crate::bigint::JsBigInt) -> Value {
         self.allocated += 1;
         // A BigInt holds no weak entries.

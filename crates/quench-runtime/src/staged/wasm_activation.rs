@@ -138,7 +138,7 @@ pub enum NativeEntry<R> {
 /// is offered to the tiers (`offer_entry`), native code runs what they hold, and the caller resumes
 /// with its result or leaves. A tier that declines the run leaves the call to the interpreter: the
 /// lane activates it, the general loop pushes its frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn enter_native<S: WasmNativeEntry>(stage: &mut S, function: u32) -> NativeEntry<S::Resume> {
     if stage.returns_to_register() {
         return NativeEntry::Interpret;
@@ -165,7 +165,7 @@ pub enum EntryOffer<C> {
 
 impl<C> EntryOffer<C> {
     /// The offer with its code kept in `slot`, for the run that follows (`enter_compiled`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn keep(self, slot: &mut Option<C>) -> EntryOffer<()> {
         match self {
             Self::Held(code) => {
@@ -217,7 +217,7 @@ pub trait WasmEntryTiers {
 /// comes due; else a root tier's code; else one entry counted toward the function's own root
 /// compile, made where it comes due; else the interpreter. An interpreter that does not compile
 /// (the lane) leaves at a due compile, and the general loop, offered the same call, makes it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffer<T::Code> {
     if let Some(code) = tiers.whole(function) {
         return EntryOffer::Held(code);
@@ -242,7 +242,7 @@ pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffe
 
 /// The offer after a compile: a leave leaves, a made compile holds the code `held` finds, and
 /// otherwise the entry goes on (`None`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn offer_compiled<C>(compile: Compile, held: impl FnOnce() -> Option<C>) -> Option<EntryOffer<C>> {
     match compile {
         Compile::Leave => Some(EntryOffer::Leave),
@@ -273,7 +273,7 @@ pub(crate) fn call_import<S: WasmActivation>(stage: &mut S) -> Option<S::Resume>
 }
 
 /// Where a native run's outcome continues the caller.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn native_outcome<S: WasmNativeEntry>(stage: &mut S, native: NativeCall) -> Option<S::Resume> {
     match native {
         NativeCall::Declined => None,
@@ -328,7 +328,7 @@ pub trait WasmReturn {
 /// (no script completion, and a call that does not return its callee's completion): it pops, and
 /// its caller, Wasm, or JavaScript for an export's activation, resumes after the call with
 /// `value`, in its JavaScript form for an export. `None`, which changes nothing, for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_return_of<S: WasmReturn>(mut stage: S, value: S::Value) -> Option<S::Resume> {
     let (completes, result) = stage.innermost()?;
     if completes
@@ -354,7 +354,7 @@ pub fn step_wasm_return_of<S: WasmReturn>(mut stage: S, value: S::Value) -> Opti
 /// caller resumes after the call with the value's Wasm form, in its own program, instance and
 /// memory. A value whose conversion could run guest code or throw returns from the callee's
 /// frame, whose pending call converts it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_import_return_of<S: WasmReturn>(mut stage: S, ip: S::ReturnIp, value: S::Value) -> S::Resume {
     let import = stage.import();
     let Some(converted) = stage.import_value(import, value) else {
@@ -399,7 +399,7 @@ pub trait WasmExportCall {
 
 /// A JavaScript call of an exported Wasm function: where the lane admits it, a frameless
 /// activation of the export, else the export's frame. `None` leaves the call to the native.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_export_call_of<S: WasmExportCall>(stage: &mut S) -> Option<S::Resume> {
     if !stage.admits() {
         return None;
@@ -414,7 +414,7 @@ pub fn step_export_call_of<S: WasmExportCall>(stage: &mut S) -> Option<S::Resume
 /// The JavaScript number an import passes for a Wasm scalar argument of type `ty` whose word is
 /// `word`: an i32 or f32 as its number, an f64 as its bits (ToJSValue, which allocates nothing for
 /// these types). The lane reads the word from the register, which may be a Value's payload.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn import_argument(ty: WasmType, word: u64) -> f64 {
     match ty {
         WasmType::I32 => f64::from(word as u32 as i32),
@@ -427,7 +427,7 @@ pub fn import_argument(ty: WasmType, word: u64) -> f64 {
 /// result type `ty` (ToWebAssemblyValue of a Number): an i32 is its ToInt32, an f32 its rounding,
 /// an f64 itself. `None` for any other type, whose conversion is not of a Number alone. One body
 /// for the lane's import return and the general loop's (`Vm::js_to_wasm_value`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn import_result(ty: WasmType, number: f64) -> Option<crate::WasmValue> {
     match ty {
         WasmType::I32 => Some(crate::WasmValue::I32(

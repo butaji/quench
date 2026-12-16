@@ -10,10 +10,7 @@ use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
-use crate::staged::numeric::IntCaseOperation;
 use crate::vm::operations::equality_binary_operator;
-#[cfg(not(stencil_build))]
-use crate::vm::operations::equality_operator;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
@@ -29,102 +26,9 @@ pub(super) fn is_value_operand(operand: Operand) -> bool {
     )
 }
 
-#[cfg(not(stencil_build))]
-impl<W, P> Operation<W, P> {
-    #[cfg(not(stencil_build))]
-    /// The `Binary`, `ToPropertyKey` and `JumpBinaryFalse` operations of `decode`; `None` where a `Binary`
-    /// carries a result flag (`decode_completed` strips it first).
-    #[inline(always)]
-    pub fn decode_generic(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::ToPropertyKey => Self::PropertyKey {
-                destination: instruction.result_register(),
-                source: instruction.register_b(),
-            },
-            Op::Binary => return Self::decode_binary(instruction),
-            Op::JumpBinaryFalse => Self::decode_compare(instruction),
-            Op::IntCaseIndex => return Self::decode_int_case(instruction),
-            op => return Self::decode_binary_of(instruction, op.immediate_role().fixed_binary_operator()?),
-        })
-    }
-
-    #[cfg(not(stencil_build))]
-    /// `IntCaseIndex`: the case slot of register `c` among the `b` dense int labels from `imm`.
-    fn decode_int_case(instruction: WideInstruction) -> Option<Self> {
-        let count = instruction.element_count();
-        if count == 0 {
-            return None;
-        }
-        let minimum = instruction.imm() as i32;
-        let maximum = minimum.checked_add(i32::from(count) - 1)?;
-        Some(Self::Number(NumberOperation::IntCase(IntCaseOperation {
-            destination: instruction.result_register(),
-            source: crate::bytecode::Operand::register(instruction.register_c()),
-            minimum,
-            maximum,
-            count,
-        })))
-    }
-
-    /// `Binary`: an arithmetic, bitwise or relation operator as its Number operation
-    /// (`numeric::binary_operation`), equality as its own row, and any other operator the VM's.
-    /// Every operand kind decodes; whether a frame asks the VM for a record its words leave is
-    /// the frame's (`NumericFrame::general_operators`), not the decode's.
-    #[inline(always)]
-    fn decode_binary(instruction: WideInstruction) -> Option<Self> {
-        Self::decode_binary_of(instruction, instruction.binary_operator())
-    }
-
-    #[cfg(not(stencil_build))]
-    /// `decode_binary` of `instruction` under `operator`.
-    #[inline(always)]
-    fn decode_binary_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
-        if instruction.result_flags() != 0 {
-            return None;
-        }
-        let destination = instruction.result_register();
-        let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
-            return Some(Self::Number(number));
-        }
-        Some(
-            Self::equality_of(instruction, operator).unwrap_or(Self::Binary {
-                destination,
-                left,
-                right,
-                operator,
-            }),
-        )
-    }
-
-    /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
-    /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
-    /// `undefined`, a Boolean or an object). `None` for any other operator.
-    #[inline(always)]
-    pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
-        if instruction.op().immediate_role() != crate::bytecode::ImmediateRole::BinaryOperator {
-            return None;
-        }
-        Self::equality_of(instruction, instruction.binary_operator())
-    }
-
-    /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
-    #[inline(always)]
-    fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
-        let (strict, negated) = equality_operator(operator)?;
-        Some(Self::Equality {
-            destination: instruction.result_register(),
-            left: instruction.operand_b(),
-            right: instruction.operand_c(),
-            strict,
-            negated,
-        })
-    }
-}
-
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
 /// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,7 +40,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
 
 /// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
 /// the operator callouts, over the operator rows' frame capability alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -150,7 +54,7 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
 }
 
 /// The string conversion has its own primitive path before general unary dispatch.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unary_step<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -170,7 +74,7 @@ fn unary_step<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// First try equality in the stored representation, then the frame's general operator.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn binary_row<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -196,7 +100,7 @@ pub(super) fn binary_row<S: NumericStage, F: ArithFrame<S>>(
 /// `UNARY_ADD_OPERAND_STRING` of a string chain: a Number, a string or a primitive that is not a heap
 /// value is the operand itself; an object or symbol takes the VM's conversion.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -229,7 +133,7 @@ fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
 /// The runtime test of a string chain's operand: a string, or a primitive other than a heap value,
 /// passes; the frame's miss edge takes the rest.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -245,25 +149,19 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `undefined` into `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn void<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    let undefined = Constant {
-        value: Value::UNDEFINED,
-        ty: Type::UNDEFINED,
-        string_index: None,
-        argument: None,
-    };
-    let (value, fact) = frame.constant(stage, undefined);
+    let (value, fact) = frame.constant(stage, Constant::UNDEFINED);
     frame.write(stage, destination, value, fact);
     Step::Value(value)
 }
 
 /// A direct string `source` is its own key; any other value is the VM's conversion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -276,7 +174,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     let key = stage.choose_leaving(
         string,
         #[inline(always)] |_| Some(bits),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
@@ -287,7 +185,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
         return Step::Unresolved;
     };
     let fact = converted.unwrap_or_else(
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         || frame.fact(source),
     );
     frame.write(stage, destination, key, fact);
@@ -295,7 +193,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
 }
 
 /// Whether `bits` is `null` or `undefined`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let null = stage.eq_imm(bits, Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, Value::UNDEFINED.to_bits());

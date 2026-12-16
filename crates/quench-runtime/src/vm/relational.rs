@@ -307,7 +307,7 @@ impl Vm {
 
     /// The object of `value`, a heap object other than a proxy, whose prototype link
     /// `[[GetPrototypeOf]]` reads without running guest code.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ordinary_link_holder(&self, value: Value) -> Option<&crate::heap::Object> {
         if matches!(self.heap.get(value), Some(Cell::Proxy { .. })) {
             return None;
@@ -438,7 +438,7 @@ pub(super) fn instanceof_layout_index(shape: ShapeId) -> usize {
 }
 
 /// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn instanceof_holder_index(holder: Value) -> usize {
     holder
         .heap_index()

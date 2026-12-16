@@ -198,7 +198,7 @@ impl EntersCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
     type Bound = ();
     type Window = KeepingFill<u64>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let registers = unsafe { vm(self.cx) }
             .lane_stack
@@ -225,7 +225,7 @@ impl EntersCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entered(
         &mut self,
         _stage: &mut Concrete<Arenas>,

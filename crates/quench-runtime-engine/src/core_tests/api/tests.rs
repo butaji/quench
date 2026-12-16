@@ -315,3 +315,52 @@ fn indexed_properties_follow_live_slot_order_and_latest_attributes() {
     runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
     runtime.execute(&program).unwrap();
 }
+
+#[test]
+fn first_realm_and_replacement_install_the_same_roots_and_drain_jobs() {
+    use quench_runtime::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
+
+    let source = r#"
+        const obj = {x: 7};
+        console.log(typeof previous, typeof obj, typeof obj.x, obj.x);
+        Promise.resolve(obj).then(v => console.log(typeof v.x, v.x));
+    "#;
+    let program = Engine::specialize(source, "first.js").unwrap();
+    let fresh = TestHost::default();
+    EntryRuntime::run_script(
+        fresh.clone(),
+        &program,
+        ExecutionMode::Interpreted,
+        MemoryPolicy::MemoryFirst,
+        Teardown::Free,
+    ).unwrap();
+    assert_eq!(fresh.lines().as_slice(), ["undefined object number 7", "number 7"]);
+
+    let reused = TestHost::default();
+    let mut runtime = Runtime::new(reused.clone());
+    runtime.set_execution_mode(ExecutionMode::Interpreted);
+    runtime.set_memory_policy(MemoryPolicy::MemoryFirst);
+    let previous = Engine::specialize("var previous = {x: 'old'};", "old.js").unwrap();
+    runtime.execute(&previous).unwrap();
+    runtime.execute(&program).unwrap();
+    assert_eq!(reused.lines().as_slice(), fresh.lines().as_slice());
+}
+
+#[test]
+fn a_failed_first_entry_releases_its_host() {
+    use quench_runtime::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
+    use std::rc::Rc;
+
+    let state = Rc::new(());
+    let host = TestHost::default().with_state(state.clone());
+    let program = Engine::specialize("throw 17;", "failure.js").unwrap();
+    let result = EntryRuntime::run_script(
+        host,
+        &program,
+        ExecutionMode::Interpreted,
+        MemoryPolicy::MemoryFirst,
+        Teardown::Free,
+    );
+    assert!(result.is_err());
+    assert_eq!(Rc::strong_count(&state), 1);
+}

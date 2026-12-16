@@ -13,7 +13,7 @@ pub(super) fn referent_at(referents: &[Referent], index: usize) -> Referent {
 }
 
 impl ValueArena {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_prototype_shape_mutation(&mut self) {
         self.prototype_shape_mutations = self.prototype_shape_mutations.wrapping_add(1);
     }
@@ -122,7 +122,7 @@ impl ValueArena {
     /// Observes a write of `value`, whose referent is `referent`, to `slot` of an object of
     /// `shape`, where the shape holds the slot (an ordinary shape's; a dictionary's holds none of
     /// its own).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_shape_value(
         &mut self,
         shape: ShapeId,
@@ -195,7 +195,7 @@ impl ValueArena {
     }
 
     /// The type every value `slot` of `shape` holds is of, while tracking (`owner_types`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn slot_observation(&self, shape: ShapeId, slot: usize) -> SlotObservation {
         let owner = self.slot_owner(shape, slot).index();
         let referent = match self.owner_referents[owner] {
@@ -209,7 +209,7 @@ impl ValueArena {
     /// Whether `slot` of `shape`'s objects has an owner whose referent is already `Mixed`, which
     /// every join keeps (`join_owner_type`): a store then needs no referent read. An out-of-range
     /// slot answers false, as it has no owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn owner_mixed(&self, shape: ShapeId, slot: usize) -> bool {
         slot < self.shape_length(shape)
             && self.owner_referents[self.slot_owner(shape, slot).index()] == Referent::Mixed
@@ -237,7 +237,7 @@ impl ValueArena {
             .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_shape_transition(&mut self, previous: ShapeId, next: ShapeId) {
         if previous != next {
             // Retiring existing readers alone would let a later reader subscribe to
@@ -251,7 +251,7 @@ impl ValueArena {
 
     /// Joins `value`'s class and `referent` into `slot` of `shape`'s representation; whether it
     /// widened. Only a widening is out of line (`widen_owner`): an untracked store is the test alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_slot_value(
         &mut self,
         shape: ShapeId,
@@ -264,7 +264,7 @@ impl ValueArena {
 
     /// `note_slot_value` of a value whose class `class` is proved (`class_of`): the store edge
     /// proves it once and every join and admission reads the proof.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_slot_class(
         &mut self,
         shape: ShapeId,
@@ -304,7 +304,7 @@ impl ValueArena {
 
     /// Joins `incoming` into the slot type `owner` holds and `referent` into its referent; whether
     /// either widened. A widening of either retires the owner's readers (`widen_owner`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn join_owner_type(
         &mut self,
         owner: ShapeId,
@@ -333,7 +333,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// As for `get_unchecked`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn get_shaped(&self, vector: ValueVec, index: usize) -> Option<Value> {
         debug_assert!(!vector.has_inline_property_storage());
         if vector.is_dictionary() {

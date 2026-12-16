@@ -35,9 +35,12 @@ impl Slot {
 /// Which registers an open solve records before each instruction. This selects the int32 proofs a view asks for, and is
 /// not the backward per-register lattice of `demand` (`demand::Demand`), which the closed solve computes from the solve's frames.
 #[derive(Clone, Copy)]
-pub enum Demand {
+pub enum Demand<'live> {
     /// Plain records ask only about the two operands at an operator or comparison.
     Operands,
+    /// Operand proofs with whole-function liveness for this same instruction stream.
+    /// Only block inputs whose old value can reach a read contribute to the fixpoint.
+    LiveOperands(&'live crate::compile::liveness::RegisterMasks),
     /// A handler can enter between rows, and native exits can expose intermediate values.
     Frame,
 }
@@ -69,7 +72,7 @@ impl Int32Facts {
         &mut self,
         pc: usize,
         frame: &AbstractFrame,
-        demand: Demand,
+        demand: Demand<'_>,
         instruction: WideInstruction,
     ) {
         self.reached.insert(pc);
@@ -92,14 +95,14 @@ impl Int32Facts {
                     record(register, slot);
                 }
             }
-            Demand::Operands if reads_operator_operands(instruction) => {
+            Demand::Operands | Demand::LiveOperands(_) if reads_operator_operands(instruction) => {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
                     if let Some(register) = operand.register_index().map(Register::index) {
                         record(register, &frame.slots[register]);
                     }
                 }
             }
-            Demand::Operands => {}
+            Demand::Operands | Demand::LiveOperands(_) => {}
         }
     }
 

@@ -20,15 +20,15 @@ impl ThisRow {
         }
     }
 
-    pub(super) fn write_symbol(self, out: &mut String, args: DirectArgs, checked: bool) {
+    pub(super) fn write_symbol(self, out: &mut impl Write, args: DirectArgs, checked: bool) {
         let (argc, placed) = args.parts();
         write!(out, "call_direct_a{argc}_").unwrap();
-        out.push_str(self.names().0);
+        out.write_str(self.names().0).unwrap();
         if !checked {
-            out.push_str("_unchecked");
+            out.write_str("_unchecked").unwrap();
         }
         if !placed {
-            out.push_str("_window");
+            out.write_str("_window").unwrap();
         }
     }
 }

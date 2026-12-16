@@ -107,7 +107,7 @@ impl Vm {
     }
     /// Whether a property of `shape` may be an accessor: a dictionary shape keeps its
     /// attributes outside its transitions, any other knows from its chain (`ShapeFacts`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn shape_may_have_accessors(&self, shape: ShapeId) -> bool {
         let entry = &self.shapes[shape.index()];
         entry.is_dictionary() || entry.facts.accessors()
@@ -115,14 +115,14 @@ impl Vm {
     /// Whether a property of `shape` may be an accessor with a setter (`ShapeFacts::ACCESSOR_PAIRS`):
     /// a dictionary shape keeps its attributes outside its transitions, any other knows from
     /// its chain.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn shape_may_have_accessor_pairs(&self, shape: ShapeId) -> bool {
         let entry = &self.shapes[shape.index()];
         entry.is_dictionary() || entry.facts.accessor_pairs()
     }
     /// Whether a property of `shape` may be keyed by a symbol or private name (`ShapeFacts::HAS_SYMBOL_KEY`):
     /// a dictionary shape keeps its keys outside its transitions, any other knows from its chain.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn shape_may_have_symbol_keys(&self, shape: ShapeId) -> bool {
         let entry = &self.shapes[shape.index()];
         entry.facts.is_dictionary() || entry.facts.has_symbol_key()
@@ -144,7 +144,7 @@ impl Vm {
             self.append_shape(shape, ShapeTransition::Dictionary { trigger }, storage_len);
         self.heap.set_object_shape(object, dictionary_shape);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn property_attributes(
         &self,
         object: Value,
@@ -159,14 +159,14 @@ impl Vm {
     /// `object`'s own shape slot for `atom`: the slot `property_attributes` and `own_property`
     /// both resolve from its shape. A caller that reads both resolves it once and passes it to
     /// `property_attributes_at` and `own_property_at`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn own_shape_slot(&self, object: Value, atom: Atom) -> Option<SlotIndex> {
         self.object_data(object)
             .and_then(|data| self.shape_slot(data.shape(), atom))
     }
 
     /// `property_attributes` of `key` on `object` given its shape `slot` (`own_shape_slot`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn property_attributes_at(
         &self,
         object: Value,
@@ -196,7 +196,7 @@ impl Vm {
     }
     /// `object`'s attributes for `key` in the descriptor table, which an object only has
     /// entries in once marked (`Object::has_side_descriptors`); any other value is looked up.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn side_descriptor(
         &self,
         object: Value,
@@ -233,7 +233,7 @@ impl Vm {
     }
 
     /// `lacks_own_index` of a holder whose object `data` the caller has read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn object_lacks_own_index(
         &self,
         holder: Value,

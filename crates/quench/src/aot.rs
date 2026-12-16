@@ -5,11 +5,10 @@ use quench_runtime::{NativeImageSupport, Runtime};
 
 pub const BOOTSTRAP_ABI: u64 = crate::host::shared_vm::BOOTSTRAP_ABI;
 
-mod assets;
-pub(crate) use assets::ModuleAssetState;
-pub use assets::{
+pub use quench_node::module_assets::{
     EmbeddedImportResolution, EmbeddedModuleFile, EmbeddedModuleResolution, EmbeddedModuleSource,
-    EmbeddedModules, EmbeddedSourceView, ModuleAssets, ModuleFile, PreparedModuleSource,
+    EmbeddedModules, EmbeddedSourceView, ModuleAssetState, ModuleAssets, ModuleFile,
+    PreparedModuleSource,
 };
 mod graph;
 mod host_operations;

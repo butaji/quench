@@ -8,7 +8,7 @@ impl Vm {
     /// The add `cached_field_add_hit` makes for a lane: an ordinary record's cached add,
     /// without the specialization test (`Vm::admits_in_lane`) or the store probe before it. The
     /// caller proved `atom` eligible (`field_add_atom_eligible`) for the site.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_field_add_hit(
         &mut self,
         p: &ResidualProgram,
@@ -36,7 +36,7 @@ impl Vm {
     /// common path short; an add whose storage moves is made out of line
     /// (`Heap::record_property_add_moving`) and may allocate. `false` changes nothing and
     /// leaves the add to `primary_field_add_hit`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proved_field_add_hit(
         &mut self,
         object: Value,
@@ -66,7 +66,7 @@ impl Vm {
     /// one compare is the shape lookup and the receiver's admission (`Object::admits_cached_add`);
     /// the proof names the entry's prototype link (`FieldAddCache::proved_for`), since an entry
     /// proved again for another prototype keeps its layouts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_add_transition(
         &self,
         site: usize,
@@ -125,7 +125,7 @@ impl Vm {
     /// receiver's reserved run past its length's class (`Heap::record_property_append_reserved`,
     /// `preshaped_receiver`), else the add that moves storage or allocates
     /// (`Heap::record_property_add_moving`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn add_by_transition(
         &mut self,
         object: Value,
@@ -139,7 +139,7 @@ impl Vm {
         self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add_by_transition_step(
         &mut self,
         object: Value,
@@ -216,7 +216,7 @@ impl Vm {
     /// (`Transition::form`) cannot promise: a flat store and the after-layout's id, as every row
     /// add makes, where the append would derive the record's layout again. `false` changes
     /// nothing: no reservation's room, or a row that declines.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add_by_reserved_row(
         &mut self,
         record_id: u32,
@@ -261,7 +261,7 @@ impl Vm {
     /// `ordinary_define_shape` does. A plain append makes no call, as in
     /// `proved_field_add_hit`. `false` changes nothing and leaves the define to
     /// `define_field_cached`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// The write of `value` over the field `atom` that `object`, a receiver no code has seen yet,
     /// already holds as a default data property (a preshaped constant field, or an earlier
     /// initializer store's): what a later define or store of it makes there, the slot's plain
@@ -357,7 +357,7 @@ impl Vm {
     /// recorded other storage, as its constructor's first receiver, made before the count was
     /// learned, had. One way only, so receivers of both kinds never move the entry back and
     /// forth.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn adopts_wide_run_layout(layout: LayoutId, transition: Transition) -> bool {
         Object::layout_is_wide_run(layout) && !Object::layout_is_wide_run(transition.layouts[0])
     }

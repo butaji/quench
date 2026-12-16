@@ -1,4 +1,6 @@
 use crate::vm::Vm;
+mod first_realm;
+pub(crate) use first_realm::FirstRealm;
 use crate::vm::builtins::RealmScope;
 use crate::vm::engine_calls::EngineVm;
 use crate::{Diagnostic, Engine, Host, JsError, ResidualProgram, RootId, Value};
@@ -158,7 +160,7 @@ impl<H: Host> Runtime<H> {
     pub fn load_ahead_images(&mut self, images: crate::AheadImages) -> Result<(), String> {
         self.vm.load_ahead_images(images)
     }
-    /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
+    /// Choose how JavaScript and Wasm functions execute; see [`crate::ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {
         self.vm.set_execution_mode(mode);
         if mode.compiles() {

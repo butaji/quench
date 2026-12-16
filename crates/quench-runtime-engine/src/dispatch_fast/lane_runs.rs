@@ -33,7 +33,7 @@ impl Vm {
     /// # Safety
     ///
     /// A non-null `view` must be a live lane view of a program, as `LaneView` entries are read in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn runs_in_lane(view: *const LaneView, pc: usize) -> bool {
         // SAFETY: a non-null view has an entry for every validated PC.
         !view.is_null()
@@ -50,7 +50,7 @@ impl Vm {
     /// # Safety
     ///
     /// As `runs_in_lane`: a non-null `view` is a live lane view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn runs_call_in_lane(view: *const LaneView) -> bool {
         // SAFETY: a non-null view lives with its program.
         unsafe { Self::runs_in_lane(view, 0) || !view.is_null() && (*view).returns_from_entry }
@@ -99,7 +99,7 @@ impl Vm {
     /// # Safety
     ///
     /// `view` must be the live lane view of `start`, which outlives the run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn drive_frame_lane(
         &mut self,
         start: LaneStart<'_>,

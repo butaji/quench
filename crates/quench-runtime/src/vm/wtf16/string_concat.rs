@@ -35,7 +35,7 @@ fn wide_tail_length(buffer: &AppendBuffer<u16>, length: u32, tail: Units<'_>) ->
 impl JsString {
     /// This string then `text`. Text built by ASCII appends is made in place of the copy
     /// `push_js_string` takes: `text` written past this string's end in its append buffer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn concat(&self, text: &Self) -> Self {
         if let Some(joined) = self.appended_ascii_prefix(text) {
             return joined;

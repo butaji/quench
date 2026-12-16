@@ -20,7 +20,7 @@ impl Vm {
     /// elements' count is its length (no arguments object, no sparse elements:
     /// `Object::mark_sparse_elements`), as `emit_array_length_read` reads it; any other
     /// target out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn own_array_length(&self, target: Value) -> Option<usize> {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.

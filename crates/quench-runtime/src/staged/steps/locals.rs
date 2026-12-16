@@ -8,7 +8,7 @@ use crate::staged::LocalStep;
 kind_group!(LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_);
 
 /// The operations that read or write a local through the frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -34,7 +34,7 @@ pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// The checked slot reads and writes and the initialization of `local_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn local_checked_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -65,7 +65,7 @@ fn local_checked_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numer
 }
 
 /// The initialization arm of `local_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn local_initialize_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -83,7 +83,7 @@ fn local_initialize_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 
 /// A plain local read: an `arguments` binding is the frame's to answer (`EnvironmentFrame::arguments_binding`); any
 /// other slot, or a frame that declines, is the slot's own read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -101,7 +101,7 @@ fn load_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// A plain local write, and the result register's copy of the stored value where it names one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -121,7 +121,7 @@ fn store_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// A checked local read: a numeric read leaves the row, and an `arguments` binding is initialized from
 /// entry, so the frame's answer skips the check.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_checked_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -159,7 +159,7 @@ fn by_binding_rules<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// A checked local write: an initializing store writes the slot, any other store writes an initialized
 /// one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_checked_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -189,7 +189,7 @@ fn store_checked_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `InitializeLocal`: the slot takes the hole, the marker of a binding not yet initialized.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn initialize_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -206,7 +206,7 @@ fn initialize_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `IncDecLocal`: the `++` (or `--`) of `source` written to frame local `local`, by the Number step of an
 /// int32 or binary64 operand, else the VM's update (`Frame::general_update`). Defines the updated value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn inc_dec_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -233,7 +233,7 @@ pub(super) fn inc_dec_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// The updated word and its fact for `operand` plus or minus one, by the int32 step where the operand is an
 /// int32 that does not overflow, else by the binary64 step; `None` where neither holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn inc_dec_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -270,7 +270,7 @@ fn inc_dec_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// The VM's update of `source` written to local `local` (`inc_dec_local`'s other operands).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn inc_dec_local_by_vm<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

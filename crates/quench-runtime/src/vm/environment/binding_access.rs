@@ -160,7 +160,7 @@ impl Vm {
     /// parameter aliased by a mapped `arguments` object: then the slot write is the whole
     /// store. Root bindings, with-object layers and everything else return false for
     /// `store_environment_binding`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_store_environment(
         &mut self,
         p: &ResidualProgram,
