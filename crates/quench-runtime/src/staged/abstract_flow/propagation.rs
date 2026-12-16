@@ -12,7 +12,7 @@ impl Dataflow for Flow<'_> {
         &self.outgoing.targets
     }
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
-        (block == 0).then(|| self.entry.successor())
+        self.blocks.ranges[block].contains(&(self.entry.at.1 as usize)).then(|| self.entry.successor())
     }
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
         into.join(&mut self.stage.borrow_mut(), incoming)

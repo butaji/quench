@@ -67,6 +67,10 @@ impl RegionFacts {
     ) -> (Self, PlacementColumns) {
         let mut body = Body::new(function, context, decoded.into());
         body.demand = demand;
+        let reactive = matches!(demand, Demand::ReactiveOperands(_)) && !has_allocation(decoded);
+        if reactive && function.handlers.is_empty() {
+            body.select_operand_entry();
+        }
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
         let (assumed, columns) = solve_once(&body, (function, index), context, speculate);
         if !assumed.speculated {
@@ -74,9 +78,7 @@ impl RegionFacts {
         }
         // A reactive operand group can keep the assumption on every proof.
         // Only independent consumers need to separate the static subset.
-        let (basis, columns) = if matches!(demand, Demand::ReactiveOperands(_))
-            && !has_allocation(decoded)
-        {
+        let (basis, columns) = if reactive {
             (Basis::Reactive(operand_kinds), columns)
         } else {
             let (proved, columns) = solve_once(&body, (function, index), context, false);

@@ -27,6 +27,7 @@ use rows::step;
 pub(super) mod coverage;
 mod induction;
 mod propagation;
+mod operand_entry;
 mod snapshots;
 mod discriminant;
 pub(super) use discriminant::PresentField;
@@ -85,6 +86,7 @@ pub(super) struct Body<'code> {
     guarded: EntryPath,
     pub(super) constants: Constants,
     pub(super) demand: Demand<'code>,
+    operand_entry: Option<operand_entry::Entry>,
     masks: LiveMasks,
     induction: induction::Induction,
 }
@@ -112,6 +114,7 @@ impl<'code> Body<'code> {
             guarded,
             constants,
             demand: Demand::Frame,
+            operand_entry: None,
             masks: LiveMasks::new(),
             induction,
         }
@@ -217,7 +220,7 @@ struct Flow<'a> {
 fn entry_frame(body: &Body<'_>, index: u32, entry: AbstractFrame) -> AbstractFrame {
     AbstractFrame {
         constants: body.constants.clone(),
-        at: (index, 0),
+        at: (index, body.operand_entry.map_or(0, |entry| entry.pc())),
         ..entry
     }
 }
@@ -272,7 +275,8 @@ impl<'a> Flow<'a> {
     /// The control the last instruction of `block` ends in, running every row of the block on
     /// `frame`.
     fn run(&mut self, block: usize, frame: &mut AbstractFrame) -> Option<AbstractControl> {
-        let range = self.blocks.ranges[block].clone();
+        let mut range = self.blocks.ranges[block].clone();
+        range.start = range.start.max(self.entry.at.1 as usize);
         let end = range.end;
         let owner = self.owner();
         let mut control = None;
