@@ -43,6 +43,16 @@ impl Stacks {
     pub fn give(&mut self, segment: Segment) {
         self.free.push(segment);
     }
+
+    /// Segments waiting in the pool.
+    pub fn len(&self) -> usize {
+        self.free.len()
+    }
+
+    /// True when no segment waits in the pool.
+    pub fn is_empty(&self) -> bool {
+        self.free.is_empty()
+    }
 }
 
 /// The rest of a delimited computation: its segment, the prompt frame at its base, and the
