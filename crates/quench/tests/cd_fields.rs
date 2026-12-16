@@ -759,6 +759,9 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_guard", include_str!("../../../quench-bench/primitives/cd/vector_guard.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_guard.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_guard.wat")),
+        ("vector_bound", include_str!("../../../quench-bench/primitives/cd/vector_bound.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_bound.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_bound.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 162000), ("'run','alt'", 9, 81)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -841,6 +844,11 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(guarded, true);
     check_push(&guarded.replace("this.storage == null", "this.storage != null"), false);
     check_push(&guarded.replace("this.storage[", "console.log(1); this.storage["), false);
+    let bounded = include_str!("../../../quench-bench/primitives/cd/vector_bound.js");
+    check_push(bounded, true);
+    check_push(&bounded.replace("size = 10", "size = 1"), true);
+    check_push(&bounded.replace("size = 10", "size = 0"), false);
+    check_push(&bounded.replace("storage.n", "storage.absent"), false);
 }
 
 fn check_push(source: &str, folded: bool) {

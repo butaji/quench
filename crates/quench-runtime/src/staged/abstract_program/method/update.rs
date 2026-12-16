@@ -69,6 +69,7 @@ fn silent(quiet: &quiet::Quiet<'_>, pc: usize, ins: WideInstruction, row: &Snaps
 }
 
 fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, body: &Solved) -> Option<()> {
+    if super::leaf::silent(stage, row) { return Some(()) }
     let frame = body.entries.first()?.as_ref()?;
     let field = InitialRead::prove(stage, ins, row, &frame.stored)?;
     Store::private_field(stage, field.site, field.atom)?;
