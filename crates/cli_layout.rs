@@ -8,6 +8,8 @@ use crate::link_layout::{self, LinkLayout};
 use std::{env, path::PathBuf};
 
 const ORDER_ENV: &str = "QUENCH_LINK_ORDER";
+/// Unoptimized (`dev`) builds skip trained page-layout ordering unless explicitly requested.
+const UNOPTIMIZED_OPT_LEVEL: &str = "0";
 const RUNTIME_LINK: &str = "../quench/link";
 
 /// Files read only by the CLI linker. Anonymous constants give rustc the
@@ -43,7 +45,10 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     {
         link_static_unwinder();
     }
-    let ordered = env::var_os(ORDER_ENV).is_none_or(|value| value != "off");
+    let ordered = match env::var_os(ORDER_ENV) {
+        Some(value) => value != "off",
+        None => env::var("OPT_LEVEL").as_deref() != Ok(UNOPTIMIZED_OPT_LEVEL),
+    };
     let layout = link_layout::link_binaries(ordered.then_some(RUNTIME_LINK));
     if EXAMPLES {
         for argument in layout.arguments() {

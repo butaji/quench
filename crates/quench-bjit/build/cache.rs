@@ -50,8 +50,14 @@ pub(super) struct Sources {
 /// Partial application of both ordered folds to the unconditional inputs.
 pub(super) struct Prefix {
     paths: BTreeSet<PathBuf>,
+    fold: Fold,
+}
+
+/// An exact source sequence and its token projection advance together.
+#[derive(Clone, Copy)]
+struct Fold {
     raw: Inputs,
-    normalized: Option<Inputs>,
+    normalized: Inputs,
 }
 
 impl Prefix {
@@ -161,51 +167,44 @@ impl Sources {
     }
 
     pub(super) fn prefix(&mut self, paths: BTreeSet<PathBuf>) -> Prefix {
-        let raw = self.extend_key(Inputs(Fnv128(quench_stencil_key::TOKEN_RULE)), paths.iter());
-        Prefix {
-            paths,
-            raw,
-            normalized: None,
-        }
+        let seed = Fold {
+            raw: Inputs(Fnv128(quench_stencil_key::TOKEN_RULE)),
+            normalized: Inputs::new(),
+        };
+        let fold = self.project(seed, paths.iter());
+        Prefix { paths, fold }
     }
 
-    fn extend_key<'a>(
-        &mut self,
-        mut key: Inputs,
-        paths: impl Iterator<Item = &'a PathBuf>,
-    ) -> Inputs {
-        for path in paths {
-            self.bind(&mut key, path)
-                .unwrap_or_else(|| panic!("read family input {}", path.display()));
-        }
-        key
-    }
-
-    /// Specialize the ordered source fold once per family. The proof binds
-    /// raw bytes, paths and the normalization rule. On a miss the normalized
-    /// fingerprint still ignores comments and matches existing shard stamps.
     pub(super) fn family<'a>(
         &mut self,
-        prefix: &mut Prefix,
+        prefix: &Prefix,
         paths: impl Iterator<Item = &'a PathBuf> + Clone,
     ) -> Inputs {
-        let Inputs(Fnv128(key)) = self.extend_key(prefix.raw, paths.clone());
-        let value = self.proofs.lookup(key).unwrap_or_else(|| {
-            let mut inputs = *prefix.normalized.get_or_insert_with(|| {
-                let mut common = Inputs::new();
-                for path in &prefix.paths {
-                    self.add(&mut common, path);
-                }
-                common
-            });
+        self.project(prefix.fold, paths).normalized
+    }
+
+    /// A prefix is itself a complete projection. Persist the same proof at
+    /// both boundaries so a changed tail only normalizes its own inputs.
+    fn project<'a>(
+        &mut self,
+        mut fold: Fold,
+        paths: impl Iterator<Item = &'a PathBuf> + Clone,
+    ) -> Fold {
+        for path in paths.clone() {
+            self.bind(&mut fold.raw, path)
+                .unwrap_or_else(|| panic!("read family input {}", path.display()));
+        }
+        let Inputs(Fnv128(key)) = fold.raw;
+        if let Some(value) = self.proofs.lookup(key) {
+            fold.normalized = Inputs(Fnv128(value));
+        } else {
             for path in paths {
-                self.add(&mut inputs, path);
+                self.add(&mut fold.normalized, path);
             }
-            let Inputs(Fnv128(value)) = inputs;
-            value
-        });
+        }
+        let Inputs(Fnv128(value)) = fold.normalized;
         self.proofs.record(key, value);
-        Inputs(Fnv128(value))
+        fold
     }
 
     fn add(&mut self, inputs: &mut Inputs, path: &Path) {

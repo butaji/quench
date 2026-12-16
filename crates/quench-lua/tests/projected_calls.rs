@@ -674,6 +674,28 @@ fn indexed_store_requires_same_key_and_private_lifetime() {
     check_index(&slot.replace("v.storage[1] = 7", "if i == 2 then v.storage[1] = 7 end"), false);
 }
 
+#[test]
+fn sibling_index_requires_a_stable_key_and_receiver() {
+    let key = include_str!("../../../quench-bench/primitives/cd/vector_key.lua");
+    check_index(key, true);
+    check_index(&key.replace("last_idx = 1", "last_idx = 4"), true);
+    check_index(&key.replace("total = total", "v.last_idx=2 total = total"), false);
+    check_index(&key.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&key.replace("total = total", "local a=v.storage a[1]=9 total = total"), false);
+}
+
+#[test]
+fn indexed_write_survives_only_an_independent_update() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_advance.lua");
+    check_index(src, true);
+    check_index(&src.replace("storage[1]", "storage[v.last_idx]"), false);
+    check_index(&src.replace("storage[1]", "storage[2]"), false);
+    check_index(&src.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&src.replace("total = total", "print(v) total = total"), false);
+    // Resolving a global callee between the write and its arguments preserves both cells.
+    check_index(&src.replace("total = total + (v.last_idx + v.storage[1])", "print(v.last_idx + v.storage[1])"), true);
+}
+
 fn check_index(source: &str, folded: bool) {
     use quench_runtime::bytecode::Op;
     let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();

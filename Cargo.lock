@@ -2153,6 +2153,7 @@ dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-native",
+ "log",
  "quench-macros",
  "quench-runtime",
  "smallvec",
