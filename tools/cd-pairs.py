@@ -37,7 +37,13 @@ def check_image(source, report):
     functions = report["residual"]["compiled"]["functions"]
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
-    extra = {edge for f in functions for edge in f["support_edges"]} - SUPPORT
+    allowed = SUPPORT
+    if source.stem == "nested":
+        # Each round allocates a receiver. JS prints its result as a Number.
+        allowed = allowed | {"quench_arena_allocate"}
+        if source.suffix == ".js":
+            allowed = allowed | {"quench_line_number"}
+    extra = {edge for f in functions for edge in f["support_edges"]} - allowed
     if "main" not in symbols or missing or extra:
         raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
 
