@@ -9,9 +9,7 @@ impl JsStepDispatch {
     /// Allocation or collection between native entries may move any of them.
     /// The bases native code reads, as `vm` holds them now. They stand while this VM's record
     /// layout (`Heap::native_layout_epoch`: collections, record blocks, mark blocks), typed
-    /// view directory and slot tracking are as last read, and the
-    /// lazily made empty string and unit strings exist: then one pass of compares replaces the
-    /// rereads every allocating, call or step helper ends with.
+    /// view directory, slot tracking and allocation templates are as last read.
     #[inline]
     pub(super) fn refresh_object_bases(&mut self, vm: &Vm) {
         let layout = vm.heap_reads().native_layout_epoch();
@@ -38,12 +36,10 @@ impl JsStepDispatch {
             && self.store_watch == vm.heap_reads().store_watch_word()
     }
 
-    /// Whether the templates and strings the bases name still stand: the empty string and the
-    /// unit strings exist, and the empty object and array prototypes and collection base are as read.
+    /// Only dependencies of the cached templates and bases belong here. String
+    /// operations resolve their own inputs directly from the VM when needed.
     fn templates_stand(&self, vm: &Vm) -> bool {
-        self.empty_string != Value::DELETED.to_bits()
-            && self.ascii_unit_strings != 0
-            && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
+        self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
             && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
             && self.collection_record_base
                 == vm
@@ -58,7 +54,6 @@ impl JsStepDispatch {
         self.reread_templates(vm);
         self.reread_record_bases(vm);
         self.reread_collection_state(vm);
-        self.empty_string = vm.empty_string_word().to_bits();
         self.store_watch = vm.heap_reads().store_watch_word();
     }
 
@@ -103,10 +98,6 @@ impl JsStepDispatch {
         let (latin1, wide) = vm.heap_reads().string_unit_bases().unwrap_or_default();
         self.string_latin1_base = latin1 as usize;
         self.string_wide_base = wide as usize;
-        self.ascii_unit_strings = vm
-            .heap_reads()
-            .ascii_unit_strings_base()
-            .map_or(0, |base| base as usize);
     }
 
     /// The typed view directory, the buffer relocations and the mark blocks.
