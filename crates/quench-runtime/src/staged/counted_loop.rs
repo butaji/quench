@@ -5,9 +5,10 @@
 //! mode. A loop of two integers counts its iterations (`MODE_REM`: the count excludes the first iteration); a loop
 //! of any other numbers compares its counter with the limit in the direction of the step (`MODE_ASC`, `MODE_DESC`).
 //! Each window operand is read as a Number (`NumericFrame::number_operand`), so a string or any other value leaves
-//! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN, and a
-//! magnitude at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer arithmetic makes exact,
-//! with an unsigned count of any size, and the row's boxed words are exact only inside the `i32` range.
+//! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN counter
+//! or step, and a counter or step at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer
+//! arithmetic makes exact, with an unsigned count of any size, and the row's boxed words are exact only inside the
+//! `i32` range. A limit takes no guard: `limit::saturate` clamps it into that range, as Lua's `forlimit` does.
 //! A prepare whose operands the frame's type facts prove small integers skips that operand check.
 
 use crate::staged::ArenaStage;
@@ -156,20 +157,19 @@ fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
     (tagged, fact)
 }
 
-/// Leaves the row where the step is zero or an operand's magnitude is not below `I32_BOUND` (a NaN included): those
-/// are the VM's.
+/// Leaves the row where the step is zero or the counter's or step's magnitude is not below `I32_BOUND` (a NaN
+/// included): those are the VM's. The limit takes no guard; `limit::saturate` clamps it instead.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_operands<S: NumericStage>(
     stage: &mut S,
     miss: S::Miss,
-    operands: [S::Word; 3],
+    [counter, step]: [S::Word; 2],
 ) -> Option<()> {
     let zero = stage.f64_constant(0.0);
     let limit = stage.f64_constant(I32_BOUND);
-    let [counter, bound, step] = operands;
     let step_is_zero = stage.float_eq(step, zero);
     stage.guard_false(step_is_zero, miss)?;
-    for word in [counter, bound, step] {
+    for word in [counter, step] {
         let magnitude = stage.float_unary(FloatUnary::Abs, word);
         let within = stage.relation(NumberRelation::LessThan, Domain::Float64, magnitude, limit);
         let beyond = stage.not(within);
@@ -271,13 +271,14 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     ) else {
         return Step::Unresolved;
     };
-    let operands = [counter, bound, step];
-    if !proven_bounds::<S, F>(frame, window) && exact_operands(stage, miss, operands).is_none() {
+    if !proven_bounds::<S, F>(frame, window) && exact_operands(stage, miss, [counter, step]).is_none() {
         return Step::Unresolved;
     }
     let counted = integer_loop(stage, frame, window);
     let zero = stage.f64_constant(0.0);
     let step_positive = stage.relation(NumberRelation::GreaterThan, Domain::Float64, step, zero);
+    let bound = limit::saturate(stage, counted, step_positive, bound);
+    let operands = [counter, bound, step];
     let not_a_number = any_not_a_number(stage, operands);
     let skip = skips(stage, operands, step_positive);
     let mode = mode_word(stage, counted, not_a_number, step_positive, skip);
@@ -447,16 +448,16 @@ fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], 
     stage.either(counted_cont, ordered)
 }
 
-
 #[cfg(not(stencil_build))]
 mod repeat;
 #[cfg(all(test, not(stencil_build)))]
 #[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
 
-
 #[path = "counted_loop/bounded.rs"]
 mod bounded;
+#[path = "counted_loop/limit.rs"]
+mod limit;
 
 #[cfg(not(stencil_build))]
 #[path = "counted_loop/trips.rs"]
