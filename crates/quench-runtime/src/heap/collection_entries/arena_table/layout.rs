@@ -4,10 +4,7 @@
 
 use quench_facts::collection::ArenaEntries;
 use super::super::{Compaction, HOLE, LINEAR_SCAN_ENTRIES, index, slot_count};
-use super::{
-    ArenaEntry, CollectionArenas, EntriesViewMut, alloc_run, release_run, run_of,
-    run_of_mut,
-};
+use super::{ArenaEntry, CollectionArenas, EntriesViewMut, alloc_run};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::heap::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
 use crate::value::Value;
@@ -29,10 +26,10 @@ fn regrow<T: Relocatable>(
     let new = alloc_run(arena, capacity);
     if let Some(id) = ArenaId::from_raw(new) {
         // The new run is fresh and disjoint from the old, so `T` need not be `Clone`.
-        let kept = &run_of(arena, old, old_len)[..len as usize];
+        let kept = &arena.run_raw(old, old_len)[..len as usize];
         arena.write_fresh(id, kept);
     }
-    release_run(arena, old, old_len);
+    arena.release_raw(old, old_len);
     new
 }
 
@@ -92,8 +89,8 @@ impl<T: ArenaEntry> EntriesViewMut<'_, T> {
         let hash = self.arenas.hash_run(&entries)[slot];
         let arenas = &mut *self.arenas;
         index::link(
-            run_of_mut(&mut arenas.tags, entries.index_tags, entries.buckets),
-            run_of_mut(&mut arenas.slots, entries.index_slots, entries.buckets),
+            arenas.tags.run_raw_mut(entries.index_tags, entries.buckets),
+            arenas.slots.run_raw_mut(entries.index_slots, entries.buckets),
             hash,
             slot,
         );
@@ -111,8 +108,8 @@ impl<T: ArenaEntry> EntriesViewMut<'_, T> {
         } else {
             (NO_PART, NO_PART, 0)
         };
-        release_run(&mut self.arenas.tags, old.index_tags, old.buckets);
-        release_run(&mut self.arenas.slots, old.index_slots, old.buckets);
+        self.arenas.tags.release_raw(old.index_tags, old.buckets);
+        self.arenas.slots.release_raw(old.index_slots, old.buckets);
         self.entries.index_tags = index_tags;
         self.entries.index_slots = index_slots;
         self.entries.buckets = buckets;
@@ -127,10 +124,10 @@ impl<T: ArenaEntry> EntriesViewMut<'_, T> {
         let slots = alloc_run(&mut self.arenas.slots, runs);
         let arenas = &mut *self.arenas;
         let hashes =
-            &run_of(&arenas.hashes, entries.hashes, entries.capacity)[..entries.len as usize];
+            &arenas.hashes.run_raw(entries.hashes, entries.capacity)[..entries.len as usize];
         index::fill(
-            run_of_mut(&mut arenas.tags, tags, runs),
-            run_of_mut(&mut arenas.slots, slots, runs),
+            arenas.tags.run_raw_mut(tags, runs),
+            arenas.slots.run_raw_mut(slots, runs),
             hashes,
         );
         (tags, slots)
@@ -160,9 +157,9 @@ impl<T: ArenaEntry> EntriesViewMut<'_, T> {
     fn retain_live(&mut self) -> u32 {
         let entries = self.entries;
         let len = entries.len as usize;
-        let keys = run_of_mut(&mut self.arenas.keys, entries.keys, entries.capacity);
-        let hashes = run_of_mut(&mut self.arenas.hashes, entries.hashes, entries.capacity);
-        let values = run_of_mut(&mut self.arenas.values, entries.values, entries.capacity);
+        let keys = self.arenas.keys.run_raw_mut(entries.keys, entries.capacity);
+        let hashes = self.arenas.hashes.run_raw_mut(entries.hashes, entries.capacity);
+        let values = self.arenas.values.run_raw_mut(entries.values, entries.capacity);
         let mut kept = 0;
         for slot in 0..len {
             if keys[slot] == HOLE {
@@ -206,9 +203,7 @@ impl CollectionArenas {
             entries.iterator_capacity = capacity;
         }
         let slot = entries.iterator_count as usize;
-        run_of_mut(
-            &mut self.iterators,
-            entries.iterators,
+        self.iterators.run_raw_mut(entries.iterators,
             entries.iterator_capacity,
         )[slot] = iterator;
         entries.iterator_count += 1;
@@ -219,9 +214,7 @@ impl CollectionArenas {
     /// iterator run is released.
     pub(crate) fn take_iterators(&mut self, entries: &mut ArenaEntries) -> Vec<Value> {
         let taken = self.iterator_run(entries)[..entries.iterator_count as usize].to_vec();
-        release_run(
-            &mut self.iterators,
-            entries.iterators,
+        self.iterators.release_raw(entries.iterators,
             entries.iterator_capacity,
         );
         entries.iterators = NO_PART;

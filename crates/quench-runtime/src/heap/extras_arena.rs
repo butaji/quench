@@ -4,7 +4,7 @@
 //! an index into the arena's `Slab<RareExtras>`, with `NO_PART` for none.
 
 use super::cell::RareExtras;
-use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena, default_from_new};
 use super::slab::Slab;
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -113,12 +113,10 @@ impl ExtrasRead for ExtrasReader<'_> {
 // allocation and release change them only on the collector's thread outside those phases.
 unsafe impl Sync for ExtrasArena {}
 
-impl Default for ExtrasArena {
-    /// The arena reserves address space only, as the heap's other tables do; the system refusing
-    /// even the floor reservation is fatal.
-    fn default() -> Self {
-        Self::new().expect("the object extras arena's address space")
-    }
+// The arena reserves address space only, as the heap's other tables do; the system refusing even
+// the floor reservation is fatal.
+default_from_new! {
+    ExtrasArena => "the object extras arena's address space",
 }
 
 impl ExtrasArena {

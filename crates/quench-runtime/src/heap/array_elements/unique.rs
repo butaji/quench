@@ -5,7 +5,7 @@ use super::*;
 impl UniqueElements {
     /// The unique run's values, as a slice of this array's arena run.
     #[inline(always)]
-    pub(crate) fn values<'a>(&'a self, arena: &'a impl ElementRead) -> &'a [Value] {
+    pub(crate) fn values<'a>(&'a self, arena: &'a impl RunRead<HeaderView>) -> &'a [Value] {
         // SAFETY: a unique run is wide; its first `len` values are initialized.
         unsafe { std::slice::from_raw_parts(self.0.wide_ptr(arena), self.0.len(arena)) }
     }

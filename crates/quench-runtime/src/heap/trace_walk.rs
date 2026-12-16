@@ -4,7 +4,8 @@
 
 use crate::vm::activation::GeneratorRecord;
 use super::collection_entries::CollectionReader;
-use super::element_arena::ElementRead;
+use super::element_arena::HeaderView;
+use super::side_arena::RunRead;
 use super::extras_arena::ExtrasRead;
 use super::small_strings::{SmallParts, is_small_string, small_string_local};
 use super::string_parts::for_each_held;
@@ -45,7 +46,7 @@ pub(crate) struct VisitParts<'a> {
 /// walks take. The serial heap and the parallel view each implement it.
 pub(crate) trait TraceSpace {
     type Extras: ExtrasRead;
-    type Elements: ElementRead;
+    type Elements: RunRead<HeaderView>;
     type Runs: EnvironmentRead;
     /// Marks a symbol, answering whether it was newly marked.
     fn mark_symbol(&self, id: RecordId) -> bool;

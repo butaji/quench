@@ -157,6 +157,58 @@ impl RunClass {
     }
 }
 
+/// The id of a run in a run arena (`ElementRun`, `EnvironmentRun`): the index of its first word.
+pub(crate) trait RunId: Copy {
+    /// The index of the run's first word.
+    fn index(self) -> u32;
+
+    /// The arena id the run names. A run is never `NO_PART`.
+    fn id(self) -> ArenaId<u64> {
+        ArenaId::from_raw(self.index()).expect("a run is never NO_PART")
+    }
+}
+
+/// A run's header, read from the run's first `WORDS` words (`RunRead::header`).
+///
+/// # Safety
+/// The implementor is exactly `WORDS` words long, word-aligned, and every bit pattern of those
+/// words is a valid value of it, so a read of a run's first words as the header is sound.
+pub(crate) unsafe trait HeaderLayout: Copy {
+    /// The words the header takes, ahead of the body.
+    const WORDS: usize;
+    /// The words of body the header names, after its `WORDS`.
+    fn body_words(&self) -> usize;
+}
+
+/// The read side of a run arena: one required word read, from which the run's header and body
+/// follow. An arena and a round's `ArenaReader<u64>` both read their runs through it, so every
+/// header and body read is written once, here. `H` is the run kind's header.
+pub(crate) trait RunRead<H: HeaderLayout> {
+    /// The `count` words of the run `id` names, from its first word.
+    fn run_words_at(&self, id: ArenaId<u64>, count: u32) -> &[u64];
+
+    /// A copy of the run's header.
+    fn header(&self, run: impl RunId) -> H {
+        let words = self.run_words_at(run.id(), H::WORDS as u32);
+        // SAFETY: `H` is `WORDS` words of any bit pattern and word-aligned (`HeaderLayout`), and the
+        // slice holds exactly those words.
+        unsafe { words.as_ptr().cast::<H>().read() }
+    }
+
+    /// The run's body: the words after its header, as many as the header names.
+    fn body(&self, run: impl RunId) -> &[u64] {
+        let total = H::WORDS + self.header(run).body_words();
+        &self.run_words_at(run.id(), total as u32)[H::WORDS..]
+    }
+
+    /// The run's body as bytes, from its first value.
+    fn value_bytes(&self, run: impl RunId) -> &[u8] {
+        let words = self.body(run);
+        // SAFETY: the words are initialized `u64`s, viewed here as their bytes.
+        unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words)) }
+    }
+}
+
 /// A read-only snapshot of a `SideArena<T>` for one stop-the-world round: its base address and
 /// the `top` the snapshot saw. It is `Copy`, so workers share it, and it never writes.
 pub(crate) struct ArenaReader<T: Relocatable> {
@@ -187,6 +239,20 @@ impl<T: Relocatable> ArenaReader<T> {
         // SAFETY: the snapshot's `top` bounds a run the arena grew, and the range never moves;
         // `T: Relocatable` makes any bytes valid. Nothing writes the run while the reader lives.
         unsafe { std::slice::from_raw_parts(self.base.add(id.index as usize), len as usize) }
+    }
+
+    /// The run `raw` names, `len` elements; empty where no run is held (`NO_PART`).
+    pub(crate) fn run_raw(&self, raw: u32, len: u32) -> &[T] {
+        match ArenaId::from_raw(raw) {
+            Some(id) => self.run(id, len),
+            None => &[],
+        }
+    }
+}
+
+impl<H: HeaderLayout> RunRead<H> for ArenaReader<u64> {
+    fn run_words_at(&self, id: ArenaId<u64>, count: u32) -> &[u64] {
+        self.run(id, count)
     }
 }
 
@@ -229,6 +295,13 @@ impl<T: Relocatable> SideArena<T> {
         ArenaId::from_raw(index)
     }
 
+    /// Returns the run `raw` names, `len` elements, for reuse; nothing for `NO_PART`.
+    pub(crate) fn release_raw(&self, raw: u32, len: u32) {
+        if let Some(id) = ArenaId::from_raw(raw) {
+            self.release(id, len);
+        }
+    }
+
     /// Returns a run of `len` elements for reuse.
     pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
         let class = RunClass::of(len);
@@ -249,6 +322,22 @@ impl<T: Relocatable> SideArena<T> {
     #[inline(always)]
     pub(crate) fn base_ptr(&self) -> *const T {
         self.base.as_ptr()
+    }
+
+    /// The run `raw` names, `len` elements; empty where no run is held (`NO_PART`).
+    pub(crate) fn run_raw(&self, raw: u32, len: u32) -> &[T] {
+        match ArenaId::from_raw(raw) {
+            Some(id) => self.run(id, len),
+            None => &[],
+        }
+    }
+
+    /// The run `raw` names, `len` elements, writable; empty where no run is held (`NO_PART`).
+    pub(crate) fn run_raw_mut(&mut self, raw: u32, len: u32) -> &mut [T] {
+        match ArenaId::from_raw(raw) {
+            Some(id) => self.run_mut(id, len),
+            None => &mut [],
+        }
     }
 
     /// Copies `src` into the run of `id`, which `alloc` just handed out and no slice names yet.
@@ -301,6 +390,21 @@ impl<T: Relocatable> SideArena<T> {
         Some(())
     }
 }
+
+/// `Default` for an arena built by `new() -> Option<Self>`: the default panics with its message
+/// where the system refuses the arena's range.
+macro_rules! default_from_new {
+    ($($arena:ty => $message:literal),* $(,)?) => {
+        $(
+            impl Default for $arena {
+                fn default() -> Self {
+                    Self::new().expect($message)
+                }
+            }
+        )*
+    };
+}
+pub(crate) use default_from_new;
 
 /// A restored run must have space for the largest request its class admits.
 fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
