@@ -14,5 +14,10 @@ quench-cranelift = { path = "../quench-cranelift" }
 quench-machine = { path = "../quench-machine" }
 cranelift-codegen = { workspace = true }
 
+[dev-dependencies]
+cranelift-module = { workspace = true }
+cranelift-object = { workspace = true }
+quench-lattice = { path = "../quench-lattice" }
+
 [lints]
 workspace = true
