@@ -2191,6 +2191,7 @@ name = "quench-core"
 version = "0.1.0"
 dependencies = [
  "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]

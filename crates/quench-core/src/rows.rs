@@ -138,6 +138,10 @@ pub fn is_list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     predicate(d, a, |d, v| d.is_list(v))
 }
 
+pub fn is_fn<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    predicate(d, a, |d, v| d.is_fn(v))
+}
+
 pub fn list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Ok(d.list(a))
 }

@@ -157,6 +157,7 @@ pub static PRIMS: &[Prim] = &[
     shared!("f64?", Some(1), Pure, "bool", rows::is_f64),
     shared!("sym?", Some(1), Pure, "bool", rows::is_sym),
     shared!("list?", Some(1), Pure, "bool", rows::is_list),
+    shared!("fn?", Some(1), Pure, "bool", rows::is_fn),
     shared!("list", None, Pure, "list", rows::list),
     shared!("len", Some(1), Pure, "int", rows::len),
     shared!("item", Some(2), Pure, "any", rows::item),

@@ -40,7 +40,7 @@
 
 (define lua-truthy (fn (v) (if (nil? v) false (if (eq v false) false true))))
 (define lua-table? (fn (v) (if (list? v) (if (nil? v) false (eq (item v 0) 'lua-table)) false)))
-(define lua-function? (fn (v) (if (list? v) (if (nil? v) false (eq (item v 0) 'closure)) false)))
+(define lua-function? (fn (v) (fn? v)))
 (define lua-num? (fn (v) (or (int? v) (f64? v))))
 (define lua-max (fn (a b) (if (< a b) b a)))
 (define lua-first (fn (rs) (if (nil? rs) () (item rs 0))))

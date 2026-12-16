@@ -8,7 +8,7 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::domain::Domain;
+use crate::domain::{Domain, content};
 use crate::repr::word::{Boxed, Shape};
 
 mod convert;
@@ -19,9 +19,6 @@ pub(crate) mod tests;
 const TRUE_SYM: u32 = 0;
 const FALSE_SYM: u32 = 1;
 
-/// A hash is the word's bits times this odd constant, keeping the high bits: a small integer.
-const HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
-const HASH_SHIFT: u32 = 17;
 
 /// Where a tuple's elements sit in the pool.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +31,8 @@ struct Span {
 /// address, an integer, as in the term world (`alloc` has result type `int`).
 pub struct Heap {
     strings: Vec<Box<[u8]>>,
+    /// The content hash of each string (`domain::content::bytes`).
+    string_hashes: Vec<u64>,
     string_index: FxHashMap<Box<[u8]>, u32>,
     /// Every tuple's elements, back to back; `spans` locates each tuple.
     pool: Vec<Boxed>,
@@ -61,6 +60,7 @@ impl Heap {
     pub fn new() -> Self {
         let mut heap = Self {
             strings: Vec::new(),
+            string_hashes: Vec::new(),
             string_index: FxHashMap::default(),
             pool: Vec::new(),
             spans: Vec::new(),
@@ -81,6 +81,7 @@ impl Heap {
         }
         let i = index_of(self.strings.len());
         let owned: Box<[u8]> = bytes.into();
+        self.string_hashes.push(content::bytes(&owned));
         self.strings.push(owned.clone());
         self.string_index.insert(owned, i);
         i
@@ -118,8 +119,29 @@ impl Heap {
     }
 }
 
+impl Heap {
+    /// The content hash of `v` (`domain::content`): equal to the term world's for the same value.
+    fn content_hash(&self, v: Boxed) -> u64 {
+        match v.shape() {
+            Shape::Int(i) => content::int(i),
+            Shape::Big(k) => content::int(self.bigs[k as usize]),
+            Shape::Double(x) => content::f64(x.to_bits()),
+            Shape::Bool(b) => content::sym(if b { b"true" } else { b"false" }),
+            Shape::Nil => content::LIST_SEED,
+            Shape::Str(i) => self.string_hashes[i as usize],
+            Shape::Sym(i) => self.string_hashes[i as usize] ^ content::SYM_SALT,
+            Shape::Tuple(i) => self.span(i).iter().fold(content::LIST_SEED, |h, &x| content::mix(h, self.content_hash(x))),
+            Shape::Func(_) | Shape::Other => v.to_bits(),
+        }
+    }
+}
+
 impl Domain for Heap {
     type Value = Boxed;
+
+    fn is_fn(&self, v: Boxed) -> bool {
+        matches!(v.shape(), Shape::Func(_))
+    }
 
     fn int(&mut self, i: i64) -> Boxed {
         match Boxed::small_int(i) {
@@ -217,7 +239,7 @@ impl Domain for Heap {
     }
 
     fn hash(&self, v: Boxed) -> u64 {
-        v.to_bits().wrapping_mul(HASH_MULTIPLIER) >> HASH_SHIFT
+        content::finish(self.content_hash(v))
     }
 
     fn write(&mut self, v: Boxed) -> Option<()> {

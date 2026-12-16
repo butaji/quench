@@ -51,7 +51,7 @@
 
 ; Whether v is a non-empty list headed by the symbol tag.
 (define tagged? (fn (v tag)
-  (if (list? v) (if (nil? v) false (eq (first v) tag)) false)))
+  (if (or (list? v) (fn? v)) (if (nil? v) false (eq (item v 0) tag)) false)))
 
 ; Only nil and false are false, as in eval.rs.
 (define truthy? (fn (v) (and (not (nil? v)) (not (eq v false)))))

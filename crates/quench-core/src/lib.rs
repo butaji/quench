@@ -33,6 +33,7 @@ pub mod eval;
 pub mod repr;
 pub mod lifetime;
 pub mod dsl;
+pub mod residual;
 
 #[cfg(test)]
 mod tests;

@@ -164,6 +164,12 @@ impl Boxed {
         Self(object(KIND_SYM, index))
     }
 
+    /// A closure, by its index in the residual run's closure table.
+    #[must_use]
+    pub const fn func(index: u32) -> Self {
+        Self(tagged(TAG_FUNC, index as u64))
+    }
+
     /// An integer outside the 48-bit payload, by its index in the heap's big-integer table.
     #[must_use]
     pub const fn big(index: u32) -> Self {
@@ -207,7 +213,7 @@ pub enum Shape {
     Str(u32),
     /// A tuple, an immutable list.
     Tuple(u32),
-    /// A closure (`TAG_FUNC`): reserved, no heap operation builds one yet.
+    /// A closure (`TAG_FUNC`), by its index in the residual run's closure table.
     Func(u32),
     /// A symbol, named by the string at the same index.
     Sym(u32),

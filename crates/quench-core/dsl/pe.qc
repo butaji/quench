@@ -22,8 +22,10 @@
 
 ; ---- PE state: one cell of named slots ------------------------------------------------
 (define pe-state (alloc 4))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget
+; The gensym counter is never reset, so residual names stay unique across programs.
+(store! pe-state 0 0)
 (define pe-reset! (fn (budget)
-  (do (store! pe-state 0 0) (store! pe-state 1 ()) (store! pe-state 2 ())
+  (do (store! pe-state 1 ()) (store! pe-state 2 ())
       (store! pe-state 3 budget))))
 (define pe-gensym (fn (prefix)
   (let ((n (load pe-state 0)))
@@ -74,8 +76,11 @@
 ; ---- residual expressions of PE values --------------------------------------------------
 (define pe-quote (fn (v)
   (if (or (int? v) (f64? v) (bytes? v) (eq v true) (eq v false)) v (list 'quote v))))
+(define pe-closure-term? (fn (v) (and (fn? v) (eq (item v 0) 'closure))))
+; A kernel closure that escapes into residual code is lifted like any closure.
+(define pe-lift-static (fn (v blk) (pe-lift (list 'c (item v 1) (item v 2) (pe-env-of (item v 3))) blk)))
 (define pe-residual (fn (pv blk)
-  (if (pe-static? pv) (pe-quote (pe-value pv))
+  (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk) (pe-quote (pe-value pv)))
   (if (pe-dynamic? pv) (item pv 1)
   (if (pe-plist? pv) (cons 'list (map (fn (x) (pe-residual x blk)) (pe-items pv)))
   (pe-lift pv blk))))))
@@ -338,8 +343,17 @@
 
 ; ---- the first projection ---------------------------------------------------------------
 (define pe-budget 200)
-(define pe-program (fn (e)
+(define pe-program (fn (e) (pe-program-with e ())))
+
+; The residual of e, first storing into memory the closures `installs` names: each install is
+; (addr index closure). Closures that live in memory (a Lua table's functions) are code too, so
+; they are specialized with the program and stored before it runs.
+(define pe-program-with (fn (e installs)
   (do (pe-reset! pe-budget)
       (store! pe-active 0 ())
-      (let ((blk (pe-block)) (pv (pe e () blk)) (main (pe-close blk (pe-residual pv blk))))
-        (cons 'do (append1 (pe-reverse (load pe-state 1)) main))))))
+      (let ((blk (pe-block)))
+        (do (map (fn (ins) (pe-install ins blk)) installs)
+            (let ((pv (pe e () blk)) (main (pe-close blk (pe-residual pv blk))))
+              (cons 'do (append1 (pe-reverse (load pe-state 1)) main))))))))
+(define pe-install (fn (ins blk)
+  (pe-emit blk (list 'store! (item ins 0) (item ins 1) (pe-lift-static (item ins 2) blk)) 'any)))

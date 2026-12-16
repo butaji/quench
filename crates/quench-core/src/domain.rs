@@ -11,6 +11,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use crate::kernel::{Fault, Machine};
+use crate::term::Node;
 use crate::term::T;
 
 /// What a row returns: its value, or the fault it raised, both in the world's values.
@@ -51,8 +52,10 @@ pub trait Domain {
     /// The elements of a list (`nil` has none).
     fn items(&self, v: Self::Value) -> Option<&[Self::Value]>;
     fn is_list(&self, v: Self::Value) -> bool {
-        self.items(v).is_some()
+        self.items(v).is_some() && !self.is_fn(v)
     }
+    /// A function value: a closure or a kernel row.
+    fn is_fn(&self, v: Self::Value) -> bool;
 
     // Cells: mutable arrays of values. A cell value is its address (an integer).
     /// A new cell of `n` nils.
@@ -76,6 +79,10 @@ pub trait Domain {
 /// The term world: `Value` is the hash-consed term.
 impl Domain for Machine {
     type Value = T;
+
+    fn is_fn(&self, v: T) -> bool {
+        self.store.head(v).is_some_and(|s| matches!(self.store.name(s), "closure" | "prim"))
+    }
 
     fn int(&mut self, i: i64) -> T {
         self.store.int(i)
@@ -147,12 +154,67 @@ impl Domain for Machine {
     }
 
     fn hash(&self, v: T) -> u64 {
-        u64::from(v.0)
+        content::finish(self.content_hash(v))
     }
 
     fn write(&mut self, v: T) -> Option<()> {
         let b = self.store.as_bytes(v)?;
         self.out.extend_from_slice(b);
         Some(())
+    }
+}
+
+/// The content hash `term-id` answers: a function of the value's content, the same in both
+/// worlds, so a hash table built at term level (boot) is still valid after its cells move to
+/// the word heap. The result fits a small integer word.
+pub mod content {
+    const MULTIPLIER: u64 = 0x517c_c1b7_2722_0a95;
+    const ROTATE: u32 = 5;
+    const FINISH_SHIFT: u32 = 17;
+    pub const LIST_SEED: u64 = 0x2d35_8dcc_aa6c_78a5;
+    const INT_SALT: u64 = 0x9e37_79b9_7f4a_7c15;
+    const F64_SALT: u64 = 0xc2b2_ae3d_27d4_eb4f;
+    pub const SYM_SALT: u64 = 0x1656_67b1_9e37_79f9;
+
+    #[must_use]
+    pub const fn mix(h: u64, x: u64) -> u64 {
+        (h.rotate_left(ROTATE) ^ x).wrapping_mul(MULTIPLIER)
+    }
+
+    #[must_use]
+    pub fn bytes(b: &[u8]) -> u64 {
+        b.iter().fold(mix(0, b.len() as u64), |h, &c| mix(h, u64::from(c)))
+    }
+
+    #[must_use]
+    pub const fn int(i: i64) -> u64 {
+        mix(INT_SALT, i as u64)
+    }
+
+    #[must_use]
+    pub const fn f64(bits: u64) -> u64 {
+        mix(F64_SALT, bits)
+    }
+
+    #[must_use]
+    pub fn sym(name: &[u8]) -> u64 {
+        bytes(name) ^ SYM_SALT
+    }
+
+    #[must_use]
+    pub const fn finish(h: u64) -> u64 {
+        h >> FINISH_SHIFT
+    }
+}
+
+impl Machine {
+    fn content_hash(&self, v: T) -> u64 {
+        match self.store.node(v) {
+            Node::Int(i) => content::int(*i),
+            Node::F64(bits) => content::f64(*bits),
+            Node::Sym(s) => content::sym(self.store.name(*s).as_bytes()),
+            Node::Bytes(b) => content::bytes(b),
+            Node::List(items) => items.iter().fold(content::LIST_SEED, |h, &x| content::mix(h, self.content_hash(x))),
+        }
     }
 }
