@@ -353,3 +353,24 @@ fn builtin_rows_preserve_realm_identity_order_and_descriptors() {
         .execute(&program)
         .unwrap();
 }
+
+#[test]
+fn pending_intrinsics_survive_replacement_and_preserve_global_order() {
+    let source = r#"
+        const keys = Object.getOwnPropertyNames(globalThis);
+        globalThis.Int16Array = 7;
+        delete globalThis.Uint16Array;
+        const desc = Object.getOwnPropertyDescriptor(globalThis, "Int32Array");
+        const names = Object.getOwnPropertyNames(globalThis);
+        console.log(Int16Array, "Uint16Array" in globalThis, desc.value === Int32Array,
+            desc.writable, desc.configurable, desc.enumerable,
+            names.join(",") === keys.filter(x => x !== "Uint16Array").join(","));
+        const saved = Int32Array;
+        globalThis.Int32Array = null;
+        console.log(new saved(3).length, globalThis.Int32Array === null);
+    "#;
+    assert_eq!(
+        printed(source, "pending.js"),
+        ["7 false true true true false true", "3 true"]
+    );
+}

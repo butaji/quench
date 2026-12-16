@@ -49,7 +49,7 @@ enum GroupSlot {
     CompletesKeys,
     /// Whether script's writes and deletes of a pending member materialize the group first
     /// (`Value::TRUE`): some member is redefined by the initializer, or the group builds
-    /// intrinsics natives read whatever script does to its globals (`Vm::keep_lazy_intrinsics`).
+    /// intrinsics natives read whatever script does to its globals (`Vm::define_lazy_builtin_namespace`).
     MaterializesOnWrite,
     /// How many members the group has. The first's key is its own; the others' follow the
     /// group's slots in definition order (`Vm::lazy_group_keys`), so the group, not a scan of
@@ -117,7 +117,7 @@ impl<'a> LazyGroupRow<'a> {
         Some(Self { first, rest })
     }
 
-    fn slots(&self, holder: Value, initializer: Value, completes_keys: bool) -> [Value; GroupSlot::COUNT] {
+    fn slots<const INTRINSIC: bool>(&self, holder: Value, initializer: Value, completes_keys: bool) -> [Value; GroupSlot::COUNT] {
         let mut slots = [Value::UNDEFINED; GroupSlot::COUNT];
         slots[..MemberSlot::COUNT].copy_from_slice(&self.first.slots(Value::UNDEFINED));
         slots[GroupSlot::Holder as usize] = holder;
@@ -125,7 +125,7 @@ impl<'a> LazyGroupRow<'a> {
         slots[GroupSlot::State as usize] = phase_value(Phase::Cold);
         slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
         slots[GroupSlot::MaterializesOnWrite as usize] =
-            Value::boolean(self.first.redefined || self.rest.iter().any(|member| member.redefined));
+            Value::boolean(INTRINSIC || self.first.redefined || self.rest.iter().any(|member| member.redefined));
         slots[GroupSlot::Members as usize] = Value::number((1 + self.rest.len()) as f64);
         slots
     }
@@ -241,8 +241,35 @@ impl Vm {
         initializer: Value,
     ) -> Result<(), JsError> {
         let Some(row) = LazyGroupRow::of(members) else { return Ok(()) };
-        let group =
-            self.native_environment_joined(&row.slots(holder, initializer, completes_keys), row.rest_keys());
+        let slots = row.slots::<false>(holder, initializer, completes_keys);
+        self.publish_lazy_group(p, holder, row, &slots)
+    }
+
+    /// A native may still need its intrinsic after script replaces or deletes
+    /// the global. Bind that policy before the accessor becomes observable.
+    pub(super) fn define_lazy_builtin_namespace(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        name: &str,
+        initializer: Value,
+    ) -> Result<(), JsError> {
+        let first = LazyMember::named(self.intern_atom(name), false);
+        let row = LazyGroupRow { first, rest: &[] };
+        let slots = row.slots::<true>(holder, initializer, false);
+        self.with_call_roots([holder, initializer], |vm| {
+            vm.publish_lazy_group(p, holder, row, &slots)
+        })
+    }
+
+    fn publish_lazy_group(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        row: LazyGroupRow<'_>,
+        slots: &[Value; GroupSlot::COUNT],
+    ) -> Result<(), JsError> {
+        let group = self.native_environment_joined(slots, row.rest_keys());
         // Tie the first member to its own group before publishing any accessor.
         *self.heap.environment_slot_mut(group, MemberSlot::Group as usize)
             .expect("fresh lazy environment has a member prefix") = group;
@@ -277,19 +304,6 @@ impl Vm {
             return Err(self.expected_error(p, Expected::CannotDefineLazyDataProperty));
         }
         Ok(())
-    }
-
-    /// Makes script's writes and deletes of `holder`'s pending member `key` build its group
-    /// first: the group builds intrinsics that natives read even after script replaces the
-    /// global (a `Date` prototype for a deserialized date), as a realm built eagerly keeps them.
-    pub(in crate::vm) fn keep_lazy_intrinsics(&mut self, holder: Value, key: PropertyKey) {
-        if let Some(group) = self.lazy_data_group(holder, key)
-            && let Some(slot) = self
-                .heap
-                .environment_slot_mut(group, GroupSlot::MaterializesOnWrite as usize)
-        {
-            *slot = Value::TRUE;
-        }
     }
 
     fn lazy_data_properties(

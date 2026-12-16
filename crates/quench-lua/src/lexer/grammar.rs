@@ -101,7 +101,7 @@ mod tests {
     use quench_runtime::staged::{Concrete, value_encoding::ValueLayout};
 
     fn check(text: &str, expected: Option<Option<i64>>) {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let header = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
         let mut storage = header.to_ne_bytes().to_vec();
         storage.extend_from_slice(text.as_bytes());
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn absent_text_does_not_read_a_header_or_deliver_a_payload() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         for absent in [0, ValueLayout::UNDEFINED_WORD as u64] {
             assert_eq!(
                 NUMERAL.with_integer(

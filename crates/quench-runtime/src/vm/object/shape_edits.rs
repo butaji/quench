@@ -14,40 +14,37 @@ impl Vm {
     pub(in crate::vm) fn transition_property_shape(&mut self, shape: ShapeId, key: PropertyKey) -> ShapeId {
         self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES)
     }
-    /// Out of line and of plain values: a lane construct that inlined it would otherwise pass
-    /// the transition it builds by its stack address, a temporary the construct's common path
-    /// then does not hold.
-    #[inline(never)]
+    /// Layout-only callers need no store.
+    #[inline]
     pub fn transition_data_property_shape(
         &mut self,
         shape: ShapeId,
         key: PropertyKey,
         attributes: DataAttributes,
     ) -> ShapeId {
-        self.transition_slot_shape(shape, key, AddAttributes::data(attributes))
+        self.transition_slot_shape(shape, key, AddAttributes::data(attributes)).0
     }
 
-    /// An add appends to the source shape, including dictionary edits in place.
-    pub(super) fn next_shape_slot(&self, shape: ShapeId) -> SlotIndex {
-        SlotIndex::from_usize(self.shapes[shape.index()].storage_len())
-    }
-
-    pub(super) fn transition_slot_shape(
+    /// The same add determines the destination shape and its physical slot.
+    /// A descriptor or dictionary transition preserves that slot.
+    #[inline(never)]
+    pub(in crate::vm) fn transition_slot_shape(
         &mut self,
         shape: ShapeId,
         key: PropertyKey,
         attributes: AddAttributes,
-    ) -> ShapeId {
+    ) -> (ShapeId, SlotIndex) {
         debug_assert!(
             self.walked_property_shape_slot(shape, key).is_none(),
             "a shape gains only keys it lacks"
         );
+        let slot = SlotIndex::from_usize(self.shapes[shape.index()].storage_len());
         let transition = ShapeTransition::Add {
             key,
-            slot: self.next_shape_slot(shape).word(),
+            slot: slot.word(),
             attributes,
         };
-        self.append_cached_shape_transition(shape, transition)
+        (self.append_cached_shape_transition(shape, transition), slot)
     }
     pub(in crate::vm) fn append_cached_shape_transition(
         &mut self,

@@ -111,21 +111,8 @@ impl Heap {
     /// is disjoint from the owner.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn property_add(&mut self, object: Value, value: Value, shape: ShapeId) {
-        self.append_property_slot(object, value, shape);
-    }
-
-    /// The barrier, append and cache publication all refer to the same slot.
-    /// Neither the barrier nor the exclusive arena borrow changes the run length.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn append_property_slot(
-        &mut self,
-        object: Value,
-        value: Value,
-        shape: ShapeId,
-    ) -> SlotIndex {
         let slot = SlotIndex::from_usize(self.storage_len(object));
         self.record_property_add_at(object, slot, value, shape);
-        slot
     }
 
     /// The storage length of the property owner `object`: the slot an add to it appends at.
