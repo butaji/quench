@@ -87,3 +87,19 @@ layout_embedding() {
         layout_example "$host" "$run" 959 "tools/layout-corpus/embedding/pyramid.$guest" 4 17 || return 1
     done
 }
+
+# Capture each link map with its image before another Cargo invocation can
+# replace the executable. Both layout projections consume the same pair.
+layout_capture() {
+    local destination=$1 artifact=$2
+    shift 2
+    cargo rustc "$@" -- -C "link-arg=-Wl,-Map=$destination.map"
+    cp "$LAYOUT_DIR/$LAYOUT_PROFILE/$artifact" "$destination"
+}
+
+layout_capture_pair() {
+    local dir=$1
+    layout_capture "$dir/quench-lua" quench-lua "${LAYOUT_BUILD[@]}" \
+        -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}"
+    layout_capture "$dir/primitive_probe" examples/primitive_probe "${LAYOUT_HOST[@]}"
+}

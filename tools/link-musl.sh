@@ -15,8 +15,11 @@ mkdir -p "$output"
 # Retain the shared spans, then specialize the common order from this link.
 cp crates/quench/link/x86_64-linux.order "$LAYOUT_ORDER"
 : >"$LAYOUT_DATA"
-bash tools/link-order.sh --lua-only
-bash tools/link-data.sh --lua-only
+images=$(mktemp -d)
+trap 'rm -rf -- "$images"' EXIT
+layout_capture_pair "$images"
+bash tools/link-order.sh --lua-only "$images/quench-lua" "$images/primitive_probe"
+bash tools/link-data.sh --lua-only "$images"
 # Cargo fingerprints linker arguments. Name both inputs by their contents
 # so retraining after a corpus change always relinks the affected images.
 stamp=$(sha256sum "$LAYOUT_DATA" "$LAYOUT_ORDER" | sha256sum | cut -c1-24)
