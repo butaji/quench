@@ -205,7 +205,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
         let Some((kinds, placements)) = int_kinds::analyze(
             (self.facts.function, function_id),
-            &self.facts.decoded,
+            (&self.facts.decoded, &self.scanned.records),
             self.facts.constants,
             || live_masks(self.facts.live),
             self.facts.resolves_names,
@@ -214,24 +214,6 @@ impl<'a, 'live> Lane<'a, 'live> {
         ) else { return };
         self.spec.int_kinds = kinds;
         publish(placements);
-    }
-
-    /// The fusion passes, then the compare proofs. Returns the fused spans.
-    pub(super) fn fuse_records(&mut self) -> Vec<(usize, usize)> {
-        // Adjacent generated rows the staged pair list names run as one generated record.
-        // Wasm records fuse too (a bit-field extraction then its i32 operator).
-        // Records that read the accumulator wait for the pass at the end, past the
-        // accumulator hazard check, which recognizes only generated rows.
-        let native_sites = self.native_sites();
-        let fused = crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
-            fuse(
-                &mut self.scanned.records,
-                &self.facts.decoded,
-                live_masks(self.facts.live),
-                native_sites,
-                self.facts.function.handlers.is_empty(),
-            )
-        });
         if let Some(kinds) = self.spec.int_kinds.as_ref() {
             int_steps::prove_compare_jumps(
                 self.facts.constants,
@@ -240,7 +222,24 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.spec.int_speculating,
             );
         }
-        fused
+    }
+
+    /// Compose records before determining which proofs the residual rows read.
+    pub(super) fn fuse_records(&mut self) -> Vec<(usize, usize)> {
+        // Adjacent generated rows the staged pair list names run as one generated record.
+        // Wasm records fuse too (a bit-field extraction then its i32 operator).
+        // Records that read the accumulator wait for the pass at the end, past the
+        // accumulator hazard check, which recognizes only generated rows.
+        let native_sites = self.native_sites();
+        crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
+            fuse(
+                &mut self.scanned.records,
+                &self.facts.decoded,
+                live_masks(self.facts.live),
+                native_sites,
+                self.facts.function.handlers.is_empty(),
+            )
+        })
     }
 
     /// A record reads the accumulator its predecessor produced only when control reaches it
