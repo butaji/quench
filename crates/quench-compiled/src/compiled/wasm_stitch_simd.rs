@@ -73,7 +73,7 @@ pub fn simd(
     step: Simd,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+    let a = instruction.register_a();
     let vector = |register: Register| vector_slot(world.registers, register);
     let planned = match step {
         Simd::Operator { selector } => simd_operator_row(instruction, selector, world)?,
@@ -81,7 +81,7 @@ pub fn simd(
             let [low, high] = words((world.vector_constant)(instruction.constant_index())?);
             vector_row(
                 (codes::SIMD_SHUFFLE, 0),
-                [vector(a), vector(b), vector(c), low, high],
+                [vector(a), vector(instruction.register_b()), vector(instruction.register_c()), low, high],
             )
         }
         // `a = b + offset`: the 32-bit address (zero-extended in its word) plus the static offset,
@@ -96,12 +96,12 @@ pub fn simd(
                     codes::W64,
                     codes::IMMEDIATE,
                 ),
-                [slot(a), slot(b), offset],
+                [slot(a), slot(instruction.register_b()), offset],
                 None,
             )]);
         }
-        Simd::Load => vector_row((codes::SIMD_LOAD, 0), [vector(a), slot(c)]),
-        Simd::Store => vector_row((codes::SIMD_STORE, 0), [vector(a), slot(c)]),
+        Simd::Load => vector_row((codes::SIMD_LOAD, 0), [vector(a), slot(instruction.register_c())]),
+        Simd::Store => vector_row((codes::SIMD_STORE, 0), [vector(a), slot(instruction.register_c())]),
     };
     Some(vec![planned])
 }
@@ -113,7 +113,7 @@ fn simd_operator_row(
     selector: u32,
     world: &World<'_>,
 ) -> Option<Planned> {
-    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+    let (a, b) = (instruction.register_a(), instruction.register_b());
     let vector = |register: Register| vector_slot(world.registers, register);
     let (operator, lane) = SimdOperator::from_selector(selector)?;
     let tag = operator as u32;
@@ -122,7 +122,7 @@ fn simd_operator_row(
     } else if codes::SIMD_BINARY_OPS.contains(&tag) {
         Some(vector_row(
             (codes::SIMD_BINARY, tag),
-            [vector(a), vector(b), vector(c)],
+            [vector(a), vector(b), vector(instruction.register_c())],
         ))
     } else if codes::SIMD_SPLAT_OPS.contains(&tag) {
         Some(vector_row((codes::SIMD_SPLAT, tag), [vector(a), slot(b)]))
@@ -134,7 +134,7 @@ fn simd_operator_row(
     } else if codes::SIMD_REPLACE_OPS.contains(&tag) {
         Some(vector_row(
             (codes::SIMD_REPLACE, tag),
-            [vector(a), vector(b), slot(c), u64::from(lane)],
+            [vector(a), vector(b), slot(instruction.register_c()), u64::from(lane)],
         ))
     } else {
         None
@@ -149,8 +149,8 @@ pub fn instance(
     step: Instance,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    let (a, b) = (instruction.register_a(), instruction.register_b());
     if step == Instance::Move && (world.vector_move)(pc) {
+        let (a, b) = (instruction.register_a(), instruction.register_b());
         let (to, from) = (
             vector_slot(world.registers, a),
             vector_slot(world.registers, b),

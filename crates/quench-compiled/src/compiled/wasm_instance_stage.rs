@@ -45,35 +45,33 @@ impl WasmInstance for Emitter<'_, '_> {
 impl Emitter<'_, '_> {
     /// Lowers a register, constant, binding or global step.
     pub fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) {
-        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(registers) = step.constant_registers(instruction) {
             self.define_constants(registers, instruction);
             return;
         }
-        if step == Instance::Move && self.plan.operand(pc) == Slot::Vector {
-            let value = self.read_vector(b);
-            self.write_vector(a, value);
-            return;
-        }
-        // A binding moves as the binding (`Slot::Binding`): nothing is loaded, the reader reads its environment slot.
-        if step == Instance::Move && matches!(self.plan.operand(pc), Slot::Binding(_)) {
-            return;
-        }
         match step {
-            Instance::Move => {
-                let kind = self.operand_kind(pc);
-                let value = self.read(b, kind);
-                self.write(a, kind, value);
-            }
+            Instance::Move => match self.plan.operand(pc) {
+                Slot::Vector => {
+                    let value = self.read_vector(instruction.register_b());
+                    self.write_vector(instruction.register_a(), value);
+                }
+                // The reader of a binding reads its environment slot directly.
+                Slot::Binding(_) => {}
+                _ => {
+                    let kind = self.operand_kind(pc);
+                    let value = self.read(instruction.register_b(), kind);
+                    self.write(instruction.register_a(), kind, value);
+                }
+            },
             Instance::GlobalGet => {
                 let (slot, kind) = self.global_access(pc);
                 let storage = self.global_storage(slot);
                 let value = global_get(self, slot, storage);
-                self.write(a, kind, value);
+                self.write(instruction.register_a(), kind, value);
             }
             Instance::GlobalSet => {
                 let (slot, kind) = self.global_access(pc);
-                let value = self.read(a, kind);
+                let value = self.read(instruction.register_a(), kind);
                 let storage = self.global_storage(slot);
                 global_set(self, slot, storage, value);
             }
@@ -146,7 +144,6 @@ impl Analysis<'_> {
         memory: (Option<Register>, &mut Option<u32>),
     ) -> Option<()> {
         let registers = function.registers;
-        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(defined) = step.constant_registers(instruction) {
             let constant = self.constant(instruction.constant_index())?;
             let slot = self.constant_slot(constant);
@@ -156,11 +153,11 @@ impl Analysis<'_> {
         }
         match step {
             Instance::Move => {
-                let slot = match state.get(b, registers)? {
+                let slot = match state.get(instruction.register_b(), registers)? {
                     slot @ (Slot::Vector | Slot::Memory32Address | Slot::Binding(_)) => slot,
                     slot => Slot::Value(value_kind(slot)?),
                 };
-                state.set(a, registers, slot)
+                state.set(instruction.register_a(), registers, slot)
             }
             Instance::Binding => self.bind_instance(state, registers, instruction, memory),
             Instance::GlobalGet | Instance::GlobalSet => {

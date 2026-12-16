@@ -3,7 +3,7 @@
 use crate::legacy_try::unfold_if_legacy;
 use crate::shared_wast::Store;
 use crate::wast_protocol;
-use quench_wasm::{WasmError, features_for_path, inspect_binary_with};
+use quench_wasm::{features_for_path, inspect_binary_with};
 use wasmparser::WasmFeatures;
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
@@ -243,7 +243,7 @@ fn score_module_definition(
             store.define_quote(module, features);
             module_result(line, true, "valid".to_string())
         }
-        Err(error) => module_result(line, false, error.to_string()),
+        Err(error) => module_result(line, false, error),
     }
 }
 
@@ -257,10 +257,8 @@ fn score_runtime_directive(
         WastDirective::ModuleInstance {
             instance, module, ..
         } => {
-            let result = store.instantiate_def(
-                instance.map(|id| id.name()),
-                module.map(|id| id.name()),
-            );
+            let result =
+                store.instantiate_def(instance.map(|id| id.name()), module.map(|id| id.name()));
             transition_result(line, DirectiveKind::ModuleInstance, "instance", result)
         }
         WastDirective::AssertReturn { exec, results, .. } => {
@@ -299,7 +297,7 @@ fn score_rejection(
 ) -> DirectiveResult {
     let expected = format!("{label} ({expected_message})");
     match inspect_quote_with(module, features) {
-        Err(error) => DirectiveResult::pass(line, kind, expected, error.to_string()),
+        Err(error) => DirectiveResult::pass(line, kind, expected, error),
         Ok(()) => DirectiveResult::fail(line, kind, expected, "valid"),
     }
 }
@@ -316,7 +314,7 @@ fn score_module(
             Ok(()) => module_result(line, true, "valid".to_string()),
             Err(got) => module_result(line, false, got),
         },
-        Err(error) => module_result(line, false, error.to_string()),
+        Err(error) => module_result(line, false, error),
     }
 }
 
@@ -346,9 +344,11 @@ fn transition_result(
 }
 
 /// Encode a wast module then inspect with `features` (quench-wasm's one validation).
-fn inspect_quote_with(module: &mut QuoteWat<'_>, features: WasmFeatures) -> Result<(), WasmError> {
-    let bytes = module.encode().map_err(WasmError::Text)?;
-    inspect_binary_with(&bytes, features)
+fn inspect_quote_with(module: &mut QuoteWat<'_>, features: WasmFeatures) -> Result<(), String> {
+    let bytes = module
+        .encode()
+        .map_err(|error| format!("parse error: {error}"))?;
+    inspect_binary_with(&bytes, features).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
