@@ -16,7 +16,7 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-CAPACITY = ("vector_assign", "vector_init", "vector_method")
+CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init")
 INCREMENTS = ("vector_increment", "vector_step", "vector_last")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards")
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", *ADVANCING)
@@ -218,7 +218,7 @@ def verify_vector(q, work, images, stem):
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
             if stem in CAPACITY:
-                text = source.replace("(10)", f"({10 * own})")
+                text = source.replace("10", str(10 * own))
             elif stem in INCREMENTS:
                 # cases() already counts two per iteration. Keep the mean
                 # equal to own while exercising distinct initial and step values.

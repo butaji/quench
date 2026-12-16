@@ -28,7 +28,7 @@ impl Update {
                 (Op::SetIndex, _) if element.is_none() && update.is_none() =>
                     element = Some(Element::prove(stage, program, body, pc, ins, row)?),
                 (Op::GetField, _) if update.is_none() => entry_check(stage, pc, ins, row, body)?,
-                _ if silent(quiet, pc, ins, row) => {}
+                _ if silent(stage, body, quiet, pc, ins, row) => {}
                 _ => return None,
             }
             if clobbers_receiver(stage, ins) { return None }
@@ -60,8 +60,10 @@ impl Update {
     }
 }
 
-fn silent(quiet: &quiet::Quiet<'_>, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
+fn silent(stage: &Abstract, body: &Solved, quiet: &quiet::Quiet<'_>, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
     match (ins.op(), row.effect) {
+        (Op::Move, None) => !ins.writes_current_this() && super::super::fresh::exact_int(row.slots[ins.register_b().index()]).is_some(),
+        (Op::MakeObjectLiteral, None) => quiet::literal(stage, body, pc, ins).is_some(),
         (Op::JumpBinaryFalse, Some(Effect::Branch(false))) | (Op::LoadConst, None) => true,
         (Op::Call | Op::LoadCapture | Op::Binary, _) => quiet.admits(pc, ins, row),
         _ => false,
