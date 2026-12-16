@@ -40,6 +40,13 @@ impl Vm {
     ) -> bool {
         self.heap.prove_array_storage(proofs, register.raw(), base)
     }
+    /// The element count of the record array `value`'s backing: the live length a storage proof's bound
+    /// (`ArrayStorageProofs::forget_prefix`) is held against. `None` for any other value.
+    #[inline]
+    pub fn record_element_len(&self, value: Value) -> Option<usize> {
+        let array = self.heap.array(value)?;
+        Some(array.element_len(self.heap.extras_arena(), self.heap.element_arena()))
+    }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
     #[inline(always)]
     pub fn spill_inline_properties(&mut self, object: Value) {

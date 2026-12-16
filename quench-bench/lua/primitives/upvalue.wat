@@ -1,8 +1,0 @@
-(module (global $v (mut i32) (i32.const 0))
- (func $c (result i32) (global.set $v (i32.rem_s (i32.add (global.get $v) (i32.const 1)) (i32.const 65536))) (global.get $v))
- (func (export "run") (param $n i32) (result i32) (local $s i32) (local $i i32)
-  (local.set $i (i32.const 1))
-  (block $done (loop $l (br_if $done (i32.gt_s (local.get $i) (local.get $n)))
-    (local.set $s (call $c))
-    (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $l)))
-  (local.get $s)))

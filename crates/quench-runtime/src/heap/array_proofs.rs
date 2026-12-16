@@ -57,6 +57,9 @@ pub struct ArrayStorageProofs {
     origins: [u8; ARRAY_PROOF_SLOTS],
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
+    /// The bound `forget_prefix` last took from each slot, until `restore`, a new proof or a retirement. Last, so
+    /// the fields native code reads keep their offsets.
+    forgotten: [Bound; ARRAY_PROOF_SLOTS],
 }
 
 impl Default for ArrayStorageProofs {
@@ -118,6 +121,7 @@ impl ArrayStorageProofs {
     pub const fn new() -> Self {
         Self {
             bounds: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
+            forgotten: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
             origins: [0; ARRAY_PROOF_SLOTS],
             bases: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
             values: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
@@ -170,9 +174,13 @@ impl ArrayStorageProofs {
     /// Publish only after any widening has retired the previous proofs.
     fn prove(&mut self, register: u16, base: Value, span: StorageSpan) -> bool {
         let slot = Self::slot(register);
+        self.forgotten[slot] = Bound::EMPTY;
         self.bases[slot].write(base);
         self.bounds[slot] = match span {
+            // An empty or encoded prefix admits no access: the slot settles the decline, as for a backing it cannot
+            // span, so the next access does not prove the same nothing again (a key past it is the miss's).
             StorageSpan::Inline | StorageSpan::Double => Bound::DECLINED,
+            StorageSpan::Wide(_, Bound::EMPTY, _) => Bound::DECLINED,
             StorageSpan::Wide(values, bound, origin) => {
                 self.origins[slot] = origin;
                 self.values[slot].write(values);
@@ -221,18 +229,37 @@ impl ArrayStorageProofs {
     /// An in-place append can leave a valid prefix shorter than the live run.
     /// On a miss, let the next access bind the current length. Keep a settled
     /// decline until a structural change retires it.
+    /// The slot keeps the bound it forgets (`forgotten`): `restore` gives it back where the backing still has that
+    /// length, so a key past the prefix (a sparse or hash key) costs no new proof.
     #[inline]
     pub fn forget_prefix(&mut self, register: u16) {
-        let bound = &mut self.bounds[Self::slot(register)];
+        let slot = Self::slot(register);
+        let bound = &mut self.bounds[slot];
         if bound.admits(false) {
+            self.forgotten[slot] = *bound;
             *bound = Bound::EMPTY;
         }
+    }
+
+    /// Gives back the bound `forget_prefix` took from `register`'s slot, where the slot proved `base` and the backing
+    /// still holds `live` elements: no retirement ran since (it clears `forgotten`), so the span is the same.
+    #[inline]
+    pub fn restore(&mut self, register: u16, base: Value, live: usize) -> bool {
+        let slot = Self::slot(register);
+        let forgotten = self.forgotten[slot];
+        // SAFETY: only a proof records a forgotten bound, along with its base.
+        if forgotten == Bound::EMPTY || forgotten.length() != live || unsafe { self.bases[slot].assume_init() } != base {
+            return false;
+        }
+        self.bounds[slot] = forgotten;
+        true
     }
 
     /// Proves nothing, until the next `prove`.
     #[inline]
     pub fn retire(&mut self) {
         self.bounds = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
+        self.forgotten = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
     }
 }
 

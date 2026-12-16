@@ -78,7 +78,12 @@ unsafe fn proved_span(
     // SAFETY: the context's proofs and its VM are distinct, both live for the run.
     let (proofs, vm) = unsafe { (&mut (*cx).proofs, vm(cx)) };
     // A slot that proves `base` already proves no in-place store of it: nothing to prove again.
-    if proofs.holds(register.raw(), base) || !vm.prove_array_storage(proofs, register, base) {
+    if proofs.holds(register.raw(), base) {
+        return None;
+    }
+    // A prefix a keyed miss forgot is still exact while the backing keeps its length: no new proof.
+    let restored = vm.record_element_len(base).is_some_and(|live| proofs.restore(register.raw(), base, live));
+    if !restored && !vm.prove_array_storage(proofs, register, base) {
         return None;
     }
     proofs.span(register.raw(), base, writable)

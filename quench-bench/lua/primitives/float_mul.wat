@@ -1,6 +1,0 @@
-(module (func (export "run") (param $n i32) (result i32) (local $s f64) (local $i i32)
-  (local.set $s (f64.const 1.5)) (local.set $i (i32.const 1))
-  (block $done (loop $l (br_if $done (i32.gt_s (local.get $i) (local.get $n)))
-    (local.set $s (f64.mul (local.get $s) (f64.const 1.0000001)))
-    (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $l)))
-  (f64.gt (local.get $s) (f64.const 0))))

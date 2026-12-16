@@ -96,11 +96,22 @@ fn a_prefix_miss_rebinds_only_its_slot() {
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert!(heap.prove_array_storage(&mut proofs, 1, other));
+    let (_, length, _) = proofs.span(0, base, false).unwrap();
     proofs.forget_prefix(ARRAY_PROOF_SLOTS as u16);
     assert!(!proofs.holds(0, base));
     assert!(proofs.holds(1, other));
+    // A forgotten bound comes back only while the backing keeps its length (a sparse key's miss).
+    assert!(!proofs.restore(0, base, length + 1));
+    assert!(!proofs.restore(0, other, length));
+    assert!(proofs.restore(0, base, length));
+    assert!(proofs.holds(0, base));
+    assert!(proofs.holds(1, other));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert_eq!(proofs.element(0, base, 1), Some(Value::integer(2)));
+    // A retirement drops the forgotten bound too.
+    proofs.forget_prefix(0);
+    proofs.retire();
+    assert!(!proofs.restore(0, base, length));
 }
 
 #[test]
