@@ -89,3 +89,30 @@ fn a_recursive_numeric_function_agrees_with_the_interpreter_through_its_scalar_e
         assert_tier_agrees(&source, Tier::UJit, Expect::ENGAGED);
     }
 }
+
+/// A retry at the guest limit must leave for the general call path. Bound
+/// recursion independently so a regression fails without exhausting memory.
+#[test]
+fn refreshing_lane_room_cannot_recredit_live_calls() {
+    use quench_runtime::{ExecutionMode, Runtime, SystemHost, stack::GuestCallLimitGuard};
+
+    let _limit = GuestCallLimitGuard::enter(64);
+    let source = r#"
+        function local(n) { return n === 0 ? 1 : local(n - 1); }
+        function across(n) { return n === 0 ? 1 : back(n - 1); }
+        (0, eval)("function back(n) { return across(n - 1); }");
+        for (const recur of [local, across]) {
+            let overflow = false;
+            try { recur(512); } catch (e) {
+                if (!(e instanceof RangeError)) throw e;
+                overflow = true;
+            }
+            if (!overflow) throw Error("depth limit bypassed by " + recur.name);
+            if (recur(12) !== 1) throw Error("depth not released");
+        }
+    "#;
+    let program = Engine::specialize(source, "lane-depth.js").unwrap();
+    let mut runtime = Runtime::new(SystemHost);
+    runtime.set_execution_mode(ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+}

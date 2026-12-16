@@ -160,17 +160,16 @@ impl LaneStack {
         }
     }
 
-    /// Derive `activation_limit` from the activations' capacity, the guest calls the
-    /// thread admits beyond the frames and activations already counted, and a due
-    /// collection.
+    /// Materialized frames own guest guards. Lane activations share the remaining
+    /// budget until materialization. This limit is an absolute count, so refreshing
+    /// it after a grow must never credit live activations a second time.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn refresh_activation_limit(&self) {
         let limit =
             if floor_in_lane().load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR {
                 0
             } else {
-                let admitted =
-                    self.activation_count() + quench_runtime::stack::GuestCallGuard::remaining();
+                let admitted = quench_runtime::stack::GuestCallGuard::remaining();
                 // SAFETY: reads the capacity alone.
                 unsafe { (*self.activation_records.get()).capacity() }.min(admitted)
             };
