@@ -20,9 +20,14 @@ pub(crate) unsafe fn operands_settled(
     general: bool,
 ) -> bool {
     // SAFETY: the function's contract.
-    let noted = unsafe { operand_feedback::note_unless_int32(cx, ip, operands, result) };
-    // SAFETY: the function's contract.
-    noted && unsafe { operand_feedback::form_noted(cx, ip, general) }
+    // A steady site settles whatever its form: profiling stops once it stops teaching (the noted twin notes nothing),
+    // and a kind it meets later reaches the code that reads the byte as that code's own miss.
+    match unsafe { operand_feedback::note_unless_int32(cx, ip, operands, result) } {
+        operand_feedback::Noted::Int32 => false,
+        operand_feedback::Noted::Steady => true,
+        // SAFETY: the function's contract.
+        operand_feedback::Noted::Gained => unsafe { operand_feedback::form_noted(cx, ip, general) },
+    }
 }
 
 /// Settles the comparison jump's feedback to its non-general kinds (`operand_feedback::form_noted`): whether it settled.
