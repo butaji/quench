@@ -306,43 +306,54 @@ pub(super) fn may_loop(function: &Function) -> bool {
     })
 }
 
-/// How many lane records control reaches from each PC before one that exits, counted up
-/// to `cap`: where `follows_jumps`, a `Jump` continues at its target, as a resumed loop body
-/// does, and any other record at the next PC. Each pass extends every count by one step, so
-/// `cap` passes reach the fixed point the capped counts allow; without jumps one pass does.
-/// An `Await` counts as `cap`: a resumed async frame's lane run that stops there suspends
-/// without the general loop (`Vm::stop_awaits_in_lane`), so a short run to it repays its entry.
-pub(super) fn runs_ahead_in_lane(
+/// Project the entry bits directly. Fallthrough uses the suffix just computed.
+/// A jump needs at most `cap - 1` more records, even through a cycle, so it
+/// never needs a fixed point or a count table for the rest of the function.
+pub(super) fn lane_entries(
     decoded: &[WideInstruction],
     exits: &BitSet,
+    accumulators: &[u16],
     cap: usize,
     follows_jumps: bool,
-) -> Vec<usize> {
-    let next = |pc: usize| match decoded[pc].op() {
-        _ if follows_jumps && quench_runtime::staged::jump_family(decoded[pc].op()) => {
-            decoded[pc].imm() as usize
-        }
-        _ => pc + 1,
-    };
-    let mut runs = vec![0usize; exits.len()];
-    for _ in 0..cap {
-        let mut changed = false;
-        for pc in (0..exits.len()).rev() {
-            let run = if quench_runtime::staged::awaits(decoded[pc].op()) {
-                cap
-            } else if exits.contains(pc) {
-                0
-            } else {
-                (1 + runs.get(next(pc)).copied().unwrap_or(0)).min(cap)
-            };
-            changed |= run != runs[pc];
-            runs[pc] = run;
-        }
-        if !changed {
-            break;
+) -> Box<[u64]> {
+    let width = u64::BITS as usize;
+    let mut entries = vec![0u64; decoded.len().div_ceil(width)];
+    let mut run = 0;
+    for pc in (0..decoded.len()).rev() {
+        let instruction = decoded[pc];
+        run = if quench_runtime::staged::awaits(instruction.op()) {
+            cap
+        } else if exits.contains(pc) {
+            0
+        } else if follows_jumps && quench_runtime::staged::jump_family(instruction.op()) {
+            jump_run(decoded, exits, instruction.imm() as usize, cap)
+        } else {
+            (run + 1).min(cap)
+        };
+        if run >= cap && accumulators[pc] == NO_ACCUMULATOR {
+            entries[pc / width] |= 1 << (pc % width);
         }
     }
-    runs
+    entries.into_boxed_slice()
+}
+
+/// The jump itself counts as one. Await repays entry even when it exits.
+fn jump_run(decoded: &[WideInstruction], exits: &BitSet, mut pc: usize, cap: usize) -> usize {
+    for count in 1..cap {
+        let Some(instruction) = decoded.get(pc) else { return count };
+        if quench_runtime::staged::awaits(instruction.op()) {
+            return cap;
+        }
+        if exits.contains(pc) {
+            return count;
+        }
+        pc = if quench_runtime::staged::jump_family(instruction.op()) {
+            instruction.imm() as usize
+        } else {
+            pc + 1
+        };
+    }
+    cap
 }
 
 /// Whether the straight-line run from the first instruction, through its unconditional jumps,
@@ -366,14 +377,19 @@ pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &BitSet) -> 
 }
 
 pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
-    decoded.iter().enumerate().any(|(pc, &instruction)| {
-        instruction
+    // An interval is exit-free exactly when it starts past the last exit.
+    let mut start = 0;
+    for (pc, instruction) in decoded.iter().enumerate() {
+        if exits.contains(pc) {
+            start = pc + 1;
+        } else if instruction
             .immediate_as(ImmediateRole::JumpTarget)
-            .is_some_and(|target| {
-                let target = target as usize;
-                target <= pc && !(target..=pc).any(|index| exits.contains(index))
-            })
-    })
+            .is_some_and(|target| (start..=pc).contains(&(target as usize)))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The register field of `instruction` that reads `register`, as an
@@ -429,3 +445,7 @@ pub(super) fn entered_records(
     }
     targets
 }
+
+#[cfg(test)]
+#[path = "lane_entries_tests.rs"]
+mod lane_entries_tests;

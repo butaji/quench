@@ -2,17 +2,19 @@
 //! without its carry, and the plain handler that reads the register instead.
 use super::*;
 
-/// Whether the change at `head` can leave the reader at `pc` without the carry it expects.
-pub(super) fn hazard(
-    fused_last: &[Option<usize>],
-    head: usize,
-    pc: usize,
-    publishes: bool,
-) -> bool {
-    match fused_last[head] {
-        Some(last) if last + 1 < pc => false,
-        Some(last) if last + 1 == pc => !publishes,
-        _ => true,
+/// Each potential producer needs either its original kind or the extent
+/// of its replacement, never both. Only script lanes with readers need it.
+pub(super) enum Source {
+    Original(RowKind),
+    Fused(usize),
+}
+
+impl Source {
+    pub(super) fn hazard(&self, current: RowKind, pc: usize, publishes: bool) -> bool {
+        match *self {
+            Self::Original(kind) => kind != current,
+            Self::Fused(last) => last >= pc || (last + 1 == pc && !publishes),
+        }
     }
 }
 
