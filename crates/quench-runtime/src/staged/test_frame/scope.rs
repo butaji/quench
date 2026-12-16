@@ -340,12 +340,8 @@ impl<'p, F: Copy, A: Copy> ArithFrame<Concrete<A>> for TestFrame<'p, F> {
         }
     }
 
-    fn int_result(&mut self, _stage: &mut Concrete<A>, word: u64) -> u64 {
-        if self.hooks.boxed_ints {
-            Value::integer(word as i32).to_bits()
-        } else {
-            word
-        }
+    fn boxes_ints(&self) -> bool {
+        self.hooks.boxed_ints
     }
 
     fn miss(&self) {}
