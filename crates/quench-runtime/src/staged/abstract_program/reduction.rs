@@ -4,7 +4,8 @@
 //! limit & -4. For a strict guard i < t, bound the loop by min(limit, t).
 //! Every omitted suffix iteration fails the guard, and the guard still
 //! decides equality. The original rows execute the last one to four values.
-use super::{Body, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, prepared::isolated};
+use crate::staged::{abstract_frame::Access, numeric::Ceiling};
+use super::{Abstract, views, Body, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, prepared::isolated};
 use crate::bytecode::Register;
 use crate::staged::{NumberOperation, Operation, compare::Comparison, counted_loop::LoopPhase};
 use crate::typed_ir::IntRange;
@@ -17,7 +18,7 @@ type Row = Operation<(), ()>;
 #[derive(Clone, Copy, Debug)]
 pub struct AlignedStart {
     source: Register,
-    ceiling: Option<Register>,
+    ceiling: Option<Ceiling>,
     mask: i32,
 }
 
@@ -29,6 +30,7 @@ impl AlignedStart {
 }
 
 struct Proof<'a> {
+    stage: &'a Abstract,
     source: &'a Body<'static>,
     context: DecodeContext<'a>,
     program: &'a ResidualProgram,
@@ -58,16 +60,17 @@ struct Prefix {
 struct Cap {
     at: usize,
     source: Register,
-    threshold: Register,
+    lower: Option<Ceiling>,
+    upper: Ceiling,
 }
 
 #[cold]
-pub(super) fn shorten(program: &ResidualProgram, context: DecodeContext<'_>, solution: &mut Solution) {
+pub(super) fn shorten(stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solution: &mut Solution) {
     for body in solution.solved.iter_mut().flatten() {
         let Some(source) = solution.bodies[body.source as usize].as_deref() else { continue };
         let f = program.function(body.source as usize);
         if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator() { continue }
-        let proof = Proof { source, context, program };
+        let proof = Proof { stage, source, context, program };
         for range in &source.blocks.ranges {
             let pc = range.start;
             if let Some(plan) = proof.reduction(body, pc) {
@@ -97,7 +100,9 @@ impl Proof<'_> {
         }
         let visible = op.right.register_index()?;
         let threshold = self.guard(pc, visible);
-        let head = pc - usize::from(threshold.is_some());
+        let branch = pc - usize::from(threshold.is_some());
+        let read = threshold.and_then(|reg| self.field_before(branch, reg));
+        let head = read.unwrap_or(branch);
         let cycle = self.counted(body, head, pc, visible, total)
             .or_else(|| self.compared(body, head, pc, visible, total))?;
         self.unit(cycle.seed, cycle.counter)?;
@@ -108,12 +113,14 @@ impl Proof<'_> {
             return None;
         }
         let cap = if let Some(reg) = threshold {
-            Some(self.cap(body, &cycle, reg, total)?)
+            Some(self.cap(body, &cycle, reg, total, read)?)
         } else { None };
         let start = cap.as_ref().map_or(cycle.seed, |c| c.at.min(cycle.seed));
         if !isolated(self.source, start, cycle.exit) { return None }
         let rows = body.before.get(start..cycle.exit)?;
-        if !rows.iter().all(|row| row.as_ref().is_some_and(|r| r.effect.is_none())) { return None }
+        for (pc, row) in (start..).zip(rows) {
+            if Some(pc) != read && row.as_ref()?.effect.is_some() { return None }
+        }
         Some(Prefix { cycle, cap, maximum: limit.max })
     }
 
@@ -129,9 +136,33 @@ impl Proof<'_> {
         right.register_index()
     }
 
+    fn field_before(&self, branch: usize, reg: Register) -> Option<usize> {
+        let pc = branch.checked_sub(1)?;
+        let Row::GetField { destination, .. } = self.row(pc)? else { return None };
+        (destination == reg).then_some(pc)
+    }
+
+    /// An isolated body cannot change a private data field. Keep its read in
+    /// place. Below the lower endpoint every index passes, and from the upper
+    /// endpoint on every index fails. Between them execute the original rows.
+    fn field_range(&self, body: &Solved, pc: usize, cycle: &Loop, reg: Register) -> Option<IntRange> {
+        let Row::GetField { base: receiver, .. } = self.row(pc)? else { return None };
+        let receiver = receiver.register_index()?;
+        let row = body.before[pc].as_ref()?;
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let site = views::single(self.stage, base)?;
+        if dst != reg || [reg, cycle.visible, cycle.counter].contains(&receiver)
+            || !self.source.dead_at(self.program, body.source, cycle.exit, reg)
+            || self.stage.objects.released.contains(site as usize)
+            || self.stage.objects.links.contains_key(&site)
+            || !self.stage.data_field(site, atom)
+        { return None }
+        body.before[pc + 1].as_ref()?.slots[reg.index()].ty.int_range()
+    }
+
     /// Clip only a private loop-limit copy. Both inputs must already be
     /// available before the first replacement. No guest binding is changed.
-    fn cap(&self, body: &Solved, cycle: &Loop, threshold: Register, total: Register) -> Option<Cap> {
+    fn cap(&self, body: &Solved, cycle: &Loop, threshold: Register, total: Register, read: Option<usize>) -> Option<Cap> {
         if [cycle.counter, cycle.visible, cycle.limit, total].contains(&threshold) { return None }
         let (at, source) = if let Some(counted) = &cycle.counted {
             if counted.step == threshold { return None }
@@ -145,11 +176,20 @@ impl Proof<'_> {
             (at, source)
         };
         let before = body.before[at.min(cycle.seed)].as_ref()?;
-        let range = before.slots[threshold.index()].ty.int_range()?;
+        let range = match read {
+            Some(pc) => self.field_range(body, pc, cycle, threshold)?,
+            None => before.slots[threshold.index()].ty.int_range()?,
+        };
         if range.min < 0 || !range.fits_int32() || !before.slots[source.index()].ty.is_int32() {
             return None;
         }
-        Some(Cap { at, source, threshold })
+        let (lower, upper) = if read.is_some() {
+            (Some(Ceiling::Constant(range.min as i32)), Ceiling::Constant(range.max as i32))
+        } else {
+            let bound = Ceiling::Register(threshold);
+            ((at > cycle.seed).then_some(bound), bound)
+        };
+        Some(Cap { at, source, lower, upper })
     }
 
     fn compared(&self, body: &Solved, head: usize, pc: usize, visible: Register, total: Register) -> Option<Loop> {
@@ -200,13 +240,10 @@ impl Prefix {
         let mut ceiling = None;
         if let Some(cap) = cap {
             // The counted form seeds the counter before copying the limit.
-            // Project the same minimum at both definitions in that case.
-            // Keep every original destination and its liveness boundary.
-            if cap.at > cycle.seed {
-                ceiling = Some(cap.threshold);
-            }
+            // The compared form can reuse the clipped limit for an exact guard.
+            ceiling = cap.lower;
             body.before[cap.at].as_mut().unwrap().effect = Some(Effect::Align(AlignedStart {
-                source: cap.source, ceiling: Some(cap.threshold), mask: !0,
+                source: cap.source, ceiling: Some(cap.upper), mask: !0,
             }));
             let bounds = Slot::of_ints(IntRange { min: 0, max: maximum });
             for row in body.before[cap.at + 1..cycle.exit].iter_mut().flatten() {
