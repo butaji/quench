@@ -332,3 +332,24 @@ fn indexed_payload_is_evaluated_at_the_observed_byte() {
     assert_ne!(other, source);
     compile("key-other", &other, false);
 }
+
+#[test]
+fn argument_payload_requires_aligned_counter() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.wat");
+    let last = compile("argument-last", source, true);
+    for n in [0, 1, 9, 255, 256, 257, 18000, 65515] {
+        check(&last, n, Some(n & 255));
+    }
+    check(&last, 65516, None);
+    let first = source.replace("offset=20 (local.get $limit)", "(i32.const 21)");
+    check(&compile("argument-first", &first, true), 9, Some(1));
+    for (name, from, to) in [
+        ("argument-offset", "(local.get $n)) (i32.const 1)", "(local.get $n)) (i32.const 2)"),
+        ("argument-seed", "const 12) (i32.const 1)", "const 12) (i32.const 3)"),
+        ("argument-limit", "local.set $limit (local.get $n)", "local.set $limit (i32.const 4)"),
+    ] {
+        let changed = source.replace(from, to);
+        assert_ne!(changed, source);
+        compile(name, &changed, false);
+    }
+}

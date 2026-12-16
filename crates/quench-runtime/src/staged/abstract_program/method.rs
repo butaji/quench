@@ -74,16 +74,24 @@ impl Origin {
     /// may consume its bound, and the method must leave the lookup key alone.
     pub(in crate::staged) fn counted(
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
-        make: usize, pc: usize, invocation: Invocation, prior: u32,
+        make: usize, pc: usize, invocation: Invocation, prior: u32, counter_start: Option<i32>,
     ) -> Option<Stored> {
-        if payload(stage, invocation)?.len() != 0 { return None }
+        let mut args = payload(stage, invocation)?;
+        if args.len() != usize::from(counter_start.is_some()) { return None }
         let Effect::Direct(producer) = rows[make].as_ref()?.effect? else { return None };
-        let lookup = code[pc - 1];
-        Self::resolve(stage, code[make], code[pc - 2], lookup, invocation)?;
-        let row = rows[pc - 1].as_ref()?;
+        let at = pc.checked_sub(1 + args.len())?;
+        let lookup = code[at];
+        let copy = code[at - 1];
+        let receiver = Self::resolve(stage, code[make], copy, lookup, invocation)?;
+        if let Some(dst) = args.next() {
+            let bind = code[pc - 1];
+            if bind.op() != Op::Move || bind.returns_from_frame() || bind.defined_register()? != dst
+                || [receiver, copy.defined_register()?, lookup.defined_register()?].contains(&dst) { return None }
+        }
+        let row = rows[at].as_ref()?;
         let site = receiver_site(stage, row)?;
         let Effect::Field { atom: method, .. } = row.effect? else { return None };
-        Some(Stored::CountedReceiver { site, producer, method, prior })
+        Some(Stored::CountedReceiver { site, producer, method, prior, counter_start })
     }
 
     fn resolve(stage: &Abstract, make: WideInstruction, copy: WideInstruction, lookup: WideInstruction, invocation: Invocation) -> Option<Register> {
@@ -200,7 +208,7 @@ impl Calls {
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let (producer, prior) = stored.iter().find_map(|fact| match *fact {
-            Stored::CountedReceiver { site: at, producer, method, prior }
+            Stored::CountedReceiver { site: at, producer, method, prior, .. }
                 if site == at && method != atom => Some((producer, prior)),
             _ => None,
         })?;
