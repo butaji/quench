@@ -5,10 +5,10 @@ use super::*;
 use crate::staged::numeric::ArithmeticOperation;
 
 const fn arithmetic_of(kind: u8) -> NumberArithmetic {
-    match kind {
-        ADD | ADD_NO_OVERFLOW | EXACT_ADD => NumberArithmetic::Add,
-        SUB | SUB_NO_OVERFLOW | EXACT_SUB => NumberArithmetic::Subtract,
-        MUL | EXACT_MUL => NumberArithmetic::Multiply,
+    match arithmetic_base(kind) {
+        ADD | ADD_NO_OVERFLOW => NumberArithmetic::Add,
+        SUB | SUB_NO_OVERFLOW => NumberArithmetic::Subtract,
+        MUL => NumberArithmetic::Multiply,
         _ => NumberArithmetic::Divide,
     }
 }

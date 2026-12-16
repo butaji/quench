@@ -189,36 +189,23 @@ impl super::Induction {
 }
 
 impl super::super::Flow<'_> {
-    /// Compose the constructor's fresh field with a counted recurrence.
-    /// Each visit must read and replace that same cell exactly once.
+    /// A counted visit is shared by an inline update and a direct method
+    /// call. The producer must dominate every visit to this receiver.
     #[cold]
-    pub(in crate::staged::abstract_flow) fn counted_field(
-        &mut self, pc: usize, frame: &AbstractFrame,
-    ) -> Option<(Register, Slot)> {
-        use crate::bytecode::{FieldLookup, Op};
+    fn counted_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+        use crate::bytecode::Op;
         let prep_pc = pc.checked_sub(COUNTED_ROWS)?;
         let prep = CountedLoop::decode(self.code[prep_pc])?;
-        if prep.phase != LoopPhase::Prep { return None }
         let end = prep.target as usize;
-        let &[read, update, write, latch] = self.code.get(pc..end)? else { return None };
-        let step = CountedLoop::decode(latch)?;
+        if prep.phase != LoopPhase::Prep || end != pc + 4 { return None }
+        let step = CountedLoop::decode(*self.code.get(end - 1)?)?;
         let LoopPhase::Step { register } = step.phase else { return None };
-        let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
-        let receiver = base.register_index()?;
         if step.window != prep.window || step.target as usize != pc
-            || write.op() != Op::SetField || write.register_b() != receiver || write.atom_index() != atom
             || register == receiver || step.window.registers().contains(&receiver)
             || step.window.registers().contains(&register)
+            || self.code[pc..end - 1].iter().flat_map(|op| op.written_registers())
+                .any(|r| r == receiver || step.window.registers().contains(&r))
         { return None }
-        let Operation::Number(NumberOperation::Arithmetic(add)) =
-            decoded((update, &self.code[pc + 2..]), self.context, false, None)? else { return None };
-        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
-            || write.register_a() != add.destination || add.right.constant_index().is_none()
-            || [read.register_a(), add.destination].iter().any(|&r| {
-                r == receiver || step.window.registers().contains(&r)
-            })
-        { return None }
-
         // Require a single path from the producer through preparation.
         // The only other entrance to the read is the counted backedge.
         let mut call = prep_pc.checked_sub(1)?;
@@ -240,19 +227,60 @@ impl super::super::Flow<'_> {
                 }
             }
         }
-        let inputs = &self.before[prep_pc].as_ref()?.slots;
+        let inputs = &self.before.get(prep_pc)?.as_ref()?.slots;
         let range = |r: Register| inputs[r.index()].ty.int_range().filter(IntRange::fits_int32);
         if range(prep.window.step())? != IntRange::singleton(1) { return None }
         let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
         let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
+        Some((call, visits))
+    }
+
+    pub(in crate::staged::abstract_flow) fn counted_receiver(
+        &mut self, pc: usize, site: crate::staged::Invocation,
+    ) -> Option<crate::staged::abstract_bindings::Stored> {
+        use crate::bytecode::Op;
+        let head = pc.checked_sub(2)?;
+        if self.code[head].op() != Op::Move || self.code[pc].op() != Op::Call { return None }
+        let (make, visits) = self.counted_visits(head, self.code[head].register_b())?;
+        crate::staged::abstract_program::Origin::counted(
+            self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?,
+        )
+    }
+
+    /// Both placements prove the very same read, additive row and write.
+    #[cold]
+    pub(in crate::staged::abstract_flow) fn counted_field(
+        &mut self, pc: usize, frame: &AbstractFrame,
+    ) -> Option<(Register, Slot)> {
+        use crate::bytecode::{FieldLookup, Op};
+        let &[read, update, write, exit] = self.code.get(pc..pc + 4)? else { return None };
+        if write.op() != Op::SetField { return None }
+        let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
+        let receiver = base.register_index()?;
+        if write.register_b() != receiver || write.atom_index() != atom { return None }
+        let Operation::Number(NumberOperation::Arithmetic(add)) =
+            decoded((update, &self.code[pc + 2..]), self.context, false, None)? else { return None };
+        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
+            || write.register_a() != add.destination || add.right.constant_index().is_none()
+            || [read.register_a(), add.destination].contains(&receiver)
+        { return None }
+        let (_, _, calls) = self.program.as_ref()?;
+        let (seed, visits) = if pc == 0 && receiver.index() == 0 && exit.op() == Op::Return {
+            let (seed, prior) = calls.counted_seed(
+                self.stage.get_mut(), self.before[pc].as_ref()?, &frame.stored,
+            )?;
+            (seed, IntRange { min: 0, max: i64::from(prior) })
+        } else {
+            let (call, visits) = self.counted_visits(pc, receiver)?;
+            let (_, seed) = calls.initial_read(
+                self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
+                [&self.before[call], &self.before[pc]],
+            )?;
+            (seed, visits)
+        };
         let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
         let changes = frame.operand_slot(add.right)?.ty.int_range()?.multiply(IntRange::singleton(sign))?;
-        let (_, _, calls) = self.program.as_ref()?;
-        let (dst, seed) = calls.initial_read(
-            self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
-            [&self.before[call], &self.before[pc]],
-        )?;
         let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
-        Some((dst, Slot::of_ints(prior)))
+        Some((read.register_a(), Slot::of_ints(prior)))
     }
 }

@@ -84,9 +84,19 @@ pub const fn any_double(d: u8, a: u8, b: u8) -> bool {
 pub const fn is_copy(kind: u8) -> bool {
     kind <= COPY
 }
+/// The operation shared by exact and canonical arithmetic. Floor remainder
+/// has different integer semantics and keeps its own code.
+pub const fn arithmetic_base(kind: u8) -> u8 {
+    match kind {
+        EXACT_ADD => ADD,
+        EXACT_SUB => SUB,
+        EXACT_MUL => MUL,
+        _ => kind,
+    }
+}
 /// The arithmetic mode a kind computes in: the exact (integer) kinds are Lua's, the rest canonical.
 pub const fn is_exact(kind: u8) -> bool {
-    matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL | FLOOR_REM)
+    kind == FLOOR_REM || arithmetic_base(kind) != kind
 }
 pub const fn is_bitwise(kind: u8) -> bool {
     AND <= kind && kind <= USHR

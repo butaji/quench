@@ -128,7 +128,7 @@ impl<'code> Body<'code> {
         entry: (u32, AbstractFrame),
     ) -> (Open, Solved) {
         let mut open = Open {
-            int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
+            int32: Int32Facts::new(self.code.len(), entry.1.slots.len(), self.demand),
             speculated: false,
         };
         let mut solved = Flow::new(self, context, stage, entry, Capture::Operands(&mut open)).solve();
@@ -317,7 +317,7 @@ impl<'a> Flow<'a> {
         self.stage.get_mut().missed();
         frame.at.1 = pc as u32;
         if let Some(open) = &mut self.open {
-            open.int32.record(pc, frame, self.demand, self.code[pc]);
+            open.int32.record(pc, frame, self.code[pc]);
         } else {
             self.before[pc] = Some(Snapshot::from(&*frame));
         }

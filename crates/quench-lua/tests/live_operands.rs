@@ -27,6 +27,9 @@ fn compare(program: &quench_runtime::ResidualProgram) -> bool {
         let (live, projected) = solve(Demand::LiveOperands(masks));
         let (reactive, grouped) = solve(Demand::ReactiveOperands(masks));
         assert_eq!(projected, grouped);
+        for projection in [&live, &reactive] {
+            check_retirement(projection, &code, usize::from(function.registers));
+        }
         let independent = !speculate || code.iter().any(|row| row.op().allocates());
         for (pc, &instruction) in code.iter().enumerate() {
             assert_eq!(full.reaches(pc), live.reaches(pc), "reachability at {pc}");
@@ -44,6 +47,31 @@ fn compare(program: &quench_runtime::ResidualProgram) -> bool {
         }
     }
     grouped_static
+}
+
+/// The published retirement set must match the stamped reads, even if the
+/// permanent subset is empty or a wide row uses the same register twice.
+fn check_retirement(
+    facts: &RegionFacts,
+    code: &[quench_runtime::bytecode::WideInstruction],
+    width: usize,
+) {
+    use quench_runtime::bitset::BitSet;
+    let permitted = BitSet::from_fn(width, |r| r % 5 != 3);
+    let mut expected = BitSet::new(width);
+    for (pc, &row) in code.iter().enumerate() {
+        for r in 0..width {
+            let Some(proof) = facts.int32(pc, r) else { continue };
+            assert!(reads_operator_operands(row));
+            assert!([row.operand_b(), row.operand_c()].iter()
+                .any(|op| op.register_index().is_some_and(|reg| reg.index() == r)));
+            if permitted.contains(r) && proof.dependency() == OPERAND_KINDS {
+                expected.insert(r);
+            }
+        }
+    }
+    let actual = facts.speculative_registers(&permitted).unwrap_or_else(|| BitSet::new(width));
+    assert_eq!(actual, expected);
 }
 
 fn compare_operand(
@@ -65,7 +93,7 @@ fn compare_operand(
 
 #[test]
 fn live_after_branch_across_page_and_mask_boundaries() {
-    for count in [1, 7, 8, 9, 63, 64, 65, 127, 128, 129] {
+    for count in [1, 7, 8, 9, 30, 31, 32, 33, 63, 64, 65, 127, 128, 129] {
         let locals = (0..count)
             .map(|i| format!("local x{i} = {i}\n"))
             .collect::<String>();
@@ -107,5 +135,17 @@ fn js_branch_and_loop_inputs_preserve_proof_dependencies() {
 fn mixed_operands_share_one_retirement_without_placement_consumers() {
     let source = "for (let i = 0; i < limit; i++) { let j = 3; use(i + j); }";
     let program = quench_runtime::Engine::specialize(source, "group.js").unwrap();
+    assert!(compare(&program));
+}
+
+#[test]
+fn wide_reactive_loop_retires_only_its_reads() {
+    let locals = (0..70).map(|i| format!("let x{i} = {i};")).collect::<String>();
+    let args = (0..70).map(|i| format!("x{i}")).collect::<Vec<_>>().join(",");
+    let source = format!("{locals} for (let i = 0; i < limit; i++) {{
+        let j = 3; use(i + j, i + i);
+    }} use({args});");
+    let program = quench_runtime::Engine::specialize(&source, "wide.js").unwrap();
+    assert!(program.function(0).registers > 64);
     assert!(compare(&program));
 }

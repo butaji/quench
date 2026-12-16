@@ -38,7 +38,7 @@ impl<'a> Stream<'a> {
         let prior = std::mem::take(&mut self.prefix);
         self.prefix = match (prior, &op) {
             (Prefix::Loop(counter), _) => {
-                if matches!(self.pending.last(), Some(End)) {
+                if matches!(self.pending.as_slice(), [.., Br { relative_depth: 0 }, End]) {
                     // Exiting the loop branches over the enclosing block.
                     // Its end must immediately follow the loop's own end.
                     if matches!(op, End)
@@ -168,6 +168,7 @@ impl Counter {
 /// counter is the trip count, including when its sign bit is set.
 struct Countdown<'s, 'a> {
     counter: u32,
+    binding: &'s [Operator<'a>],
     operands: &'s [Operator<'a>],
     update: &'s [Operator<'a>],
 }
@@ -182,12 +183,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
             },
             I32Eqz,
             BrIf { relative_depth: 1 },
-            LocalGet { local_index: dst },
-            LocalGet { local_index: src },
-            I32Load { memarg: load },
-            delta,
-            I32Add | I32Sub,
-            I32Store { memarg: store },
+            body @ ..,
             LocalGet { local_index: read },
             I32Const { value: 1 },
             I32Sub,
@@ -195,6 +191,37 @@ impl<'s, 'a> Countdown<'s, 'a> {
             Br { relative_depth: 0 },
             End,
         ] = ops
+        else {
+            return None;
+        };
+        // A copied leaf may bind a parameter before an empty result
+        // block. Its local copy is idempotent only for invariant inputs.
+        // Keep the copy on the nonempty path so its final value survives.
+        let (binding, rows) = match body {
+            [
+                LocalGet { local_index: arg },
+                LocalSet { local_index: param },
+                Block {
+                    blockty: BlockType::Empty,
+                },
+                rows @ ..,
+                End,
+            ] => {
+                if arg == counter || param == counter {
+                    return None;
+                }
+                (&body[..2], rows)
+            }
+            _ => (&body[..0], body),
+        };
+        let [
+            LocalGet { local_index: dst },
+            LocalGet { local_index: src },
+            I32Load { memarg: load },
+            delta,
+            I32Add | I32Sub,
+            I32Store { memarg: store },
+        ] = rows
         else {
             return None;
         };
@@ -215,8 +242,9 @@ impl<'s, 'a> Countdown<'s, 'a> {
         }
         Some(Self {
             counter: *counter,
-            operands: &ops[4..8],
-            update: &ops[8..10],
+            binding,
+            operands: &rows[..4],
+            update: &rows[4..],
         })
     }
 
@@ -230,7 +258,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         sink(count.clone())?;
         sink(I32Eqz)?;
         sink(BrIf { relative_depth: 0 })?;
-        for row in self.operands {
+        for row in self.binding.iter().chain(self.operands) {
             sink(row.clone())?;
         }
         sink(count)?;

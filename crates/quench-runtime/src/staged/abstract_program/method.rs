@@ -66,6 +66,22 @@ impl Origin {
         Some(Self { lookup: lookup_pc, producer, pc: start, site, receiver })
     }
 
+    /// The lookup is repeated on each visit. Only the matching direct call
+    /// may consume its bound, and the method must leave the lookup key alone.
+    pub(in crate::staged) fn counted(
+        stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        make: usize, pc: usize, invocation: Invocation, prior: u32,
+    ) -> Option<Stored> {
+        if stage.bare.is_none() || payload(stage, invocation)?.len() != 0 { return None }
+        let Effect::Direct(producer) = rows[make].as_ref()?.effect? else { return None };
+        let lookup = code[pc - 1];
+        Self::resolve(stage, code[make], code[pc - 2], lookup, invocation)?;
+        let row = rows[pc - 1].as_ref()?;
+        let site = receiver_site(stage, row)?;
+        let Effect::Field { atom: method, .. } = row.effect? else { return None };
+        Some(Stored::CountedReceiver { site, producer, method, prior })
+    }
+
     fn resolve(stage: &Abstract, make: WideInstruction, copy: WideInstruction, lookup: WideInstruction, invocation: Invocation) -> Option<Register> {
         let receiver = make.defined_register()?;
         if copy.op() != Op::Move || copy.register_b() != receiver || lookup.op() != Op::GetField { return None }
@@ -169,6 +185,25 @@ impl InitialRead {
             if operand.register_index()?.index() != 0 { return None }
         } else if operand != FieldBase::THIS { return None }
         Some(Self { producer, site, atom, base, dst })
+    }
+}
+
+impl Calls {
+    pub(in crate::staged) fn counted_seed(
+        &self, stage: &mut Abstract, row: &Snapshot, stored: &[Stored],
+    ) -> Option<(Slot, u32)> {
+        let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        let (producer, prior) = stored.iter().find_map(|fact| match *fact {
+            Stored::CountedReceiver { site: at, producer, method, prior }
+                if site == at && method != atom => Some((producer, prior)),
+            _ => None,
+        })?;
+        Store::own_literal(stage, site, atom)?;
+        stage.watch(super::readers::Location::InitialFields(producer));
+        let seed = self.fresh[producer as usize].as_ref()?.field(stage, site, atom)?;
+        super::fresh::exact_int(seed)?;
+        Some((seed, prior))
     }
 }
 

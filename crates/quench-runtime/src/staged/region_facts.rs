@@ -40,11 +40,16 @@ pub const OPERAND_KINDS: Dep = Dep::global(Global::OperandKinds);
 /// One function's facts at every instruction, by binding time. It keeps each solve's int32 bits
 /// only: the solves' frames are dropped as each returns.
 pub struct RegionFacts {
-    /// The solve under no assumption: its facts are Static.
-    proved: Int32Facts,
-    /// The solve assuming no counter overflow, stamped
-    /// with the generation of `OPERAND_KINDS` when the solve ran.
-    assumed: Option<(Int32Facts, Generation)>,
+    active: Int32Facts,
+    basis: Basis,
+}
+
+/// A reactive group has no independent table. Only a split solve needs
+/// to keep a second projection across retirement.
+enum Basis {
+    Static,
+    Reactive(Generation),
+    Split(Generation, Int32Facts),
 }
 
 impl RegionFacts {
@@ -65,36 +70,34 @@ impl RegionFacts {
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
         let (assumed, columns) = solve_once(&body, (function, index), context, speculate);
         if !assumed.speculated {
-            return (Self { proved: assumed.int32, assumed: None }, columns);
+            return (Self { active: assumed.int32, basis: Basis::Static }, columns);
         }
         // A reactive operand group can keep the assumption on every proof.
         // Only independent consumers need to separate the static subset.
-        let (proved, columns) = if matches!(demand, Demand::ReactiveOperands(_))
+        let (basis, columns) = if matches!(demand, Demand::ReactiveOperands(_))
             && !has_allocation(decoded)
         {
-            (Int32Facts::new(decoded.len(), usize::from(function.registers)), columns)
+            (Basis::Reactive(operand_kinds), columns)
         } else {
             let (proved, columns) = solve_once(&body, (function, index), context, false);
-            (proved.int32, columns)
+            (Basis::Split(operand_kinds, proved.int32), columns)
         };
-        let region = Self {
-            proved,
-            assumed: Some((assumed.int32, operand_kinds)),
-        };
-        (region, columns)
+        (Self { active: assumed.int32, basis }, columns)
     }
 
     /// Whether either solve proved an int32 anywhere in this region.
     pub fn has_int32(&self) -> bool {
-        !self.proved.is_empty() || self.assumed.as_ref().is_some_and(|(assumed, _)| !assumed.is_empty())
+        !self.active.is_empty() || matches!(&self.basis, Basis::Split(_, facts) if !facts.is_empty())
     }
 
-    /// Registers whose int32 proof depends on operand kinds at any position.
-    /// Include intermediate values that can flow to a later unguarded read.
+    /// Registers whose proofs retire together, including intermediate values.
     pub fn speculative_registers(&self, permitted: &BitSet) -> Option<BitSet> {
-        self.assumed
-            .as_ref()
-            .map(|(assumed, _)| assumed.additional_registers(&self.proved, permitted))
+        let permanent = match &self.basis {
+            Basis::Static => return None,
+            Basis::Reactive(_) => None,
+            Basis::Split(_, facts) => Some(facts),
+        };
+        Some(self.active.additional_registers(permanent, permitted))
     }
 
     /// The int32 fact of `register` before the instruction at `pc`, as a value folding may use:
@@ -102,23 +105,18 @@ impl RegionFacts {
     /// the assumed solve supplies it, including proofs retired as a group. `None` is `Dyn`: no solve proves it, or no path reaches `pc` or
     /// defines the register there, or this view did not request it.
     pub fn int32(&self, pc: usize, register: usize) -> Option<Stable<Int32Holds, Dep>> {
-        if self.proved.holds(pc, register) {
-            return Some(Stable::lift(Static::new(Int32Holds), PROGRAM_TEXT, Generation::INITIAL));
-        }
-        match &self.assumed {
-            Some((assumed, generation)) if assumed.holds(pc, register) => {
-                Some(Stable::lift(Static::new(Int32Holds), OPERAND_KINDS, *generation))
-            }
-            _ => None,
-        }
+        let permanent = || Stable::lift(Static::new(Int32Holds), PROGRAM_TEXT, Generation::INITIAL);
+        let generation = match &self.basis {
+            Basis::Static => return self.active.holds(pc, register).then(permanent),
+            Basis::Split(_, facts) if facts.holds(pc, register) => return Some(permanent()),
+            Basis::Reactive(generation) | Basis::Split(generation, _) => *generation,
+        };
+        self.active.holds(pc, register).then(|| Stable::lift(Static::new(Int32Holds), OPERAND_KINDS, generation))
     }
 
     /// Whether the solve reached the instruction at `pc`.
     pub fn reaches(&self, pc: usize) -> bool {
-        self.assumed
-            .as_ref()
-            .map_or(&self.proved, |(assumed, _)| assumed)
-            .reaches(pc)
+        self.active.reaches(pc)
     }
 }
 
@@ -131,7 +129,7 @@ mod tests {
     fn native_handoff_watches_exactly_the_permitted_stable_registers() {
         for width in [0, 1, 7, 63, 64, 65, 129] {
             let instruction = WideInstruction::new(crate::bytecode::Op::Return, 0, 0, 0, 0);
-            let mut proved = Int32Facts::new(9, width);
+            let mut proved = Int32Facts::new(9, width, Demand::Frame);
             let mut assumed = proved.clone();
             let mut frame = AbstractFrame::new(width, Slot::ANY);
             for pc in 0..8 {
@@ -144,13 +142,13 @@ mod tests {
                             Slot::ANY
                         };
                     }
-                    facts.record(pc, &frame, Demand::Frame, instruction);
+                    facts.record(pc, &frame, instruction);
                 }
             }
-            let mut region = RegionFacts { proved, assumed: None };
+            let region = RegionFacts { active: proved, basis: Basis::Static };
             let allowed = BitSet::from_fn(width, |r| r % 5 != 3);
             assert!(region.speculative_registers(&allowed).is_none());
-            region.assumed = Some((assumed, Generation::INITIAL));
+            let region = RegionFacts { active: assumed, basis: Basis::Split(Generation::INITIAL, region.active) };
             assert!(!region.reaches(8));
             let expected = BitSet::from_fn(width, |r| {
                 allowed.contains(r) && (0..9).any(|pc| {

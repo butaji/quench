@@ -172,3 +172,31 @@ fn countdown_preserves_zero_trips_traps_and_the_final_counter() {
         compile(name, &variant, false);
     }
 }
+
+#[test]
+fn countdown_through_a_bound_receiver_preserves_the_binding() {
+    let source = r#"(module (memory 1)
+        (func (export "reduce") (param $n i32) (result i32)
+            (local $base i32) (local $alias i32)
+            (local.set $base (i32.const 4))
+            (block $done
+                (loop $next
+                    (br_if $done (i32.eqz (local.get $n)))
+                    (local.set $alias (local.get $base))
+                    (block
+                        (i32.store (local.get $alias)
+                            (i32.add (i32.load (local.get $alias)) (local.get $alias))))
+                    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+                    (br $next)))
+            (i32.add (local.get $alias) (i32.load (i32.const 4)))))"#;
+    let image = compile("bound-countdown", source, true);
+    check(&image, 0, Some(0));
+    check(&image, 9, Some(40));
+    for (name, variant) in [
+        ("bind-counter", source.replace("local.set $alias", "local.set $n")),
+        ("changing-binding", source.replace("local.get $base", "local.get $n")),
+        ("extra-effect", source.replace("(block\n", "(block (local.set $base (i32.const 8))\n")),
+    ] {
+        compile(name, &variant, false);
+    }
+}
