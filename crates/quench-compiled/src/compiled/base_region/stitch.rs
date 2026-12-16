@@ -5,8 +5,8 @@
 //! instruction at its row, and in place of a call the stitch inlines, the callee's rows
 //! (`call_plan::inline::InlineSite`) behind what proves the callee is the function the site
 //! recorded: a Stable fact the code folds (no row: a call that changes one retires the body, whose return leaves it),
-//! or a row that tests the callee register
-//! (`Proof`). A jump target is a row; a caller's is the first row of the
+//! or a row that tests the callee register (`Proof`), whose miss goes to the next callee of the call's dispatch
+//! (`What::Ahead`). A jump target is a row; a caller's is the first row of the
 //! instruction it names. Each row names where the interpreter resumes if it leaves (`Origin`)
 //! and the registers it may read there (`Live`): the caller's own, and around an inlined callee's
 //! rows the registers its call reads and the ones that live on past it, with the callee's own,
@@ -27,24 +27,18 @@ pub enum What {
     Folded,
     /// A row that leaves at the PC of the instruction it stands for (`fold`), not at its own.
     Resume(Decoded, u32),
+    /// A row whose branch goes to the first row of the part this many parts after it, at its PC: an inlined callee's
+    /// identity guard's miss to the next callee of its call's dispatch (`calls::dispatch`).
+    Ahead(Decoded, usize),
 }
 
 impl What {
-    /// Whether it makes a call or a step the interpreter's operation runs, either of which may
-    /// change a global a folded fact holds.
-    fn changes_globals(&self) -> bool {
-        matches!(self, Self::Row(row) | Self::Resume(row, _) if row.makes_calls())
-    }
-
-    /// The rows it places: a site's are its callee's behind the callee's proof, which is a row
-    /// unless a Stable fact holds it and nothing before may have changed it (`changed`).
-    fn len(&self, changed: bool) -> usize {
+    /// The rows it places: a site's are its callee's (its proof's guard is a row of the call's dispatch, `calls::dispatch`).
+    fn len(&self) -> usize {
         match self {
-            Self::Row(_) | Self::Resume(..) => 1,
+            Self::Row(_) | Self::Resume(..) | Self::Ahead(..) => 1,
             Self::Folded => 0,
-            Self::Site(site) => {
-                usize::from(matches!(site.proof, Proof::Guard(..)) || changed) + site.rows.len()
-            }
+            Self::Site(site) => site.rows.len(),
         }
     }
 }
@@ -73,17 +67,32 @@ pub struct Stitched {
     pub entries: Vec<(u32, u32)>,
 }
 
-/// The first row of each caller PC's parts (by offset from the span's header), and the row past the last.
-fn starts(region: &LoopRegion, parts: &[Part], changed: bool) -> Vec<u32> {
+/// The first row of each part, and the row past the last.
+fn part_rows(parts: &[Part]) -> Vec<u32> {
+    let mut at = 0;
+    let mut rows: Vec<u32> = parts
+        .iter()
+        .map(|part| {
+            let start = at;
+            at += part.what.len() as u32;
+            start
+        })
+        .collect();
+    rows.push(at);
+    rows
+}
+
+/// The first row of each caller PC's parts (by offset from the span's header), and the row past the last, given the
+/// first row of each part (`part_rows`).
+fn starts(region: &LoopRegion, parts: &[Part], part_rows: &[u32]) -> Vec<u32> {
     let count = region.instructions().len();
-    let (mut starts, mut at, mut last) = (vec![0; count + 1], 0, None);
-    for part in parts {
+    let (mut starts, mut last) = (vec![0; count + 1], None);
+    for (part, at) in parts.iter().zip(part_rows) {
         if last.replace(part.pc) != Some(part.pc) {
-            starts[(part.pc - region.header) as usize] = at;
+            starts[(part.pc - region.header) as usize] = *at;
         }
-        at += part.what.len(changed) as u32;
     }
-    starts[count] = at;
+    starts[count] = part_rows[parts.len()];
     starts
 }
 
@@ -121,13 +130,14 @@ fn callers(region: &LoopRegion, pc: u32, registers: u16) -> impl Iterator<Item =
 /// The parts laid out as one program over the span `region` holds of its function, which has
 /// `registers` registers; a loop region's (`ending`) is followed by its leave rows (`outside`).
 pub fn stitch(region: &LoopRegion, parts: Vec<Part>, registers: u16, ending: Ending) -> Stitched {
-    let changed = parts.iter().any(|part| part.what.changes_globals());
-    let starts = starts(region, &parts, changed);
+    let rows = part_rows(&parts);
+    let starts = starts(region, &parts, &rows);
     let leaves = outside(region, &parts, ending);
     let mut stitched = Stitched::new(region, &parts, &starts, registers, leaves.len());
     let row_of = |target: u32| target_row(region, &starts, &leaves, target);
-    for part in parts {
-        place_part(&mut stitched, region, part, registers, &row_of);
+    for (index, part) in parts.into_iter().enumerate() {
+        let ahead = |parts: usize| rows[index + parts];
+        place_part(&mut stitched, region, part, registers, (&row_of, &ahead));
     }
     for pc in leaves {
         stitched.push(
@@ -157,44 +167,56 @@ fn target_row(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) 
     }
 }
 
-/// Lays one caller part into `stitched`: a row, a resume row, or an inlined site.
+/// Lays one caller part into `stitched`: a row, a resume row, or an inlined site. `row_of` is the row a jump to a PC
+/// lands on, `ahead` the first row of the part that many parts after this one.
 fn place_part(
     stitched: &mut Stitched,
     region: &LoopRegion,
     part: Part,
     registers: u16,
-    row_of: &impl Fn(u32) -> u32,
+    (row_of, ahead): (&impl Fn(u32) -> u32, &impl Fn(usize) -> u32),
 ) {
+    let at = |target: Option<u32>| target.map(row_of);
     match part.what {
-        What::Row(row) => {
-            let row = Decoded {
-                target: row.target.map(row_of),
+        What::Row(row) => stitched.push(
+            Decoded {
+                target: at(row.target),
                 ..row
-            };
-            stitched.push(
-                row,
-                Origin::Caller(part.pc),
-                callers(region, part.pc, registers),
-            );
-        }
+            },
+            Origin::Caller(part.pc),
+            callers(region, part.pc, registers),
+        ),
+        What::Ahead(row, parts) => stitched.push(
+            Decoded {
+                target: Some(ahead(parts)),
+                ..row
+            },
+            Origin::Caller(part.pc),
+            callers(region, part.pc, registers),
+        ),
         What::Resume(row, resume) => {
             let row = Decoded {
-                target: row.target.map(row_of),
+                target: at(row.target),
                 ..row
             };
-            // The row resumes the interpreter at `resume`, so the registers a leave writes back are live
-            // there. The row itself runs at its own PC, where the webs it reads (a copy into a call
-            // window, say) are also live and must clash with the webs it defines.
-            let own = callers(region, part.pc, registers);
-            stitched.push(
-                row,
-                Origin::Caller(resume),
-                callers(region, resume, registers).chain(own),
-            );
+            place_resume(stitched, region, (row, part.pc, resume), registers);
         }
         What::Folded => {}
         What::Site(site) => stitched.site(region, part.pc, registers, site),
     }
+}
+
+/// Lays `row`, at `pc`, which resumes the interpreter at `resume`, into `stitched`: the registers a leave writes back
+/// are live there. The row itself runs at its own PC, where the webs it reads (a copy into a call window, say) are
+/// also live and must clash with the webs it defines.
+fn place_resume(
+    stitched: &mut Stitched,
+    region: &LoopRegion,
+    (row, pc, resume): (Decoded, u32, u32),
+    registers: u16,
+) {
+    let own = callers(region, pc, registers);
+    stitched.push(row, Origin::Caller(resume), callers(region, resume, registers).chain(own));
 }
 
 impl Stitched {
@@ -246,23 +268,8 @@ impl Stitched {
         self.live.push(live);
     }
 
-    /// The row an inlined site's proof holds at its entry: a guard's identity check. A held fact (`Proof::Held`) has
-    /// no row: the body subscribes to it, and a call that changes it retires the body, whose return reads the word.
-    fn site_proof(&mut self, proof: &Proof) -> Option<Decoded> {
-        match *proof {
-            Proof::Guard(callee, word) => Some(Decoded {
-                hole: word,
-                ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
-            }),
-            Proof::Held(fact) => {
-                self.facts.push(fact);
-                None
-            }
-        }
-    }
-
-    /// The rows of `site`, the call at `pc`: the callee's proof (a row, where it guards), then its rows, which leave inside
-    /// the callee at their instruction, except the copies of the arguments, which leave at the call.
+    /// The rows of `site`, the call at `pc`: its callee's rows, which leave inside the callee at their instruction, except
+    /// the copies of the arguments, which leave at the call.
     /// Its registers are live where the callee's are, and where the caller's are live at
     /// the call or past it (the result excepted, which the callee writes; a returning call has no
     /// past).
@@ -277,8 +284,10 @@ impl Stitched {
         self.frames.push(site.frame);
         self.copies.push(site.copies);
         self.feedback.push(site.feedback);
-        if let Some(proof) = self.site_proof(&site.proof) {
-            self.push(proof, Origin::Caller(pc), callers(region, pc, registers));
+        // A Stable fact the proof folds is the body's: a call that changes it retires the body, whose return reads the
+        // word. A guard is a row of the call's dispatch (`calls::dispatch`).
+        if let Proof::Held(fact) = site.proof {
+            self.facts.push(fact);
         }
         let (first, result) = (self.rows.len() as u32, site.shape.result);
         let after = callers(region, pc + 1, registers)

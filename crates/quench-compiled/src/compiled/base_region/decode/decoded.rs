@@ -42,30 +42,68 @@ impl Folded {
     }
 }
 
-/// One receiver of a polymorphic prototype-slot read: the receiver's exact shape, its prototype's exact shape and the
-/// slot's byte offset in the prototype's arena run (`Heap::IcGetHolder`'s holes 2 to 4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HolderArm {
-    pub shape: ShapeId,
-    pub holder: u32,
-    pub offset: u64,
+/// One receiver of a polymorphic named read, by its exact shape, and where the read finds its value: the receiver's own
+/// slot (`Heap::IcGet`), the slot of its prototype of an exact shape (`Heap::IcGetHolder`), or the value the holder held
+/// when the code was compiled (`Heap::Held`, under the holder's and the chain's dependencies).
+#[derive(Clone, Copy)]
+pub enum ReadArm {
+    /// The own slot at byte offset `offset` of the arena run of a receiver of shape `shape`.
+    Own { shape: ShapeId, offset: u64 },
+    /// The slot at byte offset `offset` of the arena run of the prototype, of exact shape `holder`, of a receiver of
+    /// shape `shape`.
+    Holder {
+        shape: ShapeId,
+        holder: u32,
+        offset: u64,
+    },
+    /// The value `value` the receiver `folded` stands on answers.
+    Folded { folded: Folded, value: u64 },
 }
 
-/// The receivers of a polymorphic prototype-slot read (`Decoded::holder_arms`), at most `MAX`.
+impl ReadArm {
+    /// The heap row that reads the arm.
+    pub fn heap(self) -> Heap {
+        match self {
+            Self::Own { .. } => Heap::IcGet,
+            Self::Holder { .. } => Heap::IcGetHolder,
+            Self::Folded { .. } => Heap::Held,
+        }
+    }
+
+    /// The shape ids the arm's row embeds: the receiver's, and a slot holder's.
+    pub fn shapes(self) -> impl Iterator<Item = ShapeId> {
+        let (shape, holder) = match self {
+            Self::Own { shape, .. } => (shape, None),
+            Self::Holder { shape, holder, .. } => (shape, Some(ShapeId::from_raw(holder))),
+            Self::Folded { folded, .. } => (folded.shape, None),
+        };
+        std::iter::once(shape).chain(holder)
+    }
+
+    /// The fold the arm answers by, if it does.
+    pub fn folded(self) -> Option<Folded> {
+        match self {
+            Self::Folded { folded, .. } => Some(folded),
+            Self::Own { .. } | Self::Holder { .. } => None,
+        }
+    }
+}
+
+/// The receivers of a polymorphic named read (`Decoded::arms`), at most `MAX`.
 #[derive(Clone, Copy)]
-pub struct HolderArms {
-    arms: [HolderArm; Self::MAX],
+pub struct ReadArms {
+    arms: [ReadArm; Self::MAX],
     len: u8,
 }
 
-impl HolderArms {
+impl ReadArms {
     /// The most receivers a read compares: the entries a site's cache holds.
     pub const MAX: usize = 4;
     /// The fewest receivers a polymorphic read compares: one receiver is a monomorphic read.
     const MIN: usize = 2;
 
     /// `arms` as a read's receivers: none where there are fewer than `MIN` or more than `MAX`.
-    pub fn of(arms: &[HolderArm]) -> Option<Self> {
+    pub fn of(arms: &[ReadArm]) -> Option<Self> {
         (Self::MIN..=Self::MAX).contains(&arms.len()).then(|| {
             let mut all = [arms[0]; Self::MAX];
             all[..arms.len()].copy_from_slice(arms);
@@ -76,7 +114,7 @@ impl HolderArms {
         })
     }
 
-    pub fn as_slice(&self) -> &[HolderArm] {
+    pub fn as_slice(&self) -> &[ReadArm] {
         &self.arms[..usize::from(self.len)]
     }
 }
@@ -105,9 +143,9 @@ pub struct Decoded {
     pub atom: Option<Atom>,
     /// The receiver a folded prototype-held read stands on, with its value in `hole`.
     pub folded: Option<Folded>,
-    /// The receivers a polymorphic read of a prototype's slot stands on (`fields::holder_arms`), one `Heap::IcGetHolder`
-    /// row each, tried in turn; the read leaves where none is the receiver's.
-    pub holder_arms: Option<HolderArms>,
+    /// The receivers a polymorphic named read stands on (`fields::read_arms`), one row each (`ReadArm::heap`), tried in
+    /// turn; the read leaves where none is the receiver's.
+    pub arms: Option<ReadArms>,
     /// A named read of a class-typed parameter's prototype value (`declared::class_member_read`): a Linked held read
     /// that `proofs::prove` makes a constant load where the receiver's shape is proven at the row.
     pub class_read: bool,
@@ -211,7 +249,7 @@ impl Decoded {
         hole: 0,
         atom: None,
         folded: None,
-        holder_arms: None,
+        arms: None,
         class_read: false,
         step: None,
         packed: None,
@@ -343,6 +381,13 @@ impl Decoded {
                     && !value_fact(place).is_subtype(quench_runtime::typed_ir::Type::IMMEDIATE)
             }
         }
+    }
+
+    /// The folds the row answers by: its own (`folded`) and its arms' (`ReadArm::Folded`), whose holders and chains the
+    /// code holds (`sites::held_holders`, `sites::held_chains`).
+    pub fn folds(&self) -> impl Iterator<Item = Folded> + '_ {
+        let arms = self.arms.iter().flat_map(|arms| arms.as_slice());
+        self.folded.into_iter().chain(arms.filter_map(|arm| arm.folded()))
     }
 
     /// Whether the row makes a call or a step the interpreter's operation runs, either of which may

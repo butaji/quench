@@ -1,6 +1,6 @@
-//! Stitch-inlining: at a direct-cell call whose callee is monomorphic and small
-//! (`tier_policy::Stitch`), the stitcher splices the callee's rows into the caller in place of the
-//! call chain (`function::cover`, `stitch::stitch`).
+//! Stitch-inlining: at a direct-cell call whose callees are small (`tier_policy::Stitch`), the
+//! stitcher splices each callee's rows into the caller in place of the call chain, behind the
+//! identity guard that dispatches to it (`function::cover`, `calls::dispatch`, `stitch::stitch`).
 //!
 //! * The callee's registers are a fresh window `base ..` above the registers of the activation
 //!   that makes the call (`Context`), in the frame slots past the caller's, which the body's

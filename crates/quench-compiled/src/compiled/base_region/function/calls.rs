@@ -4,6 +4,7 @@
 use super::*;
 use crate::compiled::base_region::call_plan::MAX_NATIVE_ARGUMENTS;
 use crate::compiled::region_facts::defining_write;
+use super::super::call_plan::inline::{InlineSite, Proof};
 
 /// The argument count of `parseInt(s, radix)`.
 const PARSE_INT_WITH_RADIX_ARGC: u16 = 2;
@@ -19,8 +20,9 @@ pub fn returned(register: Register) -> Decoded {
     }
 }
 
-/// A call: the stitch's site where its callee inlines, else the call planner's chain; and where
-/// it returns its result (`return f(x)`), the completion with it. A tail jump that reuses the
+/// A call: the row of a native callee a row computes (`math_call`, `native_call`), else the dispatch over its callees'
+/// inlined sites where they inline (`dispatch`), else the call planner's chain; and where it returns its result
+/// (`return f(x)`), the completion with it. A tail jump that reuses the
 /// caller's frame for the callee's window is not made: the lane stack holds one activation per
 /// native frame, and a leave rebuilds them (`lane_materialize_frames`), which a frame the callee
 /// took over would leave inexact.
@@ -35,23 +37,59 @@ pub fn call(
         returning,
         ..CallShape::of(pc, plain, CallForm::Plain)
     };
-    let first = match math_call(region, sites, &shape)
-        .or_else(|| native_call(region, sites, &shape))
-    {
-        Some(rows) => rows.into_iter().map(What::Row).collect(),
-        None => match sites.callees.inlined_call(
-            sites.known.reads,
-            sites.targets,
+    let native = math_call(region, sites, &shape).or_else(|| native_call(region, sites, &shape));
+    if native.is_none()
+        && let Some(arms) = sites.callees.inlined_calls(
+            (sites.known.reads, sites.targets),
             region,
             &mut sites.context,
             &shape,
-        ) {
-            Some(site) => vec![What::Site(site)],
-            None => vec![What::Row(called_row(sites, pc, shape))],
-        },
-    };
-    let completion = shape.returning.then(|| What::Row(returned(shape.result)));
-    first.into_iter().chain(completion).collect()
+        )
+    {
+        return dispatch(&shape, arms);
+    }
+    let first = native.unwrap_or_else(|| vec![called_row(sites, pc, shape)]);
+    let completion = shape.returning.then(|| returned(shape.result));
+    first.into_iter().chain(completion).map(What::Row).collect()
+}
+
+/// The parts of one callee's arm of a dispatch (`dispatch`): its guard, its site and their end.
+const PARTS_PER_ARM: usize = 3;
+
+/// The parts of a call whose callees inline (`arms`, one site each): each callee's identity guard on the callee register
+/// (none where a Stable fact holds it, `Proof::Held`), its rows, and the jump past the call, or where the call returns its
+/// result, the completion with it. A guard's miss branches to the next callee's guard (`What::Ahead`), and the last one's
+/// leaves at the call, writing nothing: a monomorphic call is the dispatch over its one callee.
+fn dispatch(shape: &CallShape, arms: Vec<InlineSite>) -> Vec<What> {
+    let count = arms.len();
+    let mut parts = Vec::with_capacity(PARTS_PER_ARM * count);
+    for (index, site) in arms.into_iter().enumerate() {
+        let last = index + 1 == count;
+        if let Proof::Guard(callee, word) = site.proof {
+            let guard = identity_row(callee, word);
+            parts.push(if last {
+                What::Row(guard)
+            } else {
+                What::Ahead(guard, PARTS_PER_ARM)
+            });
+        }
+        parts.push(What::Site(site));
+        if shape.returning {
+            parts.push(What::Row(returned(shape.result)));
+        } else if !last {
+            let past = Some(shape.call_pc + 1);
+            parts.push(What::Row(Decoded::number(Kind::Jump, None, None, None, past)));
+        }
+    }
+    parts
+}
+
+/// The row that leaves unless the register `callee` holds exactly `word` (`Heap::Identity`).
+fn identity_row(callee: Register, word: u64) -> Decoded {
+    Decoded {
+        hole: word,
+        ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
+    }
 }
 
 /// The step row of a call the interpreter or the call chain makes, with what its callees may do to the caller's proofs
@@ -64,11 +102,11 @@ pub fn called_row(sites: &Sites, pc: u32, shape: CallShape) -> Decoded {
     }
 }
 
-/// A method call (`o.m(x)`) whose callee inlines: the site read of the method into the shape's scratch register
+/// A method call (`o.m(x)`) whose callees inline: the site read of the method into the shape's scratch register
 /// (`decode::site_read_row`, which leaves at the call where its entry does not answer, writing nothing), then the
-/// callee's rows behind the identity guard on that register, with the receiver as the callee's `this`; and where
-/// it returns its result, the completion with it. The scratch register stays below the callee's window, so a leave
-/// inside the callee finds the method there. `None` where it is no method call or its callee does not inline.
+/// dispatch over its callees' rows (`dispatch`), with the receiver as each callee's `this`. The scratch register stays
+/// below the callees' windows, so a leave inside a callee finds the method there. `None` where it is no method call or
+/// its callees do not inline.
 pub fn method_call_inlined(
     region: &LoopRegion,
     pc: u32,
@@ -82,9 +120,8 @@ pub fn method_call_inlined(
     let method = shape.method?;
     let mut context = sites.context.clone();
     context.above(method.scratch);
-    let site = sites.callees.inlined_call(
-        sites.known.reads,
-        sites.targets,
+    let arms = sites.callees.inlined_calls(
+        (sites.known.reads, sites.targets),
         region,
         &mut context,
         &shape,
@@ -96,13 +133,7 @@ pub fn method_call_inlined(
         method.cache_site,
         method.scratch,
     ));
-    let completion = shape.returning.then(|| What::Row(returned(shape.result)));
-    Some(
-        [read, What::Site(site)]
-            .into_iter()
-            .chain(completion)
-            .collect(),
-    )
+    Some(std::iter::once(read).chain(dispatch(&shape, arms)).collect())
 }
 
 /// A call of a native Math function a row computes (`Math.sqrt(x)`): its callee
@@ -167,11 +198,11 @@ fn member_call_rows(
     vec![identity_guard(value, holder, shape.callee), operation]
 }
 
+/// The identity guard of the native `value` in the register `callee`, which holder `holder`'s own slot holds.
 fn identity_guard(value: quench_runtime::Value, holder: u32, callee: Register) -> Decoded {
     Decoded {
-        hole: value.to_bits(),
         holder: Some(holder),
-        ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
+        ..identity_row(callee, value.to_bits())
     }
 }
 
@@ -213,17 +244,7 @@ pub fn native_call(
     let defined = defining_read(region, shape)?;
     let (value, native, holder) = native_global(sites, region, defined)?;
     let row = native_row(region, sites, local, shape, native)?;
-    let guard = Decoded {
-        hole: value.to_bits(),
-        holder: Some(holder),
-        ..Decoded::heap(
-            Heap::Identity,
-            None,
-            Some(Source::Register(shape.callee)),
-            None,
-        )
-    };
-    Some(vec![guard, row])
+    Some(vec![identity_guard(value, holder, shape.callee), row])
 }
 
 fn native_global(
