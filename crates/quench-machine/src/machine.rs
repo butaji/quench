@@ -54,6 +54,9 @@ pub trait Machine {
     /// Dense multiway branch on an I32 index; out-of-range goes to `otherwise`.
     fn switch(&mut self, index: Self::Value, cases: &[Self::Label], otherwise: Self::Label);
     fn ret(&mut self, values: &[Self::Value]);
+    /// Tail-call the code at `code` with the current function's own signature; control does not
+    /// continue (a terminator). The jump between Blocks at one depth: no frame growth.
+    fn tail(&mut self, code: Self::Value, args: &[Self::Value]);
 
     fn call(
         &mut self,

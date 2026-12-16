@@ -60,6 +60,9 @@ impl<S: Sink> Machine for Clif<'_, S> {
     fn ret(&mut self, values: &[Value]) {
         self.emit_return(values);
     }
+    fn tail(&mut self, code: Value, args: &[Value]) {
+        self.emit_tail(code, args);
+    }
     fn call(&mut self, callee: Callee<Value>, signature: &Signature, args: &[Value]) -> Vec<Value> {
         self.emit_call(callee, signature, args)
     }

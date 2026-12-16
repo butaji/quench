@@ -18,5 +18,5 @@ mod values;
 
 pub use clif::{Clif, Edges};
 pub use compile::{HostIsaError, host_isa, lower};
-pub use entry::{Successor, entry};
+pub use entry::{EntryIds, Successor, entry};
 pub use sink::Sink;

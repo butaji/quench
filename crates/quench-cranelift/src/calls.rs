@@ -25,8 +25,7 @@ impl<S: Sink> Clif<'_, S> {
         match callee {
             Callee::Direct(id) => {
                 self.callees.push(id);
-                let f = self.sink.direct(&mut self.builder.func, id, &sig);
-                self.call_func(f, args)
+                self.call_direct_with(id, sig, args)
             }
             Callee::Edge(id) => {
                 let f = self.sink.edge(&mut self.builder.func, id, &sig);
@@ -61,6 +60,26 @@ impl<S: Sink> Clif<'_, S> {
                 self.builder.ins().trap(code);
             }
         }
+    }
+
+    /// Tail-call `code` with the current function's signature. The caller emits nothing after it.
+    pub(crate) fn emit_tail(&mut self, code: Value, args: &[Value]) {
+        let sig = self.builder.func.signature.clone();
+        let sref = self.builder.import_signature(sig);
+        self.builder.ins().return_call_indirect(sref, code, args);
+    }
+
+    /// Direct call of block `id` with the Cranelift signature `sig`, returning its results. The
+    /// signature is the caller's to choose, so a function in another convention can be called.
+    /// Does not record the callee; [`Self::emit_call`] does for `Callee::Direct`.
+    pub(crate) fn call_direct_with(
+        &mut self,
+        id: u32,
+        sig: ir::Signature,
+        args: &[Value],
+    ) -> Vec<Value> {
+        let f = self.sink.direct(&mut self.builder.func, id, &sig);
+        self.call_func(f, args)
     }
 
     /// Direct call through a function reference `f`, returning its results.
