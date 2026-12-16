@@ -59,6 +59,8 @@ members = [
     "crates/quench-machine",
     "crates/quench-cranelift",
     "crates/quench-project",
+    "crates/quench-lattice",
+    "crates/quench-block",
 ]
 
 
