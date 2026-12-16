@@ -26,6 +26,9 @@ macro_rules! numeric_modules {
                 UNBOX => guard::unbox_row,
                 UNBOX_INT => guard::unbox_int_row,
             }
+            control "control" "numeric/control.rs" {
+                JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT => control::control_row::<K>,
+            }
             math "math" "numeric/math.rs" {
                 REM | FLOOR_REM => math::remainder_row::<K, SPEC>,
                 MATH_FIRST..=MATH_LAST => math::math_row::<K>,

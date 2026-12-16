@@ -122,3 +122,82 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
     (value.ty.is_subtype(super::super::Type::NULLISH) || super::super::fresh::exact_int(value).is_some()).then_some(())
 }
+
+/// A conditional exit can be composed with itself only after proving its
+/// entry predicate and that the written value makes that predicate false.
+pub(super) enum Transfer {
+    Once(Update),
+    Initialize { write: Update, base: Slot, missing: super::super::Type },
+}
+
+impl Transfer {
+    pub(super) fn update(&self) -> &Update {
+        match self {
+            Self::Once(write) | Self::Initialize { write, .. } => write,
+        }
+    }
+
+    pub(super) fn initialized(&self, stage: &mut Abstract, fresh: &super::super::fresh::Fresh) -> Option<super::Atom> {
+        let Self::Initialize { write, base, missing } = self else { return None };
+        let (atom, _) = write.fields.single()?;
+        let super::super::fresh::Fresh::Literal(site, _) = fresh else { return None };
+        if *site != write.site { return None }
+        let seed = fresh.field(stage, *site, atom)?;
+        if !seed.ty.is_subtype(*missing) { return None }
+        if stage.typed_table(*site) && !stage.initially_absent(*base, *site, atom) { return None }
+        Some(atom)
+    }
+
+    /// Read the receiver, test for absence and assign a private literal.
+    /// Both arms must end at the same inert return. No argument, external
+    /// call or pre-existing child can supply the value being installed.
+    #[cold]
+    pub(super) fn conditional(stage: &Abstract, program: &ResidualProgram, body: &Solved, ctx: super::DecodeContext<'_>) -> Option<Self> {
+        use crate::staged::{Comparison, Operation};
+        use super::super::Type;
+        Update::plain(program, body)?;
+        let mut code = program.function(body.source as usize).instructions().enumerate();
+        let (_, read) = code.next()?;
+        let (_, branch) = code.next()?;
+        if read.op() != Op::GetField || branch.op() != Op::JumpBinaryFalse { return None }
+        let (base, atom, dst) = InitialRead::receiver(stage, read, body.before[0].as_ref()?)?;
+        let site = views::single(stage, base)?;
+        if dst.index() <= usize::from(stage.bare.is_some()) { return None }
+        let Operation::CompareJump { comparison, left, right, .. } =
+            Operation::<(), ()>::decode(branch, ctx)? else { return None };
+        let constant = if left.register_index() == Some(dst) { right }
+            else if right.register_index() == Some(dst) { left } else { return None };
+        let value = ctx.constant(usize::from(constant.constant_index()?))?.immediate()?;
+        let kind = crate::staged::compare::nullish_of(value)?;
+        let missing = match comparison {
+            Comparison::Equality { strict: false, negated: false } => Type::NULLISH,
+            Comparison::Equality { strict: true, negated: false }
+            | Comparison::ValueEquality { negated: false } => Type::language(kind),
+            _ => return None,
+        };
+        let join = branch.jump_target() as usize;
+        let mut child = None;
+        let mut installed = None;
+        for (pc, ins) in code {
+            let row = body.before[pc].as_ref()?;
+            if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
+            match (ins.op(), row.effect) {
+                (Op::LoadConst, None) => {}
+                (Op::MakeObjectLiteral, None) if pc < join && child.is_none() => {
+                    child = Some(quiet::literal(stage, body, pc, ins)?);
+                }
+                (Op::SetField | Op::SetThisFieldStrict, _) if pc < join && installed.is_none() => {
+                    let write = Update::store(stage, ins, row, None, None)?;
+                    let (key, value) = write.fields.single()?;
+                    if write.site != site || key != atom || views::single(stage, value)? != child? { return None }
+                    installed = Some(write);
+                }
+                (Op::Return, None) if pc >= join => {
+                    return Some(Self::Initialize { write: installed?, base, missing })
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+}

@@ -149,21 +149,7 @@ pub(super) fn base_args() -> Vec<String> {
         args.extend(["-C".to_string(), "target-feature=+neon".to_string()]);
     }
     args.extend(rustc_flags());
-    args.extend(
-        [
-            "--check-cfg",
-            "cfg(fixed_rows)",
-            "--check-cfg",
-            "cfg(stencil_js)",
-            "--check-cfg",
-            "cfg(stencil_build)",
-            "--check-cfg",
-            family::FAMILY_CFG,
-            "--cfg",
-            "stencil_build",
-        ]
-        .map(String::from),
-    );
+    args.extend(["--cfg", "stencil_build"].map(String::from));
     args
 }
 
@@ -236,7 +222,14 @@ pub(super) fn shard_command() -> Command {
     // These diagnostics neither enable a cfg nor change the object key.
     command
         .args(TEST_GATES)
-        .args(["--check-cfg", "cfg(quench_unoptimized)", "-Adead_code"]);
+        .args([
+            "--check-cfg", "cfg(quench_unoptimized)",
+            "--check-cfg", "cfg(fixed_rows)",
+            "--check-cfg", "cfg(stencil_js)",
+            "--check-cfg", "cfg(stencil_build)",
+            "--check-cfg", family::FAMILY_CFG,
+            "-Adead_code",
+        ]);
     command
 }
 

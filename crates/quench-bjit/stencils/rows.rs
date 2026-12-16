@@ -143,7 +143,7 @@ macro_rules! modules {
 }
 
 #[cfg(stencil_js)]
-modules!(places, places_guard, places_proof, stage);
+modules!(places, places_proof, stage);
 
 #[cfg(stencil_family = "numeric")]
 mod numeric;
