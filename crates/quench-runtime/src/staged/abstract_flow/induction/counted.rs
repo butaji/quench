@@ -192,12 +192,12 @@ impl super::super::Flow<'_> {
     /// A counted visit is shared by an inline update and a direct method
     /// call. The producer must dominate every visit to this receiver.
     #[cold]
-    fn counted_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+    fn counted_visits(&self, pc: usize, receiver: Register, argument: Option<Register>) -> Option<(usize, IntRange, Option<i32>)> {
         use crate::bytecode::Op;
         let prep_pc = pc.checked_sub(COUNTED_ROWS)?;
         let prep = CountedLoop::decode(self.code[prep_pc])?;
         let end = prep.target as usize;
-        if prep.phase != LoopPhase::Prep || end != pc + 4 { return None }
+        if prep.phase != LoopPhase::Prep || end != pc + 4 + usize::from(argument.is_some()) { return None }
         let step = CountedLoop::decode(*self.code.get(end - 1)?)?;
         let LoopPhase::Step { register } = step.phase else { return None };
         if step.window != prep.window || step.target as usize != pc
@@ -222,7 +222,14 @@ impl super::super::Flow<'_> {
         if range(prep.window.step())? != IntRange::singleton(1) { return None }
         let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
         let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
-        Some((call, visits))
+        let initial = if let Some(arg) = argument {
+            let start = counter.start?;
+            if arg != register || start.min != start.max || self.code[pc - 1].register_b() != step.window.counter()
+                || self.code[pc..pc + 2].iter().flat_map(|op| op.written_registers()).any(|r| r == arg)
+            { return None }
+            Some(i32::try_from(start.min).ok()?)
+        } else { None };
+        Some((call, visits, initial))
     }
 
     fn single_entry(&self, call: usize, header: usize, end: usize) -> Option<()> {
@@ -244,13 +251,13 @@ impl super::super::Flow<'_> {
     /// latch. Use the bound before entering the loop, never a partial
     /// interval observed during the fixpoint.
     #[cold]
-    fn compared_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+    fn compared_visits(&self, pc: usize, receiver: Register, argument: Option<Register>) -> Option<(usize, IntRange, Option<i32>)> {
         use crate::bytecode::Op;
         use crate::staged::meaning_facts::loaded_constant_index;
         let call = pc.checked_sub(3)?;
         let header = pc - 1;
-        let end = pc + 5;
-        let &[make, init, test, _, _, _, _, jump] = self.code.get(call..end)? else { return None };
+        let end = pc + 5 + usize::from(argument.is_some());
+        let &[make, init, test, .., jump] = self.code.get(call..end)? else { return None };
         if make.op() != Op::Call || jump.op() != Op::Jump || jump.jump_target() as usize != header
             || test.op() != Op::JumpBinaryFalse || test.jump_target() as usize != end
         { return None }
@@ -268,21 +275,30 @@ impl super::super::Flow<'_> {
         let last = bound.subtract(IntRange::singleton(i32::from(strict)))?;
         update.start = Some(IntRange::singleton(start));
         update.reached(last)?;
-        Some((call, update.iterations(last)?.join(IntRange::singleton(0))))
+        if argument.is_some_and(|arg| arg != counter) { return None }
+        Some((call, update.iterations(last)?.join(IntRange::singleton(0)), argument.map(|_| start)))
     }
 
     pub(in crate::staged::abstract_flow) fn counted_receiver(
         &mut self, pc: usize, site: crate::staged::Invocation,
     ) -> Option<crate::staged::abstract_bindings::Stored> {
+        self.counted_call(pc, site).map(|(origin, _)| origin)
+    }
+
+    fn counted_call(&mut self, pc: usize, site: crate::staged::Invocation)
+        -> Option<(crate::staged::abstract_bindings::Stored, Register)> {
         use crate::bytecode::Op;
-        let head = pc.checked_sub(2)?;
+        let bind = self.code[pc.checked_sub(1)?];
+        let argument = (bind.op() == Op::Move).then(|| bind.register_b());
+        let head = pc.checked_sub(2 + usize::from(argument.is_some()))?;
         if self.code[head].op() != Op::Move || self.code[pc].op() != Op::Call { return None }
         let receiver = self.code[head].register_b();
-        let (make, visits) = self.counted_visits(head, receiver)
-            .or_else(|| self.compared_visits(head, receiver))?;
-        crate::staged::abstract_program::Origin::counted(
-            self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?,
-        )
+        let (make, visits, counter_start) = self.counted_visits(head, receiver, argument)
+            .or_else(|| self.compared_visits(head, receiver, argument))?;
+        let origin = crate::staged::abstract_program::Origin::counted(
+            self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?, counter_start,
+        )?;
+        Some((origin, receiver))
     }
 
     /// Both placements prove the very same read, additive row and write.
@@ -293,7 +309,10 @@ impl super::super::Flow<'_> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
         // The same receiver field can supply the key before the update.
         // Match the update once and carry its prior range to either read.
-        let at = if pc == 1 && self.code[0].op() == Op::GetField {
+        let at = if (pc == 1 || pc == 2) && self.code[0].op() == Op::GetField
+            && self.code.get(2)?.op() == Op::GetField && self.code.get(3)?.op() == Op::SetIndex {
+            4
+        } else if pc == 1 && self.code[0].op() == Op::GetField {
             let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
             if self.code[store].op() != Op::SetIndex { return None }
             store + 1
@@ -329,7 +348,7 @@ impl super::super::Flow<'_> {
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {
             if at != pc { return None }
-            let (call, visits) = self.counted_visits(pc, receiver?)?;
+            let (call, visits, _) = self.counted_visits(pc, receiver?, None)?;
             let (_, seed) = calls.initial_read(
                 self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
                 [&self.before[call], &self.before[pc]],
@@ -355,7 +374,7 @@ impl super::super::Flow<'_> {
     /// A lower bound on the original limit at the read proves that the
     /// first visit took place. Never use the widened counter at loop exit.
     #[cold]
-    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::Value)> {
+    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::staged::abstract_frame::Effect)> {
         use crate::bytecode::Op;
         use crate::staged::{Invocation, abstract_frame::Effect};
         let previous = pc.checked_sub(1)?;
@@ -388,8 +407,7 @@ impl super::super::Flow<'_> {
             (latch.checked_sub(2)?, bound, i64::from(start), test, test)
         };
         let invocation = Invocation::of(self.code[call], self.context)?;
-        let origin = self.counted_receiver(call, invocation)?;
-        let receiver = self.code[call - 2].register_b();
+        let (origin, receiver) = self.counted_call(call, invocation)?;
         let Effect::Direct(id) = self.before[call].as_ref()?.effect? else { return None };
         let inputs = &self.before[pc].as_ref()?.slots;
         if inputs[bound.index()].ty.int_range()?.min < start { return None }

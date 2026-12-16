@@ -1825,3 +1825,85 @@ fn bound_write_projection_requires_matching_key_bound_and_visit() {
         }
     }
 }
+
+#[test]
+fn vector_key_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_key_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_key_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_key_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_key_write", js, lua, wasm, &cases);
+        check_wasm(cap, wasm, "reduce", &[([255], 255), ([256], 0), ([257], 1), ([0], 0)]);
+    });
+}
+
+fn check_index_forwarding(js: &str, lua: &str, mutations: &[(&str, &str, bool)]) {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    for &(from, to, forwarded) in mutations {
+        let mutate = |source: &str, from: &str, to: &str| {
+            let changed = source.replace(from, to);
+            if from != to { assert_ne!(source, changed, "mutation {from} -> {to}"); }
+            changed
+        };
+        let lua_field = |text: &str| text.replace("this", "self").replace("last_idx: ", "last_idx = ");
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        let lua = mutate(lua, &lua_field(from), &lua_field(to));
+        for (program, mut stage) in [
+            (Engine::specialize_module(&mutate(js, from, to), "key.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "key.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("key.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let (pc, read) = program.function(0).instructions().enumerate()
+                .filter(|(_, op)| op.op() == Op::GetIndex).last().unwrap();
+            let effect = solved[0].as_ref().unwrap().before[pc].as_ref().and_then(|r| r.effect);
+            assert_eq!(matches!(effect, Some(Effect::Alias(src)) if Some(src) == read.operand_c().register_index()),
+                forwarded, "{to} {effect:?}");
+        }
+    }
+}
+
+#[test]
+fn indexed_value_requires_the_same_own_key() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_key_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_key_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("n > 0", "n >= 0", false),
+        ("] = this.last_idx", "] = this.first_idx", false),
+    ]);
+}
+
+#[test]
+fn vector_argument_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_argument_write", js, lua, wasm, &cases));
+}
+
+#[test]
+fn argument_write_projection_requires_exact_counter_and_seed() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_argument_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("advance(i)", "advance(n)", false),
+        ("advance(i)", "advance(i+1)", false),
+        ("i = 1", "i = 2", false),
+        ("last_idx: 1", "last_idx: 2", false),
+    ]);
+}

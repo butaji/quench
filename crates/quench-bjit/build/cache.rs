@@ -1,5 +1,5 @@
 //! The key of a shard's object, the name it is kept under in `OUT_DIR/objects/` and in the shared cache: the
-//! toolchain (rustc's path and its `-vV`), the target, every argument of the shard's optimized compile (cpu, cfgs, the
+//! toolchain (rustc's path and its `-vV`), the target, the logical arguments of the shard's optimized compile (cpu, cfgs, the
 //! flags file's flags), and the closure of IR its rows reach (`quench_stencil_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
@@ -26,21 +26,35 @@ pub(super) fn digest(hash: Fnv128) -> String {
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
-/// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
-pub fn object_key<'a>(
-    rustc: &Path,
-    args: impl IntoIterator<Item = &'a String>,
-    closure: &[&str],
-) -> String {
-    let mut hash = Fnv128::new();
-    hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(toolchain(rustc));
-    hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
-    for arg in args {
-        hash.field(arg.as_bytes());
+/// The compiler and semantic flags shared by both stages. Generated link
+/// paths belong only to the command that materializes the projection.
+#[derive(Clone, Copy)]
+pub(super) struct Invocation(Fnv128);
+
+impl Invocation {
+    pub(super) fn new<'a>(rustc: &Path, args: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut hash = Fnv128::new();
+        hash.field(rustc.as_os_str().as_encoded_bytes());
+        hash.field(toolchain(rustc));
+        hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
+        for arg in args {
+            hash.field(arg.as_bytes());
+        }
+        Self(hash)
     }
-    hash.fragments(closure);
-    digest(hash)
+
+    pub(super) fn fingerprint(self, inputs: Inputs) -> String {
+        self.bind(digest(inputs.0).as_bytes())
+    }
+
+    pub(super) fn object(self, ir: &str) -> String {
+        self.bind(&quench_stencil_key::closure(ir))
+    }
+
+    fn bind(mut self, bytes: &[u8]) -> String {
+        self.0.field(bytes);
+        digest(self.0)
+    }
 }
 
 /// One read supplies the exact library input, the discovery dependency
@@ -305,14 +319,6 @@ impl Inputs {
     pub(super) fn field(&mut self, file: &Path, bytes: &[u8]) {
         self.0.field(file.as_os_str().as_encoded_bytes());
         self.0.field(bytes);
-    }
-
-    pub(super) fn fingerprint<'a>(
-        self,
-        rustc: &Path,
-        args: impl IntoIterator<Item = &'a String>,
-    ) -> String {
-        object_key(rustc, args, &[&digest(self.0)])
     }
 }
 

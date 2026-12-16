@@ -16,6 +16,7 @@ pub(super) struct Shard {
     pub(super) family: Family,
     pub(super) args: Vec<String>,
     fingerprint: String,
+    invocation: cache::Invocation,
     history: cache::History,
     pub(super) envs: GeneratedFiles,
     /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
@@ -52,11 +53,7 @@ impl Shard {
         );
         let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
-        cache::object_key(
-            &rustc(),
-            &self.args,
-            &quench_stencil_key::closure(&text),
-        )
+        self.invocation.object(&text)
     }
 
     /// Runs rustc on the shard's source, its own arguments less the optimization (`unoptimized_args`), to write its
@@ -164,7 +161,12 @@ pub(super) fn shard_job(
 ) -> Shard {
     let Needs { family, weight, .. } = plan.needs;
     let name = cpu.unwrap_or("native");
-    let mut args = Vec::new();
+    // Discard local debug info in both discovery and codegen. Only symbols
+    // and their uses cross the object boundary, never local variable names.
+    let mut args = vec![
+        "-Zmir-strip-debuginfo=all-locals".to_string(),
+        "-Zfewer-names=yes".to_string(),
+    ];
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
@@ -174,13 +176,14 @@ pub(super) fn shard_job(
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = generated_files(out, shard);
-    let (fingerprint, args) = base.specialize(plan.body, args);
+    let (fingerprint, invocation, args) = base.specialize(plan.body, args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
         cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
     Shard {
         history,
         fingerprint,
+        invocation,
         family,
         args,
         envs,
@@ -223,28 +226,31 @@ fn shard_identity_binds_effective_flags_and_cpu() {
         body: cache::Inputs::new(),
         needs: Needs::FIXED,
     };
-    let key = |flags: &str, cpu| {
-        shard_job(
+    let keys = |flags: &str, cpu| {
+        let job = shard_job(
             Path::new("."),
             FIXED_ROWS_SHARD,
             &plan,
             cpu,
             &deps::Inputs::standalone(parse_flags(flags)),
-        )
-        .fingerprint
+        );
+        (job.fingerprint, job.invocation.object(""))
     };
     let baseline = VARIANTS[0].1;
     let flags = "-C opt-level=3\n--cfg fixed_rows";
-    let first = key(flags, baseline);
+    let first = keys(flags, baseline);
     assert_eq!(
         first,
-        key(
-            "# build\n-C  opt-level=3  # speed\n--cfg fixed_rows\n",
-            baseline
-        )
+        keys("# build\n-C  opt-level=3  # speed\n--cfg fixed_rows\n", baseline)
     );
-    assert_ne!(first, key("-C opt-level=2\n--cfg fixed_rows", baseline));
-    assert_ne!(first, key(flags, VARIANTS[1].1));
+    for other in [
+        keys("-C opt-level=2\n--cfg fixed_rows", baseline),
+        keys(flags, VARIANTS[1].1),
+        keys(&format!("{flags}\n--extern custom=other.rlib"), baseline),
+    ] {
+        assert_ne!(first.0, other.0);
+        assert_ne!(first.1, other.1);
+    }
 }
 
 /// The exact plan survives branch changes. A recent plan for this checkout

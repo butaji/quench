@@ -218,3 +218,45 @@ impl UnitWrites {
         first_key.checked_sub(first_limit)
     }
 }
+
+/// A repeated store can vary between visits while remaining a pure
+/// function of its key. Resolve the key only at an observed element.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum IndexedValue<T, A = std::convert::Infallible> {
+    Constant(T),
+    Key,
+    Argument(A),
+}
+
+impl<T, A> IndexedValue<T, A> {
+    /// The caller supplies a unit counter. Matching seeds establish
+    /// equality at every visit, including after a repeated call.
+    pub(crate) fn bind(self, proof: impl FnOnce(A) -> Option<(UnitWrites, i32, i32)>) -> Option<IndexedValue<T>> {
+        match self {
+            Self::Constant(value) => Some(IndexedValue::Constant(value)),
+            Self::Key => Some(IndexedValue::Key),
+            Self::Argument(arg) => {
+                let (run, seed, counter) = proof(arg)?;
+                (run.last_offset(i64::from(seed), i64::from(counter))? == 0).then_some(IndexedValue::Key)
+            }
+        }
+    }
+
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> IndexedValue<U, A> {
+        match self {
+            Self::Constant(value) => IndexedValue::Constant(f(value)),
+            Self::Key => IndexedValue::Key,
+            Self::Argument(arg) => IndexedValue::Argument(arg),
+        }
+    }
+
+}
+
+impl<T> IndexedValue<T> {
+    pub(crate) fn at(self, key: impl FnOnce() -> T) -> T {
+        match self {
+            Self::Constant(value) => value,
+            Self::Key => key(),
+        }
+    }
+}
