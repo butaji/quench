@@ -102,22 +102,15 @@ impl Vm {
         index: usize,
         value: Value,
     ) {
-        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
-            array.replace_dense_element::<true>(index, value);
-            return;
-        }
-        // Only a mapped arguments object mirrors its elements into parameter bindings.
-        let mapped = self
-            .heap
-            .object(object)
-            .is_some_and(|_| self.heap.object_arguments_map(object).is_some());
-        let Some(mut data) = self.heap.object_store_mutation(object, value) else {
-            unreachable!("dense element replacement requires an object")
+        let mapped = if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            array.replace_dense_element::<true>(index, value)
+        } else {
+            self.heap
+                .object_store_mutation(object, value)
+                .expect("dense element replacement requires an object")
+                .replace_dense_element::<false>(index, value)
         };
-        data.replace_dense_element::<false>(index, value);
-        if mapped {
-            self.sync_mapped_argument(object, index, value);
-        }
+        self.sync_mapped_argument_slot(object, mapped, value);
     }
 
     pub(super) fn array_index_uses_sparse_storage(

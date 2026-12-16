@@ -8,7 +8,6 @@ use super::super::{
     DescriptorHooks, Heap, NormalizedKey, Object, StackData, StructuredSerialization,
 };
 use super::widen_narrow_run;
-use crate::bitset::BitSet;
 use crate::bytecode::Atom;
 use crate::host::ModuleSource;
 use crate::value::Value;
@@ -101,11 +100,6 @@ impl Heap {
         norm: NormalizedKey,
     ) -> Option<Result<Option<(Value, Value)>, ()>> {
         Some(self.object(value)?.value_key_next(&self.extras_arena, norm))
-    }
-
-    /// The arguments mapping of an arguments object (`Object::arguments_map`).
-    pub(crate) fn object_arguments_map(&self, value: Value) -> Option<&BitSet> {
-        self.object(value)?.arguments_map(&self.extras_arena)
     }
 
     /// The lane activation depth of an arguments object's window (`Object::window_depth`).
