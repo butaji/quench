@@ -63,10 +63,12 @@ impl<P> Executor<P> {
         let code = if exit.next.is_recovery() {
             self.recover(block)
         } else {
-            if self.memo.cell(block).enter() {
+            // SAFETY: every `Next` a code returns names a block of this program.
+            let cell = unsafe { self.memo.cell_unchecked(block) };
+            if cell.enter() {
                 self.weigh(block);
             }
-            self.memo.cell(block).code.get()
+            cell.code.get()
         };
         // SAFETY: the caller's contract covers the frame; `self.run` lives as long as `self`.
         unsafe { code(exit.frame, &self.run, exit.next) }

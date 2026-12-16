@@ -73,6 +73,17 @@ impl Memo {
         &self.cells[block.0 as usize]
     }
 
+    /// The cell of `block` without a bounds check: the transition path.
+    ///
+    /// # Safety
+    /// `block` is a block of this program (below the count the memo was made with).
+    #[inline(always)]
+    pub unsafe fn cell_unchecked(&self, block: BlockId) -> &EntryCell {
+        debug_assert!((block.0 as usize) < self.cells.len());
+        // SAFETY: per the contract.
+        unsafe { self.cells.get_unchecked(block.0 as usize) }
+    }
+
     /// The table's base address, for native code that jumps through it.
     pub fn cells(&self) -> *const EntryCell {
         self.cells.as_ptr()
