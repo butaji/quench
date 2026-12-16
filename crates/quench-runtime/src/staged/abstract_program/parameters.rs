@@ -3,6 +3,7 @@
 //! receiver across activations only with a unique identity or a proof
 //! that every read belongs to the current invocation.
 mod extent;
+mod inputs;
 use super::{Abstract, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, views};
 use crate::bytecode::{Register, WideInstruction, unfold};
 use crate::compile::liveness::{RegisterSet, transfer};
@@ -49,6 +50,7 @@ impl Solution {
             super::tails::compose(stage, program, set.context(entry), &mut self);
             // Reductions consume the same composed target and argument window as Emit.
             super::reduction::shorten(stage, program, set.context(entry), &mut self);
+            inputs::place(stage, program, set.context(entry), &mut self);
         }
         self
     }
