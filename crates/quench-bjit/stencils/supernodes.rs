@@ -12,6 +12,33 @@ pub use library::{Code, HeapCode};
 mod rules;
 pub use rules::*;
 
+// Check names where the generated table is compiled. Edits to the opcode
+// catalog then invalidate this library alone, leaving both generators fresh.
+macro_rules! representative {
+    ($($tokens:tt)*) => {};
+}
+macro_rules! opcodes {
+    ($d:tt; $($name:ident $(; $column:ident $($value:ident)+)+, @ $result:ident, @ fields $fields:tt),+ $(,)?) => {
+        macro_rules! opcode {
+            $(($name) => { stringify!($name) };)+
+            ($d unknown:ident) => {
+                compile_error!(concat!("supernodes.txt: unknown opcode ", stringify!($d unknown)))
+            };
+        }
+    };
+}
+#[macro_use]
+#[allow(unused_imports)]
+#[path = "../../quench-runtime/src/bytecode/opcode_rows.rs"]
+mod opcode_rows;
+
+macro_rules! family {
+    ($name:ident, $row:ident, $kind:ident) => {{
+        let _ = opcode!($row);
+        (opcode!($name), Family::$kind)
+    }};
+}
+
 include!(env!("QUENCH_SUPERNODES"));
 
 #[cfg(test)]
