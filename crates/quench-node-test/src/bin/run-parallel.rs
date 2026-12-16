@@ -20,7 +20,7 @@ use quench_node_test::case_process::{
     CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, cleanup_adopted_children, observe_parallel_case,
     worker_entry,
 };
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 
 #[path = "run-parallel/all.rs"]
 mod all;

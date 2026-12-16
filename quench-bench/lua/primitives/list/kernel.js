@@ -102,7 +102,9 @@ function paired_walk() {
     }
     return z;
   }
-  record(list.make_list(15), list.make_list(10), list.make_list(6));
+  // See kernel.lua. Shift all lengths equally to preserve the entire call tree.
+  const extra = args[2] === 'extended' ? 16 : 0;
+  record(list.make_list(15 + extra), list.make_list(10 + extra), list.make_list(6 + extra));
   let total = 0;
   for (let r = 0; r < rounds; r++) {
     for (let i = 0; i < xs.length; i++) {

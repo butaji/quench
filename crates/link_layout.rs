@@ -25,11 +25,9 @@ const FRAME_REGISTRATION_HOOKS: &[&str] = &["__register_frame_info", "__deregist
 /// The linker that applies a symbol order.
 const ORDERING_LINKER: &str = "ld.lld";
 
-/// Whether the target links the C runtime statically.
-pub fn static_runtime() -> bool {
-    env::var("CARGO_CFG_TARGET_FEATURE")
-        .is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"))
-}
+#[path = "target_crt.rs"]
+mod target_crt;
+pub use target_crt::static_runtime;
 
 /// Cargo and native images share the flags. An image may prepend its startup
 /// functions to the selected order before rendering the same linker options.

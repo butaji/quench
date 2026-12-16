@@ -30,7 +30,7 @@ pub fn matches_node(source: &str) {
     let quench = observe_source(source);
     assert_eq!(
         quench.outcome(),
-        quench_stack::verdict::Verdict::Pass,
+        quench_harness::verdict::Verdict::Pass,
         "{:?}",
         quench.worker
     );

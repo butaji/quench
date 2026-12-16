@@ -8,7 +8,7 @@ use completed_values::*;
 /// The return of the record of form `LEAF` with `value` as one op, making no call
 /// (`call_return::step_return_one_op_of`), from the running plain frame's `window`. `None`,
 /// which changes nothing, for any other, which the past-op completion decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn lane_return_one_op<const LEAF: u8>(
     cx: *mut LaneContext,
     window: Registers,
@@ -18,6 +18,22 @@ pub(super) fn lane_return_one_op<const LEAF: u8>(
         &mut LaneScriptReturn::<LEAF> { cx, window },
         value,
     )
+}
+
+/// The return-one-op function selected for leaf form `leaf` at compile time.
+pub(super) const fn select_return_one_op(
+    leaf: u8,
+) -> fn(*mut LaneContext, Registers, Value) -> Option<(Registers, Ip)> {
+    use quench_runtime::staged::call_leaf::{
+        CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF,
+    };
+    match leaf {
+        PLAIN_LEAF => lane_return_one_op::<PLAIN_LEAF>,
+        CAPTURE_LEAF => lane_return_one_op::<CAPTURE_LEAF>,
+        CONTEXT_LEAF => lane_return_one_op::<CONTEXT_LEAF>,
+        THIS_LEAF => lane_return_one_op::<THIS_LEAF>,
+        _ => lane_return_one_op::<NOT_LEAF>,
+    }
 }
 
 /// The completion `return_from_in_lane` expects of the activation it returns from.

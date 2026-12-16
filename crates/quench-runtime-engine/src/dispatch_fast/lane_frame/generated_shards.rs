@@ -27,6 +27,115 @@ const fn uses_key_rule<const OP: u16, const FLAG: u8>() -> bool {
         || (LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD)
 }
 
+pub(crate) const fn is_store_row<const OP: u16, const FLAG: u8>() -> bool {
+    LaneFields::<OP, FLAG>::OPCODE.field_store().is_some()
+}
+
+pub(crate) const fn is_property_read_row<const OP: u16, const FLAG: u8>() -> bool {
+    matches!(
+        LaneFields::<OP, FLAG>::OPCODE.staged(),
+        Some(quench_runtime::bytecode::Decoder::Property)
+    ) && OP == crate::dispatch_fast::FIELD_LEAF_READ
+        && !is_store_row::<OP, FLAG>()
+}
+
+pub(crate) const fn is_this_store_row<const OP: u16, const FLAG: u8>() -> bool {
+    matches!(
+        LaneFields::<OP, FLAG>::OPCODE.field_store(),
+        Some(quench_runtime::bytecode::FieldStore {
+            receiver: quench_runtime::bytecode::StoreReceiver::This,
+            ..
+        })
+    )
+}
+
+pub(crate) const fn is_notes_row<const OP: u16, const FLAG: u8>() -> bool {
+    crate::dispatch_fast::operand_feedback::notes_number_operands(
+        LaneFields::<OP, FLAG>::OPCODE,
+    )
+}
+
+const fn is_non_plan_read_site(flag: u8) -> bool {
+    crate::dispatch_fast::private_field_site(flag)
+        || crate::dispatch_fast::general_site(flag)
+        || crate::dispatch_fast::cached_field_site(flag)
+        || crate::dispatch_fast::inherited_site(flag)
+        || crate::dispatch_fast::nested_site(flag)
+        || crate::dispatch_fast::sink_site(flag)
+}
+
+const fn is_special_plan_read_site(flag: u8) -> bool {
+    crate::dispatch_fast::cell_own_site(flag)
+        || crate::dispatch_fast::own_constant_site(flag)
+        || crate::dispatch_fast::length_site(flag)
+        || crate::dispatch_fast::host_read_site(flag)
+        || crate::dispatch_fast::getter_site(flag)
+}
+
+const fn is_entry_or_primitive_read_site(flag: u8) -> bool {
+    flag == crate::dispatch_fast::STRING_SITE
+        || flag == crate::dispatch_fast::NUMBER_SITE
+        || crate::dispatch_fast::entry_site(flag)
+        || crate::dispatch_fast::held_site(flag)
+}
+
+pub(crate) const fn is_own_field_read_site(flag: u8) -> bool {
+    flag == crate::dispatch_fast::LOCAL_FIELD_SITE
+        || crate::dispatch_fast::returning_field_site(flag)
+        || (!is_non_plan_read_site(flag)
+            && !is_special_plan_read_site(flag)
+            && !is_entry_or_primitive_read_site(flag))
+}
+
+type PropertyReadStepFn<const ACC: u8> = fn(
+    &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
+    &mut LaneFrame<ACC>,
+    quench_runtime::staged::Operation<u64, ()>,
+    Option<quench_runtime::staged::property::OwnRead>,
+) -> Step<u64, LaneControl>;
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn step_own_read<const ACC: u8>(
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
+    frame: &mut LaneFrame<ACC>,
+    operation: quench_runtime::staged::Operation<u64, ()>,
+    own: Option<quench_runtime::staged::property::OwnRead>,
+) -> Step<u64, LaneControl> {
+    let Some(read) = own else {
+        return Step::Unresolved;
+    };
+    quench_runtime::staged::property::property_step_with::<
+        quench_runtime::staged::op_kind::kind_types::GetField_,
+        _,
+        _,
+        _,
+    >(stage, frame, operation, |_| read)
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn step_plan_read<const ACC: u8>(
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
+    frame: &mut LaneFrame<ACC>,
+    operation: quench_runtime::staged::Operation<u64, ()>,
+    _own: Option<quench_runtime::staged::property::OwnRead>,
+) -> Step<u64, LaneControl> {
+    quench_runtime::staged::property::property_step_with::<
+        quench_runtime::staged::op_kind::kind_types::GetField_,
+        _,
+        _,
+        _,
+    >(stage, frame, operation, quench_runtime::staged::PropertyFrame::plans)
+}
+
+pub(crate) const fn select_property_read_step<const ACC: u8, const FLAG: u8>()
+-> PropertyReadStepFn<ACC> {
+    if is_own_field_read_site(FLAG) {
+        step_own_read::<ACC>
+    } else {
+        step_plan_read::<ACC>
+    }
+}
+
 /// The generated rows of the `this` sites the lane trusts (`trusted_this_row`): the same body, whose frame
 /// trusts the activation's `this` as a direct object, which every lane binding of `this` checked once
 /// (`dispatch_fast::note_lane_this`). Any requicken or sibling it takes is an untrusted row's.

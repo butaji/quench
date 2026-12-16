@@ -14,6 +14,9 @@ mod nullish;
 mod absent;
 #[path = "compare/pair.rs"]
 mod pair;
+#[path = "compare/families.rs"]
+mod families;
+pub use families::*;
 
 pub use absent::PointerWords;
 pub use pair::{Held, PairFact, pair_fact};

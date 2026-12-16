@@ -100,6 +100,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/jump_compare.rs"]
+mod jump_compare;
+pub(crate) use jump_compare::select_compare_step;
 #[path = "lane_frame/property_misses.rs"]
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
@@ -154,6 +157,9 @@ pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
     ORDINARY.iter().any(|row| row.handler() == i.handler())
 }
 
+#[path = "generated_row_slow.rs"]
+mod generated_row_slow;
+pub(crate) use generated_row_slow::{field_read_slow_row, typed_key_store_misses, typed_nil_store};
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;

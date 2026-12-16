@@ -7,7 +7,7 @@ use std::{process::Command, time::Duration};
 pub type NodePair = [CaseObservation; 2];
 
 /// The command that runs `executable`: Node itself, or the shared worker with its runner env set.
-fn runner_command(executable: &str) -> Command {
+pub(super) fn runner_command(executable: &str) -> Command {
     let mut command = Command::new(executable);
     if executable != "node" {
         command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");

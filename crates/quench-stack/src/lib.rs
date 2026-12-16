@@ -1,6 +1,5 @@
 //! One recursion policy for runtime and compiler transitions.
 pub mod projection;
-pub mod verdict;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, thread::LocalKey};
 
 /// Native stack distance allowed for recursive runtime transitions.
@@ -353,16 +352,19 @@ mod tests {
     #[test]
     fn stack_limit_matches_the_guard_distance_bound() {
         #[inline(never)]
-        fn descend(limit: StackLimit, depth: usize, limit_failed: &mut Option<usize>) -> usize {
+        fn descend(limit: StackLimit, depth: usize, must_close: bool) {
             let frame = [0_u8; NATIVE_TEST_FRAME_BYTES];
             std::hint::black_box(&frame);
-            if !limit.admits() && limit_failed.is_none() {
-                *limit_failed = Some(depth);
+            let admitted = limit.admits();
+            let guard = StackGuard::enter();
+            if !admitted && guard.is_err() {
+                assert!(depth > 0);
+                return;
             }
-            let Ok(_guard) = StackGuard::enter() else {
-                return depth;
-            };
-            descend(limit, depth + 1, limit_failed)
+            // The probes can read the stack pointer in different frames. Whichever
+            // closes first, both must reject the very next frame.
+            assert!(!must_close, "stack bounds disagree by more than one frame");
+            descend(limit, depth + 1, !admitted || guard.is_err());
         }
 
         std::thread::Builder::new()
@@ -371,12 +373,7 @@ mod tests {
                 let _outer = StackGuard::enter().unwrap();
                 let limit = StackLimit::here();
                 assert!(limit.admits());
-                let mut limit_failed = None;
-                let guard_failed = descend(limit, 0, &mut limit_failed);
-                // The limit read under the outer guard closes where a guard does, give or
-                // take the frame its own stack pointer is read in.
-                let limit_failed = limit_failed.expect("the limit closes before the stack ends");
-                assert!(guard_failed > 0 && limit_failed.abs_diff(guard_failed) <= 1);
+                descend(limit, 0, false);
                 assert!(!StackLimit::CLOSED.admits());
             })
             .unwrap()

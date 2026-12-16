@@ -48,9 +48,15 @@
       call $record
     else local.get $z end)
   (func (export "paired_walk") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 call $paired_walk)
+  (func (export "paired_walk_extended") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 16 call $paired_walk)
+  (func $paired_walk (param $rounds i32) (param $extra i32) (result i32)
     (local $start i32) (local $p i32) (local $sum i32)
     i32.const 8 global.set $heap
-    i32.const 15 call $make i32.const 10 call $make i32.const 6 call $make
+    i32.const 15 local.get $extra i32.add call $make
+    i32.const 10 local.get $extra i32.add call $make
+    i32.const 6 local.get $extra i32.add call $make
     global.get $heap local.set $start
     call $record drop
     (block $exit (loop $round

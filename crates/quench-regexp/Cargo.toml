@@ -13,7 +13,9 @@ doctest = false
 quench-stack = { path = "../quench-stack" }
 icu_casemap = { version = "2.2", features = ["compiled_data"] }
 icu_properties = { version = "2.3", features = ["compiled_data"] }
-oxc = { workspace = true }
+oxc_allocator.workspace = true
+oxc_diagnostics.workspace = true
+oxc_regular_expression.workspace = true
 memchr = "2"
 
 [build-dependencies]

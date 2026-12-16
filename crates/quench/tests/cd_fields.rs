@@ -209,3 +209,65 @@ fn full_xor_across_depths() {
         xor_cases(cap, 2000000, 999998);
     });
 }
+
+/// Inspect the shared proof before any emitter runs. A receiver that has
+/// another mutable field or an escaping alias must keep its identity.
+#[test]
+fn nested_payload_requires_exclusive_numeric_reads() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/nested.lua");
+    let check = |js: &str, lua: &str, scalar| {
+        use quench_runtime::staged::abstract_stage::Abstract;
+        let mut host = Abstract::default();
+        host.close_host(vec!["console".to_string(), "process".to_string()]);
+        let program = Engine::specialize_module(js, "nested.mjs").unwrap();
+        check_payload(host, &program, scalar);
+        let host = quench_lua::stdlib::LuaHost::new("nested.lua", Vec::new());
+        let program = quench_lua::compiler::compile_chunk(lua.as_bytes(), "nested.lua").unwrap();
+        check_payload(Abstract::bare_host(&host, "_G"), &program, scalar);
+    };
+    check(js, lua, true);
+    check(
+        &js.replace("return a+b", "return a+a+b"),
+        &lua.replace("return a+b", "return a+a+b"),
+        true,
+    );
+    check(
+        &js.replace("return total", "return receiver"),
+        &lua.replace("return total", "return receiver"),
+        false,
+    );
+    for write in ["receiver.limit=n+1", "receiver.other=n"] {
+        let mutate =
+            |text: &str| text.replace("receiver.limit=n", &format!("receiver.limit=n; {write}"));
+        check(&mutate(js), &mutate(lua), false);
+    }
+}
+
+fn check_payload(
+    mut stage: quench_runtime::staged::abstract_stage::Abstract,
+    program: &quench_runtime::ResidualProgram,
+    scalar: bool,
+) {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot},
+        abstract_program,
+        program_set::ProgramSet,
+    };
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
+    let set = ProgramSet::new(vec![program]).unwrap();
+    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let mut rows = bodies
+        .iter()
+        .flatten()
+        .flat_map(|body| body.before.iter().flatten());
+    let kept = rows
+        .clone()
+        .any(|row| matches!(row.effect, Some(Effect::EmptyRecord(_))));
+    assert_eq!(kept, !scalar);
+    if scalar {
+        assert!(rows.any(|row| matches!(row.effect,
+            Some(Effect::Environment { write: true, value, .. })
+            if value.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER))));
+    }
+}

@@ -2,14 +2,34 @@ use std::{process::Command, time::Duration};
 #[path = "support/node_pair.rs"]
 mod node_pair;
 use node_pair::{
-    NodePair, assert_clean_run, assert_node_pair_matches, compare_node_command, observe_node_pair,
+    NodePair, assert_clean_run, assert_node_pair_matches, compare_node_command, observe_node_pair, runner_command,
 };
 #[macro_use]
 #[path = "support/fixture.rs"]
 mod fixture;
 
-/// The guest source `tests/fixtures/child_entry/<name>` as a `&'static str`.
+/// Declares the `#[test]` that compares `node-tests/<file>` under Node and Quench with `flags`.
+macro_rules! node_test {
+    ($name:ident, $file:literal) => {
+        node_test!($name, $file, &[]);
+    };
+    ($name:ident, $file:literal, $flags:expr) => {
+        #[test]
+        fn $name() {
+            compare_node_source(
+                include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/node-tests/", $file)),
+                $flags,
+                std::time::Duration::from_secs(15),
+            );
+        }
+    };
+}
+
+/// A child fixture, optionally formatted with explicitly bound arguments.
 macro_rules! child_source {
+    ($name:literal, $($arg:ident),+ $(,)?) => {
+        format!(child_source!($name), $($arg = $arg),+)
+    };
     ($name:literal) => {
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

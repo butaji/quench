@@ -106,7 +106,10 @@ local function paired_walk()
         end
         return z
     end
-    record(list:make_list(15), list:make_list(10), list:make_list(6))
+    -- A common suffix extension preserves every decision and adds exactly
+    -- 16 paired steps per comparison. Only the unextended run scores.
+    local extra = args[3] == 'extended' and 16 or 0
+    record(list:make_list(15 + extra), list:make_list(10 + extra), list:make_list(6 + extra))
     local total = 0
     for _ = 1, rounds do
         for i = 1, #xs do
