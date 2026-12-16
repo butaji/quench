@@ -172,9 +172,17 @@ impl Flow<'_> {
     #[cold]
     pub(super) fn record_return(&mut self, frame: &AbstractFrame, register: Register) {
         let pc = frame.at.1 as usize;
-        if self.code[pc].split_return().1
-            && let Some(Some(before)) = self.before.get_mut(pc)
-        {
+        let (producer, fused) = self.code[pc].split_return();
+        if fused && let Some(Some(before)) = self.before.get_mut(pc) {
+            before.output_only = self.program.as_ref().and_then(|(set, body, calls)| {
+                use crate::compile::liveness::{RegisterSet, transfer};
+                let (program, function) = set.function(calls.source(*body));
+                if u32::from(program.function(function as usize).registers) > RegisterSet::BITS || before.arguments.is_some() {
+                    return None;
+                }
+                let (reads, writes) = transfer(producer, program, &program.field_sites, &program.superinstructions);
+                (writes.contains(register.index()) && !reads.contains(register.index())).then_some(register)
+            });
             before.returned = Some(Box::new(Snapshot::from(frame)));
         }
         let slot = frame

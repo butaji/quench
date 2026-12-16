@@ -1,4 +1,4 @@
-//! One register's decided facts before one row, answered by the solve once. The lowering reads a register through its
+//! One register's decided facts at its read in one row, answered by the solve once. The lowering reads a register through its
 //! home, its absent word and its object test; each of those is a question of the same slot, so `Proofs::register_facts`
 //! asks them together, and the lowering keeps the record for the whole read instead of asking the solve again.
 use super::{ClosedRep, HeldClass, Proofs, Type, ValueType, held_class_of, rep_of_slot};
@@ -39,9 +39,9 @@ impl RegisterFacts {
 }
 
 impl Proofs<'_> {
-    /// The facts register `register` holds before row `pc` of `function`, each asked of the solve once.
+    /// The facts at the read of `register` in row `pc` of `function`, each asked of the solve once.
     pub fn register_facts(&self, function: u32, pc: usize, register: Register) -> RegisterFacts {
-        let Some(slot) = self.slot(function, pc, register) else {
+        let Some(slot) = self.before(function, pc).and_then(|row| row.read_slot(register)) else {
             return RegisterFacts { class: None, unproven: false, absent: None, object: false };
         };
         let absent = match slot.value.word.as_constant() {

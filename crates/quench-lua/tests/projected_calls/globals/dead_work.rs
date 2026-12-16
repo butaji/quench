@@ -187,4 +187,16 @@ fn captured_receiver_reaches_the_same_rows_from_js() {
     let entry = AbstractFrame::new(usize::from(program.function(1).registers), Slot::ANY);
     let bodies = abstract_program::solve(&mut stage, &program, context, (1, entry));
     assert!(receiver_cell(&bodies, 1));
+
+    // The comparison overwrites a dead receiver temporary. Its fused return
+    // reads the new boolean even though the incoming slot holds an object.
+    let callback = bodies[4].as_ref().unwrap();
+    let (ins, row) = program.function(4).instructions().zip(&callback.before)
+        .find_map(|(ins, row)| {
+            let row = row.as_ref()?;
+            row.returned.as_ref().map(|_| (ins, row))
+        }).unwrap();
+    let result = ins.result_register();
+    assert_ne!(row.slots[result.index()].ty, callback.returned.ty);
+    assert_eq!(row.read_slot(result), Some(callback.returned));
 }
