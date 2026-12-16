@@ -116,7 +116,7 @@ impl Vm {
     fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
         self.forget_heap_slots();
-        self.intern_typeof_names();
+        self.atom.intern_typeof_names(&mut self.heap);
         Ok(())
     }
 

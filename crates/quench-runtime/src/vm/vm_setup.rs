@@ -132,15 +132,13 @@ impl Vm {
 
     /// Resets the atom tables to the program's atoms and interns the runtime's own.
     fn reset_atom_tables(&mut self, program: &Rc<ResidualProgram>) {
-        // The sealed holders and their shapes belong to the discarded heap.
-        self.startup_intrinsics = Default::default();
         self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
         self.shape.json_parse_cache = Default::default();
         self.shape.json_plain = Default::default();
         self.regexp.subjects.clear();
         self.regexp.matchers.clear();
         self.atom.dynamic_strings = None;
-        self.intern_typeof_names();
+        self.atom.intern_typeof_names(&mut self.heap);
         self.atom.symbol_registry.clear();
         self.well_known_symbols.clear();
         self.atom.meta_hooks.atoms = None;
@@ -191,7 +189,6 @@ impl Vm {
         self.proof.instanceof =std::array::from_fn(|_| None);
         *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
-        self.shape.function_name.clear();
         self.call.closure_templates.clear();
         self.shape.iterator_result_header = None;
         self.reuse.iterator_result = Value::UNDEFINED;

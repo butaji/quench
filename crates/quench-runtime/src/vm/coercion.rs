@@ -77,12 +77,6 @@ impl Vm {
         self.atom.typeof_names[kind_typeof_index(kind)]
     }
 
-    /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
-    pub(super) fn intern_typeof_names(&mut self) {
-        self.atom.typeof_names =
-            crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
-    }
-
     /// The `typeof` name spelled by `text`, if it spells one (`Vm::typeof_name`).
     pub(super) fn typeof_constant(&self, text: &str) -> Option<Value> {
         crate::bytecode::typeof_name_index(text).map(|index| self.atom.typeof_names[index])

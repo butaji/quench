@@ -119,7 +119,7 @@ pub struct AtomState {
     pub(super) classes: Vec<std::cell::Cell<Option<AtomClass>>>,
     pub(super) dynamic_strings: Option<Box<FxHashMap<u64, Value>>>,
     /// The `typeof` result strings, one table indexed as `bytecode::TYPEOF_NAMES`, interned when the
-    /// heap is made (`Vm::intern_typeof_names`). Rooted, so `typeof` neither hashes nor allocates, and a
+    /// heap is made (`AtomState::intern_typeof_names`). Rooted, so `typeof` neither hashes nor allocates, and a
     /// compiled body may name the table (`staged::value::typeof_string`).
     pub typeof_names: [Value; TYPEOF_NAMES],
     pub(super) symbol_registry: FxHashMap<String, Value>,
