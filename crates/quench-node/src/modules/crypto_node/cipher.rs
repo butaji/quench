@@ -3,7 +3,7 @@
 use super::errors::{self, CryptoError};
 use super::{Class, Native, attach, construct_if_called, with_variant};
 use crate::modules::js::{Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, put};
-use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
+use crate::modules::string_decoder_codec as decoder;
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};
 use quench_runtime::{RootId, RootedError};
@@ -163,11 +163,7 @@ fn output(
         return Err(errors::throw(c, CryptoError::UnknownEncoding(name)));
     };
     let units = state(c, this, |state| {
-        let decoder = state.decoder.get_or_insert_with(|| {
-            let mut layout = [0u8; Layout::SIZE];
-            layout[Layout::ENCODING] = index as u8;
-            DecoderState(layout)
-        });
+        let Ok(decoder) = state.decoder.demand_mut(index);
         let mut units = decoder.decode(&bytes);
         if last {
             if let Ok(units) = units.as_mut() {

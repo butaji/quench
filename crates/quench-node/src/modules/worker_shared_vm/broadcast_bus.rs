@@ -2,17 +2,20 @@
 //! channel name, and delivery of a message to every other endpoint of that name.
 
 use super::*;
+use quench_stack::lazy::{Fresh, Lazy};
 use std::collections::HashMap;
 use std::sync::{Mutex, Weak};
 
 /// Every broadcast channel endpoint in the process, by channel name.
-static BROADCAST_CHANNELS: Mutex<Option<HashMap<String, Vec<Weak<Endpoint>>>>> = Mutex::new(None);
+static BROADCAST_CHANNELS: Mutex<Lazy<Fresh<HashMap<String, Vec<Weak<Endpoint>>>>>> =
+    Mutex::new(Lazy::new(()));
 
 fn broadcast_channels<T>(update: impl FnOnce(&mut HashMap<String, Vec<Weak<Endpoint>>>) -> T) -> T {
     let mut channels = BROADCAST_CHANNELS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    update(channels.get_or_insert_with(HashMap::new))
+    let Ok(channels) = channels.demand_mut(());
+    update(channels)
 }
 
 /// Subscribe the broadcast channel `object` to `name`; returns its port id.
