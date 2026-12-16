@@ -13,13 +13,13 @@ mod rows;
 use crate::compiled::stitcher::{self, Behind};
 use crate::compiled::wasm_stitch::{FRAME_ALIGN, RETURN_ADDRESS_BYTES};
 use quench_bjit::regexp::{self as codes, RegexpProgram};
-use quench_bjit::{HOLES, Row, Stencil, padded_holes};
+use quench_bjit::{Stencil, padded_holes};
 use quench_regexp::backtrack::matcher::Admission;
 use quench_regexp::backtrack::native::{
     NATIVE_FRAME_WORDS, NativeCode, NativeFn, NativePlan, NativeRestarts,
 };
 use quench_regexp::backtrack::{Inst, UnitTest};
-use rows::{RowPlan, Target, row_plan};
+use rows::{RowPlan, row_plan};
 
 /// The tables the program record points into, kept with the code.
 struct Tables {
@@ -59,8 +59,6 @@ const ASCII_LIMIT: u32 = 128;
 const ASCII_LAST: u32 = 127;
 /// The leaf an overflowing search leaves through, among the three leaves.
 const OVERFLOW_LEAF: usize = 2;
-/// The third hole of a row.
-const THIRD_HOLE: usize = 2;
 
 fn test_word(test: UnitTest) -> u64 {
     match test {
@@ -123,14 +121,16 @@ pub fn stitch(plan: &NativePlan) -> Option<Stitched> {
     let count = plan.insts.len();
     let looks = lookahead_pcs(plan);
     let (restart_mode, restart) = restart_words(plan);
-    let rows = row_plan(plan, &looks, restart_mode, count);
+    let mut rows = row_plan(plan, &looks, restart_mode, count);
     let mut tables = new_tables(plan, count);
     fill_dispatches(plan, &mut tables);
     let program = program_record(plan, count, &tables, restart);
     let address = &*program as *const RegexpProgram as u64;
-    let holes = row_holes(&rows, address);
-    let stencils = stencils_of(&rows)?;
-    let (code, offsets) = place_rows(&rows, &stencils, &holes, &looks)?;
+    for row in &mut rows.planned {
+        row.holes[0] = address;
+    }
+    let stencils = stitcher::stencils(&rows.planned)?;
+    let (code, offsets) = place_rows(&rows, &stencils, &looks)?;
     let at = |row: usize| offsets[row];
     Some(Stitched {
         code,
@@ -165,31 +165,6 @@ fn restart_words(plan: &NativePlan) -> (u8, [u64; ROW_HOLE_COUNT]) {
             (codes::RESTART_ADMITTED, admission_words(admission))
         }
     }
-}
-
-/// Each row's holes, padded to the stencil's hole count: the record's address, the pc, and the
-/// row's operands.
-fn row_holes(rows: &RowPlan, address: u64) -> Vec<[u64; HOLES]> {
-    rows.planned
-        .iter()
-        .map(|row| {
-            padded_holes([
-                address,
-                u64::from(row.pc),
-                row.holes[0],
-                row.holes[1],
-                row.holes[THIRD_HOLE],
-            ])
-        })
-        .collect()
-}
-
-/// The library stencil each row is copied from, or `None` where the library lacks one.
-fn stencils_of(rows: &RowPlan) -> Option<Vec<Stencil>> {
-    rows.planned
-        .iter()
-        .map(|row| stitcher::library(&row.name))
-        .collect()
 }
 
 /// The code offset of each resume by its slot in the resume table, empty where no instruction
@@ -349,26 +324,9 @@ fn program_record(
 fn place_rows(
     rows: &RowPlan,
     stencils: &[Stencil],
-    holes: &[[u64; HOLES]],
     looks: &[u32],
 ) -> Option<(Vec<u8>, Vec<usize>)> {
-    let index_of = |target: Target| match target {
-        Target::Pc(pc) => 1 + pc as usize,
-        Target::Restart => rows.restart_row,
-    };
-    let placed: Vec<Row> = rows
-        .planned
-        .iter()
-        .zip(stencils)
-        .zip(holes)
-        .map(|((planned, stencil), hole)| Row {
-            stencil,
-            hole,
-            taken: planned.taken.map(index_of),
-            cold: false,
-        })
-        .collect();
-
+    let placed = stitcher::planned_rows(&rows.planned, stencils, rows);
     let entry = stitcher::routine("entry_regexp").ok()?;
     // Every row's exit 0 (a failed step) is the backtrack row.
     let (code, _, offsets) = stitcher::stitch_behind(

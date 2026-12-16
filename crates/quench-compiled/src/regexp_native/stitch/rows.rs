@@ -2,26 +2,33 @@
 //! holes and taken successor), each resume's row, and the enter, backtrack, restart and leaf
 //! rows that bracket them. The parent module places them and fills the program record.
 
+use crate::compiled::stitcher;
 use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use quench_bjit::padded_holes;
 use quench_bjit::regexp::{self as codes, RegexpCode};
 use quench_regexp::backtrack::native::NativePlan;
 use quench_regexp::backtrack::{Inst, UnitTest, repeat_shape};
 
 use super::{ROW_HOLE_COUNT, look_of, mark_slot, resume_slot, test_code};
 
-/// One placed row: a library row by its codes or a routine, its operand holes (2 to 4) and the
-/// pc its taken successor is.
-pub(super) struct Planned {
-    pub(super) name: String,
-    pub(super) holes: [u64; 3],
-    pub(super) pc: u32,
-    pub(super) taken: Option<Target>,
-}
+/// One placed row: a library row by its codes or a routine, its holes (the program's address, the
+/// row's pc, its operands) and the target its taken successor is.
+pub(super) type Planned = stitcher::Planned<String, Target>;
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Pc(u32),
     Restart,
+}
+
+/// The row of a target: the pc's row (after the enter row), or the restart row.
+impl stitcher::Resolve<RowPlan> for Target {
+    fn resolve(self, rows: &RowPlan) -> usize {
+        match self {
+            Target::Pc(pc) => 1 + pc as usize,
+            Target::Restart => rows.restart_row,
+        }
+    }
 }
 
 /// The rows of a search, in the order `stitch` places them, and where each kind sits.
@@ -38,13 +45,12 @@ pub(super) struct RowPlan {
 fn row(
     (kind, first, second): RegexpCode,
     pc: u32,
-    holes: [u64; 3],
+    [first_hole, second_hole, third_hole]: [u64; ROW_HOLE_COUNT],
     taken: Option<Target>,
 ) -> Planned {
     Planned {
-        name: codes::regexp_name((kind, first, second)),
-        holes,
-        pc,
+        stencil: codes::regexp_name((kind, first, second)),
+        holes: padded_holes([0, u64::from(pc), first_hole, second_hole, third_hole]),
         taken,
     }
 }
@@ -52,9 +58,8 @@ fn row(
 /// A row named outright, with no operands and no taken successor: a leaf of the search.
 fn leaf_row(name: &str, pc: u32) -> Planned {
     Planned {
-        name: name.to_string(),
-        holes: [0; ROW_HOLE_COUNT],
-        pc,
+        stencil: name.to_string(),
+        holes: padded_holes([0, u64::from(pc)]),
         taken: None,
     }
 }
