@@ -14,6 +14,10 @@ fn run_bin(bin: &str, args: &[&str]) -> Output {
 
 /// Check the default invocation as well as every explicit mode against the same oracle.
 fn assert_matches_lua(case_name: &str, script: &str) {
+    // Lua rejects a separate -e argument beginning with '-' (including a
+    // leading comment). Keep line numbers and pass identical source to both.
+    let source = format!(" {script}");
+    let script = source.as_str();
     let ref_out = run_bin(LUA_ORACLE, &["-e", script]);
     for flag in std::iter::once("default").chain(quench_runtime::jit_mode::flags()) {
         let args = [flag, "-e", script];
