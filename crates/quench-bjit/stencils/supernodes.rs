@@ -167,6 +167,27 @@ mod tests {
     }
 
     #[test]
+    fn each_shared_pin_uses_only_its_own_producers() {
+        let places = NodePlaces {
+            dst: &[PIN, PIN + 1],
+            a: &[PIN, PIN + 1],
+            b: &[PIN, PIN + 1],
+            ..VALUE_FIRST
+        };
+        let node: Supernode = Supernode {
+            feeds: &[Operand::A, Operand::A],
+            places: [places, places],
+            ..SUPERNODES[0]
+        };
+        let expected = [(PIN, PIN + 1), (PIN + 1, PIN)].map(|(pin, other)| [
+            Node::Number(canonical((MUL, pin, other, other, true))),
+            Node::Number(canonical((ADD, other, pin, other, true))),
+        ]);
+        let shape = [Key::Number(MUL), Key::Number(ADD)];
+        assert_eq!(variants(&node, &shape), BTreeSet::from(expected));
+    }
+
+    #[test]
     fn roles_name_the_hole_users() {
         assert_eq!(roles(&Node::Number((ADD, PIN, PIN + 1, IMM, true))), 1 << 2);
         assert_eq!(roles(&Node::Number((LT, MEM, PIN, PIN + 1, true))), 0);
