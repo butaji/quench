@@ -59,7 +59,7 @@ impl<P: ToyBlocks> Depth<P> for CraneliftDepth {
         let desc = program.block(block);
         let name = self.next_name();
         let mut module = self.module.borrow_mut();
-        let (code, bytes) = compile(&mut module, &name, &desc).ok()?;
+        let (code, bytes) = compile(&mut module, &name, &desc)?;
         let cost = Cost {
             build: ESTIMATE_BUILD_IR,
             per_run: ESTIMATE_RUN_IR,
