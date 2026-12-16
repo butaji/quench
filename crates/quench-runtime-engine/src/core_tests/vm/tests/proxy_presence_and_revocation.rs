@@ -327,3 +327,17 @@ fn private_field_initialization_does_not_follow_proxy_prototypes() {
         assert_eq!(output.borrow().as_slice(), ["[true,true,42,[]]"]);
     }
 }
+
+#[test]
+fn first_write_observes_traps_synthesized_by_the_handler() {
+    let source = r#"
+        var log = [];
+        var handler = new Proxy({}, {
+            get(_, trap) { log.push(trap); return Reflect[trap]; }
+        });
+        var proxy = new Proxy({ x: 1 }, handler);
+        proxy.x = 2;
+        var result = log.join(',') + ':' + proxy.x;
+    "#;
+    assert_eq!(global_text(source, "result"), "set,getOwnPropertyDescriptor,defineProperty:2");
+}

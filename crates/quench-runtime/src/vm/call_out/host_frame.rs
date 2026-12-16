@@ -392,9 +392,7 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
 
     /// The host's registers hold tagged words, so an int32 a row computes is written as its
     /// tagged int (`IntCaseIndex`'s slot, which the branch table after it reads as an int).
-    fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
-        Value::integer(word as u32 as i32).to_bits()
-    }
+    fn boxes_ints(&self) -> bool { true }
     fn miss(&self) {}
     fn int_fact(&self) {}
     fn number_fact(&self) {}

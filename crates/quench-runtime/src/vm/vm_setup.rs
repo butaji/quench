@@ -255,15 +255,13 @@ impl Vm {
     pub(super) fn intern_runtime_atoms(&mut self) -> RuntimeAtoms {
         let lexical_this = self.intern_atom(LEXICAL_THIS_BINDING);
         let new_target = self.intern_atom(NEW_TARGET_BINDING);
-        let regexp_flag_accessors =
-            std::array::from_fn(|index| self.intern_atom(regexp::REGEXP_FLAG_ACCESSORS[index].0));
         RuntimeAtoms {
             lexical_this,
             new_target,
             regexp_exec: self.intern_atom("exec"),
             regexp_flags: self.intern_atom("flags"),
             last_index: self.intern_atom("lastIndex"),
-            regexp_flag_accessors,
+            regexp_flag_accessors: None,
             then: self.intern_atom("then"),
             constructor: self.intern_atom("constructor"),
             value_of: self.intern_atom("valueOf"),
@@ -283,7 +281,7 @@ impl Vm {
             bound_this: self.intern_atom(BOUND_THIS_KEY),
             bound_args: self.intern_atom(BOUND_ARGS_KEY),
             copy_within: self.intern_atom("copyWithin"),
-            proxy_traps: proxy::PROXY_TRAP_NAMES.map(|name| self.intern_atom(name)),
+            proxy_traps: [None; proxy::PROXY_TRAP_COUNT],
         }
     }
 
