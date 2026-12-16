@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from board import CLEAN_ENV
 from proc import launcher, run
-from tiers import modes
+from tiers import cli_digest, modes, quench_path
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
@@ -88,7 +88,8 @@ def next_sieve_step(rows):
     for name in SIEVE_STEPS:
         row = evidence.get(name, {})
         twins = ("q.lua Ir/iter", "q.js Ir/iter", "q.wasm Ir/iter")
-        if (row.get("CLI status") != "PASS" or row.get("probe status") != "PASS"
+        if (row.get("CLI build") != "quench@" + row.get("twins SHA256 prefix", "")
+                or row.get("CLI status") != "PASS" or row.get("twins status") != "PASS"
                 or row.get("output") != "OK" or any(row.get(k) in (None, "") for k in twins)):
             return name
     return None
@@ -414,14 +415,14 @@ def main():
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     ap.add_argument("--trace-core", action="store_true",
-                    help="trace paired JS/Lua primitives with primitive_probe, "
+                    help="trace paired JS/Lua primitives with quench --no-jit, "
                          "use --benches startup for fixed initialization costs")
     ap.add_argument("--with-wasm", action="store_true",
                     help="include Wasm in --trace-core for startup or fixtures with a matching run export")
-    ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
+    ap.add_argument("--before-cli", help="also trace a baseline quench CLI")
     ap.add_argument("--require-shared", metavar="SYMBOL",
                     help="require one matching runtime symbol with positive cost in every current trace "
-                         "and every runtime cost to fall when --before-probe is provided")
+                         "and every runtime cost to fall when --before-cli is provided")
     a = ap.parse_args()
     if a.sieve_step:
         if a.benches or a.suite not in ("lua", "primitives") or a.quench_mode != "no-jit" or a.extra:
@@ -434,8 +435,8 @@ def main():
         ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
     if a.with_wasm and not a.trace_core:
         ap.error("--with-wasm requires --trace-core")
-    if a.before_probe and not a.trace_core:
-        ap.error("--before-probe requires --trace-core")
+    if a.before_cli and not a.trace_core:
+        ap.error("--before-cli requires --trace-core")
     if a.extra and a.quench_mode == "default":
         ap.error("--extra is redundant with --quench-mode default")
     if a.runs < 1 or a.iterations < 1:
@@ -443,14 +444,14 @@ def main():
     if a.suite == "primitives" and a.iterations != 1:
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
-    a.quench = os.path.abspath(a.quench)
+    a.quench = quench_path(a.quench)
     if a.trace_core:
         if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
             ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
         import primitive_trace
         if a.benches == "startup":
             return primitive_trace.trace_startup(a.quench, STARTUP_SOURCE, STARTUP_EXPECTED,
-                                                 a.before_probe, a.require_shared, a.with_wasm)
+                                                 a.before_cli, a.require_shared, a.with_wasm)
         names = a.benches.split(",") if a.benches else list(PRIMITIVES)
         if set(names) - PRIMITIVES.keys():
             ap.error("unknown primitive")
@@ -459,7 +460,7 @@ def main():
                 fixture, args, _ = PRIMITIVES[name]
                 if not os.path.isfile(os.path.join(suite.dir, fixture + ".wat")) or not all(arg.isdecimal() for arg in args):
                     ap.error(f"{name} needs a matching numeric Wasm run export")
-        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared, a.with_wasm)
+        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_cli, a.require_shared, a.with_wasm)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
@@ -491,7 +492,7 @@ def main():
         results = {name: export_result(res, cold or startup_res) for name, (res, cold) in exported.items()}
         with open(os.path.join(WORK, "board.json"), "w") as f:
             json.dump({"suite": a.suite, "mode": a.quench_mode, "commit": commit, "runs": a.runs,
-                       "binary": a.quench, "results": results}, f, indent=2, allow_nan=False)
+                       "binary": a.quench, "sha256": cli_digest(a.quench), "results": results}, f, indent=2, allow_nan=False)
             f.write("\n")
     print(f"written: {os.path.join(WORK, 'board.md')}")
 

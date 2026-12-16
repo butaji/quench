@@ -3,6 +3,7 @@
 suite, the peak-RSS launcher, the image compile with its refusal reading, and callgrind runs of a program at fixed env.
 Driver scripts import it from here (tools/lib is on their sys.path)."""
 import json, os, shutil, tempfile
+from contextlib import contextmanager
 from collections import namedtuple
 
 import callgrind
@@ -16,6 +17,16 @@ CLEAN_ENV_UNSET = ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in CLEAN_ENV_UNSET}
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 Profile = namedtuple("Profile", "collected cg")
+
+
+@contextmanager
+def fresh_environment(no_jit=True):
+    """One empty cache per invocation, including instruction and RSS runs."""
+    with tempfile.TemporaryDirectory() as cache:
+        env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
+        if no_jit:
+            env.update(QUENCH_STARTUP_SNAPSHOT="off", BUN_JSC_useJIT="0")
+        yield env
 
 
 def fresh_copy(image, work):
