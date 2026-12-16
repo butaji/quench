@@ -473,7 +473,7 @@ mod set_laws {
     #[test]
     fn text_alternatives_and_escaped_sites_keep_separate_proofs() {
         let mut sets = Interner::default();
-        let text = |i| Points::string(TextId::new(i));
+        let text = |i| Points::string(TextId::from_raw(i));
         let pair = sets.join(text(7), text(3));
         let three = sets.join(pair, text(5));
         let other = sets.join(text(5), text(7));
@@ -481,7 +481,7 @@ mod set_laws {
         assert_eq!(sets.join(pair, other), three);
         assert_eq!(
             sets.strings(&three).unwrap(),
-            &[TextId::new(3), TextId::new(5), TextId::new(7)]
+            &[TextId::from_raw(3), TextId::from_raw(5), TextId::from_raw(7)]
         );
         assert!(sets.members(three.set()).is_empty());
         let value = Points::value(sets.one(3));

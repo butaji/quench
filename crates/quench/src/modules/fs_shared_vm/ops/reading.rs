@@ -3,6 +3,7 @@
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::transfer::read_into;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// `validateOffsetLengthRead(offset, length, bufferLength)`.
 fn offset_length_read(
@@ -103,16 +104,13 @@ fn read_request(
     flavor: Flavor,
 ) -> Result<ReadRequest, RootedError> {
     let (mut request, options) = read_layout(c, args, given, flavor)?;
-    if !args::is_view(c, request.buffer)? {
-        return Err(
+    ensure_built(!args::is_view(c, request.buffer)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 request.buffer,
                 "buffer",
                 "an instance of Buffer, TypedArray, or DataView",
-            )?,
-        );
-    }
+            ),)?;
     if !is_nullish(c, options) {
         request.offset = get(c, options, "offset")?;
         request.length = get(c, options, "length")?;

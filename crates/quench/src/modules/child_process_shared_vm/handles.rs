@@ -7,6 +7,7 @@ use super::*;
 use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
 use crate::modules::handle_state::{has_ref, set_ref};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -100,9 +101,7 @@ fn handle_owner(
 ) -> Result<(u64, RootId), RootedError> {
     let data = context.host_function_data()?;
     let handle = property(context, data, "1")?;
-    if !context.strict_equal_rooted(receiver, handle)? {
-                return Err(illegal_invocation(context));
-    }
+    ensure(!context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = property(context, data, "0")?;
     let id = context
         .rooted_value(id)

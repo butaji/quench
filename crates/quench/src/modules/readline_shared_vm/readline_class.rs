@@ -11,6 +11,7 @@ use crate::modules::js::{
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `new Readline(stream, { autoCommit })`.
 pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -25,9 +26,7 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
     } else {
         c.undefined()
     };
-    if !is_function(c, writable) {
-        return Err(invalid_type(c, stream, "stream", "an instance of Writable"));
-    }
+    ensure(!is_function(c, writable), || invalid_type(c, stream, "stream", "an instance of Writable"))?;
     put_slot_named(c, this, "#stream", stream)?;
     let auto = if c.is_object_rooted(options)? {
         truthy_member(c, options, "autoCommit")?

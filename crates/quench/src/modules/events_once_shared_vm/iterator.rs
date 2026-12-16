@@ -1,6 +1,6 @@
 //! `events.on`'s async iterator: a pull queue of event argument lists, fed by the event's
 //! listener, and the error, abort and close paths that end the iteration.
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error, ensure_built};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
 use crate::modules::pull_queue::{Flow, PullQueue, field as queue_field};
@@ -184,14 +184,12 @@ pub(crate) fn on_throw(
     let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
-    if !c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?), || crate::modules::util_shared_vm::argument_type_error(
             c,
             error,
             "EventEmitter.AsyncIterator",
             "Error",
-        )?);
-    }
+        ))?;
     state_queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }

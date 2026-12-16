@@ -1,5 +1,6 @@
 //! OpenSSL EVP_MAC request used by the Web Crypto KMAC job.
 use crate::modules::crypto_secret_material::Material;
+use crate::modules::node_errors_shared_vm::ensure;
 use openssl::error::ErrorStack;
 use openssl_sys::{EVP_MAC, EVP_MAC_CTX, OSSL_PARAM};
 use std::{
@@ -90,9 +91,7 @@ impl Request {
                 parameters.as_ptr(),
             )
         } == 1;
-        if !initialized {
-            return Err(ErrorStack::get());
-        }
+        ensure(!initialized, || ErrorStack::get())?;
         if unsafe {
             openssl_sys::EVP_MAC_update(owner.context, self.data.as_ptr(), self.data.len())
         } != 1

@@ -2,6 +2,7 @@
 //! pairs, or a record of names to values.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The HeadersInit message for an argument that is neither a sequence nor a record.
 pub(super) const NOT_CONVERTIBLE: &str = "Headers constructor: Argument 1 could not be converted to one of: sequence<sequence<ByteString>>, record<ByteString, ByteString>.";
@@ -14,9 +15,10 @@ pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(
     if let Some(other) = private_slot::read(c, init, Slot::Headers)? {
         return fill_from_headers(c, state, other);
     }
-    if !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(c, NOT_CONVERTIBLE));
-    }
+    ensure(
+        !(c.is_object_rooted(init)? && !c.is_callable_rooted(init)?),
+        || type_error(c, NOT_CONVERTIBLE),
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator_key = get(c, symbol, "iterator")?;

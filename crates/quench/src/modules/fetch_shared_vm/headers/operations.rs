@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::Attrs;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     crate::modules::util_shared_vm::require_new(c, "Headers", None)?;
@@ -96,12 +97,10 @@ pub(super) fn iterator(c: &mut Context<'_>, this: RootId, kind: f64) -> Outcome 
 pub(super) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = slots(c, this)?;
     let callback = arg(c, args, 0);
-    if !c.is_callable_rooted(callback)? {
-        return Err(type_error(
+    ensure(!c.is_callable_rooted(callback)?, || type_error(
             c,
             "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'Function'.",
-        ));
-    }
+        ))?;
     let receiver = arg(c, args, 1);
     let mut index = 0;
     loop {

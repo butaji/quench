@@ -38,14 +38,8 @@ impl LaneStack {
     #[inline(always)]
     pub(crate) fn drop_with_objects_from(&mut self, depth: usize) {
         if !self.with_objects.is_empty() {
-            self.drop_with_objects_held_from(depth);
+            drop_owned_entries(&mut self.with_objects, depth);
         }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn drop_with_objects_held_from(&mut self, depth: usize) {
-        self.with_objects.retain(|(owner, _)| *owner < depth);
     }
 }
 

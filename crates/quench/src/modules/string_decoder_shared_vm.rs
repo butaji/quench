@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, LENGTH_ONE, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{Context, memo};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
 crate::modules::js::memo_binding!(Context, "\0binding:string_decoder", build_binding);
@@ -322,14 +322,12 @@ pub(crate) fn write(
     if c.value_type_rooted(input) == Some(quench_runtime::ValueType::String) {
         return Ok(input);
     }
-    if !c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)? {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
+    ensure_built(!c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?, || super::util_shared_vm::argument_type_error_with_expected(
             c,
             input,
             "buf",
             "an instance of Buffer, TypedArray, or DataView",
-        )?);
-    }
+        ))?;
     let state = native_state(c, this)?;
     let undefined = c.undefined();
     decode(c, undefined, &[state, input])

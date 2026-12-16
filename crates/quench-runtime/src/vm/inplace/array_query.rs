@@ -18,7 +18,9 @@ impl Vm {
     /// `undefined`.
     pub fn plain_array_at(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
-        let Some(position) = at_position(index, receiver.length()) else {
+        let Some(position) =
+            crate::staged::strings::relative_index(i64::from(index), receiver.length(), true)
+        else {
             return self.undefined_past_end(receiver.array());
         };
         let elements = self.proven_elements(receiver)?;
@@ -95,7 +97,8 @@ impl Vm {
     pub fn plain_array_with(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
         let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let position = at_position(index, receiver.length())?;
+        let position =
+            crate::staged::strings::relative_index(i64::from(index), receiver.length(), true)?;
         let elements = self.proven_elements(receiver)?;
         if elements.iter(&self.heap.element_arena).any(|element| element.is_deleted()) {
             return None;
@@ -105,13 +108,6 @@ impl Vm {
         values[position] = value;
         Some(self.array_of(&values))
     }
-}
-
-/// The element index `at(index)` reads in an array of `length` for an int32 `index`: a negative
-/// index counts from the end; `None` past either end (`staged::strings::relative_index_row`).
-#[inline(always)]
-fn at_position(index: i32, length: usize) -> Option<usize> {
-    crate::staged::strings::relative_index(i64::from(index), length, true)
 }
 
 /// The index a `lastIndexOf` search starts from in an array of `length`: the last index when

@@ -8,6 +8,7 @@ use crate::host::shared_vm::operation;
 mod bind;
 use crate::modules::node_errors_shared_vm::ErrorClass;
 use bind::bind_listener;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn listen_with_reuse_port(
     transport: &mut Transport,
@@ -348,9 +349,7 @@ pub(crate) fn register_server(
     let shared = node_state(context);
     let key = context.string_rooted("__quenchNetServerId");
     let value = context.number(listener as f64);
-    if !context.set_property_rooted(server, key, value, server)? {
-        return Err(RootedError::host("cannot tag net server"));
-    }
+    ensure(!context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot tag net server"))?;
     let retained = context.retain(server)?;
     shared.borrow_mut().net.servers.insert(
         listener,

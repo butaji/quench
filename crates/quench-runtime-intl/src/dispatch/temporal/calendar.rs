@@ -55,17 +55,6 @@ impl Vm {
             CalendarProjectionNative::YearMonthEquals => {
                 self.plain_year_month_equals(p, this, args)
             }
-            _ => self.temporal_calendar_projection_route_getters(p, call, this),
-        }
-    }
-
-    fn temporal_calendar_projection_route_getters(
-        &mut self,
-        p: &ResidualProgram,
-        call: CalendarProjectionNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
             CalendarProjectionNative::MonthDayCalendarIdGetter => {
                 self.plain_month_day_calendar_id(p, this)
             }

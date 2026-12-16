@@ -4,18 +4,20 @@ use super::*;
 
 #[quench_macros::ext(DispatchFastVm)]
 impl Vm {
-    /// `LaneStack::retire_view_targets` on every lane stack that may run again: the live one,
-    /// the parked runs' (`nested_lane_run`) and the spares, whose targets a later run of the
-    /// same generation admits.
+    /// Retires every script call target and link (`LaneStack::clear_script_targets`) on every lane
+    /// stack that may run again: the live one, the parked runs' (`nested_lane_run`) and the spares,
+    /// whose targets a later run of the same generation admits. A view whose entry cell just
+    /// published a body makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call
+    /// would skip the body.
     #[cold]
     #[inline(never)]
     fn retire_view_targets(&mut self) {
-        self.lane_stack.retire_view_targets();
+        self.lane_stack.clear_script_targets();
         for parked in &mut self.lane.roots {
-            parked.stack.retire_view_targets();
+            parked.stack.clear_script_targets();
         }
         for spare in &mut self.lane.spare_stacks {
-            spare.retire_view_targets();
+            spare.clear_script_targets();
         }
     }
 }

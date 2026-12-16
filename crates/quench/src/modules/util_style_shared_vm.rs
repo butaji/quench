@@ -1,7 +1,7 @@
 //! ANSI color facts and native util.styleText policy.
 use crate::host::shared_vm::operation;
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, set};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -271,14 +271,12 @@ fn skips_colors(
     } else {
         stream
     };
-    if !valid_stream(context, stream)? {
-        return Err(super::util_shared_vm::argument_type_error(
+    ensure_built(!valid_stream(context, stream)?, || super::util_shared_vm::argument_type_error(
             context,
             stream,
             "stream",
             "ReadableStream, WritableStream, or Stream",
-        )?);
-    }
+        ))?;
     Ok(!should_colorize(context, stream)?)
 }
 

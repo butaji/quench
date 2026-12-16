@@ -12,6 +12,7 @@ use turso_core::{
     ConnectOpts, Connection, Database, Dialect, LimboError, MemoryIO, OpenFlags, OpenOptions,
     PlatformIO, IO,
 };
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 members!(
     Member,
@@ -215,11 +216,9 @@ fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, Rooted
     {
         return Ok(defaults);
     }
-    if !c.is_object_rooted(options)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "object",
-        )?);
-    }
+        ))?;
     read_options(c, options, &defaults)
 }
 

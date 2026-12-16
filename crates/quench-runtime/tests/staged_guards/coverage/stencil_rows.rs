@@ -23,7 +23,6 @@ const STAGED_REGEXP_ROWS: &[&str] = &[
     "m::unit",
     "m::unit_back",
     "m::unit_repeat",
-    "m::unit_repeat_back",
     "m::assertion",
     "m::split",
     "m::guarded_split",

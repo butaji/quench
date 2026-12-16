@@ -73,6 +73,7 @@ pub(crate) const STATUS_DIGITS: usize = 3;
 /// long as the unread bytes, so reclaiming moves no more bytes than consuming them paid for.
 const COMPACT_MIN_CONSUMED: usize = 4096;
 use crate::modules::http_shared_vm::outgoing::CHUNK_SIZE_RADIX;
+use crate::modules::node_errors_shared_vm::ensure;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -325,9 +326,7 @@ impl Parser {
         if self.unread().len() < CRLF.len() {
             return Ok(None);
         }
-        if !self.unread().starts_with(CRLF) {
-            return Err(self.fail(failure::CHUNK_DATA_END, 0));
-        }
+        ensure(!self.unread().starts_with(CRLF), || self.fail(failure::CHUNK_DATA_END, 0))?;
         self.consume(CRLF.len());
         self.state = State::ChunkSize;
         self.next()

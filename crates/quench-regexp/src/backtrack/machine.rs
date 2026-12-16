@@ -8,7 +8,7 @@
 //! `when` makes an effect conditional, `choose` continues one of two ways. The interpreter
 //! reads the flag; an emitting machine branches on it and goes on along both paths.
 use super::matcher::{
-    admits, assertion_holds, last_passing, run_start, same_units, taken_end, takes_unit,
+    admits, assertion_holds, last_passing, same_units, takes_unit,
     Admission, AssertionTest, MatchStage,
 };
 
@@ -31,7 +31,7 @@ mod matching;
 mod resume;
 #[path = "machine/restart.rs"]
 mod restart;
-pub use backward::{backreference, capture_close_back, class_widths, unit_back, unit_repeat_back};
+pub use backward::{backreference, capture_close_back, class_widths, unit_back};
 pub use captures::{capture_close, capture_open, reset_captures};
 pub use interface::Machine;
 pub use loops::{empty_check, loop_head, loop_init, loop_iterate, loop_tail};

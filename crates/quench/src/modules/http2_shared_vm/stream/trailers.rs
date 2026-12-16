@@ -3,6 +3,7 @@
 use super::close::maybe_destroy;
 use super::state::{closed, destroyed, drive, stream_strict, update_timer, with_connection};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `onStreamTrailers()`.
 pub(in super::super) fn on_trailers(
@@ -33,9 +34,9 @@ pub(super) fn send_trailers(
     if c.truthy_rooted(sent)? {
         return Err(throw(c, Fault::TrailersAlreadySent, &[]));
     }
-    if !slot_truthy(c, stream, Slot::TrailersReady)? {
-        return Err(throw(c, Fault::TrailersNotReady, &[]));
-    }
+    ensure(!slot_truthy(c, stream, Slot::TrailersReady)?, || {
+        throw(c, Fault::TrailersNotReady, &[])
+    })?;
     assert_is_object(c, given, "headers", "Object")?;
     let headers = headers::null_copy(c, given)?;
     update_timer(c, stream)?;

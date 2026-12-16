@@ -169,7 +169,7 @@ impl Unit<'_> {
     /// no string.
     pub(super) fn string_data(&self, text: TextId) -> Option<u32> {
         let contents = self.set.text_of(text)?;
-        Some(self.image.data.borrow_mut().string(text.index(), contents))
+        Some(self.image.data.borrow_mut().string(text.raw(), contents))
     }
 }
 

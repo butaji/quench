@@ -1,5 +1,6 @@
 use super::wtf16::JsString;
 use super::*;
+use crate::staged::value::{TYPEOF_BOOLEAN, TYPEOF_NUMBER, TYPEOF_OBJECT, TYPEOF_UNDEFINED};
 use oxc_ast::ast::UnaryOperator;
 
 #[path = "strict_equality.rs"]
@@ -52,22 +53,25 @@ impl Vm {
     /// `bytecode::TYPEOF_NAMES` of the name `typeof value` is.
     #[inline]
     pub fn typeof_index_value(&self, value: Value) -> Value {
-        let index = immediate_typeof_index(value)
-            .unwrap_or_else(|| kind_typeof_index(self.typeof_kind(value)));
-        Value::integer(index as i32)
+        Value::integer(self.typeof_named_index(value) as i32)
     }
 
     /// The boolean a `UNARY_TYPEOF_IS` operator testing the name at `index` in
     /// `bytecode::TYPEOF_NAMES` yields for `value`.
     #[inline]
     pub fn typeof_test_value(&self, value: Value, index: usize, negated: bool) -> Value {
-        let named = immediate_typeof_index(value)
-            .unwrap_or_else(|| kind_typeof_index(self.typeof_kind(value)));
-        if (named == index) != negated {
+        if (self.typeof_named_index(value) == index) != negated {
             Value::TRUE
         } else {
             Value::FALSE
         }
+    }
+
+    /// The index in `bytecode::TYPEOF_NAMES` of `typeof value`: the immediate's own name where its
+    /// tag decides it, else the name of its kind.
+    fn typeof_named_index(&self, value: Value) -> usize {
+        crate::staged::value::concrete_immediate_typeof_index(value)
+            .unwrap_or_else(|| kind_typeof_index(self.typeof_kind(value)))
     }
 
     /// The one string `typeof` yields for values of `kind`: every result and every string
@@ -414,10 +418,10 @@ impl Vm {
 pub fn kind_typeof_index(kind: crate::ValueType) -> usize {
     use crate::ValueType as T;
     match kind {
-        T::Undefined => UNDEFINED_TYPEOF_INDEX,
-        T::Null | T::Object => OBJECT_TYPEOF_INDEX,
-        T::Boolean => BOOLEAN_TYPEOF_INDEX,
-        T::Number => NUMBER_TYPEOF_INDEX,
+        T::Undefined => TYPEOF_UNDEFINED as usize,
+        T::Null | T::Object => TYPEOF_OBJECT as usize,
+        T::Boolean => TYPEOF_BOOLEAN as usize,
+        T::Number => TYPEOF_NUMBER as usize,
         T::String => STRING_TYPEOF_INDEX,
         T::BigInt => BIGINT_TYPEOF_INDEX,
         T::Symbol => SYMBOL_TYPEOF_INDEX,
@@ -425,14 +429,6 @@ pub fn kind_typeof_index(kind: crate::ValueType) -> usize {
     }
 }
 
-/// `bytecode::TYPEOF_NAMES` index of `"undefined"`, read from the name table that owns the indexes.
-const UNDEFINED_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("undefined").unwrap();
-/// `bytecode::TYPEOF_NAMES` index of `"object"`.
-const OBJECT_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("object").unwrap();
-/// `bytecode::TYPEOF_NAMES` index of `"boolean"`.
-const BOOLEAN_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("boolean").unwrap();
-/// `bytecode::TYPEOF_NAMES` index of `"number"`.
-const NUMBER_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("number").unwrap();
 /// `bytecode::TYPEOF_NAMES` index of `"string"`.
 const STRING_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("string").unwrap();
 /// `bytecode::TYPEOF_NAMES` index of `"bigint"`.
@@ -457,14 +453,6 @@ pub fn immediate_to_string(value: Value) -> Option<JsString> {
         Some(value) => Some(JsString::from_text(if value { "true" } else { "false" })),
         None => value.as_number().map(JsString::from_number),
     }
-}
-
-/// The index in `bytecode::TYPEOF_NAMES` of `typeof value` for a value outside the heap,
-/// which its tag alone decides (`staged::value::immediate_typeof_index`, which the tiers run as
-/// well); `None` for a heap value. None of these kinds is the `[[IsHTMLDDA]]` object's.
-#[inline(always)]
-pub fn immediate_typeof_index(value: Value) -> Option<usize> {
-    crate::staged::value::concrete_immediate_typeof_index(value)
 }
 
 /// `Vm::heap_cell_truthy` from the heap alone, so a lane frame (which names no host) decides a

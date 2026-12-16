@@ -2,6 +2,7 @@
 //! its operation body, and settles the promise it returns.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Runs one SubtleCrypto method: the receiver and argument count checks, then `body`,
 /// settling the promise it returns.
@@ -16,9 +17,9 @@ fn subtle_call(
     let call = Call { method };
     let result = (|| {
         let subtle = subtle_instance(c)?;
-        if !c.strict_equal_rooted(this, subtle)? {
-            return Err(errors::throw(c, CryptoError::InvalidThis("SubtleCrypto")));
-        }
+        ensure(!c.strict_equal_rooted(this, subtle)?, || {
+            errors::throw(c, CryptoError::InvalidThis("SubtleCrypto"))
+        })?;
         if args.len() < required {
             let noun = if required == 1 {
                 "argument"

@@ -59,6 +59,7 @@ pub(crate) fn collect_garbage(
 const STDOUT_FD: i32 = 1;
 const STDERR_FD: i32 = 2;
 use crate::CASE_RESULT_ENV;
+use crate::modules::node_errors_shared_vm::ensure;
 const MAX_SAFE_EXIT_CODE: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
 const UNHANDLED_REJECTION_CLI_GUIDANCE: &str = "To terminate the node process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode).";
 
@@ -308,9 +309,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
         let global = context.global_root()?;
         let key = context.string_rooted("__quench_cli_title");
         let value = context.string_rooted(&title);
-        if !context.set_property_rooted(global, key, value, global)? {
-            return Err(RootedError::host("cannot install CLI process title"));
-        }
+        ensure(!context.set_property_rooted(global, key, value, global)?, || RootedError::host("cannot install CLI process title"))?;
         set_text(context, process, "title", &title)?;
     }
     Ok(())
@@ -345,9 +344,7 @@ fn install_environment(
     let tag_key = context.string_rooted("toStringTag");
     let tag = context.get_property_rooted(symbol, tag_key)?;
     let process_tag = context.string_rooted("process");
-    if !context.set_property_rooted(process, tag, process_tag, process)? {
-        return Err(RootedError::host("cannot set process toStringTag"));
-    }
+    ensure(!context.set_property_rooted(process, tag, process_tag, process)?, || RootedError::host("cannot set process toStringTag"))?;
     context.scoped(|context| install_config(context, process))?;
     context.scoped(|context| {
         install_facts(context, process, "features", process_state::feature_facts())

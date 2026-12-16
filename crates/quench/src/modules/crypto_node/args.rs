@@ -101,9 +101,9 @@ pub(crate) fn update_data(
             &units, canonical,
         ));
     }
-    if !is_view(c, data)? {
-        return Err(errors::invalid_type(c, data, "data", accepts::DATA));
-    }
+    ensure(!is_view(c, data)?, || {
+        errors::invalid_type(c, data, "data", accepts::DATA)
+    })?;
     Ok(buffer_bytes(c, data).unwrap_or_default())
 }
 
@@ -160,6 +160,7 @@ pub(crate) fn object_argument(
     }
 }
 
+use crate::modules::node_errors_shared_vm::ensure;
 /// `validateInt32`/`validateUint32`/`validateInteger` with Node's bounds.
 pub(crate) use crate::modules::util_shared_vm::validate_integer_in as integer_argument;
 

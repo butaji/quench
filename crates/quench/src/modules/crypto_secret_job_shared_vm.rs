@@ -86,6 +86,7 @@ pub(crate) use sign::create_sign;
 use crate::modules::node_errors_shared_vm::throw_out_of_range;
 #[cfg(quench_openssl_provider)]
 use requests::{NativeRequest, PlainRequest, RecordedRequest};
+use crate::modules::node_errors_shared_vm::ensure;
 
 const ASYNC: u32 = 0;
 const SYNC: u32 = 1;
@@ -262,9 +263,7 @@ fn record(c: &mut Context<'_>, job: RootId) -> Result<RootId, RootedError> {
     let api = api(c)?;
     let map = get(c, api, "jobs")?;
     let record = c.weak_map_get_rooted(map, job)?;
-    if !c.is_object_rooted(record)? {
-        return Err(fail(c, "Invalid SecretKeyGenJob receiver"));
-    }
+    ensure(!c.is_object_rooted(record)?, || fail(c, "Invalid SecretKeyGenJob receiver"))?;
     Ok(record)
 }
 fn register(

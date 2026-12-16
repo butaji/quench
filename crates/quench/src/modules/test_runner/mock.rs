@@ -1,6 +1,6 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
-use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
+use crate::modules::node_errors_shared_vm::{illegal_invocation_coded, ensure_built};
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{NodeId, accessor, function, with_state};
@@ -175,11 +175,9 @@ pub(crate) fn method_mock(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let object = args.first().copied().unwrap_or(undefined);
-    if !c.is_object_rooted(object)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!c.is_object_rooted(object)?, || crate::modules::util_shared_vm::argument_type_error(
             c, object, "object", "object",
-        )?);
-    }
+        ))?;
     let key = args.get(1).copied().unwrap_or(undefined);
     let descriptor = property_descriptor(c, object, key, undefined)?;
     let original = if c.is_object_rooted(descriptor)? {
@@ -187,14 +185,12 @@ pub(crate) fn method_mock(
     } else {
         undefined
     };
-    if !c.is_callable_rooted(original)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(
+    ensure_built(!c.is_callable_rooted(original)?, || crate::modules::util_shared_vm::argument_value_error(
             c,
             key,
             "methodName",
             "must be a method",
-        )?);
-    }
+        ))?;
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
     let replacement = replacement_descriptor(c, descriptor, mock)?;

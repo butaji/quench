@@ -35,6 +35,7 @@ const IGNORED_DIRECTORY: &str = "node_modules";
 const GLOB_CHARACTERS: [char; 4] = ['*', '?', '{', '['];
 const FILE_FAILURE: &str = "test failed";
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn stream_line(report: &TestReport) -> String {
     format!(
@@ -353,9 +354,7 @@ fn resolve_patterns(patterns: &[String]) -> Result<Vec<String>, String> {
     for pattern in patterns {
         if !pattern.contains(GLOB_CHARACTERS) {
             let path = base.join(pattern);
-            if !path.exists() {
-                return Err(pattern.clone());
-            }
+            ensure(!path.exists(), || pattern.clone())?;
             files.push(path.to_string_lossy().into_owned());
             continue;
         }

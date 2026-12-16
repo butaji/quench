@@ -1,6 +1,7 @@
 //! Replies and host-call outcomes shared by the operations: how a result becomes a reply, or the error it fails with.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn value(value: RootId) -> Result<Reply, RootedError> {
     Ok(Reply::Value(value))
@@ -74,13 +75,13 @@ pub(crate) fn valid_mode(
         return Err(c.throw(error));
     };
     let mode = number.trunc();
-    if !(0.0..=f64::from(maximum)).contains(&mode) {
-        return Err(failure::plain(
+    ensure(!(0.0..=f64::from(maximum)).contains(&mode), || {
+        failure::plain(
             c,
             crate::modules::codes::OUT_OF_RANGE,
             &format!("mode is out of range: >= 0 && <= {maximum}"),
             true,
-        ));
-    }
+        )
+    })?;
     Ok(mode as i32)
 }

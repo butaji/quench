@@ -2,6 +2,7 @@
 //! once the socket connects, which applies the session's options to the connection.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `new Http2Session(type, options, socket)`, the type given by its number.
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: Arguments<'_>) -> Outcome {
@@ -67,9 +68,7 @@ fn initialize(
 /// Bind the socket to the session, and listen for its errors and its close.
 fn bind_socket(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<(), RootedError> {
     let bound = get_slot(c, socket, Slot::BoundSession)?;
-    if !is_undefined(c, bound) {
-        return Err(throw(c, Fault::SocketBound, &[]));
-    }
+    ensure(!is_undefined(c, bound), || throw(c, Fault::SocketBound, &[]))?;
     put_slot(c, socket, Slot::BoundSession, this)?;
     let socket_error = class(c, Class::SocketError)?;
     on(c, socket, "error", socket_error)?;

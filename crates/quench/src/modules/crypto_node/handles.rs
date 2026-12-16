@@ -38,25 +38,18 @@ impl State {
             })
             .collect()
     }
-
-    /// A snapshot holds the module a preload built (its intrinsics), never a native handle:
-    /// the handle table must be empty, and a restored process starts its own.
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        crate::host::startup_snapshot::require_quiescent(self.live() == 0, "crypto state")?;
-        quench_runtime::snapshot::Snap::snap(&self.intrinsics, writer)
-    }
-
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
 }
+
+// A snapshot holds the module a preload built (its intrinsics), never a native handle: the
+// handle table must be empty, and a restored process starts its own.
+crate::host::startup_snapshot::snap_fields!(State {
+    handles: _,
+    vacant: _,
+    live_after_sweep: _,
+    intrinsics,
+    digests: _,
+    experimental_warned: _,
+} quiescent_with(|state| state.live() == 0, "crypto state") snapped(intrinsics));
 
 /// Releases the handles `dead` names, handing each one's weak root to `release`.
 fn release_each(shared: &Rc<RefCell<SharedNodeState>>, dead: Vec<usize>, host: &mut impl WeakRoots) {

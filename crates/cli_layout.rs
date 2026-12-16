@@ -7,9 +7,28 @@ use std::{env, path::PathBuf};
 const ORDER_ENV: &str = "QUENCH_LINK_ORDER";
 const RUNTIME_LINK: &str = "../quench/link";
 
+/// Files read only by the CLI linker. Anonymous constants give rustc the
+/// binary's dependencies without embedding their bytes or rebuilding the host.
+#[derive(Default)]
+pub(crate) struct BinaryInputs(String);
+
+impl BinaryInputs {
+    pub(crate) fn track(&mut self, name: &str) -> PathBuf {
+        use std::fmt::Write;
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name);
+        writeln!(self.0, "const _: &[u8] = include_bytes!({path:?});").unwrap();
+        path
+    }
+
+    fn emit(self) {
+        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+        std::fs::write(out.join("cli_link_inputs.rs"), self.0).expect("write CLI link inputs");
+    }
+}
+
 /// Track the driver and constant script as inputs of the binary that uses them.
 /// Images share the code order but have their own constant layout.
-pub fn link(binary: &str, mut track: impl FnMut(&str) -> PathBuf) -> LinkLayout {
+pub fn link(binary: &str, mut inputs: BinaryInputs) -> LinkLayout {
     println!("cargo::rerun-if-changed=../cli_layout.rs");
     println!("cargo::rerun-if-changed=../link_layout.rs");
     println!("cargo::rerun-if-env-changed={ORDER_ENV}");
@@ -23,19 +42,18 @@ pub fn link(binary: &str, mut track: impl FnMut(&str) -> PathBuf) -> LinkLayout 
     let ordered = env::var_os(ORDER_ENV).is_none_or(|value| value != "off");
     let layout = link_layout::link_binaries(ordered.then_some(RUNTIME_LINK));
     if let Some(driver) = layout.driver() {
-        let driver = track(driver);
-        println!("cargo::rerun-if-changed={}", driver.display());
+        inputs.track(driver);
         if !link_layout::static_runtime()
             && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
         {
-            let data = track(&format!("{RUNTIME_LINK}/x86_64-linux.ld"));
-            println!("cargo::rerun-if-changed={}", data.display());
+            let data = inputs.track(&format!("{RUNTIME_LINK}/x86_64-linux.ld"));
             println!(
                 "cargo::rustc-link-arg-bin={binary}=-Wl,-T,{}",
                 data.display()
             );
         }
     }
+    inputs.emit();
     layout
 }
 

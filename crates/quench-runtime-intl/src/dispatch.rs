@@ -15,7 +15,8 @@ use intl::{
 use temporal::{
     CalendarProjectionArithmeticNative, CalendarProjectionMoreNative, CalendarProjectionNative,
     DurationNative, InstantNative, NowNative, PlainDateConversionNative, PlainDateMoreNative,
-    PlainDateNative, PlainDateTimeFieldNative, PlainDateTimeMoreNative, PlainDateTimeNative,
+    PlainDateNative, PlainDateTimeFieldNative, PlainDateTimeMethodNative, PlainDateTimeMoreNative,
+    PlainDateTimeNative,
     PlainTimeNative, ProjectionStringNative, ZonedDateTimeFieldNative, ZonedDateTimeMoreNative,
     ZonedDateTimeNative,
 };
@@ -57,6 +58,7 @@ pub(crate) enum IntlCall {
     PlainDateConversion(PlainDateConversionNative),
     PlainDateMore(PlainDateMoreNative),
     PlainDateTime(PlainDateTimeNative),
+    PlainDateTimeMethod(PlainDateTimeMethodNative),
     PlainDateTimeField(PlainDateTimeFieldNative),
     PlainDateTimeMore(PlainDateTimeMoreNative),
     PlainTime(PlainTimeNative),
@@ -87,6 +89,7 @@ impl IntlCall {
             .or_else(|| PlainDateConversionNative::of(native).map(Self::PlainDateConversion))
             .or_else(|| PlainDateMoreNative::of(native).map(Self::PlainDateMore))
             .or_else(|| PlainDateTimeNative::of(native).map(Self::PlainDateTime))
+            .or_else(|| PlainDateTimeMethodNative::of(native).map(Self::PlainDateTimeMethod))
             .or_else(|| PlainDateTimeFieldNative::of(native).map(Self::PlainDateTimeField))
             .or_else(|| PlainDateTimeMoreNative::of(native).map(Self::PlainDateTimeMore))
             .or_else(|| PlainTimeNative::of(native).map(Self::PlainTime))
@@ -146,6 +149,7 @@ impl Vm {
             }
             IntlCall::PlainDateMore(c) => self.temporal_plain_date_more_route(p, c, this, args),
             IntlCall::PlainDateTime(c) => self.temporal_plain_date_time_route(p, c, this, args),
+            IntlCall::PlainDateTimeMethod(c) => self.temporal_plain_date_time_method_route(p, c, this, args),
             IntlCall::PlainDateTimeField(c) => self.temporal_plain_date_time_field_route(p, c, this),
             IntlCall::PlainDateTimeMore(c) => {
                 self.temporal_plain_date_time_more_route(p, c, this, args)

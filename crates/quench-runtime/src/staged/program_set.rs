@@ -318,7 +318,7 @@ impl<'a> ProgramSet<'a> {
 
     /// The text of global text id `text`, where the id names a string (not a `StringUnits`).
     pub fn text_of(&self, text: TextId) -> Option<&str> {
-        self.texts.get(text.index() as usize)?.as_deref()
+        self.texts.get(text.index())?.as_deref()
     }
 
     /// The first text id whose text is `text`, where the set holds one: a binary search of `text_order`.
@@ -328,7 +328,7 @@ impl<'a> ProgramSet<'a> {
             .text_order
             .partition_point(|&index| self.texts[index as usize].as_deref() < probe);
         let index = *self.text_order.get(at)?;
-        (self.texts[index as usize].as_deref() == probe).then(|| TextId::new(index))
+        (self.texts[index as usize].as_deref() == probe).then(|| TextId::from_raw(index))
     }
 
     /// The text id of the empty string, which every set holds (`unify_texts` appends it): the message an Error record
@@ -344,14 +344,14 @@ impl<'a> ProgramSet<'a> {
 
     /// The global id of pool index `local` of file `file`.
     pub fn constant(&self, file: usize, local: u32) -> ConstantId {
-        ConstantId::new(self.constant_bases[file] + local)
+        ConstantId::from_raw(self.constant_bases[file] + local)
     }
 
     /// The constant `step` places after constant `id` in its file, typed under that file's decode context,
     /// so a run of constants reads the file that holds it. `None` past the file's pool.
     pub fn constant_at(&self, id: ConstantId, step: usize) -> Option<Constant> {
-        let file = self.constant_bases.partition_point(|&base| base <= id.index()) - 1;
-        let local = (id.index() - self.constant_bases[file]) as usize + step;
+        let file = self.constant_bases.partition_point(|&base| base <= id.raw()) - 1;
+        let local = (id.raw() - self.constant_bases[file]) as usize + step;
         (self.constants[file])(local)
     }
 }

@@ -64,7 +64,7 @@ fn unit_step<const K: u8, const A: u8, const B: u8>(
         UNIT => (m::unit(stage, test::<A, HOLE_FIRST>(), at), NO_PC),
         UNIT_BACK => (m::unit_back(stage, test::<A, HOLE_FIRST>(), at), NO_PC),
         UNIT_REPEAT => (
-            m::unit_repeat(
+            m::unit_repeat::<Stencil, false>(
                 stage,
                 (test::<A, HOLE_FIRST>(), second as u32, third as u32),
                 (B & 1 != 0, B & FLAG_TWO != 0),
@@ -73,9 +73,10 @@ fn unit_step<const K: u8, const A: u8, const B: u8>(
             NO_PC,
         ),
         UNIT_REPEAT_BACK => (
-            m::unit_repeat_back(
+            m::unit_repeat::<Stencil, true>(
                 stage,
-                (test::<A, HOLE_FIRST>(), second as u32, third as u32, B != 0),
+                (test::<A, HOLE_FIRST>(), second as u32, third as u32),
+                (B != 0, false),
                 at,
             ),
             NO_PC,

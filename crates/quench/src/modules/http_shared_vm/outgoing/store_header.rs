@@ -6,7 +6,7 @@ use super::write::send;
 use super::*;
 use crate::modules::http_protocol::utc_date;
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// A flat header list holds `name, value` pairs.
 const HEADER_PAIR_LEN: usize = 2;
@@ -331,14 +331,12 @@ fn finish_head(
     this: RootId,
     state: &mut HeaderState,
 ) -> Result<(), RootedError> {
-    if !truthy_member(c, this, "chunkedEncoding")? && state.trailer {
-        return Err(throw_coded(
+    ensure(!(truthy_member(c, this, "chunkedEncoding")? && state.trailer), || throw_coded(
             c,
             ErrorClass::Error,
             crate::modules::codes::HTTP_TRAILER_INVALID,
             "Trailers are invalid with this transfer encoding",
-        ));
-    }
+        ))?;
     state.header.push_str(CRLF);
     let header = c.string_rooted(&state.header);
     put(c, this, "_header", header)?;

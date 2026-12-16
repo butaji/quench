@@ -7,6 +7,7 @@ use super::{
 };
 use crate::modules::js::{Context, arg, get};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 fn writable(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
     if !c.is_object_rooted(stream)? {
@@ -46,12 +47,8 @@ pub(crate) fn constructor(
     let options = arg(c, args, 0);
     let by_position = !c.truthy_rooted(options)? || writable(c, options)?;
     let (stdout, stderr, ignore, indentation) = constructor_streams(c, args, options, by_position)?;
-    if !writable(c, stdout)? {
-        return Err(writable_stream_error(c, "stdout"));
-    }
-    if !writable(c, stderr)? {
-        return Err(writable_stream_error(c, "stderr"));
-    }
+    ensure(!writable(c, stdout)?, || writable_stream_error(c, "stdout"))?;
+    ensure(!writable(c, stderr)?, || writable_stream_error(c, "stderr"))?;
     let indentation = group_indentation(c, indentation)?;
     let ignore_errors = c
         .rooted_value(ignore)

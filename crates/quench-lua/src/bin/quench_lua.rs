@@ -53,3 +53,5 @@ fn run() -> ExitCode {
         }
     }
 }
+
+include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));

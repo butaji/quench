@@ -12,6 +12,7 @@
 //! carry crate hashes, which change with the exact compiler release: `rust-toolchain.toml`
 //! names one, and an order is trained with it.
 
+use cli_layout::BinaryInputs;
 use std::{
     env,
     path::{Path, PathBuf},
@@ -96,25 +97,6 @@ fn configure_openssl_engine() {
     }
 }
 
-/// Files read only by the CLI linker. Anonymous constants give rustc the
-/// binary's dependencies without embedding their bytes or rebuilding the host.
-#[derive(Default)]
-struct BinaryInputs(String);
-
-impl BinaryInputs {
-    fn track(&mut self, name: &str) -> PathBuf {
-        use std::fmt::Write;
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
-        writeln!(self.0, "const _: &[u8] = include_bytes!({path:?});").unwrap();
-        path
-    }
-
-    fn emit(self) {
-        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-        std::fs::write(out.join("cli_link_inputs.rs"), self.0).expect("write CLI link inputs");
-    }
-}
-
 /// The link arguments of the binaries for the target, then the link order's export.
 fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -123,11 +105,10 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime, &mut inputs);
     }
-    let layout = cli_layout::link("quench", |name| inputs.track(name));
+    let layout = cli_layout::link("quench", inputs);
     if layout.driver().is_some() {
         align_code_to_huge_pages();
     }
-    inputs.emit();
     export_link_arguments(layout);
 }
 

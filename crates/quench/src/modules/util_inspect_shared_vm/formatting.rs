@@ -7,6 +7,7 @@ use super::options::{Compact, Options, Stylize};
 use super::primitives::{number_text, primitive_text, stylize_with_color};
 use super::tables::BUILT_IN_OBJECTS;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::modules::querystring_shared_vm::PERCENT;
 
 /// `%s` inspects with `compact: 3`.
@@ -407,14 +408,8 @@ pub(crate) fn format_with_options_operation(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| c.undefined());
-    if !c.is_object_rooted(options)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            options,
-            "inspectOptions",
-            "Object",
-        )?);
-    }
+    ensure_built(!c.is_object_rooted(options)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, options, "inspectOptions", "Object")})?;
     let units = format_with_options(c, Some(options), &args[1..])?;
     Ok(c.string_units_rooted(&units))
 }

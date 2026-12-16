@@ -8,6 +8,7 @@ use crate::modules::js::{
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The default creation mode, `0o666`.
 const DEFAULT_MODE: f64 = 0o666 as f64;
@@ -78,14 +79,12 @@ fn import_fd(c: &mut Context<'_>, stream: RootId, options: RootId) -> Result<Roo
         put_slot(c, stream, Slot::Fs, operations)?;
         return get(c, fd, "fd");
     }
-    if !is_number(c, fd) {
-        return Err(invalid_type(
+    ensure(!is_number(c, fd), || invalid_type(
             c,
             fd,
             "options.fd",
             "of type number or an instance of FileHandle",
-        ));
-    }
+        ))?;
     let operations = operations_option(c, options)?;
     put_slot(c, stream, Slot::Fs, operations)?;
     let maximum = c.number(f64::from(i32::MAX));

@@ -71,12 +71,12 @@ impl Objects {
 
     /// The text of global text id `text`, where the id names a string.
     pub fn text_of(&self, text: TextId) -> Option<&str> {
-        self.texts.get(text.index() as usize)?.as_deref()
+        self.texts.get(text.index())?.as_deref()
     }
 
     /// The atom of the property a string key of global text id `text` names, where the key names one.
     pub fn string_key(&self, text: TextId) -> Option<Atom> {
-        self.string_keys.get(text.index() as usize).copied().flatten()
+        self.string_keys.get(text.index()).copied().flatten()
     }
 }
 
