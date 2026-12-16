@@ -6,24 +6,34 @@ use quench_runtime::fnv::{FNV_OFFSET_BASIS, FNV_PRIME, fnv_bytes};
 
 const ABI_FIELD_END: u8 = u8::MAX;
 
-pub(super) const fn operation_abi(scope: &str, name: &str, length: u64, callback: &str) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    let fields = [scope, name, callback];
-    let mut field = 0;
-    while field < fields.len() {
-        hash = fnv_bytes(hash, fields[field].as_bytes());
-        hash = (hash ^ ABI_FIELD_END as u64).wrapping_mul(FNV_PRIME);
-        field += 1;
-    }
-    (hash ^ length).wrapping_mul(FNV_PRIME)
+const fn abi_word(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(FNV_PRIME)
 }
 
-pub(super) const fn bootstrap_abi(words: &[u64]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    let mut word = 0;
-    while word < words.len() {
-        hash = (hash ^ words[word]).wrapping_mul(FNV_PRIME);
-        word += 1;
+const fn abi_field(hash: u64, field: &str) -> u64 {
+    abi_word(fnv_bytes(hash, field.as_bytes()), ABI_FIELD_END as u64)
+}
+
+/// Preserve the snapshot format's scope tags. The descriptor projection maps
+/// a global to Some(name) and a method to None.
+const fn operation_abi(desc: &quench_runtime::HostFunctionDescriptor, callback: &str) -> u64 {
+    let scope = match desc.global {
+        Some(_) => const { abi_field(FNV_OFFSET_BASIS, "global") },
+        None => const { abi_field(FNV_OFFSET_BASIS, "method") },
+    };
+    let name = abi_field(scope, desc.name);
+    abi_word(abi_field(name, callback), desc.length as u64)
+}
+
+pub(super) const fn bootstrap_abi(schema: u64, paths: &[&str; OPERATION_DESCRIPTORS.len()]) -> u64 {
+    let mut hash = abi_word(FNV_OFFSET_BASIS, schema);
+    hash = abi_word(hash, cfg!(quench_icu) as u64);
+    hash = abi_word(hash, cfg!(quench_openssl_provider) as u64);
+    let mut index = 0;
+    while index < paths.len() {
+        let word = operation_abi(&OPERATION_DESCRIPTORS[index], paths[index]);
+        hash = abi_word(hash, word);
+        index += 1;
     }
     hash
 }
