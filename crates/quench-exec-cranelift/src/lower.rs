@@ -16,7 +16,7 @@ use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlagsData, Signature, Valu
 use cranelift_codegen::isa::TargetFrontendConfig;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
-use cranelift_module::{Linkage, Module, ModuleResult};
+use cranelift_module::{Linkage, Module};
 use quench_exec::frame::HEADER_WORDS;
 use quench_exec::{BlockId, Code, Next, Word};
 
@@ -123,24 +123,25 @@ fn code_signature(module: &JITModule) -> Signature {
     sig
 }
 
-/// Compiles `block` into `module` under `name`. Returns its code and the bytes it occupies.
+/// Compiles `block` into `module` under `name`. Returns its code and the bytes it occupies, or
+/// `None` when Cranelift refuses it (the depth then refuses the block).
 ///
 /// The code stays valid while `module` lives: the caller keeps the module alongside the code.
-pub fn compile(module: &mut JITModule, name: &str, block: &ToyBlock) -> ModuleResult<(Code, u64)> {
+pub fn compile(module: &mut JITModule, name: &str, block: &ToyBlock) -> Option<(Code, u64)> {
     let sig = code_signature(module);
     let mut ctx = module.make_context();
     let mut fctx = FunctionBuilderContext::new();
     lower_function(&mut ctx, &mut fctx, module.target_config(), &sig, block);
-    let id = module.declare_function(name, Linkage::Local, &sig)?;
-    module.define_function(id, &mut ctx)?;
+    let id = module.declare_function(name, Linkage::Local, &sig).ok()?;
+    module.define_function(id, &mut ctx).ok()?;
     let bytes = ctx
         .compiled_code()
         .map_or(0, |code| code.code_buffer().len() as u64);
     module.clear_context(&mut ctx);
-    module.finalize_definitions()?;
+    module.finalize_definitions().ok()?;
     let ptr = module.get_finalized_function(id);
     // SAFETY: `ptr` is the finalized code of a function with the `Code` signature, and it lives
     // as long as the module, which the caller keeps alongside the returned code.
     let code = unsafe { std::mem::transmute::<*const u8, Code>(ptr) };
-    Ok((code, bytes))
+    Some((code, bytes))
 }
