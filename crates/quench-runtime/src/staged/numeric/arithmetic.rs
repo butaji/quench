@@ -102,7 +102,7 @@ fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
 /// Whether `operand` is a Lua float constant: a double word the constant table holds, which no int32 names.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_constant<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
-    <F as ArithFrame<S>>::constant_operand(frame, operand).is_some_and(crate::Value::is_double)
+    <F as ArithFrame<S>>::constant_operand(frame, operand).is_some_and(|value| quench_edge::is_double(value.to_bits()))
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]

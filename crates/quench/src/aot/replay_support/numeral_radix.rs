@@ -71,8 +71,11 @@ pub(super) fn radix_literal(body: &[u8], grammar: Grammar) -> Option<f64> {
         None => (digits, 0),
     };
     let point = mantissa
-        .split_once(|&byte| byte == b'.')
-        .filter(|_| grammar.lua_hex);
+        .iter()
+        .position(|&byte| byte == b'.')
+        .filter(|_| grammar.lua_hex)
+        .and_then(|at| mantissa.split_at_checked(at))
+        .map(|(whole, rest)| (whole, rest.get(1..).unwrap_or_default()));
     let (whole, fraction) = point.unwrap_or((mantissa, Default::default()));
     let scanned = scan(whole, fraction, radix)?;
     if grammar.lua_hex && point.is_none() && marker.is_none() {

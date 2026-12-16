@@ -69,6 +69,7 @@ mod utf8 {
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;
+#[path = "replay_support/numeral_radix.rs"]
 mod numeral_radix;
 #[path = "replay_support/lua_number.rs"]
 mod lua_number;
