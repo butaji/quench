@@ -25,7 +25,10 @@ pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<
 fn element_widens(rep: Option<Rep>, held: Held) -> Result<bool, String> {
     match (rep, held) {
         (Some(Rep::Int32), Held::Float64) => Ok(true),
-        (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => Ok(false),
+        (Some(Rep::Int32), Held::Int32)
+        | (Some(Rep::Float64), Held::Float64)
+        | (Some(Rep::Word), Held::Word)
+        | (Some(Rep::Byte), Held::Byte) => Ok(false),
         _ => Err("an element stored a representation its place does not keep".into()),
     }
 }
