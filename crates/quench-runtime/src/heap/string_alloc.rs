@@ -21,7 +21,7 @@ impl Heap {
     #[inline]
     pub fn alloc_unit_run(&mut self, units: Units<'_>) -> Value {
         if let Units::Ascii(&[unit]) = units
-            && let Some(strings) = &self.ascii_unit_strings
+            && let Some(strings) = self.ascii_unit_strings.peek()
             && !strings[usize::from(unit)].is_undefined()
         {
             return strings[usize::from(unit)];
@@ -115,29 +115,27 @@ impl Heap {
         if !(ASCII_UNITS..UNIT_STRINGS).contains(&index) {
             return None;
         }
-        if let Some(strings) = &self.ascii_unit_strings
+        if let Some(strings) = self.ascii_unit_strings.peek()
             && !strings[index].is_undefined()
         {
             return Some(strings[index]);
         }
         let value = self.alloc_string_record(JsString::from_units(&[unit]));
-        self.ascii_unit_strings
-            .get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]))[index] = value;
+        let Ok(strings) = self.ascii_unit_strings.demand_mut(());
+        strings[index] = value;
         Some(value)
     }
 
     /// `alloc_string` of a one-unit ASCII string: the one record of that unit.
     #[inline(never)]
     fn alloc_ascii_unit_string(&mut self, string: JsString, unit: u8) -> Value {
-        let strings = self
-            .ascii_unit_strings
-            .get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]));
+        let Ok(strings) = self.ascii_unit_strings.demand_mut(());
         let cached = strings[usize::from(unit)];
         if !cached.is_undefined() {
             return cached;
         }
         let value = self.alloc_string_record(string);
-        if let Some(strings) = &mut self.ascii_unit_strings {
+        if let Some(strings) = self.ascii_unit_strings.peek_mut() {
             strings[usize::from(unit)] = value;
         }
         value

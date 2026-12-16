@@ -1,4 +1,6 @@
 use super::Slot;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 
 pub(super) const SLOTS_PER_SLAB: usize = 2_048;
 const FREE_SLOT_WORD_BITS: usize = u64::BITS as usize;
@@ -104,8 +106,24 @@ pub(super) struct SlotArena {
     /// The reservation's first slot, dangling while there is none: the one load a slot
     /// access needs.
     base: *mut Slot,
-    reservation: Option<reservation::Reservation>,
+    reservation: Lazy<Mapping>,
     len: usize,
+}
+
+/// A legacy arena's slot reservation, mapped by its first push.
+#[cfg(unix)]
+struct Mapping;
+
+#[cfg(unix)]
+impl Block for Mapping {
+    type Source = ();
+    type Ready = reservation::Reservation;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<reservation::Reservation, Infallible> {
+        Ok(reservation::Reservation::new(super::LEGACY_SLOT_CAPACITY))
+    }
 }
 
 #[cfg(unix)]
@@ -185,7 +203,7 @@ impl Default for SlotArena {
     fn default() -> Self {
         Self {
             base: std::ptr::NonNull::dangling().as_ptr(),
-            reservation: None,
+            reservation: Lazy::new(()),
             len: 0,
         }
     }
@@ -211,9 +229,7 @@ impl SlotArena {
 
     pub(super) fn push(&mut self, slot: Slot) {
         if self.len == self.capacity() {
-            let reservation = self
-                .reservation
-                .get_or_insert_with(|| reservation::Reservation::new(super::LEGACY_SLOT_CAPACITY));
+            let Ok(reservation) = self.reservation.demand_mut(());
             reservation.extend();
             self.base = reservation.base.as_ptr();
         }
@@ -292,7 +308,7 @@ impl SlotArena {
         // SAFETY: the slots were initialized and `len` no longer covers them.
         unsafe { std::ptr::drop_in_place(occupied) };
         // Unmapping returns the slots' pages; a later push reserves afresh.
-        self.reservation = None;
+        self.reservation.release(());
         self.base = std::ptr::NonNull::dangling().as_ptr();
     }
 
@@ -303,7 +319,7 @@ impl SlotArena {
 
     pub(super) fn capacity(&self) -> usize {
         self.reservation
-            .as_ref()
+            .peek()
             .map_or(0, |reservation| reservation.accessible)
     }
 }
