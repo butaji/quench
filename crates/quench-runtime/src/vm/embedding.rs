@@ -81,29 +81,25 @@ impl Vm {
         &mut self,
         null_prototype: bool,
         names: &'static [&'static str],
-        values: &[RootId],
+        roots: &[RootId],
+        methods: &[crate::HostFunctionId],
     ) -> Result<Value, JsError> {
-        debug_assert_eq!(names.len(), values.len());
+        debug_assert_eq!(names.len(), roots.len() + methods.len());
         let shape = self.embedding_record_shape(names);
-        let values = values.iter().map(|root| self.embedding_value(*root))
-            .collect::<Result<smallvec::SmallVec<[Value; crate::value_vec::INLINE_PROPERTY_COUNT]>, _>>()?;
-        let (storage, inline) = self.heap.initial_object_storage(shape, &values, true);
-        let prototype = if null_prototype {
-            Value::NULL
-        } else {
-            self.proto.object
-        };
-        Ok(self
-            .heap
-            .alloc_object_with_storage(
-                prototype, storage, inline,
-            ))
+        let mut values = smallvec::SmallVec::<[Value; crate::value_vec::INLINE_PROPERTY_COUNT]>::with_capacity(names.len());
+        for &root in roots {
+            values.push(self.embedding_value(root)?);
+        }
+        for &id in methods {
+            values.push(self.record_method(id)?);
+        }
+        let prototype = if null_prototype { Value::NULL } else { self.proto.object };
+        Ok(self.heap.alloc_object_with_properties(prototype, shape, &values))
     }
 
-    /// The shape adding `names` in order to an empty ordinary object reaches, memoized by
-    /// the list's address: a `'static` list is never freed, so its address names it.
+    /// Static slices can share a base address while naming different prefixes.
     fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> ShapeId {
-        let key = names.as_ptr() as usize;
+        let key = (names.as_ptr() as usize, names.len());
         if let Some(shape) = self.shape.embedding_record.get(&key) {
             return *shape;
         }

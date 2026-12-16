@@ -130,7 +130,7 @@ quench_runtime::host_functions! {
     _ {
         method "utf8_next" (2, beside) => o::host_utf8_next;
     }
-    STRING_ARITH {
+    STRING_ARITH [super::METAMETHOD_NAMES[super::MetaHook::Index as usize]] {
         method "str_add" (2, beside) => sa::host_str_add as "__add";
         method "str_sub_mm" (2, beside) => sa::host_str_sub as "__sub";
         method "str_mul" (2, beside) => sa::host_str_mul as "__mul";

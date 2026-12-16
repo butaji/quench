@@ -79,7 +79,7 @@ fn host_body_initialize(
 
 /// Each field receives its own callback directly. Only globals and bytecode helpers
 /// need global bindings, so library initialization never looks up a private key.
-type Members = &'static [(&'static str, HostFunctionId)];
+type Members = quench_runtime::HostRecord<0>;
 
 type Initialize = fn(&mut NativeContext<'_>, RootId) -> Result<(), RootedError>;
 
@@ -100,7 +100,7 @@ const LIBRARIES: &[(&str, Members, Option<Initialize>)] = &[
 
 pub(super) fn global_methods(visit: &mut quench_runtime::staged::host_rows::MethodVisitor<'_>) {
     for &(table, members, _) in LIBRARIES {
-        for &(key, id) in members {
+        for (key, id) in members.methods() {
             visit(table, key, id);
         }
     }
@@ -111,10 +111,7 @@ pub(super) fn library_names() -> Vec<&'static str> {
 }
 
 fn string_prototype(cx: &mut NativeContext<'_>, string: RootId) -> Result<(), RootedError> {
-    let metatable = cx.create_bare_object();
-    let index = cx.string_rooted(METAMETHOD_NAMES[MetaHook::Index as usize]);
-    cx.raw_set(metatable, index, string)?;
-    cx.install_host_functions(metatable, entries::STRING_ARITH)?;
+    let metatable = entries::STRING_ARITH.create(cx, [string])?;
     cx.set_string_prototype(metatable);
     Ok(())
 }
@@ -142,8 +139,7 @@ fn library_table(
     let Some((members, initialize)) = library_entry(name) else {
         return Err(raise_msg(cx, &format!("unknown library '{name}'")));
     };
-    let table = cx.create_bare_object();
-    cx.install_host_functions(table, members)?;
+    let table = members.create(cx, [])?;
     cx.raw_set(cache, key, table)?;
     if let Some(initialize) = initialize {
         initialize(cx, table)?;
