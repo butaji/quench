@@ -576,8 +576,9 @@ end -- object richards
 return richards
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 100
 local bench = require('richards')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(100) then error('Richards: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Richards: incorrect result') end
 end
 print('Richards ok ' .. iterations)

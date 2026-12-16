@@ -1433,8 +1433,9 @@ end -- object deltablue
 return deltablue
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 12000
 local bench = require('deltablue')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(12000) then error('DeltaBlue: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('DeltaBlue: incorrect result') end
 end
 print('DeltaBlue ok ' .. iterations)
