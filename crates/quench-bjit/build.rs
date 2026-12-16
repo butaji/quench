@@ -13,6 +13,8 @@
 //! get an empty table.
 #[path = "../build_mode.rs"]
 mod build_mode;
+#[path = "../build_write.rs"]
+mod build_write;
 #[path = "build/bytes.rs"]
 mod bytes;
 #[allow(dead_code)]
@@ -226,7 +228,8 @@ fn write_operation_kinds(out: &Path) {
             other => other.to_tokens(&mut tokens),
         }
     }
-    fs::write(out.join("operation_kinds.rs"), tokens.to_string()).expect("write stencil operation kinds");
+    build_write::write_if_changed(&out.join("operation_kinds.rs"), tokens.to_string())
+        .expect("write stencil operation kinds");
 }
 
 fn main() {
@@ -254,7 +257,7 @@ fn main() {
         })
         .collect();
     check_wasm_routines(&built);
-    fs::write(&table, tables_source(&out, &built)).unwrap();
+    build_write::write_if_changed(&table, tables_source(&out, &built)).unwrap();
     prune_objects(&out, &built_keys());
 }
 
@@ -315,8 +318,8 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
             ("", rows.as_str())
         };
         let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
-        fs::write(instances, generated).unwrap();
-        fs::write(call_rows, calls).unwrap();
+        build_write::write_if_changed(&instances, generated).unwrap();
+        build_write::write_if_changed(&call_rows, calls).unwrap();
     }
 }
 

@@ -2330,8 +2330,11 @@ dependencies = [
 name = "quench-runtime"
 version = "0.1.0"
 dependencies = [
+ "bumpalo",
  "chrono",
  "chrono-tz",
+ "crossbeam-epoch",
+ "either",
  "hashbrown 0.16.1",
  "indexmap",
  "itoa",

@@ -20,8 +20,13 @@ use std::{
 
 #[path = "../build_mode.rs"]
 mod build_mode;
+#[path = "../build_write.rs"]
+mod build_write;
 #[path = "../dep_info.rs"]
 mod dep_info;
+#[allow(dead_code)]
+#[path = "../quench-runtime/src/fnv.rs"]
+mod fnv;
 #[path = "../cli_layout.rs"]
 mod cli_layout;
 #[path = "../link_layout.rs"]
@@ -105,7 +110,7 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime, &mut inputs);
     }
-    let layout = cli_layout::link("quench", inputs);
+    let layout = cli_layout::link::<false>("quench", inputs);
     if layout.driver().is_some() {
         align_code_to_huge_pages();
     }
@@ -174,12 +179,12 @@ fn export_link_arguments(mut layout: link_layout::LinkLayout) {
                 }
             }
             *order = out.join("image.order");
-            std::fs::write(&*order, combined).expect("write the image link order");
+            build_write::write_if_changed(order, &combined).expect("write the image link order");
         }
     }
     let arguments: Vec<_> = layout.arguments().collect();
-    std::fs::write(
-        out.join("executable_link_args.rs"),
+    build_write::write_if_changed(
+        &out.join("executable_link_args.rs"),
         format!("&{arguments:?}"),
     )
     .expect("write executable link arguments");
@@ -216,6 +221,49 @@ fn configure_icu() {
 
 /// The source an image links beside its emitted code (`src/aot/replay_support.rs`).
 const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
+const REPLAY_OBJECT_FILE: &str = "quench_replay.o";
+const REPLAY_DEP_FILE: &str = "quench_replay.d";
+const REPLAY_STAMP_FILE: &str = "quench_replay.stamp";
+
+fn replay_sources(manifest: &Path, out: &Path) -> Option<std::collections::BTreeSet<PathBuf>> {
+    let deps = std::fs::read_to_string(out.join(REPLAY_DEP_FILE)).ok()?;
+    dep_info::sources(manifest, out, &deps)
+}
+
+fn emit_replay_reruns(sources: &std::collections::BTreeSet<PathBuf>) {
+    for source in sources {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+}
+
+fn replay_stamp(sources: &std::collections::BTreeSet<PathBuf>) -> Option<String> {
+    let mut hash = fnv::Fnv128::new();
+    hash.field(env::var("TARGET").unwrap_or_default().as_bytes());
+    hash.field(support_relocation_model().as_bytes());
+    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let version = std::process::Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .ok()?
+        .stdout;
+    hash.field(&version);
+    for source in sources {
+        let bytes = std::fs::read(source).ok()?;
+        hash.field(source.as_os_str().as_encoded_bytes());
+        hash.field(&bytes);
+    }
+    Some(format!("{:032x}", hash.0))
+}
+
+fn replay_cache_hit(manifest: &Path, out: &Path) -> Option<std::collections::BTreeSet<PathBuf>> {
+    if !out.join(REPLAY_OBJECT_FILE).is_file() {
+        return None;
+    }
+    let sources = replay_sources(manifest, out)?;
+    let expected = replay_stamp(&sources)?;
+    let current = std::fs::read_to_string(out.join(REPLAY_STAMP_FILE)).ok()?;
+    (current == expected).then_some(sources)
+}
 
 /// Compiles the images' support for this build's target to `OUT_DIR/quench_replay.o`,
 /// which `quench compile` carries (`aot::image_link`): an object of `core` and C library calls
@@ -224,19 +272,23 @@ fn build_replay_support() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let manifest =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    if let Some(sources) = replay_cache_hit(&manifest, &out) {
+        emit_replay_reruns(&sources);
+        return;
+    }
+    let _ = std::fs::remove_file(out.join(REPLAY_STAMP_FILE));
     let status = compile_replay_support(&manifest, &out);
     assert!(
         status.success(),
         "the strict image support failed to compile"
     );
-    let deps = std::fs::read_to_string(out.join("quench_replay.d"))
-        .expect("read rustc dependencies for the image support");
-    let sources = dep_info::sources(&manifest, &out, &deps)
-        .expect("missing image support sources in rustc dependencies");
-    for source in sources {
-        println!("cargo:rerun-if-changed={}", source.display());
+    let sources =
+        replay_sources(&manifest, &out).expect("missing image support sources in rustc dependencies");
+    emit_replay_reruns(&sources);
+    unwind_tables::drop_unwind_tables(&out.join(REPLAY_OBJECT_FILE));
+    if let Some(stamp) = replay_stamp(&sources) {
+        let _ = build_write::write_if_changed(&out.join(REPLAY_STAMP_FILE), stamp);
     }
-    unwind_tables::drop_unwind_tables(&out.join("quench_replay.o"));
 }
 
 /// The `rustc` run that compiles the support object to `out/quench_replay.o` for this target.
@@ -360,7 +412,8 @@ fn discover_strict_link() {
         "StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}",
         strict_link_options()
     );
-    std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
+    build_write::write_if_changed(&out.join("strict_link.rs"), source)
+        .expect("write the strict image link");
 }
 
 /// The linker a recorded command runs and the arguments it keeps: `collect2` runs the gold

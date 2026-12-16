@@ -4,6 +4,11 @@
 use quench_lua::{compiler, stdlib::LuaHost};
 use quench_runtime::{Engine, ExecutionMode, Host, MemoryPolicy, Runtime, SystemHost};
 
+#[path = "../../cli_unwind.rs"]
+mod cli_unwind;
+#[path = "../executable.rs"]
+mod executable;
+
 fn interpreted<H: Host>(mut runtime: Runtime<H>) -> Runtime<H> {
     runtime.set_execution_mode(ExecutionMode::Interpreted);
     runtime.set_memory_policy(MemoryPolicy::MemoryFirst);
