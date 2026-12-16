@@ -31,6 +31,7 @@ impl Fields {
 impl Calls {
     #[cold]
     pub(super) fn initial(&mut self, stage: &mut Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
+        self.summarize_update(stage, set, id, body);
         let next = Fresh::prove(stage, set, body);
         if self.fresh[id] != next {
             self.fresh[id] = next;

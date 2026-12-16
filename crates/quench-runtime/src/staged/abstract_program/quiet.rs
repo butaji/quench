@@ -62,6 +62,15 @@ impl<'a> Quiet<'a> {
     }
 }
 
+/// A literal initialized from registers cannot run a setter or escape
+/// through an inherited store. Require its own ordinary allocation.
+pub(super) fn literal(stage: &Abstract, body: &Solved, pc: usize, ins: WideInstruction) -> Option<Site> {
+    let slot = body.normal_result(pc, ins, ins.defined_register()?)?;
+    let site = views::single(stage, slot)?;
+    stage.plain_indexed_literal(site)?;
+    Some(site)
+}
+
 fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<()> {
     if !tails::transparent(program, body) || body.exits.abrupt.is_some() { return None }
     let (site, at) = origin(stage, body)?;

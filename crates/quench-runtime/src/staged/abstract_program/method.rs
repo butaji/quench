@@ -14,6 +14,11 @@ pub(in crate::staged) struct Origin {
     receiver: Register,
 }
 
+mod elements;
+mod post;
+pub(in crate::staged) use post::Post;
+use elements::Element;
+
 const SETUP: usize = 3;
 
 impl Origin {
@@ -62,12 +67,21 @@ impl Origin {
 /// The origin is stable before the producer has a summary. Subscribe at
 /// the consumer so later refinement never gets lost at the entry join.
 pub(in crate::staged) fn entry(
-    calls: &Calls, stage: &mut Abstract, ins: WideInstruction, row: &Snapshot, stored: &[Stored],
+    calls: &Calls, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
 ) -> Option<(Register, Slot)> {
-    let field = InitialRead::prove(stage, ins, row, stored)?;
+    let (ins, prefix) = code.split_last()?;
+    let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
+    for (pc, &prior) in prefix.iter().enumerate() {
+        field.preserves(stage, pc, prior, rows[pc].as_ref()?, stored)?;
+    }
     stage.watch(super::readers::Location::InitialFields(field.producer));
     let fresh = calls.fresh[field.producer as usize].as_ref()?;
     let slot = fresh.field(stage, field.site, field.atom)?;
+    if let Some(child) = views::single(stage, slot) {
+        Store::private_field(stage, field.site, field.atom)?;
+        stage.plain_indexed_literal(child)?;
+        return Some((field.dst, slot));
+    }
     let read = super::fresh::Initial {
         site: field.site, atom: field.atom, base: field.base, dst: field.dst, slot,
     };
@@ -82,7 +96,30 @@ struct InitialRead {
     dst: Register,
 }
 
+#[cold]
+fn clobbers_receiver(stage: &Abstract, ins: WideInstruction) -> bool {
+    stage.bare.is_some() && ins.written_registers().any(|r| r.index() == 0)
+}
+
 impl InitialRead {
+    #[cold]
+    fn preserves(&self, stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, stored: &[Stored]) -> Option<()> {
+        if ins.returns_from_frame() || ins.writes_current_this() { return None }
+        if clobbers_receiver(stage, ins) { return None }
+        match (ins.op(), row.effect) {
+            (Op::GetField, _) => {
+                let read = Self::prove(stage, ins, row, stored)?;
+                Store::private_field(stage, read.site, read.atom)
+            }
+            (Op::LoadConst, None) => Some(()),
+            (Op::SetIndex, _) => {
+                let write = Store::indexed(stage, pc, ins, row)?;
+                (write.site != self.site).then_some(())
+            }
+            _ => None,
+        }
+    }
+
     #[cold]
     fn prove(stage: &Abstract, ins: WideInstruction, row: &Snapshot, stored: &[Stored]) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
@@ -99,71 +136,14 @@ impl InitialRead {
     }
 }
 
-/// A method whose only externally observable effect on normal exit is a
-/// single write to its receiver. Every supported branch falls through.
-struct Update {
-    site: Site,
-    atom: Atom,
-    value: Slot,
-}
-
-impl Update {
-    #[cold]
-    fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>) -> Option<Self> {
-        Self::plain(program, body)?;
-        let f = program.function(body.source as usize);
-        let mut update = None;
-        for (pc, ins) in f.instructions().enumerate() {
-            let row = body.before[pc].as_ref()?;
-            if ins.returns_from_frame() { return None }
-            match (ins.op(), row.effect) {
-                (Op::Return, None) => return update,
-                (Op::SetField | Op::SetThisFieldStrict, _) if update.is_none() =>
-                    update = Some(Self::store(stage, ins, row)?),
-                (Op::GetField, _) if pc == 0 => {
-                    entry_check(stage, ins, row, body)?;
-                }
-                (Op::JumpBinaryFalse, Some(Effect::Branch(false))) | (Op::LoadConst, None) => {}
-                (Op::Call | Op::LoadCapture | Op::Binary, _) if quiet.admits(pc, ins, row) => {}
-                _ => return None,
-            }
-            if stage.bare.is_some() && ins.written_registers().any(|r| r.index() == 0) { return None }
-        }
-        None
-    }
-
-    fn plain(program: &ResidualProgram, body: &Solved) -> Option<()> {
-        let f = program.function(body.source as usize);
-        if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator()
-            || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
-            || f.rest || f.arguments_slot.is_some() { return None }
-        Some(())
-    }
-
-    fn store(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
-        if stage.bare.is_some() {
-            if ins.op() != Op::SetField || ins.register_b().index() != 0 { return None }
-        } else if ins.op() != Op::SetThisFieldStrict { return None }
-        let site = views::single(stage, base)?;
-        Store::private_field(stage, site, atom)?;
-        let value = Store::value_at(stage, row, src)?;
-        Some(Self { site, atom, value })
-    }
-}
-
-fn entry_check(stage: &Abstract, ins: WideInstruction, row: &Snapshot, body: &Solved) -> Option<()> {
-    let frame = body.entries.first()?.as_ref()?;
-    let field = InitialRead::prove(stage, ins, row, &frame.stored)?;
-    Store::private_field(stage, field.site, field.atom)?;
-    let value = body.normal_result(0, ins, field.dst)?;
-    (value.ty == super::Type::UNDEFINED || super::fresh::exact_int(value).is_some()).then_some(())
-}
+mod update;
+pub(super) use update::Update;
 
 struct Chain {
     origin: Origin,
     method: Atom,
     store: Store,
+    element: Option<Element>,
 }
 
 impl Chain {
@@ -173,11 +153,12 @@ impl Chain {
         let update = updates[id as usize].as_ref()?;
         let call = Invocation::of(source.code[pc], ctx)?;
         let origin = Origin::bind(stage, &source.code, &body.before, &body.leaders, pc, call)?;
+        if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
         let result = results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
         let Effect::Field { atom: method, .. } = body.before[pc - 1].as_ref()?.effect? else { return None };
         let store = Store::returned(pc, update.site, update.atom, origin.receiver, update.value);
-        Some(Self { origin, method, store })
+        Some(Self { origin, method, store, element: update.element })
     }
 
     fn private_uses(&self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize) -> Option<()> {
@@ -195,7 +176,16 @@ impl Chain {
     fn apply(self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
         readers: &mut super::Readers, index: usize) -> Option<()> {
         let read = self.store.consumer(stage, source, body)?;
-        self.private_uses(program, source, body, read)?;
+        let path = self.element.map(|child| child.consumer(stage, source, body, self.origin.receiver, read));
+        let last = match path {
+            Some(Some((_, end))) => end,
+            Some(None) => return None,
+            None => read,
+        };
+        self.private_uses(program, source, body, last)?;
+        if let (Some(child), Some(Some(pair))) = (self.element, path) {
+            child.retire(stage, readers, (program, source), body, index, pair)?;
+        }
         let pc = self.store.pc;
         self.store.forward(stage, readers, (program, source), body, (index, read))?;
         for at in self.origin.pc..=pc {
@@ -219,7 +209,7 @@ impl Origin {
 #[cold]
 pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
-    let updates: Vec<_> = solution.solved.iter().map(|b| Update::prove(stage, program, b.as_ref()?, &quiet)).collect();
+    let updates = summaries(stage, program, solution, &quiet);
     if updates.iter().all(Option::is_none) { return }
     let results = observers::PrivateResult::summaries(stage, program, ctx, &solution.solved, &quiet);
     let mut changed = false;
@@ -232,4 +222,15 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
         }
     }
     if changed { solution.retain_called(stage); }
+}
+
+#[cold]
+fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
+    solution.solved.iter().map(|b| {
+        let update = Update::prove(stage, program, b.as_ref()?, quiet)?;
+        if let Some(element) = update.element {
+            element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
+        }
+        Some(update)
+    }).collect()
 }

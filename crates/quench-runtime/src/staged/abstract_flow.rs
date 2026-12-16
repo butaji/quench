@@ -277,6 +277,7 @@ impl<'a> Flow<'a> {
         let owner = self.owner();
         let mut control = None;
         let mut reaching = super::abstract_program::Reaching::new(range.start);
+        let mut post = None;
         for pc in range {
             self.induction.refine_sum(pc, frame);
             self.begin_pc(frame, pc);
@@ -296,6 +297,7 @@ impl<'a> Flow<'a> {
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.initial_field(pc, frame, &reaching);
+            self.method_effects(pc, frame, &mut post);
             if let Some(proof) = reaching.step(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
             {
                 proof.apply(&mut frame.slots);
@@ -306,6 +308,17 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    fn method_effects(&mut self, pc: usize, frame: &mut AbstractFrame, post: &mut Option<super::abstract_program::Post>) {
+        let Some((_, _, calls)) = self.program.as_ref() else { return };
+        let Some(Some(row)) = self.before.get(pc) else { return };
+        if let Some(effect) = post.take() {
+            *post = effect.step(self.stage.get_mut(), self.code[pc], row, frame);
+        }
+        if let Some(Effect::Direct(id)) = row.effect {
+            *post = calls.post(self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, self.context, id);
+        }
     }
 
     fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame, reaching: &super::abstract_program::Reaching) {
@@ -320,11 +333,12 @@ impl<'a> Flow<'a> {
 
     fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
         let (_, _, calls) = self.program.as_ref()?;
-        if pc == 0 {
-            let row = self.before.first()?.as_ref()?;
-            return super::abstract_program::entry_field(calls, self.stage.get_mut(), self.code[0], row, &frame.stored);
-        }
-        if self.blocks.leaders.contains(pc) { return None }
+        if self.blocks.block_of[pc] == 0
+            && let Some(read) = super::abstract_program::entry_field(
+                calls, self.stage.get_mut(), &self.code[..=pc], &self.before, &frame.stored,
+            )
+        { return Some(read) }
+        if pc == 0 || self.blocks.leaders.contains(pc) { return None }
         let rows = self.before.get(pc - 1..=pc)?;
         calls.initial_read(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)
     }

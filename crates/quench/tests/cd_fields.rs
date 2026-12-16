@@ -733,12 +733,17 @@ fn indexed_write_across_depths() {
 
 #[test]
 fn indexed_write_then_increment_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_advance.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_advance.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_advance.wat");
+    let fixtures = [
+        ("vector_advance", include_str!("../../../quench-bench/primitives/cd/vector_advance.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_advance.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_advance.wat")),
+        ("vector_push", include_str!("../../../quench-bench/primitives/cd/vector_push.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_push.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_push.wat")),
+    ];
     let cases = [("", 0, 0), ("'run'", 18000, 162000), ("'run','alt'", 9, 81)];
-    across_depths(|cap| {
-        check_reduction(cap, "vector_advance", js, lua, wasm, &cases);
+    across_depths(|cap| for (name, js, lua, wasm) in fixtures {
+        check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
             .replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
         let changed = wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
@@ -794,17 +799,43 @@ fn indexed_write_survives_only_an_independent_update() {
     check_index(&src.replace("total +=", "console.log(v); total +="), false);
 }
 
+#[test]
+fn method_updates_require_owned_storage_and_a_single_consumer() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_push.js");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[2]"), false);
+    check_push(&src.replace("v.push();", "v.push(); v.push();"), false);
+    check_push(&src.replace("total +=", "console.log(v.storage); total +="), false);
+    check_push(&src.replace("this.storage[this.last_idx]", "console.log(1); this.storage[this.last_idx]"), false);
+    let shared = src.replace("function Vector()", "const shared = {n:10}; function Vector()");
+    check_push(&shared.replace("this.storage = {n: size}", "this.storage = shared"), false);
+    check_push(&shared.replace("this.first_idx = 1;", "this.storage = shared; this.first_idx = 1;"), false);
+}
+
+fn check_push(source: &str, folded: bool) {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
+}
+
 fn check_index(source: &str, folded: bool) {
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::abstract_frame::Effect;
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+}
+
+fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::bytecode::Op, quench_runtime::staged::abstract_frame::Effect)> {
     use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
     let program = Engine::specialize_module(source, "index.mjs").unwrap();
     let set = ProgramSet::new(vec![&program]).unwrap();
     let bodies = solve_js(&set);
     let root = bodies[0].as_ref().unwrap();
-    let rows = || program.function(0).instructions().zip(&root.before)
-        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
+    let rows: Vec<_> = program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?))).collect();
     use quench_runtime::bytecode::Op;
-    assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
-    assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    rows
 }
 
 #[test]
