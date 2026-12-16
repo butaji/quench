@@ -650,22 +650,37 @@ fn check_increment_source(source: String, retained: bool) {
 
 #[test]
 fn indexed_store_requires_same_key_and_private_lifetime() {
-    use quench_runtime::bytecode::Op;
     let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
-    for (from, to, folded) in [
+    let direct = [
         ("storage[1]", "storage[4]", true),
         ("storage[1] =", "storage[2] =", false),
         ("total = total", "local a=storage a[1]=9 total = total", false),
         ("total = total", "print(storage) total = total", false),
         ("storage[1] =", "setmetatable(storage,{__newindex=print}) storage[1] =", false),
-    ] {
-        let source = lua.replace(from, to);
-        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
-        let bodies = project(&source);
-        let root = bodies[0].as_ref().unwrap();
-        let rows = || program.function(0).instructions().zip(&root.before)
-            .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
-        assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
-        assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    ];
+    let slot = include_str!("../../../quench-bench/primitives/cd/vector_slot.lua");
+    let nested = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=v.storage a[1]=9 total = total", false),
+        ("total = total", "v.storage={n=9} total = total", false),
+        ("total = total + v.storage[1]", "total = total + v.storage[1] print(v.storage)", false),
+    ];
+    for (input, cases) in [(lua, direct), (slot, nested)] {
+        for (from, to, folded) in cases {
+            check_index(&input.replace(from, to), folded);
+        }
     }
+    check_index(&slot.replace("v.storage[1] = 7", "if i == 2 then v.storage[1] = 7 end"), false);
+}
+
+fn check_index(source: &str, folded: bool) {
+    use quench_runtime::bytecode::Op;
+    let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+    let bodies = project(source);
+    let root = bodies[0].as_ref().unwrap();
+    let rows = || program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
+    assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+    assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
 }

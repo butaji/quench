@@ -101,7 +101,7 @@ impl Abstract {
         self.literal_keys(site)
     }
 
-    fn literal_keys(&self, site: Site) -> Option<&[Atom]> {
+    pub(in crate::staged) fn literal_keys(&self, site: Site) -> Option<&[Atom]> {
         let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else { return None };
         if self.objects.released.contains(site as usize) { return None }
         self.objects.literals.get(shape as usize).map(Vec::as_slice)

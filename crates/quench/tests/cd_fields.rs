@@ -703,12 +703,17 @@ fn check_increment_source(source: String, retained: bool) {
 
 #[test]
 fn indexed_write_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_index.wat");
+    let fixtures = [
+        ("vector_index", include_str!("../../../quench-bench/primitives/cd/vector_index.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_index.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_index.wat")),
+        ("vector_slot", include_str!("../../../quench-bench/primitives/cd/vector_slot.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_slot.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_slot.wat")),
+    ];
     let cases = [("", 0, 0), ("'run'", 18000, 126000), ("'run','alt'", 9, 63)];
-    across_depths(|cap| {
-        check_reduction(cap, "vector_index", js, lua, wasm, &cases);
+    across_depths(|cap| for (name, js, lua, wasm) in fixtures {
+        check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21");
         let changed = wasm.replace("(i32.const 4)", "(i32.const 16)").replace("(i32.const 7)", "(i32.const 21)");
         check_reduction(cap, "rekey", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 189)]);
@@ -717,26 +722,41 @@ fn indexed_write_across_depths() {
 
 #[test]
 fn indexed_store_requires_same_key_and_private_lifetime() {
-    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
     let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
-    for (from, to, folded) in [
+    let direct = [
         ("storage[1]", "storage[4]", true),
         ("storage[1] =", "storage[2] =", false),
         ("total +=", "let a = storage; a[1] = 9; total +=", false),
         ("total +=", "console.log(storage); total +=", false),
         ("const n =", "Object.defineProperty(Object.prototype,'1',{set(x){console.log(x)}}); const n =", false),
-    ] {
-        let source = js.replace(from, to);
-        let program = Engine::specialize_module(&source, "index.mjs").unwrap();
-        let set = ProgramSet::new(vec![&program]).unwrap();
-        let bodies = solve_js(&set);
-        let root = bodies[0].as_ref().unwrap();
-        let rows = || program.function(0).instructions().zip(&root.before)
-            .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
-        use quench_runtime::bytecode::Op;
-        assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
-        assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    ];
+    let slot = include_str!("../../../quench-bench/primitives/cd/vector_slot.js");
+    let nested = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total +=", "let a = v.storage; a[1] = 9; total +=", false),
+        ("total +=", "v.storage = {n:9}; total +=", false),
+        ("total += v.storage[1];", "total += v.storage[1]; console.log(v.storage);", false),
+    ];
+    for (input, cases) in [(js, direct), (slot, nested)] {
+        for (from, to, folded) in cases {
+            check_index(&input.replace(from, to), folded);
+        }
     }
+    check_index(&slot.replace("v.storage[1] = 7;", "if (i === 2) v.storage[1] = 7;"), false);
+}
+
+fn check_index(source: &str, folded: bool) {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let program = Engine::specialize_module(source, "index.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let root = bodies[0].as_ref().unwrap();
+    let rows = || program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
+    use quench_runtime::bytecode::Op;
+    assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+    assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
 }
 
 #[test]
