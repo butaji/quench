@@ -145,12 +145,13 @@ fn late_callee_in_loops(
     loops_at_call_leave(cx, caller, ip)
 }
 
-/// Whether the callee of a late call still warms toward its body.
+/// Whether the callee of a late call still warms toward its body: one the cost layer holds at its depth
+/// (`held_at_depth`) warms toward none, so its callers plan the call as it is.
 fn callee_is_warming(cx: *mut LaneContext, target: &ScriptCallTarget) -> bool {
     unsafe { &*(*cx).views }
         .get(target.function as usize)
         .and_then(super::program_store::derived_lane_view)
-        .is_some_and(|own| own.warming())
+        .is_some_and(|own| own.warming() && !own.held_at_depth())
 }
 
 /// Whether a loop region of `caller` containing the call at `ip` leaves on it, each loop's
