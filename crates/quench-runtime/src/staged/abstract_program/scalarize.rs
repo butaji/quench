@@ -313,7 +313,7 @@ pub(super) fn scalar_calls(solved: &[Option<Solved>]) -> bool {
 /// so a new effect must be classified in one of them.
 fn scalar_effect(effect: Effect) -> bool {
     match effect {
-        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..)
+        Effect::Abrupt(_) | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..)
         | Effect::SuperCall(_) | Effect::TakeFirst(_) | Effect::Pack(None) | Effect::Assert { .. } => false,
         Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue
         | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,

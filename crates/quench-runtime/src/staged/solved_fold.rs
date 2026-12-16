@@ -12,11 +12,10 @@ use crate::bytecode::{
 };
 use crate::staged::Invocation;
 use crate::staged::abstract_flow::Solved;
-use crate::staged::abstract_frame::{Access, Effect, Snapshot};
+use crate::staged::abstract_frame::{Effect, Snapshot};
 use crate::staged::program_set::ProgramSet;
-use quench_rows::effects::{CallSig, EffectSet};
-use quench_rows::interpret::{M, Semantics, interpret};
-use quench_rows::{Effects, RowRef, Step};
+use quench_rows::interpret::{Semantics, interpret};
+use quench_rows::RowRef;
 use smallvec::SmallVec;
 
 /// The registers an instruction reads, as the fold decodes them.
@@ -124,7 +123,8 @@ pub fn fold_body<'a, S: Semantics<Event = RowAt<'a>>>(
 ) -> S::State {
     let context = set.context(body.source);
     let events = decode(set, body, context).map(|row| row.event(body.source, context));
-    interpret(&Signed(semantics), function_row(body.source), acc, events).into_parts().0
+    // Analyses read effects directly from RowAt. Only the final state escapes this fold.
+    interpret(semantics, function_row(body.source), acc, events).into_parts().0
 }
 
 /// Folds the reached rows of one solved body into `acc` in reverse pc order. The stream is interpreted again while
@@ -179,40 +179,6 @@ fn decode<'a>(
         let decoded = Decoded::of(pc, instruction, len, context);
         Some(Reached { pc, before, instruction, decoded })
     })
-}
-
-/// The effect signature of a row, where the solve records one: a call's, a write's, or an abort's. A row with none
-/// runs as `M::pure`.
-fn signature(at: &RowAt<'_>) -> Option<Effects> {
-    if at.decoded.call.is_some() {
-        return Some(CallSig::EFFECTS);
-    }
-    match at.effect {
-        Some(Effect::Abrupt) => Some(Effects::MAY_THROW),
-        Some(
-            Effect::Field { access: Access::Store(_), .. }
-            | Effect::Element { write: Some(_), .. }
-            | Effect::Environment { write: true, .. },
-        ) => Some(Effects::WRITES_HEAP),
-        _ => None,
-    }
-}
-
-/// The semantics with each row's effect signature first, as one `Atom` step of the trace.
-struct Signed<'s, S>(&'s S);
-
-impl<'a, S: Semantics<Event = RowAt<'a>>> Semantics for Signed<'_, S> {
-    type State = S::State;
-    type Event = RowAt<'a>;
-
-    fn step(&self, row: RowRef, state: S::State, event: RowAt<'a>) -> M<S::State> {
-        let effects = signature(&event);
-        let next = self.0.step(row, state, event);
-        match effects {
-            Some(effects) => M::emit(Step::Atom(effects), ()).bind(|()| next),
-            None => next,
-        }
-    }
 }
 
 /// The reads of `instruction` and whether they truncate to their low 32 bits. Only a bitwise operation truncates

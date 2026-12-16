@@ -34,7 +34,7 @@ fn raises(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> bool {
                 ..
             }) if plain_read(stage, base) => {}
             Some(Effect::Concatenate([TextPart::Text(_), TextPart::Text(_)])) => {}
-            Some(Effect::Abrupt) => return true,
+            Some(Effect::Abrupt(_)) => return true,
             _ => return false,
         }
     }

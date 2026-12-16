@@ -8,8 +8,10 @@ set -euo pipefail
 binary=$1
 order=$2
 minimum=${3:-90}
-present=$(comm -12 <(sort -u "$order") <(nm --no-sort "$binary" | awk '{print $NF}' | sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' | sort -u) | wc -l)
-total=$(sort -u "$order" | wc -l)
+source "$(dirname "${BASH_SOURCE[0]}")/lib/layout-symbols.sh"
+trained() { layout_symbols "" "$order" | sort -u; }
+present=$(comm -12 <(trained) <(nm --no-sort --defined-only --just-symbols "$binary" | layout_symbols "" | sort -u) | wc -l)
+total=$(trained | wc -l)
 share=$((present * 100 / total))
 echo "$order: $present of $total symbols present in $binary ($share%)"
 if [ "$share" -lt "$minimum" ]; then

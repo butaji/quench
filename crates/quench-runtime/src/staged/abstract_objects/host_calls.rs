@@ -1,7 +1,7 @@
 //! Resolve a declared operation before it can release its arguments.
 use super::*;
 use crate::staged::Invocation;
-use crate::staged::abstract_frame::Effect;
+use crate::staged::abstract_frame::{Effect, Raised};
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_word::AbstractWord;
 use crate::staged::host_rows::HostRow;
@@ -30,7 +30,7 @@ impl AbstractFrame {
             }
             HostRow::Extremum(order) => extremum(order, program, site, args),
             HostRow::SetDescriptor { index } => self.set_descriptor(stage, program, site, args, (callee, index)),
-            HostRow::Raise => raise(stage, args),
+            HostRow::Raise => raise(stage, program, site, args),
             HostRow::ReturnMulti | HostRow::ReturnTrailing => return_window(stage, program, site, args, (callee, row)),
             HostRow::LiteralChunk => self.chunk(stage, set, source, args),
             HostRow::ReturnMultiIfFirstHolds => returned_argument(stage, program, site, args),
@@ -45,10 +45,39 @@ impl AbstractFrame {
     }
 }
 
-/// A host call that raises: its arguments are released to the host, and the call completes abruptly.
-fn raise(stage: &mut Abstract, args: &[Slot]) -> Option<(Effect, Slot)> {
+/// A host call that raises its first argument (`error`): the arguments are released to the host, and the call
+/// completes abruptly with that value, nil when no argument is passed.
+fn raise(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+) -> Option<(Effect, Slot)> {
+    let raised = match args.first() {
+        Some(_) => Raised::Value(site.arguments.registers(&program.method_arguments).next()?),
+        None => Raised::Nil,
+    };
     stage.release(args.iter().copied());
-    Some((Effect::Abrupt, Slot::UNSET))
+    Some((Effect::Abrupt(raised), Slot::UNSET))
+}
+
+/// `assert(false, ...)`: the call raises its message (its second argument) when one is passed, else the assertion text.
+fn raise_assertion(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+) -> Option<(Effect, Slot)> {
+    let mut regs = site.arguments.registers(&program.method_arguments);
+    let raised = match args.get(1) {
+        Some(_) => {
+            regs.next()?;
+            Raised::Value(regs.next()?)
+        }
+        None => Raised::Text,
+    };
+    stage.release(args.iter().copied());
+    Some((Effect::Abrupt(raised), Slot::UNSET))
 }
 
 /// Only exact integer comparisons can disappear here. Other comparisons
@@ -113,7 +142,7 @@ fn returned_argument(
     let first = args.first()?;
     match first.presence().known() {
         Some(true) => held_argument(stage, program, site, args),
-        Some(false) => raise(stage, args),
+        Some(false) => raise_assertion(stage, program, site, args),
         None => undecided_argument(program, site, args),
     }
 }

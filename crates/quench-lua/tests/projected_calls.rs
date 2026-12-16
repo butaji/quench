@@ -207,7 +207,7 @@ fn a_protected_failure_only_returns_through_its_handler() {
         .flatten()
         .find(|body| body.source == 1)
         .unwrap();
-    assert!(effects(fail).any(|row| matches!(row, Effect::Abrupt)));
+    assert!(effects(fail).any(|row| matches!(row, Effect::Abrupt(_))));
     assert_eq!(fail.count, Count::Pending);
     assert_eq!(fail.returned, Slot::UNSET);
 }

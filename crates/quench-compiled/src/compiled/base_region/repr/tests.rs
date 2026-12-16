@@ -123,7 +123,7 @@ fn typed_dependency_pair() -> (
 fn a_receiver_guard_requires_the_original_word_after_the_read() {
     use crate::compiled::base_region::proofs::surviving_receiver;
 
-    let mut read = site_read_row(4, 0, 5);
+    let mut read = site_read_row(None, 4, 0, 5);
     assert_eq!(surviving_receiver(&read), None);
     read.ic = Some(7);
     assert_eq!(surviving_receiver(&read), Some(Register::from_raw(4)));
@@ -136,7 +136,7 @@ fn a_receiver_guard_requires_the_original_word_after_the_read() {
     read.dst = Some(Register::from_raw(4));
     assert_eq!(surviving_receiver(&read), None);
 
-    let mut store = site_store_row(Register::from_raw(4), 0, Atom::from_raw(0), Register::from_raw(5));
+    let mut store = site_store_row(None, Register::from_raw(4), 0, Atom::from_raw(0), Register::from_raw(5));
     store.ic = Some(7);
     assert_eq!(surviving_receiver(&store), Some(Register::from_raw(4)));
 }

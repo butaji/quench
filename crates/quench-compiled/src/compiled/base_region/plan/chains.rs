@@ -88,7 +88,7 @@ pub fn method_read(
     };
     let object = site_object_hole(frame_slot(scratch), frame_slot(receiver));
     let upper = quench_runtime::value::narrow_upper_words() as u64;
-    let entry = super::decode::site_read_row(receiver, cache, scratch).hole;
+    let entry = super::decode::site_read_row(None, receiver, cache, scratch).hole;
     Ok((
         base_rows::stencil(row)?,
         padded_holes([object, upper, entry, 0, 0]),

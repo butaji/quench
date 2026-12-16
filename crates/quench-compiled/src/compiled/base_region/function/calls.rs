@@ -39,10 +39,13 @@ pub fn call(
         .or_else(|| native_call(region, sites, &shape))
     {
         Some(rows) => rows.into_iter().map(What::Row).collect(),
-        None => match sites
-            .callees
-            .inlined_call(sites.targets, region, &mut sites.context, &shape)
-        {
+        None => match sites.callees.inlined_call(
+            sites.known.reads,
+            sites.targets,
+            region,
+            &mut sites.context,
+            &shape,
+        ) {
             Some(site) => vec![What::Site(site)],
             None => vec![What::Row(called_row(sites, pc, shape))],
         },
@@ -79,11 +82,20 @@ pub fn method_call_inlined(
     let method = shape.method?;
     let mut context = sites.context.clone();
     context.above(method.scratch);
-    let site = sites
-        .callees
-        .inlined_call(sites.targets, region, &mut context, &shape)?;
+    let site = sites.callees.inlined_call(
+        sites.known.reads,
+        sites.targets,
+        region,
+        &mut context,
+        &shape,
+    )?;
     sites.context = context;
-    let read = What::Row(site_read_row(shape.this, method.cache_site, method.scratch));
+    let read = What::Row(site_read_row(
+        sites.known.reads,
+        shape.this,
+        method.cache_site,
+        method.scratch,
+    ));
     let completion = shape.returning.then(|| What::Row(returned(shape.result)));
     Some(
         [read, What::Site(site)]

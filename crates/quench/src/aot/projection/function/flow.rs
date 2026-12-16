@@ -42,8 +42,9 @@ impl Definer<'_, '_, '_> {
                 code::number_bits(self.builder, number)
             }
             Thrown::Text | Thrown::Other => self.operand(Operand::register(register), Rep::Word, before)?,
-            // A raise's kind is one of `Thrown::of`'s, never a join's, so `kind` refused it above.
-            Thrown::Mixed => return Err(Missing::ThrowOf(thrown)),
+            // A raise's kind is one of `Thrown::of`'s, never a join's, so `kind` refused it above. A register's value is
+            // never nil: nil is the raise row's (`Host::Raise`).
+            Thrown::Mixed | Thrown::Nil => return Err(Missing::ThrowOf(thrown)),
             // An Error record leaves the activation with the throw, so its lifetime must allow it, as a return's does.
             Thrown::ErrorRecord => {
                 self.returnable_at(register)?.spend();
