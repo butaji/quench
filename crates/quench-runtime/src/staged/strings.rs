@@ -31,7 +31,7 @@ mod concrete_units;
 pub use concrete_units::{ConcreteString, concrete_char_at, concrete_char_code_at};
 #[cfg(not(stencil_build))]
 pub(crate) use concrete_units::{
-    code_point_at, from_char_code_unit, push_code_point_units, relative_index, relative_unit,
+    code_point_at, from_char_code_unit, push_code_point_units, relative_index,
 };
 
 /// The first unit of each surrogate half (`0xD800..=0xDBFF`, `0xDC00..=0xDFFF`), and the units
