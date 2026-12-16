@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use quench_runtime::bytecode::Atom;
 use quench_intl::{LocaleMatcher, NumberStyle};
 use quench_temporal::{OptionEnum, RoundingMode, option_enum};
 
@@ -27,30 +28,6 @@ const DEFAULT_NUMBER_FORMAT_LOCALE: &str = "en-US";
 pub(crate) const MAXIMUM_FRACTION_DIGITS: usize = 100;
 const NUMBER_FORMAT_MAX_SIGNIFICANT_DIGITS: f64 = 21.0;
 const NUMBER_FORMAT_LARGE_DECIMAL_THRESHOLD: f64 = 1e21;
-const NUMBER_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-number-format-locale";
-const NUMBER_FORMAT_STYLE_SLOT: &str = "\0quench:intl-number-format-style";
-const NUMBER_FORMAT_CURRENCY_SLOT: &str = "\0quench:intl-number-format-currency";
-const NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT: &str = "\0quench:intl-number-format-numbering-system";
-const NUMBER_FORMAT_UNIT_SLOT: &str = "\0quench:intl-number-format-unit";
-const NUMBER_FORMAT_UNIT_DISPLAY_SLOT: &str = "\0quench:intl-number-format-unit-display";
-const NUMBER_FORMAT_GROUPING_SLOT: &str = "\0quench:intl-number-format-use-grouping";
-const NUMBER_FORMAT_MIN_INTEGER_SLOT: &str = "\0quench:intl-number-format-min-integer";
-const NUMBER_FORMAT_SIGN_DISPLAY_SLOT: &str = "\0quench:intl-number-format-sign-display";
-const NUMBER_FORMAT_BOUND_SLOT: &str = "\0quench:intl-number-format-bound";
-const NUMBER_FORMAT_MIN_FRACTION_SLOT: &str = "\0quench:intl-number-format-min-fraction";
-const NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT: &str = "\0quench:intl-number-format-max-significant";
-const NUMBER_FORMAT_MAX_FRACTION_SLOT: &str = "\0quench:intl-number-format-max-fraction";
-const NUMBER_FORMAT_ROUNDING_MODE_SLOT: &str = "\0quench:intl-number-format-rounding-mode";
-const NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT: &str = "\0quench:intl-number-format-currency-display";
-const NUMBER_FORMAT_CURRENCY_SIGN_SLOT: &str = "\0quench:intl-number-format-currency-sign";
-const NUMBER_FORMAT_NOTATION_SLOT: &str = "\0quench:intl-number-format-notation";
-const NUMBER_FORMAT_COMPACT_DISPLAY_SLOT: &str = "\0quench:intl-number-format-compact-display";
-const NUMBER_FORMAT_GROUPING_MODE_SLOT: &str = "\0quench:intl-number-format-grouping-mode";
-const NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT: &str =
-    "\0quench:intl-number-format-rounding-increment";
-const NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT: &str = "\0quench:intl-number-format-rounding-priority";
-const NUMBER_FORMAT_TRAILING_ZERO_SLOT: &str = "\0quench:intl-number-format-trailing-zero-display";
-const NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT: &str = "\0quench:intl-number-format-min-significant";
 /// The fraction digits a decimal style shows when the options leave them unset.
 const DECIMAL_DEFAULT_FRACTION_DIGITS: usize = 3;
 /// The fraction digits a currency style shows when the options leave them unset.
@@ -156,7 +133,7 @@ struct NumberFormatOptions {
 }
 
 /// The option variant a formatter's hidden slot stores, if the slot holds one of its spellings.
-pub(crate) fn hidden_option<T: OptionEnum>(vm: &Vm, object: Value, key: &str) -> Option<T> {
+pub(crate) fn hidden_option<T: OptionEnum>(vm: &Vm, object: Value, key: HiddenSlot) -> Option<T> {
     T::from_spelling(&vm.hidden_string(object, key)?)
 }
 
@@ -166,11 +143,38 @@ pub(crate) fn intl_slot_string(
     vm: &mut Vm,
     p: &ResidualProgram,
     object: Value,
-    key: &str,
+    key: HiddenSlot,
     what: &str,
 ) -> Result<String, JsError> {
     vm.hidden_string(object, key)
         .ok_or_else(|| vm.type_error(p, format!("not a {what} object")))
+}
+
+/// A key the Intl object helpers read and write: a hidden slot, whose atom is cached per VM, or a
+/// property name, which is interned as it is written.
+pub(crate) trait SlotName: Copy {
+    fn intern(self, vm: &mut Vm) -> Atom;
+    fn find(self, vm: &Vm) -> Option<Atom>;
+}
+
+impl SlotName for HiddenSlot {
+    fn intern(self, vm: &mut Vm) -> Atom {
+        vm.hidden_atom_interned(self)
+    }
+
+    fn find(self, vm: &Vm) -> Option<Atom> {
+        vm.hidden_atom(self)
+    }
+}
+
+impl SlotName for &str {
+    fn intern(self, vm: &mut Vm) -> Atom {
+        vm.intern_atom(self)
+    }
+
+    fn find(self, vm: &Vm) -> Option<Atom> {
+        vm.lookup_atom(self)
+    }
 }
 
 /// The option variant a hidden slot of an Intl object stores, or a TypeError saying the object is
@@ -179,7 +183,7 @@ pub(crate) fn intl_slot_option<T: OptionEnum>(
     vm: &mut Vm,
     p: &ResidualProgram,
     object: Value,
-    key: &str,
+    key: HiddenSlot,
     what: &str,
 ) -> Result<T, JsError> {
     hidden_option(vm, object, key)
@@ -194,7 +198,7 @@ impl Vm {
         value: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.ensure_intl_intrinsics(p)?;
+        self.ensure_intl_constructor(p, Native::IntlNumberFormat)?;
         let formatter = if args.is_empty() {
             self.default_number_format(p)?
         } else {
@@ -330,7 +334,7 @@ impl Vm {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             }
             if vm
-                .hidden_string(receiver, NUMBER_FORMAT_LOCALE_SLOT)
+                .hidden_string(receiver, HiddenSlot::NumberFormatLocale)
                 .is_some()
                 || !vm.number_format_legacy_receiver(p, receiver)?
             {
@@ -352,16 +356,16 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let this = self.number_format_unwrap_receiver(p, this)?;
         self.with_call_roots([this], |vm| {
-            if vm.hidden_string(this, NUMBER_FORMAT_LOCALE_SLOT).is_none() {
+            if vm.hidden_string(this, HiddenSlot::NumberFormatLocale).is_none() {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             }
-            if let Some(bound) = vm.hidden_value(this, NUMBER_FORMAT_BOUND_SLOT) {
+            if let Some(bound) = vm.hidden_value(this, HiddenSlot::NumberFormatBound) {
                 return Ok(bound);
             }
             let function = vm.native_in(Native::IntlNumberFormatFormat, Value::NULL, Some(vm.realm.globals));
             let bound = vm.bind_function(p, function, &[this])?;
             vm.override_builtin_function_name(bound, "")?;
-            vm.set_hidden_value(this, NUMBER_FORMAT_BOUND_SLOT, bound)?;
+            vm.set_hidden_value(this, HiddenSlot::NumberFormatBound, bound)?;
             Ok(bound)
         })
     }
@@ -379,32 +383,32 @@ impl Vm {
             .unwrap_or_else(|| DEFAULT_NUMBER_FORMAT_LOCALE.into()))
     }
 
-    pub(super) fn set_hidden_string(
+    pub(super) fn set_hidden_string<K: SlotName>(
         &mut self,
         object: Value,
-        key: &str,
+        key: K,
         value: &str,
     ) -> Result<(), JsError> {
         let value = self.allocate_string(value.into());
         self.set_hidden_value(object, key, value)
     }
 
-    pub(super) fn set_hidden_value(
+    pub(super) fn set_hidden_value<K: SlotName>(
         &mut self,
         object: Value,
-        key: &str,
+        key: K,
         value: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(key);
+        let atom = key.intern(self);
         self.set_property(object, atom, value)
     }
 
-    pub(super) fn hidden_value(&self, object: Value, key: &str) -> Option<Value> {
-        self.lookup_atom(key)
+    pub(super) fn hidden_value<K: SlotName>(&self, object: Value, key: K) -> Option<Value> {
+        key.find(self)
             .and_then(|atom| self.own_property(object, atom))
     }
 
-    pub(super) fn hidden_string(&self, object: Value, key: &str) -> Option<String> {
+    pub(super) fn hidden_string<K: SlotName>(&self, object: Value, key: K) -> Option<String> {
         let value = self.hidden_value(object, key)?;
         self.heap_reads()
             .string(value)

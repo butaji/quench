@@ -33,7 +33,7 @@ impl Vm {
     /// The text of a range whose two ends format differently, joined by the locale's separator.
     fn number_range_text(&self, this: Value, locale: &str, first: &str, second: &str) -> String {
         let style =
-            hidden_option(self, this, NUMBER_FORMAT_STYLE_SLOT).unwrap_or(NumberStyle::Decimal);
+            hidden_option(self, this, HiddenSlot::NumberFormatStyle).unwrap_or(NumberStyle::Decimal);
         let separator = if locale.starts_with("pt") {
             " - "
         } else if style == NumberStyle::Currency {
@@ -50,11 +50,11 @@ impl Vm {
             "–"
         };
         let sign_display =
-            hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT).unwrap_or(SignDisplay::Auto);
+            hidden_option(self, this, HiddenSlot::NumberFormatSignDisplay).unwrap_or(SignDisplay::Auto);
         let currency = self
-            .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
+            .hidden_string(this, HiddenSlot::NumberFormatCurrency)
             .unwrap_or_default();
-        let display = hidden_option(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+        let display = hidden_option(self, this, HiddenSlot::NumberFormatCurrencyDisplay)
             .unwrap_or(CurrencyDisplay::Symbol);
         let symbol = number_currency_symbol(&currency, display, locale);
         let prefix = shared_prefix_before_number(first, second);
@@ -107,7 +107,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<String, JsError> {
-        self.hidden_string(this, NUMBER_FORMAT_LOCALE_SLOT)
+        self.hidden_string(this, HiddenSlot::NumberFormatLocale)
             .ok_or_else(|| self.type_error(p, "incompatible NumberFormat receiver".into()))
     }
 

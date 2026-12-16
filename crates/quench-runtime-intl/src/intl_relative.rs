@@ -29,10 +29,6 @@ use number::{relative_number, relative_number_parts};
 use polish::{polish_relative_fractional_word, polish_relative_plural, polish_relative_word};
 use unit::{normalize_relative_unit, relative_time_auto_phrase, relative_unit_word};
 
-const RELATIVE_LOCALE_SLOT: &str = "\0quench:intl-relative-locale";
-const RELATIVE_STYLE_SLOT: &str = "\0quench:intl-relative-style";
-const RELATIVE_NUMERIC_SLOT: &str = "\0quench:intl-relative-numeric";
-const RELATIVE_NUMBERING_SYSTEM_SLOT: &str = "\0quench:intl-relative-numbering-system";
 const THOUSANDS_GROUP_LENGTH: usize = 3;
 const POLISH_UNGROUPED_LIMIT: f64 = 10_000.0;
 const KEYWORD_VALUE_PAIR_LENGTH: usize = 2;
@@ -136,12 +132,12 @@ impl Vm {
         this: Value,
     ) -> Result<RelativeFormatSlots, JsError> {
         let locale = self
-            .hidden_string(this, RELATIVE_LOCALE_SLOT)
+            .hidden_string(this, HiddenSlot::RelativeLocale)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
-        let style = crate::intl_number::hidden_option(self, this, RELATIVE_STYLE_SLOT).unwrap_or(RelativeStyle::Long);
-        let numeric = crate::intl_number::hidden_option(self, this, RELATIVE_NUMERIC_SLOT).unwrap_or(RelativeNumeric::Always);
+        let style = crate::intl_number::hidden_option(self, this, HiddenSlot::RelativeStyle).unwrap_or(RelativeStyle::Long);
+        let numeric = crate::intl_number::hidden_option(self, this, HiddenSlot::RelativeNumeric).unwrap_or(RelativeNumeric::Always);
         let numbering_system = self
-            .hidden_string(this, RELATIVE_NUMBERING_SYSTEM_SLOT)
+            .hidden_string(this, HiddenSlot::RelativeNumberingSystem)
             .unwrap_or_else(|| "latn".into());
         Ok(RelativeFormatSlots {
             locale,
@@ -211,12 +207,12 @@ impl Vm {
         instance: Value,
         slots: &RelativeFormatSlots,
     ) -> Result<(), JsError> {
-        self.set_hidden_string(instance, RELATIVE_LOCALE_SLOT, &slots.locale)?;
-        self.set_hidden_string(instance, RELATIVE_STYLE_SLOT, slots.style.name())?;
-        self.set_hidden_string(instance, RELATIVE_NUMERIC_SLOT, slots.numeric.name())?;
+        self.set_hidden_string(instance, HiddenSlot::RelativeLocale, &slots.locale)?;
+        self.set_hidden_string(instance, HiddenSlot::RelativeStyle, slots.style.name())?;
+        self.set_hidden_string(instance, HiddenSlot::RelativeNumeric, slots.numeric.name())?;
         self.set_hidden_string(
             instance,
-            RELATIVE_NUMBERING_SYSTEM_SLOT,
+            HiddenSlot::RelativeNumberingSystem,
             &slots.numbering_system,
         )
     }
@@ -265,16 +261,16 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let locale = self
-            .hidden_string(this, RELATIVE_LOCALE_SLOT)
+            .hidden_string(this, HiddenSlot::RelativeLocale)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
         let slot_or_locale = |slot| {
             OptionValue::Str(self.hidden_string(this, slot).unwrap_or_else(|| locale.clone()))
         };
         let rows = [
-            ("locale", slot_or_locale(RELATIVE_LOCALE_SLOT)),
-            ("style", slot_or_locale(RELATIVE_STYLE_SLOT)),
-            ("numeric", slot_or_locale(RELATIVE_NUMERIC_SLOT)),
-            ("numberingSystem", slot_or_locale(RELATIVE_NUMBERING_SYSTEM_SLOT)),
+            ("locale", slot_or_locale(HiddenSlot::RelativeLocale)),
+            ("style", slot_or_locale(HiddenSlot::RelativeStyle)),
+            ("numeric", slot_or_locale(HiddenSlot::RelativeNumeric)),
+            ("numberingSystem", slot_or_locale(HiddenSlot::RelativeNumberingSystem)),
         ];
         self.plain_object_from_rows(&rows)
     }

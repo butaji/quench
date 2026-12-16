@@ -183,7 +183,6 @@ expected_messages! {
     IteratorZipOptionsMustBeAnObject => "Iterator.zip options must be an object",
     IteratorZipModeIsInvalid => "Iterator.zip mode is invalid",
     IteratorZipPaddingMustBeAnObject => "Iterator.zip padding must be an object",
-    IntlAndTemporalAreNotLinkedIntoThisImage => "Intl and Temporal are not linked into this image",
     CannotDefineLazyDataProperty => "cannot define lazy data property",
     AttemptToIndexAValue => "attempt to index a value",
     LoopInGettable => "loop in gettable",

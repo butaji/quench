@@ -61,7 +61,6 @@ fn run() -> Result<u8, String> {
         assets,
         CAPABILITIES,
         SUPPORT,
-        REACHES_INTL,
         RUNS_WASM,
         bootstrap(),
     );

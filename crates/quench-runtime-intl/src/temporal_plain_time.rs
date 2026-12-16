@@ -82,7 +82,7 @@ impl Vm {
             }
         }
         self.validate_plain_date_time_time(p, &time)?;
-        self.temporal_plain_time_object(time)
+        self.temporal_plain_time_object(p, time)
     }
 
     /// The receiver's PlainTime brand, or the error for a receiver without it.
@@ -137,7 +137,7 @@ impl Vm {
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let total =
             (join_time_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);
-        self.temporal_plain_time_object(split_time_nanos(total).map(|value| value as i32))
+        self.temporal_plain_time_object(p, split_time_nanos(total).map(|value| value as i32))
     }
 
     pub(super) fn temporal_plain_time_equals(
@@ -186,7 +186,7 @@ impl Vm {
             (quench_temporal::round_temporal_nanoseconds(join_time_nanos(time), quantum, mode)
                 * quantum)
                 .rem_euclid(NANOS_PER_DAY);
-        self.temporal_plain_time_object(split_time_nanos(rounded).map(|value| value as i32))
+        self.temporal_plain_time_object(p, split_time_nanos(rounded).map(|value| value as i32))
     }
 
     /// PlainTime.from: a PlainTime from a time string, a PlainTime, or a property bag.
@@ -205,14 +205,16 @@ impl Vm {
             value,
             argument_at(args, 1),
         )?;
-        self.temporal_plain_time_object(time)
+        self.temporal_plain_time_object(p, time)
     }
 
     pub(super) fn temporal_plain_time_object(
         &mut self,
+        p: &ResidualProgram,
         time: [i32; PLAIN_TIME_FIELD_COUNT],
     ) -> Result<Value, JsError> {
-        let object = self.allocate_object(Self::empty_object(self.proto.temporal_plain_time));
+        let prototype = self.temporal_prototype(p, TemporalPrototype::PlainTime)?;
+        let object = self.allocate_object(Self::empty_object(prototype));
         for (name, value) in PLAIN_TIME_FIELDS.into_iter().zip(time) {
             let atom = self.intern_atom(name);
             self.set_property(object, atom, Value::number(f64::from(value)))?;
@@ -226,7 +228,7 @@ impl Vm {
         };
         let mut prototype = object.proto();
         while !prototype.is_null() {
-            if prototype == self.proto.temporal_plain_time {
+            if self.is_temporal_prototype(prototype, TemporalPrototype::PlainTime) {
                 return true;
             }
             let Some(object) = self.object_data(prototype) else {

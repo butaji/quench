@@ -172,7 +172,6 @@ pub use module_identity::normalized_text as normalized_module_name;
 pub use stack::{STACK_BUDGET_BYTES, STACK_HEADROOM_BYTES, WORKER_STACK_SIZE};
 pub use value::Value;
 pub use vm::AheadImages;
-pub use vm::layer_hooks::install_intl;
 pub use vm::tier_events::{Event as TierEvent, TierEvents};
 pub use vm::wasm_js::enable_wasm_js;
 pub use vm::{

@@ -107,7 +107,6 @@ pub struct NodeImage {
     assets: &'static EmbeddedModules,
     capabilities: crate::host::HostCapabilities,
     support: NativeImageSupport,
-    reaches_intl: bool,
     runs_wasm: bool,
     bootstrap: Option<&'static [u8]>,
 }
@@ -120,7 +119,6 @@ impl NodeImage {
         assets: &'static EmbeddedModules,
         capabilities: crate::host::HostCapabilities,
         support: NativeImageSupport,
-        reaches_intl: bool,
         runs_wasm: bool,
         bootstrap: Option<&'static [u8]>,
     ) -> Self {
@@ -129,7 +127,6 @@ impl NodeImage {
             assets,
             capabilities,
             support,
-            reaches_intl,
             runs_wasm,
             bootstrap,
         }
@@ -152,7 +149,7 @@ impl quench_runtime::native_link::ImageHost for NodeImage {
             .with_exec_argv(Vec::new())?
             .with_embedded_modules(self.assets)
             .with_native_programs(resolver);
-        enable_optional_layers(self.support, self.reaches_intl, self.runs_wasm);
+        enable_optional_layers(self.support, self.runs_wasm);
         execute_native_with_teardown(
             host,
             entry,
@@ -165,13 +162,10 @@ impl quench_runtime::native_link::ImageHost for NodeImage {
 
 /// Installs the optional layers an image links, each only where its program can reach it: the
 /// source frontend, wherever the support allows dynamic source, so the program may compile what it
-/// loads; the Intl and Temporal layer; the WebAssembly frontend.
-fn enable_optional_layers(support: NativeImageSupport, reaches_intl: bool, runs_wasm: bool) {
+/// loads; the WebAssembly frontend.
+fn enable_optional_layers(support: NativeImageSupport, runs_wasm: bool) {
     if support.allows_dynamic_source() {
         crate::host::enable_dynamic_source();
-    }
-    if reaches_intl {
-        quench_runtime::install_intl();
     }
     if runs_wasm {
         crate::host::enable_wasm();
