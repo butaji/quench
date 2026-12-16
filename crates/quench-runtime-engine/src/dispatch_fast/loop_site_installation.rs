@@ -109,27 +109,39 @@ pub(super) fn install_loop_sites<'live>(
     finish_sites(records, sites)
 }
 
-/// The loop site of each backward jump that the jump row and the fusion rules admit (`site_record`).
+/// The loop site of each loop's furthest backward jump that the jump row and the fusion rules admit
+/// (`site_record`). A nearer backward jump to the same header (a `continue`) stays a plain jump of that
+/// loop: the header's region, code and memo are one (`LoopSite::region_in`, `LoopSite::code_id`), and the
+/// furthest jump spans the whole loop, so a site at a nearer one would publish a region of part of it.
 fn collect_loop_sites<'live>(
     ctx: &SiteContext<'_>,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
 ) -> Vec<(usize, LoopSite)> {
     let table_entries = branch_table_entry_records(ctx.decoded);
-    (0..ctx.records.len())
+    let mut latched = quench_runtime::bitset::BitSet::new(ctx.decoded.len());
+    let mut sites: Vec<(usize, LoopSite)> = (0..ctx.records.len())
+        .rev()
         .filter_map(|pc| {
             let rows = crate::jit_routes::loop_rows_in_lane(ctx.decoded[pc].op() as usize)?;
-            // An unconditional jump closes a loop where it decodes to the plain jump; a conditional one (its own step
-            // first, `row_jump`'s loop arm) wherever it jumps back.
-            let closes = ctx.decoded[pc].op().control_flow_layout().falls_through()
-                || quench_runtime::staged::meaning_facts::is_jump_operation(
-                    crate::compiled::decoded(ctx.decoded[pc]).as_ref(),
-                );
-            (ctx.records[pc].kind() == rows.plain.kind()
-                && closes
-                && !fused_into(ctx.records, ctx.decoded, &table_entries, pc))
+            (closes_loop(ctx, &table_entries, pc, rows)
+                && latched.insert(ctx.decoded[pc].jump_target() as usize))
             .then(|| (pc, site_record(ctx, live, pc, rows)))
         })
-        .collect()
+        .collect();
+    sites.reverse();
+    sites
+}
+
+/// Whether the backward jump at `pc` closes a loop: an unconditional jump where it decodes to the plain jump, a
+/// conditional one (its own step first, `row_jump`'s loop arm) wherever it jumps back, and no fused record runs it.
+fn closes_loop(ctx: &SiteContext<'_>, table_entries: &InstructionSet, pc: usize, rows: LoopRows) -> bool {
+    let closes = ctx.decoded[pc].op().control_flow_layout().falls_through()
+        || quench_runtime::staged::meaning_facts::is_jump_operation(
+            crate::compiled::decoded(ctx.decoded[pc]).as_ref(),
+        );
+    ctx.records[pc].kind() == rows.plain.kind()
+        && closes
+        && !fused_into(ctx.records, ctx.decoded, table_entries, pc)
 }
 
 fn fused_into(

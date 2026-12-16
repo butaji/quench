@@ -387,7 +387,9 @@ pub(super) fn holder_constant<S: ArenaStage>(
     Some(stage.imm_word(value))
 }
 
-/// `IcOp::LoadPrototypeSlot` of the record at `record`.
+/// `IcOp::LoadPrototypeSlot` of the record at `record`: a prototype's extras keep its values, inline in them or in the
+/// arena run they name (`Heap::holder_property_get_flat`, `Object::extras_storage_start`); a record without extras
+/// misses.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
 pub(super) fn prototype_slot<S: ArenaStage>(
@@ -397,9 +399,6 @@ pub(super) fn prototype_slot<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = holder.record();
-    let inline = inline_storage(stage, record);
-    let in_arena = stage.not(inline);
-    stage.guard(in_arena, miss)?;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         record,
@@ -410,14 +409,16 @@ pub(super) fn prototype_slot<S: ArenaStage>(
     let pointer = extras_record(stage, payload);
     let present = stage.ne_imm(pointer, 0u32);
     stage.guard(present, miss)?;
+    // Both bases are addresses only: the one the storage form selects is read.
     let start = stage.load_u32(
         Region::Payload.mutable(),
         pointer,
         OBJECT.extras_arena_start_offset as i32,
     );
     let run = arena_run(stage, start);
-    {
-        let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
-        Some(stage.load_site(Region::ObjectSlots.mutable(), run, offset))
-    }
+    let values = stage.add_imm(pointer, OBJECT.extras_inline_values_offset as u64);
+    let inline = inline_storage(stage, record);
+    let base = stage.select(inline, values, run);
+    let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
+    Some(stage.load_site(Region::ObjectSlots.mutable(), base, offset))
 }

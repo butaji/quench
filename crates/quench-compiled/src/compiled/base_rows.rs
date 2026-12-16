@@ -116,8 +116,9 @@ pub enum Heap {
     IcGet,
     /// The inline-cache read of the slot the receiver's prototype holds (`ic_rows`, `IC_GET_HOLDER_ROW`): the object
     /// register above the destination in hole 0 is of the exact shape in hole 2, its prototype of the exact shape in
-    /// hole 3, and the prototype's arena slot at byte offset hole 4 goes to the destination; any other receiver leaves.
-    /// One arm of a polymorphic read (`base_region::plan::holder_arms`).
+    /// hole 3, and the prototype's slot at byte offset hole 4 (inline in its extras or in their arena run) goes to the
+    /// destination; any other receiver leaves.
+    /// The row of a polymorphic read (`Decoded::arms`), and one arm of it (`base_region::plan::read_arms`).
     IcGetHolder,
     /// The inline-cache store of the value (hole 1) into that slot of the object register (hole 0),
     /// the atom, shape and slot byte offset in holes 2 to 4, past the store gate (`int`: an int32

@@ -140,20 +140,21 @@ impl ResidualProgram {
     /// eval's slots may stand for its caller's vars, so none is.
     #[inline]
     pub fn root_slot_is_own_binding(&self, slot: usize) -> bool {
-        let Some(root) = self.functions.first() else {
-            return false;
-        };
         match self.kind {
-            ProgramKind::Script => root.slot_declaration(slot).binds_alone(),
-            ProgramKind::Module => {
-                self.module_imports.is_empty() || !self.root_slot_is_import(root, slot)
-            }
+            ProgramKind::Module => self.module_imports.is_empty() || !self.root_slot_is_import(slot),
+            ProgramKind::Script => self
+                .functions
+                .first()
+                .is_some_and(|root| root.slot_declaration(slot).binds_alone()),
             ProgramKind::Eval | ProgramKind::Wasm => false,
         }
     }
 
-    /// Whether a module import binds root `slot` of `root` (its local name is an import's).
-    fn root_slot_is_import(&self, root: &Function, slot: usize) -> bool {
+    /// Whether a module import binds root `slot` (its local name is an import's).
+    fn root_slot_is_import(&self, slot: usize) -> bool {
+        let Some(root) = self.functions.first() else {
+            return true;
+        };
         root.local_atoms.get(slot).is_none_or(|atom| {
             let name = &self.atoms[atom.index()];
             self.module_imports.iter().any(|import| import.local == *name)

@@ -30,6 +30,9 @@ pub struct Frame<'a> {
 /// where the instruction names a field no rename covers.
 /// The callee instruction `plain` over the caller's registers, with `this` taken from the call's receiver.
 fn this_or_renamed(plain: WideInstruction, frame: &Frame<'_>) -> Option<WideInstruction> {
+    if let Some(kept) = kept_nested_read(plain, frame) {
+        return Some(kept);
+    }
     match plain.op() {
         Op::LoadThis => Some(crate::staged::meaning::move_instruction(
             (frame.register)(plain.result_register()),
@@ -105,6 +108,19 @@ fn complete(
     if jumps {
         out.push(WideInstruction::new(Op::Jump, 0, 0, 0, frame.continuation));
     }
+}
+
+/// A nested field lookup (`FieldLookup::Site`) with only its result register renamed: its base is the program's field
+/// site's, not an operand, so the splicing tier renames that base itself (`Frame::register`, or `Frame::this` for a
+/// `this` base); none for any other instruction, or a result with flags.
+fn kept_nested_read(plain: WideInstruction, frame: &Frame<'_>) -> Option<WideInstruction> {
+    let nested = plain.op().immediate_role() == ImmediateRole::FieldLookup
+        && plain.b() == FieldBase::NESTED
+        && plain.result_flags() == 0;
+    nested.then(|| {
+        let result = (frame.register)(plain.result_register());
+        WideInstruction::new(plain.op(), result.raw(), plain.b(), plain.c(), plain.imm())
+    })
 }
 
 /// The store through a register that a store through `this` is (`SetThisField` → `SetField`).

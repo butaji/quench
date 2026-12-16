@@ -141,7 +141,7 @@ pub(super) fn load_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>>
     destination: Register,
     slot: u16,
 ) -> Step<S::Word, F::Control> {
-    let Some((storage, fact)) = frame.environment(stage) else {
+    let Some((storage, fact)) = frame.environment(stage, slot) else {
         return by_host(
             stage,
             frame,
