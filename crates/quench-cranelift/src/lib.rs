@@ -9,6 +9,7 @@ mod calls;
 mod clif;
 mod compile;
 mod control;
+mod entry;
 mod machine;
 mod memory;
 pub mod sink;
@@ -17,4 +18,5 @@ mod values;
 
 pub use clif::{Clif, Edges};
 pub use compile::{HostIsaError, host_isa, lower};
+pub use entry::{Successor, entry};
 pub use sink::Sink;
