@@ -5,16 +5,19 @@
 # ordered within runtime and feature groups by how many corpus programs execute it,
 # then by exactly which, then first
 # appearance (symbol-order --sets), after the block a cold or warm start
-# executes (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
+# executes (between quench_start_text_begin and quench_start_text_end). Each JS program is profiled twice, with an empty compile
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
-# usage: tools/link-order.sh [--start-only|--lua-only] [BINARY [HOST]]   (default: target/experiment/quench)
+# usage: tools/link-order.sh [--start-only|--lua-only|--lua-run-only] [BINARY [HOST]]   (default: target/experiment/quench)
 #   --start-only retrains only the start's block and keeps the order's corpus part as it is
 #   (a minute, not the corpus's half hour): for code changes on the start path.
 #
 #   --lua-only refreshes the shared order from a Lua-capable binary, preserving
 #   the previously trained combined CLI spans. No npm install is needed.
+#
+#   --lua-run-only refreshes the Lua execution paths after the startup spans.
+#   It needs only the CLI and retains the remaining embedding and JS order.
 #
 # Corpus: the interpreter curriculum, the numbered micros, Node library modules compiled
 # without running, tools/layout-corpus/rt-*.js and npm-*.js (packages from its package-lock.json,
@@ -28,7 +31,7 @@ cd "$root_dir"
 source tools/lib/layout.sh
 training=full
 case ${1:-} in
-    --start-only|--lua-only) training=$1; shift ;;
+    --start-only|--lua-only|--lua-run-only) training=$1; shift ;;
 esac
 target="$LAYOUT_DIR"
 if [[ $training == --lua-only && $# == 0 ]]; then
@@ -94,6 +97,38 @@ rm -rf "$start"
 mkdir -p "$start/bin" "$start/home" "$start/profiles"
 cp "$binary" "$start/bin/quench"
 start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
+# Profile execution at both depths. The interpreter and compiler share
+# paths, so order by the set of (mode, program) pairs touching each symbol.
+# Keep the interpreter-only startup spans independent of JIT compilation.
+for program in tools/layout-corpus/rt-*.lua; do
+    for mode in no-jit default; do
+        flags=()
+        if [[ $mode == no-jit ]]; then flags=(--no-jit); fi
+        profile="$start/lua-run-$mode-${program##*/}.out"
+        env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
+            valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+            --cachegrind-out-file="$profile" "$start/bin/quench" "${flags[@]}" "$program" \
+            >"$start/$mode.stdout" 2>"$profile.log" || { cat "$profile.log" >&2; exit 1; }
+        [[ -s $profile ]] || { echo "missing Lua profile: $profile" >&2; exit 1; }
+    done
+    cmp "$start/no-jit.stdout" "$start/default.stdout" || {
+        echo "Lua layout training modes disagree on $program" >&2
+        exit 1
+    }
+done
+"$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
+if [[ $training == --lua-run-only ]]; then
+    source tools/lib/layout-symbols.sh
+    grep -qx quench_lua_start_text_end "$order"
+    {
+        sed '/^quench_lua_start_text_end$/q' "$order"
+        layout_symbols "" "$work/lua-run.order"
+        sed '1,/^quench_lua_start_text_end$/d' "$order"
+    } | awk '!seen[$0]++' >"$work/order"
+    mv "$work/order" "$order"
+    tools/check-link-order.sh "$binary" "$order" 0
+    exit
+fi
 if [ "$training" = --lua-only ]; then
     # Recover the two overlapping startup sets from their marks. The combined
     # CLI has entry points absent from a standalone link, so keep their membership.
@@ -137,14 +172,6 @@ start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --sm
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
 "$symbols" "$start/bin/quench" "$work/current-lua.order" --sets "$start/lua.out"
 cat "$work/previous-lua.order" "$work/current-lua.order" >"$work/lua.order"
-# A Lua program's run-time code (tools/layout-corpus/rt-*.lua) under --no-jit, packed after the
-# Lua start's span: the Lua frontend's interpreter paths, which the JavaScript corpus orders apart.
-for program in tools/layout-corpus/rt-*.lua; do
-    env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" valgrind --tool=cachegrind --cache-sim=no --demangle=no \
-        --smc-check=all --cachegrind-out-file="$start/lua-run-$(basename "$program" .lua).out" \
-        "$start/bin/quench" --no-jit "$program" >/dev/null 2>&1
-done
-"$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Match the embedding's own symbol table before unifying names across links.
 if [[ $# == 2 ]]; then
     host=$(realpath "$2")
