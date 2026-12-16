@@ -73,21 +73,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
             .map(Value::from_bits)
     }
 
-    /// `frame_local_step` out of line (`Frame::out_of_line`).
-    #[inline(never)]
-    pub(super) fn out_of_line_local_step(
-        &mut self,
-        step: LocalStep,
-        operand: Option<Register>,
-    ) -> Option<(u64, Boxing)> {
-        self.frame_local_step(step, operand)
-    }
-
     /// A slot of a selectively captured environment (`environment_slot_read`), or a non-initializing
     /// store to a slot the frame's whole-storage write declines (`environment_slot_write`), or a clone.
-    #[inline]
-    fn frame_local_step(
-        &mut self,
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn frame_local_step(
+        &self,
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(u64, Boxing)> {
@@ -116,7 +106,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// The clone of the environment the row's plan names. It defines no register; its word is a
     /// placeholder the row does not write.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
+    fn frame_environment_clone(&self, plan: u32) -> Option<(u64, Boxing)> {
         let EnvironmentClones { context, window } = self.clones?;
         // SAFETY: the running lane's context and register file, live for the row's step.
         unsafe { super::super::clone_environment_of(context, self.registers, window, plan) }

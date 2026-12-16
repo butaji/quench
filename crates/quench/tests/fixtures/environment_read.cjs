@@ -24,3 +24,17 @@ function mapped(value) {
 }
 mapped(1);
 mapped(2);
+
+// A captured parameter read directly in the owning frame must agree with
+// the closure even after the lane has settled on an environment row.
+function readBoth(value) {
+  const read = () => value;
+  arguments[0] = 2;
+  const linked = value + read();
+  delete arguments[0];
+  arguments[0] = 3;
+  return linked + value + read();
+}
+let checksum = 0;
+for (let i = 0; i < 1000; i++) checksum += readBoth(i);
+console.log(checksum);

@@ -497,3 +497,25 @@ fn captured_xor_needs_a_pure_callback_and_unchanged_index() {
     let write = js.replace("return each(", "receiver.limit=i; return each(");
     assert_eq!(count(solve_js(&write).1[1].as_ref().unwrap()), 0);
 }
+
+#[test]
+fn protected_literal_keeps_the_payload_and_observable_steps() {
+    use super::super::{Effect, effects};
+    let quiet = "local function probe() error('missing') end
+        local ok, message = pcall(probe, 'input')
+        print(ok, message)";
+    for (source, fold) in [
+        (quiet.to_owned(), true),
+        (quiet.replace("error(", "print('notice') error("), false),
+        (quiet.replace("error(", "_G.saved=1 error("), false),
+    ] {
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let status = effects(root).any(|e| matches!(e, Effect::Constant(v) if v == quench_runtime::Value::FALSE));
+        assert_eq!(status, fold, "{source}");
+        if fold {
+            assert!(effects(root).any(|e| matches!(e, Effect::Literal(_))));
+            assert!(!effects(root).any(|e| matches!(e, Effect::Direct(_))));
+        }
+    }
+}

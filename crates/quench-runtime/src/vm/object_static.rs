@@ -121,17 +121,17 @@ impl Vm {
                 args.get(1).copied().unwrap_or(Value::UNDEFINED),
             ),
             Native::ObjectHasOwn => self.object_has_own_call(p, args),
-            Native::ObjectIs => {
-                let left = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let right = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-                Ok(if self.same_value(left, right) {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                })
-            }
+            Native::ObjectIs => Ok(self.object_is(args)),
             _ => return None,
         })
+    }
+
+    /// `Object.is(left, right)`: SameValue of its first two arguments. Runs no guest code.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn object_is(&self, args: &[Value]) -> Value {
+        let left = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let right = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        if self.same_value(left, right) { Value::TRUE } else { Value::FALSE }
     }
 
     /// The `Object` natives that change extensibility or integrity, or test them. `None` for any
