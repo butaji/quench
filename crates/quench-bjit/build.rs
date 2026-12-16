@@ -137,8 +137,6 @@ const OOM_SCORE_STEP: usize = 40;
 const OOM_SCORE_FLOOR: usize = 850;
 /// The arguments of a flag with a value take two places (`Shard::key`).
 const FLAG_VALUE_STRIDE: usize = 2;
-/// The bytes of a relocation in a table's `relocs` field.
-const RELOC_ENTRY_BYTES: usize = 8;
 
 /// The prefix of an exit hole (`HOLE_EXIT<k>`) that precedes its index.
 const EXIT_PREFIX: usize = "EXIT".len();
@@ -439,7 +437,7 @@ type Rows = Vec<(String, TableRow)>;
 struct TableRow {
     code: Vec<u8>,
     hot_len: usize,
-    relocs: Vec<(u16, u8, u8, i32)>,
+    relocs: Vec<layout::Reloc>,
 }
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).

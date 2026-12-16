@@ -95,6 +95,30 @@ def short_source(work, stem, lang):
     return path
 
 
+def verify_xor_remainders(q, work, images):
+    """Exercise every tail length and nonzero seeds outside the timed samples."""
+    for a, b, seed in ((1, 4, 0), (2, 7, 0), (3, 8, -17), (65536, 65537, -17), (65538, 65539, 29)):
+        directory = work / f"tail-{a}"
+        directory.mkdir()
+        expected = []
+        for bound in (0, a, b):
+            total = seed
+            for counter in range(1, bound + 1):
+                total ^= counter
+            expected.append(f"{total}\n")
+        for lang in images:
+            name = f"xor.{lang}"
+            source = (FIXTURES / name).read_text()
+            (directory / name).write_text(source.replace("2000000", str(a)).replace("999998", str(b))
+                                          .replace("total = 0", f"total = {seed}"))
+            image = directory / f"xor-{lang}"
+            seconds, reason = build(q, "xor", lang, image, directory)
+            if seconds is None:
+                raise RuntimeError((image, reason))
+            for args, result in zip(((), ("run",), ("run", "alt")), expected, strict=True):
+                checked([image, *args], result)
+
+
 def verify(q, stem, images, work, full):
     cpp = work / f"{stem}-short"
     if not full:
@@ -123,6 +147,8 @@ def verify(q, stem, images, work, full):
                 checked([images[lang], *args], expected)
                 if not full:
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
+    if stem == "xor":
+        verify_xor_remainders(q, work, images)
     return failures
 
 

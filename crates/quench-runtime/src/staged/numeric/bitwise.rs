@@ -4,6 +4,20 @@
 use super::super::{Float64, Int32};
 use super::*;
 
+/// Residual form of a proved int32 AND. Share the bitwise word and result rules.
+#[inline(always)]
+pub(super) fn masked<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S, frame: &mut F, destination: Register, source: Register, mask: i32,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let Some(value) = int32_word(stage, frame, Operand::register(source), miss) else {
+        return Step::Unresolved;
+    };
+    let bits = Int32::constant(stage, mask);
+    let result = stage.int_bitwise(NumberBitwise::And, value.word(), bits.word());
+    define_int(stage, frame, destination, result)
+}
+
 /// The mask of an int32 shift count's bits: 31.
 const SHIFT_COUNT_MASK: u64 = 31;
 

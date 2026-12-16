@@ -357,6 +357,9 @@ fn unary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     operation: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     match operation {
+        NumberOperation::Mask { destination, source, mask } => {
+            gated!(KIND, kind::Bitwise_, bitwise::masked(stage, frame, destination, source, mask))
+        }
         NumberOperation::IncDec(op) => {
             gated!(KIND, kind::IncDec_, increment(stage, frame, op))
         }

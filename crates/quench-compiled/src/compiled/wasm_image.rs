@@ -10,6 +10,7 @@ use super::*;
 use crate::aot_image::Symbol;
 use crate::compiled::wasm_callable::settle_set;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::dense_map::find_or_push;
 /// The bytes an absolute relocation writes: one 64-bit word.
 const RELOC_WORD_BYTES: usize = 8;
 
@@ -138,22 +139,15 @@ fn entry_cell_word(
     symbols: &std::cell::RefCell<Vec<Symbol>>,
     callee: usize,
 ) -> Option<u64> {
-    callable
-        .contains(callee)
-        .then(|| intern_symbol(symbols, Symbol::EntryCell(callee as u32)))
-}
-
-/// The word of `symbol` in the image's symbol table `symbols`, added at the end where it is new.
-fn intern_symbol(symbols: &std::cell::RefCell<Vec<Symbol>>, symbol: Symbol) -> u64 {
-    let mut symbols = symbols.borrow_mut();
-    let at = symbols
-        .iter()
-        .position(|known| *known == symbol)
-        .unwrap_or_else(|| {
-            symbols.push(symbol);
-            symbols.len() - 1
-        });
-    SYMBOL_WORDS + at as u64
+    callable.contains(callee).then(|| {
+        let symbol = Symbol::EntryCell(callee as u32);
+        let at = find_or_push(
+            &mut symbols.borrow_mut(),
+            |known| *known == symbol,
+            || symbol,
+        );
+        SYMBOL_WORDS + at as u64
+    })
 }
 
 /// Each named offset with the symbol its word names in `symbols`, or `None` where a word names

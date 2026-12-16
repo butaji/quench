@@ -39,14 +39,21 @@ fn starts_with_push(code: &[u8]) -> bool {
 
 /// Scan each three-byte window once for stack adjustment or a red-zone spill.
 pub(crate) fn has_stack_frame(code: &[u8]) -> bool {
-    starts_with_push(code)
-        || code.array_windows().any(|&bytes| {
-            let [modrm, sib, disp] = bytes;
-            matches!(bytes, SUB_RSP8 | SUB_RSP32)
-                || (modrm & RSP_DISP8_MODRM.0 == RSP_DISP8_MODRM.1
-                    && sib == RSP_ONLY_SIB
-                    && NEGATIVE_DISP8.contains(&disp))
-        })
+    if starts_with_push(code) {
+        return true;
+    }
+    let mut bytes = code;
+    while let &[modrm, sib, disp, ..] = bytes {
+        if matches!([modrm, sib, disp], SUB_RSP8 | SUB_RSP32)
+            || (sib == RSP_ONLY_SIB
+                && modrm & RSP_DISP8_MODRM.0 == RSP_DISP8_MODRM.1
+                && NEGATIVE_DISP8.contains(&disp))
+        {
+            return true;
+        }
+        bytes = &bytes[1..];
+    }
+    false
 }
 
 /// Whether the row ends with `jmp HOLE_NEXT`, or never continues to the next row: the

@@ -2,27 +2,11 @@
 //! can never index a register file or the other way round. Raw words cross
 //! only at encode/decode edges through `from_raw` / `raw`.
 
+use quench_edge::id::Atom as AtomFamily;
+use quench_edge::Id;
+
 /// An interned property or binding name.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Atom(u32);
-
-impl Atom {
-    #[inline]
-    pub const fn from_raw(word: u32) -> Self {
-        Self(word)
-    }
-
-    #[inline]
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
-
-    #[inline]
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+pub type Atom = Id<AtomFamily>;
 
 /// A frame register number.
 #[repr(transparent)]
@@ -60,4 +44,4 @@ impl From<Register> for i32 {
     }
 }
 
-quench_edge::dense_key!(Atom(u32), Register(u16));
+quench_edge::dense_key!(Register(u16));

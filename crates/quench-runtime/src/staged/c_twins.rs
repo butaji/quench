@@ -66,6 +66,7 @@ row_twins! {
         Arithmetic => kernel(int_add),
         Relation => kernel(cmp_int),
         RelationValue => kernel(cmp_dbl),
+        Mask => kernel(bitwise),
         Bitwise => kernel(bitwise),
         Remainder => kernel(int_mod),
         IncDec => kernel(inc_local),

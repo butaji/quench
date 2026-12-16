@@ -324,3 +324,36 @@ fn shared_capacity_reads_join_numeric_storage_only_for_their_own_sites() {
     let mixed = fields(&distinct);
     assert!(mixed.contains(&Int32) && mixed.contains(&Float64), "{mixed:?}");
 }
+
+#[test]
+fn xor_prefix_requires_an_isolated_unit_reduction() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/xor.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/xor.js");
+    let aligned = |body: &Solved| effects(body).any(|row| matches!(row, Effect::Align(_)));
+    let lua_proof = |source: &str| aligned(project(source)[0].as_ref().unwrap());
+    let js_proof = |source: &str| aligned(solve_js(source).1[1].as_ref().unwrap());
+    assert!(lua_proof(lua));
+    assert!(js_proof(js));
+    assert!(lua_proof(&lua.replace("total = 0", "total = -17")));
+    for (from, to) in [
+        ("1, n", "2, n"),
+        ("1, n", "1, n, 2"),
+        ("total ~ i", "total + i"),
+        ("total ~ i", "total ~ (i+1)"),
+        ("2000000", "12.5"),
+        ("2000000", "-1"),
+    ] {
+        assert!(!lua_proof(&lua.replace(from, to)), "{to}");
+    }
+    for (from, to) in [
+        ("i = 1", "i = 2"),
+        ("i <= n", "i < n"),
+        ("++i", "i+=2"),
+        ("total ^= i", "total += i"),
+        ("total ^= i", "{ total ^= i; console.log(i); }"),
+        ("2000000", "2147483647"),
+    ] {
+        assert!(!js_proof(&js.replace(from, to)), "{to}");
+    }
+}

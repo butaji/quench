@@ -298,7 +298,7 @@ impl Flow<'_> {
                 | Effect::Constant { .. }
                 | Effect::Choice { .. }
                 | Effect::Recognize { .. }
-                | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Trips(_)
+                | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Align(_) | Effect::Trips(_)
                 | Effect::Predicate(_) | Effect::TakeFirst(_)
                 | Effect::Literal { .. }
                 | plain_effects!(),

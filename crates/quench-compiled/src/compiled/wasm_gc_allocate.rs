@@ -17,7 +17,7 @@
 use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm,
-    finish_callout, refresh_wasm_gc_records,
+    refresh_wasm_gc_records, write_result,
 };
 use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, Register, WideInstruction};
@@ -205,15 +205,8 @@ pub(super) unsafe extern "C" fn gc_allocate(
     let allocated = allocating_bits(vm, program, env, instruction, &values);
     // SAFETY: as above; the allocation may have reserved the record range.
     refresh_wasm_gc_records(unsafe { &mut *context }, vm);
-    match allocated {
-        Ok(bits) => {
-            // SAFETY: the emitted code gives `out` a word of its own for this call.
-            unsafe { *out = bits };
-            0
-        }
-        // SAFETY: compiled code passes the context of its call.
-        Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
-    }
+    // SAFETY: compiled code passes the context of its call.
+    unsafe { write_result(&mut *context, out, allocated) }
 }
 
 /// The interpreter's step of an allocating `instruction` over `operands` (each register's Value),
@@ -267,15 +260,8 @@ pub unsafe extern "C" fn allocate_frame(
     let allocated = allocating_bits(vm, program, env, instruction, &operands);
     // SAFETY: as above; the allocation may have reserved the record range.
     refresh_wasm_gc_records(unsafe { &mut *context }, vm);
-    match allocated {
-        Ok(bits) => {
-            // SAFETY: the row gives `out` a word of its own for this call.
-            unsafe { *out = bits };
-            0
-        }
-        // SAFETY: compiled code passes the context of its call.
-        Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
-    }
+    // SAFETY: compiled code passes the context of its call.
+    unsafe { write_result(&mut *context, out, allocated) }
 }
 
 /// The operands `descriptor` names, each with its register and its value read from `frame`.

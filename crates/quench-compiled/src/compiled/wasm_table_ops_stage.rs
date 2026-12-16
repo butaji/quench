@@ -7,7 +7,7 @@
 //! so the two tiers share the rule (`staged::wasm_table_ops`).
 
 use super::wasm_op_walk::{TableSink, table};
-use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
+use super::{CallContext, Emitter, Kind, Slot, Vm, write_result};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::WideInstruction;
@@ -53,14 +53,8 @@ pub unsafe extern "C" fn table_op_callout(
     let environment = context.env;
     let memory = context.memory;
     let result = table_op_result(vm, environment, memory, request, a, b, c, value);
-    match result {
-        Ok(word) => {
-            // SAFETY: the emitted code gives `out` a stack word of its own for this call.
-            unsafe { *out = word };
-            0
-        }
-        Err(error) => finish_callout(context, Ok(Err(error))),
-    }
+    // SAFETY: `context` is this callout's live context and `out` its result word.
+    unsafe { write_result(context, out, result) }
 }
 
 /// The result of the table or segment operation `request` on `vm`, with its operands from the

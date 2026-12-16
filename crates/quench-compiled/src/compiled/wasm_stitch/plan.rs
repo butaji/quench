@@ -14,11 +14,7 @@ use quench_runtime::wasm::integer::I64UnaryOperator as Unary;
 
 /// What one instruction places: a row of the library or a routine, its holes and the instruction
 /// its taken successor is.
-pub(super) struct Planned {
-    pub(super) stencil: &'static str,
-    pub(super) holes: [u64; HOLES],
-    pub(super) taken: Option<Target>,
-}
+pub(super) type Planned = stitcher::Planned<&'static str, Target>;
 
 /// Where a row's taken successor is: an instruction's first row, or a row of the same
 /// instruction (a table's search).
@@ -26,6 +22,16 @@ pub(super) struct Planned {
 pub(super) enum Target {
     Pc(usize),
     Row(usize),
+}
+
+/// A row index: an instruction's first row, else the row (`flatten_rows` made it the function's).
+impl stitcher::Resolve<[usize]> for Target {
+    fn resolve(self, first: &[usize]) -> usize {
+        match self {
+            Target::Pc(pc) => first[pc],
+            Target::Row(row) => row,
+        }
+    }
 }
 
 pub(super) fn row(code: WasmCode, holes: [u64; 3], taken: Option<usize>) -> Planned {

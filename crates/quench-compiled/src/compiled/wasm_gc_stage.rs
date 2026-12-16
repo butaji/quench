@@ -14,7 +14,7 @@
 
 use super::wasm_op_walk::{GcSink, gc};
 use super::wasm_stage::infallible;
-use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
+use super::{CallContext, Emitter, JsError, Kind, Value, finish_callout};
 use quench_runtime::staged::emitted_words;
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
