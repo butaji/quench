@@ -78,8 +78,6 @@ pub struct JsStepHead<V> {
     /// properties reads as the object records' are (`RecordSpace::Function`).
     pub function_mark_blocks: usize,
     pub function_mark_block_count: usize,
-    /// The empty string's word, which a function's inferred name replaces (`staged::naming`).
-    pub empty_string: u64,
     /// The word of the storage the running lane body's environment-owned locals live in, which its
     /// environment rows read through (`staged::environment::environment_slot`).
     pub environment_storage: u64,
@@ -96,9 +94,6 @@ pub struct JsStepHead<V> {
     pub empty_array_layout: u64,
     pub empty_array_payload: u64,
     pub empty_array_proto: u64,
-    /// The base of the heap's one-unit ASCII strings (`Heap::ascii_unit_strings_base`), which a
-    /// `charAt` row indexes by unit (`staged::builtins::char_at_ascii`); zero where absent.
-    pub ascii_unit_strings: usize,
     /// The address of the thread's armed array proofs word (`heap::array_proofs::armed_proofs_address`).
     /// Its word is nonzero while a lane run's proofs are armed, which a row that shrinks an array's
     /// backing must miss on: it cannot retire them. Read at every use, so never stale.

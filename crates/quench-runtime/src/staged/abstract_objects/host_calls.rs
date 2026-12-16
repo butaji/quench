@@ -6,6 +6,7 @@ use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_word::AbstractWord;
 use crate::staged::host_rows::HostRow;
 use crate::staged::program_set::ProgramSet;
+use quench_edge::Lattice;
 
 impl AbstractFrame {
     /// A host call of `callee` made by the body of global function `source`, whose file numbers its rows.
@@ -101,19 +102,31 @@ fn return_window(
     Some((effect, first))
 }
 
-/// `assert(first, ...)` returns its whole argument window when `first` holds. An alias accounts
-/// for both channels only when the window contains exactly one value; a longer window keeps its
-/// first two positions as a return window, and releases the rest as `return_window` does.
+/// `assert(first, ...)` returns its whole argument window when `first` holds, raises its message when it does not, and
+/// otherwise keeps both outcomes as one row (`Effect::Assert`).
 fn returned_argument(
     stage: &mut Abstract,
     program: &ResidualProgram,
     site: &Invocation,
     args: &[Slot],
 ) -> Option<(Effect, Slot)> {
-    let (first, rest) = args.split_first()?;
-    if !first.presence().known()? {
-        return None;
+    let first = args.first()?;
+    match first.presence().known() {
+        Some(true) => held_argument(stage, program, site, args),
+        Some(false) => raise(stage, args),
+        None => undecided_argument(program, site, args),
     }
+}
+
+/// `assert` whose first argument holds: an alias accounts for both channels only when the window contains exactly one
+/// value; a longer window keeps its first two positions as a return window, and releases the rest as `return_window` does.
+fn held_argument(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+) -> Option<(Effect, Slot)> {
+    let (first, rest) = args.split_first()?;
     let mut regs = site.arguments.registers(&program.method_arguments);
     let source = regs.next()?;
     let effect = match rest.first() {
@@ -122,6 +135,36 @@ fn returned_argument(
     };
     stage.release(rest.iter().copied());
     Some((effect, *first))
+}
+
+/// `assert` whose first argument's truthiness is undecided. Its result is that argument narrowed to its truthy part, and
+/// nothing is released: a falsy argument raises at run time. Only one message argument is kept as the second position of
+/// the result window; a longer window is not decided here.
+fn undecided_argument(program: &ResidualProgram, site: &Invocation, args: &[Slot]) -> Option<(Effect, Slot)> {
+    let (first, rest) = args.split_first()?;
+    if rest.len() > 1 {
+        return None;
+    }
+    let mut regs = site.arguments.registers(&program.method_arguments);
+    let source = regs.next()?;
+    let message = match rest.first() {
+        Some(_) => Some(regs.next()?),
+        None => None,
+    };
+    let narrowed = Slot { value: first.value, ty: truthy_part(first.ty) };
+    Some((Effect::Assert { source, message }, narrowed))
+}
+
+/// The part of `ty` that is truthy: nullish and `false` removed. Where `ty` may be a boolean, that boolean may be `true`,
+/// so the boolean stays in the type.
+fn truthy_part(ty: Type) -> Type {
+    let boolean = Type::language(ValueType::Boolean);
+    let truthy = ty.meet(Type::NULLISH.join(boolean).complement_languages());
+    if ty.meet(boolean) == Type::NEVER {
+        truthy
+    } else {
+        truthy.join(boolean)
+    }
 }
 
 impl AbstractFrame {

@@ -181,18 +181,24 @@ impl Proof<'_> {
         {
             return None;
         }
+        // Code between the join and the copy may branch, as long as every branch goes forward and lands no later than
+        // the copy: then every path from the join reaches the copy with `result` untouched.
+        let mut reach = present;
         for pc in present..code.len() {
             let ins = code[pc];
             let (reads, writes) = self.access(pc);
             if reads.contains((result).index()) {
-                return (ins.op() == Op::Move && ins.register_b() == result).then_some(pc);
+                return (ins.op() == Op::Move && ins.register_b() == result && reach <= pc).then_some(pc);
             }
+            let successors = crate::bytecode::instruction_successors(pc, ins);
             if writes.contains((result).index())
                 || ins.returns_from_frame()
-                || crate::bytecode::instruction_successors(pc, ins).as_slice() != [pc + 1]
+                || successors.is_empty()
+                || successors.iter().any(|&next| next <= pc)
             {
                 return None;
             }
+            reach = successors.iter().fold(reach, |far, &next| far.max(next));
         }
         None
     }
