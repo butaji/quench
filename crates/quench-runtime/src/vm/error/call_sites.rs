@@ -8,12 +8,17 @@ mod source;
 impl Vm {
     pub(super) fn error_call_site_array(
         &mut self,
+        program: &ResidualProgram,
         records: &[CallSiteRecord],
     ) -> Result<Value, JsError> {
+        let intrinsics = match records {
+            [] => None,
+            _ => self.call_site_intrinsics(program)?,
+        };
         let mut roots = Vec::with_capacity(records.len());
         let mut sites = Vec::with_capacity(records.len());
         for record in records {
-            let site = self.alloc_call_site_object(record);
+            let site = self.alloc_call_site_object(record, intrinsics);
             let root = self.heap.root(site);
             roots.push(root);
             sites.push(self.heap.root_value(root).unwrap());
@@ -25,18 +30,16 @@ impl Vm {
         Ok(array)
     }
 
-    fn alloc_call_site_object(&mut self, record: &CallSiteRecord) -> Value {
-        let intrinsics = self
-            .realm
-            .intrinsics
-            .error_intrinsics
-            .get(&self.realm.globals)
-            .copied();
+    fn alloc_call_site_object(
+        &mut self,
+        record: &CallSiteRecord,
+        intrinsics: Option<CallSiteIntrinsics>,
+    ) -> Value {
         let mut object = Self::empty_object(
-            intrinsics.map_or(self.proto.object, |entry| entry.call_site_prototype),
+            intrinsics.map_or(self.proto.object, |entry| entry.prototype),
         );
         if let Some(intrinsics) = intrinsics {
-            self.capture_constructed_name(&mut object, intrinsics.call_site_constructor, true);
+            self.capture_constructed_name(&mut object, intrinsics.constructor, true);
         }
         let site = self.heap.alloc_object(object);
         self.heap

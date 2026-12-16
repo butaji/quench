@@ -119,11 +119,12 @@ impl Vm {
                     intrinsics.constructor,
                     intrinsics.stack_getter,
                     intrinsics.stack_setter,
-                    intrinsics.call_site_constructor,
-                    intrinsics.call_site_prototype,
                 ]
                 .into_iter()
                 .chain(intrinsics.host_formatter)
+                .chain(intrinsics.call_sites.into_iter().flat_map(|sites| {
+                    [sites.constructor, sites.prototype]
+                }))
             },
         ));
     }
