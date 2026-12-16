@@ -298,6 +298,25 @@ fn register(
     Ok(job)
 }
 
+/// Checks a job's mode, builds its request and registers it: `build` returns the fields its
+/// record keeps beside the mode, and the native request.
+#[cfg(quench_openssl_provider)]
+fn create_job(
+    c: &mut Context<'_>,
+    job: RootId,
+    mode_arg: RootId,
+    resource_type: &str,
+    build: impl FnOnce(
+        &mut Context<'_>,
+        u32,
+    ) -> Result<(Vec<(&'static str, RootId)>, NativeRequest), RootedError>,
+) -> Result<RootId, RootedError> {
+    let mode = job_mode(c, mode_arg)?;
+    let (mut fields, request) = build(c, mode)?;
+    fields.insert(0, ("mode", mode_arg));
+    register(c, job, &fields, resource_type, Some(request))
+}
+
 /// Records the native request of a job that is configured for the OpenSSL provider.
 #[cfg(quench_openssl_provider)]
 fn configure_job(
