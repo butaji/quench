@@ -24,6 +24,10 @@ impl<'a> Quiet<'a> {
         Self { context, builders }
     }
 
+    pub(super) fn builds(&self, id: usize) -> bool {
+        self.builders.contains(id)
+    }
+
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.returns_from_frame() || ins.writes_current_this() { return false }
         match (ins.op(), row.effect) {

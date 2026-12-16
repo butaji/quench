@@ -276,6 +276,7 @@ impl<'a> Flow<'a> {
         let end = range.end;
         let owner = self.owner();
         let mut control = None;
+        let mut reaching = super::abstract_program::Reaching::default();
         for pc in range {
             self.induction.refine_sum(pc, frame);
             self.begin_pc(frame, pc);
@@ -294,6 +295,11 @@ impl<'a> Flow<'a> {
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
+            if let Some(Some(row)) = self.before.get(pc)
+                && let Some((store, dst)) = reaching.step(self.stage.get_mut(), pc, self.code[pc], row)
+            {
+                frame.slots[dst.index()] = store.child;
+            }
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));

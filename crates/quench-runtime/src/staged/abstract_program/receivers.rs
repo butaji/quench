@@ -62,13 +62,17 @@ impl Initializer {
         Some(Self { site, parent, fields: Vec::new() })
     }
 
+    pub(super) fn owns(&self, stage: &Abstract, source: u32, pc: usize) -> bool {
+        matches!(stage.sites[self.site as usize].0, Position::Construction(owner, at)
+            if (owner, at as usize) == (source, pc))
+    }
+
     #[cold]
     pub(super) fn read(
         &self, stage: &Abstract, source: u32, pc: usize, result: Register, read: &Snapshot,
     ) -> Option<(Slot, Site, Atom)> {
-        let Position::Construction(owner, at) = stage.sites[self.site as usize].0 else { return None };
         let Effect::Field { base, atom, access: Access::Read(..) } = read.effect? else { return None };
-        if (owner, at as usize) != (source, pc) || views::single(stage, base)? != self.site
+        if !self.owns(stage, source, pc) || views::single(stage, base)? != self.site
             || views::single(stage, read.slots[result.index()])? != self.site
         {
             return None;

@@ -6,8 +6,10 @@
 
 use rustc_hash::FxHashMap;
 
+mod rows;
 mod source;
-pub use source::{RowSource, tokens};
+pub use rows::RowSource;
+pub use source::tokens;
 
 #[path = "../../quench-runtime/src/fnv.rs"]
 pub mod fnv;
