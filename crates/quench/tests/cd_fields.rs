@@ -507,3 +507,42 @@ fn nested_reads_preserve_effects_and_identity() {
         assert_eq!(direct, retained, "{source}");
     }
 }
+
+#[test]
+fn empty_storage_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_empty.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_empty.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_empty.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_empty", js, lua, wasm, &cases);
+        let js = js.replace("this.storage = undefined", "this.storage = null");
+        let lua = lua.replace("{first_idx = 79}", "{first_idx = 79, storage = 7}");
+        let wasm = wasm.replace("(i32.const 4) (i32.const 0)", "(i32.const 4) (i32.const 7)");
+        check_reduction(cap, "present", &js, &lua, &wasm, &[("'run','alt'", 9, 0)]);
+    });
+}
+
+#[test]
+fn nullish_equality_preserves_kinds_and_negation() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    for (left, right, op, equal) in [
+        ("undefined", "undefined", "===", true),
+        ("null", "null", "===", true),
+        ("null", "undefined", "===", false),
+        ("undefined", "null", "!==", true),
+        ("undefined", "null", "==", true),
+        ("null", "undefined", "!=", false),
+    ] {
+        let js = format!("let a={left}, b={right}; if(a {op} b) console.log(1); else console.log(2);");
+        let program = Engine::specialize_module(&js, "absence.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let branches = root.before.iter().flatten().filter_map(|r| match r.effect {
+            Some(Effect::Branch(taken)) => Some(taken),
+            _ => None,
+        });
+        assert_eq!(branches.collect::<Vec<_>>(), [!equal], "{js}");
+    }
+}

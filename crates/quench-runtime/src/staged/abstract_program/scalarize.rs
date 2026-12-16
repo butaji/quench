@@ -107,7 +107,7 @@ pub(super) fn return_windows(solved: &mut [Option<Solved>]) {
 /// results has a complete set of observers in the solution.
 #[cold]
 pub(super) fn unobserved(
-    stage: &Abstract,
+    stage: &mut Abstract,
     program: &ResidualProgram,
     context: super::DecodeContext<'_>,
     solution: &mut super::Solution,
@@ -258,28 +258,36 @@ impl PrivateRead {
         stage.data_field(site, atom).then_some(Self { site, atom, reg })
     }
 
-    /// Only a definite initializer whose value agrees across every instance
-    /// can replace the read. An exact number is never nil, so the own
-    /// value shadows an index redirect. Even an unknown-key write revokes it.
-    fn initializer(&self, stage: &Abstract) -> Option<crate::Value> {
+    /// A nil cell does not shadow an index redirect. Ask the same lookup
+    /// that solved the row for its result after all parent writes converged.
+    fn initializer(&self, stage: &mut Abstract, row: &Snapshot) -> Option<crate::Value> {
         let key = (self.site, self.atom);
         if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
             return None;
         }
-        crate::staged::abstract_host::numbers::exact_number(*stage.objects.cells.get(&key)?)
+        let Effect::Field { base, .. } = row.effect? else { return None };
+        scalar_value(stage.named_load(base, self.atom))
     }
+}
+
+/// The same scalar facts suffice for a literal lookup and an own constructor store.
+pub(super) fn scalar_value(slot: Slot) -> Option<crate::Value> {
+    if slot.ty == Type::UNDEFINED {
+        return Some(crate::Value::UNDEFINED);
+    }
+    crate::staged::abstract_host::numbers::exact_number(slot)
 }
 
 /// Consume the converged cell before testing which initializers are still
 /// observed. Both named and indexed reads carry the same field proof.
 #[cold]
-fn literal_reads(stage: &Abstract, solution: &mut super::Solution) {
+fn literal_reads(stage: &mut Abstract, solution: &mut super::Solution) {
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         for (pc, row) in body.before.iter_mut().enumerate() {
             let Some(row) = row else { continue };
             let Some(read) = PrivateRead::of(stage, row) else { continue };
-            let Some(value) = read.initializer(stage) else { continue };
+            let Some(value) = read.initializer(stage, row) else { continue };
             row.effect = Some(Effect::Constant(value));
             solution.readers.retire_read(read.site, read.atom, (index, pc));
         }

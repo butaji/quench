@@ -228,6 +228,8 @@ pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
+    let operation = operation.exact_from(|operand| frame.integer_input(operand));
+    #[cfg(not(stencil_build))]
     let operation = frame.number_by_facts(operation);
     step_of::<kind::Any_, S, F>(stage, frame, operation)
 }

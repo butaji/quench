@@ -281,7 +281,7 @@ impl PrivateResult {
         if let Self::Constructed(receiver) = self {
             let read = body.before[pc + 1].as_ref()?;
             let (slot, parent, atom) = receiver.read(stage, body.source, pc, reg, read)?;
-            let effect = if let Some(value) = crate::staged::abstract_host::numbers::exact_number(slot) {
+            let effect = if let Some(value) = scalarize::scalar_value(slot) {
                 Effect::Constant(value)
             } else {
                 nested::consume(stage, readers, (program, source), body, (index, pc + 1), slot)?;
