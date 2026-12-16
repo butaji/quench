@@ -26,12 +26,20 @@ impl super::LoopSite {
         region: &crate::compiled::LoopRegion,
         crossing: quench_runtime::vm::engine_types::Crossing,
         backedges: u64,
+        exit: crate::compiled::LaneExit,
     ) {
-        self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
         note_executed(self.tiers.priors.costs.ir(loop_model::crossing_cost(crossing)));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
+        // A guard before the first backedge paid the crossing but finished
+        // no iteration. Keep the run and its exact recovery PC, and space
+        // retries like entry misses. A normal short loop can complete at zero.
+        if backedges == 0 && exit.is_guard_of(region) {
+            tier.weigh_declines(self.defer_retry());
+        } else {
+            self.declines_in_row.set(0);
+        }
         self.settle(region, &mut tier);
     }
 
@@ -46,13 +54,19 @@ impl super::LoopSite {
     /// since the last decline weigh as declined ones too: each took the site's backward jump
     /// and ran no iteration natively, so the site retires where it would retrying every entry.
     pub(crate) fn note_decline(&self, region: &crate::compiled::LoopRegion) {
+        let mut tier = self.tier.borrow_mut();
+        tier.weigh_declines(1 + self.defer_retry());
+        self.settle(region, &mut tier);
+    }
+
+    /// Schedule the next attempt and return the intervening skipped entries.
+    /// The caller already knows whether this attempt was a run or a decline.
+    fn defer_retry(&self) -> u32 {
         let before = self.declines_in_row.get();
         let declines = before.saturating_add(1);
         self.declines_in_row.set(declines);
         self.skipped_entries.set(backoff(declines));
-        let mut tier = self.tier.borrow_mut();
-        tier.weigh_declines(1 + backoff(before));
-        self.settle(region, &mut tier);
+        backoff(before)
     }
 
     /// Whether this entry passes to the interpreter untried, counting it off the backoff.
