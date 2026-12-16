@@ -24,6 +24,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use super::span::{self, Span};
 use super::{MAX_SMALL_BYTES, PAGE_BYTES};
 
 /// log2 of the smallest scratch class: the first power of two above `MAX_SMALL_BYTES`.
@@ -176,13 +177,10 @@ pub fn adopt() {
     if BASE.load(Ordering::Relaxed) == 0 {
         // SAFETY: a fresh anonymous mapping, faulted on first touch; the result is checked.
         let base = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
+            span::anon(
                 ARENA_BYTES,
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
+                libc::MAP_NORESERVE,
             )
         };
         if base != libc::MAP_FAILED {
@@ -214,7 +212,7 @@ pub(crate) fn applies(layout: Layout) -> bool {
 /// Whether `block` lies in the arena.
 pub(crate) fn owns(block: *const u8) -> bool {
     let base = BASE.load(Ordering::Relaxed);
-    base != 0 && (block as usize).wrapping_sub(base) < ARENA_BYTES
+    base != 0 && Span::new(base, ARENA_BYTES).contains(block)
 }
 
 /// A block for `layout` when this thread's requests of it come from the arena, else null.
