@@ -62,11 +62,17 @@ impl Origin {
         if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
         let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
-        if stage.bare.is_none() && make.op() != Op::Construct { return None }
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
         let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
         constants(args, code, rows, lookup_pc + 1, protected)?;
-        let site = receiver_site(stage, rows.get(lookup_pc)?.as_ref()?)?;
+        let row = rows.get(lookup_pc)?.as_ref()?;
+        let site = receiver_site(stage, row)?;
+        // Ordinary factories may bind only an own data method. A prototype
+        // lookup could invoke user code between construction and the call.
+        if stage.bare.is_none() && make.op() == Op::Call {
+            let Effect::Field { atom, .. } = row.effect? else { return None };
+            Store::own_literal(stage, site, atom)?;
+        }
         Some(Self { lookup: lookup_pc, producer, pc: start, site, receiver })
     }
 
@@ -350,9 +356,10 @@ impl<'a> Chain<'a> {
         let origin = Origin::bind(stage, &source.code, &body.before, &body.leaders, pc, call)?;
         if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
         let result = facts.results[origin.producer as usize].as_ref()?;
-        if !origin.private(stage, body, result) || origin.site != update.site { return None }
-        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
+        if origin.site != update.site { return None }
         let initial = facts.fresh[origin.producer as usize].as_ref();
+        if !origin.private(stage, body, result, initial) { return None }
+        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
         Some(Self { origin, method, pc, update, initial })
     }
 
@@ -393,11 +400,12 @@ impl<'a> Chain<'a> {
 }
 
 impl Origin {
-    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult) -> bool {
+    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult, initial: Option<&super::fresh::Fresh>) -> bool {
         match result {
+            observers::PrivateResult::Builder => matches!(initial,
+                Some(super::fresh::Fresh::Literal(site, _)) if *site == self.site),
             observers::PrivateResult::Literal(site) => *site == self.site,
             observers::PrivateResult::Constructed(init) => init.owns(stage, body.source, self.pc),
-            _ => false,
         }
     }
 }

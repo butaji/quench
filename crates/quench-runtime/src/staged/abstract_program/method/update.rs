@@ -120,5 +120,5 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
         }
     }
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
-    (value.ty == super::super::Type::UNDEFINED || super::super::fresh::exact_int(value).is_some()).then_some(())
+    (value.ty.is_subtype(super::super::Type::NULLISH) || super::super::fresh::exact_int(value).is_some()).then_some(())
 }

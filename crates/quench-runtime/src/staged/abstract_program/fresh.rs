@@ -90,6 +90,7 @@ impl Initial {
     }
 
     pub(super) fn value(&self, stage: &mut Abstract) -> Option<Slot> {
+        if self.slot.ty == Type::language(crate::ValueType::Null) { return Some(self.slot) }
         if self.slot.ty == Type::UNDEFINED {
             if stage.typed_table(self.site) && !stage.initially_absent(self.base, self.site, self.atom) { return None }
             return Some(super::super::abstract_objects::undefined());
