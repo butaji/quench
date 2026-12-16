@@ -48,8 +48,7 @@ impl LiteralRun {
     /// The finder of the run `required`, for a pattern that is that run.
     pub(crate) fn finder(&self, required: &[u32]) -> Option<&LiteralFinder> {
         self.whole.then(|| {
-            let Ok(finder) = self.finder.demand(required);
-            finder
+            self.finder.get(required)
         })
     }
 }

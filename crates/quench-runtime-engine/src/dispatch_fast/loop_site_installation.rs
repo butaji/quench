@@ -94,10 +94,7 @@ pub(super) fn install_loop_sites<'live>(
     // needs none, and every view under a loop tier had derived them (npm scenarios under
     // --jit: axios -3.6%, playwright -2.5% instructions).
     let masks = Lazy::<LiveRegisterMasks>::default();
-    let live = || {
-        let Ok(masks) = masks.demand(live);
-        *masks
-    };
+    let live = || *masks.get(live);
     let ctx = SiteContext {
         function_id,
         function,

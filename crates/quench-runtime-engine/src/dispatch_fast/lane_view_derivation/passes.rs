@@ -52,7 +52,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     ) -> Self {
         let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls, typed);
         // One function-wide fact, consulted per local load; it scans the whole body.
-        let kept_arguments = quench_stack::lazy::Lazy::new(());
+        let kept_arguments = quench_stack::lazy::Lazy::derived(Function::kept_arguments);
         let scanned = scan_records(facts.scan(&kept_arguments));
         Self {
             facts,

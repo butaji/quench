@@ -78,12 +78,11 @@ impl Regex {
 
     #[inline]
     pub(super) fn complete(&self) -> &CompleteMatcher {
-        let Ok(complete) = self.complete.demand((
+        self.complete.get((
             self.source.as_ref(),
             self.capture_names.as_slice(),
             self.flags,
-        ));
-        complete
+        ))
     }
 
     #[inline]

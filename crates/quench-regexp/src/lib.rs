@@ -257,8 +257,7 @@ impl CompleteMatcher {
 
     /// `required_wide`, built on first use.
     fn required_wide(&self) -> Option<&LiteralFinder> {
-        let Ok(finder) = self.required_wide.demand(&self.required_literal);
-        finder.as_ref()
+        self.required_wide.get(&self.required_literal).as_ref()
     }
 
     /// Lowers a parsed pattern whose capture names are `names`.
