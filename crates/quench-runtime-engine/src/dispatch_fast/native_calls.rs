@@ -130,7 +130,9 @@ const fn math_slot(row: u8) -> usize {
 #[cold]
 #[inline(never)]
 fn prove_native_identity(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
-    let proved = callee_is_native(vm, callee, native);
+    // The running realm's own native: a realm switch takes a new generation, which forgets
+    // every identity (`LaneStack::advance_generation`), so its rows skip the realm test.
+    let proved = callee_is_native(vm, callee, native) && vm.native_realm(callee) == vm.realm.globals;
     if proved {
         vm.lane_stack.resolved.native_identities.0[slot] = callee.to_bits();
     }
@@ -433,7 +435,8 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Ar
                 .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             return Some(value.to_bits());
         }
-        vm.in_place_native_value_inline(self.code, native, self.callee, receiver, args)
+        // The admitted identity proves the callee this realm's native (`prove_native_identity`).
+        vm.in_place_native_value_in_realm(self.code, native, self.callee, receiver, args)
             .map(Value::to_bits)
     }
 }
