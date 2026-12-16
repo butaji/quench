@@ -1,6 +1,7 @@
 //! Lane methods: a function's lane tier, its bodies, their history, statistics and dependencies.
 
 use super::*;
+use crate::vm::back_pressure::BackPressure;
 use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Runs, Unit};
@@ -308,6 +309,9 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
+    /// The leaves and completions at the body's last leave weighing (`LaneView::leave_window`), reset with the body's
+    /// evidence at each publication.
+    pub pressure: BackPressure,
 }
 
 /// A view's lane-body report facts, which only a diagnostics run keeps

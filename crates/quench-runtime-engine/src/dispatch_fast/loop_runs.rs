@@ -72,12 +72,12 @@ impl super::LoopSite {
     /// every run leaves at once) retires within a doubling, and a paying one costs a compare per run.
     fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
-        let (weighed, from) = tier.weighed;
-        if entries < self.tiers.loops.prior_runs.max(weighed.saturating_mul(2)) {
+        if !tier.pressure.due(entries, self.tiers.loops.prior_runs) {
             return;
         }
-        let trip = (tier.iterations() - from) / (entries - weighed);
-        tier.weighed = (entries, tier.iterations());
+        let iterations = tier.iterations();
+        let (entries_since, iterations_since) = tier.pressure.window(entries, iterations);
+        let trip = iterations_since / entries_since;
         if !loop_model::trip_repays_entry(self.tiers, self.span(), trip) {
             self.entering.set(false);
         }
