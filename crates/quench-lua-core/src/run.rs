@@ -12,11 +12,23 @@ use crate::lower::lower_program;
 /// Lua-style message of an uncaught error. Output is left in `m.out`.
 pub fn run_chunk(m: &mut Machine, chunk: &Block, script: &str, args: &[String]) -> Result<(), String> {
     let term = lower_program(&mut m.store, chunk, script, args).map_err(|e| e.to_string())?;
+    let term = if std::env::var_os("QUENCH_CORE_PE").is_some() { specialize(m, term)? } else { term };
     let result = eval::eval(m, term).map_err(|f| fault_message(m, f))?;
     match escaped_error(m, result) {
         None => Ok(()),
         Some(value) => Err(error_text(m, value)),
     }
+}
+
+/// The residual of `term` (the first projection, `pe-program` in the DSL).
+fn specialize(m: &mut Machine, term: T) -> Result<T, String> {
+    let quoted = m.store.app("quote", &[term]);
+    let call = m.store.app("pe-program", &[quoted]);
+    let residual = eval::eval(m, call).map_err(|f| fault_message(m, f))?;
+    if std::env::var_os("QUENCH_CORE_PE_DUMP").is_some() {
+        eprintln!("{}", read::print(&m.store, residual));
+    }
+    Ok(residual)
 }
 
 /// The error value of an uncaught error payload `(lua-error v)`, if `result` is one.

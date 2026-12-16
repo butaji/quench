@@ -8,6 +8,7 @@ use crate::kernel::{Fault, Machine};
 pub static SOURCES: &[(&str, &str)] = &[
     ("prelude", include_str!("../dsl/prelude.qc")),
     ("interp", include_str!("../dsl/interp.qc")),
+    ("pe", include_str!("../dsl/pe.qc")),
     ("lua", include_str!("../dsl/lua.qc")),
 ];
 
@@ -28,6 +29,7 @@ mod tests {
     static TESTS: &[(&str, &str)] = &[
         ("prelude", include_str!("../dsl/tests/prelude.qc")),
         ("interp", include_str!("../dsl/tests/interp.qc")),
+        ("pe", include_str!("../dsl/tests/pe.qc")),
         ("lua", include_str!("../dsl/tests/lua.qc")),
     ];
 

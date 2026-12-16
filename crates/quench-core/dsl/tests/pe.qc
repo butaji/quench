@@ -1,0 +1,48 @@
+; The first Futamura law: running the residual equals running the program,
+; (eval (pe-program p)) = (eval p). Inputs read from a cell are dynamic to the specializer.
+
+(define pe-law (fn (name p) (check name (eval (pe-program p)) (eval p))))
+(define pe-mentions? (fn (t x)
+  (if (eq t x) true (if (and (list? t) (not (nil? t))) (any? (fn (s) (pe-mentions? s x)) t) false))))
+
+; Static code folds away entirely.
+(check 'fold-static (pe-program '(+ 1 (* 2 3))) '(do 7))
+(check 'fold-let (pe-program '(let ((x 2) (y (+ x 1))) (* x y))) '(do 6))
+(check 'fold-static-branch (pe-program '(if (< 1 2) 'yes 'no)) '(do (quote yes)))
+
+; A closure applied to static arguments unfolds; a static list drives a static loop.
+(pe-law 'map-law '(map (fn (x) (* x x)) '(1 2 3)))
+
+; Dynamic inputs.
+(define pe-in '(let ((c (alloc 1))) (store! c 0 7) c))
+(pe-law 'dyn-arith (list 'let (list (list 'c pe-in)) '(+ (load c 0) (* 2 3))))
+(pe-law 'dyn-branch (list 'let (list (list 'c pe-in)) '(if (< (load c 0) 5) 'small 'big)))
+(pe-law 'dyn-closure (list 'let (list (list 'c pe-in)) '(let ((f (fn (x) (+ x (load c 0))))) (f (f 1)))))
+
+; A type test on a dynamic value refines it: the inner test folds.
+(define pe-refined (list 'let (list (list 'c pe-in))
+  '(let ((x (load c 0))) (if (int? x) (if (int? x) 'int-twice 'never) 'other))))
+(pe-law 'refine-law pe-refined)
+(check 'refine-folds-inner-test (pe-mentions? (pe-program pe-refined) ''never) false)
+
+; Recursion through self-application (the shape Lua loops lower to) becomes a residual
+; function; the dynamic bound is generalized, the static step stays folded.
+(define pe-loop (list 'let (list (list 'c pe-in))
+  '((fn (lp) (lp lp 0 0)) (fn (lp i acc) (if (< i (load c 0)) (lp lp (+ i 1) (+ acc i)) acc)))))
+(pe-law 'loop-law pe-loop)
+
+(define pe-fact (list 'let (list (list 'c pe-in))
+  '(let ((fact (fn (self n) (if (< n 2) 1 (* n (self self (- n 1))))))) (fact fact (load c 0)))))
+(pe-law 'fact-law pe-fact)
+
+; Globals defined by the program stay residual definitions.
+(pe-law 'define-law (list 'let (list (list 'c pe-in))
+  '(do (define pe-test-fib (fn (n) (if (< n 2) n (+ (pe-test-fib (- n 1)) (pe-test-fib (- n 2))))))
+       (pe-test-fib (load c 0)))))
+
+; Control stays residual and keeps its meaning.
+(pe-law 'reset-shift (list 'let (list (list 'c pe-in)) '(reset (+ (load c 0) (shift k (k (k 10)))))))
+(pe-law 'shift-escape (list 'let (list (list 'c pe-in)) '(+ 100 (reset (+ 1 (shift k (load c 0)))))))
+
+; Prelude functions over dynamic data unfold until recursion, then residualize.
+(pe-law 'fold-dynamic (list 'let (list (list 'c pe-in)) '(fold + 0 (list (load c 0) 2 3))))

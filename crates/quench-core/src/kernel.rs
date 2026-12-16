@@ -118,6 +118,10 @@ pub static PRIMS: &[Prim] = &[
     prim("cell-len", Some(1), Read, "int", |m, a| { let addr = index(m, a[0], a[0], m.heap.len())?; Ok(m.store.int(m.heap[addr].len() as i64)) }),
     prim("cell->list", Some(3), Read, "list", cell_list),
     prim("term-id", Some(1), Pure, "int", |m, a| Ok(m.store.int(i64::from(a[0].0)))),
+    prim("global", Some(1), Read, "list", global),
+    prim("try-prim", Some(2), Pure, "list", try_prim),
+    prim("join", Some(3), Pure, "any", |m, a| { let k = sym(m, a[0])?; Ok(m.facts.join(&mut m.store, k, a[1], a[2])) }),
+    prim("leq", Some(3), Pure, "bool", |m, a| { let k = sym(m, a[0])?; let b = m.facts.leq(&mut m.store, k, a[1], a[2]); Ok(truth(m, b)) }),
     prim("fact", Some(2), Read, "any", |m, a| Ok(m.facts.get(a[0], sym(m, a[1])?).unwrap_or(m.store.nil))),
     prim("assert!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; Ok(m.facts.assert(&mut m.store, a[0], k, a[2])) }),
     prim("depend!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; m.facts.depend((a[0], k), a[2]); Ok(a[2]) }),
@@ -151,6 +155,28 @@ pub static PRIMS: &[Prim] = &[
     prim("f64-fixed", Some(2), Pure, "bytes", words::fixed),
     prim("f64-exp", Some(2), Pure, "bytes", words::exp_form),
 ];
+
+/// `(value)` when the symbol `a[0]` names a global, else `()`: lets DSL code (the partial
+/// evaluator) read a definition without faulting on an unbound name.
+fn global(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let s = sym(m, a[0])?;
+    Ok(match m.globals.get(&s) {
+        Some(&v) => m.store.list(&[v]),
+        None => m.store.nil,
+    })
+}
+
+/// `(value)` of the primitive named `a[0]` applied to the list `a[1]`, or `()` when it
+/// faults: the partial evaluator folds a pure row this way in code that may never run.
+fn try_prim(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let s = sym(m, a[0])?;
+    let p = lookup(&m.store, s).ok_or(Fault::NotCallable(a[0]))?;
+    let args = items(m, a[1])?.to_vec();
+    Ok(match call(m, p, &args) {
+        Ok(v) => m.store.list(&[v]),
+        Err(_) => m.store.nil,
+    })
+}
 
 /// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
 /// reads effects from here (a `pure` row with known arguments folds).
