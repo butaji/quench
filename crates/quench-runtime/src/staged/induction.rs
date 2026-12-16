@@ -1,4 +1,5 @@
 //! A unit-stride prefix shared by counted windows and relational loops.
+use super::wasm_jump::{WasmJump, WasmRelation, WasmRight};
 use super::{
     Arenas, Comparison, Concrete, NumberOperation, NumericFrame, Operation, register_frame::Row,
 };
@@ -69,10 +70,13 @@ pub(super) fn encode(
     strict: bool,
     subtract: bool,
 ) -> Option<u64> {
+    Some(encode_registers(registers, strict, subtract)? | (u64::from(operand.0) << 48))
+}
+
+fn encode_registers(registers: [Register; 3], strict: bool, subtract: bool) -> Option<u64> {
     let [a, b, c] = registers.map(|r| u8::try_from(r.raw()).ok());
-    let [lo, hi] = operand.0.to_le_bytes();
     let flags = PRESENT | if strict { STRICT } else { 0 } | if subtract { SUBTRACT } else { 0 };
-    Some(u64::from_le_bytes([flags, 0, 0, a?, b?, c?, lo, hi]))
+    Some(u64::from_le_bytes([flags, 0, 0, a?, b?, c?, 0, 0]))
 }
 
 #[inline(always)]
@@ -87,6 +91,10 @@ pub(super) fn decode(mode: u64) -> Option<([Register; 3], Operand, bool, bool)> 
     ))
 }
 
+fn independent(counter: Register, bound: Register, sum: Register) -> Option<[Register; 3]> {
+    (counter != bound && sum != counter && sum != bound).then_some([counter, bound, sum])
+}
+
 /// A relational induction edge with one independent affine update.
 pub struct RelationalAdd {
     counter: Register,
@@ -97,13 +105,16 @@ pub struct RelationalAdd {
 }
 
 impl RelationalAdd {
-    /// The fused increment and jump must return to the comparison, with
-    /// exactly one independent update between the comparison and increment.
+    /// The update and increment must return to the comparison through one
+    /// unconditional jump. Both row pairs share the same register proof.
     pub fn install(code: &[WideInstruction], latch: usize) -> Option<u64> {
         let head = latch.checked_sub(2)?;
         let [test, update, step, jump] = *code.get(head..)?.first_chunk::<4>()?;
-        if jump.op() != Op::Jump || jump.jump_target() as usize != head || step.op() != Op::IncDec {
+        if jump.op() != Op::Jump || jump.jump_target() as usize != head {
             return None;
+        }
+        if step.op() == Op::WasmI32AddImmediate {
+            return Self::immediate_pair(test, update, step);
         }
         let (counter, bound, strict) = bounds(test)?;
         let (sum, delta) = Operation::<u64, ()>::decode_generic(update)?.additive_recurrence()?;
@@ -112,20 +123,50 @@ impl RelationalAdd {
         else {
             return None;
         };
-        if inc.decrement
-            || inc.source != counter
-            || inc.destination != counter
-            || sum == counter
-            || sum == bound
-            || counter == bound
+        if inc.decrement || inc.source != counter || inc.destination != counter {
+            return None;
+        }
+        encode(independent(counter, bound, sum)?, delta, strict, false)
+    }
+
+    /// Two in-place i32 additions. The update record owns its full signed
+    /// immediate. Only the register proof and bound need space in the plan.
+    fn immediate_pair(
+        test: WideInstruction,
+        update: WideInstruction,
+        step: WideInstruction,
+    ) -> Option<u64> {
+        let WasmJump::Compare {
+            relation,
+            left: counter,
+            right: WasmRight::Register(bound),
+        } = WasmJump::decode(test)?
+        else {
+            return None;
+        };
+        let strict = match relation {
+            WasmRelation::Greater { signed: true } => false,
+            WasmRelation::GreaterEqual { signed: true } => true,
+            _ => return None,
+        };
+        if update.op() != Op::WasmI32AddImmediate
+            || step.imm() != 1
+            || step.register_b() != counter
+            || step.result_register() != counter
+            || update.result_register() != update.register_b()
         {
             return None;
         }
-        encode([counter, bound, sum], delta, strict, false)
+        encode_registers(
+            independent(counter, bound, update.register_b())?,
+            strict,
+            false,
+        )
     }
 
     /// # Safety
-    /// The mode belongs to the installed increment and jump in this frame.
+    /// The mode belongs to the installed recurrence in this frame. The
+    /// immediate pair supplies its own delta from the first instruction.
     pub unsafe fn installed(mode: u64) -> Option<Self> {
         let ([counter, bound, sum], delta, strict, _) = decode(mode)?;
         Some(Self {
