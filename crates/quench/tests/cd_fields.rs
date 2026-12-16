@@ -874,34 +874,71 @@ fn wasm_local_loop_preserves_stack_counter_and_exit() {
     }
 }
 
+macro_rules! check_first_index {
+    ($name:literal, $offset:expr, $shifted:expr) => {{
+        lookup!($name, $offset);
+        let js = include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".js"));
+        let lua = include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".lua"));
+        let wasm = include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".wat"));
+        check_lookup(
+            concat!($name, "_shift"),
+            &js.replace("first_idx: 1", "first_idx: -8"),
+            &lua.replace("first_idx = 1", "first_idx = -8"),
+            &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
+            $shifted,
+        );
+    }};
+}
+
 #[test]
 fn vector_literal_across_depths() {
-    lookup!("vector_literal", 1);
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_literal.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_literal.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_literal.wat");
-    check_lookup(
-        "vector_literal_shift",
-        &js.replace("first_idx: 1", "first_idx: -8"),
-        &lua.replace("first_idx = 1", "first_idx = -8"),
-        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
-        -8,
-    );
+    check_first_index!("vector_literal", 1, -8);
 }
 
 #[test]
 fn vector_size_across_depths() {
-    lookup!("vector_size", 0);
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_size.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size.wat");
-    check_lookup(
-        "vector_size_shift",
-        &js.replace("first_idx: 1", "first_idx: -8"),
-        &lua.replace("first_idx = 1", "first_idx = -8"),
-        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
-        9,
-    );
+    check_first_index!("vector_size", 0, 9);
+}
+
+#[test]
+fn vector_size_method_across_depths() {
+    check_first_index!("vector_size_method", 0, 9);
+}
+
+#[test]
+fn vector_size_method_keeps_only_the_live_initializer() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{closed_world::{Stage, solve}, program_set::ProgramSet, proofs::Making};
+
+    let js = Engine::specialize_module(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_method.js"), "size.mjs",
+    ).unwrap();
+    let lua = compiler::compile_chunk(
+        include_bytes!("../../../quench-bench/primitives/cd/vector_size_method.lua"), "size.lua",
+    ).unwrap();
+    for (program, stage) in [
+        (&js, Stage::closed_host(["console".to_owned(), "process".to_owned()])),
+        (&lua, Stage::bare_host(&LuaHost::new("size.lua", Vec::new()), "_G")),
+    ] {
+        let set = ProgramSet::new(vec![program]).unwrap();
+        let world = solve(stage, &set, &[0]).unwrap();
+        let mut records = 0;
+        for id in 0..world.summary_count() as u32 {
+            let Some(source) = world.proven(|p| p.source_of(id)) else { continue };
+            for (pc, ins) in set.record(source).instructions().enumerate() {
+                // The vector starts with storage, first_idx, last_idx. The JS
+                // method is static and the Lua redirect is a separate record.
+                if ins.op() != Op::MakeObjectLiteral || ins.c() < 3 { continue }
+                let Some(Making::Record(site)) = world.proven(|p| p.making_at(id, pc)) else { continue };
+                let stores = world.proven(|p| p.literal_stores(id, pc, site)).unwrap();
+                assert_eq!(stores.len(), 1);
+                assert_eq!(stores[0].1, ins.register_b().offset(2));
+                records += 1;
+            }
+        }
+        assert_eq!(records, 1);
+    }
 }
 
 #[test]

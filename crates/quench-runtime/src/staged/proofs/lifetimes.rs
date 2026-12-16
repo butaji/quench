@@ -77,16 +77,18 @@ impl<'a> Proofs<'a> {
         self.store_of(self.sites_lifetime(self.stage.sites(written.value)), self.stage.sites(base.value))
     }
 
-    /// The field stores a populated record literal at row `pc` makes into its record `site`: each key, the register its
-    /// value is in, and the proof that value may be stored into a home naming `site` (`store_into`). A literal that is
-    /// not typed keeps no stores; a typed one whose registers the solve does not name refuses (`None`).
+    /// A retired initializer leaves no stores. For a live literal only the
+    /// fields with a word in the sealed layout need a lifetime proof.
     pub fn literal_stores(&self, function: u32, pc: usize, site: Site) -> Option<Vec<(Atom, Register, StoredProof)>> {
-        let Some(keys) = self.stage.private_literal(site) else {
+        if matches!(self.effect(function, pc), Some(Effect::EmptyRecord(_))) {
             return Some(Vec::new());
-        };
+        }
+        let keys = self.stage.private_fields(site)?;
         let registers = self.stage.literal_registers(site)?;
+        if keys.len() != registers.len() { return None }
         keys.iter()
             .zip(registers)
+            .filter(|(key, _)| self.storage.word_held(site, **key))
             .map(|(&key, register)| Some((key, register, self.store_into(function, pc, register, &[site])?)))
             .collect()
     }
