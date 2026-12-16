@@ -13,7 +13,7 @@ use crate::staged::numeric::{
 
 /// The staged remainder of the row's operands in `domain`; whether it produced its result.
 #[inline(always)]
-fn remainder(frame: &mut Places, domain: Domain) -> bool {
+fn remainder<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
     number_step(
         frame,
@@ -24,7 +24,7 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
             domain,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
-            mode: crate::staged::ArithmeticMode::Canonical,
+            mode: super::arith::mode_of(K),
         }),
         PhantomData::<numeric::kind::Remainder_>,
     )
@@ -35,15 +35,15 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
 /// Float64 remainder, whose exact integer path (`integral_remainder`) answers integral operands and misses on the rest, so
 /// the f64 `fmod` (a call a stencil cannot hold) is never reached from a stencil.
 #[inline(always)]
-pub(super) fn remainder_row<const SPEC: bool>(mut frame: Places) -> Out {
+pub(super) fn remainder_row<const K: u8, const SPEC: bool>(mut frame: Places) -> Out {
     let done = if SPEC {
-        remainder(&mut frame, Domain::Int32)
+        remainder::<K>(&mut frame, Domain::Int32)
     } else {
         let ints = frame.prove_ints();
         if ints {
-            remainder(&mut frame, Domain::Int32)
+            remainder::<K>(&mut frame, Domain::Int32)
         } else {
-            remainder(&mut frame, Domain::Float64)
+            remainder::<K>(&mut frame, Domain::Float64)
         }
     };
     finish(frame, done)

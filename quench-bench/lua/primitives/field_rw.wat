@@ -1,0 +1,7 @@
+(module (memory 1)
+ (func (export "run") (param $n i32) (result i32) (local $i i32)
+  (local.set $i (i32.const 1))
+  (block $done (loop $l (br_if $done (i32.gt_s (local.get $i) (local.get $n)))
+    (i32.store offset=8 (i32.const 0) (i32.rem_s (i32.add (i32.load offset=8 (i32.const 0)) (i32.const 1)) (i32.const 65536)))
+    (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $l)))
+  (i32.load offset=8 (i32.const 0))))

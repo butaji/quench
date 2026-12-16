@@ -61,7 +61,13 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
     mode: ArithmeticMode,
 ) -> Option<S::Word> {
-    let Some(fact) = frame.tagged_number_fact().filter(|_| operation.integral()) else {
+    // An exact (integer) result is an integer word or a boxed float, which only a frame that keeps Numbers tagged
+    // writes: a frame of plain Number words would turn the integer `6` or the float `6.0` into the same Number.
+    let tagged = frame.tagged_number_fact();
+    if mode == ArithmeticMode::Exact && tagged.is_none() {
+        return None;
+    }
+    let Some(fact) = tagged.filter(|_| operation.integral()) else {
         return float_into(stage, frame, destination, (left, right), operation, mode);
     };
     let Some((ints, tests)) = fast_int_pair(stage, frame, left, right) else {

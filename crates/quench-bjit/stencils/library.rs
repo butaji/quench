@@ -60,7 +60,7 @@ pub(crate) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
 fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
     if double_row(kind, places) {
         false
-    } else if is_copy(kind) || kind >= JUMP {
+    } else if is_copy(kind) || (kind >= JUMP && !matches!(kind, EXACT_ADD..=EXACT_MUL)) {
         true
     } else {
         spec
@@ -190,13 +190,15 @@ fn int_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
         .copied()
         .filter(|&kind| kind != DIV)
         .collect();
-    let int_kinds: [&[u8]; 6] = [
+    let int_kinds: [&[u8]; 8] = [
         &int_arith,
         NumberBitwise::KINDS,
         NumberRelation::KINDS,
         copy,
         &[REM],
         &[IMUL],
+        &[EXACT_ADD, EXACT_SUB, EXACT_MUL],
+        &[FLOOR_REM],
     ];
     for kinds in int_kinds {
         product(

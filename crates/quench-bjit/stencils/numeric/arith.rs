@@ -7,11 +7,16 @@ use crate::staged::numeric::ArithmeticOperation;
 
 const fn arithmetic_of(kind: u8) -> NumberArithmetic {
     match kind {
-        ADD | ADD_NO_OVERFLOW => NumberArithmetic::Add,
-        SUB | SUB_NO_OVERFLOW => NumberArithmetic::Subtract,
-        MUL => NumberArithmetic::Multiply,
+        ADD | ADD_NO_OVERFLOW | EXACT_ADD => NumberArithmetic::Add,
+        SUB | SUB_NO_OVERFLOW | EXACT_SUB => NumberArithmetic::Subtract,
+        MUL | EXACT_MUL => NumberArithmetic::Multiply,
         _ => NumberArithmetic::Divide,
     }
+}
+
+/// The arithmetic mode of kind `K` (`is_exact`).
+pub(super) const fn mode_of(kind: u8) -> ArithmeticMode {
+    if is_exact(kind) { ArithmeticMode::Exact } else { ArithmeticMode::Canonical }
 }
 
 pub(crate) const fn relation_of(kind: u8) -> NumberRelation {
@@ -37,7 +42,7 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
         domain,
         overflow: Overflow::Exit,
         zero: NegativeZero::Exit,
-        mode: ArithmeticMode::Canonical,
+        mode: mode_of(K),
     });
     number_step(frame, operation, PhantomData::<numeric::kind::Arithmetic_>).is_some()
 }

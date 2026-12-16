@@ -37,6 +37,35 @@
       local.get $x1 local.get $y1 local.get $z1 call $tail
     end)
 
+  ;; Store a pair of pointers per comparison after the three input lists.
+  (func $record (param $x i32) (param $y i32) (param $z i32) (result i32)
+    local.get $y local.get $x call $node drop
+    local.get $y i32.load local.get $x i32.load i32.lt_u
+    if (result i32)
+      local.get $x i32.load offset=4 local.get $y local.get $z call $record
+      local.get $y i32.load offset=4 local.get $z local.get $x call $record
+      local.get $z i32.load offset=4 local.get $x local.get $y call $record
+      call $record
+    else local.get $z end)
+  (func (export "paired_walk") (param $rounds i32) (result i32)
+    (local $start i32) (local $p i32) (local $sum i32)
+    i32.const 8 global.set $heap
+    i32.const 15 call $make i32.const 10 call $make i32.const 6 call $make
+    global.get $heap local.set $start
+    call $record drop
+    (block $exit (loop $round
+      local.get $rounds i32.eqz br_if $exit
+      local.get $start local.set $p
+      (loop $pair
+        local.get $p i32.load local.get $p i32.load offset=4 call $shorter
+        if
+          local.get $p local.get $start i32.sub i32.const 3 i32.shr_u i32.const 1 i32.add
+          local.get $sum i32.add local.set $sum
+        end
+        local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $pair)
+      local.get $rounds i32.const 1 i32.sub local.set $rounds br $round))
+    local.get $sum)
+
   (table 1 funcref)
   (elem (i32.const 0) $shorter)
   (func (export "own_walk") (param $rounds i32) (result i32)

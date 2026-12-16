@@ -196,6 +196,13 @@ macro_rules! catalog {
     JUMP_TRUE_NF twin: none("no kernel tests nullish-or-false truth"),
     JUMP_FALSE_NF twin: none("no kernel tests nullish-or-false truth"),
     NOT_NF twin: none("no kernel negates nullish-or-false truth"),
+    /// The integer `+`, `-` and `*` (`ArithmeticMode::Exact`, Lua's): the staged arithmetic of the same operation in
+    /// the exact mode, whose int32 overflow leaves the row and whose int operands never give a binary64 result.
+    EXACT_ADD twin: kernel(int_add),
+    EXACT_SUB twin: kernel(int_sub),
+    EXACT_MUL twin: kernel(int_mul),
+    /// The floored remainder (`ArithmeticMode::Exact` `%`, Lua's): the staged remainder in the exact mode.
+    FLOOR_REM twin: kernel(int_mod),
     }
         }
     };

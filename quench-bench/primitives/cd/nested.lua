@@ -20,5 +20,5 @@ local function round(n)
     return total
 end
 local total=0
-for n=1,(arg[1] and 9 or 3) do total=total+round(n) end
+for n=1,(arg[2] and (arg[3] and 18000 or 0) or (arg[1] and 9 or 3)) do total=total+round(n) end
 print(total)
