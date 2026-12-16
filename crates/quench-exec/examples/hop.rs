@@ -54,7 +54,7 @@ impl Base<()> for Toy {
             BLOCK_B => block_b,
             _ => block_c,
         };
-        Built { code, deps: Vec::new(), cost: ZERO_COST }
+        Built { code, deps: Vec::new(), cost: ZERO_COST, tail: None }
     }
 }
 
