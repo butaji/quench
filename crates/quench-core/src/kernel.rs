@@ -116,6 +116,7 @@ pub static PRIMS: &[Prim] = &[
     prim("load", Some(2), Read, "any", load),
     prim("store!", Some(3), Write, "any", store_cell),
     prim("cell-len", Some(1), Read, "int", |m, a| { let addr = index(m, a[0], a[0], m.heap.len())?; Ok(m.store.int(m.heap[addr].len() as i64)) }),
+    prim("cell->list", Some(3), Read, "list", cell_list),
     prim("term-id", Some(1), Pure, "int", |m, a| Ok(m.store.int(i64::from(a[0].0)))),
     prim("fact", Some(2), Read, "any", |m, a| Ok(m.facts.get(a[0], sym(m, a[1])?).unwrap_or(m.store.nil))),
     prim("assert!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; Ok(m.facts.assert(&mut m.store, a[0], k, a[2])) }),
@@ -144,6 +145,11 @@ pub static PRIMS: &[Prim] = &[
     prim("int", Some(1), Pure, "int", words::to_int),
     prim("floor", Some(1), Pure, "f64", words::floor),
     prim("sqrt", Some(1), Pure, "f64", words::sqrt),
+    prim("pow", Some(2), Pure, "f64", words::pow),
+    prim("sin", Some(1), Pure, "f64", words::sin),
+    prim("cos", Some(1), Pure, "f64", words::cos),
+    prim("f64-fixed", Some(2), Pure, "bytes", words::fixed),
+    prim("f64-exp", Some(2), Pure, "bytes", words::exp_form),
 ];
 
 /// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
@@ -268,6 +274,17 @@ fn cell(m: &Machine, a: &[T]) -> Result<(usize, usize), Fault> {
 fn load(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
     let (addr, i) = cell(m, a)?;
     Ok(m.heap[addr][i])
+}
+
+/// The words of cells `from..to` as a list (a copy; the cell is unchanged).
+fn cell_list(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let &[cell_t, from_t, to_t] = a else { return Err(Fault::Arity("cell->list")) };
+    let addr = index(m, cell_t, cell_t, m.heap.len())?;
+    let len = m.heap[addr].len();
+    let from = index(m, from_t, from_t, len + 1)?;
+    let to = index(m, to_t, to_t, len + 1)?.max(from);
+    let part = m.heap[addr][from..to].to_vec();
+    Ok(m.store.list(&part))
 }
 
 fn store_cell(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
