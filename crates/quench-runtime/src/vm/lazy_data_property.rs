@@ -36,10 +36,11 @@ mod group_state;
 mod materialization;
 mod property_lookup;
 
-/// The slots of the environment one group's members share.
+/// The first member owns the group suffix. Every accessor has the same
+/// member prefix, so lookup never has to distinguish the first from the rest.
 #[repr(usize)]
 enum GroupSlot {
-    Holder,
+    Holder = MemberSlot::COUNT,
     Initializer,
     State,
     /// Whether the initializer adds own keys beside the members (`Value::TRUE`), so the
@@ -80,6 +81,43 @@ pub(crate) struct LazyMember {
     pub(super) key: DefinitionKey,
     pub(crate) enumerable: bool,
     pub(crate) redefined: bool,
+}
+
+impl LazyMember {
+    fn slots(self, group: Value) -> [Value; MemberSlot::COUNT] {
+        let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
+        slots[MemberSlot::Group as usize] = group;
+        slots[MemberSlot::Key as usize] = self.key.slot();
+        slots[MemberSlot::Redefined as usize] = Value::boolean(self.redefined);
+        slots
+    }
+}
+
+/// A nonempty row specializes to one environment per exposed member.
+/// The initializer stays pending until observation. Even if script replaces
+/// the first accessor, any remaining member keeps the group alive.
+struct LazyGroupRow<'a> {
+    first: LazyMember,
+    rest: &'a [LazyMember],
+}
+
+impl<'a> LazyGroupRow<'a> {
+    fn of(members: &'a [LazyMember]) -> Option<Self> {
+        let (&first, rest) = members.split_first()?;
+        Some(Self { first, rest })
+    }
+
+    fn slots(&self, holder: Value, initializer: Value, completes_keys: bool) -> [Value; GroupSlot::COUNT] {
+        let mut slots = [Value::UNDEFINED; GroupSlot::COUNT];
+        slots[..MemberSlot::COUNT].copy_from_slice(&self.first.slots(Value::UNDEFINED));
+        slots[GroupSlot::Holder as usize] = holder;
+        slots[GroupSlot::Initializer as usize] = initializer;
+        slots[GroupSlot::State as usize] = GroupState::Pending.value();
+        slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
+        slots[GroupSlot::Redefines as usize] =
+            Value::boolean(self.first.redefined || self.rest.iter().any(|member| member.redefined));
+        slots
+    }
 }
 
 /// A group's lifecycle: the initializer runs at most once.
@@ -139,36 +177,29 @@ impl Vm {
         completes_keys: bool,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let mut slots = [Value::UNDEFINED; GroupSlot::COUNT];
-        slots[GroupSlot::Holder as usize] = holder;
-        slots[GroupSlot::Initializer as usize] = initializer;
-        slots[GroupSlot::State as usize] = GroupState::Pending.value();
-        slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
-        slots[GroupSlot::Redefines as usize] =
-            Value::boolean(members.iter().any(|member| member.redefined));
-        let group = self.native_environment(&slots);
+        let Some(row) = LazyGroupRow::of(members) else { return Ok(()) };
+        let group = self.native_environment(&row.slots(holder, initializer, completes_keys));
+        // Tie the first member to its own group before publishing any accessor.
+        *self.heap.environment_slot_mut(group, MemberSlot::Group as usize)
+            .expect("fresh lazy environment has a member prefix") = group;
         self.with_call_roots([group], |vm| {
-            for &member in members {
-                vm.define_lazy_member(p, holder, group, member)?;
+            vm.define_lazy_member(p, holder, group, row.first)?;
+            for &member in row.rest {
+                let environment = vm.native_environment(&member.slots(group));
+                vm.define_lazy_member(p, holder, environment, member)?;
             }
             Ok(())
         })
     }
 
-    /// Defines `member` on `holder` as the lazy accessor of `group`, whose environment holds the
-    /// member's key and its redefinition.
+    /// Publish a prepared member. Definition order is observable through proxies.
     fn define_lazy_member(
         &mut self,
         p: &ResidualProgram,
         holder: Value,
-        group: Value,
+        environment: Value,
         member: LazyMember,
     ) -> Result<(), JsError> {
-        let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
-        slots[MemberSlot::Group as usize] = group;
-        slots[MemberSlot::Key as usize] = member.key.slot();
-        slots[MemberSlot::Redefined as usize] = Value::boolean(member.redefined);
-        let environment = self.native_environment(&slots);
         let accessor = self.native_in(Native::LazyDataProperty, environment, Some(self.realm.globals));
         let record = DescriptorFields::<Value> {
             value: None,
