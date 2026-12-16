@@ -79,6 +79,9 @@ mod numeric_frame;
 #[path = "lane_frame/property_frame.rs"]
 mod property_frame;
 pub(crate) use fields::*;
+#[path = "lane_frame/row_select.rs"]
+mod row_select;
+use row_select::{select_decode, select_step_row};
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
@@ -406,7 +409,7 @@ pub(crate) use suspends::*;
 pub(crate) mod fused;
 pub(crate) use fused::fused_row;
 #[cfg(feature = "lane")]
-pub(crate) use fused::{fuse_chains, fuse_rows};
+pub(crate) use fused::{chain_closes_at, fuse_chains, fuse_rows};
 
 // `generated_row`'s body, once per shard (`row_shard`).
 /// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,

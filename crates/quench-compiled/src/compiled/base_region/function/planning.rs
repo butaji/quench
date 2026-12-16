@@ -31,13 +31,12 @@ pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, Refusal> {
     })
 }
 
-/// A row that leaves at `pc` when an interrupt is requested, and continues.
-pub fn poll_row(pc: u32) -> Result<Planned, Refusal> {
-    let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
-    let attention = quench_runtime::execution_interrupt::attention_address();
+/// A row that leaves at `pc` when an interrupt is requested, and continues: the watch of `ending` (`Ending::watch`),
+/// which a region's also counts as its back edge.
+pub fn poll_row(ending: Ending, pc: u32) -> Result<Planned, Refusal> {
     Ok(Planned::single(
-        control(Kind::Poll)?,
-        padded_holes([interrupt, 0, 0, attention]),
+        control(ending.watch())?,
+        padded_holes(super::super::plan::poll_holes()),
         None,
         Some(pc),
     ))
@@ -46,8 +45,7 @@ pub fn poll_row(pc: u32) -> Result<Planned, Refusal> {
 /// The rows that run before the row `pc`, at the same row: the proof a `ToNumeric` operand held in a frame slot is a
 /// Number (a loop's entry guards prove the registers it names itself, a function's registers and those of an inlined
 /// callee are not proved), and the poll a conditional branch back takes (an unconditional one is its
-/// own `JumpWatch`), so no loop a function runs goes unwatched; a region's own jumps count and poll
-/// (`JumpPoll`).
+/// own `Ending::poll` jump), so no loop goes unwatched; a region's polls count its back edges too.
 pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>, Refusal> {
     let (place, slot) = operand(&layout.homes, row.a);
     let body = layout.ending == Ending::Body;
@@ -55,8 +53,8 @@ pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>,
     if number_guard_needed(layout, row, pc, place, body) {
         before.push(number_guard(pc, slot)?);
     }
-    if body && row.kind != Kind::Jump && row.target.is_some_and(|target| target <= pc) {
-        before.push(poll_row(pc)?);
+    if row.kind != Kind::Jump && row.target.is_some_and(|target| target <= pc) {
+        before.push(poll_row(layout.ending, pc)?);
     }
     Ok(before)
 }

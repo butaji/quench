@@ -112,7 +112,7 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
             // The slot's direct-object proof: the loaded value is a direct object, of the layout the slot's dependency names
             // where it does (`proofs::typed_object`), so a flat access of it needs no form compare.
             typed: access.slot.dependency.filter(|dependency| dependency.ty.is_direct_object_family()),
-            also: receiver(instruction),
+            also: Decoded::also_one(receiver(instruction)),
             ..Decoded::heap(
                 Heap::GlobalRead,
                 Some(instruction.result_register()),
@@ -134,7 +134,7 @@ fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decode
         || reads_global_lexical(instruction)
     {
         Decoded {
-            also: receiver(instruction),
+            also: Decoded::also_one(receiver(instruction)),
             ..Decoded::heap(
                 Heap::LexicalRead,
                 Some(instruction.result_register()),
@@ -194,7 +194,7 @@ fn receiver(instruction: WideInstruction) -> Option<Register> {
 fn word_row(instruction: WideInstruction, value: Value) -> Decoded {
     Decoded {
         hole: value.to_bits(),
-        also: receiver(instruction),
+        also: Decoded::also_one(receiver(instruction)),
         ..Decoded::heap(Heap::Word, Some(instruction.result_register()), None, None)
     }
 }

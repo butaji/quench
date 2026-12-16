@@ -208,7 +208,7 @@ impl LoopTier {
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         let history = match self.mean_trip() {
             Some(trip) => loop_model::LoopHistory::Native { entries: self.entries(), trip },
-            None => loop_model::LoopHistory::Backedges(site.taken.get()),
+            None => loop_model::LoopHistory::Backedges(site.warmup()),
         };
         match loop_model::decide(site.tiers, memo, site.span(), history) {
             Decided::Settled(memo) => {
@@ -309,8 +309,8 @@ fn inline_native_calls(
 /// it warms up, counting its back edges as `interprets` does, and from then on only once an enclosing
 /// loop has warmed up too. A hot inner loop whose outer loop runs too few iterations to warm (a
 /// function called once) takes its own region instead of running as plain jumps for good.
-pub(crate) fn defers_to_enclosing(site: &LoopSite) -> bool {
-    if site.warm_backedge() {
+pub(crate) fn defers_to_enclosing(site: &LoopSite, frame: quench_runtime::vm::engine_types::Registers) -> bool {
+    if site.warm_backedge(frame) {
         return true;
     }
     site.enclosing.get().is_some_and(|enclosing| {

@@ -401,16 +401,17 @@ pub fn representations(
     fixpoint(&facts).unwrap_or_else(|never| match never {})
 }
 
-/// Raises a row's `also` to a tagged word, where it is not one already. Whether it was raised is the change.
+/// Raises each register a row writes beside its result (`also`) to a tagged word, where it is not one already. Whether
+/// one was raised is the change.
 fn settle_also(row: &Decoded, reprs: &mut [Option<Rep>]) -> bool {
-    let Some(also) = row
-        .also
-        .filter(|also| !at_least(reprs[also.index()], Rep::Tagged))
-    else {
-        return false;
-    };
-    reprs[also.index()] = Some(Rep::Tagged);
-    true
+    let mut raised = false;
+    for also in row.also.into_iter().flatten() {
+        if !at_least(reprs[also.index()], Rep::Tagged) {
+            reprs[also.index()] = Some(Rep::Tagged);
+            raised = true;
+        }
+    }
+    raised
 }
 
 /// Raises a field store's value to a tagged word where the store's site declines (`declines`): the store writes that

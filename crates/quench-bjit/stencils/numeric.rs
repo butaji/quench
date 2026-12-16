@@ -106,10 +106,11 @@ fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
     }
 }
 
-/// Polls the interrupt flag and continues.
+/// Polls the interrupt flag, counting the edge where `COUNT`, and continues.
 #[inline(always)]
-fn poll_row(mut frame: Places) -> Out {
-    if poll_step(&mut frame) {
+fn poll_row<const COUNT: bool>(mut frame: Places) -> Out {
+    let proceed = if COUNT { back_edge_step(&mut frame) } else { poll_step(&mut frame) };
+    if proceed {
         Out::Next(frame.s)
     } else {
         Out::Exit(frame.s)
@@ -124,7 +125,8 @@ fn control_row<const K: u8>(frame: Places) -> Out {
         JUMP => jump_row::<false, false>(frame),
         JUMP_POLL => jump_row::<true, true>(frame),
         JUMP_WATCH => jump_row::<true, false>(frame),
-        _ => poll_row(frame),
+        POLL_COUNT => poll_row::<true>(frame),
+        _ => poll_row::<false>(frame),
     }
 }
 
@@ -180,7 +182,7 @@ macro_rules! dispatch {
             dispatch_static! { K,
                 $($(#[cfg(stencil_family = $label)] $kind => $run(frame),)+)+
                 MOVE | COPY | SPILL => copy_row(frame),
-                JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K>(frame),
+                JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT => control_row::<K>(frame),
                 JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
                 JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
                 JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),

@@ -44,16 +44,17 @@ fn quench_layer_enable_jit() {
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
-use crate::dispatch_fast::{LaneHandler, LaneHandlers, TABLE_ROW, TABLE_ROWS, lane_handlers};
+use crate::dispatch_fast::{LaneHandler, LaneHandlers, TABLE_ROW, TABLE_ROWS, lane_handlers, loop_rows};
+use quench_runtime::vm::engine_types::LoopRows;
 
 /// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
 /// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
 /// which this crate instantiated, so naming it compiles nothing again.
-pub struct JitLaneRow(u16, LaneHandlers);
+pub struct JitLaneRow(u16, LaneHandlers, Option<LoopRows>);
 
 impl JitLaneRow {
     const fn of<const OP: u16>() -> Self {
-        Self(OP, lane_handlers::<OP>())
+        Self(OP, lane_handlers::<OP>(), loop_rows::<OP>())
     }
 
     /// The bytecode opcode index this lane row belongs to.
@@ -129,6 +130,13 @@ pub fn install_lane_fusion() {
         fused.extend(fuse_rows(records, decoded, live, loop_sites, raw_results));
         fused
     });
+}
+
+/// The loop-site rows of opcode `op`'s backward jump (`loop_rows`): `None` for an opcode no loop site can hold.
+#[inline]
+pub(crate) fn loop_rows_in_lane(op: usize) -> Option<LoopRows> {
+    let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
+    group[op % usize::from(TABLE_ROW)]?.2
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.

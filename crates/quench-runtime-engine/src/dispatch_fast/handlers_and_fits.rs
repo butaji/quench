@@ -64,6 +64,22 @@ const fn keyed_handlers<const OP: u16, const TYPED: bool>() -> KeyedHandlers {
     [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; JUMP_DIRECTIONS]
 }
 
+/// The rows of a loop site on a backward jump of opcode `OP` (`LoopRows`): any jump its row takes, unconditional or
+/// conditional, whose step reads no comparison form (`staged::compare_jump`) or branch table. `None` for any other.
+pub(crate) const fn loop_rows<const OP: u16>() -> Option<quench_runtime::vm::engine_types::LoopRows> {
+    let Some(op) = Op::from_index(OP as usize) else {
+        return None;
+    };
+    if !jumps_by_row(op) || quench_runtime::staged::compare_jump(op) || quench_runtime::staged::wasm_branch_table(op) {
+        return None;
+    }
+    Some(quench_runtime::vm::engine_types::LoopRows {
+        plain: super::lane_frame::jump_row::<OP>(true),
+        site: lane_row!(row_jump; OP, true, FLAG_LOOP),
+        effect: quench_runtime::staged::JumpEffect::of(op),
+    })
+}
+
 /// The jump row of opcode `OP`, backward or forward.
 const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
     LaneHandler {

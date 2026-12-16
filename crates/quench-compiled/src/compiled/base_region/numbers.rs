@@ -249,7 +249,7 @@ fn write_state(
         computed()
     };
     let mut out = held.clone();
-    for written in [row.dst, row.also].into_iter().flatten() {
+    for written in row.written() {
         out.remove(slot(written));
     }
     if let (true, Some(dst)) = (value, row.dst) {
@@ -290,7 +290,7 @@ pub fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
         row.step.is_some(),
         row.global.is_some(),
         row.base.is_some(),
-        row.also.is_some(),
+        row.writes_also(),
         row.atom.is_some(),
         row.folded.is_some(),
         row.instanceof.is_some(),
@@ -335,7 +335,7 @@ pub fn entry_reads(
     let slot = |web: Register| homes.original(web).index();
     let transfer = |block: usize, mut before: HeldSlots| {
         let row = &decoded[block];
-        for written in [row.dst, row.also].into_iter().flatten() {
+        for written in row.written() {
             before.remove(slot(written));
         }
         if !self_checking(row, kinds.get(block).and_then(Option::as_ref)) {

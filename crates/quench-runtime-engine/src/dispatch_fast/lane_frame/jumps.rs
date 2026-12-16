@@ -98,6 +98,25 @@ macro_rules! row_jump_noted {
     };
 }
 
+/// A conditional loop site's own step (`row_jump_body`): continues at the following record where the jump falls
+/// through, leaves to the record's general step where its words do not decide it, and falls into the site's back
+/// edge where it is taken.
+macro_rules! loop_step_or_leave {
+    ($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {{
+        let Some(operation) = LaneFields::<OP>($i).decode() else {
+            sibling!(general_step_in_lane, $r, $ip, $view)
+        };
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>($cx, $r, $ip, $i, $view);
+        match step_row::<OP, _>(&mut read_stage($cx), &mut frame, operation) {
+            Step::Control(LaneControl::Edge(Edge::Target)) => {}
+            Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => {
+                next!($cx, $r, following($ip), Carried::past_result($view))
+            }
+            _ => sibling!(general_step_in_lane, $r, $ip, $view),
+        }
+    }};
+}
+
 /// The body of a comparison jump row (`row_jump`, and its twin `row_jump_noted`, which records nothing):
 /// `$notes` says whether the row notes its compare operands while its form is not yet settled.
 macro_rules! row_jump_body {
@@ -112,8 +131,13 @@ macro_rules! row_jump_body {
         // spent here, as the site's body does. Fuel out, or a site past its warm-up, leaves to that
         // body (`loop_jump_miss`), which spends the fuel and decides the site itself.
         if const { FLAG == FLAG_LOOP } {
+            // A conditional backward jump (Lua's `CountedLoopStep`) makes its own step first: only the jump it takes
+            // is the loop's back edge, and the site sees the header past that step, as the interpreter's own jump does.
+            if const { LaneFields::<OP>::OPCODE.control_flow_layout().falls_through() } {
+                loop_step_or_leave!(cx, r, ip, i, view);
+            }
             let site = i.loop_site();
-            if unsafe { (*cx).fuel } == 0 || !site.warm_backedge() {
+            if unsafe { (*cx).fuel } == 0 || !site.warm_backedge(r) {
                 sibling!(crate::dispatch_fast::loop_jump_miss, r, ip, view)
             }
             unsafe { (*cx).fuel -= 1 };

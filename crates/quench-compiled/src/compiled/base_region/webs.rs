@@ -140,7 +140,7 @@ impl Defs {
         let written = decoded
             .iter()
             .map(|row| {
-                [row.dst, row.also].map(|dst| {
+                row.writes().map(|dst| {
                     dst.map(|dst| {
                         let column = named.binary_search(&dst).expect("a named register");
                         counts[column] += 1;
@@ -328,7 +328,7 @@ impl Renamer<'_> {
             other => other,
         };
         let (a, b, base) = (source(row.a), source(row.b), row.base.map(read));
-        let [dst, also] = defs.written[k].map(|def| def.map(|def| self.web(def)));
+        let [dst, also @ ..] = defs.written[k].map(|def| def.map(|def| self.web(def)));
         // The packed instruction names the activation's registers, as the general step's record does: a helper row
         // writes every live web back to its register first (`Layout::spills`), so both read the same words.
         Decoded {
@@ -421,7 +421,7 @@ impl Webs {
         let mut bits = vec![0u64; webs * words];
         for (k, row) in decoded.iter().enumerate() {
             let mut held = self.live_at(span, span.header + k as Pc);
-            held.extend([row.dst, row.also].into_iter().flatten().map(Register::index));
+            held.extend(row.written().map(Register::index));
             let mut set = vec![0u64; words];
             for &web in &held {
                 set[web / WORD] |= 1 << (web % WORD);

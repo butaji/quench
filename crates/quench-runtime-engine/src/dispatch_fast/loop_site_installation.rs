@@ -3,7 +3,7 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::HeaderRow;
+use quench_runtime::vm::engine_types::{HeaderRow, LoopRows};
 use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
@@ -38,17 +38,6 @@ pub(super) fn is_global_name_access(op: Op) -> bool {
 /// handlers keep their target hint there (`linked_script_call_entry`).
 pub(super) fn holds_no_call_link(op: Op) -> bool {
     !op.traits().has(quench_runtime::bytecode::Traits::CALL_LINK)
-}
-
-/// The handler of a loop site's backward jump: the jump row in the loop's flag (`FLAG_LOOP`), which
-/// takes the jump while the site warms up and leaves any other to `loop_jump_miss`.
-pub(super) fn loop_jump_row() -> LaneRow {
-    lane_row!(
-        row_jump;
-        JUMP,
-        true,
-        FLAG_LOOP,
-    )
 }
 
 /// The inputs every loop site of a function shares (`install_loop_sites`).
@@ -109,21 +98,30 @@ fn collect_loop_sites<'live>(
     ctx: &SiteContext<'_>,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
 ) -> Vec<(usize, LoopSite)> {
-    let backward = jump_row::<JUMP>(true).kind();
     let table_entries = branch_table_entry_records(ctx.decoded);
     (0..ctx.records.len())
-        .filter(|pc| {
-            ctx.records[*pc].kind() == backward
-                && quench_runtime::staged::meaning_facts::is_jump_operation(
-                    crate::compiled::decoded(ctx.decoded[*pc]).as_ref(),
-                )
-                && !fused_into(ctx.records, &table_entries, *pc)
+        .filter_map(|pc| {
+            let rows = crate::jit_routes::loop_rows_in_lane(ctx.decoded[pc].op() as usize)?;
+            // An unconditional jump closes a loop where it decodes to the plain jump; a conditional one (its own step
+            // first, `row_jump`'s loop arm) wherever it jumps back.
+            let closes = ctx.decoded[pc].op().control_flow_layout().falls_through()
+                || quench_runtime::staged::meaning_facts::is_jump_operation(
+                    crate::compiled::decoded(ctx.decoded[pc]).as_ref(),
+                );
+            (ctx.records[pc].kind() == rows.plain.kind()
+                && closes
+                && !fused_into(ctx.records, ctx.decoded, &table_entries, pc))
+            .then(|| (pc, site_record(ctx, live, pc, rows)))
         })
-        .map(|pc| (pc, site_record(ctx, live, pc)))
         .collect()
 }
 
-fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize) -> bool {
+fn fused_into(
+    records: &[RecordDraft],
+    decoded: &[quench_runtime::bytecode::WideInstruction],
+    table_entries: &InstructionSet,
+    pc: usize,
+) -> bool {
     // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
     // record: a site there would replace the offset those records read with the site (the eslint
     // npm scenario under --jit jumped to a site address read as an offset). The sites are backward
@@ -133,7 +131,9 @@ fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize
         && records[pc - MOVE_PAIR_SPAN].kind().image().as_chain() == Some(MOVE_PAIR_JUMP);
     // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
     // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
-    pair || table_entries.contains(pc)
+    // A chain that closes with the jump (`fuse_chains`: a Lua `for` body's store and its `CountedLoopStep`) runs it
+    // as its last link, as the move pair does.
+    pair || table_entries.contains(pc) || lane_frame::chain_closes_at(records, decoded, pc)
 }
 
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
@@ -154,10 +154,11 @@ fn site_record<'live>(
     ctx: &SiteContext<'_>,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     pc: usize,
+    rows: LoopRows,
 ) -> LoopSite {
     let header = ctx.decoded[pc].jump_target();
     let analysis = analyze_site(ctx, live, header, pc);
-    new_loop_site(ctx, pc, header, analysis)
+    new_loop_site(ctx, (pc, rows), header, analysis)
 }
 
 /// The region analysis of the loop headed at `header` and closed by the backward jump at `pc`
@@ -210,7 +211,7 @@ fn publish_region(ctx: &SiteContext<'_>, header: u32, region: quench_runtime::vm
 /// The site of the backward jump at `pc`, closing the loop `header` heads, with its analysis.
 fn new_loop_site(
     ctx: &SiteContext<'_>,
-    pc: usize,
+    (pc, rows): (usize, LoopRows),
     header: u32,
     analysis: SiteAnalysis,
 ) -> LoopSite {
@@ -224,10 +225,13 @@ fn new_loop_site(
         header,
         backedge: pc as u32,
         jump: ctx.records[pc].jump(),
+        rows,
         header_row: HeaderRow::new(LaneRow::NONE),
         hookable: holds_no_call_link(decoded[header as usize].op()),
         taken: std::cell::Cell::new(0),
         needed: std::cell::Cell::new(tiers.loops.warmup_taken),
+        runs: std::cell::Cell::new(0),
+        run_frame: std::cell::Cell::new(0),
         entering: std::cell::Cell::new(true),
         enclosing: std::cell::OnceCell::new(),
         declines_in_row: std::cell::Cell::new(0),
@@ -284,9 +288,8 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    rewrite::draft(jump, loop_jump_row(), Why::INSTALL.rule());
-    let placed = jump.set_loop_site(site);
-    debug_assert!(placed, "the site's address fits 48 bits");
+    rewrite::draft(jump, site.rows.site, Why::INSTALL.rule());
+    jump.set_loop_site(site);
     hook_header(header, site);
 }
 

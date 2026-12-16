@@ -11,7 +11,7 @@ mod pairs;
 #[path = "passes/raw.rs"]
 mod raw;
 
-pub(crate) use chains::fuse_chains;
+pub(crate) use chains::{chain_closes_at, fuse_chains};
 pub(crate) use pairs::fuse_rows;
 
 /// The offset from a pair's (or a chain link's) first record to the record after its second one: the

@@ -127,9 +127,9 @@ fn a_receiver_guard_requires_the_original_word_after_the_read() {
     assert_eq!(surviving_receiver(&read), None);
     read.ic = Some(7);
     assert_eq!(surviving_receiver(&read), Some(Register::from_raw(4)));
-    read.also = Some(Register::from_raw(4));
+    read.also = Decoded::also_one(Some(Register::from_raw(4)));
     assert_eq!(surviving_receiver(&read), None);
-    read.also = None;
+    read.also = Decoded::also_one(None);
     read.completes = true;
     assert_eq!(surviving_receiver(&read), None);
     read.completes = false;
