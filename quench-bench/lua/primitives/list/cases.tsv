@@ -1,5 +1,6 @@
 primitive	rounds	checksum_per_round
 own_walk	1000000	6
+paired_walk	1500	972178
 new_and_link	30000	1
 length	30000	10
 direct_compare	200000	1

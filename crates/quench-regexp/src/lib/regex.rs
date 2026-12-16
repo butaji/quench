@@ -7,7 +7,7 @@ impl Regex {
     }
 
     pub fn with_flags(source: &str, flags: RegExpFlags) -> Result<Self, RegExpError> {
-        let allocator = oxc::allocator::Allocator::default();
+        let allocator = Allocator::default();
         let control_source = normalize_control_letter_escapes(source);
         let backslash_quantifier_source = normalize_escaped_backslash_quantifiers(&control_source);
         let normalized_source = normalize_new_unicode_scripts(&backslash_quantifier_source);
@@ -87,7 +87,7 @@ impl Regex {
     }
 
     pub(super) fn with_parsed_source<R>(&self, lower: impl FnOnce(&ast::Pattern<'_>) -> R) -> R {
-        let allocator = oxc::allocator::Allocator::default();
+        let allocator = Allocator::default();
         let flags_text = self.flags.to_source_string();
         let parsed = LiteralParser::new(
             &allocator,

@@ -209,3 +209,123 @@ fn full_xor_across_depths() {
         xor_cases(cap, 2000000, 999998);
     });
 }
+
+/// Inspect the shared proof before any emitter runs. A receiver that has
+/// another mutable field or an escaping alias must keep its identity.
+#[test]
+fn nested_payload_requires_exclusive_numeric_reads() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/nested.lua");
+    let check = |js: &str, lua: &str, scalar| {
+        use quench_runtime::staged::abstract_stage::Abstract;
+        let mut host = Abstract::default();
+        host.close_host(vec!["console".to_string(), "process".to_string()]);
+        let program = Engine::specialize_module(js, "nested.mjs").unwrap();
+        check_payload(host, &program, scalar);
+        let host = quench_lua::stdlib::LuaHost::new("nested.lua", Vec::new());
+        let program = quench_lua::compiler::compile_chunk(lua.as_bytes(), "nested.lua").unwrap();
+        check_payload(Abstract::bare_host(&host, "_G"), &program, scalar);
+    };
+    check(js, lua, true);
+    check(
+        &js.replace("return a+b", "return a+a+b"),
+        &lua.replace("return a+b", "return a+a+b"),
+        true,
+    );
+    check(
+        &js.replace("return total", "return receiver"),
+        &lua.replace("return total", "return receiver"),
+        false,
+    );
+    for write in ["receiver.limit=n+1", "receiver.other=n"] {
+        let mutate =
+            |text: &str| text.replace("receiver.limit=n", &format!("receiver.limit=n; {write}"));
+        check(&mutate(js), &mutate(lua), false);
+    }
+}
+
+fn check_payload(
+    mut stage: quench_runtime::staged::abstract_stage::Abstract,
+    program: &quench_runtime::ResidualProgram,
+    scalar: bool,
+) {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot},
+        abstract_program,
+        program_set::ProgramSet,
+    };
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
+    let set = ProgramSet::new(vec![program]).unwrap();
+    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let mut rows = bodies
+        .iter()
+        .flatten()
+        .flat_map(|body| body.before.iter().flatten());
+    let kept = rows
+        .clone()
+        .any(|row| matches!(row.effect, Some(Effect::EmptyRecord(_))));
+    assert_eq!(kept, !scalar);
+    if scalar {
+        assert!(rows.any(|row| matches!(row.effect,
+            Some(Effect::Environment { write: true, value, .. })
+            if value.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER))));
+    }
+}
+
+/// A copied guard, a varying bound and an inner loop must all retain
+/// their integer facts through the call and back to the output row.
+#[test]
+fn nested_sum_requires_integer_steps_and_a_bounded_result() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(output_number(js), NumberHeld::Int32);
+    for (from, to) in [
+        ("return a+b", "return a+b+0.5"),
+        ("18000", "30000"),
+        ("receiver.limit=n", "receiver.limit=n+0.25"),
+    ] {
+        let variant = js.replace(from, to);
+        assert_ne!(js, variant);
+        assert_eq!(output_number(&variant), NumberHeld::Float64, "{to}");
+    }
+}
+
+fn output_number(js: &str) -> quench_runtime::staged::closed_numbers::NumberHeld {
+    use quench_runtime::staged::{
+        Invocation,
+        abstract_frame::{AbstractFrame, Effect, Slot},
+        abstract_program,
+        abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let program = Engine::specialize_module(js, "nested.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_string(), "process".to_string()]);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
+    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let rows = &bodies[0].as_ref().unwrap().before;
+    for (ins, row) in program.function(0).instructions().zip(rows) {
+        let Some(row) = row else { continue };
+        if matches!(row.effect, Some(Effect::Line)) {
+            let call = Invocation::of(ins, set.context(0)).unwrap();
+            let value = call
+                .arguments
+                .registers(&program.method_arguments)
+                .next()
+                .unwrap();
+            return row.slots[value.index()].number_held().unwrap();
+        }
+    }
+    panic!("missing output row")
+}
+
+#[test]
+fn comparing_a_saved_integer_cannot_narrow_a_reassigned_source() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    let js = "let n=process.argv[2]?1:3;
+        let saved=n;
+        if(process.argv[3]) n=2147483647;
+        console.log(saved<=2?n+1:0);";
+    assert_eq!(output_number(js), NumberHeld::Float64);
+}

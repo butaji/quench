@@ -45,7 +45,8 @@ impl Induction {
     ) -> Self {
         let mut result = Self::default();
         for (body, targets) in blocks.targets.iter().enumerate().skip(FIRST_BODY) {
-            if let Some(sum) = counted::Sum::discover(blocks, code, context, body) {
+            if let Some(sum) = counted::Sum::discover(blocks, code, context, body)
+                .or_else(|| counted::Sum::compared(blocks, code, context, body)) {
                 result.sums.push(sum);
             }
             let head = body - 1;

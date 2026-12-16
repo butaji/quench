@@ -46,33 +46,23 @@ fn native_tls_client_exchanges_encrypted_bytes_with_independent_node_peer() {
 }
 
 fn tls_client_secure_source(port: u16) -> String {
-    format!(
-        child_source!("tls_client_secure_source.js")
-    )
+    child_source!("tls_client_secure_source.js", port)
 }
 
 fn tls_client_trusted_source(port: u16) -> String {
-    format!(
-        child_source!("tls_client_trusted_source.js")
-    )
+    child_source!("tls_client_trusted_source.js", port)
 }
 
 fn tls_client_rejected_source(port: u16) -> String {
-    format!(
-        child_source!("tls_client_rejected_source.js")
-    )
+    child_source!("tls_client_rejected_source.js", port)
 }
 
 fn tls_client_mismatch_source(port: u16) -> String {
-    format!(
-        child_source!("tls_client_mismatch_source.js")
-    )
+    child_source!("tls_client_mismatch_source.js", port)
 }
 
 fn tls_client_direct_source(port: u16) -> String {
-    format!(
-        child_source!("tls_client_direct_source.js")
-    )
+    child_source!("tls_client_direct_source.js", port)
 }
 
 fn direct_write_source(direct: &str) -> String {
@@ -229,9 +219,7 @@ fn wait_for_tls_peer_exit(peer: &mut TlsPeer) -> std::process::ExitStatus {
 }
 
 fn tls_server_client_source(port: u16, send: &str) -> String {
-    format!(
-        child_source!("tls_server_client_source.js")
-    )
+    child_source!("tls_server_client_source.js", port, send)
 }
 
 #[test]

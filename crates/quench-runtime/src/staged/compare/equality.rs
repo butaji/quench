@@ -24,7 +24,7 @@ pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
 /// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
 /// leaves a pair the words do not decide at the frame's miss edge.
 #[inline(always)]
-fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
@@ -60,7 +60,7 @@ pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
 }
 
 #[inline(always)]
-fn value_equality_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+pub(super) fn value_equality_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],

@@ -14,9 +14,6 @@ use library::TYPED_KINDS;
 #[allow(dead_code)]
 #[path = "../stencils/supernode_rules.rs"]
 pub(super) mod supernode_rules;
-#[allow(dead_code)]
-#[path = "../../quench-lint/src/catalog.rs"]
-pub(super) mod lint_catalog;
 #[path = "supernodes.rs"]
 pub(super) mod supernodes;
 

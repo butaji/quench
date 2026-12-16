@@ -4,6 +4,7 @@
 # --lua-only replaces only the standalone portion of a combined layout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/lib/layout.sh
 target="${CARGO_TARGET_DIR:-target}"
 layout=crates/quench/link/x86_64-linux.ld
 case "$#:${1:-}" in
@@ -21,7 +22,7 @@ printf 'console.log(1, "ready")\n' >"$work/hello.cjs"
 trace_layout() {
     env -i PATH="$PATH" HOME="$work" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} \
         valgrind --tool=lackey --trace-mem=yes --log-fd=3 \
-        "$target/experiment/$binary" --no-jit "$@" 3>&1 >/dev/null
+        "$target/experiment/$binary" "${flags[@]}" "$@" 3>&1 >/dev/null
 }
 trace_corpus() {
     trace_layout "$work/hello.lua"
@@ -41,7 +42,7 @@ trace_corpus() {
 # Resolve each trace with its own link map. The combined executable's
 # first-touch order leads, followed by the standalone-only sections.
 train() {
-    local binary=$1
+    local binary=$1 flags=(--no-jit)
     shift
     local map="$work/$binary.map"
     cargo rustc --locked --profile experiment -p "$binary" --bin "$binary" "${features[@]}" \
@@ -53,6 +54,12 @@ if [[ -z $prefix ]]; then
     prefix="$work/combined.ld"
     train quench >"$prefix"
 fi
-features=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
-train quench-lua "$prefix" >"$work/data.ld"
+# Resolve the host's addresses with its own map. Only immutable section
+# names cross the link boundary, after both CLI profiles.
+binary=examples/primitive_probe
+flags=()
+cargo rustc "${LAYOUT_HOST[@]}" -- -C "link-arg=-Wl,-Map=$work/host.map"
+layout_embedding trace_layout | "$target/experiment/data-order" "$work/host.map" >"$work/host.ld"
+features=("${LAYOUT_FEATURES[@]}")
+train quench-lua "$prefix" "$work/host.ld" >"$work/data.ld"
 mv "$work/data.ld" "$layout"

@@ -493,6 +493,7 @@ impl<'a> Flow<'a> {
             .find(|handler| handler.target == at)
             .and_then(|handler| handler.slot);
         if let Some(ThrownValueSlot::Register(register)) = slot {
+            frame.copies.forget(register);
             frame.slots[register.index()] = thrown;
         }
     }

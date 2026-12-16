@@ -18,8 +18,8 @@
 //! miner's `PlaceTable::variants` estimates) fits the budgets below. The evidence of each entry is
 //! its row in the miner's JSON (`pattern`, `static_sites`, `dynamic`, `dispatches_saved`); an entry
 //! whose row is absent or ranked below the budget line is removed, never kept for its own sake.
-//! Each label's opcode name is resolved against the runtime's opcode table by `build/supernodes.rs`,
-//! which also checks every line of the list, and each entry's record is a `FUSED_ROWS` pair (`fused_rows.rs`)
+//! The library checks family names against the runtime's opcode table. The generator checks each
+//! entry's record is a `FUSED_ROWS` pair (`fused_pairs.rs`)
 //! whose rows its labels instantiate.
 //!
 //! Variants. Only int32 speculating rows over pinned registers (and an immediate) are built;
@@ -154,17 +154,18 @@ pub struct NodePlaces {
     pub entry: u8,
 }
 
-pub struct Supernode {
+/// The generator owns the parsed feeds. Emitted rows borrow static slices.
+pub struct Supernode<'a, F = &'a [Operand]> {
     /// The miner's pattern text.
-    pub pattern: &'static str,
+    pub pattern: &'a str,
     /// Which operand of the second row the first row's result may feed. A commutative second
     /// row listing only `B` also serves a tile that feeds `A` (the stitcher exchanges them).
-    pub feeds: &'static [Operand],
+    pub feeds: F,
     /// Per row. The first row's destination is the value between the rows; the second row's
     /// place set for the fed operand is not used.
     pub places: [NodePlaces; NODES],
     /// The row of the miner's JSON this entry stands for.
-    pub evidence: &'static str,
+    pub evidence: &'a str,
 }
 
 /// The int32 pins in order, from the one constant `INT_PINS` counts them by.
@@ -365,10 +366,10 @@ fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[
 }
 
 /// Every row pair a supernode instantiates.
-pub fn variants(supernode: &Supernode, shape: &Shape) -> BTreeSet<[Node; NODES]> {
+pub fn variants(supernode: &Supernode<'_, impl AsRef<[Operand]>>, shape: &Shape) -> BTreeSet<[Node; NODES]> {
     let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
-    for &feed in supernode.feeds {
+    for &feed in supernode.feeds.as_ref() {
         let other = if feed == Operand::A {
             second.b
         } else {
@@ -387,7 +388,7 @@ pub fn variants(supernode: &Supernode, shape: &Shape) -> BTreeSet<[Node; NODES]>
 }
 
 /// Every supernode stencil the list holds, once.
-pub fn instances(entries: &[(Supernode, Shape)]) -> Vec<[Node; NODES]> {
+pub fn instances(entries: &[(Supernode<'_, impl AsRef<[Operand]>>, Shape)]) -> Vec<[Node; NODES]> {
     entries
         .iter()
         .flat_map(|(supernode, shape)| variants(supernode, shape))

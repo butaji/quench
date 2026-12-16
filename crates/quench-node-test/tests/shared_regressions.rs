@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 use support::{matches_node as run_regression, observe_source};
 
 #[macro_use]

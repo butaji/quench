@@ -105,29 +105,43 @@ impl Registers {
         (at < self.len).then(|| &mut self[at])
     }
 
-    /// Leave unchanged pages shared, including when two paths meet again.
-    /// Widen a growing slot while its previous value is still available.
-    /// Keeping a snapshot here would force copy-on-write on every changed page.
+    /// Edge proofs can repeat an existing bound. Preserve the shared page
+    /// unless applying the proof actually changes the register.
+    pub(super) fn refine(&mut self, register: Register, apply: impl FnOnce(&mut Slot)) {
+        let index = register.index();
+        let Some(old) = self.get(index) else { return };
+        let mut next = *old;
+        apply(&mut next);
+        if next != *old {
+            self[index] = next;
+        }
+    }
+
+    /// Read through the shared directory until a fact grows. Once a page
+    /// changes, join its remaining slots through a single exclusive borrow.
     pub(super) fn join(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
         debug_assert_eq!(self.len, other.len);
         if Rc::ptr_eq(&self.pages, &other.pages) {
             return false;
         }
         let mut changed = false;
-        for (index, page) in other.pages.iter().enumerate() {
-            if Rc::ptr_eq(&self.pages[index], page) {
+        for (index, incoming) in other.pages.iter().enumerate() {
+            let old = &self.pages[index];
+            if Rc::ptr_eq(old, incoming) {
                 continue;
             }
-            for (offset, &incoming) in page.iter().enumerate() {
-                let at = index * PAGE + offset;
-                let old = self[at];
-                if old != incoming {
-                    let new = old.join(stage, incoming);
-                    if new != old {
-                        self[at] = if widen { new.widen_at(stage, old) } else { new };
-                        changed = true;
+            let first = old.iter().zip(incoming.iter()).enumerate().find_map(|(i, (a, b))| {
+                a.join_delta(stage, b, widen).map(|slot| (i, slot))
+            });
+            if let Some((offset, slot)) = first {
+                let page = Rc::make_mut(&mut Rc::make_mut(&mut self.pages)[index]);
+                page[offset] = slot;
+                for (a, b) in page[offset + 1..].iter_mut().zip(&incoming[offset + 1..]) {
+                    if let Some(next) = a.join_delta(stage, b, widen) {
+                        *a = next;
                     }
                 }
+                changed = true;
             }
         }
         changed
@@ -135,6 +149,16 @@ impl Registers {
 }
 
 impl Slot {
+    /// Join is idempotent. Widen only a growing fact, while its old value
+    /// is still available. The receiver uses the same join without widening.
+    pub(super) fn join_delta(&self, stage: &mut Abstract, incoming: &Self, widen: bool) -> Option<Self> {
+        if self == incoming {
+            return None;
+        }
+        let joined = self.join_distinct(stage, *incoming);
+        (joined != *self).then(|| if widen { joined.widen_at(stage, *self) } else { joined })
+    }
+
     fn widen_at(self, stage: &Abstract, old: Self) -> Self {
         let widened = self.widened(old);
         let cuts = &stage.thresholds;

@@ -34,7 +34,7 @@ impl Copies {
         self.replace(members);
     }
 
-    pub(super) fn forget(&mut self, register: Register) {
+    pub(in crate::staged) fn forget(&mut self, register: Register) {
         if self.0.contains_key(&register) {
             self.remove(register);
         }
@@ -82,8 +82,9 @@ impl AbstractFrame {
     pub(super) fn copied(&mut self, stage: &Abstract, slot: Slot, from: Register, to: Register) {
         if from != to
             && !stage.undecided()
-            && !stage.sites(slot.value).is_empty()
-            && slot.ty == crate::typed_ir::Type::language(crate::ValueType::Object)
+            && (slot.ty.is_int32()
+                || !stage.sites(slot.value).is_empty()
+                    && slot.ty == crate::typed_ir::Type::language(crate::ValueType::Object))
         {
             self.copies.insert(from, to);
         }

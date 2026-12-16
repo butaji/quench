@@ -5,7 +5,8 @@ python3 tools/no-jit-board.py --out work --twins work/twins.json \
     --report work/sieve/board.json --report work/primitives/board.json
 
 For a single step, run lua-board.py and primitive-board.py with --sieve-step.
-Supply their two reports with --update-sieve PREVIOUS_DIR to retain prior measurements.
+Repeat primitive-board.py with --no-jit-timing using the same probe, N and runs.
+Supply its CSV with --timing and --update-sieve PREVIOUS_DIR to retain prior measurements.
 """
 import argparse
 import csv
@@ -25,9 +26,11 @@ SIEVE = LUA["SIEVE_STEPS"]
 EVIDENCE = ("q.lua Ir/iter|best Lua Ir/iter|Lua x|q.js Ir/iter|qjs Ir/iter|JS x|q.wasm Ir/iter|"
             "Lua RSS x|JS RSS x|Lua startup x|JS startup x|N|output|CLI status|rival speed/startup/RSS x|"
             "CLI build|CLI runs")
-HEADER = f"level|suite|name|{EVIDENCE}|scope|principle|check|steps|probe SHA256 prefix"
-GATES = {"Lua": LUA["RSS_GOALS"]["no-jit"], "LuaJIT": LUA["RSS_GOALS"]["no-jit"],
-         "Node": .25, "Bun": .25, "QuickJS": .25}
+BASE = f"level|suite|name|{EVIDENCE}|scope|principle|check|steps|probe SHA256 prefix"
+HEADER = BASE + "|probe status|probe speed/startup/RSS x"
+RIVALS = {("lua", "lua5.4"): "Lua", ("lua", "luajit"): "LuaJIT",
+          ("js", "node"): "Node", ("js", "bun"): "Bun", ("js", "qjs"): "QuickJS"}
+GATES = {rival: LUA["NO_JIT_RSS"][guest] for (guest, _), rival in RIVALS.items()}
 
 
 def family(name):
@@ -138,12 +141,38 @@ def score_cells(suite, level, report, measured, values):
     return result, detail, build, runs
 
 
+def timing_scores(path, name, digest, n, runs):
+    """Require all five rivals and the Wasm output from the same probe run settings."""
+    if not path:
+        return "UNTESTED", ""
+    required = {**RIVALS, ("wasm", ""): "Wasm"}
+    results = {}
+    with path.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            match = row["primitive"], row["sha256"], int(row["n"]), int(row["runs"])
+            key = row["guest"], row["rival"]
+            if match != (name, digest, n, runs) or key not in required:
+                raise ValueError(f"unexpected or duplicate timing for {key}")
+            rival = required.pop(key)
+            if rival == "Wasm":
+                if row["screen"] != "CHECKED":
+                    raise ValueError("missing Wasm output check")
+                continue
+            speed, start, rss = (float(row[k]) for k in ("speed_x", "startup_x", "rss_x"))
+            if not all(0 < v < float("inf") for v in (speed, start, rss)):
+                raise ValueError(f"invalid timing for {key}")
+            results[rival] = dict(correct=True, speed=speed, startup=start, rss=rss)
+    if required:
+        raise ValueError(f"missing timings for {list(required.values())}")
+    return standard(results, GATES)
+
+
 def update_step(previous, rows, reports, digest, raw):
     """Replace one scored primitive. Keep the original provenance of all other rows."""
     path = previous / "no-jit-board.csv"
     with path.open(newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != HEADER.split("|"):
+        if reader.fieldnames not in (BASE.split("|"), HEADER.split("|")):
             raise ValueError("incompatible board columns")
         work = list(reader)
     name = LUA["next_sieve_step"](work)
@@ -225,9 +254,12 @@ def main():
     parser.add_argument("--report", type=Path, action="append", default=[])
     parser.add_argument("--jetstream-dir", type=Path, default=BENCH / "jetstream")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--timing", type=Path, help="matching --no-jit-timing CSV for one Sieve step")
     parser.add_argument("--update-sieve", type=Path, metavar="PREVIOUS_DIR",
                         help="update only the first open primitive in previous no-jit-board.csv and raw.csv")
     opts = parser.parse_args()
+    if opts.timing and not opts.update_sieve:
+        parser.error("--timing requires --update-sieve")
     rows, (digest, runs, _) = twins(opts.twins)
     raw = ([name, runtime, d.get("ir"), d.get("startup"), d.get("rss"), d.get("n"),
             *d.get("totals", [None, None]), " ".join(d.get("error", "OK").split()), runs, digest]
@@ -236,11 +268,15 @@ def main():
     if opts.update_sieve:
         work, raw = update_step(opts.update_sieve, rows, reports, digest, raw)
     else:
-        work = [dict(zip(HEADER.split("|"), row, strict=True))
+        work = [dict(zip(BASE.split("|"), row, strict=True))
                 for row in board(rows, reports, opts.jetstream_dir, digest)]
+    for row in work:
+        if row["suite"] == "Twins" and row["name"] in rows:
+            status, detail = timing_scores(opts.timing, row["name"], digest, row["N"], runs)
+            row.update({"probe status": status, "probe speed/startup/RSS x": detail})
     work = list(order_sieve(work))
     opts.out.mkdir(parents=True, exist_ok=True)
-    write(opts.out / "no-jit-board.csv", HEADER, (row.values() for row in work))
+    write(opts.out / "no-jit-board.csv", HEADER, ([row.get(k) for k in HEADER.split("|")] for row in work))
     write(opts.out / "raw.csv",
           "primitive|runtime|Ir/iter|startup ms|peak KiB|N|Ir at 0|Ir at N|output|median runs|probe SHA256", raw)
 

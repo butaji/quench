@@ -26,7 +26,8 @@ function list:is_shorter_than(x, y)
     local x_tail, y_tail = x, y
     while y_tail do
         if not x_tail then return true end
-        x_tail, y_tail = x_tail.next, y_tail.next
+        x_tail = x_tail.next
+        y_tail = y_tail.next
     end
     return false
 end
@@ -92,7 +93,34 @@ local function tail_recursive()
     return total
 end
 
+-- Each node's val is its remaining length. Record the comparator inputs once
+-- in tail's evaluation order, preserving shared suffixes and both exit paths.
+local function paired_walk()
+    local xs, ys = {}, {}
+    local function record(x, y, z)
+        xs[#xs + 1], ys[#ys + 1] = y, x
+        if y.val < x.val then
+            return record(record(x.next, y, z),
+                          record(y.next, z, x),
+                          record(z.next, x, y))
+        end
+        return z
+    end
+    -- A common suffix extension preserves every decision and adds exactly
+    -- 16 paired steps per comparison. Only the unextended run scores.
+    local extra = args[3] == 'extended' and 16 or 0
+    record(list:make_list(15 + extra), list:make_list(10 + extra), list:make_list(6 + extra))
+    local total = 0
+    for _ = 1, rounds do
+        for i = 1, #xs do
+            if list:is_shorter_than(xs[i], ys[i]) then total = total + i end
+        end
+    end
+    return total
+end
+
 local kernels = {
+    paired_walk = paired_walk,
     own_walk = own_walk,
     new_and_link = new_and_link,
     length = length,

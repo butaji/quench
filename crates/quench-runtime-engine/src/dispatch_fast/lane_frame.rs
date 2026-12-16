@@ -100,6 +100,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/jump_compare.rs"]
+mod jump_compare;
+pub(crate) use jump_compare::select_compare_step;
 #[path = "lane_frame/property_misses.rs"]
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
@@ -118,11 +121,14 @@ fn span_store<const OP: u16>(
     i: &LaneInstruction,
     view: Carried,
     known: Option<crate::dispatch_fast::operand_feedback::OperandKinds>,
+    ordinary: bool,
     typed: impl FnOnce() -> bool,
 ) -> Result<(), Handler> {
     use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element, note_element_kinds};
     let mut stage = read_stage(cx);
     let mut frame = row_frame::<OP, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    // `ordinary`: the store rests on the ordinary-elements proof (`rests_on_ordinary`), so it adds in place.
+    frame.rests_ordinary = ordinary;
     // The span belongs to the frame. Strictness belongs to the instruction.
     let Some(operation) = LaneFields::<OP>(i).decode() else {
         return Err(general_step_in_lane);
@@ -140,6 +146,20 @@ fn span_store<const OP: u16>(
     Ok(())
 }
 
+/// Whether the store record `i` runs its ordinary-elements row (`quicken_ordinary_store`, either key rule): the
+/// record's own row is the fact, retired by its stamps, so a fused link that runs the record stores through it too.
+#[inline(always)]
+pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
+    const ORDINARY: [LaneRow; 2] = [
+        lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, false),
+        lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, true),
+    ];
+    ORDINARY.iter().any(|row| row.handler() == i.handler())
+}
+
+#[path = "generated_row_slow.rs"]
+mod generated_row_slow;
+pub(crate) use generated_row_slow::{field_read_slow_row, typed_key_store_misses, typed_nil_store};
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;

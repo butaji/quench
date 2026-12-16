@@ -8,7 +8,7 @@ mod text_forms;
 /// escapes and a negated nested class.
 fn mask_items() -> Vec<super::super::ClassItem> {
     use super::super::{ClassExpr, ClassItem, ClassKind};
-    use oxc::regular_expression::ast::CharacterClassEscapeKind as Escape;
+    use crate::ast::CharacterClassEscapeKind as Escape;
     {
         vec![
             ClassItem::Character(u32::from('k')),

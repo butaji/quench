@@ -1,6 +1,6 @@
 //! Shared-VM worker adapter for the inventory-driven compatibility runner.
 
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 use quench::shared_run::{execute_shared, EntryGoal, ImageExit, SharedInput};
 use std::path::Path;
 

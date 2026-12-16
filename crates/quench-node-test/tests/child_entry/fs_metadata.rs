@@ -12,6 +12,7 @@ fn filesystem_metadata_callback_exceptions_escape_without_second_delivery() {
         for missing in [false, true] {
             let source = format!(
                 child_source!("filesystem_metadata_callback_exceptions_escape_without_second_delivery.js"),
+                method = method,
                 path = if missing {
                     "'/quench-metadata-missing-'+process.pid"
                 } else {

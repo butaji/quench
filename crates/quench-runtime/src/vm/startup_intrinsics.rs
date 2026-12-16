@@ -138,7 +138,7 @@ impl Vm {
 
     fn shape_roots(&self, shape: ShapeId) -> Box<[Value]> {
         let mut roots = Vec::new();
-        for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape)
+        for (key, attributes) in super::shape_lookup::active_shape_attributes(&self.shapes, shape)
             .into_iter()
             .flatten()
         {
@@ -232,7 +232,7 @@ impl Vm {
     /// Sealed holder `index`'s recorded properties: key and original state.
     fn sealed_properties(&self, index: usize) -> Vec<(PropertyKey, SlotProperty)> {
         let sealed = &self.startup_intrinsics.holders[index];
-        super::gc::active_shape_attributes(&self.shapes, sealed.shape)
+        super::shape_lookup::active_shape_attributes(&self.shapes, sealed.shape)
             .into_iter()
             .enumerate()
             .filter_map(|(slot, entry)| {
