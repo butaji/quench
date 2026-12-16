@@ -187,19 +187,20 @@ fn captured_receiver_needs_one_identity_across_activations() {
 }
 
 fn solve_js(input: &str) -> (quench_runtime::ResidualProgram, Vec<Option<super::super::Solved>>) {
-    use super::super::{Abstract, AbstractFrame, DecodeContext, Slot, abstract_program, staged};
     let source = format!("(function (exports, require, module, __filename, __dirname) {{{input}\n}});");
     let program = quench_runtime::Engine::specialize(&source, "receiver.js").unwrap();
-    let constants = |i| staged::Constant::from_pool(&program, i);
-    let context = DecodeContext {
-        constant_at: Some(&constants),
-        ..DecodeContext::of(&program)
-    };
+    let bodies = solve_js_body(&program, 1);
+    (program, bodies)
+}
+
+fn solve_js_body(program: &quench_runtime::ResidualProgram, root: u32) -> Vec<Option<super::super::Solved>> {
+    use super::super::{Abstract, AbstractFrame, Slot, abstract_program, staged};
+    let set = staged::program_set::ProgramSet::new(vec![program]).unwrap();
     let mut stage = Abstract::default();
     stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
-    let entry = AbstractFrame::new(usize::from(program.function(1).registers), Slot::ANY);
-    let bodies = abstract_program::solve(&mut stage, &program, context, (1, entry));
-    (program, bodies)
+    let mut entry = AbstractFrame::new(usize::from(program.function(root as usize).registers), Slot::ANY);
+    entry.slots.fill(Slot::ANY);
+    abstract_program::solve_set(&mut stage, &set, (root, entry))
 }
 
 #[test]
@@ -382,4 +383,67 @@ fn guarded_xor_requires_an_invariant_threshold_and_private_limit() {
     assert_eq!(lua_count(&lua.replace("total=total ~ i", "print(i) total=total ~ i")), 0);
     assert_eq!(js_count(&js.replace("total ^= i;", "{ console.log(i); total ^= i; }")), 0);
     assert_eq!(js_count(&js.replace("console.log(total)", "console.log(total + n)")), 0);
+}
+
+#[test]
+fn field_xor_keeps_the_read_and_requires_a_pure_guard() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/field.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/field.js");
+    let bindings = |body: &Solved| effects(body).filter(|row| matches!(row, Effect::Align(_))).count();
+    let has_read = |body: &Solved| {
+        use quench_runtime::staged::abstract_frame::Access;
+        effects(body).skip_while(|row| !matches!(row, Effect::Align(_)))
+            .nth(2).is_some_and(|row| matches!(row, Effect::Field { access: Access::Read(..), .. }))
+    };
+    assert!(has_read(project(lua)[0].as_ref().unwrap()));
+    assert!(has_read(solve_js(js).1[1].as_ref().unwrap()));
+    let lua_count = |source: &str| bindings(project(source)[0].as_ref().unwrap());
+    let js_count = |source: &str| bindings(solve_js(source).1[1].as_ref().unwrap());
+    assert_eq!(lua_count(lua), 2);
+    assert_eq!(js_count(js), 2);
+    for (from, to) in [
+        ("i < receiver.limit", "i <= receiver.limit"),
+        ("999998", "-3"),
+        ("999998", "2.5"),
+        ("999998", "2147483648"),
+    ] {
+        assert_eq!(lua_count(&lua.replace(from, to)), 0, "{to}");
+        assert_eq!(js_count(&js.replace(from, to)), 0, "{to}");
+    }
+    let lua = lua.replace("for i", "local alias = receiver\nfor i");
+    let js = js.replace("for (", "const alias = receiver;\nfor (");
+    assert_eq!(lua_count(&lua.replace("if i", "alias.limit = i\n    if i")), 0);
+    assert_eq!(js_count(&js.replace("if (i", "alias.limit = i;\n    if (i")), 0);
+}
+
+#[test]
+fn direct_xor_keeps_the_predicate_call_and_rejects_changed_comparisons() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/direct.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/direct.js");
+    let check = |body: &Solved, n| {
+        assert_eq!(effects(body).filter(|row| matches!(row, Effect::Align(_))).count(), n);
+        assert!(effects(body).any(|row| matches!(row, Effect::Direct(_))));
+    };
+    check(project(lua)[0].as_ref().unwrap(), 2);
+    check(solve_js(js).1[1].as_ref().unwrap(), 2);
+    let module = quench_runtime::Engine::specialize_module(js, "receiver.mjs").unwrap();
+    check(solve_js_body(&module, 0)[0].as_ref().unwrap(), 2);
+    for changed in [
+        lua.replace("i<receiver.limit", "i<=receiver.limit"),
+        lua.replace("i<receiver.limit", "receiver.limit<i"),
+        lua.replace("if test(receiver,i)", "if test(receiver,i+1)"),
+        lua.replace("return i", "print(i) return i"),
+    ] {
+        check(project(&changed)[0].as_ref().unwrap(), 0);
+    }
+    for changed in [
+        js.replace("i < receiver.limit", "i <= receiver.limit"),
+        js.replace("i < receiver.limit", "receiver.limit < i"),
+        js.replace("if (test(receiver, i)", "if (test(receiver, i + 1)"),
+        js.replace("return i", "console.log(i); return i"),
+    ] {
+        check(solve_js(&changed).1[1].as_ref().unwrap(), 0);
+    }
 }

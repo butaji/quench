@@ -10,7 +10,7 @@ description = "The Quench runtime's Cranelift builder: the one crate that builds
 doctest = false
 
 [features]
-default = ["jit"]
+default = ["jit", "quench-runtime/default"]
 # The code generator (`jit_backend`) and its instruction selection; without it, compiling a function is refused.
 jit = ["quench-runtime/jit"]
 tier-stress = ["quench-runtime/tier-stress"]

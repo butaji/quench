@@ -134,7 +134,7 @@ pub use frame::{ArithFrame, NumberProof, NumericFrame, Proven};
 #[path = "numeric/operation.rs"]
 mod operation;
 pub use operation::{
-    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, Ceiling, ExtremeOperation, ImulOperation,
     IncDecOperation, IntCaseOperation, MathOperation, NumberOperation, RelationOperation,
     RelationValueOperation, RemainderOperation, ToNumericOperation, UnaryOperation,
 };

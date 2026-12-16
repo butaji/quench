@@ -217,7 +217,7 @@ pub(super) fn derive_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) 
     ensure(supports(Operation::GetKeyLength, derived.algorithm),
         || unrecognized(c),
     )?;
-    ensure(!usages.contains(&Usage::DeriveKey), || {
+    ensure(usages.contains(&Usage::DeriveKey), || {
         errors::dom(
             c,
             "baseKey does not have deriveKey usage",

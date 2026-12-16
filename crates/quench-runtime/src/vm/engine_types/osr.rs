@@ -322,7 +322,7 @@ impl OsrFacts {
     }
 }
 
-/// The completions half of a cell's counters word.
+/// The completion and leave counts of one published body.
 pub const EVIDENCE: Evidence = Evidence {
     half_bits: u32::BITS,
 };
@@ -336,6 +336,20 @@ impl Evidence {
     #[inline]
     pub const fn half_mask(&self) -> u64 {
         (1 << self.half_bits) - 1
+    }
+
+    #[inline]
+    pub(super) fn unpack(&self, word: u64) -> (u64, u64) {
+        (word >> self.half_bits, word & self.half_mask())
+    }
+
+    /// Saturate each half independently so neither observation can carry
+    /// into the other, including a batch credited by a native caller.
+    #[inline]
+    pub(super) fn add(&self, word: u64, completed: u64, left: u64) -> u64 {
+        let (prior, leaves) = self.unpack(word);
+        let increment = |old: u64, delta| old.saturating_add(delta).min(self.half_mask());
+        (increment(prior, completed) << self.half_bits) | increment(leaves, left)
     }
 }
 

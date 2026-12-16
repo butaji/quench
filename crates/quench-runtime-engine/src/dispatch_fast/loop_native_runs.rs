@@ -293,7 +293,7 @@ fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     specialize_in_lane(cx, own, site.function, &[], true);
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
-    if own.warming() && !own.body_unpaid() {
+    if own.awaiting_body() && !own.body_unpaid() {
         refuse_jump_in_lane(cx, ip, site, own);
         return true;
     }
