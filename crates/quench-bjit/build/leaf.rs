@@ -315,7 +315,7 @@ fn proofs_bind_the_source_and_lexical_scope() {
         loaded.dependency(root, &math, edge, fnv128_bytes(FNV128_OFFSET_BASIS, edge)),
         0
     );
-    let staged = root.join("../../quench-runtime/src/staged/stencil_rows/flow.rs");
+    let staged = root.join("../../quench-runtime/src/staged/stencil_rows/values.rs");
     let inline = b"#[cfg_attr(not(quench_unoptimized), inline(always))] fn f() {}";
     let proof = |bytes: &[u8]| fnv128_bytes(FNV128_OFFSET_BASIS, bytes);
     assert_eq!(loaded.dependency(root, &staged, inline, proof(inline)), 0);

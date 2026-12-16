@@ -15,7 +15,7 @@ use crate::codes::*;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::{
     ArithFrame, ArithmeticMode, Concrete, Domain, Frame, Int32, NegativeZero,
-    NumberOperation, NumberProof, Overflow, Step, TruthRule, numeric, op_kind,
+    NumberOperation, NumberProof, Overflow, Step, TruthRule, numeric,
 };
 use crate::typed_ir::Rep;
 use crate::vm::operations::{

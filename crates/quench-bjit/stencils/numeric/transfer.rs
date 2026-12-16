@@ -1,18 +1,12 @@
 //! Register transfers and slot initialization.
 
 use super::*;
-use crate::staged::stencil_rows::step_move_of;
 
 /// A move or a spill: the first operand into the destination, converted to its representation.
 #[inline(always)]
 pub(super) fn copy_row(mut frame: Places) -> Out {
-    let copied = step_move_of::<op_kind::kind_types::Move_, _, _>(
-        &mut Concrete::from_hole(0),
-        &mut frame,
-        DEST,
-        LEFT,
-    );
-    finish(frame, matches!(copied, Step::Value(_)))
+    frame.move_register(&mut Concrete::from_hole(0), DEST, LEFT);
+    finish(frame, true)
 }
 
 /// The tag of a fresh int slot: the upper half of its word. No staged operation writes a slot's
