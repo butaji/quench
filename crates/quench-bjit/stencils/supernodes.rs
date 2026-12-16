@@ -39,6 +39,22 @@ macro_rules! family {
     }};
 }
 
+// A listed supernode must project to a pair the engine installs.
+macro_rules! fused_pairs {
+    ($d:tt; $(($a:ident, $b:ident)),+ $(,)?) => {
+        macro_rules! fused {
+            $(($a, $b, $d node:expr) => { $d node };)+
+            ($d first:ident, $d second:ident, $d node:expr) => {
+                compile_error!(concat!("supernodes.txt: no fused pair for ",
+                    stringify!($d first), " and ", stringify!($d second)))
+            };
+        }
+    };
+}
+#[macro_use]
+#[path = "../../quench-runtime/src/staged/fused_pairs.rs"]
+mod fused_pairs;
+
 include!(env!("QUENCH_SUPERNODES"));
 
 #[cfg(test)]
@@ -90,6 +106,29 @@ mod tests {
             parse("Binary(<<) ; JumpBinaryFalse(>=) [0>1]", FAMILIES).unwrap()[1],
             Key::Number(GE)
         );
+    }
+
+    #[test]
+    fn comparison_aliases_select_the_same_rows() {
+        for (op, alias, kind) in [("==", "===", EQ), ("!=", "!==", NE)] {
+            for symbol in [op, alias] {
+                let pattern = format!("GetIndex ; JumpBinaryFalse({symbol}) [0>1]");
+                assert_eq!(parse(&pattern, FAMILIES).unwrap()[1], Key::Number(kind));
+            }
+        }
+    }
+
+    #[test]
+    fn projecting_fused_rows_preserves_shape_and_order() {
+        let pattern = "GetIndex ; NumericAdd(+) [0>1]";
+        let (shape, rows) = rules::parse_with(pattern, |opcode| match opcode {
+            "GetIndex" => Some((Family::Index, "GetIndex")),
+            "NumericAdd" => Some((Family::Value, "Binary")),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(Some(shape), parse(pattern, FAMILIES));
+        assert_eq!(rows, ["GetIndex", "Binary"]);
     }
 
     #[test]

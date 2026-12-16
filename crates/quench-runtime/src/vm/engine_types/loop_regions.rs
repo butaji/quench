@@ -28,6 +28,16 @@ impl HeaderRow {
     }
 }
 
+/// The two rows a loop's backward jump record runs: its opcode's plain backward jump row, and the row that holds
+/// the record's loop site (`LaneInstruction::loop_site`), which takes the jump's own step and then the site's turn.
+#[derive(Clone, Copy)]
+pub struct LoopRows {
+    pub plain: LaneRow,
+    pub site: LaneRow,
+    /// What the jump commits before it selects its successor: where a leave at its taken edge resumes.
+    pub effect: crate::staged::JumpEffect,
+}
+
 /// A loop the shared compiler may run natively: the region its backward jump
 /// closes, the jump's distance to the header record, and the tier's state for it.
 pub struct LoopSite {
@@ -45,6 +55,8 @@ pub struct LoopSite {
     pub header: u32,
     pub backedge: u32,
     pub jump: isize,
+    /// The backward jump record's rows (`LoopRows`): the site's while it holds the record, the plain one once it retires.
+    pub rows: LoopRows,
     /// The header record's own handler while the site holds that record
     /// (`loop_header_miss`), which enters the loop's native code wherever control arrives at
     /// the header; `LaneRow::NONE` otherwise.
@@ -59,6 +71,10 @@ pub struct LoopSite {
     /// The backward jumps the interpreter takes before the model weighs the compile: the warm-up
     /// first, then what the model finds the compile needs (`loop_model::admission_taken`).
     pub needed: std::cell::Cell<u32>,
+    /// The runs of the loop the warm-up's backward jumps came in, one per activation (`run_frame`) that took them.
+    pub runs: std::cell::Cell<u32>,
+    /// The registers of the activation whose run the warm-up counts now.
+    pub run_frame: std::cell::Cell<usize>,
     /// Whether the site still enters native code: until its runs and declined entries cost more
     /// than their iterations save (`LoopSite::note_run`).
     pub entering: std::cell::Cell<bool>,

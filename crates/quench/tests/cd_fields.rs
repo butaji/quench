@@ -329,3 +329,42 @@ fn comparing_a_saved_integer_cannot_narrow_a_reassigned_source() {
         console.log(saved<=2?n+1:0);";
     assert_eq!(output_number(js), NumberHeld::Float64);
 }
+
+#[test]
+fn only_private_immutable_argument_reads_can_move_to_entry() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(entry_arguments(js), [2, 3, 4]);
+    let mutated = format!("process.argv[3] = '';\n{js}");
+    assert!(entry_arguments(&mutated).is_empty());
+    // A dynamic key cannot be replaced with the first value of the loop index.
+    let dynamic = js.replace("process.argv[3]", "process.argv[n]");
+    assert!(!entry_arguments(&dynamic).contains(&3));
+}
+
+fn entry_arguments(js: &str) -> Vec<u32> {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot},
+        abstract_program,
+        abstract_stage::Abstract,
+        program_set::ProgramSet,
+        proofs::Input,
+    };
+    let program = Engine::specialize_module(js, "input.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_string(), "process".to_string()]);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
+    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let body = bodies[0].as_ref().unwrap();
+    let mut indices = Vec::new();
+    for (pc, row) in body.before.iter().enumerate() {
+        if let Some(Effect::Input(Input::FixedArgument(index))) =
+            row.as_ref().and_then(|r| r.effect)
+        {
+            assert!(!(1..=pc).any(|i| body.leaders.contains(i)));
+            indices.push(index);
+        }
+    }
+    indices.sort_unstable();
+    indices
+}

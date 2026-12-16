@@ -13,6 +13,8 @@ use crate::typed_ir::Type;
 /// binding's load and store.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GlobalName {
+    /// The closed host's immutable argument binding, including absent arguments.
+    Argument(u32),
     /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
     /// uninitialized binding).
     Load { atom: Atom, site: u16 },
@@ -289,6 +291,7 @@ fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
                 value: undefined,
                 ty: Type::UNDEFINED,
                 string_index: None,
+                argument: None,
             },
         );
         frame.write(stage, receiver, word, fact);

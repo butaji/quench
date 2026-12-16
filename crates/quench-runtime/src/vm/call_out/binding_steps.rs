@@ -146,6 +146,8 @@ impl Vm {
             counts::bump(&counts::GLOBAL_CALL_OUTS);
         }
         match name {
+            // Open activations have no closed host bindings.
+            GlobalName::Argument(_) => Ok(None),
             GlobalName::Typeof { atom, site } => self
                 .at_binding_site(owner, resume, |vm| {
                     vm.load_name_typeof(p, owner, atom, site)

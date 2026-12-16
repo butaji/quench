@@ -237,7 +237,7 @@ fn planned_heap_row(
             Some(pc),
         )
     };
-    if let Some(receiver) = decoded.also {
+    for receiver in decoded.also.into_iter().flatten() {
         planned.post.push(receiver_row(homes, receiver, pc)?);
     }
     Ok(planned)
@@ -440,6 +440,7 @@ fn stores_guard(pc: u32) -> Result<Planned, Refusal> {
 mod fallback;
 #[path = "plan/numbers.rs"]
 mod numbers;
+pub(in crate::compiled::base_region) use numbers::poll_holes;
 use self::fallback::*;
 #[path = "plan/holder_arms.rs"]
 mod holder_arms;

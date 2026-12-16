@@ -9,6 +9,10 @@ use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
 use crate::compiled::tier_policy::MAX_ENTRY_BACKOFF;
+use quench_runtime::vm::engine_types::Registers;
+
+/// The `needed` of a site no compile ever pays for: its backward jumps never reach it.
+const NEVER: u32 = u32::MAX;
 /// The entries passed untried after `declines` declined entries in a row.
 fn backoff(declines: u8) -> u32 {
     (1u32 << u32::from(declines).min(MAX_ENTRY_BACKOFF)) - 1
@@ -121,44 +125,65 @@ impl super::LoopSite {
         true
     }
 
-    /// The warm-up part of `interprets`, as a loop site's backward jump row takes it: true, with the
-    /// same count `interprets` makes, while the site warms up; false, changing nothing, once warm,
-    /// where `interprets` decides.
+    /// The warm-up part of `interprets`, as a loop site's backward jump row takes it in the activation whose
+    /// registers are `frame`: true, with the same count `interprets` makes, while the site warms up; false,
+    /// changing nothing, once warm, where `interprets` decides.
     #[inline(always)]
-    pub(crate) fn warm_backedge(&self) -> bool {
+    pub(crate) fn warm_backedge(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken >= needed {
             return false;
         }
-        self.taken.set(taken + 1);
-        self.note_span_trips(Depth::Zero, 1);
+        self.count_warm_jump(taken, frame);
         true
     }
 
-    /// Whether the interpreter takes this backward jump: while the site warms up, and until the
-    /// model, weighing the compile where the count reaches `needed`, finds it pays.
+    /// Whether the interpreter takes this backward jump in the activation whose registers are `frame`: while the
+    /// site warms up, and until the model, weighing the compile where the count reaches `needed`, finds it pays.
     #[inline(always)]
-    pub(crate) fn interprets(&self) -> bool {
+    pub(crate) fn interprets(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
-            self.taken.set(taken + 1);
-            self.note_span_trips(Depth::Zero, 1);
+            self.count_warm_jump(taken, frame);
             return true;
         }
         taken == needed && self.decide()
     }
 
-    /// The model's decision at the end of the count: a compile that needs more jumps to pay
-    /// raises `needed` to them and keeps interpreting; one that pays moves `taken` past it.
+    /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
+    #[inline(always)]
+    fn count_warm_jump(&self, taken: u32, frame: Registers) {
+        self.taken.set(taken + 1);
+        let frame = frame.0.addr();
+        if self.run_frame.get() != frame {
+            self.run_frame.set(frame);
+            self.runs.set(self.runs.get().saturating_add(1));
+        }
+        self.note_span_trips(Depth::Zero, 1);
+    }
+
+    /// What the warm-up has seen (`loop_model::Warmup`).
+    pub(crate) fn warmup(&self) -> loop_model::Warmup {
+        loop_model::Warmup { taken: self.taken.get(), runs: self.runs.get() }
+    }
+
+    /// Whether the model found that no compile of this loop ever pays (`Admission::Never`).
+    pub(crate) fn never_pays(&self) -> bool {
+        self.needed.get() == NEVER
+    }
+
+    /// The model's decision at the end of the count: a compile that pays moves `taken` past `needed`; one that
+    /// needs more jumps raises `needed` to them and keeps interpreting; one that never pays sets `needed` to `NEVER`.
     #[cold]
     fn decide(&self) -> bool {
         let taken = self.taken.get();
         self.taken.set(taken.saturating_add(1));
-        let required = loop_model::admission_taken(self.tiers, self.span());
-        if required <= taken {
-            return false;
-        }
-        self.needed.set(required);
+        let needed = match loop_model::admission(self.tiers, self.span(), self.warmup()) {
+            loop_model::Admission::Admit => return false,
+            loop_model::Admission::Wait(needed) => needed,
+            loop_model::Admission::Never => NEVER,
+        };
+        self.needed.set(needed);
         true
     }
 }

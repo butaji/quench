@@ -162,6 +162,10 @@ def verify_guard_bounds(q, work, images, stem):
 
 def verify_nested(q, work, images):
     """Weight the first callback twice so a wrong forwarded index cannot cancel."""
+    if "js" in images:
+        # An empty JS string is false even though the argument exists.
+        for args, n in ((("",), 3), (("run", "", "x"), 9), (("run", "x", ""), 0)):
+            checked([images["js"], *args], f"{3 * n * (n + 1)}\n")
     directory = work / "nested-weighted"
     directory.mkdir()
     for lang in images:

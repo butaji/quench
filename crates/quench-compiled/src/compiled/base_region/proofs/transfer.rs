@@ -68,7 +68,7 @@ pub fn receiver(row: &Decoded) -> Option<Register> {
 /// register still holds it. A destructive read may replace it with any value,
 /// including null. Its destination needs independent evidence (typed_object).
 pub fn surviving_receiver(row: &Decoded) -> Option<Register> {
-    receiver(row).filter(|&r| !row.completes && row.dst != Some(r) && row.also != Some(r))
+    receiver(row).filter(|&r| !row.completes && row.dst != Some(r) && !row.also.contains(&Some(r)))
 }
 
 /// The register a plain move copies into its destination.
@@ -106,7 +106,7 @@ pub(super) fn after(row: &Decoded, before: &Proved) -> Proved {
     }
     established(&mut proved, row);
     let source = copied(row).map(|source| proved.root(source));
-    for written in [row.dst, row.also].into_iter().flatten() {
+    for written in row.written() {
         proved.write(written);
     }
     allocated(&mut proved, row);
