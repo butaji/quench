@@ -177,7 +177,8 @@ pub(super) fn compile_once(
     fs::create_dir_all(units).unwrap();
     let mut command = shard_command();
     command
-        .args(&job.args)
+        .args(job.base)
+        .args(&job.suffix)
         .arg("--out-dir")
         .arg(units)
         .arg(SOURCE);

@@ -2,7 +2,6 @@
 """Measure checked primitive twins with a no-JIT probe or the default Quench CLI."""
 import argparse
 import csv
-import hashlib
 import json
 from pathlib import Path
 from statistics import median
@@ -16,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
 import proc
-from board import CLEAN_ENV
+from board import CLEAN_ENV, BenchmarkImage
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
 LUA = runpy.run_path(str(ROOT / "tools/lua-board.py"))
@@ -161,7 +160,7 @@ def timed_samples(commands, inputs, runs, no_jit):
     return [tuple(map(median, engine)) for engine in samples]
 
 
-def timing_board(opts, names, fixtures, work, digest):
+def timing_board(opts, names, fixtures, work, image):
     """One row per guest and rival. A missing measurement cannot pass a gate."""
     with opts.out.open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
@@ -175,16 +174,17 @@ def timing_board(opts, names, fixtures, work, digest):
                       else default_guests(opts, source, work, inputs))
             for guest, cmds, cases in groups:
                 (cold, elapsed, peak), *others = timed_samples(cmds, cases, opts.runs, opts.no_jit_timing)
+                image.check()
                 if not others:
                     writer.writerow([name, guest, "", count, opts.runs, elapsed, "", "",
-                                     cold, "", "", peak, "", "", "CHECKED", digest])
+                                     cold, "", "", peak, "", "", "CHECKED", image.sha256])
                 for cmd, (start, full, rss) in zip(cmds[1:], others, strict=True):
                     speed, startup, memory = full / elapsed, cold / start, peak / rss
                     limit = LUA["NO_JIT_RSS"][guest] if opts.no_jit_timing else LUA["RSS_GOALS"]["default"]
                     met = (speed >= LUA["SPEED_GOAL"] and startup <= LUA["STARTUP_GOAL"]
                            and memory <= limit)
                     writer.writerow([name, guest, Path(cmd[0]).name, count, opts.runs, elapsed, full, speed,
-                                     cold, start, startup, peak, rss, memory, "MET" if met else "MISS", digest])
+                                     cold, start, startup, peak, rss, memory, "MET" if met else "MISS", image.sha256])
                 out.flush()
 
 
@@ -214,15 +214,18 @@ def main():
     names = opts.benches.split(",") if opts.benches else list(fixtures)
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
-    opts.probe = str(opts.probe.resolve())
-    report = dict(probe=opts.probe, sha256=hashlib.sha256(Path(opts.probe).read_bytes()).hexdigest(),
-                  n=opts.n, runs=opts.runs, primitives={})
+    image = BenchmarkImage(opts.probe)
+    opts.probe = image.path
+    if opts.default_cli:
+        image.require_combined_cli()
     with tempfile.TemporaryDirectory() as temp:
         proc.launcher(temp)
         if opts.default_cli or opts.no_jit_timing:
-            return timing_board(opts, names, fixtures, Path(temp), report["sha256"])
+            return timing_board(opts, names, fixtures, Path(temp), image)
+        report = dict(probe=image.path, sha256=image.sha256, n=opts.n, runs=opts.runs, primitives={})
         for name in names:
             row = dict(measure_case(opts, name, *fixtures[name], Path(temp)))
+            image.check()
             report["primitives"][name] = row
             opts.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
             print(name, *(f"{k} {v.get('ir', '-')}" for k, v in row.items()), flush=True)
