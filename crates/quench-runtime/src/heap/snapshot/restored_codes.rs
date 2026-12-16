@@ -8,15 +8,15 @@ use crate::heap::cell::{MAP_TAG, Native, SET_TAG};
 /// array's flag, a function's kind code, an iterator's codes and extension, a promise's codes and
 /// rare part, and a collection's tag. The core reads these codes as valid after this, so a restored
 /// heap whose codes fail is refused here, not decoded later.
-pub(super) fn validate_restored_codes(heap: &Heap) -> SnapshotResult<()> {
-    match first_invalid_record(heap) {
+pub(super) fn validate_restored_codes(heap: &Heap, atom_count: usize) -> SnapshotResult<()> {
+    match first_invalid_record(heap, atom_count) {
         Some(message) => Err(SnapshotError(message.into())),
         None => Ok(()),
     }
 }
 
 /// The message of the first live record whose codes do not decode, if any.
-fn first_invalid_record(heap: &Heap) -> Option<&'static str> {
+fn first_invalid_record(heap: &Heap, atom_count: usize) -> Option<&'static str> {
     let mut invalid: Option<&'static str> = None;
     heap.array_records.for_each_live(|_, array| {
         if !array.has_array_flag() {
@@ -25,8 +25,13 @@ fn first_invalid_record(heap: &Heap) -> Option<&'static str> {
     });
     heap.function_records.for_each_live(|_, function| {
         let code = function.kind.code;
-        if code != USER_FUNCTION_CODE && Native::from_code(code).is_none() {
+        if code == USER_FUNCTION_CODE {
+            return;
+        }
+        if Native::from_code(code).is_none() {
             invalid = invalid.or(Some("snapshot function kind code does not decode"));
+        } else if !function.valid_native_name(atom_count) {
+            invalid = invalid.or(Some("invalid snapshot native name"));
         }
     });
     heap.iterator_records.for_each_live(|_, iterator| {

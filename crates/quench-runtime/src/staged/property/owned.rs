@@ -19,13 +19,14 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
-    at: &Reached<S::Word, S::Cond>,
+    at: &mut Reached<S::Word, S::Cond>,
     shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     if frame.proven_shape(stage, owner) == Some(shape) {
         return Some(Shaped::of_guard(at.record));
     }
+    ic::retain_layout(stage, at, direct);
     let shaped = ic::guard_shape(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     Some(shaped)
@@ -164,7 +165,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
-    at: Reached<S::Word, S::Cond>,
+    mut at: Reached<S::Word, S::Cond>,
     (shape, rest): (ShapeId, &[IcOp<'_>]),
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -180,7 +181,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
             miss,
         );
     }
-    let shaped = guard_receiver_shape(stage, frame, (owner, direct), &at, shape, miss)?;
+    let shaped = guard_receiver_shape(stage, frame, (owner, direct), &mut at, shape, miss)?;
     let at = Reached {
         shaped: Some(shaped),
         ..at

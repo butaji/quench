@@ -21,6 +21,7 @@ use crate::typed_ir::Rep;
 pub(super) struct SlotReceiver<W, C> {
     pub(super) shaped: Shaped<W>,
     inline: Option<C>,
+    auxiliary: Option<W>,
     formed: Option<u32>,
 }
 
@@ -30,6 +31,7 @@ impl<W: Copy, C: Copy> Reached<W, C> {
         Some(SlotReceiver {
             shaped: self.shaped?,
             inline: self.inline,
+            auxiliary: self.auxiliary,
             formed: self.formed,
         })
     }
@@ -39,6 +41,7 @@ impl<W: Copy, C: Copy> Reached<W, C> {
         SlotReceiver {
             shaped,
             inline: self.inline,
+            auxiliary: self.auxiliary,
             formed: Some(bits),
         }
     }
@@ -77,6 +80,7 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
         SlotReceiver {
             shaped,
             inline: at.inline,
+            auxiliary: at.auxiliary,
             formed: None,
         },
         (slot, Rep::Tagged),
@@ -317,6 +321,9 @@ pub(super) fn slot_layout<S: ArenaStage>(
     {
         return Some(layout);
     }
+    if let Some(word) = at.auxiliary {
+        return super::object::formed_own_layout(stage, shaped.record(), word, form, storage_len, miss);
+    }
     let inline = at.inline.unwrap_or_else(
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         || inline_storage(stage, shaped.record()),
@@ -329,6 +336,19 @@ pub(super) fn slot_layout<S: ArenaStage>(
         storage_len,
         miss,
     )
+}
+
+/// Keep the whole word while proving the shape. Only direct objects maintain
+/// the storage bits here. A prototype step starts with a fresh record.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn retain_layout<S: ArenaStage>(
+    stage: &mut S,
+    at: &mut Reached<S::Word, S::Cond>,
+    direct: bool,
+) {
+    if direct && at.shape.is_none() && at.auxiliary.is_none() {
+        at.auxiliary = Some(super::object::aux_word(stage, at.record));
+    }
 }
 
 /// The reached record's exact shape word: the caller's where it holds one, else loaded.

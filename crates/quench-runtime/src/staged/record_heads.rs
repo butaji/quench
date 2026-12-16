@@ -60,7 +60,8 @@ pub const USER_FUNCTION_CODE: u16 = u16::MAX;
 
 /// A function's kind as its record keeps it: plain words, so every bit pattern is valid. `code` is a
 /// native's code, or `USER_FUNCTION_CODE` for a user function, whose program is `a` and whose function
-/// index is `b`. The runtime decodes it as `FunctionKind`; a restore checks each code decodes.
+/// index is `b`. For a native the same two words encode its optional creation
+/// name (atom in `a`, presence in `b`). A restore validates both projections.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KindWords {

@@ -91,7 +91,7 @@ fn restored_sparse_slot_marks_survive_minor_and_full_collection() {
         heap.write_snapshot(&mut writer).unwrap();
         let bytes = writer.finish();
         let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
+        let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default(), 0).unwrap();
         reader.finish().unwrap();
         for (index, &cell) in cells.iter().enumerate() {
             assert_eq!(restored.is_live(cell), index % 2 == 0);
@@ -116,7 +116,7 @@ fn snapshots_restore_aged_survivors_as_old() {
     heap.write_snapshot(&mut writer).unwrap();
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-    let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
+    let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default(), 0).unwrap();
     restored.set_promotion_age_for_test(PromotionAge::Second);
     assert!(restored.is_old(cell) && restored.is_old(object));
     collect_minor(&mut restored, []);

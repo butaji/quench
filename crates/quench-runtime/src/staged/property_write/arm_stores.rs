@@ -57,12 +57,12 @@ fn shaped_arm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
-    at: Reached<S::Word, S::Cond>,
+    mut at: Reached<S::Word, S::Cond>,
     arm: StoreArm,
     value: Stored<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
-    guard_receiver_shape(stage, frame, (owner, true), &at, arm.shape, miss)?;
+    guard_receiver_shape(stage, frame, (owner, true), &mut at, arm.shape, miss)?;
     if let Some(base) = kept_flat(frame, owner, arm) {
         return tagged_through_layout(stage, (base, object), arm, value, miss);
     }

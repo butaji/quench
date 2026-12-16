@@ -114,7 +114,7 @@ impl Vm {
 
     /// Snapshots preserve record indices. Verify the permanent name roots before use.
     fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
+        self.heap = Heap::read_snapshot(reader, self.heap.memory_policy(), self.atom.sequence.len())?;
         self.forget_heap_slots();
         for (value, name) in self
             .atom
