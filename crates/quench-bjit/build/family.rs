@@ -13,6 +13,10 @@ macro_rules! dependencies {
         }
 
         impl Family {
+            pub(super) fn numeric_leaf(path: &std::path::Path) -> bool {
+                $(path.ends_with(concat!("stencils/", $path)))||+
+            }
+
             /// Discover the shared numeric root once with all its additive leaves.
             pub(super) fn components(self) -> Vec<Self> {
                 let Self::Js(m) = self else { return vec![self] };

@@ -94,9 +94,9 @@ impl Product<'_> {
         let rule = fs::read_to_string(deps).ok()?;
         let sources = dep_info::sources(manifest_dir(), deps.parent()?, &rule)?;
         let inputs = match self {
-            Self::Discovery(generated) => files.dependencies(&rule, &sources, *generated)?,
+            Self::Discovery(generated) => files.dependencies(&rule, &sources, Some(*generated))?,
             Self::Library { linked, output } => {
-                let mut inputs = files.dependencies(&rule, &sources, &[])?;
+                let mut inputs = files.dependencies(&rule, &sources, None)?;
                 for (_, path) in *linked {
                     files.bind(&mut inputs, path)?;
                 }

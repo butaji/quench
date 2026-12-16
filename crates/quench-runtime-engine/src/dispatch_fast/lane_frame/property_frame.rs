@@ -367,14 +367,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     fn proved_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
-        (base, object): (Register, u64),
+        object: u64,
         writable: bool,
     ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
         let cx = self.element_span?;
         let object = Value::from_bits(object);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
         let (values, length, origin) =
-            unsafe { super::super::proof_span(cx.cast(), base, object, writable) }?;
+            unsafe { super::super::proof_span(cx.cast(), object, writable) }?;
         Some(quench_runtime::staged::elements::DenseView {
             values: values.as_ptr() as u64,
             length: length as u64,

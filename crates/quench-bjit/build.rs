@@ -338,9 +338,10 @@ fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
     for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
         build_write::write_if_changed(&path, "").unwrap();
     }
-    let mut files = cache::Sources::new();
+    let mut files = cache::Sources::load(out);
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
+    files.save(out);
     let plans = project_shards(out, &parts, &inputs);
     (linked, plans)
 }

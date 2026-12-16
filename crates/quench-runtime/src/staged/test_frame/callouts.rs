@@ -135,7 +135,7 @@ impl<'p, F: Copy> ElementFrame<Concrete<Arenas>> for TestFrame<'p, F> {
     fn proved_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
-        _base: (Register, u64),
+        _object: u64,
         _writable: bool,
     ) -> Option<DenseView<u64>> {
         self.hooks.span

@@ -91,7 +91,7 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     assert_eq!(run(&heap, &mut frame, WRITE), None);
     let _scope = crate::heap::LaneProofScope::enter();
     let mut proofs = Box::new(crate::heap::ArrayStorageProofs::new());
-    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    assert!(heap.prove_array_storage(&mut proofs, array));
     let span = write_span(&proofs, array);
     frame.hooks.span = Some(span);
     assert_eq!(run(&heap, &mut frame, WRITE), Some(Value::number(2.5)));
@@ -192,7 +192,7 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let array = heap.alloc_fresh_array(proto, backing);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    assert!(heap.prove_array_storage(&mut proofs, array));
     let value = Value::number(1.5);
     let mut frame = probe([array, Value::integer(1), value], Type::ANY);
     frame.hooks.span = Some(write_span(&proofs, array));
@@ -209,7 +209,7 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
 }
 
 fn write_span(proofs: &crate::heap::ArrayStorageProofs, array: Value) -> elements::DenseView<u64> {
-    let (values, length, origin) = proofs.span(0, array, true).unwrap();
+    let (values, length, origin) = proofs.span(array, true).unwrap();
     elements::DenseView {
         values: values.as_ptr() as u64,
         length: length as u64,
@@ -233,7 +233,7 @@ fn a_span_checks_lookup_only_for_holes_and_observes_chain_retirement() {
     let array = heap.alloc_fresh_array(proto, backing);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    assert!(heap.prove_array_storage(&mut proofs, array));
     let mut frame = probe([array, Value::integer(1), Value::FALSE], Type::ANY);
     frame.hooks.span = Some(write_span(&proofs, array));
     frame.hooks.chain = Some(Object::new(proto).proto_link().bits().into());
@@ -256,7 +256,7 @@ fn nonextensible_span_replaces_without_filling() {
     heap.set_object_extensible(array, false).unwrap();
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    assert!(heap.prove_array_storage(&mut proofs, array));
     let mut frame = probe([array, Value::integer(0), Value::FALSE], Type::ANY);
     frame.hooks.span = Some(write_span(&proofs, array));
     frame.hooks.chain = Some(0);
@@ -273,7 +273,7 @@ fn own_only_hole_needs_no_chain_source() {
     let array = array_of(&mut heap, &[Value::TRUE, Value::DELETED]);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    assert!(heap.prove_array_storage(&mut proofs, array));
     let mut frame = probe([array, Value::integer(1), Value::FALSE], Type::ANY);
     frame.hooks.span = Some(write_span(&proofs, array));
     assert!(frame.hooks.chain.is_none());

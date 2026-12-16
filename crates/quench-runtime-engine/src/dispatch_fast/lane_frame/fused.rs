@@ -129,9 +129,30 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
             }
             Ok(())
         }
-        Step::Control(_) | Step::Unresolved => {
-            Err(const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch())
-        }
+        Step::Control(_) | Step::Unresolved => Err(value_miss::<L, FLAG>(head, ip)),
+    }
+}
+
+/// Where value link `L` at the record `ip` leaves: its record's own miss. An element read past its dense arm takes the
+/// element row's host read (`get_index_miss_in_lane`, under the site's key rule), as the record's own row would,
+/// rather than the general step.
+#[inline(always)]
+fn value_miss<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> Handler {
+    if const { !quench_runtime::staged::element_read_family(LaneFields::<L>::OPCODE) } {
+        return const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch();
+    }
+    element_read_miss(head.cx, ip)
+}
+
+/// The element row's host read for the element read record `ip` under its site's key rule (`value_miss`), out of the
+/// links' hot code.
+#[cold]
+#[inline(never)]
+fn element_read_miss(cx: *mut LaneContext, ip: Ip) -> Handler {
+    if crate::dispatch_fast::quickening::field_site_at(cx, ip).typed() {
+        crate::dispatch_fast::miss_handlers::get_index_miss_in_lane::<true> as Handler
+    } else {
+        crate::dispatch_fast::miss_handlers::get_index_miss_in_lane::<false> as Handler
     }
 }
 
@@ -229,9 +250,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
             }
             SeqFlow::Next(following(ip), head.view)
         }
-        Step::Control(_) | Step::Unresolved => {
-            SeqFlow::Miss(const { row_miss::<FLAG>(LaneFields::<L>::OPCODE) }.dispatch(), ip)
-        }
+        Step::Control(_) | Step::Unresolved => SeqFlow::Miss(value_miss::<L, FLAG>(head, ip), ip),
     }
 }
 

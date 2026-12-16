@@ -216,7 +216,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     let object = frame.tagged(stage, base);
     let view = match frame.kept_view(stage, object, false) {
         Some(view) => view,
-        None => match frame.proved_view(stage, (base, object), false) {
+        None => match frame.proved_view(stage, object, false) {
             Some(view) => {
                 let word = frame.key_word(stage, key)?;
                 let (view, index) = span_access(stage, view, word);

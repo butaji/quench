@@ -34,7 +34,8 @@ use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
-/// A base register selects one slot; the planner avoids competing bases within a loop.
+/// An array's record index selects its slot: arrays a program allocates in a row take distinct slots, whatever
+/// registers hold them.
 pub(crate) const ARRAY_PROOF_SLOTS: usize = 8;
 
 mod bound;
@@ -57,6 +58,9 @@ pub struct ArrayStorageProofs {
     origins: [u8; ARRAY_PROOF_SLOTS],
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
+    /// The bound `forget_prefix` last took from each slot, until `restore`, a new proof or a retirement. Last, so
+    /// the fields native code reads keep their offsets.
+    forgotten: [Bound; ARRAY_PROOF_SLOTS],
 }
 
 impl Default for ArrayStorageProofs {
@@ -68,7 +72,7 @@ impl Default for ArrayStorageProofs {
 impl ArrayStorageProofs {
     #[cfg(test)]
     /// Replaces the present element `base[index]` with `value` through the proof in
-    /// `register`'s slot, as `Vm::try_replace_record_element` would; `false` stores nothing:
+    /// `base`'s slot, as `Vm::try_replace_record_element` would; `false` stores nothing:
     /// a slot that does not prove `base` writable, an index past the length, a hole, or a
     /// value the write barrier might log. The store is `ArrayElements::replace_in_place`, which
     /// keeps the backing's count of non-int32 values.
@@ -76,12 +80,11 @@ impl ArrayStorageProofs {
     pub(crate) fn replace(
         &mut self,
         heap: &mut Heap,
-        register: u16,
         base: Value,
         index: usize,
         value: Value,
     ) -> bool {
-        let Some((values, bound, _)) = self.span(register, base, true) else {
+        let Some((values, bound, _)) = self.span(base, true) else {
             return false;
         };
         if value.heap_index().is_some() || index >= bound {
@@ -99,12 +102,12 @@ impl ArrayStorageProofs {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    /// The present element `base[index]` through the proof in `register`'s slot; `None`
+    /// The present element `base[index]` through the proof in `base`'s slot; `None`
     /// where the slot does not prove `base`, past the length, or at a hole.
     #[inline(always)]
     #[quench_macros::test_visible]
-    pub(crate) fn element(&self, register: u16, base: Value, index: usize) -> Option<Value> {
-        let (values, bound, _) = self.span(register, base, false)?;
+    pub(crate) fn element(&self, base: Value, index: usize) -> Option<Value> {
+        let (values, bound, _) = self.span(base, false)?;
         if index >= bound {
             return None;
         }
@@ -118,29 +121,30 @@ impl ArrayStorageProofs {
     pub const fn new() -> Self {
         Self {
             bounds: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
+            forgotten: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
             origins: [0; ARRAY_PROOF_SLOTS],
             bases: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
             values: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
         }
     }
 
-    /// The slot of base register `register`.
+    /// The slot of the array `base`: its record index (the low word of a heap value) modulo the slot count. A proof
+    /// is a fact of the array, not of the register that happens to hold it.
     #[inline(always)]
-    pub fn slot(register: u16) -> usize {
-        usize::from(register) % ARRAY_PROOF_SLOTS
+    fn slot(base: Value) -> usize {
+        (base.to_bits() as u32 as usize) % ARRAY_PROOF_SLOTS
     }
 
-    /// The span the proof in `register`'s slot gives an access to `base` (`ElementFrame::proved_view`):
+    /// The span the proof in `base`'s slot gives an access to `base` (`ElementFrame::proved_view`):
     /// its readable elements, or where `writable` those a store may replace in place, plus the
     /// 1-based origin bit (`0` or `1`); `None` where the slot does not prove `base` at that bound.
     #[inline(always)]
     pub fn span(
         &self,
-        register: u16,
         base: Value,
         writable: bool,
     ) -> Option<(NonNull<Value>, usize, u8)> {
-        let slot = Self::slot(register);
+        let slot = Self::slot(base);
         let bound = self.bounds[slot];
         // SAFETY: only prove installs a nonempty bound, along with its base and pointer.
         if !bound.admits(writable) || unsafe { self.bases[slot].assume_init() } != base {
@@ -155,24 +159,27 @@ impl ArrayStorageProofs {
 
     /// Inline and double backings use their protocol rows until retirement.
     #[inline(always)]
-    pub fn declines(&self, register: u16, base: Value) -> bool {
-        let slot = Self::slot(register);
+    pub fn declines(&self, base: Value) -> bool {
+        let slot = Self::slot(base);
         // SAFETY: a decline always records its base.
         self.bounds[slot] == Bound::DECLINED && unsafe { self.bases[slot].assume_init() } == base
     }
 
     /// Whether the slot already holds a readable proof of this base.
     #[inline(always)]
-    pub fn holds(&self, register: u16, base: Value) -> bool {
-        self.span(register, base, false).is_some()
+    pub fn holds(&self, base: Value) -> bool {
+        self.span(base, false).is_some()
     }
 
     /// Publish only after any widening has retired the previous proofs.
-    fn prove(&mut self, register: u16, base: Value, span: StorageSpan) -> bool {
-        let slot = Self::slot(register);
+    fn prove(&mut self, base: Value, span: StorageSpan) -> bool {
+        let slot = Self::slot(base);
         self.bases[slot].write(base);
         self.bounds[slot] = match span {
+            // An empty or encoded prefix admits no access: the slot settles the decline, as for a backing it cannot
+            // span, so the next access does not prove the same nothing again (a key past it is the miss's).
             StorageSpan::Inline | StorageSpan::Double => Bound::DECLINED,
+            StorageSpan::Wide(_, Bound::EMPTY, _) => Bound::DECLINED,
             StorageSpan::Wide(values, bound, origin) => {
                 self.origins[slot] = origin;
                 self.values[slot].write(values);
@@ -221,18 +228,45 @@ impl ArrayStorageProofs {
     /// An in-place append can leave a valid prefix shorter than the live run.
     /// On a miss, let the next access bind the current length. Keep a settled
     /// decline until a structural change retires it.
+    /// The slot keeps the bound it forgets (`forgotten`): `restore` gives it back where the backing still has that
+    /// length, so a key past the prefix (a sparse or hash key) costs no new proof.
     #[inline]
-    pub fn forget_prefix(&mut self, register: u16) {
-        let bound = &mut self.bounds[Self::slot(register)];
-        if bound.admits(false) {
+    pub fn forget_prefix(&mut self, base: Value) {
+        let slot = Self::slot(base);
+        let bound = &mut self.bounds[slot];
+        // SAFETY: an admitting bound has its base.
+        if bound.admits(false) && unsafe { self.bases[slot].assume_init() } == base {
+            self.forgotten[slot] = *bound;
             *bound = Bound::EMPTY;
         }
+    }
+
+    /// Whether `base`'s slot forgot a bound of `base` (`forget_prefix`) that `restore` may give back.
+    #[inline(always)]
+    pub fn forgot(&self, base: Value) -> bool {
+        let slot = Self::slot(base);
+        // SAFETY: only a proof records a forgotten bound, along with its base.
+        self.forgotten[slot] != Bound::EMPTY && unsafe { self.bases[slot].assume_init() } == base
+    }
+
+    /// Gives back the bound `base`'s slot forgot (`forgot`) where the backing still holds `live` elements: no
+    /// retirement ran since (it clears `forgotten`), so the span is the same.
+    #[inline]
+    pub fn restore(&mut self, base: Value, live: usize) -> bool {
+        let slot = Self::slot(base);
+        let forgotten = self.forgotten[slot];
+        if forgotten == Bound::EMPTY || forgotten.length() != live {
+            return false;
+        }
+        self.bounds[slot] = forgotten;
+        true
     }
 
     /// Proves nothing, until the next `prove`.
     #[inline]
     pub fn retire(&mut self) {
         self.bounds = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
+        self.forgotten = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
     }
 }
 
@@ -284,7 +318,6 @@ impl Heap {
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut ArrayStorageProofs,
-        register: u16,
         base: Value,
     ) -> bool {
         let Some((object, extras, arena, array)) = self.record_subject_of(base) else {
@@ -299,7 +332,7 @@ impl Heap {
             retire_array_storage_proofs();
             ARMED_PROOFS.set(armed);
         }
-        proofs.prove(register, base, span)
+        proofs.prove(base, span)
     }
 }
 
