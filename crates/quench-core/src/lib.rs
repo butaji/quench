@@ -15,6 +15,9 @@
 //! interpreter, the partial evaluator, languages, builtins) is written in the DSL (`dsl/`),
 //! read by `read`.
 //!
+//! Representation (`repr`) and lifetime (`lifetime`) are facts too: value words, layouts,
+//! regions, escape and barriers.
+//!
 //! Spec: Linear "Quench new core spec (v2-experimental)", decisions 10-21.
 
 pub mod term;
@@ -24,6 +27,8 @@ pub mod rule;
 pub mod kernel;
 mod words;
 pub mod eval;
+pub mod repr;
+pub mod lifetime;
 pub mod dsl;
 
 #[cfg(test)]

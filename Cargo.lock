@@ -2293,13 +2293,6 @@ name = "quench-layout"
 version = "0.1.0"
 
 [[package]]
-name = "quench-lifetime"
-version = "0.1.0"
-dependencies = [
- "quench-stack",
-]
-
-[[package]]
 name = "quench-lint"
 version = "0.1.0"
 dependencies = [
@@ -2415,13 +2408,6 @@ name = "quench-replay"
 version = "0.1.0"
 dependencies = [
  "quench-macros",
-]
-
-[[package]]
-name = "quench-repr"
-version = "0.1.0"
-dependencies = [
- "quench-stack",
 ]
 
 [[package]]
