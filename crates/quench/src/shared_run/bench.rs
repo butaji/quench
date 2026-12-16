@@ -58,23 +58,14 @@ pub(super) fn validate_bench_cli_args(args: &[String]) -> Option<ExitCode> {
     bench_patterns_error(&patterns)
 }
 
-/// The first error in the benchmark option values `args` give.
-fn bench_option_error(args: &[String]) -> Option<ExitCode> {
-    bench_isolation_error(args)
-        .or_else(|| bench_samples_error(args))
-        .or_else(|| bench_warmup_error(args))
-        .or_else(|| bench_name_pattern_error(args))
-}
-
-fn bench_isolation_error(args: &[String]) -> Option<ExitCode> {
-    let value = cli_option_value(args, "--bench-isolation")?;
-    (!matches!(value, "process" | "none"))
-        .then(|| cli_usage_error("invalid value for --bench-isolation"))
-}
-
-fn bench_samples_error(args: &[String]) -> Option<ExitCode> {
-    let value = cli_option_value(args, "--bench-samples")?;
-    match value.parse::<u32>() {
+/// The benchmark option values that are checked, each with its check: the usage error for an
+/// invalid value, or `None` for a valid one. The first failing row is the reported error.
+const BENCH_VALUE_CHECKS: [(&str, fn(&str) -> Option<ExitCode>); 4] = [
+    ("--bench-isolation", |value| {
+        (!matches!(value, "process" | "none"))
+            .then(|| cli_usage_error("invalid value for --bench-isolation"))
+    }),
+    ("--bench-samples", |value| match value.parse::<u32>() {
         Ok(0) | Err(_) => {
             let status = cli_usage_error("invalid value for --bench-samples");
             eprintln!(
@@ -84,25 +75,26 @@ fn bench_samples_error(args: &[String]) -> Option<ExitCode> {
             Some(status)
         }
         Ok(_) => None,
-    }
-}
-
-fn bench_warmup_error(args: &[String]) -> Option<ExitCode> {
-    let value = cli_option_value(args, "--bench-warmup")?;
-    match value.parse::<u64>() {
+    }),
+    ("--bench-warmup", |value| match value.parse::<u64>() {
         Err(_) => Some(cli_usage_error("invalid value for --bench-warmup")),
         Ok(value) if value > u32::MAX as u64 => {
             Some(cli_usage_error("--bench-warmup is out of range"))
         }
         Ok(_) => None,
-    }
-}
+    }),
+    ("--bench-name-pattern", |value| {
+        regex::Regex::new(value)
+            .is_err()
+            .then(|| cli_usage_error("invalid regular expression for --bench-name-pattern"))
+    }),
+];
 
-fn bench_name_pattern_error(args: &[String]) -> Option<ExitCode> {
-    let value = cli_option_value(args, "--bench-name-pattern")?;
-    regex::Regex::new(value)
-        .is_err()
-        .then(|| cli_usage_error("invalid regular expression for --bench-name-pattern"))
+/// The first error in the benchmark option values `args` give.
+fn bench_option_error(args: &[String]) -> Option<ExitCode> {
+    BENCH_VALUE_CHECKS
+        .iter()
+        .find_map(|(option, check)| check(cli_option_value(args, option)?))
 }
 
 /// The file and glob patterns after `--bench`: the arguments that are neither options nor their
