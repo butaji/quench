@@ -75,8 +75,15 @@ impl<'a> ExecutionRequest<'a> {
 impl Engine {
     /// Compile a source unit through the single OXC-to-residual boundary.
     pub fn compile(request: ExecutionRequest<'_>) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        Self::compile_with_script(request, Self::specialize)
+    }
+
+    fn compile_with_script(
+        request: ExecutionRequest<'_>,
+        script: impl FnOnce(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         match request.kind {
-            SourceKind::Script => Self::specialize(request.source, request.name),
+            SourceKind::Script => script(request.source, request.name),
             SourceKind::Module => Self::specialize_module(request.source, request.name),
             SourceKind::Eval => Err(vec![Diagnostic::unsupported(
                 request.name,
@@ -363,7 +370,7 @@ impl<H: Host> Runtime<H> {
         self.vm.execute_after_scripts(scripts, program).map(drop)
     }
 
-    /// Compiles an application's entry program, as `Engine::compile` does, and proves it valid.
+    /// Compiles and validates an application entry, retaining first-call chunks for scripts.
     pub fn compile_entry(
         &mut self,
         request: ExecutionRequest<'_>,
@@ -374,9 +381,8 @@ impl<H: Host> Runtime<H> {
                 "native guest code required: entry source compilation is unavailable",
             )]);
         }
-        let eval = request.kind == SourceKind::Eval;
-        let mut program = Engine::compile(request)?;
-        if !eval && program.validate().is_ok() {
+        let mut program = Engine::compile_with_script(request, Engine::specialize_entry_script)?;
+        if program.validate().is_ok() {
             program.validated.establish();
         }
         Ok(program)
