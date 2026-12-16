@@ -68,27 +68,27 @@ pub trait Fields: Copy {
 }
 
 impl Fields for WideInstruction {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn op(self) -> Op {
         WideInstruction::op(self)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn result_register(self) -> Register {
         WideInstruction::result_register(self)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn register_a(self) -> Register {
         WideInstruction::register_a(self)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn register_b(self) -> Register {
         WideInstruction::register_b(self)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn boolean_field(self, field: crate::bytecode::InstructionField) -> Option<bool> {
         WideInstruction::boolean_field(self, field)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(self, context: DecodeContext<'_>) -> Option<Constant> {
         context.constant(self.constant_index())
     }

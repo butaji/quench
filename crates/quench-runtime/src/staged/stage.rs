@@ -34,7 +34,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// A shape id operand as this stage's `Imm`: a site operand (`site`), but in an ahead image's
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         self.site(u64::from(shape.raw()))
     }
@@ -73,21 +73,21 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// A load from a table that never changes while the process runs.
     fn load_table(&mut self, at: Access, address: Self::Word) -> Self::Word;
     /// Wrapping addition of two words: `Machine::operate` at `I64`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
         self.operate(IntegerBinary::Add, Width::I64, a, b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn or(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
         self.operate(IntegerBinary::Or, Width::I64, a, b)
     }
     /// Bitwise and of two words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn and(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
         self.operate(IntegerBinary::And, Width::I64, a, b)
     }
     /// Logical shift right of `a` by `b`, where `b` is below 64.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shr(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
         self.operate(IntegerBinary::ShiftRightUnsigned, Width::I64, a, b)
     }
@@ -95,46 +95,46 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// word operation on it (a stage overrides one only where its immediate form differs, as an
     /// Emit comparison at the operand's own width).
     fn imm_word(&mut self, imm: Self::Imm) -> Self::Word;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(imm.into());
         self.add(a, b)
     }
     /// `a` times the immediate, wrapping: `Machine::operate` at `I64` on the immediate's word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn mul_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(imm.into());
         self.operate(IntegerBinary::Multiply, Width::I64, a, b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn and_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(imm.into());
         self.and(a, b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn or_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(imm.into());
         self.or(a, b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shr_imm(&mut self, a: Self::Word, shift: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(shift.into());
         self.shr(a, b)
     }
     /// The low 32 bits shifted right arithmetically, zero-extended to the word.
     fn sar32_imm(&mut self, a: Self::Word, shift: u32) -> Self::Word;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn eq_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Cond {
         let b = self.imm_word(imm.into());
         self.eq(a, b)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ne_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Cond {
         let equal = self.eq_imm(a, imm);
         self.not(equal)
     }
     /// Whether `a` exceeds `imm`, both unsigned.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ugt_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Cond {
         let b = self.imm_word(imm.into());
         self.ult(b, a)
@@ -146,7 +146,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// A 32-bit word zero-extended to the full word (the full word unchanged).
     fn uextend32(&mut self, a: Self::Word) -> Self::Word;
     /// Wrapping subtraction of two words: `Machine::operate` at `I64`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sub(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
         self.operate(IntegerBinary::Subtract, Width::I64, a, b)
     }
@@ -201,7 +201,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// The binary64 is a proof (`staged::Float64`), so only a proved Number is boxed.
     fn box_number(&mut self, number: super::Float64<Self::Word>) -> Self::Word;
     /// The `Value` bits of an `f64` word preserving its float subtype (`Value::from_float_bits64`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn box_float(&mut self, number: super::Float64<Self::Word>) -> Self::Word
     where
         Self: Sized,
@@ -229,12 +229,12 @@ pub trait Stage: Machine + crate::projection::Sealed {
         self.store_cell(StoreCell::F64, at, base, offset, value)
     }
     /// The `f64` word of an `f32` word, exactly: `Machine::convert` of `PromoteF32`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn f32_to_f64(&mut self, a: Self::Word) -> Self::Word {
         self.convert(ScalarConversionOperator::PromoteF32, a)
     }
     /// The `f32` word nearest an `f64` word, ties to even: `Machine::convert` of `DemoteF64`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn f64_to_f32(&mut self, a: Self::Word) -> Self::Word {
         self.convert(ScalarConversionOperator::DemoteF64, a)
     }
@@ -243,12 +243,12 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word;
     /// `store_u32` of a word no other thread observes (a loop's verified-integer slot write): a
     /// specializer may defer it to an exit. The interpreter has nothing to defer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_private_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         self.store_u32(at, base, offset, value);
     }
     /// `store_u64` of a word no other thread observes (`store_private_u32`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_private_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         self.store_u64(at, base, offset, value);
     }
@@ -266,7 +266,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `property_write::arm_store`): it widens no slot representation, so slot observation has
     /// nothing to see and only the barrier's log is asked. A stage that cannot tell the two
     /// apart answers `store_gate`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn held_store_gate(
         &mut self,
         space: StagedRecordSpace,
@@ -285,7 +285,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `then` where `cond` holds, else `otherwise`.
     fn pick(&mut self, cond: Self::Cond, then: Self::Cond, otherwise: Self::Cond) -> Self::Cond;
     /// Whether both `a` and `b` hold.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn all(&mut self, a: Self::Cond, b: Self::Cond) -> Self::Cond {
         let (neither_a, neither_b) = (self.not(a), self.not(b));
         let either = self.any(neither_a, neither_b);
@@ -314,7 +314,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     ) -> Self::Word;
     /// Runs `then` where `cond` holds, else `cold` (the rare path), for their effects alone: no word joins them.
     /// A specializer lays `cold` out of line; the interpreter takes one as a plain `if`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn effect_if(
         &mut self,
         cond: Self::Cond,
@@ -325,7 +325,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     }
     /// `effect_if` on two conditions where the second is computed only past the first: `then` runs where `first`
     /// holds and then `second` does, else `cold`, which a specializer lays out once, out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn effect_if_both(
         &mut self,
         first: Self::Cond,
@@ -356,7 +356,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// arm (a guard inside it that failed) leaves the whole. The interpreter takes one arm as a
     /// plain `if`; a specializer's guard inside an arm is a branch to its miss block, so the arm's
     /// own cold path costs nothing on the other.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn choose_leaving(
         &mut self,
         cond: Self::Cond,
@@ -369,7 +369,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn guard(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()>;
     /// `guard` on a status the code already holds (a callee's end), which dispatches and
     /// speculates nothing: a forced-deopt switch has nothing to force here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn guard_status(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> {
         self.guard(cond, miss)
     }
@@ -379,7 +379,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fill_window(
         &mut self,
         top: Self::Word,
@@ -394,7 +394,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// The first place `needle` occurs in `text` at or after `from` (`Forward`), or the last at or
     /// before `from` (`Backward`, clamped to the last start that fits), and whether one does: a span
     /// primitive (`spans`). A stage with a tuned search runs it instead of the rows (`Concrete`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn search_span(
         &mut self,
         direction: super::spans::Direction,
@@ -413,7 +413,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
     /// Whether `needle`'s units are `text`'s from `start`, which the caller proves leaves room for
     /// them: a span primitive (`spans`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn span_equal_at(
         &mut self,
         text: super::spans::UnitSpan<Self::Word>,
@@ -428,7 +428,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
     /// The `length` units at `source` written to `target`, of one width (two bytes a unit where
     /// `wide`), the runs apart: a span primitive (`spans`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn copy_span(&mut self, wide: bool, target: Self::Word, source: Self::Word, length: Self::Word)
     where
         Self: Sized,
@@ -437,7 +437,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     }
 
     /// `unit` written to each of the `length` units at `target`: a span primitive (`spans`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fill_span(&mut self, wide: bool, target: Self::Word, unit: Self::Word, length: Self::Word)
     where
         Self: Sized,
@@ -447,7 +447,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
     /// The ASCII case map (upper or lower) of the `length` bytes at `source` written to `target`:
     /// a span primitive (`spans`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_span(&mut self, target: Self::Word, source: Self::Word, length: Self::Word, upper: bool)
     where
         Self: Sized,
@@ -457,7 +457,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
     /// The index of the first of the `length` bytes at `source` that the ASCII case map (upper or
     /// lower) changes, or `length` where it changes none: a span primitive (`spans`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_first_change_span(
         &mut self,
         source: Self::Word,

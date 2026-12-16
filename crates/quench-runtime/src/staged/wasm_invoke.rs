@@ -97,7 +97,7 @@ impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
 
     /// The function the record names, folded; the VM's call where the lane makes no calls inline.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_entry(&self, site: &Invocation) -> CallEntry {
         match site.callee {
             Callee::Known(_) => CallEntry::Direct(DirectPlan {
@@ -112,7 +112,7 @@ impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_registers(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(self.call.caller_registers())
     }
@@ -121,7 +121,7 @@ impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     /// callee's shape and the lane's room for its activation, in the lane's order: activations, the
     /// frames and activations together, storage, then the value stack. Leaves where neither holds
     /// the call, having recorded where it goes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_room(&mut self, _stage: &mut Concrete<Arenas>, _miss: ()) -> Option<Room<u64>> {
         let room = Room {
             cell: 0,
@@ -147,7 +147,7 @@ impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     }
 
     /// The native run's resumption, or the activation pushed and entered.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_hand_over(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -165,7 +165,7 @@ impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
 impl<A: WasmActivation> WasmCallFrame<'_, A> {
     /// Whether the lane holds the callee's activation: its shape, then the room checks in the lane's
     /// order. Records the shape, or that the call takes the general frame push.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn activation_room(&mut self) -> bool {
         let Some(shape) = self.call.shape(self.function) else {
             self.admitted = WasmAdmission::NoRoom;
@@ -189,7 +189,7 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
 /// The known call of `function` with the window `window` into `result` through the one call step,
 /// at any stage: the interpreter's lane (`step_call_known_of`) and the native tier's lowering run
 /// this one site, a return call (`returns`) the frame's activation where it replaces the caller.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_known_call_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -209,7 +209,7 @@ pub fn step_known_call_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 
 /// The call of `function` with the window `window` and result `result` through the one call step:
 /// where the caller resumes, else where the frame admitted the call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn invoke_function<A: WasmActivation>(
     stage: &mut Concrete<Arenas>,
     call: &mut A,
@@ -237,7 +237,7 @@ fn invoke_function<A: WasmActivation>(
 
 /// A known call of `function`, the record's callee: an activation of the callee or its native run,
 /// else the call's frame where the lane has no room. `None` leaves the lane.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_call_known_of<A: WasmActivation>(
     stage: &mut Concrete<Arenas>,
     call: &mut A,
@@ -255,7 +255,7 @@ pub fn step_call_known_of<A: WasmActivation>(
 /// A reference call: its callee checked first (a function of the running program and instance, or
 /// an import), then a function's call made as a known call's is. Any other callee, or no room,
 /// leaves the lane.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_call_reference_of<A: WasmActivation>(
     stage: &mut Concrete<Arenas>,
     call: &mut A,

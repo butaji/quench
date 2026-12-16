@@ -5,7 +5,7 @@ use super::*;
 /// The in-place body of an `in_place_rows` native, called directly with its receiver and
 /// arguments. Each arm is the body `Vm::in_place_native_value` reaches for that native, with
 /// the same arguments and the same preconditions. `None` leaves the call to the native.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn in_place_row_value(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -34,7 +34,7 @@ pub(crate) fn in_place_row_value(
 }
 
 /// The in-place bodies of the array and object rows (`in_place_row_value`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn collection_row_value(
     vm: &mut Vm,
     native: Native,

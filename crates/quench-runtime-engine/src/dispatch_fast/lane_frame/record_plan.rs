@@ -46,7 +46,7 @@ pub(crate) struct RecordPlan {
 impl RecordPlan {
     /// The polymorphic read of the record's hint `(layout, slot)`: the own-slot read of the hint, else
     /// the site's inline or hashed entries through the VM (`EntryLookup::Polymorphic`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn polymorphic(layout: LayoutId, slot: u16) -> Self {
         Self {
             entry: Some(quench_runtime::staged::property::EntryLookup::Polymorphic),
@@ -55,7 +55,7 @@ impl RecordPlan {
     }
 
     /// A read the VM's entry lookup of `kind` answers alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn entry(kind: quench_runtime::staged::property::EntryLookup) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(LayoutId::from_raw(0));
         Self {
@@ -75,7 +75,7 @@ impl RecordPlan {
 impl RecordPlan {
     /// The layout guard and slot load as ops, which a receiver of any object part (`own_other`) or a polymorphic
     /// read (`polymorphic`) extends.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own(layout: LayoutId, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let load = IcOp::LoadSlot {
@@ -99,7 +99,7 @@ impl RecordPlan {
 
     /// `own` of a receiver of any object part (`Heap::held_other_receiver`): a function's record
     /// takes the same layout compare.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_other(layout: LayoutId, slot: u16, heap: *const Vm) -> Self {
         Self {
             other: Some(heap),
@@ -111,7 +111,7 @@ impl RecordPlan {
     /// The read of one object's own constant (`IcOp::OwnConstant`) from the receiver's word,
     /// which equals the object's own word (`Vm::own_constant_word_operands`): one compare of the
     /// register, no record addressed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_constant(object: u64, value: u64) -> Self {
         let read = quench_runtime::staged::ic::IcOp::OwnConstant {
             record: object,
@@ -132,7 +132,7 @@ impl RecordPlan {
 
     /// The `length` of the receiver's word read by `length` (`IcOp::ArrayLength` or
     /// `IcOp::StringLength`), no record addressed before it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn length(length: quench_runtime::staged::ic::IcOp<'static>) -> Self {
         Self {
             ops: [length, length],
@@ -148,7 +148,7 @@ impl RecordPlan {
     }
 
     /// `own_other` of a layout whose storage form `form` the row's site fixed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_other_formed(
         layout: LayoutId,
         form: u32,
@@ -161,7 +161,7 @@ impl RecordPlan {
     }
 
     /// The read through a prototype hint whose operands are `guard` and `value` (`IcOp::Held`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn held(guard: u64, value: u64, other: Option<*const Vm>) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::Held { guard, value };
@@ -182,7 +182,7 @@ impl RecordPlan {
 impl RecordPlan {
     /// The own-field store of the hint `(layout, slot)`: one compare of the record's layout id,
     /// whose entry names the storage form (`StorePlan::Layout`); what it refuses is the VM's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_store(layout: LayoutId, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
@@ -207,7 +207,7 @@ impl RecordPlan {
 
     /// The store the hint `(layout, slot)` proves for a tracked (`narrow` false) or narrow store
     /// (`StorePlan::Hinted`), a refusal leaving to the VM's own-field store.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_hinted(layout: LayoutId, slot: u16, narrow: bool) -> Self {
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let store = StorePlan::Hinted {
@@ -224,7 +224,7 @@ impl RecordPlan {
 
     /// The store into the own fields of an array whose layout id is `layout` (`StorePlan::Cell`): the
     /// receiver's object part reached through the VM (`other`), as the cell read reaches it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn cell_store(layout: LayoutId, slot: u16, heap: *const Vm) -> Self {
         let store = quench_runtime::staged::property::StorePlan::Cell { id: layout.raw(), slot };
         Self {
@@ -236,7 +236,7 @@ impl RecordPlan {
 
     /// The store the hint `(layout, slot)` and the site's polymorphic entries prove
     /// (`StorePlan::Polymorphic`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_polymorphic(layout: LayoutId, slot: u16) -> Self {
         let store = quench_runtime::staged::property::StorePlan::Polymorphic { id: layout.raw(), slot };
         Self {
@@ -247,7 +247,7 @@ impl RecordPlan {
 
     /// The general cached write of a public name (`StorePlan::Host`): the VM's cached store or
     /// add, which a refusal leaves to the lane's general store.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn general_store() -> Self {
         Self {
             store: Some(quench_runtime::staged::property::StorePlan::Host),
@@ -257,7 +257,7 @@ impl RecordPlan {
 
     /// The adding store of a named store record whose site may add its property (`StorePlan::Add`):
     /// the VM's proved or cached add completes it (`PropertyFrame::field_add`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn own_add() -> Self {
         Self {
             store: Some(quench_runtime::staged::property::StorePlan::Add),
@@ -267,7 +267,7 @@ impl RecordPlan {
 
     /// The read of a string receiver through a `String.prototype` hint whose operand is `value`
     /// (`IcOp::HeldString`), from the receiver's word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn held_string(value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::HeldString { value };
@@ -286,7 +286,7 @@ impl RecordPlan {
 
     /// The read of a number receiver through a `Number.prototype` hint whose operand is `value`
     /// (`IcOp::HeldNumber`), from the receiver's word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn held_number(value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::HeldNumber { value };
@@ -305,7 +305,7 @@ impl RecordPlan {
 
     /// The own field a getter's hint returns (`IcOp::GetterOwn`): the receiver's layout `guard` and
     /// the slot `slot`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn getter(guard: u64, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let read = IcOp::GetterOwn { guard, slot };

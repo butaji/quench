@@ -11,7 +11,7 @@ pub(super) use window_closures::{window_closure_into, window_closure_value_in_la
 
 /// The value of a register or constant operand; other operand kinds take
 /// the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn operand_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -30,7 +30,7 @@ pub(super) fn operand_value_in_lane(
 
 /// A call-out operand's value in the lane: a register's or a program constant's
 /// (`operand_value_in_lane`); a call-out names only those two kinds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_operand_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -101,7 +101,7 @@ pub(super) fn plain_local_operand(cx: *mut LaneContext, slot: u16) -> Option<Val
 #[cfg(test)]
 /// The integer `IncDec` of `value`, the update `staged::numeric::number_increment` makes of an
 /// integer that does not overflow; `None` for any other value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i32> {
     value.as_int()?;
     quench_runtime::staged::numeric::number_increment(value, DECREMENT)?.as_int()
@@ -250,7 +250,7 @@ unsafe fn write_iteration_window(vm: &Vm, entries: *mut Value, environment: Valu
 /// costs after a `v128.store`, which a general step makes, past the context, so validation read
 /// zeros). `incoming` is the view the step's record ran with; one that is not the run's resolved
 /// memory is none, whose accesses take the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn memory_after_step(cx: *mut LaneContext, incoming: MemoryView) -> MemoryView {
     // SAFETY: the context's program outlives the lane run.
     if unsafe { (*(*cx).code).kind } != quench_runtime::bytecode::ProgramKind::Wasm {
@@ -341,7 +341,7 @@ fn beside_call_out(
 /// makes them frames first. A throw is stashed in `Vm::lane_raised`, raised from those
 /// frames, and `None` is returned for the general path to raise it. The running function's
 /// registers are `(*cx).registers` afterwards.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn in_place_in_lane<T>(
     cx: *mut LaneContext,
     ip: Ip,
@@ -364,7 +364,7 @@ pub(crate) fn in_place_in_lane<T>(
 /// (`InPlaceMade::Materialized`), or the error is one the lane never unwinds
 /// (`handler_edges::unwinds_in_lane`), it is raised from frames on the general path, exactly as
 /// `in_place_in_lane` raises it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn unwound_in_place<T>(
     cx: *mut LaneContext,
     ip: Ip,
@@ -415,7 +415,7 @@ pub(super) fn raised_in_place(
 
 /// The operation of `in_place_in_lane`, made with its record published (frame) or deferred
 /// (beside activations); its error with where it ran.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn made_in_place<T>(
     cx: *mut LaneContext,
     ip: Ip,

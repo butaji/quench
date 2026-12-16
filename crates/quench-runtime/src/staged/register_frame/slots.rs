@@ -22,20 +22,20 @@ pub trait Slots {
 }
 
 /// `Frame::read` over any slot file: the tagged word of `register`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn slot_read<F: Slots>(frame: &mut F, register: Register) -> u64 {
     SlotLens(register).get(frame).to_bits()
 }
 
 /// `Frame::write` over any slot file: `word`, under `fact`, is stored in `register`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn slot_write<F: Slots>(frame: &mut F, register: Register, word: u64, fact: F::Fact) {
     let value = frame.value_of(fact, word);
     SlotLens(register).put(frame, value);
 }
 
 /// `Frame::define_this` over any slot file: the activation's `this` word is defined into `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn slot_define_this<F: Slots>(frame: &mut F, destination: Register, this: u64) {
     SlotLens(destination).put(frame, Value::from_bits(this));
 }

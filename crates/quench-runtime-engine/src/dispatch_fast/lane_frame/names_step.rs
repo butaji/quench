@@ -11,7 +11,7 @@ use quench_runtime::staged::protocol_literals::LiteralStep;
 /// # Safety
 /// `cx` is the running lane's context. Called through `LaneFrame::names`, a constant function pointer
 /// in the inlined frame `row_frame` builds, so the call inlines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn fast_protocol_step(
     cx: *mut LaneContext,
     step: Protocol,
@@ -64,7 +64,7 @@ fn fast_protocol_arm(
 
 /// The fast answer of a literal step: a template object's cache or load of the running frame, and the copy of
 /// data properties.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_literal_step(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -94,7 +94,7 @@ fn fast_literal_step(
 }
 
 /// `SetFunctionNameKey` of the function `first` by the key `second` under `prefix`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_set_function_name(
     vm: &mut Vm,
     first: Option<Value>,
@@ -108,7 +108,7 @@ fn fast_set_function_name(
 }
 
 /// The spread of `second` onto the array `first`, when its iteration is intact in place.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) -> Option<Value> {
     let (array, source) = (first?, second?);
     if !vm.spread_intact_in_place(array, source) {
@@ -119,7 +119,7 @@ fn fast_spread_append(vm: &mut Vm, first: Option<Value>, second: Option<Value>) 
 }
 
 /// The intrinsic values iterator of the array `source`, while its iteration is intact.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     if !vm.array_iteration_intact(source) {
@@ -134,7 +134,7 @@ fn fast_get_iterator(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The for-in state over the listed keys of `source`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
     let source = source?;
     let keys = vm.listed_for_in_keys(source)?;
@@ -145,7 +145,7 @@ fn fast_for_in_start(vm: &mut Vm, source: Option<Value>) -> Option<Value> {
 }
 
 /// The running frame a template object is cached in, where the lane has no frames of its own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn template_frame(cx: *mut LaneContext, vm: &Vm) -> Option<usize> {
     // SAFETY: the context is the running lane's, live for the row's step.
     let frame = unsafe { (*cx).frame() };
@@ -157,7 +157,7 @@ fn template_frame(cx: *mut LaneContext, vm: &Vm) -> Option<usize> {
 /// object key's `toString` or `valueOf` runs guest code, so it takes the general step. A proxy target's define
 /// runs its trap, and a keeping activation beside the lane holds registers that are not the frame's, so both
 /// leave to the general step too.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_define_computed_field(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -194,7 +194,7 @@ fn fast_define_computed_field(
 /// too: its immediates and the running function name everything the define reads, so no frame
 /// materializes for it (each class field a constructor defined left the lane, ~7K instructions).
 /// A proxy's define runs its trap, and a define that throws leaves, both to the general step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_define_field(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -215,7 +215,7 @@ fn fast_define_field(
 }
 
 /// `CopyDataProperties` of `source` into `target`, except the keys of the `exclusions` register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_copy_data_properties(
     cx: *mut LaneContext,
     vm: &mut Vm,

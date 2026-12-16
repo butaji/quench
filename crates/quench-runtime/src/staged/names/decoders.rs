@@ -12,7 +12,7 @@ type ProtocolParts = (Protocol, Option<Register>, [Option<Register>; 2]);
 
 /// The staged operation `instruction` denotes among the name, environment and iteration
 /// opcodes; `None` for any other opcode.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     Some(match instruction.op() {
         Op::CloneEnv => Operation::CloneEnv {
@@ -44,7 +44,7 @@ pub(crate) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, 
 }
 
 /// The global and lexical name opcodes of `decode`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_global<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     Some(match instruction.op() {
         Op::LoadNameTypeof => Operation::GlobalTypeof {
@@ -79,7 +79,7 @@ fn decode_global<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> 
 }
 
 /// The for-in and iterator-cleanup opcodes of `decode`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_iteration<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     Some(match instruction.op() {
         Op::ForInNext => Operation::ForInNext {
@@ -102,7 +102,7 @@ fn decode_iteration<W, P>(instruction: WideInstruction) -> Option<Operation<W, P
 }
 
 /// The iteration and spread steps of `decode`, with the registers `Vm::call_out` reads.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     let (step, destination, operands) = match instruction.op() {
         Op::AppendArray => append_array_parts(instruction)?,
@@ -137,7 +137,7 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
 }
 
 /// `IteratorCall`: the next, state and control of the window from register A, its results written from A+4.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn iterator_call_parts(instruction: WideInstruction) -> ProtocolParts {
     let step = protocol_values::ValueStep::IteratorCall {
         base: instruction.register_a(),
@@ -147,7 +147,7 @@ fn iterator_call_parts(instruction: WideInstruction) -> ProtocolParts {
 }
 
 /// `CloseScope`: the error in register A, and the window of values it closes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn close_scope_parts(instruction: WideInstruction) -> ProtocolParts {
     let step = protocol_values::ValueStep::CloseScope {
         window: instruction.register_window(),
@@ -156,7 +156,7 @@ fn close_scope_parts(instruction: WideInstruction) -> ProtocolParts {
 }
 
 /// `RestGet`: `rest[key]` of the rest view, reading the key and the rest register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn rest_get_parts(instruction: WideInstruction) -> ProtocolParts {
     (
         Protocol::RestView {
@@ -173,7 +173,7 @@ fn rest_get_parts(instruction: WideInstruction) -> ProtocolParts {
 }
 
 /// `AppendArray`: its length and spread flag, reading the array and the optional element operand.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn append_array_parts(instruction: WideInstruction) -> Option<ProtocolParts> {
     let step = Protocol::AppendArray {
         length: instruction.array_length(),
@@ -190,7 +190,7 @@ fn append_array_parts(instruction: WideInstruction) -> Option<ProtocolParts> {
 }
 
 /// A protocol step that reads its register `b` operand and defines its result.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn register_b_step(step: Protocol, instruction: WideInstruction) -> ProtocolParts {
     (
         step,
@@ -205,7 +205,7 @@ macro_rules! protocol_families {
     ($($family:ident => $variant:ident),* $(,)?) => {
         /// The steps the literal, class, value, owned-variable and Wasm decoders own, and the spread
         /// decoder's for the rest.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
             // A sequence of tests, not `Option::or_else`: its closures left out of line kept every
             // decoder's test at run time in a row whose opcode is a constant (`generated_row`).
@@ -236,7 +236,7 @@ protocol_families! {
 impl<W, P> Operation<W, P> {
     /// The name read `instruction` (`LoadName`, or a call's `LoadNameCall`) denotes under the
     /// tier's `proof` of the global it names; `None` for any other opcode.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_load_name(instruction: WideInstruction, proof: P) -> Option<Self> {
         let receiver = match instruction.op() {
             Op::LoadName => None,

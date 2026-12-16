@@ -37,7 +37,7 @@ pub struct PayloadTops<W> {
 }
 
 impl<S: Stage> LaneWords<S> for PayloadTops<S::Word> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn values_at(&self, stage: &mut S) -> S::Word {
         stage.load_u64(
             Region::Dispatch.mutable(),
@@ -45,7 +45,7 @@ impl<S: Stage> LaneWords<S> for PayloadTops<S::Word> {
             JS_STEP_LANE_VALUES_TOP as i32,
         )
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plain_at(&self, stage: &mut S) -> S::Word {
         stage.load_u64(
             Region::Dispatch.mutable(),
@@ -53,7 +53,7 @@ impl<S: Stage> LaneWords<S> for PayloadTops<S::Word> {
             JS_STEP_PLAIN_DEPTH as i32,
         )
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn body_top_at(&self, stage: &mut S) -> S::Word {
         stage.load_u64(
             Region::Dispatch.mutable(),
@@ -64,14 +64,14 @@ impl<S: Stage> LaneWords<S> for PayloadTops<S::Word> {
 }
 
 /// Moves the values' top to `values`, through the word `tops` addresses.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn set_values<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, values: S::Word) {
     let at = tops.values_at(stage);
     stage.store_u64(Region::Dispatch.mutable(), at, 0, values);
 }
 
 /// The body table's top word moves to `depth`: one entry per plain depth (the running body of each frame).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn set_body_top<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, depth: S::Word) {
     let at = tops.body_top_at(stage);
     stage.store_u64(Region::Dispatch.mutable(), at, 0, depth);
@@ -107,7 +107,7 @@ pub struct NativePlaces<W> {
 /// Pushes `frame`: the one native-frame push of the b-jit's call row and the u-jit's lane frame. The header goes
 /// first; `places` answers where the rest goes, which a specializer loads only then, so its addresses are not
 /// live across the header's stores.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn push_native_frame<S: Stage>(
     stage: &mut S,
     tops: &impl LaneWords<S>,
@@ -142,7 +142,7 @@ pub fn push_native_frame<S: Stage>(
 /// Rust observed the frame (`LaneStack::spill_plain`, `native_frames::link_header`) and `observed`, the cold path,
 /// pops it where Rust keeps it (`LaneStack::pop_observed_header`). The body top returns to `index` and the values'
 /// top to `window`; the popped frame's invalidation slot (`invalidations`, at `index`) is zeroed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn pop_native_frame<S: Stage>(
     stage: &mut S,
     tops: &impl LaneWords<S>,
@@ -158,9 +158,9 @@ pub fn pop_native_frame<S: Stage>(
     let plain = stage.ne_imm(depth, 0_u64);
     stage.effect_if_both(
         plain,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| native_flag_is_set(stage, window),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| restore_plain_frames(stage, plain_at, depth, window, restore),
         observed,
     );
@@ -171,7 +171,7 @@ pub fn pop_native_frame<S: Stage>(
 
 /// Zeroes the invalidation slot of the frame at `index` (`LaneStack::invalidation_table`) as it pops, so no index
 /// reads the word of a frame that is gone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn clear_invalidation<S: Stage>(stage: &mut S, invalidations: S::Word, index: S::Word) {
     let offset = stage.mul_imm(index, word_bytes(1));
     let at = stage.add(invalidations, offset);
@@ -180,7 +180,7 @@ fn clear_invalidation<S: Stage>(stage: &mut S, invalidations: S::Word, index: S:
 }
 
 /// Whether the frame at `window` carries `NATIVE_FLAG` in its packed context word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn native_flag_is_set<S: Stage>(stage: &mut S, window: S::Word) -> S::Cond {
     use super::frame::{CONTEXT_PACKED, NATIVE_FLAG};
     let packed = stage.load_u64(
@@ -193,7 +193,7 @@ fn native_flag_is_set<S: Stage>(stage: &mut S, window: S::Word) -> S::Cond {
 }
 
 /// Returns the plain frames to `restore` (depth and registers), or to one less than `depth` and the frame's caller registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn restore_plain_frames<S: Stage>(
     stage: &mut S,
     plain_at: S::Word,
@@ -217,7 +217,7 @@ fn restore_plain_frames<S: Stage>(
 }
 
 /// The byte offset, below a frame's window, of the frame word at `index`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn frame_word_at(index: usize) -> i32 {
     -((index * core::mem::size_of::<u64>()) as i32)
 }

@@ -16,7 +16,7 @@ impl NestedField {
 
 /// Whether the capture a nested construction's chain starts from still holds the object the
 /// plan read the constructor through: a binding any assignment can change, so each use reads it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn nested_root_holds(vm: &mut Vm, nested: &NestedField) -> bool {
     capture_value(vm, nested.env, nested.capture) == Some(nested.root)
 }

@@ -29,7 +29,7 @@ const _: () = assert!(ENTRY.receiver_complement == u32::MAX && ENTRY.slot_comple
 /// Guards that the shape of the object record at `record` is the one the entry at `entry`
 /// stores in its word at `offset`, complemented by `complement`: the stored word and the
 /// record's shape complemented differ by zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -50,7 +50,7 @@ fn shape_matches<S: ArenaStage>(
 /// The value at `slot` of the object record at `record`, whose shape the caller proved: `None`
 /// (leaving at `miss`) where its values are not plain (extras displaced them). Packed values
 /// decode from the record, flat ones read from the arena run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn plain_value<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -70,7 +70,7 @@ pub(super) fn plain_value<S: ArenaStage>(
 /// The value at `slot` of the record at `record` whose payload word `payload` holds plain
 /// storage (`plain_payload`): packed values decode from the record, flat ones read from the arena
 /// run; `None` (leaving at `miss`) for a narrow run (`object::flat_run`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_slot<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -81,7 +81,7 @@ fn plain_slot<S: ArenaStage>(
     let inline = inline_storage(stage, record);
     stage.choose_leaving(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let half = stage.mul_imm(slot, std::mem::size_of::<u32>() as u64);
             let address = stage.add(record, half);
@@ -92,7 +92,7 @@ fn plain_slot<S: ArenaStage>(
             );
             Some(decode_narrow(stage, narrow))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let run = super::object::flat_run(stage, payload, miss)?;
             let offset = stage.mul_imm(slot, OBJECT.property_value_size as u64);
@@ -103,7 +103,7 @@ fn plain_slot<S: ArenaStage>(
 }
 
 /// A field read through two cache entries: the first names a value the second entry's site reads from.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(any(stencil_build, test))]
 pub(crate) fn site_chain<S: ArenaStage>(
     stage: &mut S,
@@ -119,7 +119,7 @@ pub(crate) fn site_chain<S: ArenaStage>(
 /// prototype keeps its values in its extras (`Object::mark_as_prototype`), wide and inline or as
 /// a run in the arena, so `None` (leaving at `miss`) where it has none, or where an inline value
 /// is past the inline ones.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn holder_value<S: ArenaStage>(
     stage: &mut S,
     holder: S::Word,
@@ -148,13 +148,13 @@ fn holder_value<S: ArenaStage>(
 
 /// The run of a prototype's values in its extras at `pointer`: the inline values there where
 /// `inline` holds, else the arena run the extras start.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn holder_run<S: ArenaStage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -> S::Word {
     stage.choose(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.add_imm(pointer, OBJECT.extras_inline_values_offset as u64),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let start = stage.load_u32(
                 Region::Payload.mutable(),
@@ -168,7 +168,7 @@ fn holder_run<S: ArenaStage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -
 
 /// The id and object record that `object` names, `None` (leaving at `miss`) where the word is no
 /// direct object.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_record<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
@@ -184,7 +184,7 @@ pub(super) fn direct_record<S: ArenaStage>(
 /// exact shape `shape` and prototype link `link`, so its holder is the one the read was folded
 /// against and `value` is the folded constant (a Stable fact a code's live check holds). `None`
 /// (leaving at `miss`) for any other receiver. Shape and link are the caller's values, compared here.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn held_constant<S: Stage>(
     stage: &mut S,
     _receiver: super::Linked<S::Word>,
@@ -195,7 +195,7 @@ pub(crate) fn held_constant<S: Stage>(
 
 /// The receiver check of a prototype-held read (`held_constant`, `guard::prototype`): the record `record` has
 /// exact shape `shape` and prototype link `link`, else the caller leaves at `miss`. The one definition of the pair.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn shape_link_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -212,7 +212,7 @@ pub(crate) fn shape_link_matches<S: ArenaStage>(
 }
 
 /// `site_read` of an own entry alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn site_own_read<S: ArenaStage>(
     stage: &mut S,
     entries: S::Word,
@@ -224,7 +224,7 @@ pub(crate) fn site_own_read<S: ArenaStage>(
 }
 
 /// `site_chain` of own entries alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn site_own_chain<S: ArenaStage>(
     stage: &mut S,
     entries: S::Word,
@@ -240,7 +240,7 @@ pub(crate) fn site_own_chain<S: ArenaStage>(
 /// `functions` is present, a function's: the data value the entry holds (`BoundSites::lookup`),
 /// or `None` (leaving at `miss`) where either table is absent too. The offset is the row's only
 /// per-site operand, so a site is read as the interpreter's cached read reads it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn site_read<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
@@ -253,7 +253,7 @@ pub(crate) fn site_read<S: ArenaStage>(
 
 /// A nested lookup's chain of two reads, `object.first.second` (`FieldLookup::Site`): the value
 /// the first entry reads is the object the second reads from, and the tables are proved once.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn entry_word<S: Stage>(stage: &mut S, entry: S::Word, offset: S::Imm) -> S::Word {
     stage.load_site(Region::LoopEntry.readonly(), entry, offset)

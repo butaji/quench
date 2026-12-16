@@ -16,7 +16,7 @@ use crate::bytecode::{RETURN_REGISTER, Register};
 /// Whether a call record whose result register word is `call` returns its callee's completion
 /// (`RETURN_REGISTER` set): the completion of the callee then completes this call in turn.
 /// Reads `call` only; writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::Cond {
     let bit = stage.and_imm(call, u64::from(RETURN_REGISTER));
     stage.ne_imm(bit, 0u64)
@@ -24,14 +24,14 @@ pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::C
 
 concrete_projection!(
     /// `returns_callee_completion` on machine words, for the interpreter's call records.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_returns_callee_completion(result: Register as u64::from(result.raw())) -> bool
         => returns_callee_completion
 );
 
 /// The caller's result register `result` takes `value` in the window at `registers`: the call's
 /// value, which the caller resumes with. Writes one word of the frame region; reads nothing else.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn write_call_result<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -63,7 +63,7 @@ pub trait CallCompleted<S: Stage> {
 /// with `value`: a record that returns its callee's completion (`RETURN_REGISTER`) completes its
 /// caller with it; any other writes it to its result register (`write_call_result`) and the run goes
 /// on past the record.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
     stage: &mut S,
     call: &mut C,
@@ -80,13 +80,13 @@ pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
 
 concrete_projection!(
     /// `write_call_result` on machine words: `registers` is the caller's window address.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_write_call_result(registers: u64, result: Register, value: Value as value.to_bits()) => write_call_result
 );
 
 /// The value the caller's result register `result` holds in the window at `registers`: a
 /// setter's store yields it (`Completion::Assigns`), the value its caller stored. Reads one word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn call_result<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -97,14 +97,14 @@ pub(crate) fn call_result<S: Stage>(
 
 concrete_projection!(
     /// `call_result` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_call_result(registers: u64, result: Register) -> Value => call_result, map Value::from_bits
 );
 
 /// The receiver of the frame returning from the window at `window`, its `this` context word
 /// (`frame::CONTEXT_THIS`): what a construction yields for a non-object, a body's construct
 /// completion takes, and the caller's restore hands back. Reads one word of the frame region.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn returning_this<S: Stage>(stage: &mut S, window: S::Word) -> S::Word {
     stage.load_u64(
         Region::Frame.readonly(),
@@ -115,7 +115,7 @@ pub(crate) fn returning_this<S: Stage>(stage: &mut S, window: S::Word) -> S::Wor
 
 concrete_projection!(
     /// `returning_this` on a machine word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_returning_this(window: u64) -> Value => returning_this, map Value::from_bits
 );
 
@@ -124,7 +124,7 @@ concrete_projection!(
 /// `write_call_result`): no side flag, and a call that keeps its result, or, where `into_body`
 /// (a lane body's call, which completes its own activation next), a returning one too. Any
 /// other return is a side record's completion or a returning call's chain. Reads the two words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn plain_return_admits<S: Stage>(
     stage: &mut S,
     packed: S::Word,
@@ -144,7 +144,7 @@ pub(crate) fn plain_return_admits<S: Stage>(
 /// record), the header pops (`protocol::pop_plain`) and the caller's result register takes `value`.
 /// The one step of every plain return; the tier releases the window. Leaves at `miss`, changing
 /// nothing, for any other return.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_plain_return_of<S: Stage>(
     stage: &mut S,
     plain: S::Word,
@@ -181,21 +181,21 @@ pub fn step_plain_return_of<S: Stage>(
 /// Whether a settling call's return settles its promise in the lane: unless the host observes
 /// promise lifecycles, whose hooks may run guest code, so the frame's pending call settles it.
 /// Reads the fact; writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn settles_in_lane<S: Stage>(stage: &mut S, observes_lifecycle: S::Cond) -> S::Cond {
     stage.not(observes_lifecycle)
 }
 
 concrete_projection!(
     /// `settles_in_lane` on a machine fact.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_settles_in_lane(observes_lifecycle: bool) -> bool => settles_in_lane
 );
 
 /// Whether a settling call's return yields its value with no promise: a call whose result only
 /// the `await` after it reads (no rooted promise) returning a primitive, which awaiting
 /// fulfills as the promise would. Reads the two facts; writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn settles_without_promise<S: Stage>(
     stage: &mut S,
     rooted: S::Cond,
@@ -207,14 +207,14 @@ pub(crate) fn settles_without_promise<S: Stage>(
 
 concrete_projection!(
     /// `settles_without_promise` on machine facts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_settles_without_promise(rooted: bool, object: bool) -> bool => settles_without_promise
 );
 
 /// Whether a returning call is admitted to the lane: it is, unless the host makes the call a
 /// proper tail call and the caller is strict, which the general dispatch path takes instead.
 /// Reads the two facts; writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admits_returning_call<S: Stage>(
     stage: &mut S,
     proper_tail_calls: S::Cond,
@@ -226,13 +226,13 @@ pub(crate) fn admits_returning_call<S: Stage>(
 
 concrete_projection!(
     /// `admits_returning_call` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admits_returning_call(proper_tail_calls: bool, strict: bool) -> bool => admits_returning_call
 );
 
 /// The packed word of the frame whose window is `window` (`frame::CONTEXT_PACKED`, call protocol
 /// v2 stage C): function, flags and argc. Reads one word of the frame region.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn frame_packed<S: Stage>(stage: &mut S, window: S::Word) -> S::Word {
     stage.load_u64(
         Region::Frame.readonly(),
@@ -244,7 +244,7 @@ pub fn frame_packed<S: Stage>(stage: &mut S, window: S::Word) -> S::Word {
 /// Whether a frame whose packed word is `packed` completes from its header alone: no side-record
 /// flag (`frame::SIDE_FLAGS`), so its return is the plain pop (`protocol::pop_plain`) and nothing
 /// more (one-frame-one-call.md F4). Any flag selects the side record's completion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn completes_plainly<S: Stage>(stage: &mut S, packed: S::Word) -> S::Cond {
     let sided = stage.and_imm(packed, frame::SIDE_FLAGS);
     stage.eq_imm(sided, 0u64)
@@ -252,7 +252,7 @@ pub fn completes_plainly<S: Stage>(stage: &mut S, packed: S::Word) -> S::Cond {
 
 /// `completes_plainly` of the frame at `window`, its packed word loaded: the one test the plain
 /// return adds for frames that carry a side record.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_frame_completes_plainly(window: u64) -> bool {
     let stage = &mut super::Concrete::new();
     let packed = frame_packed(stage, window);
@@ -264,7 +264,7 @@ pub(crate) fn concrete_frame_completes_plainly(window: u64) -> bool {
 /// another program), `completes` (a completion past `Plain` and `Cross`) and `owns` (an eval
 /// record its side record names, one-frame-one-call.md F4 (3)). Zero for a frame whose header
 /// is all of it. Writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn side_flags<S: Stage>(
     stage: &mut S,
     keeps: S::Cond,
@@ -292,7 +292,7 @@ pub(crate) fn side_flags<S: Stage>(
 
 concrete_projection!(
     /// `side_flags` on machine facts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_side_flags(
         keeps: bool,
         env: bool,
@@ -306,7 +306,7 @@ concrete_projection!(
 /// (`frame::SIDE_FLAGS`), its function, other flags and argc kept: a frame given another
 /// completion after its push (a setter's store, a trap, a callback, a Wasm import's callee).
 /// Reads and writes the packed word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn write_side_flags<S: Stage>(stage: &mut S, window: S::Word, flags: S::Word) {
     let packed = frame_packed(stage, window);
     let kept = stage.and_imm(packed, !frame::SIDE_FLAGS);
@@ -321,7 +321,7 @@ pub(crate) fn write_side_flags<S: Stage>(stage: &mut S, window: S::Word, flags: 
 
 concrete_projection!(
     /// `write_side_flags` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_write_side_flags(window: u64, flags: u64) => write_side_flags
 );
 
@@ -336,7 +336,7 @@ pub struct SideCompletion<C> {
 
 /// The side completion row: which side steps the frame of packed word `packed` runs once its
 /// header is popped. Reads the word only.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn side_completion<S: Stage>(stage: &mut S, packed: S::Word) -> SideCompletion<S::Cond> {
     let sided = stage.and_imm(packed, frame::SIDE_FLAGS);
     let sided = stage.ne_imm(sided, 0u64);
@@ -347,7 +347,7 @@ pub(crate) fn side_completion<S: Stage>(stage: &mut S, packed: S::Word) -> SideC
 
 concrete_projection!(
     /// `side_completion` on a machine word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_side_completion(packed: u64) -> SideCompletion<bool> => side_completion
 );
 

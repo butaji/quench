@@ -27,7 +27,7 @@ impl CallEntry {
 impl CallEntry {
     /// An entry another program's call activates frameless (`Vm::cross_call_entry`): a plain
     /// or keeping activation, which `activate_keeping_in_lane` enters across programs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn activates_across(self) -> bool {
         matches!(
             self,
@@ -49,7 +49,7 @@ impl CallEntry {
     }
 
     /// A body a call answers by reading alone (`lane_call_leaf_read`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn reads(self) -> bool {
         matches!(
             self,
@@ -58,7 +58,7 @@ impl CallEntry {
     }
 
     /// A body whose call a read answers (`call_read_in_lane`): its own read, or a forwarded one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn answered_by_read(self) -> bool {
         self.reads() || self == Self::ForwardsRead
     }

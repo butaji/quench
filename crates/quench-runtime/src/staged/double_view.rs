@@ -9,7 +9,7 @@ use super::region::Region;
 /// The raw doubles of the direct array `base` among the array records at `records`, whose backing
 /// is double (`heap::DOUBLE_LEN`) and counts no hole, writable where `writable`: their first word
 /// and count. `None` (leaving at `miss`) for any other value or backing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn double_view<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,

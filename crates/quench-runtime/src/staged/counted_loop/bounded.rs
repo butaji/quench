@@ -70,7 +70,7 @@ pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     })
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bounded<S: NumericStage>(
     stage: &mut S,
     phase: LoopPhase,

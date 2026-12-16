@@ -61,7 +61,7 @@ pub(super) unsafe fn set_function_name_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn object_like_in_lane(cx: *mut LaneContext, value: Value) -> bool {
     unsafe { vm(cx) }.is_object_like(value)
 }

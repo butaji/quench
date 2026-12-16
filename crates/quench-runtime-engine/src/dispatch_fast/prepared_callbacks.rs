@@ -9,7 +9,7 @@ impl PreparedShape {
     /// The shape of `target`'s activations from the native whose caller's context is
     /// `caller`, for calls passing `argc` values; `None` for a gathering target, whose rest
     /// array each call makes (`activate_keeping_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of(caller: &LaneContext, call: Ip, target: &ScriptCallTarget, argc: usize) -> Option<Self> {
         if target.entry == CallEntry::Gathers || argc > usize::from(u16::MAX) {
             return None;
@@ -19,7 +19,7 @@ impl PreparedShape {
 
     /// The shape of an activation `target` admits for `argc` values: the activation it makes, and
     /// the header of a callback that keeps nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn admitted(caller: &LaneContext, call: Ip, target: &ScriptCallTarget, argc: usize) -> Self {
         let (params, registers) = (usize::from(target.params), usize::from(target.registers));
         let keeps = target.forwards() || argc > params && !target.drops_extra_arguments();
@@ -108,7 +108,7 @@ impl CallbackTrampoline {
 
     /// The call record word an array step's header names (`steps[0]`), whose `following` is the
     /// stepping record. Bound once `bind` ran for a shape, which every step's shape did.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn step_call(&self) -> u64 {
         self.steps.as_ptr().expose_provenance() as u64
     }
@@ -140,7 +140,7 @@ miss_projection! {
 #[quench_macros::ext(PreparedEntryOps1)]
 impl PreparedEntry {
     /// The window layout the callback family's rows fill (`staged::call_callback::CallbackWindow`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn window(&self) -> quench_runtime::staged::call_callback::CallbackWindow {
         quench_runtime::staged::call_callback::CallbackWindow {
             registers: self.registers as u16,
@@ -151,7 +151,7 @@ impl PreparedEntry {
     }
 
     /// The frame context its callee runs with (`staged::protocol::WindowContext`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn context(&self) -> quench_runtime::staged::protocol::WindowContext<u64> {
         quench_runtime::staged::protocol::WindowContext {
             this: self.this.to_bits(),
@@ -164,7 +164,7 @@ impl PreparedEntry {
 #[quench_macros::ext(PreparedShapeOps2)]
 impl PreparedShape {
     /// The entry of its activations of `target` with `this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry(&self, target: &ScriptCallTarget, this: Value) -> PreparedEntry {
         PreparedEntry {
             view: target.view,

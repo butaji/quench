@@ -16,7 +16,7 @@ macro_rules! lane_arith_frame {
             /// equality's). A value that is no boolean leaves the row, whose ToBoolean is the interpreter's. The
             /// operands are read in the row and decided out of line over their values (`Decisions::decide`,
             /// `generic_binary_values`), so no call takes the frame and the row keeps it in registers.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn frame_general_decision(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -34,7 +34,7 @@ macro_rules! lane_arith_frame {
             }
 
             /// The values of a binary operator's operands, each a register or a constant the frame reads.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn binary_operands(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -52,7 +52,7 @@ macro_rules! lane_arith_frame {
 
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn general_unary(
                 &mut self,
                 _stage: &mut Concrete<Arenas>,
@@ -67,7 +67,7 @@ macro_rules! lane_arith_frame {
             }
             /// The lane's binary operator of its operands, by the running lane's pure operator: the row reads the operands
             /// and calls the operator out of line with their values, so no call takes the frame.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn general_binary(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -80,7 +80,7 @@ macro_rules! lane_arith_frame {
                     .map(|value| (value.to_bits(), Boxing::Value))
             }
             /// In the row (`frame_general_decision`): only its decision over the operands' values runs out of line.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn general_decision(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -88,7 +88,7 @@ macro_rules! lane_arith_frame {
             ) -> Option<(u64, Boxing)> {
                 self.frame_general_decision(stage, binary)
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn observe_operands(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -113,7 +113,7 @@ macro_rules! lane_arith_frame {
                 self.feedback = None;
             }
             /// A register's word, or the constant or local the record names.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn operand_word(&mut self, stage: &mut Concrete<Arenas>, operand: Operand) -> Option<u64> {
                 match operand.register_index() {
                     Some(register) => Some(self.read(stage, register)),
@@ -121,7 +121,7 @@ macro_rules! lane_arith_frame {
                 }
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn int_operand(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -134,7 +134,7 @@ macro_rules! lane_arith_frame {
                 Int32::checked(self.reads.word(operand)?, &FactEdge::at(EdgeEvent::Miss))
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn int_register(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -165,7 +165,7 @@ macro_rules! lane_arith_frame {
             }
 
             /// The program constant a constant operand names (`Reads::word`), which the numeric stage folds.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn constant_operand(&mut self, operand: Operand) -> Option<Value> {
                 if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
                     self.reads.word(operand)
@@ -174,7 +174,7 @@ macro_rules! lane_arith_frame {
                 }
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn number_operand(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -187,7 +187,7 @@ macro_rules! lane_arith_frame {
 
             /// The constructor's live `prototype` link, where the VM proved its `instanceof` steady: the
             /// interpreter reads it from the objects each time, so it needs no dependency.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn stable_prototype(
                 &mut self,
                 _stage: &mut Concrete<Arenas>,
@@ -200,7 +200,7 @@ macro_rules! lane_arith_frame {
 
             /// ToInt32 of an operand, as the bitwise operators read it: the staged `Int32::guard_truncating`, so the
             /// lane computes no conversion of its own (an int32 is its own, a Boolean its 0 or 1, a Number truncates).
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn int32_operand(
                 &mut self,
                 stage: &mut Concrete<Arenas>,
@@ -211,7 +211,7 @@ macro_rules! lane_arith_frame {
                 Int32::guard_truncating(stage, word, miss, &FactEdge::at(EdgeEvent::Miss))
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn prove_number(
                 &mut self,
                 _stage: &mut Concrete<Arenas>,
@@ -221,7 +221,7 @@ macro_rules! lane_arith_frame {
                 Float64::checked(self.read_value(register), &FactEdge::at(EdgeEvent::Miss))
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
                 Value::integer(word as u32 as i32).to_bits()
             }
@@ -243,7 +243,7 @@ macro_rules! lane_arith_frame {
             }
             /// A row that holds the lane's pure binary (`binary_values`, a generic row's) asks it where its
             /// words leave an operator, as a string key's `"k" + i`: an answer it declines stays unresolved.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn general_operators(&self) -> bool {
                 self.operators().is_some()
             }

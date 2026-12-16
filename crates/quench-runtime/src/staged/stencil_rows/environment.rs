@@ -11,7 +11,7 @@ use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
 /// The depth-0 capture slot 0 read into `destination` (`LoadCapture`), run as its names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_capture_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -27,7 +27,7 @@ pub(crate) fn step_capture_read_of<KIND: KindGroup, S: NumericStage + crate::sta
 }
 
 /// The depth-0 capture slot 0 stored from `source` (`StoreCapture`), run as its names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_capture_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -42,7 +42,7 @@ pub(crate) fn step_capture_store_of<KIND: KindGroup, S: NumericStage + crate::st
 }
 
 /// The environment window's slot 0 read into `destination` (`LoadEnvLocal`), run as its names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_env_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -57,7 +57,7 @@ pub(crate) fn step_env_read_of<KIND: KindGroup, S: NumericStage + crate::staged:
 
 /// The environment window's slot 0 stored from `source` (`StoreEnvLocal`; `initialize` where the store
 /// is the binding's declaration), run as its names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_env_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -75,7 +75,7 @@ pub(crate) fn step_env_store_of<KIND: KindGroup, S: NumericStage + crate::staged
 
 /// The global name read into `destination` with no receiver (`LoadName`): the frame's binding, global or
 /// lexical, answers it. Run by the names step of a stencil row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
     Operation::LoadName {
         destination,
@@ -88,7 +88,7 @@ pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
 
 /// The store of `source` to the global name (`GlobalWrite`, not initializing): the frame's binding,
 /// global or lexical, answers where it lands. Run by the names step of a stencil row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
     Operation::GlobalWrite {
         source,
@@ -100,7 +100,7 @@ pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
 
 /// The add of `value` to `object` along `edge` (`AddSite`, `link` for a chained add), run as its step:
 /// whether the add was admitted.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_add_site_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

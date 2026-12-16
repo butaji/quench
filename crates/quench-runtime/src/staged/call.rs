@@ -98,14 +98,14 @@ pub(crate) const ENTRY_FRAMED: u8 = ENTRY_ACTIVATES as u8 + 1;
 
 /// Whether `needed` fits within `limit`, both unsigned (equal fits): the one compare every
 /// admission is made of (parameters against arguments, stack words against a window).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn fits<S: Stage>(stage: &mut S, limit: S::Word, needed: S::Word) -> S::Cond {
     let over = stage.ult(limit, needed);
     stage.not(over)
 }
 
 /// Continues where `needed` fits within `limit` (`fits`); leaves at `miss` otherwise.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn admit_room<S: Stage>(
     stage: &mut S,
     limit: S::Word,
@@ -119,7 +119,7 @@ pub fn admit_room<S: Stage>(
 concrete_projection!(
     /// `fits` on machine words, for the interpreter's own admission of a call: the same row the
     /// native tiers emit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_fits(limit: u64, needed: u64) -> bool => admit_room, admitted
 );
 
@@ -199,7 +199,7 @@ pub struct EntryRoom<W> {
 /// needs fit the admitted ones, which a demand of none always does. The window is written before anything
 /// runs, so its values are checked whether or not the stack holds an activation. Frames are not an input:
 /// they never admit values the window lacks.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn room_fits<S: Stage>(stage: &mut S, room: EntryRoom<S::Word>) -> S::Cond {
     let values_fit = fits(stage, room.values, room.need_values);
     let activations_fit = fits(stage, room.activations, room.need_activations);
@@ -222,7 +222,7 @@ pub(crate) struct NativeStack<W> {
 /// window's fill, both read from the one facts word. Entry kind and argc are decided at site admission
 /// or publish, so the admission does not read them.
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/call_rows.rs`), which includes this file
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_native<S: Stage>(
     stage: &mut S,
     cell: S::Word,
@@ -246,7 +246,7 @@ pub(crate) fn admit_native<S: Stage>(
 
 /// The registers a native call writes into a cell's window, from the cell's facts word: its arguments
 /// and `undefined` up to the cell's fill (`CellFacts::fill`), or the whole `room` where the fill is `FILL_ALL`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn window_fill<S: Stage>(stage: &mut S, facts: S::Word, room: S::Word) -> S::Word {
     let fill = stage.shr_imm(facts, FILL_SHIFT);
     let fill = stage.and_imm(fill, u64::from(u8::MAX));
@@ -258,7 +258,7 @@ pub(crate) fn window_fill<S: Stage>(stage: &mut S, facts: S::Word, room: S::Word
 /// the callee word `held` is the target's `callee`, and, where the frame reads one, the target's
 /// admission word equals the run's (`admission`), as `((held - callee) | (admitted - run)) == 0`,
 /// one branch. A tier holding the callee as a fact folds the guard away.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn guard_bound_target<S: Stage>(
     stage: &mut S,
     held: S::Word,

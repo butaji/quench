@@ -26,7 +26,7 @@ macro_rules! meaning_table {
 
         /// Whether `instruction` denotes an operation of `meaning`. A tier asks `means(instruction, meaning)` for each
         /// meaning it cares about.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: $name) -> bool {
             let op = instruction.borrow().op();
             match meaning {
@@ -106,7 +106,7 @@ meaning_table! {
 /// Whether the record of `op` carries an operand feedback byte (`operand_feedback`): the loop arms that read
 /// one (`frame_arm`, the one opcode-to-arm map): the generic and numeric arithmetic, the element accesses and the
 /// named field stores, whose byte holds the kinds of the value they store.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn records_operand_feedback(op: Op) -> bool {
     matches!(
         frame_arm(op),
@@ -121,7 +121,7 @@ pub const fn records_operand_feedback(op: Op) -> bool {
 /// Whether the rows of `op` complete Number steps past int32 themselves (a double, an int32 overflow, a `% 0`), so its
 /// feedback byte notes their operands where they complete (`operand_feedback::note_unless_int32`): the arithmetic arms of
 /// `records_operand_feedback`, whose element arms note element kinds instead.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn records_number_operands(op: Op) -> bool {
     matches!(frame_arm(op), FrameArm::Binary | FrameArm::NumericArith)
 }

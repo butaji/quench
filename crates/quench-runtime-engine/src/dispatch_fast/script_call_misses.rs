@@ -239,7 +239,7 @@ fn settling_entry_in_lane(
 /// call, so a handler activating through it keeps its registers. Without `GENERAL` its
 /// callers (the fast call forms) have sent another program's target to the general form
 /// (`crosses_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
     cx: *mut LaneContext,
     r: Registers,

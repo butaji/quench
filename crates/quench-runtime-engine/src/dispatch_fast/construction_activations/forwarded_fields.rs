@@ -7,7 +7,7 @@ use super::*;
 /// (`record_forwarded_fields_in_lane`) and its forwarding still reads that initializer
 /// (`resolved_forwarded_method`): the receiver that initializer's adds would finish, whose
 /// body completes with `undefined`, as the forwarding body then does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn forwarded_fields_in_lane(
     vm: &mut Vm,
     callee: Value,

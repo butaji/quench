@@ -12,7 +12,7 @@ use crate::codes::{
 use crate::vm::operations::NumberRelation;
 
 /// `InitializeTdz` of local slot `slot` (the deleted marker), run as its local step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_initialize_local_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -22,7 +22,7 @@ pub(crate) fn step_initialize_local_of<KIND: KindGroup, S: NumericStage + crate:
 }
 
 /// `RequireObjectCoercible` of `register`: continues where it is neither `null` nor `undefined`, run as its value step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_coercible_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -32,7 +32,7 @@ pub(crate) fn step_coercible_of<KIND: KindGroup, S: NumericStage + crate::staged
 }
 
 /// `Void` into `destination` (`undefined`), run as its generic step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_void_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -42,7 +42,7 @@ pub(crate) fn step_void_of<KIND: KindGroup, S: NumericStage + crate::staged::Are
 }
 
 /// `Equality` of registers `left` and `right` into `destination` for the flags `STRICT` and `NEGATED`, run as its row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_equality_of<
     KIND: KindGroup,
     const STRICT: bool,
@@ -78,7 +78,7 @@ const fn relation_value_of(kind: u8) -> NumberRelation {
 
 /// A relation of code `kind` as a value (`NumberOperation::RelationValue`) in `domain`, its Boolean into `destination`,
 /// run as its Number step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_relation_value_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

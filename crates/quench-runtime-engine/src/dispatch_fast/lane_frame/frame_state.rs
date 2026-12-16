@@ -62,14 +62,14 @@ macro_rules! vacant_frame {
 
 impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// A frame for an operation that reads no `this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
         vacant_frame!(registers, view)
     }
 
     /// The frame of an instance-state row (`Decoder::WasmState`): it reads and writes the VM's
     /// globals and the running instance's slots through the lane context.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn instance_state(
         cx: *mut LaneContext,
         registers: Registers,
@@ -82,7 +82,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
         Self {
             host: Some(LaneHost { cx, name: None }),
@@ -91,7 +91,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     /// This frame running a by-name load whose record resolved its name to `binding`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn named(mut self, binding: NameBinding) -> Self {
         if let Some(host) = self.host.as_mut() {
             host.name = Some(binding);
@@ -100,7 +100,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     /// A frame that may read and write the activation's local slots: its frame's `len` live locals.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn with_locals(
         registers: Registers,
         view: Carried,
@@ -121,7 +121,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     /// A frame whose local slots are the window's, from `first` (`LocalSlots::UNBOUNDED`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn with_window_locals(
         registers: Registers,
         view: Carried,
@@ -138,7 +138,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
 
     /// The address of local `slot` of the running activation, the one addressing of the local rows: a window's
     /// or a Wasm activation's slot, or a frame's live local. `None` past a frame's locals.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn local_slot(&self, slot: u16) -> Option<*mut Value> {
         let LocalSlots { first, len } = self.locals?;
         if usize::from(slot) >= len {
@@ -156,7 +156,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// (`operands_int`) is its value half re-tagged as a constant, so the staged row's tag tests fold;
     /// the carried accumulator stands for field B, the one register a single-operand row reads, and a
     /// row that reads several (one with heap records) reads the file, which every producer writes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn read_value(&self, register: Register) -> Value {
         if self.operands_int {
             return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
@@ -187,7 +187,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
 
     /// `cached_read` of a read whose private name, if any, has the private-name site
     /// `private_site` (`private_slot`); `0` for none, which reads it uncached.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn cached_read(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -204,7 +204,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
 
     /// The answer a read's probe gives before any lookup past the field caches, or the probe that the
     /// lookups past them take (`cached_probed`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cached_probe(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -245,7 +245,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
 
     /// The answer to a read whose probe missed the field caches: a proxy's trap, an accessor's getter, or the
     /// lookups past them (`cached_miss`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cached_probed(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -307,7 +307,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     /// The answer to a probe past the proxy test: an accessor's getter, or the lookups past it (`cached_miss`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cached_accessor(
         cx: *mut LaneContext,
         code: &ResidualProgram,
@@ -336,7 +336,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// (`private_field_slot_at_in_lane`, which answers a class evaluated once from the shape
     /// before it finds the running function's scope): `None` for an object without the field,
     /// which the general path throws for, or a private method's or accessor's name, which it reads.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn private_value(
         cx: *mut LaneContext,
         site: usize,
@@ -384,7 +384,7 @@ impl Boxing {
     /// The register value of `word` under this fact. A `raw` result stores its double bits as they are:
     /// the next Number row of its raw pair reads them as a double, and nothing else reads the register.
     /// A NaN keeps its canonical form: its raw bits could fall in the boxed values' tag space.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn boxed(self, word: u64, raw: bool) -> Value {
         match self {
             Boxing::Value => Value::from_bits(word),
@@ -396,7 +396,7 @@ impl Boxing {
 
 /// The value of `register` as a row reads it from the register file `registers`: the carried accumulator
 /// (`view`) stands for the register `accumulated` alone, the file's word for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn carried_value<const ACC: u8>(
     registers: Registers,
     view: Carried,

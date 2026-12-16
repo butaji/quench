@@ -7,7 +7,7 @@ use super::*;
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn unary_value(
     cx: *mut LaneContext,
     r: Registers,
@@ -22,7 +22,7 @@ pub(crate) unsafe fn unary_value(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn unary_values(
     cx: *mut LaneContext,
     operator: u32,

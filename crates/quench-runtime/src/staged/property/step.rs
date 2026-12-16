@@ -16,7 +16,7 @@ use op_kind::{split_admitted, admitted, kind_types::*};
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -27,7 +27,7 @@ pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + Are
 
 /// Supply the read evidence at the site where its concrete type is known.
 /// The frame still owns the receiver check, miss handling and store plans.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn property_step_with<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>, P: PlanSource>(
     stage: &mut S,
     frame: &mut F,
@@ -47,7 +47,7 @@ pub fn property_step_with<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nume
 }
 
 /// The stores and host operations of `property_step_of`, the word each produces.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -72,7 +72,7 @@ fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[cfg(stencil_build)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -82,7 +82,7 @@ pub(in crate::staged) fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<
     get_step_with(stage, frame, fields, miss, F::plans)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn get_step_with<S: NumericStage + ArenaStage, F: NumericFrame<S>, P: PlanSource>(
     stage: &mut S,
     frame: &mut F,
@@ -110,7 +110,7 @@ fn get_step_with<S: NumericStage + ArenaStage, F: NumericFrame<S>, P: PlanSource
 /// `SetField`: the store in place by the site's plan; where the plan leaves, the VM's named
 /// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
 /// (`Frame::this_value`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn set_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,7 +136,7 @@ pub(in crate::staged) fn set_step<S: NumericStage + ArenaStage, F: NumericFrame<
 }
 
 /// The VM's named store of `value` to `atom` on `object` (`None` for `this`) through `site`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_callout<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -161,7 +161,7 @@ fn store_callout<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `StoreField`: a store of a word no register names, through the site's plan.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -179,7 +179,7 @@ pub(in crate::staged) fn store_step<S: NumericStage + ArenaStage, F: NumericFram
 }
 
 /// `FieldGetHost`: the VM's read of an object no register names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn host_get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -193,7 +193,7 @@ pub(in crate::staged) fn host_get_step<S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn add_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -212,7 +212,7 @@ fn add_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `IndexGetHost`: the VM's keyed read where no dense element read answers it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn index_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

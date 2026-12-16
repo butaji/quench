@@ -45,7 +45,7 @@ pub fn initial(first: Value, second: Value, accumulator: Value) -> [Value; REGIS
     state
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, Stop> {
     let (base, index, result) = match step {
         Step::First => (Slot::FirstBase, Slot::FirstIndex, Slot::FirstRead),
@@ -96,7 +96,7 @@ fn second_sum<const FORWARD: bool>(
     result.ok_or(Stop::Operator(Step::Second))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: Registers) -> Stop {
     let element = match read(proofs, r, Step::First) {
         Ok(value) => value,

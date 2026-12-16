@@ -42,7 +42,7 @@ fn proved_row_of<const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
 ///
 /// # Safety
 /// `context` is the running lane context, live for the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn proof_span(
     context: *mut u8,
     base: Value,

@@ -133,7 +133,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
             .map(LaneControl::Resumed)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_entry(
         &self,
         site: &quench_runtime::staged::Invocation,
@@ -172,7 +172,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
 
     /// The admitted entry's admission word and the lane's (`call_entry`'s target), which the row's one guard
     /// compares with the callee (`call::guard_bound_target`); a getter's entry is admitted by its own form.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_admission(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, u64)> {
         let call = self.call.as_ref()?;
         let target = call.target.get();
@@ -184,12 +184,12 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
     }
 
     /// A getter's base (`Receiver::Base`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_base(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(self.call.as_ref()?.base.to_bits())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_registers(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.call.as_ref()?;
         Some(self.registers.0.expose_provenance() as u64)
@@ -197,12 +197,12 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
 
     /// The constants of the plan `call_entry` made: only the empty list of its lexical `this`
     /// (`Bound`), which prefixes no argument.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_constants(&self, list: quench_runtime::staged::plan::WordList) -> Option<&[u64]> {
         (self.call.is_some() && list.count == 0).then_some(&[][..])
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_room(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -229,7 +229,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
         })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_hand_over(
         &mut self,
         _stage: &mut Concrete<Arenas>,

@@ -120,7 +120,7 @@ pub struct LeafCaller<W> {
 /// `undefined` (tested first, the commonest receiver of a plain call), an object of a direct
 /// family or `null` (`protocol::bind_this`'s guard). Any other receiver (a primitive to box)
 /// leaves at `miss`. Reads and writes no memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn guard_receiver_binds<S: Stage>(
     stage: &mut S,
     receiver: S::Word,
@@ -145,7 +145,7 @@ pub fn guard_receiver_binds<S: Stage>(
 /// `context.capture` at `frame::CONTEXT_ENV`/`CONTEXT_CAPTURE` where it swaps the environment.
 /// Reads nothing. The tier fills the window and moves its own registers and records to the
 /// callee's; the stack's top stays where it is until the leaf materializes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn enter_leaf<S: Stage>(
     stage: &mut S,
     leaf: S::Word,
@@ -168,7 +168,7 @@ pub fn enter_leaf<S: Stage>(
 }
 
 /// Writes the leaf record's words of `entry` (`LEAF_*_AT`, region `Dispatch`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_leaf_record<S: Stage>(stage: &mut S, leaf: S::Word, entry: LeafEntry<S::Word>) {
     let record = Region::Dispatch.mutable();
     stage.store_u64(record, leaf, LEAF_CALL_AT, entry.call);
@@ -187,7 +187,7 @@ fn store_leaf_record<S: Stage>(stage: &mut S, leaf: S::Word, entry: LeafEntry<S:
 
 /// Writes the callee window's environment and capture words (`CONTEXT_ENV`/`CONTEXT_CAPTURE`,
 /// region `Frame`) of a form that swaps the environment.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_context_environment<S: Stage>(
     stage: &mut S,
     window: S::Word,
@@ -209,7 +209,7 @@ fn store_context_environment<S: Stage>(
 /// is 0), changing nothing. The tier restores its registers and records to the caller's, writes
 /// the call's value to the record's result register and continues past the call record; a
 /// crossing leaf's tier enters the caller's program again.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn complete_leaf<S: Stage>(
     stage: &mut S,
     leaf: S::Word,
@@ -241,7 +241,7 @@ pub trait LeafWindow<S: Stage> {
 /// call made the running leaf (`enter_leaf`). The one step of every leaf call: the lane's
 /// call records of a leaf target, a crossing leaf's, a getter's leaf and a cell body's leaf
 /// run it. The tier moves its registers and records to the callee's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_leaf_call_of<S: Stage, F: LeafWindow<S>>(
     stage: &mut S,
     window_fill: &mut F,
@@ -257,7 +257,7 @@ pub fn step_leaf_call_of<S: Stage, F: LeafWindow<S>>(
 /// The return of the running leaf with `value`: its caller (`complete_leaf`), with `value` in
 /// the call's result register, at the byte offset `result_at` gives for the caller's call record.
 /// The one step of every leaf return. Leaves at `miss` where no leaf runs, changing nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_leaf_return_of<S: Stage>(
     stage: &mut S,
     leaf: S::Word,
@@ -279,7 +279,7 @@ pub fn step_leaf_return_of<S: Stage>(
 /// target's) at `frame::CONTEXT_ENV`/`CONTEXT_CAPTURE` where it keeps the caller's environment.
 /// Reads nothing. The tier pushes the activation itself (`protocol::push_plain` for a plain
 /// completion).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn materialize_leaf_context<S: Stage>(
     stage: &mut S,
     window: S::Word,

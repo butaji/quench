@@ -10,7 +10,7 @@ pub(super) fn memory_view(vm: &Vm, binding: Value) -> MemoryView {
 }
 
 /// The view of memory binding `binding`, reusing the run's last resolution.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn resolve_memory(cx: *mut LaneContext, binding: Value) -> MemoryView {
     // SAFETY: handlers run with exclusive access to their context.
     let (resolved, view) = unsafe { (*cx).resolved };
@@ -78,7 +78,7 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
 }
 
 /// Continue in `frame` at `pc`: the record the frame's function resumes at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_frame_in_lane(cx: *mut LaneContext, frame: usize, pc: usize) -> Resumed {
     let (r, ip, view) = frame_state_in_lane(cx, frame, pc);
     // A frame call or return reached from an out-of-line path may nest rather than run as a
@@ -93,7 +93,7 @@ pub(super) fn enter_frame_in_lane(cx: *mut LaneContext, frame: usize, pc: usize)
 
 /// Make `frame` the lane's running function, at the record of `pc`: its registers, that
 /// record and the state its records start from.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_state_in_lane(
     cx: *mut LaneContext,
     frame: usize,

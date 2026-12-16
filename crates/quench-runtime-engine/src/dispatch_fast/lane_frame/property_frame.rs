@@ -6,7 +6,7 @@ use super::*;
 impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     type Plans = LanePlans;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plans(&self) -> LanePlans {
         LanePlans {
             read: self
@@ -21,7 +21,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     }
 
     /// The nested chain's base: the register the record's site names, or the activation's `this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn nested_base(&mut self, stage: &mut Concrete<Arenas>, miss: ()) -> Option<u64> {
         let (_, base) = self.plan?.nested?;
         match base.register_index() {
@@ -32,7 +32,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The activation's `this` as the lane holds it: an unbound one (`Value::DELETED`) is no
     /// direct object, so the receiver's record test refuses it with no test of its own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_this(&mut self, _stage: &mut Concrete<Arenas>, _miss: ()) -> Option<u64> {
         Some(self.this.to_bits())
     }
@@ -45,7 +45,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// A direct object's record in the table, or, where the plan runs over any object part
     /// (`RecordPlan::other`), the object part of an array, function or builtin, out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn receiver_record(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -89,7 +89,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     }
 
     /// The intrinsic geometry getter of `atom` on the receiver `object` (`geometry_read_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn geometry_read(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -103,7 +103,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     }
 
     /// The `length` of a receiver that is no array or string (`length_read`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn length_read(&mut self, _stage: &mut Concrete<Arenas>, object: u64, _miss: ()) -> Option<u64> {
         let steps = self.geometry?;
         length_read(unsafe { vm(steps.context) }, Value::from_bits(object)).map(Value::to_bits)
@@ -111,7 +111,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The VM's entry lookup of `kind` for `object` (`EntryReads`): the polymorphic, hashed, holder
     /// or inherited answer at the row's site, which the row's record keeps as its hint where it does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_entry(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -138,7 +138,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The VM's own-field store of `value` to `atom` through `site` (`LaneHelper::FieldSet`): the
     /// form hint it leaves is the record's, which the row writes once the store completes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_store_host(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -170,7 +170,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The array's barrier for a store into its own fields (`StorePlan::Cell`): the array records'
     /// log, as an element store's (`array_store_gate`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cell_store_gate(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -184,7 +184,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     }
 
     /// The store through the record's hint, tracked or narrow (`StorePlan::Hinted`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_store_hinted(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -212,7 +212,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The store through the record's hint, the site's polymorphic entries, or the proved add
     /// (`StorePlan::Polymorphic`); the entry a polymorphic store hit is the record's hint.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_store_polymorphic(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -243,7 +243,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
     /// The VM's add of `value` to `atom` of `object` through `site` (`LaneHelper::FieldAdd`): the
     /// proved add, else the cached one; a refused add leaves to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_add(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -267,7 +267,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     /// The VM's Math call of `callee` on the first `count` of `arguments` (`MathCalls`), which a
     /// Math row runs past its field read; a callee or argument the VM does not compute leaves
     /// the call to its record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn math_call(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -287,7 +287,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
     /// The VM's own-field store of `value` on `this` through `site` (`FieldStores`'s
     /// `sink`), the store a sinking read makes after its read; an unbound `this` leaves it to the
     /// general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sink_store(&mut self, _stage: &mut Concrete<Arenas>, site: u16, value: u64) -> Option<()> {
         let stores = self.stores?;
         if self.this.is_deleted() {
@@ -297,7 +297,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
             .then_some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn delete_property(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -321,7 +321,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // A span replaces the per-access proof. Additions still need the live record.
         if self.element_span.is_some() {
@@ -330,7 +330,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
         self.addition_records(stage)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn addition_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the heap is the lane's, live for the row.
         self.heap
@@ -338,13 +338,13 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(quench_runtime::tier_surface::index_free_chain_link())
     }
 
     /// The row rests on the ordinary-elements proof its quickening took (`FLAG_ORDINARY`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn rests_on_ordinary(&self) -> bool {
         self.rests_ordinary
     }
@@ -363,7 +363,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
 
     /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names (`FLAG_SET`);
     /// `None` where the slot does not prove the array, which the protocol row then checks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn proved_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -389,7 +389,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     /// The typed view of `base` for the element kind the site observed (`TYPED_KIND_SITES`): the view
     /// proof's loads, which leave to the host path (the general step, `row_index_write`) where
     /// they fail. A row with no typed site keeps no view, as before.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn kept_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -410,7 +410,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     }
 
     /// The array's write barrier admits `value` unlogged (`Heap::array_store_unlogged`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn array_store_gate(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -432,7 +432,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
 
 impl<const ACC: u8> LaneFrame<ACC> {
     /// The function record of `object` a plan that starts from functions reads first (`function_receiver`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn function_receiver_of(
         heap: *const Vm,
         object: u64,
@@ -450,7 +450,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The receiver of a row whose plan divides no objects: a trusted `this`'s direct record, else the
     /// property stage's own receiver (`property::receiver`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn undivided_receiver(
         &mut self,
         stage: &mut Concrete<Arenas>,

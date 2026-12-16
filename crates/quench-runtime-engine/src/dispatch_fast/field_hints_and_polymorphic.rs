@@ -9,7 +9,7 @@ use quench_runtime::vm::Rests;
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
 /// (`header_site_in_lane`), and such a record keeps no hint: an empty hint's link is
 /// `NO_CALL_LINK`, a held one's shape a recorded one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime::vm::FieldCache) {
     set_record_hint(cx, ip, ShapeId::from_raw(entry.receiver), entry.staged_slot());
 }
@@ -18,7 +18,7 @@ pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime
 /// (`Vm::hinted_inherited_field_hit`), where `call_link` can name it. It rests on the holder's
 /// shape its constant was read under (`Vm::inherited_hint_dependency`), or on the program text
 /// where its answer is an absent name.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     if let Ok(index) = u16::try_from(index)
         && index != NO_CALL_LINK
@@ -56,14 +56,14 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, refresh: LaneRow,
 /// Writes a field record's layout hint, `shape` and `link`. The site's fact rests on the receiver's shape (`Dep::shape`), which the
 /// registry retires with it. A hint whose site refuses the fact is not written; the record keeps
 /// its generic hint.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16) {
     write_hint(cx, ip, shape, link, |site| site.publish_shape(shape));
 }
 
 /// Writes a field record's target hint (an entry of a hint table), `shape` and `link`. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
 /// the record subscribes to it, so a write to that shape resets the record's hint at the write (`RecordHint`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, dependency: quench_rows::Dep) {
     write_hint(cx, ip, shape, link, |site| {
         site.publish_target(u32::from(link), dependency) && site.subscribe_hint(dependency)
@@ -72,7 +72,7 @@ pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link
 
 /// The one writer of a field record's hint: `publish` publishes the site's fact first, so the registry retires the
 /// hint with the assumption it rests on. A refused fact writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     if publish(site) {
@@ -170,7 +170,7 @@ pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
 /// Whether the held record `i`, baked for one receiver layout, now reads a receiver of another: its word is a
 /// layout (below `FIRST_HINT_SHAPE`), not `object`'s. Such a site is polymorphic; re-baking it for each receiver
 /// would retire and re-hold its hint on every read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn second_layout(vm: &Vm, i: &LaneInstruction, object: Value) -> bool {
     // SAFETY: the view writes `field` for every `GetField` record.
     let baked = unsafe { i.operand.field.shape }.raw();
@@ -213,7 +213,7 @@ fn prototype_arm(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):
 /// its hint, the last own entry that answered it, first, then the site's inline entries, whose own
 /// hit becomes the hint; with whether a prototype's entry answered, which no hint holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn polymorphic_read(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -273,7 +273,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 /// The own hit `hint` becomes the polymorphic record's hint where it holds none yet. The hint only moves monotonely: a
 /// hit of another layout is the site's inline entries' to answer, so receivers that alternate layouts never rewrite
 /// the record, nor republish its fact, per read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn first_layout_hint(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, hint: quench_runtime::vm::FieldCache) {
     if i.field_hint().receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
         set_field_hint(cx, ip, hint);
@@ -281,14 +281,14 @@ fn first_layout_hint(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, hint: qu
 }
 
 /// Whether the record holds baked arms (`ARMS_HINT`), which its mode's span names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn holds_arms(i: &LaneInstruction) -> bool {
     // SAFETY: the view writes `field` for every `GetField` record, the only records whose handlers read it.
     (unsafe { i.operand.field.shape }) == ShapeId::from_raw(ARMS_HINT)
 }
 
 /// The span of `LaneView::baked_arms` the record's mode names, while it holds arms.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn arms_span(i: &LaneInstruction) -> Option<std::ops::Range<usize>> {
     if !holds_arms(i) {
         return None;
@@ -300,7 +300,7 @@ fn arms_span(i: &LaneInstruction) -> Option<std::ops::Range<usize>> {
 
 /// The arm of the polymorphic record at `ip` for the receiver of `object`'s layout: its baked answer, compared with
 /// each arm of the record's span. No hint table is read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn baked_arm_hit(cx: *mut LaneContext, vm: &Vm, ip: Ip, object: Value) -> Option<Value> {
     // SAFETY: `ip` is a live `GetField` record.
     let span = arms_span(unsafe { &*ip })?;

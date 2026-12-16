@@ -79,14 +79,14 @@ pub enum NumberNative {
 }
 concrete_projection!(
     /// `math_call` of `call` on the interpreter's values, for the interpreter's Math calls.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_math_call(call: MathCall, args: &[Value]) -> Option<Value> => math_call_of, direct
 );
 
 /// `math_call` of `call` on the interpreter's values, and the bodies no stage runs: a libm function
 /// of one Number, or a two-Number function, whose missing argument is `undefined`, a NaN.
 /// `None` for any argument or count the row leaves at its miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn math_call_of(call: MathCall, args: &[Value]) -> Option<Value> {
     match (call, args) {
         (MathCall::Libm(operation), &[only]) => Some(Value::number(operation(only.as_number()?))),
@@ -102,7 +102,7 @@ fn math_call_of(call: MathCall, args: &[Value]) -> Option<Value> {
 }
 
 /// `math_call` of `call` on the interpreter's values, for the stage rows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn concrete_row(call: MathCall, args: &[Value]) -> Option<Value> {
     let stage = &mut Concrete::new();
     match *args {
@@ -120,7 +120,7 @@ fn concrete_row(call: MathCall, args: &[Value]) -> Option<Value> {
 }
 
 /// SameValue of two Number arguments: NaN is itself, and `+0` is not `-0`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn same_value_of<S: NumericStage>(
     stage: &mut S,
     args: &[S::Word],
@@ -134,22 +134,22 @@ pub(super) fn same_value_of<S: NumericStage>(
     let equal = stage.relation(NumberRelation::Equal, Domain::Float64, a, b);
     Some(stage.choose(
         equal,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| equal_same_value(stage, a, b),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| both_not_a_number(stage, a, b),
     ))
 }
 
 /// SameValue of two equal Numbers `a` and `b`: their zeros differ in sign exactly where their
 /// reciprocals are opposite infinities, and any other equal pair is the same.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn equal_same_value<S: NumericStage>(stage: &mut S, a: S::Word, b: S::Word) -> S::Word {
     let zero = stage.f64_constant(0.0);
     let zeros = stage.relation(NumberRelation::Equal, Domain::Float64, a, zero);
     stage.choose(
         zeros,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let one = stage.f64_constant(1.0);
             let (left, right) = (
@@ -159,13 +159,13 @@ fn equal_same_value<S: NumericStage>(stage: &mut S, a: S::Word, b: S::Word) -> S
             let same = stage.relation(NumberRelation::Equal, Domain::Float64, left, right);
             boolean_word(stage, same)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(Value::boolean(true).to_bits()),
     )
 }
 
 /// SameValue of two Numbers that are not equal: the same only when both are NaN.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn both_not_a_number<S: NumericStage>(stage: &mut S, a: S::Word, b: S::Word) -> S::Word {
     let (ordered_a, ordered_b) = (
         stage.relation(NumberRelation::Equal, Domain::Float64, a, a),
@@ -177,7 +177,7 @@ fn both_not_a_number<S: NumericStage>(stage: &mut S, a: S::Word, b: S::Word) -> 
 }
 
 /// `Number.isInteger`, `isSafeInteger`, `isNaN` and `isFinite` of their one argument.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn number_predicate_of<S: NumericStage>(
     stage: &mut S,
     native: NumberNative,
@@ -188,7 +188,7 @@ pub(super) fn number_predicate_of<S: NumericStage>(
     let int = is_kind(stage, value, Kind::Int32);
     stage.choose_leaving(
         int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             // Every int32 is a finite, safe integer and no NaN.
             let payload = stage.narrow(value);
@@ -200,7 +200,7 @@ pub(super) fn number_predicate_of<S: NumericStage>(
             };
             Some(boolean_word(stage, answer))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let number = number_word(stage, value, miss)?;
             let answer = float_predicate(stage, native, number);
@@ -210,7 +210,7 @@ pub(super) fn number_predicate_of<S: NumericStage>(
 }
 
 /// The answer of the `Number` predicate `native` to the binary64 word `number`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_predicate<S: NumericStage>(
     stage: &mut S,
     native: NumberNative,
@@ -232,7 +232,7 @@ fn float_predicate<S: NumericStage>(
 }
 
 /// Whether the binary64 word `number` is integral and at most `MAX_SAFE_INTEGER` in magnitude.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn safe_integer_of<S: NumericStage>(stage: &mut S, number: S::Word) -> S::Cond {
     let integral = builtins::is_integral(stage, Domain::Float64, number);
     let magnitude = stage.float_unary(FloatUnary::Abs, number);

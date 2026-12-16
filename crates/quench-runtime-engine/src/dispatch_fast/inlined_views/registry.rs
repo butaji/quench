@@ -62,7 +62,7 @@ const _: quench_runtime::vm::layer_hooks::signatures::forget_lane_views =
     quench_engine_forget_lane_views;
 
 /// Whether `ip` may be a record of an inlined view (one test against the span).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn may_be_inlined(ip: Ip) -> bool {
     let address = ip.addr();
     SPAN.with(|span| {

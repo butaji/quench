@@ -65,7 +65,7 @@ impl super::LoopSite {
     }
 
     /// Whether this entry passes to the interpreter untried, counting it off the backoff.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn skips_entry(&self) -> bool {
         let skipped = self.skipped_entries.get();
         if skipped == 0 {
@@ -136,7 +136,7 @@ impl super::LoopSite {
     /// The warm-up part of `interprets`, as a loop site's backward jump row takes it in the activation whose
     /// registers are `frame`: true, with the same count `interprets` makes, while the site warms up; false,
     /// changing nothing, once warm, where `interprets` decides.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn warm_backedge(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken >= needed {
@@ -148,7 +148,7 @@ impl super::LoopSite {
 
     /// Whether the interpreter takes this backward jump in the activation whose registers are `frame`: while the
     /// site warms up, and until the model, weighing the compile where the count reaches `needed`, finds it pays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn interprets(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
@@ -159,7 +159,7 @@ impl super::LoopSite {
     }
 
     /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn count_warm_jump(&self, taken: u32, frame: Registers) {
         self.taken.set(taken + 1);
         let frame = frame.0.addr();

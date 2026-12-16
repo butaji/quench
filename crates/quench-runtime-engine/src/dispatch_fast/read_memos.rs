@@ -16,7 +16,7 @@ use memoize::memoize_read_in_lane;
 ///
 /// # Safety
 /// `cx` is the running lane's context and `target` a target of its program.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn call_read_in_lane(
     cx: *mut LaneContext,
     target: &ScriptCallTarget,
@@ -127,7 +127,7 @@ pub(super) unsafe fn answered_call_in_lane(
 ///
 /// # Safety
 /// As `call_read_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn read_answer_in_lane(
     cx: *mut LaneContext,
     target: &ScriptCallTarget,
@@ -156,7 +156,7 @@ pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len(
 /// A memo leaf's first step (`MemoLeaf::run`): `field` of the object `base` names, read
 /// from `this`'s record where the caller holds it (a forwarding body's receiver, already
 /// proven a direct object).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn memo_first_step(
     vm: &Vm,
     field: quench_runtime::vm::FieldCache,
@@ -202,7 +202,7 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
 /// The memo the call record `site` made, in the slot it names (`CallOperand::memo`). Only a site whose row
 /// is its memo row reads it: the table retires every site's row when it empties (`retire_requickens`), so
 /// the slot names this site's own memo whenever the row is a memo row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn site_read_memo<'a>(memos: &'a [ReadMemo], site: &LaneInstruction) -> Option<&'a ReadMemo> {
     // SAFETY: a memo's site is a call record (`Op::makes_script_call`), whose operand is `call`.
     let slot = unsafe { site.operand.call.memo };
@@ -239,7 +239,7 @@ impl<'a, const SHAPE: u8> MemoLane<'a, SHAPE> {
 impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for MemoLane<'_, SHAPE>
 {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -262,7 +262,7 @@ impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<
 
 /// The steps of memo `held` that shape `SHAPE` names, run on the call's `arguments` and `this`:
 /// a leaf step, or a forwarded one whose method the memo holds (`MemoRead::Forward`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_memo_steps<const SHAPE: u8>(
     vm: &Vm,
     held: &ReadMemo,
@@ -320,7 +320,7 @@ fn run_forwarded_memo_steps<const SHAPE: u8>(
 
 /// The object a read body's field record names: `this`, or the parameter its activation
 /// would hold in that register; `None` for an unpassed one, whose `undefined` no read hits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read_base_in_lane(
     base: quench_runtime::bytecode::FieldBase,
     arguments: ReadArguments,

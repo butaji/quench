@@ -14,7 +14,7 @@ use crate::staged::ArenaStage;
 
 /// The receiver `site` binds, a word of the caller's file or the activation's; `None` where the
 /// frame cannot read it. A construction has none: its plan allocates it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn receiver_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -50,7 +50,7 @@ fn receiver_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 /// The callee's word: read and checked once where its identity varies, a constant where the call's
 /// form or the frame's proof fixes it, and a method loaded from the receiver through the frame's
 /// property rows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn callee_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -89,7 +89,7 @@ fn callee_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 
 /// The callee's `this`: a construction's allocated receiver, or the receiver a call binds (a bound
 /// function's own), after the callee's identity is proved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in super::super) fn callee_this<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

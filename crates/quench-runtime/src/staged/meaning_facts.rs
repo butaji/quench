@@ -81,7 +81,7 @@ op_predicates! {
         pub is_super_call_operation = Operation::SuperCall { .. },
         /// Whether the decoded `operation` is a checked local row, admitted only on a frame whose slots are its own
         /// plain locals (`LoadLocalChecked`, `StoreLocalChecked`, `InitializeLocal`).
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub needs_plain_locals = Operation::LoadLocalChecked { .. }
             | Operation::StoreLocalChecked { .. }
             | Operation::InitializeLocal { .. },

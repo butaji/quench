@@ -25,7 +25,7 @@ const _: () = {
 impl LaneStack {
     /// The activation records, every frame among them (call protocol v2 stage C,
     /// `/mnt/project-files/calls-frames/call-protocol-v2.md`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn activations(&self) -> &LaneActivations {
         if self.has_plain_frames() {
             self.spill_plain();
@@ -35,7 +35,7 @@ impl LaneStack {
         unsafe { &*self.activation_records.get() }
     }
     /// `activations` for writing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn activations_mut(&mut self) -> &mut LaneActivations {
         if self.has_plain_frames() {
             self.spill_plain();
@@ -47,14 +47,14 @@ impl LaneStack {
     }
 
     /// Whether any frame is a plain header, innermost or sealed below a record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_plain_frames(&self) -> bool {
         self.plain.depth.get() != 0 || self.sealed.get() != 0
     }
 
     /// The innermost activation's function, read from its header where it is plain, so the
     /// read makes no record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn innermost_function(&self) -> Option<u32> {
         if self.plain.depth.get() != 0 {
             return Some(Registers(self.plain.registers.get()).plain_callee().0);
@@ -66,7 +66,7 @@ impl LaneStack {
     }
 
     /// The address of the plain activations' words (`PlainFrames`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain_frames_word(&self) -> usize {
         self.frames_changed();
         (&raw const self.plain).expose_provenance()
@@ -74,7 +74,7 @@ impl LaneStack {
 
     /// Records that Rust changed the frames: the emitted native push's bound is void until the next
     /// binding (`Vm::stack_words_in_lane`), so emitted calls take the helper row meanwhile.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn frames_changed(&self) {
         self.plain_depth_limit.set(0);
     }
@@ -125,7 +125,7 @@ impl LaneStack {
     /// end, floor + (limit - records - 1) * CONTEXT words)`, or 0 where the limit admits none.
     /// Only at plain depth 0, where `floor` is below every plain window to come; above it the
     /// bound is cleared, so the exact test decides until the depth is 0 again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn refresh_plain_bound(&self, floor: usize) {
         let records = self.frames_below_plain();
         let allowed = self.activation_limit.get().saturating_sub(records);
@@ -151,7 +151,7 @@ impl LaneStack {
     /// (`activation_room_in_lane`), the same answer. Both are one compare of the window's end
     /// against `PlainFrames::bound`, which never admits past either; where it refuses, the
     /// exact test decides (`plain_room_exact`). It makes no call on the fast path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plain_room(&self, depth: usize, room: u16) -> bool {
         let end = self
             .values
@@ -181,7 +181,7 @@ impl LaneStack {
     /// `lane_frames::Side::flags_of`): any script activation of the lane's own windows with an
     /// empty native prefix that promotes no record. `None` for every other (a native frame's,
     /// Wasm, a window over a heap register file), which stays a record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn header_flags(activation: &Activation, window: *mut Value) -> Option<u64> {
         let ActivationKind::Script(script) = activation.kind() else {
             return None;
@@ -208,7 +208,7 @@ impl LaneStack {
     /// # Safety
     /// The caller admitted the activation (`concrete_admit_callback`), whose window starts at
     /// `window`, the values' top.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn push_callback_header(&mut self, header: &CallbackHeader, window: *mut Value) {
         debug_assert_eq!(
             self.plain.depth.get(),
@@ -233,7 +233,7 @@ impl LaneStack {
     /// # Safety
     /// The caller admitted the activation (`admits_callback`), whose window starts at
     /// `window`, the values' top, and pushed its step's entry.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn push_step_header(&mut self, header: &CallbackHeader, window: *mut Value) {
         let depth = self.plain.depth.get();
         unsafe { self.push_plain_header(header, window, depth) };
@@ -246,7 +246,7 @@ impl LaneStack {
     ///
     /// # Safety
     /// As `push_step_header`; `depth` is the plain stack's depth.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn push_plain_header(
         &mut self,
         header: &CallbackHeader,

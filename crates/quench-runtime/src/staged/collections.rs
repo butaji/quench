@@ -14,7 +14,7 @@ use crate::heap::{ArenaEntry, EntriesView, Heap, number_key_hash};
 /// The SameValueZero hash of `key`, under which SameValueZero-equal keys agree: numbers by value
 /// (`number_key_hash`), strings and BigInts by content, anything else by identity
 /// (`Heap::non_number_key_hash`). A key is hashed once per lookup, and an insert reuses the hash.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn key_hash(heap: &Heap, key: Value) -> u64 {
     match key.as_number() {
         Some(number) => number_key_hash(number),
@@ -25,7 +25,7 @@ pub(crate) fn key_hash(heap: &Heap, key: Value) -> u64 {
 /// The slot of the entry in `entries` whose key is SameValueZero to `key`, whose hash is
 /// `key_hash` (from `key_hash`). `same_value_zero` decides keys spelled differently; identical
 /// bits are SameValueZero (a NaN included), so it runs only for those.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn probe<T: ArenaEntry>(
     entries: &EntriesView<'_, T>,
     key: Value,

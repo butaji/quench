@@ -58,7 +58,7 @@ pub(crate) trait WasmStage: MachineStage {}
 impl<S: MachineStage> WasmStage for S {}
 
 /// Whether `operator` compares: its result is an `I32` flag at either width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn is_comparison(operator: Binary) -> bool {
     matches!(
         operator,
@@ -76,7 +76,7 @@ pub(crate) const fn is_comparison(operator: Binary) -> bool {
 }
 
 /// The width of `operator`'s result at `width` operands.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn binary_result(operator: Binary, width: Width) -> Width {
     if is_comparison(operator) {
         Width::I32
@@ -86,7 +86,7 @@ pub(crate) const fn binary_result(operator: Binary, width: Width) -> Width {
 }
 
 /// The width of `operator`'s result at a `width` operand: a test of zero is a flag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn unary_result(operator: Unary, width: Width) -> Width {
     match operator {
         Unary::EqualZero => Width::I32,
@@ -107,7 +107,7 @@ const fn divides(operator: Binary) -> bool {
 
 /// `operator` on `left` and `right`: a division by zero traps, then a signed quotient that
 /// overflows traps. The one place these rules are written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integer_binary<S: WasmStage>(
     stage: &mut S,
     operator: Binary,
@@ -121,7 +121,7 @@ pub fn integer_binary<S: WasmStage>(
     Ok(stage.operate(operator, width, left, right))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn check_division<S: WasmStage>(
     stage: &mut S,
     operator: Binary,

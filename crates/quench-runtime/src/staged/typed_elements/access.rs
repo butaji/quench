@@ -3,7 +3,7 @@
 use super::*;
 
 /// The address of element `index` of `values` for `kind`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_address<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -16,7 +16,7 @@ fn element_address<S: Stage>(
 
 /// What `access` makes of the element the kind word `kind` names, one arm per kind of `ELEMENTS`
 /// in order; a kind no arm names leaves at `miss`. Unrolled: a stencil holds no kind table, only its holes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn by_word<S: Stage>(
     stage: &mut S,
     kind: S::Word,
@@ -33,7 +33,7 @@ fn by_word<S: Stage>(
 }
 
 /// The Number at element `index` of `values` for `native`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read_element<S: NumericStage>(
     stage: &mut S,
     values: S::Word,
@@ -47,7 +47,7 @@ pub(super) fn read_element<S: NumericStage>(
 /// The `Value` word of element `index` of `values` for `native`: an int32-ranged integer element
 /// int-tagged from its load (no float round trip), any other element's Number boxed as
 /// `Value::number` boxes it (`Stage::box_number`: 3.0 is the int32 3, NaN the canonical NaN).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read_element_value<S: NumericStage>(
     stage: &mut S,
     values: S::Word,
@@ -67,7 +67,7 @@ fn read_element_value<S: NumericStage>(
 }
 
 /// Stores `number` at element `index` of `values` for `native`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn write_element<S: NumericStage>(
     stage: &mut S,
     access: (S::Word, S::Word, S::Word),
@@ -81,7 +81,7 @@ pub(super) fn write_element<S: NumericStage>(
 
 /// Continues where `index` is below the elements of `view`, which a proof of it (`TypedView::within`)
 /// has made so before any run; else leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bounded<S: Stage>(
     stage: &mut S,
     view: TypedView<S::Word>,
@@ -97,7 +97,7 @@ fn bounded<S: Stage>(
 
 /// The Number at element `index` of `view`: past the elements or of a kind without a native
 /// element leaves at `miss`. A kind the proof fixed is one direct arm (no closure to outline).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn typed_read<S: NumericStage>(
     stage: &mut S,
     view: TypedView<S::Word>,
@@ -122,7 +122,7 @@ pub(crate) fn typed_read<S: NumericStage>(
 /// `typed_read` as a `Value` word (`read_element_value`), for a frame that writes the read into a
 /// value register (`ElementFrame::typed_values`): every register holds `Value::number`'s encoding,
 /// so an Int32Array element reads as the int32 an array's element would.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn typed_read_value<S: NumericStage>(
     stage: &mut S,
     view: TypedView<S::Word>,
@@ -147,7 +147,7 @@ pub(crate) fn typed_read_value<S: NumericStage>(
 /// The int32 word at element `index` of `view`, where the view's kind is fixed and its elements
 /// are int32s (`NativeKind::is_int32`): the load itself, with no Number made of it. Past the
 /// elements leaves at `miss`; any other view reads no such word (`None`, nothing emitted).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn typed_read_integer<S: Stage>(
     stage: &mut S,
     view: TypedView<S::Word>,
@@ -173,7 +173,7 @@ pub fn typed_read_integer<S: Stage>(
 
 /// Stores the Number `number` at element `index` of `view`: past the elements, of a kind
 /// without a native element, or a ToInt32 the stage cannot make leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn typed_write<S: NumericStage>(
     stage: &mut S,
     view: TypedView<S::Word>,
@@ -201,7 +201,7 @@ pub(crate) fn typed_write<S: NumericStage>(
 /// Stores the int32 `int` at element `index` of `view`, whose kind the proof fixed to one that
 /// wraps an int32 (`NativeKind::wraps_int32`): its low bytes are the element, with no Number made
 /// of it. Past the elements leaves at `miss`; another view is `typed_write`'s (nothing emitted).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn typed_write_int<S: Stage>(
     stage: &mut S,
     view: TypedView<S::Word>,

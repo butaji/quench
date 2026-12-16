@@ -162,7 +162,7 @@ fn keyed_by_kind<const OP: u16, const ACC: u8, const FROM: u8, const TO: u8>(
 }
 
 /// Whether both operand fields of record `i` are registers (their tags are the register tag, 0).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
     (i.b | i.c) & !quench_runtime::bytecode::REGISTER_MASK == 0
 }

@@ -19,7 +19,7 @@ pub const SELECTOR_LANE_BITS: u32 = u8::BITS;
 const SELECTOR_LANE_MASK: u32 = u8::MAX as u32;
 
 /// The selector of the operator with tag `tag` and lane immediate `lane`: the tag above the lane bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn selector_of(tag: u32, lane: u8) -> u32 {
     (tag << SELECTOR_LANE_BITS) | lane as u32
 }
@@ -53,7 +53,7 @@ pub struct SimdKernel {
 impl SimdKernel {
     /// The kernel and lane immediate a selector names: none for an unknown operator or a
     /// lane past its count.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(selector: u32) -> Option<(&'static Self, u8)> {
         let index = (selector >> SELECTOR_LANE_BITS) as usize;
         if index >= SimdOperator::KERNELS.len() {
@@ -75,7 +75,7 @@ impl SimdKernel {
 
     /// The operator applied to operands given as bits, its result as bits: a vector whole, a
     /// scalar in the low bits (`ScalarBits`), as compiled code holds them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn apply_bits(&self, left: u128, right: u128, lane: u8) -> u128 {
         self.operator.bits(left, right, lane)
     }
@@ -251,7 +251,7 @@ pub trait WasmSimd {
 
 /// The native row of the operator `selector` names, where a machine has one. Decided once where a
 /// row is lowered, so the row holds it instead of decoding its selector at each step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn native_of(selector: u32) -> Option<Native> {
     let (operator, _) = SimdOperator::from_selector(selector)?;
     native(operator)
@@ -260,7 +260,7 @@ pub fn native_of(selector: u32) -> Option<Native> {
 /// The operator `selector` names on its operands, `native` being `native_of(selector)`: the
 /// machine's own instruction where it has one with exactly the operator's semantics, else the
 /// kernel. The one place that is decided.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn simd<S: WasmSimd>(
     stage: &mut S,
     selector: u32,
@@ -276,7 +276,7 @@ pub fn simd<S: WasmSimd>(
 
 /// The scalar result of the operator `selector` names (an i32 extract, bitmask or any/all test),
 /// its word of the stage's `Scalar` type: the kernel, the one body of such an operator.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn simd_scalar<S: WasmSimd>(
     stage: &mut S,
     selector: u32,
@@ -287,7 +287,7 @@ pub fn simd_scalar<S: WasmSimd>(
 }
 
 /// The v128 constant `bits`, the stage's vector.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn vector_constant<S: WasmSimd>(stage: &mut S, bits: u128) -> S::Value {
     stage.constant_vector(bits)
 }
@@ -379,7 +379,7 @@ pub fn kernel_bits(selector: u32, left: u128, right: Option<u128>) -> u128 {
 }
 
 /// The value of type `ty` that `bits` hold: a vector whole, a scalar in the low bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub fn value_of(ty: WasmType, bits: u128) -> WasmValue {
     match ty {
@@ -389,7 +389,7 @@ pub fn value_of(ty: WasmType, bits: u128) -> WasmValue {
 }
 
 /// The bits of `value`: a vector whole, a scalar in the low bits (the inverse of `value_of`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub fn bits_of(value: WasmValue) -> u128 {
     match value {
@@ -404,7 +404,7 @@ pub fn bits_of(value: WasmValue) -> u128 {
 
 /// The operand of static type `ty` as the SIMD rules take it, from the representation the caller
 /// holds: a v128 from its `bytes` (little-endian), any other type from its `decoded` scalar.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub fn simd_operand(
     ty: WasmType,
@@ -418,7 +418,7 @@ pub fn simd_operand(
 }
 
 /// The byte shuffle of `left` and `right` (the operands' bytes, `left` first) by `lanes`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn shuffle_bits(left: u128, right: u128, lanes: [u8; V128_BYTES]) -> u128 {
     super::wasm_simd_lanes::shuffle(left, right, lanes)
 }

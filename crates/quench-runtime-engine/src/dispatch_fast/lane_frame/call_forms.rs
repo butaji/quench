@@ -130,7 +130,7 @@ const fn plain_activation(argc: u16) -> CallActivation {
 /// registers `r`; `target` is the entry the frame admitted for it (one admission compare, its
 /// callee, its parameters taking the arguments, a plain activation's room at `depth`), of a proved
 /// entry cell (`entered_body_of` enters a published body first), and `this` the receiver it binds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     cx: *mut LaneContext,
     r: Registers,
@@ -167,7 +167,7 @@ fn debug_plain_target(target: &ScriptCallTarget) {
 
 /// The plain activation of `target` over its argument window `passed`: the callee's registers filled from it,
 /// and its header pushed straight below them at `depth` (`enter_plain_window`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_window_entry(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -196,7 +196,7 @@ fn plain_window_entry(
 }
 
 /// The argument window of the call record `i` in the caller's registers `r` (`call_window_base`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
     // SAFETY: the record's window of `r` holds its values.
     unsafe {
@@ -207,7 +207,7 @@ fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
 
 /// The entered cell body of `target` that a plain call of record `i` runs first, if it is not a returning
 /// call (`RETURN_REGISTER`), whose completion is its caller's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn entered_body_of<'a>(
     target: &'a ScriptCallTarget,
     i: &LaneInstruction,
@@ -221,7 +221,7 @@ fn entered_body_of<'a>(
 
 /// The depth a declined entered body left the plain activations at: a body that declines may have made the
 /// plain records, so the push writes over the depth it left.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn declined_body_depth(vm: &mut Vm) -> usize {
     let depth = vm.lane_stack.plain.depth.get();
     if depth == 0 {
@@ -238,7 +238,7 @@ fn declined_body_depth(vm: &mut Vm) -> usize {
 /// # Safety
 /// As `plain_call_activation`, `target` an entry of leaf form `LEAF` whose parameters take `ARGC`
 /// values.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
     cx: *mut LaneContext,
     r: Registers,
@@ -258,7 +258,7 @@ pub(super) unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
 /// The frame a call row of `MISS` steps over (`protocol_row`): the register file and the carried view,
 /// and, for a plain or leaf script call (`call_form`), the call record its call hooks read
 /// (`LaneCall`), whose form and hand-off are constants of the instantiation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(
     cx: *mut LaneContext,
     r: Registers,
@@ -288,7 +288,7 @@ pub(super) fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(
 
 /// The frame a getter's call steps over (`getters::invoke_getter`): the read's registers, and the call of
 /// the entry `target` the read resolved on `base`, handed off to `activate`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn getter_frame(
     cx: *mut LaneContext,
     r: Registers,

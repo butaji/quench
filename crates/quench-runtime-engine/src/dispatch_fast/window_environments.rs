@@ -200,7 +200,7 @@ pub(super) fn initialize_fields_in_lane(
 /// learned to reach (`Vm::reserve_learned_receiver`): every receiver takes it, as a forwarding
 /// construction's fields arrive in the method it forwards to, so none moves from inline storage
 /// to an arena run as they do.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn reserved_receiver(vm: &mut Vm, this: Value, callee: Value) -> Value {
     vm.reserve_learned_receiver(this, (callee, callee), 0);
     this

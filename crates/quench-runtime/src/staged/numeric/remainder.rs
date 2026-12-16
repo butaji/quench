@@ -5,7 +5,7 @@ use super::*;
 
 /// `left % right` in `domain`: an int32 remainder leaves at a zero divisor (NaN) and at a zero with a negative
 /// dividend (`-0`, `i32::MIN % -1` included).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -29,7 +29,7 @@ pub(super) fn remainder<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -60,7 +60,7 @@ fn exact_remainder<S: NumericStage, F: ArithFrame<S>>(
     exact_int32_remainder(stage, frame, op.destination, left, right)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_int32_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -85,7 +85,7 @@ fn exact_int32_remainder<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// The binary64 `left % right`: the integral remainder where it answers, else `%` of the two Numbers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn binary64_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -97,9 +97,9 @@ fn binary64_remainder<S: NumericStage, F: ArithFrame<S>>(
     let (result, inexact) = stage.integral_remainder(left, right);
     let result = stage.choose(
         inexact,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.float_remainder(left, right),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| result,
     );
     define_number(stage, frame, destination, result)
@@ -107,7 +107,7 @@ fn binary64_remainder<S: NumericStage, F: ArithFrame<S>>(
 
 /// The int32 `left % right`, leaving at a zero divisor (unless `divisor_nonzero`) and at a zero with a negative
 /// dividend where `zero` asks for the exit.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int32_remainder<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

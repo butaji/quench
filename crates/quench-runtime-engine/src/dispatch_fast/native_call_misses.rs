@@ -14,7 +14,7 @@ impl Vm {
     /// or a raised error: a dense `push` or `pop`, `charCodeAt`, an ASCII `charAt`, a
     /// collection lookup, `Array.isArray`, `JSON.stringify` of plain data (a new string).
     /// `None` leaves the call to the native itself, whose own steps begin with the same cases.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_native_value(
         &mut self,
         native: Native,
@@ -36,7 +36,7 @@ impl Vm {
 
     /// `steady_native_value` of the natives its hot cases do not name: collection lookups and
     /// stores, then the rest (`steady_native_other`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_native_rest(
         &mut self,
         native: Native,
@@ -62,7 +62,7 @@ impl Vm {
     }
 
     /// `steady_native_value` of `Array.isArray`, `JSON.stringify`, `Date.now` and the `BigInt` functions.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_native_other(
         &mut self,
         native: Native,

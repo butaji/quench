@@ -9,7 +9,7 @@ const NOT_INT32: u64 = 1 << u32::BITS;
 const EXACT_OVERFLOW: u64 = 2 << u32::BITS;
 
 /// Arithmetic of two operands in `domain`; the result in `domain` or widened to binary64.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -52,7 +52,7 @@ pub(super) fn arithmetic<S: NumericStage, F: ArithFrame<S>>(
 /// `left operation right` of two Number operands, defining `destination` with its Number word. A frame that
 /// keeps Numbers tagged takes the int32 fast path where both operands are int32 at run time (`packed_int`).
 /// `None` where an operand is no Number, or where an `Exact` int32 arithmetic overflows, which leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -82,7 +82,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     Some(boxed)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -98,7 +98,7 @@ fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage.choose_leaving(
         taken,
         #[inline(always)] |_| Some(boxed_int),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
             frame.observe_operands(stage, [left, right], OperandObservation::Widened);
@@ -107,7 +107,7 @@ fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -123,14 +123,14 @@ fn exact_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     let was_int = stage.ne_imm(packed, NOT_INT32);
     stage.choose_leaving(
         was_int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| Some(boxed_int),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| exact_float_word(stage, frame, operands, operation),
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_exact_int<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,
@@ -140,16 +140,16 @@ fn packed_exact_int<S: NumericStage>(
     match both_tests(stage, tests) {
         Some(tests) => stage.choose(
             tests,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| exact_int_fast_result(stage, operation, left, right),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| stage.constant(NOT_INT32),
         ),
         None => exact_int_fast_result(stage, operation, left, right),
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_int_fast_result<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,
@@ -162,7 +162,7 @@ fn exact_int_fast_result<S: NumericStage>(
     stage.select(overflowed, overflow_word, result)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_float_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -175,7 +175,7 @@ fn exact_float_word<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// The int32 words of both operands with their tag tests (`fast_int`), `None` where either has no int32 word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fast_int_pair<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -191,7 +191,7 @@ fn fast_int_pair<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// The binary64 result of `operation` over the two Numbers, defining `destination` with it (`number_fact`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_into<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -215,7 +215,7 @@ fn float_into<S: NumericStage, F: ArithFrame<S>>(
 
 /// The packed int32 result of an integral `operation` over two int32 words: the int32 result where both tags
 /// (`tests`) are int32, else `NOT_INT32`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_int<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,
@@ -225,9 +225,9 @@ fn packed_int<S: NumericStage>(
     match both_tests(stage, tests) {
         Some(tests) => stage.choose(
             tests,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| int_fast_result(stage, operation, left, right),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| stage.constant(NOT_INT32),
         ),
         None => int_fast_result(stage, operation, left, right),
@@ -236,7 +236,7 @@ fn packed_int<S: NumericStage>(
 
 /// `left operation right` of two int32 words, as the int32 result where it neither overflows nor is `-0`
 /// (`negative_zero`); `NOT_INT32` otherwise. Only integral operations (add, subtract, multiply) reach it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_fast_result<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,
@@ -254,7 +254,7 @@ fn int_fast_result<S: NumericStage>(
 }
 
 /// `left operation right` of two Number operands as binary64 (`float_word`); `None` where an operand is no Number.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_operation<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

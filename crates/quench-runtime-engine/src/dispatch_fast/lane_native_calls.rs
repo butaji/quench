@@ -8,7 +8,7 @@ use quench_runtime::staged::Concrete;
 ///
 /// # Safety
 /// `r` is the registers of the activation `i` belongs to; the slice is valid until they move.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn call_window_in_lane<'a>(r: Registers, i: &LaneInstruction) -> &'a [Value] {
     unsafe { window_in_lane(r, ImmediateLayout::call_window_base(i.imm()), i) }
 }
@@ -17,7 +17,7 @@ pub(super) unsafe fn call_window_in_lane<'a>(r: Registers, i: &LaneInstruction) 
 ///
 /// # Safety
 /// As `call_window_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn window_in_lane<'a>(
     r: Registers,
     window: Register,
@@ -130,7 +130,7 @@ pub(crate) const fn in_place_in_loop(native: Native) -> bool {
 const _: [fn(quench_runtime::tier_surface::Native) -> bool; 2] = [in_place_in_loop, crate::compiled::lane_interface::in_place_in_loop];
 
 /// Whether `callee` is a function whose behavior is the native `native`'s.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {
     matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
 }
@@ -176,7 +176,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete<Arenas>> for 
 /// A lane native call that `native_call_miss` does not make inline: a pure string method or
 /// a pure native in place, else the native through `call_native_in_lane`. Inline into its two callers: a native
 /// call otherwise pays this layer's own frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn string_or_native_call_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -271,7 +271,7 @@ pub(super) fn call_native_in_lane(
 /// `call_native_in_lane` past its admission: the native's call out of the lane, beside its
 /// activations where the native admits it, else from its frame (`call_from_frame_in_lane`), as
 /// `call_array_callback_miss` calls an array's callback method, which no shortcut answers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_native_admitted_in_lane(
     cx: *mut LaneContext,
     ip: Ip,

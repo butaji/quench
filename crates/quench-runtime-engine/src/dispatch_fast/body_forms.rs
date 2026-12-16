@@ -51,7 +51,7 @@ impl<'a> BodyCall<'a> {
     ///
     /// # Safety
     /// `cx` is the running lane's context and `call_pc` a record of the running body's function.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn at(cx: *mut LaneContext, call_pc: u64) -> Option<Self> {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
@@ -128,7 +128,7 @@ impl<'a> BodyCall<'a> {
     /// The callee: a register's value, a method the site's caches load from `receiver`
     /// (`Vm::method_cache_load`), or the function a known call names, which its site linked. `None`
     /// where the method is not cached or the site linked no such function.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn callee(&self, vm: &mut Vm, receiver: Value) -> Option<Value> {
         match self.site.callee {
             Callee::Register(register) => Some(self.registers.get(register)),
@@ -141,9 +141,9 @@ impl<'a> BodyCall<'a> {
 
     /// Parameter `k` of a plain activation as this call passes it: argument `k`, or `undefined`
     /// where it is not passed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn argument(&self) -> impl Fn(u16) -> Value + '_ {
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         move |parameter| match self.site.arguments {
             Arguments::Window { first, count } if parameter < count => {
                 self.registers.get(first.offset(parameter))

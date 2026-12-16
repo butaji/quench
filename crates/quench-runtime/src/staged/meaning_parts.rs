@@ -55,7 +55,7 @@ pub fn number_bitwise_operator<W, P>(
 }
 
 /// The branch register, the truthiness its `JumpIf` takes, and its truthiness rule.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(unreachable_patterns)]
 pub fn jump_if_parts<W, P>(
     operation: Option<&Operation<W, P>>,

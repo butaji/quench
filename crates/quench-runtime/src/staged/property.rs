@@ -49,7 +49,7 @@ pub(super) use step::{PropertyKinds_, property_step_of};
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
 /// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
 /// (a stencil row's) folds the match to its one arm; every other plan is read out of line.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -51,31 +51,31 @@ impl Place {
 }
 
 /// The field at `place` of `record`: a field word's region is its property, else its offset (`Region::Fields`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
     load(stage, Region::Fields, record, place)
 }
 
 /// Writes `value` to the field at `place` of `record`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: S::Word) {
     store(stage, Region::Fields, record, place, value)
 }
 
 /// The element at `place` past `address` (an array's word, by a computed index or by its constant
 /// one): every element word is in one region, apart from field words, since an index can reach any.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn read_element<S: Stage>(stage: &mut S, address: S::Word, place: Place) -> S::Word {
     load(stage, Region::ObjectSlots, address, place)
 }
 
 /// Writes `value` to the element at `place` past `address` (`read_element`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: S::Word) {
     store(stage, Region::ObjectSlots, address, place, value)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
     let at = region.mutable().holding(place.property);
     match place.held {
@@ -86,7 +86,7 @@ pub(super) fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
     let at = region.mutable().holding(place.property);
     match place.held {
@@ -98,7 +98,7 @@ pub(super) fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, plac
 }
 
 /// The address of the word at the int32 `index` (non-negative by its fact) of the words at `base`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn element<S: Stage + MachineScalar>(
     stage: &mut S,
     base: <S as Machine>::Word,
@@ -110,7 +110,7 @@ pub fn element<S: Stage + MachineScalar>(
 
 /// The address of the word at the int32 `index` of any sign, of the words at `base`: the int32 sign-extended, so a
 /// negative index steps back from `base`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn element_signed<S: Stage + MachineScalar>(
     stage: &mut S,
     base: <S as Machine>::Word,
@@ -121,7 +121,7 @@ pub fn element_signed<S: Stage + MachineScalar>(
 }
 
 /// `base` plus the int64 word index `wide` in words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn scaled_address<S: Stage>(stage: &mut S, base: S::Word, wide: S::Word) -> S::Word {
     let offset = Stage::mul_imm(stage, wide, FIELD_BYTES as u64);
     Stage::add(stage, base, offset)

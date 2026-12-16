@@ -64,7 +64,7 @@ pub struct FlatString<W> {
 
 /// The flat string `value` names among the string records: its units, length and width, read
 /// from its record (`string_length::flat_record`), or `None` (leaving at `miss`) where that leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn flat_string<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -82,7 +82,7 @@ pub fn flat_string<S: ArenaStage>(
 }
 
 /// `row` of `string` at its own width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn at_width<S: Stage>(
     stage: &mut S,
     string: FlatString<S::Word>,
@@ -91,9 +91,9 @@ fn at_width<S: Stage>(
     let wide = stage.ne_imm(string.wide, 0u32);
     stage.choose_leaving(
         wide,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| row(stage, UnitWidth::Wide),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| row(stage, UnitWidth::Narrow),
     )
 }
@@ -115,7 +115,7 @@ pub enum StringNative<W> {
 
 /// The value word `native` answers: the one step of a string native, on any stage. `None`
 /// (leaving at `miss`) where its row leaves (`string_char_code_at`, `string_char_at`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_string_native_of<S: Stage>(
     stage: &mut S,
     native: StringNative<S::Word>,
@@ -137,7 +137,7 @@ pub fn step_string_native_of<S: Stage>(
 /// units, and whether it lies inside: a negative index counts back from the end where `from_end`
 /// (`at`), and is outside otherwise (`codePointAt`). The one body of `String.prototype.at`,
 /// `codePointAt`, `Array.prototype.at` and `with` for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn relative_index_row<S: Stage>(
     stage: &mut S,
     index: S::Word,
@@ -159,7 +159,7 @@ pub fn relative_index_row<S: Stage>(
 /// The code point that `codePointAt` answers at the unit `index` (inside the `length` units at
 /// `units`, two bytes a unit where `wide`): the supplementary code point of a high surrogate
 /// followed by a low one, else the unit itself. The one body for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn code_point_at_row<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -179,7 +179,7 @@ pub fn code_point_at_row<S: Stage>(
     let pairable = stage.all(high, room);
     stage.choose(
         pairable,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let second = super::code_units::code_unit(stage, true, units, next);
             let from_low = stage.add_imm(second, LOW_SURROGATES_START.wrapping_neg());
@@ -190,7 +190,7 @@ pub fn code_point_at_row<S: Stage>(
             let point = stage.add_imm(joined, SUPPLEMENTARY_BASE);
             stage.select(low, point, first)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| first,
     )
 }
@@ -199,15 +199,15 @@ pub fn code_point_at_row<S: Stage>(
 /// for a point up to U+FFFF (a lone surrogate too), else the two units of its surrogate pair,
 /// the high one in the low 16 bits and the low one above it. Nonzero high bits mean two units,
 /// since a low surrogate is never zero. The inverse of `code_point_at_row`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn code_point_units_row<S: Stage>(stage: &mut S, point: S::Word) -> S::Word {
     let limit = stage.constant(SUPPLEMENTARY_BASE);
     let single = stage.ult(point, limit);
     stage.choose(
         single,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| point,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let payload = stage.add_imm(point, SUPPLEMENTARY_BASE.wrapping_neg());
             let top = stage.shr_imm(payload, SURROGATE_PAYLOAD_BITS);
@@ -223,7 +223,7 @@ pub fn code_point_units_row<S: Stage>(stage: &mut S, point: S::Word) -> S::Word 
 /// One past the first surrogate unit at or after `from` (`from < length`) in the `length` wide
 /// units at `units`, or `length` where there is none: the hot scan of `lone_surrogate_row`, which
 /// tells the two apart by the unit before the answer.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn past_surrogate<S: Stage>(
     stage: &mut S,
     units: S::Word,
@@ -232,7 +232,7 @@ fn past_surrogate<S: Stage>(
 ) -> S::Word {
     let [past] = stage.loop_words(
         [from],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, [index]| {
             let surrogate = surrogate_at(stage, units, index);
             let next = stage.add_imm(index, 1u64);
@@ -245,7 +245,7 @@ fn past_surrogate<S: Stage>(
 }
 
 /// Whether the wide unit at `index` is a surrogate (0xD800..=0xDFFF).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
     let unit = super::code_units::code_unit(stage, true, units, index);
     let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
@@ -257,7 +257,7 @@ fn surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::C
 /// `units` (a high surrogate with no low one after it, or a low one with no high one before it),
 /// or `length` where there is none. A pair is stepped over whole. The one body of
 /// `isWellFormed` and `toWellFormed` for every tier; a narrow string holds no surrogate.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn lone_surrogate_row<S: Stage>(
     stage: &mut S,
     units: S::Word,
@@ -267,13 +267,13 @@ pub fn lone_surrogate_row<S: Stage>(
     let some = stage.ult(from, length);
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             // Each turn scans to the next surrogate; a pair resumes after it, a lone one or the end
             // leaves with its index marked by the top bit.
             let [found] = stage.loop_words(
                 [from],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [start]| {
                     let past = past_surrogate(stage, units, length, start);
                     let index = stage.add_imm(past, u64::MAX);
@@ -287,14 +287,14 @@ pub fn lone_surrogate_row<S: Stage>(
             );
             marked_index(stage, found, length)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| length,
     )
 }
 
 /// The index a scan's final word `found` marks lone (its top bit set), or `length` where the scan
 /// ended on no lone surrogate.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn marked_index<S: Stage>(stage: &mut S, found: S::Word, length: S::Word) -> S::Word {
     let mark = stage.shr_imm(found, TOP_BIT);
     let lone = stage.ne_imm(mark, 0u64);
@@ -303,7 +303,7 @@ fn marked_index<S: Stage>(stage: &mut S, found: S::Word, length: S::Word) -> S::
 }
 
 /// Whether the wide unit at `index` is a high surrogate (0xD800..=0xDBFF).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn high_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
     let unit = super::code_units::code_unit(stage, true, units, index);
     let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
@@ -312,7 +312,7 @@ fn high_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) ->
 }
 
 /// Whether the wide unit at `index` is a low surrogate (0xDC00..=0xDFFF).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn low_surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
     let unit = super::code_units::code_unit(stage, true, units, index);
     let from_low = stage.add_imm(unit, LOW_SURROGATES_START.wrapping_neg());
@@ -333,20 +333,20 @@ fn lone_surrogate_step<S: Stage>(
     let surrogate = surrogate_at(stage, units, index);
     stage.choose(
         surrogate,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let high = high_surrogate_at(stage, units, index);
             let room = stage.ult(past, length);
             let pairable = stage.all(high, room);
             let paired = stage.choose(
                 pairable,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     let is_low = low_surrogate_at(stage, units, past);
                     let (one, none) = (stage.constant(1), stage.constant(0));
                     stage.select(is_low, one, none)
                 },
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| stage.constant(0),
             );
             let pair = stage.ne_imm(paired, 0u64);
@@ -354,24 +354,24 @@ fn lone_surrogate_step<S: Stage>(
             let lone = stage.or_imm(index, LONE_MARK);
             stage.select(pair, after, lone)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.or_imm(length, LONE_MARK),
     )
 }
 
 /// `toWellFormed` of the `length` wide units at `units` written to the `length` units at `out`:
 /// each run up to a lone surrogate copied, the surrogate replaced by U+FFFD.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Word, out: S::Word) {
     let some = stage.ne_imm(length, 0u64);
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let [_] = stage.loop_words(
                 [zero],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [from]| {
                     let lone = lone_surrogate_row(stage, units, length, from);
                     let count = stage.sub(lone, from);
@@ -381,9 +381,9 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
                     let inside = stage.ult(lone, length);
                     stage.choose(
                         inside,
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         |stage| replace_unit(stage, out, lone),
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         |stage| stage.constant(0),
                     );
                     let next = stage.add_imm(lone, 1u64);
@@ -392,14 +392,14 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
             );
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
 }
 
 /// Writes U+FFFD over the wide unit at `index` of the units at `out`: a lone surrogate
 /// `to_well_formed_row` found.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn replace_unit<S: Stage>(stage: &mut S, out: S::Word, index: S::Word) -> S::Word {
     let offset = stage.mul_imm(index, WIDE_UNIT_BYTES);
     let at = stage.add(out, offset);

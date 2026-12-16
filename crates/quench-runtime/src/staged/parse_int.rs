@@ -45,7 +45,7 @@ const INT32_OVERFLOW_BOUND: u64 = 1 << 31;
 /// int32 and is no negative zero. Three scans in turn, each of only its own units: the leading
 /// whitespace, the sign, the digits; a text that starts with a digit skips the first two. The one
 /// body of the interpreter's fast path and the b-jit's parse row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn decimal_int32_row<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -64,7 +64,7 @@ pub fn decimal_int32_row<S: Stage>(
 }
 
 /// Whether the text's first unit, where the text is not empty, is an ASCII digit.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn starts_with_digit<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -74,9 +74,9 @@ fn starts_with_digit<S: Stage>(
     let zero = stage.constant(0);
     let first = stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| code_unit(stage, wide, units, zero),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
     let first_digit = stage.add_imm(first, ASCII_ZERO.wrapping_neg());
@@ -87,7 +87,7 @@ fn starts_with_digit<S: Stage>(
 /// The start of the digits, with the sign's top bit set where the sign is minus. Text that starts
 /// with a digit has no whitespace or sign: else the first unit past the leading whitespace (or the
 /// length), then one optional sign, whose top bit marks it until it is split off.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn marked_start<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -98,9 +98,9 @@ fn marked_start<S: Stage>(
 ) -> S::Word {
     stage.choose(
         leads,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let index = leading_whitespace_end(stage, wide, units, length, some);
             split_sign(stage, wide, units, length, index)
@@ -109,7 +109,7 @@ fn marked_start<S: Stage>(
 }
 
 /// The index of the first unit past the text's leading ASCII whitespace, or 0 for empty text.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn leading_whitespace_end<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -119,12 +119,12 @@ fn leading_whitespace_end<S: Stage>(
 ) -> S::Word {
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let [index] = stage.loop_words(
                 [zero],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [index]| {
                     let unit = code_unit(stage, wide, units, index);
                     let control = stage.add_imm(unit, ASCII_TAB.wrapping_neg());
@@ -139,13 +139,13 @@ fn leading_whitespace_end<S: Stage>(
             );
             index
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     )
 }
 
 /// The start past one optional sign at `index`, its top bit set where the sign is minus.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn split_sign<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -156,9 +156,9 @@ fn split_sign<S: Stage>(
     let inside = stage.ult(index, length);
     let unit = stage.choose(
         inside,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| code_unit(stage, wide, units, index),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
     let minus = stage.eq_imm(unit, ASCII_MINUS);
@@ -172,7 +172,7 @@ fn split_sign<S: Stage>(
 
 /// The value of the digits from `start` to the end, or all ones where a unit is no digit or the
 /// value passes 2^31.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn digits_value<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -183,16 +183,16 @@ fn digits_value<S: Stage>(
     let digits = stage.ult(start, length);
     stage.choose(
         digits,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| digit_run_value(stage, wide, units, start, length),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(u64::MAX),
     )
 }
 
 /// The value of the digit run from `start` to the end: all ones once a unit is no digit or the value
 /// passes 2^31.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn digit_run_value<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -203,7 +203,7 @@ fn digit_run_value<S: Stage>(
     let zero = stage.constant(0);
     let [_, value] = stage.loop_words(
         [start, zero],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, [index, value]| {
             let unit = code_unit(stage, wide, units, index);
             let digit = stage.add_imm(unit, ASCII_ZERO.wrapping_neg());
@@ -228,7 +228,7 @@ fn digit_run_value<S: Stage>(
 
 /// The int32 of a digit value under its sign: a positive one below 2^31, or a negative one at
 /// most 2^31 that is never zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int32_verdict<S: Stage>(stage: &mut S, negative: S::Cond, value: S::Word) -> (S::Cond, S::Word) {
     let limit = stage.constant(INT32_OVERFLOW_BOUND);
     let below = stage.ult(value, limit);

@@ -40,7 +40,7 @@ pub enum Operand<C = i64> {
 }
 
 impl Form {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn left(self, instruction: WideInstruction) -> Register {
         match self {
             Self::Register | Self::Immediate | Self::Short => instruction.register_b(),
@@ -48,7 +48,7 @@ impl Form {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn right(self, instruction: WideInstruction) -> Operand {
         match self {
             Self::Register => Operand::Register(instruction.register_c()),
@@ -60,7 +60,7 @@ impl Form {
     }
 
     /// Whether the value is a jump condition, not a register.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn branches(self) -> bool {
         matches!(self, Self::Branch | Self::BranchImmediate)
     }
@@ -102,7 +102,7 @@ pub enum WasmOperation {
 }
 
 /// An i32 binary operation, widened to the i64 operator of the same name.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn i32_binary(operator: I32BinaryOperator, form: Form) -> WasmOperation {
     WasmOperation::Binary {
         operator: operator.widen(),
@@ -126,7 +126,7 @@ impl WasmOperation {
     }
 
     /// The integer operation `op` is, with `tag` its operator selector where the opcode takes one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(op: Op, tag: u32) -> Option<Self> {
         if let Some(operator) = I32BinaryOperator::from_register_op(op) {
             return Some(i32_binary(operator, Form::Register));
@@ -145,7 +145,7 @@ impl WasmOperation {
 
     /// The operation a class names, with `tag` its operator selector where the class takes one: the one
     /// classification of the integer and float classes. A class no operation names is `None` (`inert_classes!`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn of_class(class: Class, tag: u32) -> Option<Self> {
         match class {
             Class::WasmFloatBinary32
@@ -260,7 +260,7 @@ impl WasmOperation {
     }
 
     /// The 64-bit binary operation of a selector, with a register or a short immediate right operand.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn selected_binary(form: Form, tag: u32) -> Option<Self> {
         match Binary::from_tag(tag) {
             Some(operator) => Some(Self::Binary { operator, width: Width::I64, form }),

@@ -131,7 +131,7 @@ const SHARD_TWO: u8 = 2;
 /// The instance sits in its frame type's shard module (`NumericFrame::STEP_SHARD`): all instances of one function
 /// share one codegen unit, and four lane frame instances of ~110 KB each in one unit were one thread for 74 s at
 /// the end of a hot numeric edit.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_out_of_line<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

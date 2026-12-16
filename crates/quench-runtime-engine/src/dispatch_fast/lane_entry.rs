@@ -93,7 +93,7 @@ impl Vm {
     /// `call_native_in_lane` would have before calling: at every point that observes the frame
     /// stack while a native runs, which guest code, a stack capture and a collection do. Its
     /// context is the deferred call's; the frames are `materialize_lane_activations`'s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn materialize_deferred_lane(&mut self) {
         if let Some(DeferredLaneCall { cx, .. }) = self.lane.deferred {
             // SAFETY: the deferred call's lane runs, so its context lives.

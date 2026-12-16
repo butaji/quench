@@ -35,7 +35,7 @@ const fn property_miss_pair<const OP: u16, const ACC: u8, const FLAG: u8>() -> (
 }
 
 /// The handler a missed property read of site `FLAG` continues at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn property_miss_dispatch<const OP: u16, const ACC: u8, const FLAG: u8>(
     i: &LaneInstruction,
 ) -> Handler {

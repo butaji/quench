@@ -55,7 +55,7 @@ pub struct KeepingRecord {
 
 impl KeepingRecord {
     /// The record of `window` passed `argc` values (at most `u16::MAX`, which the tier checked).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(window: KeepingWindow, argc: usize) -> Self {
         let params = window.params as usize;
         let argc = if window.keeps || argc < params {
@@ -72,7 +72,7 @@ impl KeepingRecord {
 
     /// The record of an activation whose window the tier filled itself, passed `argc`, that
     /// keeps from register `kept` where `Some` (`lane_enter_window_of`'s `kept`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of_kept(argc: u16, kept: Option<u16>) -> Self {
         match kept {
             Some(kept) => Self {
@@ -92,7 +92,7 @@ impl KeepingRecord {
 /// Keep the `argc` passed values at `arguments` in the `argc` words at `kept` (the window's
 /// register `registers` on): one load and one store each. Writes `Region::Frame` words
 /// `kept[0..argc)`; reads `arguments[0..argc)`, which lie outside the window.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, argc: u16) {
     for index in 0..argc {
         let value = stage.load_u64(Region::Frame.readonly(), arguments, word_offset(Register::from_raw(index)));
@@ -108,7 +108,7 @@ fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, argc:
 /// for a rest view, which reads the kept values) where `window.gathers`.
 /// Writes `top[0..registers)`, `top[registers..registers + argc)` when keeping. The tier moves
 /// the values' top past the window and its context itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_keeping<S: Stage>(
     stage: &mut S,
     top: S::Word,
@@ -126,7 +126,7 @@ pub fn fill_keeping<S: Stage>(
 /// `fill_keeping` without the rest register: the window's registers and, where `window.keeps`,
 /// the `argc` passed values kept past them. Shared with the callback family, whose window is a
 /// keeping window of `passed` parameters that gathers nothing (`call_callback::fill_callback`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fill_passed<S: Stage>(
     stage: &mut S,
     top: S::Word,
@@ -163,7 +163,7 @@ pub struct KeepingFill<W> {
 }
 
 impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter(self, stage: &mut S, registers: S::Word) {
         fill_keeping(
             stage,
@@ -177,7 +177,7 @@ impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> 
 }
 
 /// The rest parameter's register `params - 1` holds the word `rest` (`fill_keeping`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_rest<S: Stage>(stage: &mut S, top: S::Word, params: u16, rest: S::Word) {
     stage.store_u64(Region::Frame.mutable(), top, word_offset(Register::from_raw(params - 1)), rest);
 }

@@ -40,7 +40,7 @@ pub trait CallActivation<S: Stage> {
 }
 
 /// The run-time activation of a call; `None` leaves it to the VM's call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_call_activation_of<S: Stage, A: CallActivation<S>>(
     stage: &mut S,
     activation: &mut A,

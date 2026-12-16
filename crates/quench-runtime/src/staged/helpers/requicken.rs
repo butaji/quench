@@ -32,7 +32,7 @@ pub struct LaneRecord {
 impl LaneRecord {
     /// # Safety
     /// `base` is the first record of the view holding `ip`, and `ip` is a record of it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn new(
         base: Ip,
         ip: Ip,
@@ -47,7 +47,7 @@ impl<Bases: Copy> Requicken for Concrete<Bases> {
     type Record = LaneRecord;
     type Row = LaneRow;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn requicken<A: Copy>(&mut self, record: LaneRecord, to: LaneRow, _assumed: A, _miss: ()) -> Option<()> {
         // SAFETY: the `LaneRecord` contract, which the lane that built `record` holds.
         unsafe { switch(record, to) };

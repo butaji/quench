@@ -158,7 +158,7 @@ pub struct DenseNeedle<'a, W> {
 /// step, whether the loop stopped on a match or on the end.
 ///
 /// This is `Vm::search_dense`'s word walk and the u-jit's `element_search` scans, one body for both.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn scan_dense<S: NumericStage>(
     stage: &mut S,
     base: S::Word,
@@ -193,7 +193,7 @@ pub fn scan_dense<S: NumericStage>(
 }
 
 /// The word of the element at `cursor`: a narrow element's 4 bytes zero-extended, else 8 bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_word<S: NumericStage>(stage: &mut S, cursor: S::Word, step: u32) -> S::Word {
     if step == NARROW_ELEMENT_BYTES {
         stage.load_u32(Region::Elements.mutable(), cursor, 0)
@@ -203,7 +203,7 @@ fn element_word<S: NumericStage>(stage: &mut S, cursor: S::Word, step: u32) -> S
 }
 
 /// The address of element `index` of the backing at `base`, `bytes` per element.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_address<S: NumericStage>(
     stage: &mut S,
     base: S::Word,
@@ -216,7 +216,7 @@ fn element_address<S: NumericStage>(
 
 /// The index of the element a walk examined last: the walk's state is one step past it, so this
 /// is `(past - base) / step - 1`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn examined_index<S: NumericStage>(
     stage: &mut S,
     past: S::Word,
@@ -307,7 +307,7 @@ fn scan_needle(
 
 /// The walk of one needle shape: the hole word and the element width are constants of each
 /// instance (inlined with the word count), so the walk tests only the words it compares.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn scan_shape(
     stage: &mut Concrete,
     base: u64,
@@ -455,7 +455,7 @@ where
 /// last index when no `fromIndex` is `present`, else the integer word `from` clamped as the spec
 /// clamps it (a negative one counts from the end). Below zero when nothing is searched. The one
 /// body of the start for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn last_index_start_row<S: super::Stage>(
     stage: &mut S,
     present: bool,

@@ -27,7 +27,7 @@ impl<W> Passed<'_, W> {
 
 /// `fill_window` as one store per register of the window: the prefix, the arguments the window
 /// holds room for, then `undefined`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_by_rows<S: Stage + ?Sized>(
     stage: &mut S,
     top: S::Word,
