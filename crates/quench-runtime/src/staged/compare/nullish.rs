@@ -47,7 +47,7 @@ pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
 }
 
 #[inline(always)]
-fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+pub(super) fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
@@ -117,7 +117,7 @@ pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
 }
 
 #[inline(always)]
-fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+pub(super) fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],

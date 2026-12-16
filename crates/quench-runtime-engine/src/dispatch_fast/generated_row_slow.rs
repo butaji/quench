@@ -1,3 +1,5 @@
+use super::*;
+
 /// The read of a field row out of line: its value written and carried on, or `None` where the row's
 /// property miss takes the record (a general site's miss is its general step, taken here).
 /// The base a field row reads: `this` for a `this` site, else the register the record names.
@@ -95,14 +97,14 @@ miss_projection! { @view
 /// `__newindex` installed, and an install clears every field record's hint (`Vm::clear_meta_assumptions`),
 /// which the instance's layout guard reads, so the instance retires (`store_miss!`) before it could store.
 #[inline(always)]
-fn typed_nil_store<const TYPED: bool>(r: Registers, i: &LaneInstruction) -> bool {
+pub(crate) fn typed_nil_store<const TYPED: bool>(r: Registers, i: &LaneInstruction) -> bool {
     TYPED && r.get(Register::from_raw(i.a)).is_undefined()
 }
 
 /// Whether a `KeyRule::TypedValue` field store must fall back to the general step
 /// (storing `undefined` deletes a key, or storing a meta-index atom updates metatable state).
 #[inline(always)]
-fn typed_key_store_misses<const TYPED: bool>(
+pub(crate) fn typed_key_store_misses<const TYPED: bool>(
     script: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
