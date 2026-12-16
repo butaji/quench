@@ -309,10 +309,14 @@ impl super::super::Flow<'_> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
         // The same receiver field can supply the key before the update.
         // Match the update once and carry its prior range to either read.
-        let at = if (pc == 1 || pc == 2) && self.code[0].op() == Op::GetField
-            && self.code.get(2)?.op() == Op::GetField && self.code.get(3)?.op() == Op::SetIndex {
-            4
-        } else if pc == 1 && self.code[0].op() == Op::GetField {
+        let start = crate::staged::abstract_program::EntryPath::start(
+            self.context, &self.before, self.code.iter().copied(),
+        )?;
+        let offset = pc.checked_sub(start)?;
+        let at = if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
+            && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
+            start + 4
+        } else if offset == 1 && self.code[start].op() == Op::GetField {
             let store = self.code.get(pc + 1..)?.iter().position(|i| i.op() != Op::LoadConst)? + pc + 1;
             if self.code[store].op() != Op::SetIndex { return None }
             store + 1
@@ -341,9 +345,9 @@ impl super::super::Flow<'_> {
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
             && self.code.get(arithmetic + 3)?.op() == Op::Return);
-        let (seed, visits) = if (at == 0 || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
+        let (seed, visits) = if (at == start || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[..at], &self.before[..=pc], &frame.stored,
+                self.stage.get_mut(), &self.code[start..at], &self.before[start..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {

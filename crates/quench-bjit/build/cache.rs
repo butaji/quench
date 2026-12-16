@@ -32,15 +32,19 @@ pub(super) fn digest(hash: Fnv128) -> String {
 pub(super) struct Invocation(Fnv128);
 
 impl Invocation {
-    pub(super) fn new<'a>(rustc: &Path, args: impl IntoIterator<Item = &'a String>) -> Self {
+    pub(super) fn new(rustc: &Path, args: &[String]) -> Self {
         let mut hash = Fnv128::new();
         hash.field(rustc.as_os_str().as_encoded_bytes());
         hash.field(toolchain(rustc));
         hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
+        Self(hash).with_args(args)
+    }
+
+    pub(super) fn with_args(mut self, args: &[String]) -> Self {
         for arg in args {
-            hash.field(arg.as_bytes());
+            self.0.field(arg.as_bytes());
         }
-        Self(hash)
+        self
     }
 
     pub(super) fn fingerprint(self, inputs: Inputs) -> String {

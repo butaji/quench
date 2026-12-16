@@ -497,25 +497,35 @@ pub(super) fn isolated<'a>(
     // An inlined call can pass the ascending counter as a local.
     // Keep its origin until the prefix establishes both initial values.
     let bound;
-    let (body, argument) = if let [
+    let (body, argument, ceiling) = if let [
         _, LocalGet { local_index: count }, _, _, LocalGet { local_index: arg },
         LocalGet { local_index: saved }, LocalGet { local_index: remaining },
         I32Sub, I32Const { value: initial }, I32Add,
         LocalSet { local_index: elem }, LocalSet { local_index: param }, Block { .. },
-        LocalGet { .. }, I32Load { .. }, LocalGet { .. }, I32Add,
-        LocalGet { local_index: payload }, I32Store8 { .. }, tail @ ..
+        callee @ ..
     ] = body {
+        // A unit counter starting at one visits every unsigned key
+        // exactly once. A return above a fixed ceiling selects a prefix.
+        let (write, ceiling) = match callee {
+            [LocalGet { local_index }, I32Const { value }, I32GtU,
+                If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..]
+                if local_index == elem && *initial == 1 => (rest, Some(*value)),
+            _ => (callee, None),
+        };
+        let [LocalGet { .. }, I32Load { .. }, LocalGet { .. }, I32Add,
+            LocalGet { local_index: payload }, I32Store8 { .. }, tail @ ..] = write
+        else { return Ok(false) };
         if count != remaining || elem != payload || [count, arg, param, saved].contains(&elem)
             || [count, param].contains(&saved)
             || tail.iter().chain(suffix).any(|op| matches!(op, LocalGet { local_index } if local_index == elem))
         {
             return Ok(false);
         }
-        bound = body[..5].iter().chain(&body[11..17]).chain(&body[13..15])
-            .chain(&body[18..]).cloned().collect::<Vec<_>>();
-        (bound.as_slice(), Some((*saved, *initial)))
+        bound = body[..5].iter().chain(&body[11..13]).chain(&write[..4])
+            .chain(&write[..2]).chain(&write[5..]).cloned().collect::<Vec<_>>();
+        (bound.as_slice(), Some((*saved, *initial)), ceiling)
     } else {
-        (body, None)
+        (body, None, None)
     };
     let [
         Loop {
@@ -627,6 +637,18 @@ pub(super) fn isolated<'a>(
     }
     for op in prefix {
         sink(op.clone())?;
+    }
+    if let Some(value) = ceiling {
+        // Only the private countdown changes. The saved input still
+        // addresses the original observation, including a possible trap.
+        let local_index = update.counter;
+        sink(LocalGet { local_index })?;
+        sink(I32Const { value })?;
+        sink(I32GtU)?;
+        sink(If { blockty: BlockType::Empty })?;
+        sink(I32Const { value })?;
+        sink(LocalSet { local_index })?;
+        sink(End)?;
     }
     update.emit(
         sink,

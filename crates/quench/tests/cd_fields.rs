@@ -1907,3 +1907,25 @@ fn argument_write_projection_requires_exact_counter_and_seed() {
         ("last_idx: 1", "last_idx: 2", false),
     ]);
 }
+
+#[test]
+fn vector_capacity_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_capacity_write", js, lua, wasm, &cases));
+}
+
+#[test]
+fn capacity_write_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("elem > 18000", "elem > 17999", false),
+        ("elem > 18000", "elem >= 18000", false),
+        ("advance(i)", "advance(n)", false),
+    ]);
+}

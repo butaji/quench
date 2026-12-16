@@ -133,6 +133,18 @@ fn generated_inputs_and_flags_distinguish_siblings() {
 }
 
 #[test]
+fn partial_invocations_match_the_whole_command_at_every_split() {
+    let compiler = Path::new("rustc");
+    let args = ["--target", "aarch64-apple-darwin", "-C", "target-cpu=native"].map(String::from);
+    let whole = Invocation::new(compiler, &args);
+    for at in 0..=args.len() {
+        let part = Invocation::new(compiler, &args[..at]).with_args(&args[at..]);
+        assert_eq!(whole.object(""), part.object(""));
+        assert_eq!(whole.fingerprint(Inputs::new()), part.fingerprint(Inputs::new()));
+    }
+}
+
+#[test]
 fn canonical_spaces_stop_at_comments_and_preserve_literal_contents() {
     for source in [
         &b"row r#\"a  b\"# next"[..],
