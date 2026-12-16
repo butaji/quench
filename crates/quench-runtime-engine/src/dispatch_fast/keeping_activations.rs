@@ -186,13 +186,7 @@ impl ActivationCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
         }
     }
 
-    fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
-        self.room_in_lane(argc)
-    }
-
-    fn no_room(&mut self, argc: u16) -> Ip {
-        self.no_room_in_lane(argc)
-    }
+    lane_room_calls!();
 
     fn entry(&mut self) -> &mut Self {
         self

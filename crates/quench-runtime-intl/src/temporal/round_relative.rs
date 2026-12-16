@@ -255,7 +255,7 @@ impl Vm {
             result[DURATION_WEEKS_FIELD] = weeks;
             result[DURATION_DAYS_FIELD] = 0.0;
         } else if time_remainder != 0 {
-            balance_duration_time_units_into(time_remainder, &mut result);
+            balance_duration_time_units(time_remainder, DURATION_HOURS_FIELD, &mut result);
         }
         self.validate_duration_fields(p, &result)?;
         self.make_temporal_duration(p, result)
@@ -310,8 +310,8 @@ impl Vm {
             + i128::from(result[DURATION_MONTHS_FIELD] as i64);
         let cursor = crate::temporal_date::shift_iso_months(relative, months)
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
-        let remainder_days = i128::from(crate::temporal_date::days_from_iso_date(target))
-            - i128::from(crate::temporal_date::days_from_iso_date(cursor));
+        let remainder_days = i128::from(quench_temporal::days_from_civil(target))
+            - i128::from(quench_temporal::days_from_civil(cursor));
         let remainder = remainder_days
             .checked_mul(crate::temporal_date_arithmetic::NANOS_PER_DAY)
             .and_then(|days| days.checked_add(time_remainder))

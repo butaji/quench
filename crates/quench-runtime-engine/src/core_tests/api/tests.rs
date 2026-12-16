@@ -26,6 +26,49 @@ mod stack_limits;
 mod typed_arrays;
 
 #[test]
+fn relational_add_preserves_exits_widening_and_observable_conversions() {
+    let source = r#"
+        function inclusive(sum, i, bound) {
+            for (; i <= bound; i++) sum = sum + 3;
+            return [sum, i].join(',');
+        }
+        function strict(sum, i, bound) {
+            for (; i < bound; i++) sum = sum + -5;
+            return [sum, i].join(',');
+        }
+        function check(actual, expected) {
+            if (actual !== expected) throw Error(actual + ' != ' + expected);
+        }
+        check(inclusive(-1, 5, 4), '-1,5');
+        check(inclusive(1, 5, 5), '4,6');
+        check(inclusive(-2, 1, 100003), '300007,100004');
+        check(inclusive(2147483640, 1, 8), '2147483664,9');
+        check(inclusive(1, 2147483643, 2147483647), '16,2147483648');
+        check(strict(0, 2, 32771), '-163845,32771');
+        check(strict(-2147483640, 1, 5), '-2147483660,5');
+        check(inclusive('a', 1, 3), 'a333,4');
+        check(strict(1.5, -1, 3.5), '-23.5,4');
+        let calls = 0;
+        check(inclusive(0, 0, {valueOf(){ calls++; return 7; }}), '24,8');
+        check(calls, 9);
+        function shrinking(i, bound) {
+            for (; i < bound; i++) bound = bound + -1;
+            return [i, bound].join(',');
+        }
+        check(shrinking(1, 10), '6,5');
+        function doubleStep(i, bound) {
+            for (; i < bound; i++) i = i + 2;
+            return i;
+        }
+        check(doubleStep(1, 12), 13);
+    "#;
+    let program = Engine::specialize(source, "relational-add.js").unwrap();
+    let mut runtime = Runtime::new(TestHost::default());
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+}
+
+#[test]
 fn scoped_entry_applies_policies_and_releases_the_host_on_return_and_error() {
     use quench_runtime::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
     use std::rc::Rc;

@@ -200,30 +200,13 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
 }
 
 /// The memo the call record `site` made, in the slot it names (`CallOperand::memo`). Only a site whose row
-/// is its memo row reads it: the table retires every site's row when it empties (`retire_read_memos`), so
+/// is its memo row reads it: the table retires every site's row when it empties (`retire_requickens`), so
 /// the slot names this site's own memo whenever the row is a memo row.
 #[inline(always)]
 pub(super) fn site_read_memo<'a>(memos: &'a [ReadMemo], site: &LaneInstruction) -> Option<&'a ReadMemo> {
     // SAFETY: a memo's site is a call record (`Op::makes_script_call`), whose operand is `call`.
     let slot = unsafe { site.operand.call.memo };
     memos.get(slot as usize)
-}
-
-/// Requickens each site of `memos` back to its full call row (`Why::RETIRE`) and empties the table: the
-/// event that makes every memo stale (`CallOperand::memo` slots name nothing after it).
-pub(crate) fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
-    for memo in memos.drain(..) {
-        // SAFETY: a memo's view is the first record of the view its site lies in, which is alive while the
-        // table holds the memo: a collection retires the table before it frees any program's views.
-        unsafe {
-            requicken_at(
-                memo.view,
-                memo.site,
-                call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
-                crate::dispatch_fast::rewrite::Why::RETIRE,
-            )
-        };
-    }
 }
 
 /// The memo of the call record `i` as the in-place body its call runs (`call_native::InPlaceBody`,

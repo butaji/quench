@@ -41,7 +41,12 @@ SIEVE_SIZE, SIEVE_ROUNDS = 5000, 3000
 SCAN_N = (SIEVE_SIZE - 1) * SIEVE_ROUNDS
 # One false flag per complete triple, restarting at each block.
 SCAN_TRUE = SCAN_N - (SCAN_N // 1024) * (1024 // 3) - (SCAN_N % 1024) // 3
+# Four comparisons per block, covering both exits and both equal lengths.
+LIST_BLOCKS = 1_000_000
 PRIMITIVES = {
+    "list_plain": ("list/control", [str(LIST_BLOCKS), "plain"], LIST_BLOCKS),
+    "list_direct": ("list/control", [str(LIST_BLOCKS), "direct"], LIST_BLOCKS),
+    "list_method": ("list/control", [str(LIST_BLOCKS), "method"], LIST_BLOCKS),
     "counted_step": ("counted_step", [str(SIEVE_SIZE), str(SIEVE_ROUNDS)], SCAN_N),
     "boolean_fill": ("boolean_fill", ["15000000"], 15_000_000),
     "scan_count": ("scan/control", [str(SCAN_N), "count"], SCAN_N),
@@ -52,7 +57,8 @@ PRIMITIVES = {
     "strided_store": ("strided_store", ["15000000"], 276),
 }
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
-SPEED_GOAL, RSS_GOAL, STARTUP_GOAL = 2.0, 0.75, 0.75
+SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
+RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
 
 
 def comparison(a):
@@ -61,7 +67,7 @@ def comparison(a):
         return suite
     rivals = (LUA, JIT if a.quench_mode == "default" else JIT_OFF)
     return suite._replace(rivals=rivals, columns=rivals, rss_head="best rival RSS MB",
-                          score_target=SPEED_GOAL, rss_target=RSS_GOAL,
+                          score_target=SPEED_GOAL, rss_target=RSS_GOALS[a.quench_mode],
                           startup_target=STARTUP_GOAL)
 
 
@@ -321,7 +327,17 @@ def main():
     ap.add_argument("--benches", default=None, help="comma-separated NAMEs of the suite (default: all)")
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
+    ap.add_argument("--trace-core", action="store_true",
+                    help="trace paired JS/Lua primitives with the primitive_probe example instead of scoring")
+    ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
+    ap.add_argument("--require-shared", metavar="SYMBOL",
+                    help="require one matching runtime symbol to scale in both current traces "
+                         "and both runtime costs to fall when --before-probe is provided")
     a = ap.parse_args()
+    if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
+        ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
+    if a.before_probe and not a.trace_core:
+        ap.error("--before-probe requires --trace-core")
     if a.extra and a.quench_mode == "default":
         ap.error("--extra is redundant with --quench-mode default")
     if a.runs < 1 or a.iterations < 1:
@@ -330,6 +346,14 @@ def main():
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
     a.quench = os.path.abspath(a.quench)
+    if a.trace_core:
+        if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
+            ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
+        import primitive_trace
+        names = a.benches.split(",") if a.benches else list(PRIMITIVES)
+        if set(names) - PRIMITIVES.keys():
+            ap.error("unknown primitive")
+        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))

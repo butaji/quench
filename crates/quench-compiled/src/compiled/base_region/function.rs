@@ -14,6 +14,7 @@
 //! a leave row at the PC it resumes the interpreter at, and its calls that complete no activation
 //! are inlined or chained as a body's are (`Ending::Region`).
 use super::super::LaneHelpers;
+use crate::compiled::lane_facts::{EntryWork, LoopWork};
 use super::call_plan::inline::Context;
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::callees::{Callees, chains};
@@ -44,8 +45,6 @@ pub struct Body {
     /// Instructions that run as rows (a `Return` included), and those that leave the body.
     pub covered: usize,
     pub exits: usize,
-    /// Whether it jumps backward: a loop pays an entry's cost over its iterations.
-    pub loops: bool,
     /// The records its direct call rows read, which its code must not outlive.
     pub records: Vec<Pinned<CallRecord>>,
     /// The calls it runs as their callees' rows, by frame.
@@ -230,18 +229,21 @@ pub struct ShapeProto {
 
 /// The body of the function `spec` names that `region` spans, over the callees its call sites
 /// recorded, counted under the trace. An error where its first row leaves at once: such a body is
-/// pure entry cost.
+/// pure entry cost. The caller supplies the decision over the proved rows.
+/// Only a successful decision reaches planning and linking. Its evidence
+/// travels with the body to the caller.
 ///
 /// # Safety
 /// Each of `callees` names its function's live entry cell (`Callees::targets`).
-pub unsafe fn build_body(
+pub unsafe fn build_body<P>(
     region: &LoopRegion,
     spec: &BodySpec,
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, Refusal> {
+    admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
+) -> Result<(Body, P), Refusal> {
     // SAFETY: the caller's contract.
-    unsafe { build(region, spec, (Ending::Body, Views::Frame), callees, helpers) }
+    unsafe { build(region, spec, (Ending::Body, Views::Frame), callees, helpers, admit) }
 }
 
 /// The code of the loop region `region` spans of the function `spec` names, over its entry's
@@ -265,25 +267,28 @@ pub unsafe fn build_region(
             (Ending::Region, Views::of(views, region)),
             callees,
             helpers,
+            |_| Ok(()),
         )
     }
+    .map(|(body, ())| body)
 }
 
 /// The stitch of `region` (`ending`: what it is, and for a region how its arrays are viewed).
 ///
 /// # Safety
 /// As `build_body`.
-unsafe fn build(
+unsafe fn build<P>(
     region: &LoopRegion,
     spec: &BodySpec,
     (ending, views): (Ending, Views),
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, Refusal> {
+    admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
+) -> Result<(Body, P), Refusal> {
     let started = quench_runtime::clock::host_instant();
     // SAFETY: the caller's contract.
-    let built = unsafe { stitch(region, spec, (ending, views), callees, helpers) };
-    tally_built(&built, region, ending, started);
+    let built = unsafe { stitch(region, spec, (ending, views), callees, helpers, admit) };
+    tally_built(built.as_ref().map(|(body, _)| body), region, ending, started);
     built
 }
 
@@ -291,13 +296,14 @@ unsafe fn build(
 ///
 /// # Safety
 /// As `build_body`.
-unsafe fn stitch(
+unsafe fn stitch<P>(
     region: &LoopRegion,
     spec: &BodySpec,
     (ending, views): (Ending, Views),
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, Refusal> {
+    admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
+) -> Result<(Body, P), Refusal> {
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);
@@ -324,7 +330,8 @@ unsafe fn stitch(
         ending,
         views,
     };
-    assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees))
+    let (body, proof) = assemble(region, spec, sites, helpers, admit)?;
+    Ok((with_native_holders(body, callees), proof))
 }
 
 /// The first register past `function`'s own (`registers`) that the code's rows may write: an inlined

@@ -96,7 +96,8 @@ primitive_traits! {
     pub const FRAME_ONLY: Self = Self(1 << 21, 0);
     /// An op the lifetime-role loop admission can rename a register through.
     pub(crate) const LIFETIME_SAFE: Self = Self(1 << 22, 0);
-    /// An op whose handler keeps its call target hint in the record's `call_link`.
+    /// An op whose handler keeps a hint in the record's `call_link` (a call target, a field slot or hint entry),
+    /// so the word is never a loop header's link (`LoopSite::hookable`).
     pub const CALL_LINK: Self = Self(1 << 23, 0);
     /// A by-name load or store access.
     pub const GLOBAL_NAME_ACCESS: Self = Self(1 << 24, 0);

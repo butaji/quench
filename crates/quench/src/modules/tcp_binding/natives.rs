@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
-use crate::modules::js::accessor;
+use crate::modules::js::{accessor, get};
 use crate::host::shared_vm::{marked_operation, operation};
 
 /// The native prototype a method of the binding is defined on.

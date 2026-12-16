@@ -26,8 +26,37 @@ def checked(cmd, expected="", peak=False):
     return result
 
 
-def build(q, stem, lang, image):
-    source = FIXTURES / f"{stem}.{lang}"
+# Only argument input, integer output and site storage are needed by these loops.
+SUPPORT = {"quench_argument_string", "quench_line_end", "quench_line_integer", "quench_sites"}
+
+
+def check_image(source, report):
+    if (report["execution_mode"] != "residual" or report["residual"]["status"] != "image"
+            or any(report.get(key) is not False for key in FORBIDDEN)):
+        raise RuntimeError((source, "failed pure image check"))
+    functions = report["residual"]["compiled"]["functions"]
+    symbols = {f["symbol"] for f in functions}
+    missing = {call for f in functions for call in f["residual_calls"]} - symbols
+    extra = {edge for f in functions for edge in f["support_edges"]} - SUPPORT
+    if "main" not in symbols or missing or extra:
+        raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
+
+
+def reachable_edges(report):
+    """Count distinct static call edges reachable from main, including cycles once."""
+    functions = report["residual"]["compiled"]["functions"]
+    graph = {f["symbol"]: set(f["residual_calls"]) for f in functions}
+    pending, seen = ["main"], set()
+    while pending:
+        name = pending.pop()
+        if name not in seen:
+            seen.add(name)
+            pending.extend(graph[name])
+    return sum(len(graph[name]) for name in seen)
+
+
+def build(q, stem, lang, image, directory=FIXTURES):
+    source = directory / f"{stem}.{lang}"
     if lang == "cpp":
         return checked(["c++", "-O2", "-std=c++17", "-ffp-contract=off",
                         source, "-o", image]).seconds, None
@@ -35,8 +64,9 @@ def build(q, stem, lang, image):
     report = json.loads(Path(str(image) + ".report.json").read_text())
     if report.get("status") == "refused" and not ok and not image.exists():
         return None, reason
-    if reason or not ok or any(report.get(key) is not False for key in FORBIDDEN):
+    if reason or not ok:
         raise RuntimeError((source, reason, "failed pure image check"))
+    check_image(source, report)
     return seconds, None
 
 
@@ -53,17 +83,26 @@ def verify(q, stem, images, work, full):
     cpp = work / f"{stem}-short"
     if not full:
         checked(["c++", "-O2", "-std=c++17", short_source(work, stem, "cpp"), "-o", cpp])
+        for lang in ("js", "lua"):
+            short_source(work, stem, lang)
+            if lang in images:
+                image = work / f"{stem}-{lang}-short"
+                seconds, reason = build(q, stem, lang, image, work)
+                if seconds is None:
+                    raise RuntimeError((image, "short image refused", reason))
     for args, expected in CASES:
         checked([images["cpp"], *args], expected)
         oracle = expected if full else expected.replace("1000003", "1003")
         if not full:
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
-            source = FIXTURES / f"{stem}.{lang}" if full else short_source(work, stem, lang)
+            source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
             for mode in MODES:
                 checked([q, mode, source, *args], oracle)
             if lang in images:
                 checked([images[lang], *args], expected)
+                if not full:
+                    checked([work / f"{stem}-{lang}-short", *args], oracle)
 
 
 def compile_all(q, stem, work, samples):
@@ -113,8 +152,10 @@ def measure(q, stem, work, full):
         ratios["speed"] = 1 / ratios.pop("runtime")
         report = json.loads(Path(str(images[lang]) + ".report.json").read_text())
         size = report["residual"]["compiled"]["code_bytes"]
-        metrics[lang] = dict(ratios, code_bytes=size)
-        print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B", flush=True)
+        edges = reachable_edges(report)
+        metrics[lang] = dict(ratios, code_bytes=size, reachable_edges=edges)
+        print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B",
+              f"reachable_edges={edges}", flush=True)
     return {"sources": sources, "full_runtime": full, "refused": refused,
             "metrics": metrics, "seconds_and_KiB": samples}
 
@@ -129,7 +170,15 @@ def compare(stem, old, new):
         return f"{stem} both languages gained standalone coverage"
     if before - after:
         return f"{stem} one language gained standalone coverage: {sorted(before - after)}"
-    return f"{stem} standalone coverage unchanged"
+    changes = []
+    for lang in ("js", "lua"):
+        if lang in after:
+            continue
+        base = median(old["seconds_and_KiB"][lang]["runtime"])
+        current = median(new["seconds_and_KiB"][lang]["runtime"])
+        changes.append(f"{lang}={base / current:.4f}x")
+    detail = " median speed vs baseline " + " ".join(changes) if changes else ""
+    return f"{stem} standalone coverage unchanged{detail}"
 
 
 def passes(result):

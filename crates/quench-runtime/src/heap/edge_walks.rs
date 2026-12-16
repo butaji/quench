@@ -14,7 +14,7 @@ impl Heap {
         object: &Object,
         properties: &ValueArena,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -48,7 +48,7 @@ impl Heap {
         object: &Object,
         properties: &ValueArena,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         parts: &mut VisitParts<'_>,
         mut mark_leaf: impl FnMut(Value, &mut VisitParts<'_>) -> bool,
     ) {
@@ -83,7 +83,7 @@ impl Heap {
         owner: Value,
         object: &Object,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         parts: &mut VisitParts<'_>,
     ) {
         Self::push_fresh_prototype(parts.last_proto, object.proto(), parts.work);
@@ -165,7 +165,7 @@ impl Heap {
         array: &ArrayObject,
         properties: &ValueArena,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
@@ -197,7 +197,7 @@ impl Heap {
     fn push_array_elements(
         array: &ArrayObject,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         work: &mut Vec<Value>,
         mut push: impl FnMut(Value, &mut Vec<Value>),
     ) {
@@ -230,7 +230,7 @@ impl Heap {
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
     pub(super) fn push_heap_elements(
         elements: &ArrayElements,
-        arena: &impl ElementRead,
+        arena: &impl RunRead<HeaderView>,
         work: &mut Vec<Value>,
         push: &mut impl FnMut(Value, &mut Vec<Value>),
     ) {

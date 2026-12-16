@@ -299,6 +299,8 @@ pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
 #[cfg(not(stencil_build))]
 pub mod affine_store;
+#[cfg(not(stencil_build))]
+pub mod induction;
 pub(crate) mod wasm_state;
 #[cfg(not(stencil_build))]
 pub mod wasm_activation;
@@ -352,7 +354,7 @@ mod fused_settings;
 pub use fused_settings::*;
 
 mod row_predicates;
-pub use row_predicates::*;
+pub(crate) use row_predicates::*;
 
 mod row_lookups;
 pub use row_lookups::*;

@@ -72,35 +72,9 @@ fn a_built_region_has_a_stub_at_each_pc() {
     check_stubs(&region, &built.code, &built.resumes);
 }
 
-/// The spec of the body of function `id` of `program`, folding the facts `known` holds and proving the default realm.
+/// The shared facts for function and loop assembly.
 #[cfg(target_arch = "x86_64")]
-fn spec_of<'a>(
-    program: &quench_runtime::bytecode::ResidualProgram,
-    id: usize,
-    known: Known<'a>,
-) -> function::BodySpec<'a> {
-    function::BodySpec {
-        function: id as u32,
-        registers: program.function(id).registers,
-        known,
-        realm: Some(RealmProof::default()),
-        key: ArgFacts::UNKNOWN,
-        widened: &[],
-        seen: &[],
-        kinds: &[],
-        typed: &[],
-        observed_args: &[],
-        param_registers: &[],
-    }
-}
-
-/// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
-#[cfg(target_arch = "x86_64")]
-fn built_body(
-    program: &quench_runtime::bytecode::ResidualProgram,
-    id: usize,
-    region: &LoopRegion,
-) -> function::Body {
+fn spec_of(program: &ResidualProgram, id: usize) -> function::BodySpec<'_> {
     let known = Known {
         program,
         stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
@@ -117,7 +91,58 @@ fn built_body(
         guards: &[],
         shapes: &[],
     };
-    let spec = spec_of(program, id, known);
+    function::BodySpec {
+        function: id as u32,
+        registers: program.function(id).registers,
+        known,
+        realm: Some(RealmProof::default()),
+        key: ArgFacts::UNKNOWN,
+        widened: &[],
+        seen: &[],
+        kinds: &[],
+        typed: &[],
+        observed_args: &[],
+        param_registers: &[],
+    }
+}
+
+/// An entry decision sees the rows the built body reports. It can return
+/// evidence to the caller or refuse before any code is linked.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn body_admission_composes_with_row_coverage() {
+    use crate::compiled::Refusal;
+    let program = quench_runtime::Engine::specialize("function f(x){return x;} f(4);", "entry.js").unwrap();
+    let id = program.function_named("f").unwrap();
+    let region = LoopRegion::of_function(
+        program.function(id).instructions().collect(),
+        &[],
+        program.shared_register_root_masks(id as u32),
+    ).unwrap();
+    let spec = spec_of(&program, id);
+    let callees = callees::Callees::default();
+    let helpers = crate::compiled::process_lane_helpers();
+    // SAFETY: neither build has callees or reads an entry cell.
+    unsafe {
+        let short = function::build_body(&region, &spec, &callees, helpers, |_| {
+            Err::<(), _>(Refusal::NotAmortized)
+        });
+        assert!(matches!(short, Err(Refusal::NotAmortized)));
+        let (body, work) = function::build_body(&region, &spec, &callees, helpers, Ok).unwrap();
+        assert_eq!(work.length, body.covered);
+        assert!(!work.calls);
+        assert!(!body.code.is_empty());
+    }
+}
+
+/// The region built as a body of `program`'s function `id`, with the facts its loop proves at entry.
+#[cfg(target_arch = "x86_64")]
+fn built_body(
+    program: &quench_runtime::bytecode::ResidualProgram,
+    id: usize,
+    region: &LoopRegion,
+) -> function::Body {
+    let spec = spec_of(program, id);
     let helpers = crate::compiled::process_lane_helpers();
     // SAFETY: the region has no callees, so no entry cell is read.
     unsafe {

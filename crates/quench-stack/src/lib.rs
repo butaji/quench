@@ -1,7 +1,7 @@
 //! One recursion policy for runtime and compiler transitions.
 pub mod projection;
 pub mod verdict;
-use std::{cell::Cell, marker::PhantomData, rc::Rc};
+use std::{cell::Cell, marker::PhantomData, rc::Rc, thread::LocalKey};
 
 /// Native stack distance allowed for recursive runtime transitions.
 pub const STACK_BUDGET_BYTES: usize = 32 * 1024 * 1024;
@@ -53,10 +53,49 @@ impl std::fmt::Display for StackExhausted {
 
 impl std::error::Error for StackExhausted {}
 
-/// A transition is released on every return path, including Rust unwinding.
-/// Thread affinity keeps the measurement correct across reentrant runtime owners.
-pub struct StackGuard(PhantomData<Rc<()>>);
-pub struct GuestCallGuard(PhantomData<Rc<()>>, usize);
+/// An amount of a thread-local count, held for the guard's lifetime: taken while the count stays within
+/// its limit, and released on every return path, including Rust unwinding. Thread affinity keeps the count
+/// correct across reentrant runtime owners.
+struct ThreadCount {
+    count: &'static LocalKey<Cell<usize>>,
+    amount: usize,
+    thread: PhantomData<Rc<()>>,
+}
+
+impl ThreadCount {
+    /// `amount` of `count` (within `limit`), or `None` when it does not fit.
+    #[inline]
+    fn take(count: &'static LocalKey<Cell<usize>>, limit: usize, amount: usize) -> Option<Self> {
+        count.with(|held| {
+            let current = held.get();
+            (amount <= limit.saturating_sub(current)).then(|| {
+                held.set(current + amount);
+                Self {
+                    count,
+                    amount,
+                    thread: PhantomData,
+                }
+            })
+        })
+    }
+}
+
+impl Drop for ThreadCount {
+    #[inline]
+    fn drop(&mut self) {
+        self.count.with(|held| held.set(held.get() - self.amount));
+    }
+}
+
+/// One native transition of the thread's budget (`ACTIVE_TRANSITIONS`).
+pub struct StackGuard {
+    _held: ThreadCount,
+}
+/// One guest activation of the thread's call depth and its Wasm frame storage.
+pub struct GuestCallGuard {
+    _call: ThreadCount,
+    _storage: ThreadCount,
+}
 
 /// Temporarily set the guest activation limit for a Node-compatible stack
 /// size option. The limit is thread-local and restored when this guard drops.
@@ -80,20 +119,16 @@ impl StackGuard {
     #[inline]
     pub fn enter() -> Result<Self, StackExhausted> {
         let current_stack_pointer = current_stack_pointer();
-        ACTIVE_TRANSITIONS.with(|depth| {
-            let current = depth.get();
-            if current == 0 {
-                STACK_ORIGIN.with(|origin| origin.set(current_stack_pointer));
-            }
-            let origin = STACK_ORIGIN.with(Cell::get);
-            if current == MAX_RECURSIVE_TRANSITIONS
-                || !within(origin, current_stack_pointer, STACK_BUDGET_BYTES)
-            {
-                return Err(StackExhausted);
-            }
-            depth.set(current + 1);
-            Ok(Self(PhantomData))
-        })
+        if ACTIVE_TRANSITIONS.with(Cell::get) == 0 {
+            STACK_ORIGIN.with(|origin| origin.set(current_stack_pointer));
+        }
+        let origin = STACK_ORIGIN.with(Cell::get);
+        if !within(origin, current_stack_pointer, STACK_BUDGET_BYTES) {
+            return Err(StackExhausted);
+        }
+        ThreadCount::take(&ACTIVE_TRANSITIONS, MAX_RECURSIVE_TRANSITIONS, 1)
+            .map(|held| Self { _held: held })
+            .ok_or(StackExhausted)
     }
 }
 
@@ -191,13 +226,10 @@ impl StackLimit {
 
 impl Drop for StackGuard {
     fn drop(&mut self) {
-        ACTIVE_TRANSITIONS.with(|depth| {
-            let remaining = depth.get() - 1;
-            depth.set(remaining);
-            if remaining == 0 {
-                STACK_ORIGIN.with(|origin| origin.set(0));
-            }
-        });
+        // The last transition's release (the count is still held here) clears the origin.
+        if ACTIVE_TRANSITIONS.with(Cell::get) == 1 {
+            STACK_ORIGIN.with(|origin| origin.set(0));
+        }
     }
 }
 
@@ -225,29 +257,15 @@ impl GuestCallGuard {
     /// JavaScript activations use `enter`, which consumes depth but no Wasm storage.
     #[inline]
     pub fn enter_with_storage(storage_bytes: usize) -> Result<Self, StackExhausted> {
-        ACTIVE_GUEST_CALLS.with(|depth| {
-            let current = depth.get();
-            let used_storage = ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(Cell::get);
-            if current >= GUEST_CALL_LIMIT.with(Cell::get)
-                || storage_bytes > MAX_GUEST_FRAME_STORAGE_BYTES
-                || storage_bytes > MAX_GUEST_FRAME_STORAGE_BYTES - used_storage
-            {
-                return Err(StackExhausted);
-            }
-            depth.set(current + 1);
-            ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(|storage| {
-                storage.set(used_storage + storage_bytes);
-            });
-            Ok(Self(PhantomData, storage_bytes))
-        })
-    }
-}
-
-impl Drop for GuestCallGuard {
-    #[inline]
-    fn drop(&mut self) {
-        ACTIVE_GUEST_CALLS.with(|depth| depth.set(depth.get() - 1));
-        ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(|storage| storage.set(storage.get() - self.1));
+        let call = ThreadCount::take(&ACTIVE_GUEST_CALLS, GUEST_CALL_LIMIT.with(Cell::get), 1)
+            .ok_or(StackExhausted)?;
+        let storage = ThreadCount::take(
+            &ACTIVE_GUEST_FRAME_STORAGE_BYTES,
+            MAX_GUEST_FRAME_STORAGE_BYTES,
+            storage_bytes,
+        )
+        .ok_or(StackExhausted)?;
+        Ok(Self { _call: call, _storage: storage })
     }
 }
 

@@ -2,27 +2,6 @@
 
 use super::*;
 
-/// Whether `op` is a conditional jump whose row answers its control edge from a comparison of
-/// two operands (`Operation::CompareJump`): a jump the lane runs as its generated row.
-#[inline]
-pub const fn compare_jump(op: Op) -> bool {
-    matches!(op, Op::JumpBinaryFalse)
-}
-
-/// Whether `op` is a Wasm i32 conditional jump or fused add-and-jump (`Operation::WasmJump`): a
-/// jump the lane runs as its generated row.
-#[inline]
-pub const fn wasm_i32_jump(op: Op) -> bool {
-    matches!(op.staged(), Some(Decoder::WasmJump))
-}
-
-/// Whether `op` is a Wasm branch table (`Operation::BranchTable`): a jump the lane runs as its
-/// generated row, whose edge is the entry its index picks (`Edge::Entry`).
-#[inline]
-pub const fn wasm_branch_table(op: Op) -> bool {
-    matches!(op, Op::WasmBranchTable)
-}
-
 /// The Wasm record forms module validation checks against the module's declarations, one per
 /// record meaning (`vm::program_store`'s admission of a module's functions).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,12 +69,6 @@ pub(crate) const fn wasm_array_new_fixed(op: Op) -> bool {
             construction: wasm_gc::ArrayConstruction::Fixed
         })
     )
-}
-
-/// Whether `op` is a generic binary operation (`Binary`), the record a fused pair is built from.
-#[inline]
-pub const fn binary(op: Op) -> bool {
-    matches!(op, Op::Binary)
 }
 
 /// Whether `op` is a conditional jump on a truthy or falsy value (`JumpTrue`, `JumpFalse`) or on a

@@ -113,7 +113,7 @@ fn push_time_units(
             result.push_str(suffix);
         }
     }
-    let scales = &DURATION_TIME_NANOSECOND_SCALES[DURATION_SECONDS_FIELD - DURATION_DAYS_FIELD..];
+    let scales = &TIME_NANOSECOND_SCALES[DURATION_SECONDS_FIELD - DURATION_DAYS_FIELD..];
     let nanos = fields[DURATION_SECONDS_FIELD..]
         .iter()
         .zip(scales.iter().copied())
@@ -146,21 +146,20 @@ pub(super) fn round_duration_for_string(
     let Some(digits) = digits else {
         return *fields;
     };
-    let total = fields[DURATION_HOURS_FIELD..]
-        .iter()
-        .zip(
-            DURATION_TIME_NANOSECOND_SCALES[DURATION_HOURS_FIELD - DURATION_DAYS_FIELD..]
-                .iter()
-                .copied(),
-        )
-        .map(|(value, scale)| *value as i128 * scale)
-        .sum::<i128>();
+    let total = duration_nanos_from(fields, DURATION_HOURS_FIELD);
     let quantum = DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32);
     let rounded = quench_temporal::round_temporal_nanoseconds(total, quantum, rounding_mode) * quantum;
     let top = round_top_field(fields, digits);
     let mut result = *fields;
     result[DURATION_HOURS_FIELD..].fill(0.0);
-    fill_time_fields(&mut result, top, rounded);
+    let balanced = balance_time(
+        rounded,
+        top - DURATION_DAYS_FIELD,
+        TIME_NANOSECOND_SCALES.len() - 1,
+    );
+    for (slot, value) in result[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+        *slot += value as f64;
+    }
     result.iter_mut().for_each(|value| {
         if *value == 0.0 {
             *value = 0.0;
@@ -182,22 +181,6 @@ fn round_top_field(fields: &[f64; TEMPORAL_DURATION_FIELDS], digits: usize) -> u
         .find(|(max_digits, _)| digits <= *max_digits)
         .map_or(DURATION_NANOSECONDS_FIELD, |(_, unit)| *unit);
     original_top.min(requested_top)
-}
-
-/// Writes the nanoseconds `nanos` into the time fields from `top` down, keeping the sign.
-fn fill_time_fields(result: &mut [f64; TEMPORAL_DURATION_FIELDS], top: usize, nanos: i128) {
-    let sign = nanos.signum();
-    let mut remainder = nanos.unsigned_abs();
-    if top == DURATION_DAYS_FIELD {
-        let day_scale = DURATION_TIME_NANOSECOND_SCALES[0] as u128;
-        result[DURATION_DAYS_FIELD] += sign as f64 * (remainder / day_scale) as f64;
-        remainder %= day_scale;
-    }
-    for index in top.max(DURATION_HOURS_FIELD)..TEMPORAL_DURATION_FIELDS {
-        let scale = DURATION_TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD] as u128;
-        result[index] = sign as f64 * (remainder / scale) as f64;
-        remainder %= scale;
-    }
 }
 
 pub(super) fn format_number(number: f64) -> String {

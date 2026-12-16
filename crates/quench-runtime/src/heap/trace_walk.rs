@@ -2,13 +2,14 @@
 //! `MarkVisitor` (what a visit writes to) and a `TraceSpace` (the record marks and readers a
 //! visit uses), and `trace_kind` holds the walk of each kind once.
 
-use crate::heap::box_slab::BoxSlab;
 use crate::vm::activation::GeneratorRecord;
 use super::collection_entries::CollectionReader;
-use super::element_arena::ElementRead;
+use super::element_arena::HeaderView;
+use super::side_arena::RunRead;
 use super::extras_arena::ExtrasRead;
 use super::small_strings::{SmallParts, is_small_string, small_string_local};
-use super::string_parts::{StringParts, for_each_held};
+use super::string_parts::for_each_held;
+use crate::vm::wtf16::Parts;
 use super::string_record::StringRecord;
 use super::*;
 use std::ops::Deref;
@@ -45,7 +46,7 @@ pub(crate) struct VisitParts<'a> {
 /// walks take. The serial heap and the parallel view each implement it.
 pub(crate) trait TraceSpace {
     type Extras: ExtrasRead;
-    type Elements: ElementRead;
+    type Elements: RunRead<HeaderView>;
     type Runs: EnvironmentRead;
     /// Marks a symbol, answering whether it was newly marked.
     fn mark_symbol(&self, id: RecordId) -> bool;
@@ -96,7 +97,7 @@ pub(crate) trait TraceSpace {
     /// The parts of a marked small string.
     fn small_parts(&self, local: RecordId) -> &SmallParts;
     /// The parts of the strings of parts, by record id.
-    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_;
+    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_;
     /// The record of a marked function.
     fn function(&self, id: RecordId) -> &FunctionRecord;
     /// The record of a marked iterator.
@@ -110,8 +111,8 @@ pub(crate) trait TraceSpace {
     fn properties(&self) -> &ValueArena;
     fn extras(&self) -> &Self::Extras;
     fn elements(&self) -> &Self::Elements;
-    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper>;
-    fn generators(&self) -> &BoxSlab<GeneratorRecord>;
+    fn iterator_helpers(&self) -> &Slab<Box<IteratorHelper>>;
+    fn generators(&self) -> &Slab<Box<GeneratorRecord>>;
     fn collection_arenas(&self) -> CollectionReader;
     fn promise_rare(&self) -> &PromiseRareTable;
     /// Answers whether a value is marked so far.

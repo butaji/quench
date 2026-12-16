@@ -1,10 +1,10 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
 use super::collection_entries::CollectionArenas;
-use super::box_slab::BoxSlab;
 use super::element_arena::ElementArena;
 use super::environment_arena::EnvironmentRuns;
 use super::*;
+use crate::vm::wtf16::Parts;
 
 #[derive(Default)]
 pub struct Heap {
@@ -26,9 +26,9 @@ pub struct Heap {
     pub(super) iterator_records: IteratorRecordSpace,
     /// The helper states of iterators, by id (`IteratorExt::helper`), each boxed so its address
     /// holds while the slab grows. A collection releases the dead iterator's.
-    pub(crate) iterator_helpers: BoxSlab<crate::heap::IteratorHelper>,
+    pub(crate) iterator_helpers: Slab<Box<crate::heap::IteratorHelper>>,
     /// The generator records, by id (`IteratorExt::generator`); freed as `iterator_helpers` is.
-    pub(crate) generators: BoxSlab<crate::vm::activation::GeneratorRecord>,
+    pub(crate) generators: Slab<Box<crate::vm::activation::GeneratorRecord>>,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).
     pub(super) collection_records: CollectionRecordSpace,
     /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by
@@ -40,7 +40,7 @@ pub struct Heap {
     pub(super) string_arenas: StringArenas,
     /// The parts of the strings of parts, by slab slot (`string_parts`). A cell: a read of a string
     /// writes its parts out through a shared borrow of the heap.
-    pub(super) string_parts: std::cell::RefCell<string_parts::StringParts>,
+    pub(super) string_parts: std::cell::RefCell<Slab<Parts>>,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,

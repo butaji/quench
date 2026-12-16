@@ -118,14 +118,26 @@ impl LaneView {
         let memo = unsafe { &mut *self.tier().memo.get() };
         tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, runs, self.cap);
         self.set_next_decision(tier_machine::next_move(memo, self.cap));
+        // Back pressure: a body no count of entries promotes is held at its depth, and its activations stop entering
+        // the tier prologue (`release_from_tier`) until an event re-arms it (`LaneBody::held`).
+        if self.held_at_depth() {
+            self.release_from_tier();
+        }
     }
 
     /// Records how many entries the next decision waits for: `next` runs, less the runs the retired bodies made
-    /// (`priced_runs`), which the entries count on top of.
+    /// (`priced_runs`), which the entries count on top of. A decision no runs reach stays `Runs::MAX` (`LaneBody::held`).
     fn set_next_decision(&self, next: quench_rows::cost::Runs) {
         let history_runs = u64::from(self.tier().history.get().runs);
+        let at = if next == quench_rows::cost::Runs::MAX { u64::MAX } else { next.get().saturating_sub(history_runs) };
         // SAFETY: as `lane_body`; written here and at a residual's transition only.
-        unsafe { (*self.tier().tier_lane.get()).next_decision_at = next.get().saturating_sub(history_runs) };
+        unsafe { (*self.tier().tier_lane.get()).next_decision_at = at };
+    }
+
+    /// Whether the body warms toward no decision (`LaneBody::held`): the cost layer holds it at its depth.
+    pub(crate) fn held_at_depth(&self) -> bool {
+        // SAFETY: as `lane_body`; read only.
+        self.warming() && unsafe { &*self.tier().tier_lane.get() }.held()
     }
 
     /// Whether its installed stencil is due its optimizing compile: the full promotion the cost layer decided over it
@@ -165,6 +177,7 @@ impl LaneView {
     /// Warms again a body declined for its length alone, once a caller's compile meets a call to
     /// it: native callers want it whatever its length. Whether it is warming now.
     pub(crate) fn demand_body(&self) -> bool {
+        self.rearm_held();
         let history = self.tier().history.get();
         if history.short && !history.demanded && history.declined {
             self.tier().history.set(LaneBodyHistory {
@@ -188,6 +201,7 @@ impl LaneView {
         if history.region_called {
             return;
         }
+        self.rearm_held();
         self.tier().history.set(LaneBodyHistory {
             demanded: true,
             region_called: true,
@@ -198,6 +212,15 @@ impl LaneView {
                 declined: false,
                 ..self.tier().history.get()
             });
+            self.reset_warming_body();
+            self.reclaim_for_tier();
+        }
+    }
+
+    /// A demand on a body the cost layer held (`held_at_depth`) is the event that prices it again: it warms from the
+    /// start, entering the tier prologue.
+    fn rearm_held(&self) {
+        if self.held_at_depth() {
             self.reset_warming_body();
             self.reclaim_for_tier();
         }

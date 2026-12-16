@@ -43,15 +43,15 @@ struct Placed {
     linked: Linked,
     generic: Box<[u32]>,
     exits: usize,
-    loops: bool,
     covered: usize,
     records: Vec<Pinned<CallRecord>>,
 }
 
 /// The body of a stitched region or function: its rows proved and placed, and the body they make.
-pub(super) fn assemble(
+pub(super) fn assemble<P>(
     region: &LoopRegion, spec: &BodySpec, mut sites: Sites, helpers: LaneHelpers,
-) -> Result<Body, Refusal> {
+    admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
+) -> Result<(Body, P), Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
     let layout = Layout {
         id: spec.function,
@@ -83,15 +83,14 @@ pub(super) fn assemble(
         observed_args: spec.observed_args,
         param_registers: spec.param_registers,
     };
-    place_and_build(&layout, rows, &sites, spec, helpers)
-}
-
-/// The body of a laid-out function: its rows placed by the layout, and the body they make.
-fn place_and_build(
-    layout: &Layout, rows: Rows, sites: &Sites, spec: &BodySpec, helpers: LaneHelpers,
-) -> Result<Body, Refusal> {
-    let placed = place_rows(layout, &rows, helpers)?;
-    Ok(body_of(layout, placed, rows, sites, spec))
+    let (exits, loops, covered) = row_counts(&layout, &rows.decoded, &rows.reached);
+    let proof = admit(EntryWork {
+        loop_work: LoopWork::of_code(loops),
+        calls: !sites.callees.owned.is_empty(),
+        length: covered,
+    })?;
+    let placed = place_rows(&layout, &rows, helpers, exits, covered)?;
+    Ok((body_of(&layout, placed, rows, &sites, spec), proof))
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
@@ -229,11 +228,13 @@ fn argument_proofs<'a>(
     )
 }
 
-/// Plans the body's rows (`plan_row`, `tile`), then links and counts them (`place_rows`).
+/// Plans the body's rows (`plan_row`, `tile`), then links them.
 fn place_rows(
     layout: &Layout,
     rows: &Rows,
     helpers: LaneHelpers,
+    exits: usize,
+    covered: usize,
 ) -> Result<Placed, Refusal> {
     let mut planned = plan_rows(layout, rows, helpers)?;
     let decoded = &rows.decoded[..];
@@ -244,13 +245,11 @@ fn place_rows(
     let records = planned
         .iter_mut()
         .flat_map(|row| std::mem::take(&mut row.owned));
-    let (exits, loops, covered) = row_counts(layout, decoded, &rows.reached);
     let generic = generic_records(layout, decoded, &rows.reached);
     Ok(Placed {
         linked,
         generic,
         exits,
-        loops,
         covered,
         records: records.collect(),
     })
@@ -314,7 +313,6 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         rows: placed.linked.rows,
         covered: placed.covered,
         exits: placed.exits,
-        loops: placed.loops,
         records: placed.records,
         frames: rows.frames,
         stable: stable_of(rows.facts, spec, layout.span.region, sites.callees),

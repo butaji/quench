@@ -1,7 +1,7 @@
 //! Persistent register files. Neighboring program points share their directory
 //! and unchanged pages. Copying a page detaches only the registers it covers.
 
-use super::{Abstract, Effect, Slot};
+use super::{Abstract, Effect, Register, Slot};
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
@@ -18,8 +18,23 @@ pub struct Snapshot {
     /// Only a fused return has a second program point after the row
     /// writes its destination, before the return reads that register.
     pub returned: Option<Box<Snapshot>>,
-    /// An applied array proved equivalent to these original registers.
+    /// A fused producer that never reads its destination gives that register
+    /// exactly one read point in this row, after the write.
+    pub(in crate::staged) output_only: Option<Register>,
+    /// The call arguments after applying a packed array or composing a proven tail.
     pub arguments: Option<crate::staged::Arguments>,
+}
+
+impl Snapshot {
+    /// Facts for the register's read within the composed row. Input facts
+    /// remain available in slots even when a dead temporary is reused.
+    pub fn read_slot(&self, register: Register) -> Option<Slot> {
+        let point = match &self.returned {
+            Some(after) if self.output_only == Some(register) && self.effect.is_none() => after.as_ref(),
+            _ => self,
+        };
+        point.slots.get(register.index()).copied()
+    }
 }
 
 impl From<&super::AbstractFrame> for Snapshot {
@@ -29,6 +44,7 @@ impl From<&super::AbstractFrame> for Snapshot {
             this: frame.this,
             effect: None,
             returned: None,
+            output_only: None,
             arguments: None,
         }
     }

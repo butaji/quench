@@ -1,15 +1,16 @@
 //! Object extras in a side arena: the head of an object's extras as a `Relocatable` record, named
 //! by `ArenaId`, and the rare extras (Strings, Arcs and the like, which cannot be relocated yet) in
 //! a slab beside it. A record holds no process address: `elements` is an ElementRun id and `rare`
-//! an index into `RareTable`, with `NO_PART` for none.
+//! an index into the arena's `Slab<RareExtras>`, with `NO_PART` for none.
 
 use super::cell::RareExtras;
-use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena, default_from_new};
+use super::slab::Slab;
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
 /// An object's extras head as a side arena record: the fields of `ObjectExtrasHead` in the same
-/// order, with the element backing as an id and the rare extras as an index into `RareTable`.
+/// order, with the element backing as an id and the rare extras as an index into the rare slab.
 #[repr(C)]
 pub struct ExtrasRecord {
     /// The object's inline property values, undefined until the object moves its own in.
@@ -22,7 +23,7 @@ pub struct ExtrasRecord {
     pub(crate) element_facts: u8,
     /// Zeroed padding up to the record's alignment, so `image()` never reads uninitialised bytes.
     pub(crate) pad: [u8; 3],
-    /// The index of the record's `RareExtras` in `RareTable` (`NO_PART` for none).
+    /// The index of the record's `RareExtras` in the rare slab (`NO_PART` for none).
     pub(crate) rare: u32,
 }
 
@@ -58,50 +59,11 @@ const _: () = assert!(RECORD_ELEMENTS_OFFSET == std::mem::offset_of!(ExtrasRecor
 const _: () = assert!(RECORD_ELEMENT_FACTS_OFFSET == std::mem::offset_of!(ExtrasRecord, element_facts));
 const _: () = assert!(RECORD_RARE_OFFSET == std::mem::offset_of!(ExtrasRecord, rare));
 
-/// The slab of `RareExtras` that a record's `rare` names. Slot 0 is never handed out, so `NO_PART`
-/// means none. A released slot is reset to the default and reused before the slab grows.
-pub(crate) struct RareTable {
-    slots: Vec<RareExtras>,
-    free: Vec<u32>,
-}
-
-impl RareTable {
-    fn new() -> Self {
-        Self { slots: vec![RareExtras::default()], free: Vec::new() }
-    }
-
-    /// A slot for new rare extras, its index. `None` past the index range.
-    fn take(&mut self) -> Option<u32> {
-        if let Some(index) = self.free.pop() {
-            return Some(index);
-        }
-        let index = u32::try_from(self.slots.len()).ok()?;
-        self.slots.push(RareExtras::default());
-        Some(index)
-    }
-
-    /// Frees the slot at `index`; `NO_PART` is a no-op.
-    fn release(&mut self, index: u32) {
-        if index == NO_PART {
-            return;
-        }
-        self.slots[index as usize] = RareExtras::default();
-        self.free.push(index);
-    }
-
-    fn get(&self, index: u32) -> &RareExtras {
-        &self.slots[index as usize]
-    }
-
-    fn get_mut(&mut self, index: u32) -> &mut RareExtras {
-        &mut self.slots[index as usize]
-    }
-}
-
 /// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`).
 pub struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
-    rare: RareTable,
+    /// The rare extras, by the index each record's `rare` names. A released slot is empty.
+    pub(super) rare: Slab<RareExtras>,
 }
 
 /// The read-only view of extras that a parallel round or sweep shares: the record reader and the
@@ -109,10 +71,10 @@ pub struct ExtrasArena {
 #[derive(Clone, Copy)]
 pub(crate) struct ExtrasReader<'a> {
     records: ArenaReader<ExtrasRecord>,
-    rare: &'a RareTable,
+    rare: &'a Slab<RareExtras>,
 }
 
-// SAFETY: `RareTable` is not `Sync` only because `RareExtras` holds a `NonNull` in its `Watch`.
+// SAFETY: `Slab<RareExtras>` is not `Sync` only because `RareExtras` holds a `NonNull` in its `Watch`.
 // A reader exists only while the mutator is stopped: no rare slot is written or freed, and the
 // marker and sweep read only the Value roots and plain fields of a rare slot, never the watch's
 // pointer. The records are shared through `ArenaReader`, whose own justification applies.
@@ -145,26 +107,23 @@ impl ExtrasRead for ExtrasReader<'_> {
     }
 
     fn rare(&self, id: ArenaId<ExtrasRecord>) -> Option<&RareExtras> {
-        let index = self.record(id).rare;
-        (index != NO_PART).then(|| self.rare.get(index))
+        self.rare.get(self.record(id).rare)
     }
 }
 // SAFETY: as `ElementArena`: the parallel mark and sweep read the records and rare extras, and
 // allocation and release change them only on the collector's thread outside those phases.
 unsafe impl Sync for ExtrasArena {}
 
-impl Default for ExtrasArena {
-    /// The arena reserves address space only, as the heap's other tables do; the system refusing
-    /// even the floor reservation is fatal.
-    fn default() -> Self {
-        Self::new().expect("the object extras arena's address space")
-    }
+// The arena reserves address space only, as the heap's other tables do; the system refusing even
+// the floor reservation is fatal.
+default_from_new! {
+    ExtrasArena => "the object extras arena's address space",
 }
 
 impl ExtrasArena {
     /// A new arena, or `None` where the system refuses its floor reservation.
     pub(crate) fn new() -> Option<Self> {
-        Some(Self { records: SideArena::new()?, rare: RareTable::new() })
+        Some(Self { records: SideArena::new()?, rare: Slab::default() })
     }
 
     /// A new record, `ExtrasRecord::EMPTY`. `None` past the arena's range.
@@ -217,51 +176,32 @@ impl ExtrasArena {
 
     /// The record's rare extras, where it has any.
     pub(crate) fn rare(&self, id: ArenaId<ExtrasRecord>) -> Option<&RareExtras> {
-        let index = self.record(id).rare;
-        (index != NO_PART).then(|| self.rare.get(index))
+        self.rare.get(self.record(id).rare)
     }
 
     /// The record's rare extras, made empty on first use.
     pub(crate) fn rare_mut(&mut self, id: ArenaId<ExtrasRecord>) -> &mut RareExtras {
         let mut index = self.record(id).rare;
         if index == NO_PART {
-            index = self.rare.take().expect("the rare extras table is full");
+            index = self
+                .rare
+                .insert(RareExtras::default())
+                .expect("the rare extras table is full");
             self.record_mut(id).rare = index;
         }
-        self.rare.get_mut(index)
+        self.rare.get_mut(index).expect("a record's rare index names a slot")
     }
 
     /// The record's rare extras for a change, where it has any (`rare_mut` without the first use).
     pub(crate) fn rare_existing_mut(&mut self, id: ArenaId<ExtrasRecord>) -> Option<&mut RareExtras> {
         let index = self.record(id).rare;
-        (index != NO_PART).then(|| self.rare.get_mut(index))
+        self.rare.get_mut(index)
     }
 
     /// Frees the record and its rare extras, for reuse by `alloc`.
     pub(crate) fn release(&mut self, id: ArenaId<ExtrasRecord>) {
         let index = self.record(id).rare;
-        self.rare.release(index);
+        self.rare.remove(index);
         self.records.release(id, 1);
-    }
-
-    /// The rare slots, first to last, slot 0 included, for a snapshot's rare section.
-    pub(crate) fn rare_slots(&self) -> &[RareExtras] {
-        &self.rare.slots
-    }
-
-    /// The free rare slots, which a snapshot keeps so restored records reuse them in order.
-    pub(crate) fn rare_free(&self) -> &[u32] {
-        &self.rare.free
-    }
-
-    /// Rebuilds the rare table from a snapshot's slots and free list. `None` where there is no
-    /// slot 0, or a free index names no slot or slot 0.
-    pub(crate) fn restore_rare(&mut self, slots: Vec<RareExtras>, free: Vec<u32>) -> Option<()> {
-        let count = u32::try_from(slots.len()).ok()?;
-        if count == 0 || free.iter().any(|&index| index == NO_PART || index >= count) {
-            return None;
-        }
-        self.rare = RareTable { slots, free };
-        Some(())
     }
 }

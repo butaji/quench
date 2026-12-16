@@ -1,16 +1,9 @@
 //! A program's start set: where a match can begin, by its units, the subject's edges and the byte scans that find them.
 use super::*;
 
-/// Where a match can start: at the subject's start when `at_start`, at its end when
-/// `at_end`, and wherever the unit there is in `units`. `only_at_start` is derived: no unit
-/// and not the end admits a start, so the subject's start is the sole candidate and a search
-/// need not scan for another.
-pub(super) struct Starts {
-    pub(super) at_start: bool,
-    pub(super) at_end: bool,
-    pub(super) units: UnitSet,
-    pub(super) only_at_start: bool,
-}
+/// Where a match can start: an `Admission` over the unit set, with the subject's start and end
+/// as its edges.
+pub(super) type Starts = Admission<UnitSet>;
 
 /// The haystack length below which a byte scan beats `memchr`'s vector setup.
 pub(super) const SHORT_SCAN_BYTES: usize = 16;
@@ -157,13 +150,17 @@ impl StartBytes {
 
 impl Starts {
     pub(super) fn new(at_start: bool, at_end: bool, units: UnitSet) -> Self {
-        let only_at_start = units.is_empty() && !at_end;
         Self {
             at_start,
             at_end,
             units,
-            only_at_start,
         }
+    }
+
+    /// No unit and not the end admits a start, so the subject's start is the sole candidate
+    /// and a search need not scan for another.
+    pub(super) fn only_at_start(&self) -> bool {
+        self.units.is_empty() && !self.at_end
     }
 
     /// Only the position `assertion` admits as a whole match's start, for an assertion that
@@ -194,15 +191,11 @@ impl Starts {
 }
 
 /// `Starts` a program tests positions against: its units as a `MatchSet`.
-pub(super) struct MatchStarts {
-    pub(super) at_start: bool,
-    pub(super) at_end: bool,
-    pub(super) units: MatchSet,
-}
+pub(super) type MatchStarts = Admission<MatchSet>;
 
 impl From<Starts> for MatchStarts {
     fn from(starts: Starts) -> Self {
-        Self {
+        Admission {
             at_start: starts.at_start,
             at_end: starts.at_end,
             units: starts.units.into(),

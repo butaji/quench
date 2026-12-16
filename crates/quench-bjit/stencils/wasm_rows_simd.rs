@@ -42,7 +42,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, hole64};
 /// The bits of operator `OP` on the operands: the operator's own body (`SimdOperator::bits`). A tag
 /// that names no operator is zero; the const block folds the lookup, so each row keeps one body.
 #[inline(always)]
-fn operate<const OP: u32>(left: u128, right: u128, lane: u8) -> u128 {
+pub(super) fn operate<const OP: u32>(left: u128, right: u128, lane: u8) -> u128 {
     let operator = const { SimdOperator::from_tag(OP) };
     match operator {
         Some(operator) => operator.bits(left, right, lane),

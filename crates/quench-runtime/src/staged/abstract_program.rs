@@ -16,6 +16,8 @@ mod scalarize;
 mod forward;
 mod payload;
 mod predicates;
+mod parameters;
+mod tails;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
@@ -333,7 +335,7 @@ pub fn solve_set(
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(set.function_count(), false);
-    propagate(stage, set, entry, calls).solved
+    propagate(stage, set, entry, calls).placed(stage, set).solved
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -377,7 +379,7 @@ pub fn project_with<R: Reduction>(
     predicates::reduce(stage, program, context, &mut solution);
     let Solution {
         mut solved, bodies, ..
-    } = solution;
+    } = solution.placed(stage, &set);
     views::scalarize(stage, &set, &mut solved);
     limits::resolve(program, &bodies, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);

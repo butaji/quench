@@ -395,36 +395,17 @@ impl Drop for EnvironmentSpan {
     }
 }
 
-impl TraceState {
-    /// The categories' buffers and handles the bootstrap made; the process's start, options
-    /// and output file are its own.
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
-        let Self {
-            started: _,
-            cli_categories: _,
-            enabled,
-            next_handle,
-            path: _,
-            file_pattern: _,
-            category_buffers,
-            events,
-            environment_id: _,
-        } = self;
-        require_quiescent(enabled.is_empty() && events.is_empty(), "trace events")?;
-        next_handle.snap(writer)?;
-        category_buffers.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_handle = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.category_buffers = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+// The categories' buffers and handles the bootstrap made; the process's start, options
+// and output file are its own.
+crate::host::startup_snapshot::snap_fields!(TraceState {
+    started: _,
+    cli_categories: _,
+    enabled,
+    next_handle,
+    path: _,
+    file_pattern: _,
+    category_buffers,
+    events,
+    environment_id: _,
+} quiescent(enabled.is_empty() && events.is_empty(), "trace events") snapped(next_handle, category_buffers));
+

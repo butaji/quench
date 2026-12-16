@@ -1,7 +1,7 @@
-//! A slab of values named by `u32` ids, with a free list: the pattern `RareTable` follows, for
-//! the parts of a record that hold no address the record may keep (`PromiseRare`,
-//! `IteratorHelper`, `GeneratorRecord`). A record holds its slot's id, with `NO_PART` for none.
-//! Slot 0 is never handed out, so `NO_PART` names no slot.
+//! A slab of values named by `u32` ids, with a free list. A record holds its slot's id, with
+//! `NO_PART` for none: the parts of a record that hold no address it may keep (`PromiseRare`,
+//! `IteratorHelper`, `GeneratorRecord`, `Parts`). A boxed value (`Slab<Box<T>>`) keeps its address
+//! while the slab grows. Slot 0 is never handed out, so `NO_PART` names no slot.
 
 use super::side_arena::NO_PART;
 use crate::snapshot::{Reader, SnapshotError, SnapshotResult, Writer};
@@ -97,10 +97,10 @@ pub(crate) fn write_slab<T>(
     Ok(())
 }
 
-/// Reads the slab `write_slab` wrote, its values read by `read_value`.
 /// Slots a snapshot reader reserves up front, so a hostile count cannot demand a huge buffer.
 const PREALLOCATED_SLOTS: usize = 1 << 16;
 
+/// Reads the slab `write_slab` wrote, its values read by `read_value`.
 pub(crate) fn read_slab<T>(
     reader: &mut Reader<'_>,
     mut read_value: impl FnMut(&mut Reader<'_>) -> SnapshotResult<T>,
@@ -118,6 +118,44 @@ pub(crate) fn read_slab<T>(
     let free = reader.u32s()?;
     Slab::restore(slots, free)
         .ok_or_else(|| SnapshotError(format!("snapshot {what} do not fit")))
+}
+
+/// Writes the slots after slot 0 as a presence flag and value each, with no free list: restore
+/// rebuilds it from the empty slots (`read_compact`).
+pub(crate) fn write_compact<T>(
+    writer: &mut Writer,
+    slab: &Slab<T>,
+    mut write_value: impl FnMut(&mut Writer, &T) -> SnapshotResult<()>,
+) -> SnapshotResult<()> {
+    let slots = slab.slots().get(1..).unwrap_or_default();
+    writer.len(slots.len());
+    for slot in slots {
+        writer.bool(slot.is_some());
+        if let Some(value) = slot {
+            write_value(writer, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the slab `write_compact` wrote: each slot back to its id, the empty ones free, last
+/// first.
+pub(crate) fn read_compact<T>(
+    reader: &mut Reader<'_>,
+    mut read_value: impl FnMut(&mut Reader<'_>) -> SnapshotResult<T>,
+) -> SnapshotResult<Slab<T>> {
+    let count = reader.len()?;
+    let mut slots = vec![None];
+    let mut free = Vec::new();
+    for id in 1..=count {
+        if reader.bool()? {
+            slots.push(Some(read_value(reader)?));
+        } else {
+            slots.push(None);
+            free.push(id as u32);
+        }
+    }
+    Ok(Slab { slots, free })
 }
 
 #[test]

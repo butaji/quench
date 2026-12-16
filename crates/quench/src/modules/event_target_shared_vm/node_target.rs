@@ -231,11 +231,7 @@ fn emit(
     first: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if c.string_text(first)?.is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, first, "type", "string",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_string(c, first, "type")?;
     let had_listeners = listener_count(c, receiver, first)? > 0.0;
     let value = arg(c, args, 1);
     let make_event = |c: &mut Context<'_>| {

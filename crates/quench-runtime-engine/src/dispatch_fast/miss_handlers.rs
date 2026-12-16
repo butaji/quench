@@ -199,7 +199,12 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // step (receivers of one shape under two prototypes alternate layouts at one site).
     crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, hint);
     requicken(cx, ip, own_formed_handler::<THIS>(Some(quench_edge::LayoutId::from_raw(hint.receiver))), crate::dispatch_fast::rewrite::Why::INSTALL);
-    general_step(cx, r, ip, Carried::script_in(cx, view))
+    // A record that returns its read completes its activation, which the general step does.
+    if i.returns_from_frame() {
+        return general_step(cx, r, ip, Carried::script_in(cx, view));
+    }
+    r.set(Register::from_raw(i.a), value);
+    Resumed::At(r, following(ip), Carried::script_in(cx, view))
 }
 
 /// The own-constant probe of a read that is not a `this` (`own_refresh_resumed`): a probe that finds an ordinary
@@ -241,7 +246,6 @@ fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip:
     let (object, id, value) = hit;
     // The own hit already produced the value. The probe selects only the next row.
     if !THIS
-        && !holds_loop_site(ip)
         && let Some(resumed) = own_constant_resumed(cx, r, ip, i, view, id, value)
     {
         return resumed;

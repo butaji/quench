@@ -67,6 +67,31 @@ impl<F: Fact> Proven<F> {
     }
 }
 
+/// Defines a fact whose test is a pure function of its subject: its marker, its `Sealed`, `Fact` and `Holds` impls
+/// (`holds` is the body, with the subject bound by reference), and, when named, its prover over `check`.
+macro_rules! pure_fact {
+    ($(#[$meta:meta])* $marker:ident, $subject:ty, |$s:ident| $holds:expr $(, $prover:ident)?) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $marker;
+        impl $crate::proof::sealed::Sealed for $marker {}
+        impl $crate::proof::Fact for $marker {
+            type Subject = $subject;
+        }
+        impl $crate::proof::Holds for $marker {
+            fn holds(&self, $s: &$subject) -> bool {
+                $holds
+            }
+        }
+        $(
+            pub fn $prover($s: $subject) -> Option<$crate::proof::Proven<$marker>> {
+                $crate::proof::check($marker, $s)
+            }
+        )?
+    };
+}
+pub(crate) use pure_fact;
+
 #[cfg(test)]
 mod tests {
     use super::*;

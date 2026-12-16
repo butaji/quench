@@ -7,7 +7,7 @@ use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{AotSlot, Key, PrototypeBase};
 use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction};
-use crate::dataflow::{Dataflow, solve};
+use crate::dataflow::{Dataflow, set_joined, solve};
 use crate::typed_ir::Type;
 
 /// What a call names as its callee (`staged::Callee`): a register, whose fact the census resolves; a
@@ -126,8 +126,7 @@ impl Dataflow for Solver<'_> {
         let mut changed = false;
         for (slot, &fact) in into.iter_mut().zip(incoming) {
             let joined = slot.join(fact);
-            changed |= joined != *slot;
-            *slot = joined;
+            changed |= set_joined(slot, joined);
         }
         changed
     }

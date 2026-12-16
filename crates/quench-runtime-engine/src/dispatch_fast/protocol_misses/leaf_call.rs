@@ -7,7 +7,6 @@
 use super::super::leaf_calls::script_call_leaf_prove_miss;
 use super::super::native_calls::{builtin_miss_of, math_miss_of, reflect_get_miss};
 use super::super::*;
-use super::script_call::{ARGC_2, ARGC_3, ARGC_4};
 
 /// The kind of a parameter byte: a leaf call (`leaf_parameters`).
 const KIND_MASK: u8 = 0xc0;
@@ -64,14 +63,12 @@ const fn leaf_miss_of_form(payload: u8) -> LaneRow {
 }
 
 /// The leaf call body of form `LEAF` at argument count `argc`, where the counts the rows name
-/// (0, 1, `ARGC_2`..`ARGC_4`) each take their own instance and any other count is the full miss.
+/// (0 to 4) each take their own instance and any other count is the full miss.
 const fn leaf_argc_miss_of<const LEAF: u8>(argc: u8) -> LaneRow {
-    match argc {
-        0 => lane_row!(script_call_leaf_prove_miss::<LEAF, 0>; LEAF, 0),
-        1 => lane_row!(script_call_leaf_prove_miss::<LEAF, 1>; LEAF, 1),
-        ARGC_2 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_2 as u16 }>; LEAF, ARGC_2 as u16),
-        ARGC_3 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_3 as u16 }>; LEAF, ARGC_3 as u16),
-        ARGC_4 => lane_row!(script_call_leaf_prove_miss::<LEAF, { ARGC_4 as u16 }>; LEAF, ARGC_4 as u16),
-        _ => lane_row!(script_call_full_miss),
+    macro_rules! at {
+        ($n:expr) => {
+            lane_row!(script_call_leaf_prove_miss::<LEAF, { $n }>; LEAF, $n)
+        };
     }
+    by_argc!(argc, at, lane_row!(script_call_full_miss))
 }

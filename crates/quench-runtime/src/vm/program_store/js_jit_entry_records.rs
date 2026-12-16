@@ -210,7 +210,7 @@ fn guard_census(function: Option<&crate::bytecode::Function>) -> (u32, u32, u32,
                 && instruction.unary_operator() == oxc_ast::ast::UnaryOperator::Typeof as u32
             {
                 census.1 = census.1.saturating_add(1);
-            } else if crate::staged::binary(op) {
+            } else if crate::staged::computes_binary(op) {
                 count_comparison_guard(&mut census, instruction.binary_operator())
             }
         }

@@ -131,17 +131,18 @@ impl Vm {
         increment: i128,
         mode: RoundingMode,
     ) -> Result<Value, JsError> {
-        let nanos = self.duration_time_nanos(fields);
-        let quantum = DURATION_TIME_NANOSECOND_SCALES[smallest - DURATION_DAYS_FIELD] * increment;
-        let rounded_units = quench_temporal::round_temporal_nanoseconds(nanos, quantum, mode);
-        let mut remainder = (rounded_units * quantum).unsigned_abs();
+        let nanos = duration_nanos_from(fields, DURATION_DAYS_FIELD);
+        let quantum = TIME_NANOSECOND_SCALES[smallest - DURATION_DAYS_FIELD] * increment;
+        let balanced = round_then_balance(
+            nanos,
+            quantum,
+            mode,
+            largest.max(DURATION_DAYS_FIELD) - DURATION_DAYS_FIELD,
+            smallest - DURATION_DAYS_FIELD,
+        );
         let mut result = [0.0; TEMPORAL_DURATION_FIELDS];
-        let sign = rounded_units.signum();
-        for unit in largest.max(DURATION_DAYS_FIELD)..=smallest {
-            let scale = DURATION_TIME_NANOSECOND_SCALES[unit - DURATION_DAYS_FIELD] as u128;
-            let component = remainder / scale;
-            result[unit] = component as f64 * sign as f64;
-            remainder %= scale;
+        for (slot, value) in result[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+            *slot = value as f64;
         }
         normalize_zero_fields(&mut result);
         self.validate_duration_fields(p, &result)?;
@@ -273,8 +274,11 @@ impl Vm {
         {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
-        if let Some(index) = smallest.filter(|index| *index >= DURATION_HOURS_FIELD) {
-            let maximum = DURATION_ROUNDING_INCREMENT_LIMITS[index - DURATION_HOURS_FIELD];
+        if let Some(maximum) = smallest
+            .filter(|index| *index >= DURATION_HOURS_FIELD)
+            .and_then(|index| TemporalUnit::VARIANTS.get(index)?.increment_limit())
+        {
+            let maximum = maximum as f64;
             if increment >= maximum || maximum % increment != 0.0 {
                 return Err(self.range_error(p, "Invalid roundingIncrement".into()));
             }

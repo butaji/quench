@@ -138,13 +138,12 @@ pub(crate) fn prove_narrow_layout(vm: &Vm, layout: u32) -> Option<Proven<NarrowL
 /// A store to an array's own field the VM stored, with its layout and slot (`cell_own_hint`).
 pub(crate) fn prove_cell_store(
     script: *mut LaneContext,
-    ip: Ip,
     object: Value,
     site: u16,
     stored: bool,
     this_store: bool,
 ) -> Option<((u32, u16), Proven<CellStore>)> {
-    let admissible = stored && !this_store && !holds_loop_site(ip);
+    let admissible = stored && !this_store;
     edge::prove_cell_store(&EdgeReads(unsafe { vm(script) }), (object.to_bits(), site), admissible)
 }
 
@@ -225,9 +224,7 @@ pub(crate) fn prove_own_constant(probe: OwnConstantProbe) -> Option<(u16, Proven
 /// Holds `memo` for its call record `site` in the slot the site already holds
 /// (`CallOperand::memo`), or in a new slot, which the table clears to make room for when full: an action.
 pub(crate) fn store_memo(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadMemo) {
-    if memos.len() == crate::dispatch_fast::read_memo_rows::READ_MEMOS {
-        crate::dispatch_fast::retire_read_memos(memos);
-    }
+    crate::dispatch_fast::retire_if_full(memos, crate::dispatch_fast::read_memo_rows::READ_MEMOS);
     // SAFETY: `site` is a call record (`Op::makes_script_call`) of the running view, whose operand is
     // `call`, written as `requicken` writes it.
     unsafe { (*site.cast_mut()).operand.call.memo = memos.len() as u32 };

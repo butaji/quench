@@ -181,15 +181,7 @@ pub(super) fn body_concluded_in_lane(
 /// Where the lane continues after a lane body's resolved leave `resumed`, which left at `ip`.
 #[inline(always)]
 pub(super) fn body_resumed_in_lane(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> Resumed {
-    match resumed {
-        LaneBodyLeft::Terminated => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
-        LaneBodyLeft::Resume(_, resume, _) if body_calls::left_lane(resume) => {
-            Resumed::Exit(resume)
-        }
-        LaneBodyLeft::Resume(registers, resume, carried) => Resumed::At(registers, resume, carried),
-        LaneBodyLeft::Raised(record) => Resumed::Exit(raised_exit_in_lane(cx, record)),
-        LaneBodyLeft::Completed(record, value) => returned_in_lane(cx, record, value),
-    }
+    Executor::at(cx, ip).resume(resumed, returned_in_lane)
 }
 
 /// `lane_return_value!` as the resumption it continues at.

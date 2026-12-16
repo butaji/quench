@@ -6,7 +6,7 @@ use super::*;
 use crate::dispatch_fast::leaf_calls::{leaf_this_in_lane, lane_run_leaf, other_leaf_form};
 use crate::dispatch_fast::lane_native_calls::call_window_in_lane;
 use crate::dispatch_fast::proof::{self, Why};
-use crate::dispatch_fast::script_call_entries::retire_linked_calls;
+use crate::dispatch_fast::script_call_entries::retire_requickens;
 use crate::dispatch_fast::this_trust::record_pc;
 use quench_edge::Proven;
 use quench_facts::call_facts::ArgFactBits;
@@ -25,7 +25,7 @@ unsafe fn note_call_arguments(cx: *mut LaneContext, r: Registers, ip: Ip, i: &La
     // SAFETY: the context's VM is the running lane's; the retirement reads only the lane's linked calls.
     let vm = unsafe { vm(cx) };
     if vm.observe_call_arguments(function, pc, seen) {
-        retire_linked_calls(&mut vm.lane_stack.resolved.linked_calls);
+        retire_requickens(&mut vm.lane_stack.resolved.linked_calls);
     }
 }
 

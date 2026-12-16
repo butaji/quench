@@ -59,14 +59,7 @@ fn validate_custom_settings(
     options: RootId,
     remote: RootId,
 ) -> Result<(), RootedError> {
-    if !c.is_array_rooted(remote)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            remote,
-            "options.remoteCustomSettings",
-            "Array",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_array(c, remote, "options.remoteCustomSettings")?;
     let copy = call_method(c, remote, "slice", &[])?;
     put(c, options, "remoteCustomSettings", copy)?;
     if c.array_like_values_rooted(copy)?.len() > MAX_ADDITIONAL_SETTINGS {

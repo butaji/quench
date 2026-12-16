@@ -31,3 +31,12 @@ thread_local! {
     pub(super) static ACTIVE_CONTEXT: std::cell::Cell<*mut CallContext> =
         const { std::cell::Cell::new(std::ptr::null_mut()) };
 }
+
+/// Runs `body` with no active context while it runs, catching a panic, then restores the active context. The VM's own
+/// code and any host or guest helper run outside compiled code, so a fault there is never mistaken for a generated-code fault.
+pub(super) fn outside_native<T>(body: impl FnOnce() -> T) -> std::thread::Result<T> {
+    let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
+    let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    ACTIVE_CONTEXT.with(|current| current.set(active));
+    called
+}
