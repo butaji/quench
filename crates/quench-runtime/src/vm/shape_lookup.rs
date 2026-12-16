@@ -27,37 +27,32 @@ fn chain_shape_attributes(
     shapes: &[Shape],
     shape: ShapeId,
 ) -> Vec<SlotEntry> {
-    // Both vectors are sized exactly: collections call this for every rooted shape.
-    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id.index()].parent());
-    let mut chain = Vec::with_capacity(ancestors().count());
-    chain.extend(ancestors());
-    chain.reverse();
-
-    let mut entries = Vec::with_capacity(shapes[shape.index()].storage_len());
-    for id in chain {
-        match shapes[id.index()].transition {
-            ShapeTransition::Add {
-                key, attributes, ..
-            } => {
-                entries.push(Some((key, attributes.shape())));
+    // Slot numbers already encode definition order. Walk parents once, placing
+    // adds directly and retaining only edits that must follow their add.
+    let mut entries = vec![None; shapes[shape.index()].storage_len()];
+    let mut edits = smallvec::SmallVec::<[(u32, Option<ShapeAttributes>); 4]>::new();
+    let mut current = Some(shape);
+    while let Some(id) = current {
+        let link = &shapes[id.index()];
+        current = link.parent();
+        match link.transition {
+            ShapeTransition::Add { key, slot, attributes } => {
+                entries[slot as usize] = Some((key, attributes.shape()));
             }
-            ShapeTransition::Delete { slot, .. } => {
-                if let Some(entry) = entries.get_mut(slot as usize) {
-                    *entry = None;
-                }
-            }
-            ShapeTransition::Descriptor { slot, attributes } => {
-                if let Some(Some((_, current))) = entries.get_mut(slot as usize) {
-                    *current = attributes;
-                }
-            }
-            ShapeTransition::Vacant => entries.push(None),
-            ShapeTransition::Root
+            ShapeTransition::Delete { slot, .. } => edits.push((slot, None)),
+            ShapeTransition::Descriptor { slot, attributes } => edits.push((slot, Some(attributes))),
+            ShapeTransition::Vacant
+            | ShapeTransition::Root
             | ShapeTransition::FunctionName { .. }
             | ShapeTransition::FunctionNameReconfigured
             | ShapeTransition::FunctionLengthReconfigured
             | ShapeTransition::Constructed { .. }
             | ShapeTransition::Dictionary { .. } => {}
+        }
+    }
+    for (slot, attributes) in edits.into_iter().rev() {
+        if let Some(entry) = entries.get_mut(slot as usize) {
+            *entry = entry.zip(attributes).map(|((key, _), attrs)| (key, attrs));
         }
     }
     entries

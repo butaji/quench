@@ -131,34 +131,7 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     }
 }
 
-/// The arena load of `rest` that a direct receiver of `shape` forms through its own word: the
-/// one whose shape the frame has not proved, and whose layout it holds no kept copy of.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (owner, direct, shape): (Owner, bool, ShapeId),
-    rest: &[IcOp<'_>],
-) -> Option<(u16, Rep, usize)> {
-    let [
-        IcOp::LoadSlot {
-            slot,
-            form: Form::Arena,
-            rep,
-            storage_len,
-        },
-    ] = rest
-    else {
-        return None;
-    };
-    (direct
-        && frame.proven_shape(stage, owner) != Some(shape)
-        && frame.kept_layout(owner, shape).is_none())
-    .then_some((*slot, *rep, *storage_len))
-}
-
-/// The ops after the shape guard `shape` of `run_owned`: a formable arena slot reads through its
-/// own word, else the guard is proved and kept.
+/// Combine the two guards of a direct own read when neither proof is held.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
 fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
@@ -169,17 +142,29 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     (shape, rest): (ShapeId, &[IcOp<'_>]),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    if let Some((slot, rep, storage_len)) =
-        formable_arena_slot(stage, frame, (owner, direct, shape), rest)
+    if let [op] = rest
+        && let Some((slot, form, storage_len, rep)) = load_parts(op)
+        && direct
+        && frame.proven_shape(stage, owner) != Some(shape)
+        && frame.kept_layout(owner, shape).is_none()
     {
-        return formed_slot(
-            stage,
-            frame,
-            (owner, direct, shape),
-            &at,
-            (slot, rep, storage_len),
-            miss,
-        );
+        if form == Form::Arena {
+            return formed_slot(
+                stage,
+                frame,
+                (owner, direct, shape),
+                &at,
+                (slot, rep, storage_len),
+                miss,
+            );
+        }
+        if form == Form::Either && at.shape.is_none() && at.formed.is_none() {
+            ic::retain_layout(stage, &mut at, direct);
+            let (shaped, layout) = ic::guard_either_layout(stage, &at, shape, storage_len, miss)?;
+            frame.prove_shape(stage, owner, (shape, shaped), direct);
+            frame.keep_layout(owner, (shape, shaped), layout);
+            return Some(super::super::object::read_slot_value(stage, layout, slot, rep));
+        }
     }
     let shaped = guard_receiver_shape(stage, frame, (owner, direct), &mut at, shape, miss)?;
     let at = Reached {
