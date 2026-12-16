@@ -38,11 +38,6 @@ impl JsString {
             _ => None,
         }
     }
-
-    /// Whether this string's hash is made on each use (`inline_text_hash`), never kept.
-    pub(crate) fn hashes_inline(&self) -> bool {
-        matches!(&self.repr, Repr::Flat(FlatUnits::Short(_)))
-    }
 }
 
 /// `Units::text_hash` of the UTF-16 form of `text`.

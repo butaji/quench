@@ -177,7 +177,7 @@ impl ResidualProgram {
         self.functions.iter().position(|slot| {
             slot.header()
                 .name
-                .is_some_and(|atom| &self.atoms[atom as usize] == name)
+                .is_some_and(|atom| &self.atoms[atom.index()] == name)
         })
     }
 

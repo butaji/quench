@@ -137,8 +137,7 @@ impl Vm {
         self.shape.json_plain = Default::default();
         self.regexp.subjects.clear();
         self.regexp.matchers.clear();
-        self.atom.dynamic_strings = None;
-        self.atom.intern_typeof_names(&mut self.heap);
+        self.atom.typeof_names = AtomState::allocate_typeof_names(&mut self.heap);
         self.atom.symbol_registry.clear();
         self.well_known_symbols.clear();
         self.atom.meta_hooks.atoms = None;
