@@ -58,3 +58,49 @@ fn list_kernels_agree_on_work_and_identity() {
         }
     }
 }
+
+#[test]
+fn list_paired_walk_preserves_exits_under_equal_extension() {
+    // Independent reference over remaining lengths, without the replay arrays.
+    fn visit(x: u32, y: u32, z: u32, counts: &mut [u32; 3]) -> u32 {
+        counts[0] += 1;
+        counts[1] += x.min(y);
+        if y >= x {
+            return z;
+        }
+        counts[2] += counts[0];
+        let a = visit(x - 1, y, z, counts);
+        let b = visit(y - 1, z, x, counts);
+        let c = visit(z - 1, x, y, counts);
+        visit(a, b, c, counts)
+    }
+
+    for extra in [0, 16] {
+        let mut counts = [0; 3];
+        assert_eq!(
+            visit(15 + extra, 10 + extra, 6 + extra, &mut counts),
+            10 + extra
+        );
+        assert_eq!(counts, [2809, 18050 + extra * 2809, 972178]);
+        for language in ["lua", "js", "wasm.js"] {
+            if language == "wasm.js" && !cfg!(feature = "wasm") {
+                continue;
+            }
+            let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+            command
+                .env_remove("NODE_OPTIONS")
+                .arg(Path::new(LIST).join("kernel").with_extension(language))
+                .args(["1", "paired_walk"]);
+            if extra != 0 {
+                command.arg("extended");
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{command:?}: {output:?}");
+            assert_eq!(
+                output.stdout,
+                format!("{}\n", counts[2]).as_bytes(),
+                "{command:?}"
+            );
+        }
+    }
+}
