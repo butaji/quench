@@ -251,13 +251,7 @@ fn void<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     destination: Register,
 ) -> Step<S::Word, F::Control> {
-    let undefined = Constant {
-        value: Value::UNDEFINED,
-        ty: Type::UNDEFINED,
-        string_index: None,
-        argument: None,
-    };
-    let (value, fact) = frame.constant(stage, undefined);
+    let (value, fact) = frame.constant(stage, Constant::UNDEFINED);
     frame.write(stage, destination, value, fact);
     Step::Value(value)
 }

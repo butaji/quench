@@ -43,7 +43,7 @@ fn load_constant<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: crate::bytecode::Register,
     constant: crate::staged::Constant,
 ) -> Step<S::Word, F::Control> {
-    let (value, fact) = match constant.argument {
+    let (value, fact) = match constant.argument_index() {
         None => frame.constant(stage, constant),
         Some(index) => {
             let name = crate::staged::GlobalName::Argument(index);

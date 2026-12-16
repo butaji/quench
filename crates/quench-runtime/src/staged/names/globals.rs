@@ -5,7 +5,6 @@ use crate::staged::CallKind;
 use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
 use super::*;
-use crate::Value;
 use crate::typed_ir::Type;
 
 /// A global-name step the host makes by the binding rules of the running activation
@@ -284,16 +283,7 @@ fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     receiver: Option<Register>,
 ) {
     if let Some(receiver) = receiver {
-        let undefined = Value::UNDEFINED;
-        let (word, fact) = frame.constant(
-            stage,
-            Constant {
-                value: undefined,
-                ty: Type::UNDEFINED,
-                string_index: None,
-                argument: None,
-            },
-        );
+        let (word, fact) = frame.constant(stage, Constant::UNDEFINED);
         frame.write(stage, receiver, word, fact);
     }
 }
