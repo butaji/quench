@@ -25,18 +25,29 @@ impl Heap {
         let Some(mut current) = self.object(object).map(Object::proto) else {
             return false;
         };
-        let mut seen = HashSet::new();
+        // Brent's cycle test: `saved` is restored to the current link at each power of two, so
+        // a chain that returns to it is cyclic. Every link is compared before it is left.
+        let (mut saved, mut power, mut taken) = (current, 1_usize, 0_usize);
         loop {
             if current == prototype {
                 return true;
             }
-            if current.is_null() || current.is_undefined() || !seen.insert(current) {
+            if current.is_null() || current.is_undefined() {
                 return false;
             }
             let Some(object) = self.object(current) else {
                 return false;
             };
             current = object.proto();
+            if current == saved {
+                return false;
+            }
+            taken += 1;
+            if taken == power {
+                saved = current;
+                power *= 2;
+                taken = 0;
+            }
         }
     }
 

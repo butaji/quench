@@ -33,6 +33,9 @@ impl<'scope> ParallelRound<'scope> {
         let mut batch = ParallelMarkBatch::default();
         let mut last_proto = PushedProtos::default();
         while let Some(value) = work.pop() {
+            if let Some(&next) = work.last() {
+                self.view.prefetch_visit(next);
+            }
             let mut visit = Visit {
                 work: &mut work,
                 batch: &mut batch,
