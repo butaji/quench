@@ -22,6 +22,7 @@ const ARRAY_BUFFER_VIEW_TAG: u32 = 0;
 const NOT_ARRAY_BUFFER_VIEW_TAG: u32 = 1;
 
 use super::serdes_shared_vm::throw_error as plain_error;
+use crate::modules::node_errors_shared_vm::ensure;
 
 struct IpcSerializer;
 
@@ -43,14 +44,17 @@ impl SerializerDelegate for IpcSerializer {
             return Ok(Some(copy));
         }
         quench_runtime::write_uint32(output, ARRAY_BUFFER_VIEW_TAG);
-        if !super::serdes_shared_vm::write_view(c, output, object)? {
-            return Err(throw_plain_coded(
-                c,
-                ErrorClass::Error,
-                crate::modules::codes::INVALID_STATE,
-                "Unserializable host object",
-            ));
-        }
+        ensure(
+            !super::serdes_shared_vm::write_view(c, output, object)?,
+            || {
+                throw_plain_coded(
+                    c,
+                    ErrorClass::Error,
+                    crate::modules::codes::INVALID_STATE,
+                    "Unserializable host object",
+                )
+            },
+        )?;
         Ok(None)
     }
 

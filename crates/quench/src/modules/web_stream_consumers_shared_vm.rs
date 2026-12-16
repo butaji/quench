@@ -46,6 +46,7 @@ mod field {
     pub(super) const DECODER: &str = "decoder";
 }
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
@@ -97,9 +98,7 @@ fn iteration_method(c: &mut Context<'_>, stream: RootId) -> Result<(RootId, bool
     }
     let sync_key = symbol(c, "iterator")?;
     let method = c.get_property_rooted(stream, sync_key)?;
-    if !c.is_callable_rooted(method)? {
-        return Err(not_async_iterable(c));
-    }
+    ensure(!c.is_callable_rooted(method)?, || not_async_iterable(c))?;
     Ok((method, true))
 }
 

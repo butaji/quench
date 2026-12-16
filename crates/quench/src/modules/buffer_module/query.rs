@@ -1,6 +1,7 @@
 //! Buffer predicates and whole-buffer queries: `isBuffer`, `isEncoding`, `byteLength`,
 //! `Buffer.compare`, `Buffer.concat` and `buf.equals`.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A UTF-16 code unit's byte width in a `utf16le` string.
 const UTF16_UNIT_BYTES: usize = std::mem::size_of::<u16>();
@@ -120,12 +121,8 @@ pub(crate) fn static_compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (first, second) = (arg(c, args, 0), arg(c, args, 1));
-    if !is_uint8_array(c, first)? {
-        return Err(not_a_buffer(c, first, "buf1")?);
-    }
-    if !is_uint8_array(c, second)? {
-        return Err(not_a_buffer(c, second, "buf2")?);
-    }
+    ensure(!is_uint8_array(c, first)?, || not_a_buffer(c, first, "buf1")?)?;
+    ensure(!is_uint8_array(c, second)?, || not_a_buffer(c, second, "buf2")?)?;
     let missing = c.undefined();
     binding::compare(c, missing, &[first, second])
 }
@@ -156,22 +153,18 @@ pub(crate) fn concat(
 
 /// The Uint8Array of each buffer in a `Buffer.concat` list, read in place later.
 fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<RootId>, RootedError> {
-    if !c.is_array_rooted(list)? {
-        return Err(
+    ensure(!c.is_array_rooted(list)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 list,
                 "list",
                 "an instance of Array",
             )?,
-        );
-    }
+        )?;
     let items = c.array_like_values_rooted(list)?;
     let mut parts = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        if !is_uint8_array(c, *item)? {
-            return Err(not_a_buffer(c, *item, &format!("list[{index}]"))?);
-        }
+        ensure(!is_uint8_array(c, *item)?, || not_a_buffer(c, *item, &format!("list[{index}]"))?)?;
         parts.push(*item);
     }
     Ok(parts)
@@ -211,9 +204,7 @@ pub(crate) fn equals(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let other = arg(c, args, 0);
-    if !is_uint8_array(c, other)? {
-        return Err(not_a_buffer(c, other, "otherBuffer")?);
-    }
+    ensure(!is_uint8_array(c, other)?, || not_a_buffer(c, other, "otherBuffer")?)?;
     let same = view_bytes_equal(c, this, other);
     Ok(c.boolean(same))
 }

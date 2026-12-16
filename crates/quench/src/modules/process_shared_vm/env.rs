@@ -10,6 +10,7 @@ use crate::host::shared_vm::marked_operation;
 #[path = "env/dotenv.rs"]
 mod dotenv;
 pub(crate) use dotenv::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn set_env(
     context: &mut NativeContext<'_>,
@@ -133,9 +134,7 @@ fn copy_environment_entries(
         context.scoped(|context| {
             let key = context.string_rooted(&name);
             let value = context.string_rooted(&value);
-            if !context.set_property_rooted(env, key, value, env)? {
-                return Err(RootedError::host("cannot install process.env entry"));
-            }
+            ensure(!context.set_property_rooted(env, key, value, env)?, || RootedError::host("cannot install process.env entry"))?;
             Ok(())
         })?;
     }
@@ -321,12 +320,10 @@ fn check_data_descriptor(
     for flag in ["configurable", "writable", "enumerable"] {
         let key = context.string_rooted(flag);
         let value = context.get_property_rooted(descriptor, key)?;
-        if !context.strict_equal_rooted(value, yes)? {
-            return Err(invalid_env_descriptor(
+        ensure(!context.strict_equal_rooted(value, yes)?, || invalid_env_descriptor(
                 context,
                 "'process.env' only accepts a configurable, writable, and enumerable data descriptor",
-            )?);
-        }
+            )?)?;
     }
     Ok(())
 }

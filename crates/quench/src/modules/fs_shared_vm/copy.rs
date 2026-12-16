@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 mod refusal;
 
 use refusal::Refusal;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `cp`'s validated options (`validateCpOptions`).
 #[derive(Clone, Copy)]
@@ -44,11 +45,9 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
     if is_undefined(c, value) {
         return Ok(options);
     }
-    if !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!(c.is_object_rooted(value)? || c.is_array_rooted(value)?), || crate::modules::util_shared_vm::argument_type_error(
             c, value, "options", "Object",
-        )?);
-    }
+        )?)?;
     for (name, field) in [
         ("dereference", &mut options.dereference),
         ("errorOnExist", &mut options.error_on_exist),
@@ -246,9 +245,7 @@ impl Copy {
         let metadata = failure::check(c, metadata, Syscall::at(syscall, &source.shown))?;
         let kind = metadata.file_type();
         if kind.is_dir() {
-            if !self.options.recursive {
-                return Err(self.refuse(c, Refusal::Directory, &source.shown, &destination.shown));
-            }
+            ensure(!self.options.recursive, || self.refuse(c, Refusal::Directory, &source.shown, &destination.shown))?;
             return self.directory(c, source, destination, &metadata);
         }
         if kind.is_file() || kind.is_char_device() || kind.is_block_device() {

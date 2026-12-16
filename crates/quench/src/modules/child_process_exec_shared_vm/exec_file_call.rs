@@ -1,6 +1,7 @@
 //! `execFile`: operand normalization, the spawn, and the output and completion wiring.
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn exec_file(
     context: &mut NativeContext<'_>,
@@ -135,11 +136,14 @@ fn check_operands(
             context, options, "options", "object",
         )?);
     }
-    if !is_nullish(context, callback) && !context.is_callable_rooted(callback)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
-            context, callback, "callback", "function",
-        )?);
-    }
+    ensure(
+        !(is_nullish(context, callback) && !context.is_callable_rooted(callback)?),
+        || {
+            super::super::util_shared_vm::argument_type_error(
+                context, callback, "callback", "function",
+            )?
+        },
+    )?;
     Ok(())
 }
 

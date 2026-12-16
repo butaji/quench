@@ -42,6 +42,7 @@ pub(crate) use search_paths::{
     global_paths, init_paths, install_global_paths, node_module_paths, node_search_paths,
     resolve_lookup_paths,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let global = context.global_root()?;
@@ -337,13 +338,11 @@ fn package_json_path(
     base_path: Option<&PackageBase>,
 ) -> Result<Option<PathBuf>, RootedError> {
     if let Some(path) = file_url_path(specifier) {
-        if !path.exists() {
-            return Err(module_not_found(
+        ensure(!path.exists(), || module_not_found(
                 context,
                 &path,
                 base_path.map(|base| base.path.as_path()),
-            )?);
-        }
+            )?)?;
         return Ok(package_scope(&path));
     }
     if has_url_scheme(specifier) {

@@ -8,6 +8,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "util_style_shared_vm/cache.rs"]
 mod cache;
 use cache::{CachedStyle, cached_style_text};
+use crate::modules::node_errors_shared_vm::ensure;
 
 const DEFAULT_FOREGROUND: u16 = 39;
 const BOLD: u16 = 1;
@@ -271,14 +272,12 @@ fn skips_colors(
     } else {
         stream
     };
-    if !valid_stream(context, stream)? {
-        return Err(super::util_shared_vm::argument_type_error(
+    ensure(!valid_stream(context, stream)?, || super::util_shared_vm::argument_type_error(
             context,
             stream,
             "stream",
             "ReadableStream, WritableStream, or Stream",
-        )?);
-    }
+        )?)?;
     Ok(!should_colorize(context, stream)?)
 }
 

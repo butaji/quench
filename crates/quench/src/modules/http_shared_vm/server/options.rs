@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::util_shared_vm::validate_optional_boolean;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `storeHTTPOptions.call(server, options)`.
 pub(crate) fn store_options(
@@ -175,13 +176,11 @@ pub(crate) fn server_options(
     if is_nullish(c, options) {
         return Ok((c.object_rooted()?, listener));
     }
-    if !c.is_object_rooted(options)? || c.is_array_rooted(options)? {
-        return Err(
+    ensure(!(c.is_object_rooted(options)? || c.is_array_rooted(options)?), || 
             crate::modules::util_shared_vm::argument_type_error(
                 c, options, "options", "Object",
             ).unwrap_or_else(|error| error),
-        );
-    }
+        )?;
     Ok((options, listener))
 }
 

@@ -17,6 +17,7 @@ use crate::modules::js::{
 };
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Option<Handle>>,
@@ -190,9 +191,7 @@ fn cache(
         }
         let key = c.string_rooted(name);
         let value = c.number(f64::from(id));
-        if !c.set_property_rooted(cache, key, value, cache)? {
-            return Err(fail(c, "Digest cache rejected native alias"));
-        }
+        ensure(!c.set_property_rooted(cache, key, value, cache)?, || fail(c, "Digest cache rejected native alias"))?;
     }
     Ok(())
 }

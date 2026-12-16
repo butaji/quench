@@ -1,6 +1,7 @@
 //! `wrapKey` and `unwrapKey`: a key's exported form, encrypted under a wrapping key, and back.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn wrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let format = call.format(c, args, Arg::First)?;
@@ -16,13 +17,9 @@ pub(super) fn wrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) ->
         &normalized,
         &wrapping_algorithm,
     )?;
-    if !extractable {
-        return Err(errors::dom(
-            c,
-            "key is not extractable",
-            "InvalidAccessException",
-        ));
-    }
+    ensure(!extractable, || {
+        errors::dom(c, "key is not extractable", "InvalidAccessException")
+    })?;
     let bytes = if format == KeyFormat::Jwk {
         let jwk = export_key(c, format, &key, &algorithm, &usages)?;
         let text = c.stringify_json_rooted(jwk)?;

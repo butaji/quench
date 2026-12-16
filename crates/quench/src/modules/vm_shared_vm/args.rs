@@ -6,6 +6,7 @@ use crate::modules::util_shared_vm::{
     argument_type_error, argument_type_error_with_expected, argument_value_error, validate_object,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::modules::node_errors_shared_vm::ensure;
 
 const BUFFER_SOURCE: &str = "an instance of Buffer, TypedArray, or DataView";
 /// The position of a function's `options` argument.
@@ -31,14 +32,12 @@ pub(super) fn validate_buffer_source(
     let array_buffer = get(c, global, "ArrayBuffer")?;
     let is_view = get(c, array_buffer, "isView")?;
     let view = c.call_rooted(is_view, array_buffer, &[value])?;
-    if !c.truthy_rooted(view)? {
-        return Err(argument_type_error_with_expected(
+    ensure(!c.truthy_rooted(view)?, || argument_type_error_with_expected(
             c,
             value,
             name,
             BUFFER_SOURCE,
-        )?);
-    }
+        )?)?;
     Ok(())
 }
 

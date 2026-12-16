@@ -55,6 +55,7 @@ use abi::{
     PUBLIC_KIND, RSA_BITS, RSA_EXPONENT, RSA_FIELDS, RSA_PSS_FIELDS, RSA_PSS_VARIANT,
     STANDARD_GROUP_GENERATOR, WEBCRYPTO_MODE,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     c.string_text(value)?.ok_or_else(|| {
         throw_plain_coded(
@@ -220,14 +221,12 @@ fn ec_parameters(
     arg: impl Fn(usize) -> RootId,
 ) -> Result<(Parameters, usize), RootedError> {
     let curve = string(c, arg(1))?;
-    if !super::crypto_asymmetric_generate::curve_available(&curve) {
-        return Err(throw_plain_coded(
+    ensure(!super::crypto_asymmetric_generate::curve_available(&curve), || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::CRYPTO_INVALID_CURVE,
             "Invalid EC curve name",
-        ));
-    }
+        ))?;
     let explicit = !is_nullish(c, arg(EC_EXPLICIT)) && number(c, arg(EC_EXPLICIT))? == 0;
     Ok((Parameters::Ec { curve, explicit }, EC_FIELDS))
 }

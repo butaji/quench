@@ -2,6 +2,7 @@
 use super::brotli::PARAM_UNSET;
 use super::{Failure, FailureCode, Step};
 use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::zlib_constants::Mode;
 use std::{
     ffi::{c_int, c_void},
@@ -367,13 +368,11 @@ impl Codec {
             .after_frame_prefix
             .as_ref()
             .is_some_and(|p| p.size < FRAME_MAGIC.len());
-        if !partial_prefix {
-            return Err(Failure {
-                errno: TRUNCATED_STREAM_ERRNO,
-                code: FailureCode::Library("Z_BUF_ERROR".into()),
-                message: "unexpected end of file".into(),
-            });
-        }
+        ensure(!partial_prefix, || Failure {
+            errno: TRUNCATED_STREAM_ERRNO,
+            code: FailureCode::Library("Z_BUF_ERROR".into()),
+            message: "unexpected end of file".into(),
+        })?;
         if self.reject_trailing {
             return Err(Failure::node(
                 "Trailing junk found after the end of the compressed stream",
@@ -403,13 +402,13 @@ impl Codec {
         let result = unsafe {
             match self.state {
                 State::Compress(p) => {
-                    if !self.frame_complete && self.frame_output_emitted {
-                        return Err(Failure {
+                    ensure(!(self.frame_complete && self.frame_output_emitted), || {
+                        Failure {
                             errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
                             code: FailureCode::Node(crate::modules::codes::ZLIB_INCOMPLETE_FRAME),
                             message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
-                        });
-                    }
+                        }
+                    })?;
                     let result = sys::ZSTD_CCtx_reset(
                         p.as_ptr(),
                         sys::ZSTD_ResetDirective::ZSTD_reset_session_only,

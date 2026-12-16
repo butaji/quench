@@ -2,6 +2,7 @@
 
 use crate::modules::webstreams_shared_vm::queue_sizes::{desired, dequeue, enqueue_with_size, queue_length, reset_queue};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `setupReadableStreamDefaultController`: `start` runs the start algorithm on the
 /// controller.
@@ -256,11 +257,9 @@ pub(super) fn default_pull_steps(c: &mut Context<'_>, controller: RootId, reques
 
 /// Errors when the controller's stream can no longer close or enqueue.
 pub(super) fn ensure_open(c: &mut Context<'_>, controller: RootId) -> Done {
-    if !can_close_or_enqueue(c, controller)? {
-        return Err(throw(
+    ensure(!can_close_or_enqueue(c, controller)?, || throw(
             c,
             WebError::InvalidState("Controller is already closed"),
-        ));
-    }
+        ))?;
     Ok(())
 }

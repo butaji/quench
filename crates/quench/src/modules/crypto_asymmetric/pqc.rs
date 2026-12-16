@@ -7,6 +7,7 @@ use openssl::{
     pkey::{PKey, PKeyRef, Private},
 };
 use std::ffi::{CStr, CString};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// DER tags used by the PKCS#8 and SubjectPublicKeyInfo encodings of PQC keys.
 pub(super) const DER_INTEGER: u8 = 0x02;
@@ -283,9 +284,7 @@ pub(super) fn import_akp_params(
         return Err(KeyError::OpenSsl(ErrorStack::get()));
     }
     let mut pkey = std::ptr::null_mut();
-    if !fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null() {
-        return Err(KeyError::OpenSsl(ErrorStack::get()));
-    }
+    ensure(!(fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null()), || KeyError::OpenSsl(ErrorStack::get()))?;
     Ok(if kind == KeyKind::Private {
         OwnedKey::Private(unsafe { PKey::from_ptr(pkey) })
     } else {

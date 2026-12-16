@@ -7,6 +7,7 @@ use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
+use crate::modules::node_errors_shared_vm::ensure;
 
 #[derive(Clone, Copy)]
 enum Rule {
@@ -342,11 +343,9 @@ pub(crate) fn sync_options(
     let options = if is_nullish(context, original) {
         context.null_object_rooted()?
     } else {
-        if !context.is_object_rooted(original)? || context.is_array_rooted(original)? {
-            return Err(super::util_shared_vm::argument_type_error(
+        ensure(!(context.is_object_rooted(original)? || context.is_array_rooted(original)?), || super::util_shared_vm::argument_type_error(
                 context, original, "options", "object",
-            )?);
-        }
+            )?)?;
         snapshot(context, original)?
     };
     let force_shell = is_true_arg(context, args, 1);

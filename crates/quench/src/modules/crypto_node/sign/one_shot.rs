@@ -16,6 +16,7 @@ use crate::modules::js::{
 use openssl::md_ctx::MdCtx;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `EVP_DigestSign` over the whole message, with `digest` or the key's default.
 pub(crate) fn sign_message(
@@ -91,9 +92,7 @@ fn one_shot(
     }
     let undefined = c.undefined();
     let data = binary_like(c, data, "data", undefined)?;
-    if !c.truthy_rooted(key)? {
-        return Err(errors::throw(c, CryptoError::SignKeyRequired));
-    }
+    ensure(!c.truthy_rooted(key)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
     let options = signature_options(c, key)?;
     let key = asymmetric_key(c, key, key_use)?;
     let key = asymmetric(c, &key)?;

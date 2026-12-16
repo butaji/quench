@@ -221,6 +221,15 @@ pub(crate) fn build_coded(
     Ok(error)
 }
 
+/// Builds the error `make_error` returns unless `ok`: a guard that returns an error, with the
+/// error built only on the failing branch.
+pub(crate) fn ensure(
+    ok: bool,
+    make_error: impl FnOnce() -> RootedError,
+) -> Result<(), RootedError> {
+    if ok { Ok(()) } else { Err(make_error()) }
+}
+
 /// A thrown Node error of `class` carrying `code`.
 pub(crate) fn throw_coded(
     context: &mut NativeContext<'_>,

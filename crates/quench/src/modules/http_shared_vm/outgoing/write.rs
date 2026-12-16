@@ -9,6 +9,7 @@ use crate::modules::keys::CRLF;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use quench_runtime::BuiltinBrand;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `(chunk, encoding, callback)` a write call carries, each `undefined` where absent.
 pub(super) fn write_arguments(c: &mut Context<'_>, args: &[RootId]) -> (RootId, RootId, RootId) {
@@ -277,16 +278,14 @@ fn check_chunk(c: &mut Context<'_>, chunk: RootId) -> Result<(), RootedError> {
     if is_null(c, chunk) {
         return Err(errors::throw(c, StreamError::NullValues));
     }
-    if !is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)? {
-        return Err(
+    ensure(!(is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)?), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 chunk,
                 "chunk",
                 "of type string or an instance of Buffer or Uint8Array",
             ).unwrap_or_else(|error| error),
-        );
-    }
+        )?;
     Ok(())
 }
 

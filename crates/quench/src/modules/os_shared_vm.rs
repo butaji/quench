@@ -28,6 +28,7 @@ pub(crate) use interfaces::network_interfaces_operation;
 pub(crate) use interfaces::{INTERFACE_FIELDS, NO_SCOPE};
 #[cfg(unix)]
 pub(crate) use priority::{get_priority, set_priority};
+use crate::modules::node_errors_shared_vm::ensure;
 
 #[cfg(not(unix))]
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -169,9 +170,7 @@ pub(crate) fn signal_constants(
     }
     let attrs = Attrs::of(&[Attr::Enumerable]);
     install_members(context, signals, &members, attrs, &[])?;
-    if !context.prevent_extensions_rooted(signals)? {
-        return Err(RootedError::host("cannot seal OS signal constants"));
-    }
+    ensure(!context.prevent_extensions_rooted(signals)?, || RootedError::host("cannot seal OS signal constants"))?;
     Ok(signals)
 }
 

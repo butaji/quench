@@ -1,5 +1,6 @@
 //! Building a TLS session's native SSL object from its configuration and options.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The SNI name at `position` with its secure context pointer, or `None` for a nameless entry.
 fn server_name_entry(
@@ -199,14 +200,14 @@ fn encode_alpn_protocols(
         validate_alpn_wire(context, &bytes)?;
         return Ok(Some(bytes));
     }
-    if !context.is_array_rooted(value)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!context.is_array_rooted(value)?, || {
+        crate::modules::util_shared_vm::argument_type_error(
             context,
             value,
             "options.ALPNProtocols",
             "Array or ArrayBufferView",
-        )?);
-    }
+        )?
+    })?;
     let length = get(context, value, "length")?;
     let length = context
         .rooted_value(length)

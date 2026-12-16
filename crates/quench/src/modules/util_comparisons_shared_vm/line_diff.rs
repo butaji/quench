@@ -1,6 +1,7 @@
 //! `util.diff`: Node's Myers line diff (internal/assert/myers_diff.js) over the code units of
 //! strings or the strings of arrays.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `util.diff`'s operations: an item only in `actual`, in both, or only in `expected`.
 const INSERTED: f64 = 1.0;
@@ -19,11 +20,9 @@ fn diff_items(
     if let Some(units) = c.string_code_units(value)? {
         return Ok(units.into_iter().map(|unit| vec![unit]).collect());
     }
-    if !c.is_array_rooted(value)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, value, name, "string",
-        )?);
-    }
+    ensure(!c.is_array_rooted(value)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, value, name, "string")?
+    })?;
     let mut items = Vec::new();
     for (index, item) in c.array_like_values_rooted(value)?.into_iter().enumerate() {
         match c.string_code_units(item)? {

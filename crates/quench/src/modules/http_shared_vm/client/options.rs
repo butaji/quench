@@ -6,6 +6,7 @@ use super::*;
 use crate::modules::host_members::leading;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The arguments a request takes: `input`, `options` and `callback`.
 const REQUEST_ARGUMENTS: usize = 3;
@@ -69,8 +70,7 @@ fn merged_options(c: &mut Context<'_>, input: RootId, options: RootId) -> Outcom
 
 /// `validateHost(host, name)`.
 pub(super) fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
-    if !is_nullish(c, host) && !is_string(c, host) {
-        return Err(
+    ensure(!(is_nullish(c, host) && !is_string(c, host)), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 host,
@@ -78,8 +78,7 @@ pub(super) fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Ou
                 "of type string or one of undefined or null",
             )
             .unwrap_or_else(|error| error),
-        );
-    }
+        )?;
     Ok(host)
 }
 

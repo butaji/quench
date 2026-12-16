@@ -5,6 +5,7 @@ use super::registry::{list_root, remove_record};
 use super::target::is_event_target;
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `dispatchEvent(event)`.
 pub(crate) fn dispatch_event(
@@ -12,9 +13,9 @@ pub(crate) fn dispatch_event(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if !is_event_target(c, receiver)? {
-        return Err(invalid_this_of(c, "EventTarget"));
-    }
+    ensure(!is_event_target(c, receiver)?, || {
+        invalid_this_of(c, "EventTarget")
+    })?;
     if args.is_empty() {
         return Err(missing_args(c, &["event"]));
     }

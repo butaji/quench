@@ -133,22 +133,14 @@ impl Transport {
         } = self;
         endpoints.is_empty() && closing_sockets.is_empty() && pending_events.is_empty()
     }
-
-    pub(crate) fn write_snapshot(
-        &self,
-        _writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        require_quiescent(self.is_quiescent(), "a TCP socket")
-    }
-
-    pub(crate) fn read_snapshot(
-        &mut self,
-        _reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        Ok(())
-    }
 }
+
+crate::host::startup_snapshot::snap_fields!(Transport {
+    endpoints: _,
+    closing_sockets: _,
+    read_buffer: _,
+    pending_events: _,
+} quiescent_with(|transport| transport.is_quiescent(), "a TCP socket"));
 
 #[cfg(test)]
 mod tests {

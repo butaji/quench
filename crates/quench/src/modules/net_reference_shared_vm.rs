@@ -19,6 +19,7 @@ pub(crate) use tcp_options::{
     get_peer_name, get_sock_name, get_type_of_service, set_keep_alive, set_no_delay,
     set_type_of_service,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn reference_server(
     context: &mut NativeContext<'_>,
@@ -216,9 +217,7 @@ fn owner(
 ) -> Result<(u64, RootId, EndpointKind), RootedError> {
     let data = context.host_function_data()?;
     let handle = get(context, data, "1")?;
-    if !context.strict_equal_rooted(receiver, handle)? {
-                return Err(illegal_invocation(context));
-    }
+    ensure(!context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = get(context, data, "0")?;
     let id = context
         .rooted_value(id)

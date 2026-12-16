@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The tracked record of a path: its stats and whether it is a symbolic link.
 fn new_record(
@@ -181,9 +182,7 @@ fn watch_entry(
     let symbolic = method(context, entry, "isSymbolicLink")?;
     let symbolic = context.truthy_rooted(symbolic)?;
     if let Err(error) = watch_entry_target(context, watcher, data, file, entry, symbolic, initial) {
-        if !is_enoent(context, &error)? {
-            return Err(error);
-        }
+        ensure(!is_enoent(context, &error)?, || error)?;
     }
     Ok(())
 }

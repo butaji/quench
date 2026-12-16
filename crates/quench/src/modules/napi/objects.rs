@@ -3,6 +3,7 @@
 use super::abi::{PropertyDescriptor, node_api};
 use super::values::value_type;
 use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
+use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, ValueType};
 use std::ffi::c_char;
 
@@ -300,9 +301,7 @@ node_api! {
     fn napi_get_array_length(env: *mut Env, value: NapiValue, result: *mut u32) -> Status {
         js_api(env, |env, c| {
             let value = env.value(value)?;
-            if !c.is_array_rooted(value).napi(env, c)? {
-                return Err(Status::ArrayExpected);
-            }
+            ensure(!c.is_array_rooted(value).napi(env, c)?, || Status::ArrayExpected)?;
             let key = c.string_rooted("length");
             let length = c.get_property_rooted(value, key).napi(env, c)?;
             out(result, c.to_number(length).napi(env, c)? as u32)
@@ -324,9 +323,7 @@ node_api! {
 
     fn napi_get_all_property_names(env: *mut Env, value: NapiValue, mode: i32, filter: i32, conversion: i32, result: *mut NapiValue) -> Status {
         js_api(env, |env, c| {
-            if !matches!(mode, KEY_INCLUDE_PROTOTYPES | KEY_OWN_ONLY) || !matches!(conversion, KEY_KEEP_NUMBERS | KEY_NUMBERS_TO_STRINGS) {
-                return Err(Status::InvalidArg);
-            }
+            ensure(!(matches!(mode, KEY_INCLUDE_PROTOTYPES | KEY_OWN_ONLY) || !matches!(conversion, KEY_KEEP_NUMBERS | KEY_NUMBERS_TO_STRINGS)), || Status::InvalidArg)?;
             let value = env.value(value)?;
             let value = to_object(env, c, value)?;
             let keys = collect_keys(env, c, value, mode, filter, conversion)?;
@@ -355,9 +352,7 @@ node_api! {
             let target = env.value(target)?;
             let target = to_object(env, c, target)?;
             let key = env.value(key)?;
-            if !matches!(value_type(c, key)?, ValueType::String | ValueType::Symbol) {
-                return Err(Status::NameExpected);
-            }
+            ensure(!matches!(value_type(c, key)?, ValueType::String | ValueType::Symbol), || Status::NameExpected)?;
             let descriptor = c.own_property_descriptor_rooted(target, key).napi(env, c)?;
             out(result, value_type(c, descriptor)? != ValueType::Undefined)
         })

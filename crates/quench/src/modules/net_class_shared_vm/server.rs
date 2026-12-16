@@ -6,6 +6,7 @@ use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, FunctionName, Key as TableKey, plain_method_keyed};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `Server` class as the net table's member.
 const EXPORTED_SERVER: [Member; 1] = [Member::Data(Key::Name("Server"), DataValue::Capture(0))];
@@ -86,14 +87,12 @@ pub(super) fn build_class(
 
 /// Close the server when `signal` aborts (`listen({ signal })`).
 fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result<(), RootedError> {
-    if !is_abort_signal(c, signal)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!is_abort_signal(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
             c,
             signal,
             "options.signal",
             "AbortSignal",
-        )?);
-    }
+        )?)?;
     let close = get(c, server, "close")?;
     let data = c.array_rooted(&[close, server])?;
     let on_abort = c.host_function_named_with_data(

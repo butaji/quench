@@ -35,6 +35,7 @@ use super::{intrinsic, next_tick, on, put_bool, put_number, Class, Slot};
 use crate::modules::js::{arg, call_method, closure, get, is_nullish, put, Context, Outcome};
 use crate::modules::js::THIRD_ARGUMENT;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `pipeline(...streams, callback)`.
 pub(crate) fn pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -264,16 +265,14 @@ fn source(c: &mut Context<'_>, record: RootId, stream: RootId) -> Outcome {
         let options = stage_options(c, record)?;
         let undefined = c.undefined();
         let produced = c.call_rooted(stream, undefined, &[options])?;
-        if !is_iterable(c, produced, None)? {
-            return Err(errors::throw(
+        ensure(!is_iterable(c, produced, None)?, || errors::throw(
                 c,
                 StreamError::InvalidReturnValue(
                     "Iterable, AsyncIterable or Stream",
                     "source".to_owned(),
                     produced,
                 ),
-            ));
-        }
+            ))?;
         return Ok(produced);
     }
     if is_iterable(c, stream, None)?
@@ -346,16 +345,14 @@ fn stage_input(c: &mut Context<'_>, previous: RootId) -> Outcome {
 
 /// The value a reading function stage returns: an async iterable.
 fn read_output(c: &mut Context<'_>, produced: RootId, index: usize) -> Outcome {
-    if !is_iterable(c, produced, Some(true))? {
-        return Err(errors::throw(
+    ensure(!is_iterable(c, produced, Some(true))?, || errors::throw(
             c,
             StreamError::InvalidReturnValue(
                 "AsyncIterable",
                 format!("transform[{}]", index - 1),
                 produced,
             ),
-        ));
-    }
+        ))?;
     Ok(produced)
 }
 

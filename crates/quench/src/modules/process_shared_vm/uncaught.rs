@@ -3,6 +3,7 @@
 use super::*;
 use crate::host::shared_vm::operation;
 use crate::modules::js::node_state;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::shared_event_loop::ExitEventOrigin;
 
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -22,9 +23,9 @@ pub(crate) fn set_uncaught_exception_capture_callback(
         return Err(uncaught_capture_type_error(context, None)?);
     };
     let is_null = context.rooted_value(callback).is_some_and(Value::is_null);
-    if !is_null && !context.is_callable_rooted(callback)? {
-        return Err(uncaught_capture_type_error(context, Some(callback))?);
-    }
+    ensure(!(is_null && !context.is_callable_rooted(callback)?), || {
+        uncaught_capture_type_error(context, Some(callback))?
+    })?;
     let state = capture_state(context)?;
     if !is_null {
         reject_active_capture(context, state)?;
@@ -109,9 +110,9 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     let Some(callback) = args.first().copied() else {
         return Err(uncaught_capture_type_error(context, None)?);
     };
-    if !context.is_callable_rooted(callback)? {
-        return Err(uncaught_capture_type_error(context, Some(callback))?);
-    }
+    ensure(!context.is_callable_rooted(callback)?, || {
+        uncaught_capture_type_error(context, Some(callback))?
+    })?;
 
     let state = capture_state(context)?;
     let auxiliary = crate::modules::js::get(context, state, "auxiliaryCallbacks")?;

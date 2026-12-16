@@ -27,6 +27,7 @@ use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The generator a DiffieHellman uses when none is given.
 const DEFAULT_GENERATOR: u32 = 2;
@@ -153,14 +154,12 @@ pub(crate) fn diffie_hellman_constructor(
         arg(c, args, GENERATOR_ARG),
         arg(c, args, GENERATOR_ENCODING_ARG),
     );
-    if !finite_field::number_or_bytes(c, size_or_key)? {
-        return Err(errors::invalid_type(
+    ensure(!finite_field::number_or_bytes(c, size_or_key)?, || errors::invalid_type(
             c,
             size_or_key,
             "sizeOrKey",
             finite_field::GROUP_ARGUMENT_TYPES,
-        ));
-    }
+        ))?;
     let size = size_argument(c, size_or_key)?;
     let (key_encoding, generator, generator_encoding) =
         shift_generator_argument(c, key_encoding, generator, generator_encoding)?;

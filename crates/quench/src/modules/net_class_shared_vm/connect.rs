@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `callback` argument of `socket.connect(port, host, callback)`.
 const CALLBACK_ARGUMENT: usize = 2;
@@ -114,14 +115,9 @@ fn apply_connect_options(
             .rooted_value(hints)
             .and_then(|value| value.as_number())
             .is_some_and(|value| value.fract() == 0.0);
-        if !integer {
-            return Err(crate::modules::util_shared_vm::argument_value_error(
-                c,
-                hints,
-                "hints",
-                "is invalid",
-            )?);
-        }
+        ensure(!integer, || {
+            crate::modules::util_shared_vm::argument_value_error(c, hints, "hints", "is invalid")?
+        })?;
     }
     let no_delay = get(c, options, "noDelay")?;
     if !is_undefined(c, no_delay) {

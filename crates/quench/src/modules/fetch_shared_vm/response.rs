@@ -51,6 +51,7 @@ pub(crate) const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const DEFAULT_STATUS: f64 = 200.0;
 const DEFAULT_REDIRECT_STATUS: f64 = 302.0;
 use crate::modules::message_event_shared_vm::UNSIGNED_SHORT_MODULUS;
+use crate::modules::node_errors_shared_vm::ensure;
 const JSON_TYPE: &str = "application/json";
 
 const MEMBERS: [ClassMember<Member>; 16] = [
@@ -277,9 +278,7 @@ fn init_status_text(c: &mut Context<'_>, init: RootId) -> Result<String, RootedE
             || ('\u{21}'..='\u{7e}').contains(&character)
             || ('\u{80}'..='\u{ff}').contains(&character)
     });
-    if !valid_reason {
-        return Err(type_error(c, "Invalid statusText"));
-    }
+    ensure(!valid_reason, || type_error(c, "Invalid statusText"))?;
     Ok(status_text)
 }
 
@@ -290,12 +289,10 @@ fn apply_init(
     init: RootId,
     body: Option<(RootId, Option<String>)>,
 ) -> Result<(), RootedError> {
-    if !is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(
+    ensure(!(is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
             c,
             "Response constructor: Expected init (\"Argument 2\") to be an object.",
-        ));
-    }
+        ))?;
     let status = init_status(c, init)?;
     let status_text = init_status_text(c, init)?;
     let status_value = c.number(status);

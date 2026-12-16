@@ -1,6 +1,7 @@
 //! Socket options and queries: buffer sizes, TTL, multicast membership, ref and unref, the send queue and addresses.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn buffer_size(
     c: &mut Context<'_>,
@@ -10,15 +11,13 @@ pub(super) fn buffer_size(
 ) -> Outcome {
     let valid = number_option(c, size)
         .is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
-    if !valid {
-        return Err(
-            crate::modules::node_errors_shared_vm::throw_coded_type_error(
-                c,
-                crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
-                "Buffer size must be a positive integer",
-            ),
-        );
-    }
+    ensure(!valid, || {
+        crate::modules::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
+            "Buffer size must be a positive integer",
+        )
+    })?;
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
     let context = c.object_rooted()?;
@@ -106,15 +105,13 @@ pub(crate) fn set_multicast_interface(
 fn membership(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
     let handle = running_handle(c, socket)?;
     let (group, interface) = (arg(c, args, 0), arg(c, args, 1));
-    if !c.truthy_rooted(group)? {
-        return Err(
-            crate::modules::node_errors_shared_vm::throw_coded_type_error(
-                c,
-                crate::modules::codes::MISSING_ARGS,
-                "The \"multicastAddress\" argument must be specified",
-            ),
-        );
-    }
+    ensure(!c.truthy_rooted(group)?, || {
+        crate::modules::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::MISSING_ARGS,
+            "The \"multicastAddress\" argument must be specified",
+        )
+    })?;
     let status = call_method(c, handle, method, &[group, interface])?;
     check(c, status, method)?;
     Ok(c.undefined())
