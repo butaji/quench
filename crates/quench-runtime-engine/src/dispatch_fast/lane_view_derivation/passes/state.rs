@@ -76,7 +76,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
     /// The record scan's view of these facts, which fills `kept_arguments` (`Scan`).
     pub(super) fn scan<'s>(
         &'s self,
-        kept_arguments: &'s std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
+        kept_arguments: &'s quench_stack::lazy::Lazy<super::super::record_scan::FunctionKeptArguments>,
     ) -> Scan<'s, 'live> {
         Scan {
             function: self.function,

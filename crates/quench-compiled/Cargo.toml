@@ -36,6 +36,7 @@ wasmparser = "0.247"
 cranelift-object = { version = "=0.137.1", default-features = false }
 cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
 quench-regexp = { path = "../quench-regexp" }
+quench-stack = { path = "../quench-stack" }
 libc = "0.2"
 
 [lints]
