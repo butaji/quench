@@ -36,6 +36,13 @@ struct Forward {
     parameter: u16,
 }
 
+/// Both forwarding and arithmetic composition need a plain, single-result activation.
+pub(super) fn transparent(program: &ResidualProgram, body: &Solved) -> bool {
+    let f = program.function(body.source as usize);
+    body.count == Count::One && body.edge_checks.is_empty() && f.handlers.is_empty()
+        && !f.rest && f.arguments_slot.is_none() && !f.kind.is_async() && !f.kind.is_generator()
+}
+
 struct Scope<'a> {
     stage: &'a Abstract,
     program: &'a ResidualProgram,
@@ -64,11 +71,7 @@ impl Scope<'_> {
 
     fn prove(&self, body: &Solved, source: &Body<'_>) -> Option<Forward> {
         let f = self.program.function(body.source as usize);
-        if body.count != Count::One || !body.edge_checks.is_empty() || !f.handlers.is_empty()
-            || f.rest || f.arguments_slot.is_some() || f.kind.is_async() || f.kind.is_generator()
-        {
-            return None;
-        }
+        if !transparent(self.program, body) { return None }
         let end = body.before.iter().rposition(Option::is_some)?;
         // Only the entry block may supply the tail. A handler or a branch
         // could otherwise complete without entering it.
@@ -82,7 +85,7 @@ impl Scope<'_> {
             return None;
         }
         let mut input = edge.arguments.registers(&self.program.method_arguments).next()?;
-        if !row.slots[input.index()].ty.is_int32() {
+        if row.slots[input.index()].integer_range().is_none() {
             return None;
         }
         for pc in (0..end).rev() {
@@ -120,7 +123,7 @@ impl Scope<'_> {
 impl Forward {
     fn apply(self, program: &ResidualProgram, edge: Edge, row: &mut Snapshot) -> Option<()> {
         let first = edge.arguments.registers(&program.method_arguments).nth(self.parameter as usize)?;
-        if !row.slots[first.index()].ty.is_int32() {
+        if row.slots[first.index()].integer_range().is_none() {
             return None;
         }
         row.arguments = Some(Arguments::Window { first, count: 1 });

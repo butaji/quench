@@ -134,20 +134,27 @@ impl<'a> Emit<'a> {
 
 #[cfg(test)]
 mod tests {
-    use oxc_allocator::Allocator;
-    use oxc_ast_visit::VisitMut;
-    use oxc_parser::Parser;
-    use oxc_span::{SourceType, Span};
-
     use super::super::admit::admit;
     use crate::bytecode::DeclaredTypes;
+    use crate::compile::ast_visit::{
+        WalkControl,
+        mut_visit::{AstMutVisitor, MutKind, MutMask, visit_program},
+    };
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::{SourceType, Span};
 
     /// Erases every span, so that trees compare by their shape alone.
     struct Unspan;
 
-    impl<'a> VisitMut<'a> for Unspan {
-        fn visit_span(&mut self, span: &mut Span) {
+    impl<'a> AstMutVisitor<'a> for Unspan {
+        fn mask(&self) -> MutMask {
+            MutMask::of(&[MutKind::Span])
+        }
+
+        fn visit_span(&mut self, span: &mut Span) -> WalkControl {
             *span = Span::empty(0);
+            WalkControl::Continue
         }
     }
 
@@ -162,8 +169,8 @@ mod tests {
             .parse()
             .program;
         let mut unspan = Unspan;
-        unspan.visit_program(&mut lowered);
-        unspan.visit_program(&mut expected);
+        visit_program(&mut unspan, &mut lowered);
+        visit_program(&mut unspan, &mut expected);
         assert_eq!(
             format!("{:?}", lowered.body),
             format!("{:?}", expected.body)

@@ -255,6 +255,7 @@ fn void<S: NumericStage, F: ArithFrame<S>>(
         value: Value::UNDEFINED,
         ty: Type::UNDEFINED,
         string_index: None,
+        argument: None,
     };
     let (value, fact) = frame.constant(stage, undefined);
     frame.write(stage, destination, value, fact);

@@ -28,13 +28,33 @@ pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
             constant,
         } => {
             admitted_arm!(KIND, super::op_kind::kind_types::LoadConst_, {
-                let (value, fact) = frame.constant(stage, constant);
-                frame.write(stage, destination, value, fact);
-                Step::Value(value)
+                load_constant(stage, frame, destination, constant)
             })
         }
         rest => register_local_step_of::<KIND, _, _>(stage, frame, rest),
     }
+}
+
+/// Materialize either a pool literal or a binding stable for the run.
+#[inline(always)]
+fn load_constant<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: crate::bytecode::Register,
+    constant: crate::staged::Constant,
+) -> Step<S::Word, F::Control> {
+    let (value, fact) = match constant.argument {
+        None => frame.constant(stage, constant),
+        Some(index) => {
+            let name = crate::staged::GlobalName::Argument(index);
+            let Some(answer) = frame.global_name(stage, name, None) else {
+                return Step::Unresolved;
+            };
+            answer
+        }
+    };
+    frame.write(stage, destination, value, fact);
+    Step::Value(value)
 }
 
 /// The local-slot arm of `register_step_of`, and its catch-all.

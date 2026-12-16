@@ -12,6 +12,8 @@ mod readers;
 use prepared::Solution;
 mod closed;
 mod reduction;
+mod sums;
+pub use sums::ExactSum;
 pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;

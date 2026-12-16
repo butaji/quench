@@ -313,7 +313,7 @@ fn scalar_effect(effect: Effect) -> bool {
 fn scalar_read_effect(effect: Effect) -> bool {
     match effect {
         Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_)
-        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Align(_) | Effect::Trips(_)
+        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Sum(_) | Effect::Align(_) | Effect::Trips(_)
         | Effect::NumberOr { .. } | Effect::Recognize { .. } | Effect::Predicate(_) | Effect::Branch(_)
         | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_) | Effect::Math { .. }
         | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_) | Effect::Environment { .. }

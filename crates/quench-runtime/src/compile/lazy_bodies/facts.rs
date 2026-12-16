@@ -252,7 +252,7 @@ impl BodyFacts {
             facts: self,
             inside: Vec::new(),
         };
-        oxc_ast_visit::Visit::visit_program(&mut found, program);
+        crate::compile::ast_visit::visit_program(&mut found, program);
         let mut released = Released {
             bounded: true,
             reached: FxHashSet::default(),

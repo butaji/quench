@@ -56,28 +56,28 @@ impl FunctionCompiler<'_, '_> {
     /// within it, nested functions and classes included, or a direct `eval`, whose code
     /// may name `super`.
     pub(super) fn object_methods_may_reference_super(value: &ObjectExpression<'_>) -> bool {
-        use oxc_ast_visit::{Visit, walk};
-        struct SuperFinder(bool);
-        impl<'a> Visit<'a> for SuperFinder {
-            fn visit_super(&mut self, _: &oxc_ast::ast::Super) {
-                self.0 = true;
+        use crate::compile::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
+        struct SuperFinder;
+        impl<'a> AstVisitor<'a> for SuperFinder {
+            fn interests(&self) -> AstInterests {
+                AstInterests::visit(&[AstKind::CallExpression])
+                    .with_stop(AstMask::of(&[AstKind::Super]))
             }
-            fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
-                if crate::compile::early::is_direct_eval_call(call) {
-                    self.0 = true;
-                } else {
-                    walk::walk_call_expression(self, call);
-                }
-            }
-        }
-        let mut finder = SuperFinder(false);
-        for property in &value.properties {
-            if let ObjectPropertyKind::ObjectProperty(property) = property
-                && (property.method || property.kind != PropertyKind::Init)
-            {
-                finder.visit_expression(&property.value);
+
+            fn visit_call_expression(
+                &mut self,
+                call: &oxc_ast::ast::CallExpression<'a>,
+            ) -> WalkControl {
+                WalkControl::stop_if(crate::compile::early::is_direct_eval_call(call))
             }
         }
-        finder.0
+        value.properties.iter().any(|property| {
+            matches!(
+                property,
+                ObjectPropertyKind::ObjectProperty(property)
+                    if (property.method || property.kind != PropertyKind::Init)
+                        && ast_visit::visit_expression(&mut SuperFinder, &property.value)
+            )
+        })
     }
 }

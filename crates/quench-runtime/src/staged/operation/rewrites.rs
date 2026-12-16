@@ -81,8 +81,6 @@ impl<W, P> Operation<W, P> {
     /// abstract projection decided completely.
     #[cfg(not(stencil_build))]
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
-        use crate::staged::numeric::{ArithmeticOperation, NumberOperation};
-        use crate::staged::Invocation;
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
             (Self::Move { destination, source }, Some(Effect::Environment { slot, write: true, .. })) => {
@@ -95,6 +93,21 @@ impl<W, P> Operation<W, P> {
                 destination: site.result,
                 constant: Constant::text(index),
             },
+            (op, effect) => op.constant_effect(effect),
+        }
+    }
+
+    #[cfg(not(stencil_build))]
+    fn constant_effect(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
+        use crate::staged::numeric::{ArithmeticOperation, NumberOperation};
+        use crate::staged::Invocation;
+        use crate::staged::abstract_frame::Effect;
+        match (self, effect) {
+            (Self::LoadConst { destination, .. }, Some(Effect::Input(crate::staged::abstract_host::Input::FixedArgument(index)))) => {
+                let mut constant = Constant::untyped(crate::Value::UNDEFINED);
+                constant.argument = Some(index);
+                Self::LoadConst { destination, constant }
+            }
             (
                 Self::LoadConst { destination, .. }
                 | Self::LoadCapture { destination, .. }
@@ -103,6 +116,16 @@ impl<W, P> Operation<W, P> {
                 | Self::Call(CallOperation::Site(Invocation { result: destination, .. })),
                 Some(Effect::Constant(value)),
             ) => Self::LoadConst { destination, constant: Constant::untyped(value) },
+            (op, effect) => op.value_effect(effect),
+        }
+    }
+
+    #[cfg(not(stencil_build))]
+    fn value_effect(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
+        use crate::staged::numeric::{ArithmeticOperation, NumberOperation};
+        use crate::staged::Invocation;
+        use crate::staged::abstract_frame::Effect;
+        match (self, effect) {
             (
                 Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
                 | Self::Call(CallOperation::Site(Invocation { result: destination, .. }))
@@ -111,13 +134,7 @@ impl<W, P> Operation<W, P> {
                 | Self::LoadEnvLocal { destination, .. } | Self::LoadLocalPlain { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
-            (Self::LoadConst { destination, .. } | Self::Move { destination, .. }, Some(Effect::Align(start))) => {
-                Self::Number(start.operation(destination))
-            }
-            (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
-                edge.trips = Some(count);
-                Self::CountedLoop(edge)
-            }
+            (Self::Call(CallOperation::Site(site)), Some(Effect::Sum(sum))) => Self::Number(sum.operation(site.result)),
             (op, effect) => op.control_effect(effect),
         }
     }
@@ -126,6 +143,13 @@ impl<W, P> Operation<W, P> {
     fn control_effect(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
+            (Self::LoadConst { destination, .. } | Self::Move { destination, .. }, Some(Effect::Align(start))) => {
+                Self::Number(start.operation(destination))
+            }
+            (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
+                edge.trips = Some(count);
+                Self::CountedLoop(edge)
+            }
             (Self::JumpIf { register, taken, .. }, Some(Effect::Predicate(dst))) if register == dst => {
                 Self::JumpIf { register, taken, truth: TruthRule::Coercive }
             }

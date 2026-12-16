@@ -4,6 +4,19 @@ use super::*;
 
 use crate::bytecode::{ControlFlowLayout, InstructionField};
 
+// Qualify paths here so downstream callbacks need no imports.
+macro_rules! fused_pairs {
+    ($d:tt; $(($a:ident, $b:ident)),+ $(,)?) => {
+        /// Invoke a callback with every pair of opcode paths in FUSED_ROWS order.
+        #[macro_export]
+        macro_rules! with_fused_rows {
+            ($d callback:ident) => {
+                $d callback!($(($crate::bytecode::Op::$a, $crate::bytecode::Op::$b)),+,)
+            };
+        }
+    };
+}
+
 #[macro_use]
 #[path = "fused_pairs.rs"]
 mod fused_pairs;

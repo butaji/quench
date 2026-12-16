@@ -1,7 +1,6 @@
 //! Call-site descriptions read from one function's text, for an error raised before its
 //! source's call sites are frozen.
 use super::{CallFinder, CallSites, frozen_call_sites};
-use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::SourceType;
 
@@ -103,7 +102,7 @@ fn parse_padded_calls(
         comments: &parsed.program.comments,
         found: CallSites::new(),
     };
-    finder.visit_program(&parsed.program);
+    crate::compile::ast_visit::visit_program(&mut finder, &parsed.program);
     Some(finder.found.into_values().collect())
 }
 
@@ -181,7 +180,7 @@ fn holding_call_sites(
         found: CallSites::new(),
     };
     for statement in holding {
-        finder.visit_statement(statement);
+        crate::compile::ast_visit::visit_statement(&mut finder, statement);
     }
     (!finder.found.is_empty()).then(|| finder.found.into_values().collect())
 }

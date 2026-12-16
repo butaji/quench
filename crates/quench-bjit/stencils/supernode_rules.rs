@@ -18,9 +18,8 @@
 //! miner's `PlaceTable::variants` estimates) fits the budgets below. The evidence of each entry is
 //! its row in the miner's JSON (`pattern`, `static_sites`, `dynamic`, `dispatches_saved`); an entry
 //! whose row is absent or ranked below the budget line is removed, never kept for its own sake.
-//! The library checks family names against the runtime's opcode table. The generator checks each
-//! entry's record is a `FUSED_ROWS` pair (`fused_pairs.rs`)
-//! whose rows its labels instantiate.
+//! The library checks opcode names and the pair each pattern instantiates
+//! against the runtime catalogs.
 //!
 //! Variants. Only int32 speculating rows over pinned registers (and an immediate) are built;
 //! the place sets are the data below. A variant exists only where the stitcher can use it:
@@ -81,36 +80,18 @@ impl Family {
     }
 }
 
-/// The kinds of one family: each operation's kind, paired with each symbol its operator codes are written as.
-fn kinds_of<F: RowKind + Copy>(
-    all: &'static [F],
-    symbols: fn(F) -> &'static [&'static str],
-) -> impl Iterator<Item = (&'static str, u8)> {
-    all.iter().flat_map(move |&operation| {
-        symbols(operation).iter().map(move |&symbol| (symbol, operation.row_kind()))
-    })
-}
-
-/// JavaScript operator symbols and the kind that computes them: each operation's kind, over the symbols its runtime row names.
-fn operator_kinds() -> Vec<(&'static str, u8)> {
-    kinds_of(NumberRelation::ALL, NumberRelation::symbols)
-        .chain(kinds_of(NumberArithmetic::ALL, NumberArithmetic::symbols))
-        .chain(kinds_of(NumberBitwise::ALL, NumberBitwise::symbols))
-        .collect()
-}
-
-/// The library code of the row a Number operation computes (`number_row_kinds!`).
-trait RowKind {
-    fn row_kind(self) -> u8;
-}
-
+// Project the runtime's symbols directly to row codes, including aliases.
+// Matching the operation keeps the mapping exhaustive when a family grows.
 macro_rules! row_kinds {
     ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
-        $(impl RowKind for $operation {
-            fn row_kind(self) -> u8 {
-                match self { $(Self::$variant => $code),+ }
-            }
-        })+
+        fn kind_of(operator: &str) -> Option<u8> {
+            $(for &op in $operation::ALL {
+                if op.symbols().contains(&operator) {
+                    return Some(match op { $($operation::$variant => $code),+ });
+                }
+            })+
+            None
+        }
     };
 }
 number_row_kinds!(row_kinds);
@@ -246,35 +227,39 @@ pub fn feeds_of(text: &str) -> Option<Vec<Operand>> {
 /// A validated chain. Its links are implicit in row order.
 pub type Shape = [Key; NODES];
 
-fn kind_of(operator: &str) -> Option<u8> {
-    operator_kinds()
-        .into_iter()
-        .find(|(symbol, _)| *symbol == operator)
-        .map(|(_, kind)| kind)
-}
-
 /// The opcode name of one rendered label: `Name` or `Name(operator)`.
 pub fn opcode_of_label(label: &str) -> &str {
     label.split_once('(').map_or(label, |(name, _)| name)
 }
 
-/// The key of one rendered label: `Name` or `Name(operator)`, where `Name` is an opcode of `families`.
-fn key_of_label(label: &str, families: &[(&str, Family)]) -> Option<Key> {
-    let (name, operator) = match label.split_once('(') {
-        Some((name, rest)) => (name, Some(rest.strip_suffix(')')?)),
-        None => (label, None),
-    };
-    let family = families.iter().find(|(opcode, _)| *opcode == name)?.1;
-    match (family, operator) {
-        (Family::Index, None) => Some(Key::Heap(INDEX_ROW)),
-        (Family::Branch, Some(operator)) => kind_of(operator)
-            .filter(|&kind| is_compare(kind))
-            .map(Key::Number),
-        (Family::Value, Some(operator)) => kind_of(operator)
-            .filter(|&kind| !is_compare(kind))
-            .map(Key::Number),
-        _ => None,
+/// Resolve each label once. The generator retains its row, the runtime needs only the key.
+pub(crate) fn parse_with<R>(
+    pattern: &str,
+    resolve: impl Fn(&str) -> Option<(Family, R)>,
+) -> Option<(Shape, [R; NODES])> {
+    let (labels, links) = pattern.rsplit_once(LINKS_OPEN)?;
+    let mut links = links.strip_suffix(LINKS_CLOSE)?.split(LINK_SEPARATOR).filter(|s| !s.is_empty());
+    if link_of(links.next()?)? != (0, 1) || links.next().is_some() {
+        return None;
     }
+    let mut labels = labels.split(LABEL_SEPARATOR).map(|label| {
+        let name = opcode_of_label(label);
+        let operator = match &label[name.len()..] {
+            "" => None,
+            suffix => Some(suffix[1..].strip_suffix(')')?),
+        };
+        let (family, row) = resolve(name)?;
+        let key = match (family, operator) {
+            (Family::Index, None) => Key::Heap(INDEX_ROW),
+            (Family::Branch, Some(op)) => Key::Number(kind_of(op).filter(|&kind| is_compare(kind))?),
+            (Family::Value, Some(op)) => Key::Number(kind_of(op).filter(|&kind| !is_compare(kind))?),
+            _ => return None,
+        };
+        Some((key, row))
+    });
+    let (a, first) = labels.next()??;
+    let (b, second) = labels.next()??;
+    labels.next().is_none().then_some(([a, b], [first, second]))
 }
 
 fn link_of(text: &str) -> Option<(usize, usize)> {
@@ -286,25 +271,9 @@ fn link_of(text: &str) -> Option<(usize, usize)> {
 /// cannot build (an opcode with no family, an op or operator it has no row for, or not a chain of
 /// `NODES` rows).
 pub fn parse(pattern: &str, families: &[(&str, Family)]) -> Option<Shape> {
-    let (labels, links) = pattern.rsplit_once(LINKS_OPEN)?;
-    let links = links.strip_suffix(LINKS_CLOSE)?;
-    let keys = labels
-        .split(LABEL_SEPARATOR)
-        .map(|label| key_of_label(label, families))
-        .collect::<Option<Vec<_>>>()?;
-    let links = links
-        .split(LINK_SEPARATOR)
-        .filter(|text| !text.is_empty())
-        .map(link_of)
-        .collect::<Option<Vec<_>>>()?;
-    let chain = links
-        .iter()
-        .enumerate()
-        .all(|(at, link)| *link == (at, at + 1));
-    if !chain || links.len() + 1 != NODES {
-        return None;
-    }
-    keys.try_into().ok()
+    parse_with(pattern, |name| {
+        families.iter().find(|(opcode, _)| *opcode == name).map(|&(_, family)| (family, ()))
+    }).map(|(shape, _)| shape)
 }
 
 /// The hole roles a row reads through, as a bit mask: a place below `PIN` is a frame slot, an
@@ -329,72 +298,77 @@ fn read_roles(kind: u8) -> u8 {
     }
 }
 
-/// Every combination of one place from each set.
-fn product(sets: &[&[u8]]) -> Vec<Vec<u8>> {
-    sets.iter().fold(vec![Vec::new()], |rows, set| {
-        rows.iter()
-            .flat_map(|row| {
-                set.iter()
-                    .map(move |&place| [row.as_slice(), &[place]].concat())
-            })
-            .collect()
-    })
+/// Places available to operands other than the pin joining the rows.
+fn available(places: &[u8], pin: u8) -> impl Iterator<Item = u8> {
+    places.iter().copied().filter(move |&place| place != pin)
 }
 
-/// The two rows of one choice (value between, first operands, the second row's other operand
-/// and destination), or `None` where the choice has no use: the value between the rows shares a
-/// place with another operand, or the rows read the same hole role.
-fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[Node; NODES]> {
-    let &[between, a, b, other, dst] = choice else {
-        return None;
-    };
-    let (Key::Number(kind), false) = (shape[NODES - 1], [a, b, other, dst].contains(&between))
-    else {
-        return None;
-    };
-    let first = match shape[0] {
-        Key::Number(kind) => Node::Number(canonical((kind, between, a, b, true))),
-        Key::Heap(heap) => Node::Heap(heap_canonical((heap, entry, between, a, b))),
-    };
-    let (x, y) = if feed == Operand::A {
-        (between, other)
-    } else {
-        (other, between)
-    };
-    let second = Node::Number(canonical((kind, dst, x, y, true)));
-    (roles(&first) & roles(&second) == 0).then_some([first, second])
+/// Canonicalize each producer once for all consumers of its result.
+fn producers(head: Key, first: NodePlaces, pin: u8, rows: &mut Vec<(Node, u8)>) {
+    rows.clear();
+    for entry in [false, true] {
+        if first.entry & entry_bit(entry) == 0 {
+            continue;
+        }
+        for a in available(first.a, pin) {
+            for b in available(first.b, pin) {
+                let row = match head {
+                    Key::Number(op) => Node::Number(canonical((op, pin, a, b, true))),
+                    Key::Heap(op) => Node::Heap(heap_canonical((op, entry, pin, a, b))),
+                };
+                rows.push((row, roles(&row)));
+            }
+        }
+    }
+}
+
+/// Bind the shared pin before choosing places. The two rows can then
+/// compose exactly when their hole roles are disjoint.
+fn compose(
+    found: &mut BTreeSet<[Node; NODES]>,
+    node: &Supernode<'_, impl AsRef<[Operand]>>,
+    [head, tail]: Shape,
+) {
+    let Key::Number(kind) = tail else { return };
+    let [first, second] = node.places;
+    let mut rows = Vec::new();
+    for &pin in first.dst {
+        producers(head, first, pin, &mut rows);
+        for &feed in node.feeds.as_ref() {
+            let others = if feed == Operand::A { second.b } else { second.a };
+            for other in available(others, pin) {
+                let (a, b) = match feed {
+                    Operand::A => (pin, other),
+                    Operand::B => (other, pin),
+                };
+                for dst in available(second.dst, pin) {
+                    let consumer = Node::Number(canonical((kind, dst, a, b, true)));
+                    let used = roles(&consumer);
+                    for &(producer, occupied) in &rows {
+                        if occupied & used == 0 {
+                            found.insert([producer, consumer]);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Every row pair a supernode instantiates.
 pub fn variants(supernode: &Supernode<'_, impl AsRef<[Operand]>>, shape: &Shape) -> BTreeSet<[Node; NODES]> {
-    let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
-    for &feed in supernode.feeds.as_ref() {
-        let other = if feed == Operand::A {
-            second.b
-        } else {
-            second.a
-        };
-        for entry in [false, true]
-            .into_iter()
-            .filter(|&entry| first.entry & entry_bit(entry) != 0)
-        {
-            for choice in product(&[first.dst, first.a, first.b, other, second.dst]) {
-                found.extend(rows_of(shape, feed, entry, &choice));
-            }
-        }
-    }
+    compose(&mut found, supernode, *shape);
     found
 }
 
 /// Every supernode stencil the list holds, once.
 pub fn instances(entries: &[(Supernode<'_, impl AsRef<[Operand]>>, Shape)]) -> Vec<[Node; NODES]> {
-    entries
-        .iter()
-        .flat_map(|(supernode, shape)| variants(supernode, shape))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    let mut found = BTreeSet::new();
+    for (node, shape) in entries {
+        compose(&mut found, node, *shape);
+    }
+    found.into_iter().collect()
 }
 
 /// Single rows keep their library symbol. Compositions name the ordered rows.

@@ -13,6 +13,8 @@ pub struct Constant {
     /// A literal whose address is assigned only when materializing the program: the set's text id of its text.
     /// The stencil build has no string constants.
     pub string_index: Option<TextId>,
+    /// A run-invariant host binding. Its value is supplied at entry, never baked into code.
+    pub(in crate::staged) argument: Option<u32>,
 }
 
 impl Constant {
@@ -41,6 +43,7 @@ impl Constant {
             value: crate::Value::UNDEFINED,
             ty: Type::language(crate::ValueType::String),
             string_index: Some(text),
+            argument: None,
         }
     }
 
@@ -48,7 +51,7 @@ impl Constant {
     #[inline]
     pub fn immediate(self) -> Option<crate::Value> {
         let text = Type::language(crate::ValueType::String);
-        (!self.ty.is_subtype(text)).then_some(self.value)
+        (self.argument.is_none() && !self.ty.is_subtype(text)).then_some(self.value)
     }
 
     /// A constant whose type the stage does not keep.
@@ -58,6 +61,7 @@ impl Constant {
             value,
             ty: Type::ANY,
             string_index: None,
+            argument: None,
         }
     }
 }
