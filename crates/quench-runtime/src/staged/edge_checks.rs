@@ -148,7 +148,7 @@ enum Relation {
 /// which the build holds whole and no word test decides.
 fn possible_languages(rep: ClosedRep) -> Option<u16> {
     Some(match rep {
-        ClosedRep::Int32 | ClosedRep::Float64 => NUMBER,
+        ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Tagged => NUMBER,
         ClosedRep::Optional | ClosedRep::MaybeNumber => ABSENTABLE,
         ClosedRep::Byte => BOOLEAN,
         ClosedRep::MaybeByte => BOOLEAN | NULL | UNDEFINED,
