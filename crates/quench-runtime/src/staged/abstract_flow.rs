@@ -295,6 +295,7 @@ impl<'a> Flow<'a> {
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
+            self.initial_field(pc, frame);
             if let Some(Some(row)) = self.before.get(pc)
                 && let Some((store, dst)) = reaching.step(self.stage.get_mut(), pc, self.code[pc], row)
             {
@@ -306,6 +307,19 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame) {
+        if self.code[pc].op() != crate::bytecode::Op::GetField || pc == 0 || self.blocks.leaders.contains(pc) {
+            return;
+        }
+        let Some((_, _, calls)) = &self.program else { return };
+        let Some(rows) = self.before.get(pc - 1..=pc) else { return };
+        if !self.stage.get_mut().escaped()
+            && let Some(dst) = calls.missing(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows) {
+            frame.slots[dst.index()] = super::abstract_objects::undefined();
+            frame.present = None;
+        }
     }
 
     /// Clears what the previous instruction proved about the frame, records the entry facts of

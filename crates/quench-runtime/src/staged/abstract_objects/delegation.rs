@@ -341,3 +341,13 @@ impl Abstract {
             .then_some(ELEMENTS)
     }
 }
+
+impl Abstract {
+    pub(in crate::staged) fn initially_absent(&mut self, base: Slot, site: Site, atom: Atom) -> bool {
+        if self.private_literal(site).is_none() { return false }
+        let Some(parent) = self.objects.links.get(&site).copied() else { return true };
+        self.has_field(base.value, LINK) && self.plain_table(parent).is_some_and(|at| {
+            !self.objects.links.contains_key(&at) && self.own(at, atom) == Slot::UNSET
+        })
+    }
+}

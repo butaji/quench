@@ -571,3 +571,20 @@ fn assignment_keeps_observable_builders_and_aliases() {
         if needle == "total = total" { assert!(!folded(10), "{source}"); }
     }
 }
+
+#[test]
+fn guarded_assignment_respects_inherited_storage_and_control_flow() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_init.lua");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
+        ("v.storage == nil", "i == 1", false),
+        ("total = total", "v.storage.n = 7 total = total", false),
+    ] {
+        let source = lua.replace("(10)", "(20)").replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let capacity = effects(root).any(|r| matches!(r, Effect::Constant(n) if n.as_int() == Some(20)));
+        assert_eq!(capacity, folded, "{source}");
+    }
+}

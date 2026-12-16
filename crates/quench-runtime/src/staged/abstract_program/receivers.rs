@@ -7,6 +7,7 @@ use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::Site;
 use super::Slot;
 
+#[derive(PartialEq)]
 pub(super) struct Initializer {
     site: Site,
     parent: Site,

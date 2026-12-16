@@ -30,11 +30,11 @@ pub(in crate::staged) struct Readers {
     pub(super) pending: BitSet,
 }
 
-/// Retain the instruction only while there is exactly one explicit
-/// reader. Implicit consumers and joins require the full dependency.
+/// Retire a subscription only when every explicit use has disappeared.
+/// Implicit consumers keep the full dependency.
 struct Subscription {
     bodies: BitSet,
-    sole: Option<(usize, usize)>,
+    points: Uses,
 }
 
 impl Abstract {
@@ -47,11 +47,9 @@ impl Abstract {
                     .entry(location)
                     .or_insert_with(|| Subscription {
                         bodies: BitSet::default(),
-                        sole: point,
+                        points: Uses::None,
                     });
-            if readers.sole != point {
-                readers.sole = None;
-            }
+            readers.points.record(point);
             readers.bodies.insert_growing(index);
         }
     }
@@ -194,11 +192,7 @@ impl Readers {
 
     pub(super) fn retire_read(&mut self, site: Site, atom: Atom, point: (usize, usize)) {
         let key = Location::Field(site, atom);
-        if self
-            .by_location
-            .get(&key)
-            .is_some_and(|read| read.sole == Some(point))
-        {
+        if self.by_location.get_mut(&key).is_some_and(|r| r.points.retire(point)) {
             self.by_location.remove(&key);
         }
     }
@@ -209,5 +203,38 @@ impl Readers {
             .into_iter()
             .filter_map(|key| self.by_location.get(&key))
             .flat_map(|set| set.bodies.iter())
+    }
+}
+
+type Point = (usize, usize);
+
+/// Bounded witness for a single read or a guard followed by a read.
+/// Overflow and implicit observers retain the subscription permanently.
+enum Uses {
+    None,
+    One(Point),
+    Pair(Point, Point),
+    Shared,
+}
+
+impl Uses {
+    fn record(&mut self, point: Option<Point>) {
+        let Some(at) = point else { *self = Self::Shared; return };
+        match *self {
+            Self::None => *self = Self::One(at),
+            Self::One(a) if a != at => *self = Self::Pair(a, at),
+            Self::Pair(a, b) if a != at && b != at => *self = Self::Shared,
+            _ => {}
+        }
+    }
+
+    fn retire(&mut self, at: Point) -> bool {
+        match *self {
+            Self::One(a) => return a == at,
+            Self::Pair(a, b) if a == at => *self = Self::One(b),
+            Self::Pair(a, b) if b == at => *self = Self::One(a),
+            _ => {}
+        }
+        false
     }
 }
