@@ -8,6 +8,9 @@ use std::{
 };
 use syn::{Attribute, Ident, Item, Meta, Token, punctuated::Punctuated};
 
+/// Relative to the stencil root, as rustc spells it in dep-info.
+pub(super) const ROW_BINDINGS: &str = "../../quench-runtime/src/staged/stencil_rows";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     Fixed,
@@ -126,7 +129,8 @@ impl Selection {
     pub(super) fn new(files: &mut Sources) -> Self {
         let mut selected = Self::default();
         let root = manifest_dir().join(SOURCE);
-        for path in [&root.with_file_name("staged_root.rs"), &root] {
+        let rows = root.with_file_name(ROW_BINDINGS).with_extension("rs");
+        for path in [&root.with_file_name("staged_root.rs"), &root, &rows] {
             for item in declarations(files, path) {
                 selected.register(path, item);
             }
@@ -155,18 +159,13 @@ impl Selection {
         selected
     }
 
-    /// No gate can remove a dependency before the first conditional path.
+    /// Fold every unconditional input once, even when a gated runtime
+    /// module sorts before most of the shared staged sources.
     pub(super) fn split(
         &self,
         mut all: BTreeSet<PathBuf>,
     ) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
-        let tail = self
-            .0
-            .iter()
-            .map(|(_, path)| path)
-            .min()
-            .map(|first| all.split_off(first))
-            .unwrap_or_default();
+        let tail = self.0.iter().filter_map(|(_, path)| all.take(path)).collect();
         (all, tail)
     }
 
@@ -256,4 +255,24 @@ fn every_projection_keeps_unknown_dependencies() {
     for family in [Family::Wasm, Family::Regexp] {
         assert_eq!(selection.project(family, &all), all.iter().collect());
     }
+}
+
+#[test]
+fn stencil_bindings_follow_their_family() {
+    use super::library::ADD;
+    let selection = Selection::new(&mut Sources::new());
+    let rows = manifest_dir().join(SOURCE).with_file_name(ROW_BINDINGS);
+    let heap = ["heap", "elements", "environment", "keys", "values"]
+        .map(|name| rows.join(format!("{name}.rs")));
+    let flow = rows.join("flow.rs");
+    let property = rows.join("property.rs");
+    let mut all = BTreeSet::from(heap.clone());
+    all.extend([flow.clone(), property.clone()]);
+    let (common, tail) = selection.split(all);
+    assert_eq!(common, BTreeSet::from([property]));
+    let numeric = Family::number(ADD);
+    assert_eq!(selection.project(numeric, &tail), BTreeSet::from([&flow]));
+    assert_eq!(selection.project(Family::heap(), &tail), heap.iter().collect());
+    assert_eq!(selection.project(numeric.join(Family::heap()), &tail), tail.iter().collect());
+    assert!(selection.project(Family::Call, &tail).is_empty());
 }

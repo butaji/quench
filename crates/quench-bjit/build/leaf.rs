@@ -18,6 +18,7 @@ enum Scope {
 impl Scope {
     fn of(root: &Path, path: &Path) -> Option<Self> {
         let local = path.strip_prefix(root).ok()?;
+        let local = local.strip_prefix(crate::selection::ROW_BINDINGS).unwrap_or(local);
         if local.extension()? != "rs"
             || !local
                 .components()
@@ -99,8 +100,8 @@ impl Proofs {
 fn residual(bytes: &[u8]) -> Option<u128> {
     use syn::parse::Parser;
     let text = std::str::from_utf8(bytes).ok()?;
-    // Only pay for an item parse in modules with inline rows and children.
-    if !text.contains("mod ") || !text.contains("#[inline") {
+    // Mixed modules can also hold staged rows with a conditional inline policy.
+    if !(text.contains("mod ") && text.contains("#[inline") || text.contains("#[cfg_attr")) {
         return None;
     }
     project.parse_str(text).ok()
@@ -141,7 +142,7 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
     };
     // These common open forms can only veto reuse. The token check remains
     // authoritative for other spellings and nested syntax.
-    if ["#[derive", "#[path", "#[cfg", "macro_rules!"]
+    if ["#[derive", "#[path", "#[cfg(", "macro_rules!"]
         .iter()
         .any(|s| text.contains(s))
     {
@@ -188,8 +189,9 @@ fn punct(token: &TokenTree, ch: char) -> bool {
 }
 
 fn inert(stream: TokenStream) -> bool {
-    let mut tokens = stream.into_iter();
+    let mut tokens = stream.clone().into_iter();
     match tokens.next() {
+        Some(TokenTree::Ident(id)) if id == "cfg_attr" => conditional_inline(stream),
         Some(TokenTree::Ident(id)) if id == "doc" => {
             tokens.next().is_some_and(|t| punct(&t, '='))
                 && matches!(tokens.next(), Some(TokenTree::Literal(_)))
@@ -202,6 +204,19 @@ fn inert(stream: TokenStream) -> bool {
     }
 }
 
+/// A conditional inline hint cannot add inputs. Keep every other conditional
+/// attribute open, including additional attributes after the hint.
+fn conditional_inline(stream: TokenStream) -> bool {
+    use syn::{Meta, MetaList, Token, punctuated::Punctuated};
+    let Ok(attr) = syn::parse2::<MetaList>(stream) else {
+        return false;
+    };
+    let Ok(args) = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+        return false;
+    };
+    args.len() == 2 && args[1].path().is_ident("inline") && local(attr.tokens, Scope::Plain)
+}
+
 #[test]
 fn expansion_and_external_modules_require_discovery() {
     for source in [
@@ -212,6 +227,9 @@ fn expansion_and_external_modules_require_discovery() {
         "fn f() { other::dispatch_static!(); }",
         "#[doc = include_str!(\"x\")] fn f() {}",
         "#[derive(Custom)] struct S;",
+        "#[cfg_attr(test, custom)] fn f() {}",
+        "#[cfg_attr(test, inline, custom)] fn f() {}",
+        "#[cfg_attr(test, inline(include_str!(\"x\")))] fn f() {}",
         "macro_rules! make { () => {} }",
         "fn broken(",
     ] {
@@ -243,6 +261,11 @@ fn proofs_bind_the_source_and_lexical_scope() {
         loaded.dependency(root, &math, edge, fnv128_bytes(FNV128_OFFSET_BASIS, edge)),
         0
     );
+    let staged = root.join("../../quench-runtime/src/staged/stencil_rows/flow.rs");
+    let inline = b"#[cfg_attr(not(quench_unoptimized), inline(always))] fn f() {}";
+    let proof = |bytes: &[u8]| fnv128_bytes(FNV128_OFFSET_BASIS, bytes);
+    assert_eq!(loaded.dependency(root, &staged, inline, proof(inline)), 0);
+    assert_ne!(loaded.dependency(root, &staged, edge, proof(edge)), 0);
     assert!(Scope::of(root, &root.join("../other.rs")).is_none());
     assert!(Scope::of(root, &root.join("input.txt")).is_none());
     fs::write(out.join(RECORD), b"torn").unwrap();
