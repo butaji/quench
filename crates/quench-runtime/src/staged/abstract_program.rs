@@ -20,7 +20,7 @@ mod scalarize;
 mod forward;
 mod fresh;
 mod method;
-pub(super) use method::{EntryPath, Origin, Post, entry as entry_field, nested as nested_field};
+pub(super) use method::{Readback, EntryPath, Origin, Post, entry as entry_field, nested as nested_field};
 mod reaching;
 pub(super) use reaching::Reaching;
 mod payload;

@@ -937,6 +937,28 @@ fn vector_size_index_across_depths() {
 }
 
 #[test]
+fn vector_size_readback_across_depths() {
+    check_first_index!("vector_size_readback", 0, 9);
+    check_store_observers(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_readback.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_readback.lua"),
+    );
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_readback.js");
+    let mismatch = source.replace("+ this.storage[this.last_idx]", "+ this.storage[this.first_idx]");
+    for (text, forwarded) in [(source, true), (mismatch.as_str(), false)] {
+        let program = Engine::specialize_module(text, "readback.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let body = solved[1].as_ref().unwrap();
+        let pc = program.function(1).instructions()
+            .position(|ins| ins.op() == quench_runtime::bytecode::Op::GetIndex).unwrap();
+        let effect = body.before[pc].as_ref().and_then(|r| r.effect);
+        assert_eq!(matches!(effect, Some(Effect::Constant(_))), forwarded, "{effect:?}");
+    }
+}
+
+#[test]
 fn counted_field_uses_the_seed_and_signed_stride() {
     for (source, function) in [
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),

@@ -16,6 +16,7 @@ pub(in crate::staged) struct Origin {
 }
 
 mod elements;
+pub(in crate::staged) use elements::Readback;
 pub(super) use elements::discard_unread;
 mod post;
 pub(in crate::staged) use post::Post;

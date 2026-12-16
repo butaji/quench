@@ -298,7 +298,10 @@ impl super::super::Flow<'_> {
             if self.code[store].op() != Op::SetIndex { return None }
             store + 1
         } else { pc };
-        let &[read, update, write, exit] = self.code.get(at..at + 4)? else { return None };
+        let read = *self.code.get(at)?;
+        let repeated = crate::staged::abstract_program::Readback::at(self.code, at);
+        let arithmetic = at + if repeated.is_some() { 4 } else { 1 };
+        let &[update, write, exit] = self.code.get(arithmetic..arithmetic + 3)? else { return None };
         let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
         if at != pc {
             let FieldLookup::Atom { atom: key, base: owner, .. } = self.code[pc].field_lookup()? else { return None };
@@ -311,14 +314,14 @@ impl super::super::Flow<'_> {
         };
         if write.atom_index() != atom { return None }
         let Operation::Number(NumberOperation::Arithmetic(add)) =
-            decoded((update, &self.code[at + 2..]), self.context, false, None)? else { return None };
+            decoded((update, &self.code[arithmetic + 1..]), self.context, false, None)? else { return None };
         if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
-            || write.register_a() != add.destination || add.right.constant_index().is_none()
+            || write.register_a() != add.destination
             || receiver.is_some_and(|r| [read.register_a(), add.destination].contains(&r))
         { return None }
         let (_, _, calls) = self.program.as_ref()?;
         let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
-            && self.code.get(at + 4)?.op() == Op::Return);
+            && self.code.get(arithmetic + 3)?.op() == Op::Return);
         let (seed, visits) = if (at == 0 || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
                 self.stage.get_mut(), &self.code[..at], &self.before[..=pc], &frame.stored,
@@ -334,7 +337,15 @@ impl super::super::Flow<'_> {
             (seed, visits)
         };
         let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
-        let changes = frame.operand_slot(add.right)?.ty.int_range()?.multiply(IntRange::singleton(sign))?;
+        let delta = match repeated {
+            Some(path) if at == 4 && add.right.register_index()? == path.destination => {
+                let index = crate::staged::meaning_facts::loaded_constant_index(path.value)?;
+                IntRange::singleton(self.context.constant(index)?.immediate()?.as_int()?)
+            }
+            None if add.right.constant_index().is_some() => frame.operand_slot(add.right)?.ty.int_range()?,
+            _ => return None,
+        };
+        let changes = delta.multiply(IntRange::singleton(sign))?;
         let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
         Some((self.code[pc].register_a(), Slot::of_ints(prior)))
     }

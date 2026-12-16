@@ -1,6 +1,6 @@
 //! An indexed effect can leave a method only through a proven child of
 //! its receiver. Site equality alone does not establish that ownership.
-use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Snapshot, Solved, Store, WideInstruction, views};
+use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
 use super::leaf::Definition;
 
@@ -223,6 +223,21 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             let start = if last > 0 && source.code[last].op() == Op::GetField
                 && source.code[last].register_a() == ins.register_c() { last - 1 } else { last };
             let Some(write) = ChildWrite::prove(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
+            let load = pc + 4;
+            if start + 3 == pc && load < source.code.len()
+                && let Some((_, slot)) = Readback::forward(stage, &source.code, &body.before, &body.leaders, load)
+                && let Some(value) = super::super::fresh::exact_int(slot)
+                && let Some((field, _)) = write.key
+                && matches!(body.before[load].as_ref().and_then(|r| r.effect), Some(Effect::Element { write: None, .. }))
+                && (load-2..load).all(|at| source.dead_at(program, body.source, load + 1, source.code[at].register_a()))
+            {
+                for (at, atom) in [(load-2, write.atom), (load-1, field)] {
+                    body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
+                    solution.readers.retire_read(write.parent, atom, (index, at));
+                }
+                body.before[load].as_mut().unwrap().effect = Some(Effect::Constant(value));
+                solution.readers.retire_read(write.child, ELEMENTS, (index, load));
+            }
             if (start+1..=pc).any(|at| body.leaders.contains(at))
                 || solution.readers.observers(write.child, ELEMENTS).next().is_some()
                 || !source.dead_at(program, body.source, pc + 1, write.register)
@@ -237,5 +252,55 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
             solution.readers.retire_read(write.parent, write.atom, (index, start));
         }
+    }
+}
+
+/// A repeated own-field path identifies the same element even when its
+/// integer key varies between visits. The entire interval must be straight
+/// line and the child must be distinct from the receiver supplying the key.
+pub(in crate::staged) struct Readback {
+    pub(in crate::staged) destination: Register,
+    pub(in crate::staged) value: WideInstruction,
+}
+
+impl Readback {
+    pub(in crate::staged) fn at(code: &[WideInstruction], at: usize) -> Option<Self> {
+        use crate::bytecode::{FieldBase, FieldLookup};
+        let rows = code.get(at.checked_sub(4)?..at + 4)?;
+        let &[base, key, value, store, left, child, index, read] = rows else { return None };
+        if value.op() != Op::LoadConst || store.op() != Op::SetIndex || read.op() != Op::GetIndex
+            || rows.iter().any(|i| i.returns_from_frame() || i.writes_current_this())
+        { return None }
+        if base.op() != Op::GetField || key.op() != Op::GetField { return None }
+        let FieldLookup::Atom { base: owner, .. } = base.field_lookup()? else { return None };
+        if owner != FieldBase::THIS {
+            let r = owner.register_index()?;
+            if rows.iter().flat_map(|i| i.written_registers()).any(|dst| dst == r) { return None }
+        }
+        for (ins, atom) in [(base, base.atom_index()), (key, key.atom_index()), (left, key.atom_index()),
+            (child, base.atom_index()), (index, key.atom_index())] {
+            if ins.op() != Op::GetField { return None }
+            let FieldLookup::Atom { base, atom: name, .. } = ins.field_lookup()? else { return None };
+            if base != owner || name != atom { return None }
+        }
+        let input = [base.register_a(), key.register_a(), value.register_a()];
+        let output = [child.register_a(), index.register_a(), read.register_a()];
+        let distinct = |[a,b,c]: [_; 3]| a != b && a != c && b != c;
+        if input != [store.register_b(), store.register_c(), store.register_a()]
+            || !distinct(input) || !distinct(output) || output.contains(&left.register_a())
+            || read.register_b() != output[0] || read.operand_c().register_index()? != output[1]
+        { return None }
+        Some(Self { destination: read.register_a(), value })
+    }
+
+    pub(in crate::staged) fn forward(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        leaders: &crate::bitset::BitSet, pc: usize) -> Option<(Register, Slot)> {
+        let at = pc.checked_sub(3)?;
+        let read = Self::at(code, at)?;
+        if (at-3..=pc).any(|i| leaders.contains(i)) { return None }
+        ChildWrite::prove(stage, &code[at-4..at], &rows[at-4..at])?;
+        let value = rows[at-1].as_ref()?.slots[read.value.register_a().index()];
+        super::super::fresh::exact_int(value)?;
+        Some((read.destination, value))
     }
 }

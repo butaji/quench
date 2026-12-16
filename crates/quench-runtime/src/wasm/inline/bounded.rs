@@ -395,6 +395,48 @@ pub(super) fn isolated<'a>(
     };
     let (prefix, rest) = rows.split_at(start);
     let (body, suffix) = rest.split_at(len + 2);
+    // Normalize a same-address byte read to the zero-extended stored
+    // value. The span proof below must still establish that the write
+    // cannot alter the cell supplying the index.
+    let forwarded;
+    let body = if let [
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        LocalGet { local_index: a },
+        I32Load { memarg: x },
+        LocalGet { local_index: b },
+        I32Add,
+        I32Const { value },
+        I32Store8 { memarg: store },
+        _,
+        _,
+        _,
+        LocalGet { local_index: c },
+        I32Load { memarg: y },
+        LocalGet { local_index: d },
+        I32Add,
+        I32Load8U { memarg: read },
+        tail @ ..,
+    ] = body
+    {
+        if a != c || b != d || x.offset != y.offset || store.offset != read.offset {
+            return Ok(false);
+        }
+        forwarded = body[..16]
+            .iter()
+            .cloned()
+            .chain([I32Const { value: value & 255 }])
+            .chain(tail.iter().cloned())
+            .collect::<Vec<_>>();
+        forwarded.as_slice()
+    } else {
+        body
+    };
     let [
         ..,
         Block {

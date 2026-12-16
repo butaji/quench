@@ -261,3 +261,17 @@ fn isolated_byte_range_preserves_bounds_and_observers() {
         compile(name, &variant, false);
     }
 }
+
+#[test]
+fn byte_forwarding_requires_the_same_address_and_unsigned_width() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_readback.wat");
+    let image = compile("readback", source, true);
+    check(&image, 0, Some(0));
+    check(&image, 18000, Some(18000));
+    check(&image, 65516, None);
+    let truncated = source.replace("(local.get $this)) (i32.const 1))", "(local.get $this)) (i32.const 257))");
+    assert_ne!(truncated, source);
+    check(&compile("low-byte", &truncated, true), 9, Some(9));
+    compile("other-byte", &source.replace("load8_u offset=16", "load8_u offset=17"), false);
+    compile("other-width", &source.replace("load8_u", "load16_u"), false);
+}
