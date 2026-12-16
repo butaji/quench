@@ -12,7 +12,7 @@ impl MemoryLoad {
     /// The value at `address` of `bytes`: out of bounds traps. A scalar load is the staged access
     /// (`Access::read`); a v128 load is `load_vector`; the other vector loads widen, splat or zero
     /// the staged lane (`load_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn read(self, bytes: &[u8], address: u64) -> Result<WasmValue, WasmTrap> {
         if matches!(self, MemoryLoad::V128Load) {
             return load_vector(&mut ConcreteBytes { memory: bytes }, address, 0, None)
@@ -35,7 +35,7 @@ impl MemoryLoad {
 impl MemoryStore {
     /// Write `value` at `address` of `bytes`: out of bounds traps before any byte changes. A scalar
     /// store is the staged access (`Access::write`); a v128 store is `store_vector`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn write(self, bytes: &mut [u8], address: u64, value: WasmValue) -> Result<(), WasmTrap> {
         if self.value_type() == WasmType::V128 {
             let WasmValue::V128(word) = value else {

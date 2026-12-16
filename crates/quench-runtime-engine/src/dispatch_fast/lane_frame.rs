@@ -79,6 +79,9 @@ mod numeric_frame;
 #[path = "lane_frame/property_frame.rs"]
 mod property_frame;
 pub(crate) use fields::*;
+#[path = "lane_frame/row_select.rs"]
+mod row_select;
+use row_select::{select_decode, select_step_row};
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
