@@ -10,10 +10,7 @@ use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
 use crate::bytecode::OperandKind;
-use crate::staged::numeric::IntCaseOperation;
 use crate::vm::operations::equality_binary_operator;
-#[cfg(not(stencil_build))]
-use crate::vm::operations::equality_operator;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
@@ -27,99 +24,6 @@ pub(super) fn is_value_operand(operand: Operand) -> bool {
         operand.kind(),
         Some(OperandKind::Register | OperandKind::Constant)
     )
-}
-
-#[cfg(not(stencil_build))]
-impl<W, P> Operation<W, P> {
-    #[cfg(not(stencil_build))]
-    /// The `Binary`, `ToPropertyKey` and `JumpBinaryFalse` operations of `decode`; `None` where a `Binary`
-    /// carries a result flag (`decode_completed` strips it first).
-    #[inline(always)]
-    pub fn decode_generic(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::ToPropertyKey => Self::PropertyKey {
-                destination: instruction.result_register(),
-                source: instruction.register_b(),
-            },
-            Op::Binary => return Self::decode_binary(instruction),
-            Op::JumpBinaryFalse => Self::decode_compare(instruction),
-            Op::IntCaseIndex => return Self::decode_int_case(instruction),
-            op => return Self::decode_binary_of(instruction, op.immediate_role().fixed_binary_operator()?),
-        })
-    }
-
-    #[cfg(not(stencil_build))]
-    /// `IntCaseIndex`: the case slot of register `c` among the `b` dense int labels from `imm`.
-    fn decode_int_case(instruction: WideInstruction) -> Option<Self> {
-        let count = instruction.element_count();
-        if count == 0 {
-            return None;
-        }
-        let minimum = instruction.imm() as i32;
-        let maximum = minimum.checked_add(i32::from(count) - 1)?;
-        Some(Self::Number(NumberOperation::IntCase(IntCaseOperation {
-            destination: instruction.result_register(),
-            source: crate::bytecode::Operand::register(instruction.register_c()),
-            minimum,
-            maximum,
-            count,
-        })))
-    }
-
-    /// `Binary`: an arithmetic, bitwise or relation operator as its Number operation
-    /// (`numeric::binary_operation`), equality as its own row, and any other operator the VM's.
-    /// Every operand kind decodes; whether a frame asks the VM for a record its words leave is
-    /// the frame's (`NumericFrame::general_operators`), not the decode's.
-    #[inline(always)]
-    fn decode_binary(instruction: WideInstruction) -> Option<Self> {
-        Self::decode_binary_of(instruction, instruction.binary_operator())
-    }
-
-    #[cfg(not(stencil_build))]
-    /// `decode_binary` of `instruction` under `operator`.
-    #[inline(always)]
-    fn decode_binary_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
-        if instruction.result_flags() != 0 {
-            return None;
-        }
-        let destination = instruction.result_register();
-        let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if let Some(number) = super::numeric::binary_operation(operator, destination, left, right) {
-            return Some(Self::Number(number));
-        }
-        Some(
-            Self::equality_of(instruction, operator).unwrap_or(Self::Binary {
-                destination,
-                left,
-                right,
-                operator,
-            }),
-        )
-    }
-
-    /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
-    /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
-    /// `undefined`, a Boolean or an object). `None` for any other operator.
-    #[inline(always)]
-    pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
-        if instruction.op().immediate_role() != crate::bytecode::ImmediateRole::BinaryOperator {
-            return None;
-        }
-        Self::equality_of(instruction, instruction.binary_operator())
-    }
-
-    /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
-    #[inline(always)]
-    fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
-        let (strict, negated) = equality_operator(operator)?;
-        Some(Self::Equality {
-            destination: instruction.result_register(),
-            left: instruction.operand_b(),
-            right: instruction.operand_c(),
-            strict,
-            negated,
-        })
-    }
 }
 
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
