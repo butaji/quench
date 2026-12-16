@@ -113,13 +113,11 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
 }
 
 impl Update {
-    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
-        let (atom, value) = self.fields.single().or_else(|| {
-            let atom = Store::first_field(stage, source, body, pc, receiver)?;
-            Some((atom, self.fields.get(atom)?))
-        })?;
+    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<(Store, usize)> {
+        let (read, atom) = Store::first_field(stage, source, body, pc, receiver, self.site)?;
+        let value = self.fields.get(atom)?;
         // The parent load belongs to the indexed projection if its child is read.
         if self.element.is_some_and(|e| e.field == atom) { return None }
-        Some(Store::returned(pc, self.site, atom, receiver, value))
+        Some((Store::returned(pc, self.site, atom, receiver, value), read))
     }
 }

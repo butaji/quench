@@ -678,6 +678,14 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 }
 
 #[test]
+fn independent_callee_lookup_preserves_the_receiver_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("print(v.last_idx", "v.last_idx = 9 print(v.last_idx"), true);
+}
+
+#[test]
 fn allocation_helper_preserves_only_private_increment() {
     for src in [
         include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua"),
