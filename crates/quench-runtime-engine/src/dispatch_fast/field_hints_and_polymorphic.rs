@@ -162,6 +162,12 @@ pub(super) fn bake_hint_answer(cx: *mut LaneContext, ip: Ip, marker: ShapeId, in
 #[inline(never)]
 pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, object: Value, value: Value, refresh: LaneRow, held: LaneRow) {
     let vm = unsafe { vm(cx) };
+    if second_layout(vm, i, object) {
+        if let Some(rests) = vm.holder_rests(object) {
+            widen_to_arms(cx, vm, ip, object, value, rests);
+        }
+        return;
+    }
     let mut index = None;
     set_prototype_hint(cx, ip, |owned| {
         index = vm.hold_holder_hint(owned, Atom::from_raw(i.imm()), object, value, NO_CALL_LINK);
@@ -173,6 +179,54 @@ pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
     {
         requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
     }
+}
+
+/// Whether the held record `i`, baked for one receiver layout, now reads a receiver of another: its word is a
+/// layout (below `FIRST_HINT_SHAPE`), not `object`'s. Such a site is polymorphic; re-baking it for each receiver
+/// would retire and re-hold its hint on every read.
+#[inline(always)]
+fn second_layout(vm: &Vm, i: &LaneInstruction, object: Value) -> bool {
+    // SAFETY: the view writes `field` for every `GetField` record.
+    let baked = unsafe { i.operand.field.shape }.raw();
+    baked < FIRST_HINT_SHAPE && vm.receiver_layout_hint(object).is_some_and(|layout| layout.raw() != baked)
+}
+
+/// Moves the held record at `ip`, which met a second receiver layout, to the polymorphic row (`POLYMORPHIC_SITE`),
+/// whose arms hold one baked answer per layout (`bake_arm`): the record's hint is cleared first, so no own read
+/// takes the held layout for an own entry, and `value`, the prototype's answer for `object`, is its first arm.
+#[cold]
+#[inline(never)]
+fn widen_to_arms(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value, rests: Rests) {
+    // SAFETY: as `requicken`; the hint is cleared before the polymorphic row that reads it is installed.
+    unsafe {
+        (*ip.cast_mut()).operand.field.shape = ShapeId::from_raw(quench_runtime::vm::NO_FIELD_RECEIVER);
+        (*ip).call_link.set(NO_CALL_LINK);
+    }
+    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false), crate::dispatch_fast::rewrite::Why::WIDEN);
+    bake_arm(cx, vm, ip, object, value, rests);
+}
+
+/// The prototype's answer for `object` at a polymorphic record whose site keeps no polymorphic entries (one
+/// widened from a held or inherited read, `widen_to_arms`): the site's holder entry, else the inherited entry
+/// past the immediate prototype, baked as the record's arm for `object`'s layout.
+#[cold]
+#[inline(never)]
+fn prototype_arm(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
+    // SAFETY: as `hashed_entry`.
+    let code = unsafe { &*(*cx).code };
+    let i = unsafe { &*ip };
+    let vm = unsafe { vm(cx) };
+    if let Some(value) = holder_entry(cx, ip, object) {
+        if let Some(rests) = vm.holder_rests(object) {
+            bake_arm(cx, vm, ip, object, value, rests);
+        }
+        return Some(value);
+    }
+    let (value, entry) = vm.inherited_field_entry_hit(code, object, i.c)?;
+    if let Some(rests) = vm.inherited_rests(entry) {
+        bake_arm(cx, vm, ip, object, value, rests);
+    }
+    Some(value)
 }
 
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):
@@ -216,14 +270,20 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
         return Some(value);
     }
     let i = unsafe { &*ip };
-    let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
+    let Some((value, hit)) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint()) else {
+        return prototype_arm(cx, ip, object);
+    };
     match hit {
         PolymorphicHit::Own { .. } => {
             if !holds_arms(i) && let Some(hint) = hit.hint() {
                 set_field_hint(cx, ip, hint);
             }
         }
-        PolymorphicHit::Holder(_) => bake_arm(cx, vm, ip, object, value),
+        PolymorphicHit::Holder(_) => {
+            if let Some(rests) = vm.holder_rests(object) {
+                bake_arm(cx, vm, ip, object, value, rests);
+            }
+        }
         PolymorphicHit::Hint => {}
     }
     Some(value)
@@ -267,15 +327,15 @@ fn held_arms(view: &quench_runtime::vm::engine_types::LaneView, ip: Ip) -> Vec<(
 
 /// Bakes the prototype's answer `value` of `object` as an arm of the polymorphic record at `ip` (`baked_arm_hit`): the
 /// arm is the receiver's layout with the answer, and the prototype's shape its dependency (`Dep::prototype`), whose
-/// retirement resets the record to its polymorphic row. The record keeps its other arms; past `BAKED_ARMS` it keeps none.
+/// retirement resets the record to its polymorphic row, and `rests`, the fact the answer rests on (`Vm::holder_rests`,
+/// `Vm::inherited_rests`). The record keeps its other arms; past `BAKED_ARMS` it keeps none.
 #[cold]
 #[inline(never)]
-fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value) {
+fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value, rests: Rests) {
     let Some((layout, shape)) = vm.arm_holder(object) else { return };
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     let Some(view) = site.view() else { return };
     let Some(arms) = arms_with(view, ip, layout.raw(), value.to_bits()) else { return };
-    let Some(rests) = vm.holder_rests(object) else { return };
     let dependency = quench_rows::Dep::prototype(shape.raw());
     if !(site.publish_target(view.baked_arms.borrow().len() as u32, dependency)
         && site.subscribe_rests(vm, rests)
@@ -336,17 +396,27 @@ pub(super) fn holder_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Optio
 
 /// The inherited entry of `object` walked past its immediate prototype (`INHERITED_WALK_SITE`): the
 /// entry that answers is the record's inherited hint, and its answer is baked into the record, which
-/// holds the entry's fact (`Vm::inherited_rests`) as the entry does.
+/// holds the entry's fact (`Vm::inherited_rests`) as the entry does, and moves to the inherited row that reads the
+/// baked answer; a receiver of a second layout widens the record to arms (`widen_to_arms`).
 pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
     // SAFETY: as `hashed_entry`.
     let code = unsafe { &*(*cx).code };
     let i = unsafe { &*ip };
     let vm = unsafe { vm(cx) };
     let (value, entry) = vm.inherited_field_entry_hit(code, object, i.c)?;
+    let rests = vm.inherited_rests(entry);
+    if let Some(rests) = rests && second_layout(vm, i, object) {
+        widen_to_arms(cx, vm, ip, object, value, rests);
+        return Some(value);
+    }
     set_inherited_hint(cx, ip, entry);
-    if let Ok(index) = u16::try_from(entry) && let Some(rests) = vm.inherited_rests(entry) {
-        let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
-        bake_hint_answer(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh);
+    let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
+    if let Some(rests) = rests
+        && let Ok(index) = u16::try_from(entry)
+        && bake_hint_answer(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh)
+    {
+        // The baked record reads its answer on the inherited row of any receiver, as the holder's does on its held row.
+        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_OTHER_THIS, false), crate::dispatch_fast::rewrite::Why::INSTALL);
     }
     Some(value)
 }
