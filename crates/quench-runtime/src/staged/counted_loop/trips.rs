@@ -1,6 +1,7 @@
 //! An ascending 1..limit loop whose induction variable has no observer.
-//! Store the count in two unboxed halves of the private loop window.
+//! Store the count in two unboxed halves of the private loop window (`window.rs`).
 use super::*;
+use super::window::{Decrement, Halves, Output, Remaining};
 use crate::staged::host_rows::{NumberOr, spelling};
 use crate::staged::lifetime::Region;
 use crate::staged::steps::{Row, seq};
@@ -20,17 +21,6 @@ pub struct Trips {
 }
 
 struct Limit(NumberOr);
-struct Output<W>(Option<W>);
-
-impl<W: Copy> Output<W> {
-    fn observe<const FLOAT: bool, S: NumericStage<Word = W>>(&self, stage: &mut S, word: W) {
-        if let Some(buffer) = self.0 {
-            spelling::write::<FLOAT, _>(stage, buffer, word);
-        }
-    }
-}
-
-struct Remaining<W>(W);
 
 impl<S: NumericStage> Row<S> for Limit {
     type Input = S::Word;
@@ -56,36 +46,6 @@ impl<S: NumericStage> Row<S> for Limit {
         let negative = s.ugt_imm(limit, i64::MAX as u64);
         let zero = s.constant(0);
         Remaining(s.select(negative, zero, limit))
-    }
-}
-
-struct Decrement;
-struct Halves;
-
-impl<S: NumericStage> Row<S> for Decrement {
-    type Input = [S::Word; 2];
-    type Output = Remaining<S::Word>;
-    type Effects = Output<S::Word>;
-
-    fn run(&self, s: &mut S, [lo, hi]: Self::Input, _: &mut Self::Effects) -> Self::Output {
-        let lo = s.convert(Convert::ExtendI32Unsigned, lo);
-        let hi = s.convert(Convert::ExtendI32Unsigned, hi);
-        let high = s.mul_imm(hi, 1u64 << u32::BITS);
-        let old = s.or(high, lo);
-        let one = s.constant(1);
-        Remaining(s.sub(old, one))
-    }
-}
-
-impl<S: NumericStage> Row<S> for Halves {
-    type Input = Remaining<S::Word>;
-    type Output = ([S::Word; 2], S::Cond);
-    type Effects = Output<S::Word>;
-
-    fn run(&self, s: &mut S, Remaining(count): Self::Input, _: &mut Self::Effects) -> Self::Output {
-        let high = s.shr_imm(count, u64::from(u32::BITS));
-        let parts = [count, high].map(|part| s.convert(Convert::WrapI64, part));
-        (parts, s.ne_imm(count, 0u64))
     }
 }
 
