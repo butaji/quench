@@ -6,7 +6,7 @@
 //! or the one past it, lies strictly inside the rounding interval (on its edge too where the significand is even,
 //! as round-half-even reads it back). Where both do, the nearer is taken, and of two equally near the even one.
 //! Each digit costs a multiplication by ten and at most nine subtractions, not a conversion and a read-back.
-use super::number_format::{HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT, decoded};
+use super::number_format::{HIDDEN_BIT, LIMB_BITS, SIGN_MASK, SUBNORMAL_EXPONENT, decoded, put_exponential};
 
 /// 32-bit limbs of a `Big`: past 2^1140, the largest scaled numerator (a subnormal's, times 10^324) times ten.
 const LIMBS: usize = 40;
@@ -278,30 +278,7 @@ pub fn lay_out(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
         (point..0).for_each(|_| put(b"0"));
         put(digits);
     } else {
-        put_exponential(digits, point, put);
+        put_exponential(digits, digits.len() > 1, i64::from(point) - 1, put);
     }
 }
 
-/// Writes the exponential form `d.ddd e+x` of `digits` whose point position is `point`.
-fn put_exponential(digits: &[u8], point: i32, put: &mut impl FnMut(&[u8])) {
-    let (first, rest) = (
-        digits.get(..1).unwrap_or_default(),
-        digits.get(1..).unwrap_or_default(),
-    );
-    put(first);
-    if !rest.is_empty() {
-        put(b".");
-        put(rest);
-    }
-    let exponent = point - 1;
-    put(if exponent < 0 { b"e-" } else { b"e+" });
-    let magnitude = exponent.unsigned_abs();
-    let mut divisor = 1;
-    while divisor * TEN <= magnitude {
-        divisor *= TEN;
-    }
-    while divisor > 0 {
-        put(&[b'0' + (magnitude / divisor % TEN) as u8]);
-        divisor /= TEN;
-    }
-}
