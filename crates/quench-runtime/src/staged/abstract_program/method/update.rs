@@ -17,7 +17,8 @@ impl Update {
         let f = program.function(body.source as usize);
         let mut update = None;
         let mut element = None;
-        for (pc, ins) in f.instructions().enumerate() {
+        let selected = super::guard::selected(quiet.context, &body.before);
+        for (pc, ins) in f.instructions().enumerate().filter(selected) {
             let row = body.before[pc].as_ref()?;
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {

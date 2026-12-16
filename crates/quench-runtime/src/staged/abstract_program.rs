@@ -20,7 +20,7 @@ mod scalarize;
 mod forward;
 mod fresh;
 mod method;
-pub(super) use method::{Origin, Post, entry as entry_field};
+pub(super) use method::{EntryPath, Origin, Post, entry as entry_field};
 mod reaching;
 pub(super) use reaching::Reaching;
 mod payload;

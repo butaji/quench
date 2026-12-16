@@ -8,7 +8,7 @@ use crate::staged::abstract_objects::Position;
 use crate::staged::{NumberOperation, Operation, compare::Comparison};
 
 pub(super) struct Quiet<'a> {
-    context: DecodeContext<'a>,
+    pub(super) context: DecodeContext<'a>,
     builders: BitSet,
 }
 
