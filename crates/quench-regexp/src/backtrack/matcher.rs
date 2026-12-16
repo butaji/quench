@@ -244,19 +244,6 @@ pub fn same_units<S: MatchStage>(
     })
 }
 
-/// The first position in `from..to` whose unit fails `test`, or `to`: a forward repeat's run.
-#[inline(always)]
-pub fn taken_end<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
-    stage.scan_units(test, from, 1, to)
-}
-
-/// The start of the run of units that pass `test` back from `from`, down to at most `to`: a
-/// backward repeat's run.
-#[inline(always)]
-pub fn run_start<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
-    stage.scan_units(test, from, -1, to)
-}
-
 /// The last unit in `floor..end` that passes `test`, where `end` is above `floor`: its
 /// position, and whether it passes. Where none does the flag is false.
 #[inline(always)]
