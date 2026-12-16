@@ -10,7 +10,7 @@
 //! id, the same way element runs are read (`native.rs`). A storage laid out in place (a window's
 //! slots in its frame, `staged::call_environment`) has no run; it names its header's address.
 
-use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new};
+use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena};
 use quench_edge::Id;
 use quench_edge::id::EnvironmentRun as EnvironmentRunFamily;
 
@@ -75,16 +75,12 @@ pub const IN_PLACE_SLOTS_WORDS: usize = ENVIRONMENT_RUN_HEADER_WORDS;
 pub type EnvironmentRun = Id<EnvironmentRunFamily>;
 
 /// The environment runs of a heap: one run per environment record, in one side arena of `u64` words.
+#[derive(Default)]
 pub struct EnvironmentRuns {
     pub(super) words: SideArena<u64>,
 }
 
 impl EnvironmentRuns {
-    /// A new arena, or `None` where the system refuses its range.
-    pub(crate) fn new() -> Option<Self> {
-        Some(Self { words: SideArena::new()? })
-    }
-
     /// The runs' base address, fixed for the arena's life: the base native code adds `run * stride` to.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn base(&self) -> *const u64 {
@@ -141,8 +137,4 @@ impl RunRead<EnvironmentRunHeader> for EnvironmentRuns {
     fn run_words_at(&self, id: ArenaId<u64>, count: u32) -> &[u64] {
         self.words.run(id, count)
     }
-}
-
-default_from_new! {
-    EnvironmentRuns => "the system refused the environment arena's address range",
 }

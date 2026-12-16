@@ -139,14 +139,15 @@ pub unsafe fn bind_frame(
         dispatch.native_registers = registers;
         dispatch.register_count = usize::from(body.registers);
         // SAFETY: as the caller promises; the run's registers are the window's.
-        dispatch.native_locals = unsafe {
+        let locals = unsafe {
             crate::compiled::lane_interface::body_locals(
                 lane_context as *mut (),
                 registers,
                 crate::compiled::lane_types::LocalsOf::Osr,
             )
-        }
-        .locals;
+        };
+        dispatch.native_locals = locals.locals;
+        dispatch.environment_storage = locals.environment;
         dispatch.local_count = usize::from(body.locals);
         dispatch.body = body as *const _;
         dispatch.residual = Rc::as_ptr(residual) as usize;
