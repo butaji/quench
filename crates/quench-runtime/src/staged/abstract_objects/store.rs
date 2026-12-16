@@ -101,6 +101,20 @@ impl Abstract {
         self.literal_keys(site)
     }
 
+    /// Shared admission for reading, retiring and placing a private literal.
+    /// Typed tables use the solver's redirect lookup. Ordinary objects need
+    /// a plain prototype and data properties throughout.
+    pub(in crate::staged) fn private_fields(&self, site: Site) -> Option<&[Atom]> {
+        let keys = self.literal_keys(site)?;
+        if !self.typed_table(site) {
+            self.plain_indexed_literal(site)?;
+            if !keys.iter().all(|&key| self.data_field(site, key)) {
+                return None;
+            }
+        }
+        Some(keys)
+    }
+
     /// The registers a populated literal's values are in, in key order: a pair's two, or a window's.
     pub(in crate::staged) fn literal_registers(&self, site: Site) -> Option<Vec<Register>> {
         match self.allocation(site) {

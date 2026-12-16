@@ -46,7 +46,7 @@ use crate::codes::{
     INDEX_ROW, INSTANCEOF_ROW, KEY_ROW, LAST_INT_PIN, LENGTH_ROW, LEXICAL_READ_ROW,
     LEXICAL_WRITE_ROW, LOAD_CHECKED_ROW, LOAD_LOCAL_ROW, MEM, MEMINT,
     OBJECT_ROW, PARSE_INT_ROW, PIN, PINF, PROTOTYPE_ROW, REALM_ROW,
-    SHAPE_FLAT_ROW, SHAPE_ROW, SITE_ROW, SITE_STORE_ROW, STAGED_FIRST, STAGED_LAST,
+    SHAPE_FLAT_ROW, SHAPE_ROW, SITE_ROW, SITE_STORE_ROW,
     STORE_CHECKED_ROW, STORE_LOCAL_ROW, STORES_ROW, THIS_ADD_ARENA_ROW, THIS_ADD_EITHER_ROW,
     THIS_ADD_PACKED_ROW, THIS_ROW, THIS_SITE_ROW, THIS_STORE_ROW, TYPED_INDEX_LAST,
     TYPED_INDEX_ROW, TYPED_LENGTH_ROW, TYPED_STORE_LAST, TYPED_STORE_ROW, TYPEOF_INDEX_ROW,
@@ -79,8 +79,8 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, word_at};
-use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
+use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, int_bits, payload, word_at};
+use crate::{environment_rows, key_rows, name_rows, site_rows};
 
 mod element_rows;
 mod families;
@@ -189,7 +189,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
 ) -> Out {
     let payload = payload(&s);
     dispatch_static! { family(KIND),
-        Family::Staged => hop(staged_rows::run::<KIND, D, A, B>(s)),
         Family::Environment => environment_rows::run::<KIND, ENTRY, D, A>(s, payload),
         Family::Site => site_rows::run::<KIND, ENTRY, D, A>(s, payload),
         Family::Key => key_rows::run::<KIND>(s, payload),
