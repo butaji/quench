@@ -7,8 +7,7 @@
 //! then starts from a fixed seed. A run's instruction count no longer depends on how fast the
 //! host is, so A/B comparisons can trust small deltas. Scores printed in this mode measure
 //! virtual time and must not be used.
-use quench_stack::lazy::{Block, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -47,25 +46,8 @@ pub fn is_virtual() -> bool {
 
 /// The instant the virtual clock counts from, taken on first use.
 fn virtual_base() -> Instant {
-    static BASE: SharedLazy<VirtualBase> = SharedLazy::new(());
-    match BASE.demand(()) {
-        Ok(base) => *base,
-        Err(never) => match *never {},
-    }
-}
-
-/// The virtual clock's origin: the host instant taken when the clock is first read.
-struct VirtualBase;
-
-impl Block for VirtualBase {
-    type Source = ();
-    type Ready = Instant;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Instant, Infallible> {
-        Ok(host_instant())
-    }
+    static BASE: SharedLazy<Compute<Instant>> = SharedLazy::computed(host_instant);
+    *BASE.get(())
 }
 
 /// Nanoseconds of virtual time after a read, which moves the clock one step.

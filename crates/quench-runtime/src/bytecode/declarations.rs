@@ -73,7 +73,7 @@ impl HotDecoding {
     #[cold]
     #[inline(never)]
     pub(super) fn expand(&self, code: &[Instr], wide: &[WideInstruction]) -> &[WideInstruction] {
-        let Ok(expanded) = self.code.demand((code, wide));
+        let expanded = self.code.get((code, wide));
         expanded.as_slice()
     }
 }

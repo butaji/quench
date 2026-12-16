@@ -30,9 +30,8 @@
 //! - Reads are lock-free (an atomic load from a chunk that never moves); interning takes a lock
 //!   and runs only when an out-of-window record first becomes a prototype.
 
-use quench_stack::lazy::{Block, Fresh, SharedLazy};
+use quench_stack::lazy::{Compute, Fresh, SharedLazy};
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,40 +44,23 @@ const FANOUT: usize = 1 << 6;
 pub(super) const OVERFLOW_ENTRIES: usize = CHUNK_ENTRIES * FANOUT * FANOUT;
 
 /// A chunk's entries, all zero until its first write.
-struct Entries;
-
-impl Block for Entries {
-    type Source = ();
-    type Ready = Box<[AtomicU64]>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
-        Ok((0..CHUNK_ENTRIES).map(|_| AtomicU64::new(0)).collect())
-    }
+fn new_entries() -> Box<[AtomicU64]> {
+    (0..CHUNK_ENTRIES).map(|_| AtomicU64::new(0)).collect()
 }
 
 /// A directory's chunks, each made by the first write that reaches it.
-struct Chunks;
-
-impl Block for Chunks {
-    type Source = ();
-    type Ready = Box<Directory>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
-        Ok(Box::new([const { Chunk::new(()) }; FANOUT]))
-    }
+fn new_directory() -> Box<Directory> {
+    Box::new([const { Chunk::computed(new_entries) }; FANOUT])
 }
 
-type Chunk = SharedLazy<Entries>;
+type Chunk = SharedLazy<Compute<Box<[AtomicU64]>>>;
 type Directory = [Chunk; FANOUT];
-static TABLE: [SharedLazy<Chunks>; FANOUT] = [const { SharedLazy::new(()) }; FANOUT];
+static TABLE: [SharedLazy<Compute<Box<Directory>>>; FANOUT] =
+    [const { SharedLazy::computed(new_directory) }; FANOUT];
 static INTERNED: SharedLazy<Fresh<Mutex<HashMap<u64, u32>>>> = SharedLazy::new(());
 
 /// Only writers create directories. Readers follow links already published by a writer.
-fn locate(index: usize) -> (&'static SharedLazy<Chunks>, usize, usize) {
+fn locate(index: usize) -> (&'static SharedLazy<Compute<Box<Directory>>>, usize, usize) {
     let chunk = index / CHUNK_ENTRIES;
     (&TABLE[chunk / FANOUT], chunk % FANOUT, index % CHUNK_ENTRIES)
 }
@@ -87,8 +69,7 @@ fn locate(index: usize) -> (&'static SharedLazy<Chunks>, usize, usize) {
 /// `limit` indices are taken (`limit <= OVERFLOW_ENTRIES`).
 pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
     let mut interned = INTERNED
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
+        .get(())
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(&index) = interned.get(&bits) {
@@ -99,10 +80,8 @@ pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
         return None;
     }
     let (root, slot, offset) = locate(index);
-    let directory = root.demand(()).unwrap_or_else(|never| match *never {});
-    let chunk = directory[slot]
-        .demand(())
-        .unwrap_or_else(|never| match *never {});
+    let directory = root.get(());
+    let chunk = directory[slot].get(());
     chunk[offset].store(bits, Ordering::Release);
     let index = index as u32;
     interned.insert(bits, index);

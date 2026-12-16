@@ -46,8 +46,7 @@ use crate::vm::wtf16::Parts;
 use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use quench_stack::lazy::{Block, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// What a collection marks in parallel with (`Heap::parallel_mark`).
 #[derive(Clone, Copy)]
@@ -155,38 +154,29 @@ struct ParallelMarkBatch {
 }
 
 /// The process's mark pool, built on its first demand.
-struct MarkPool;
-
-impl Block for MarkPool {
-    type Source = ();
-    type Ready = Option<ThreadPool>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
-        let available = std::thread::available_parallelism().map_or(1, |count| count.get());
-        let total_threads = if cfg!(test) {
-            PARALLEL_MARK_MAX_THREADS
-        } else {
-            available.min(PARALLEL_MARK_MAX_THREADS)
-        };
-        let worker_threads = total_threads.saturating_sub(1);
-        Ok((worker_threads > 0).then(|| {
-            ThreadPoolBuilder::new()
-                .num_threads(worker_threads)
-                .stack_size(PARALLEL_MARK_STACK_SIZE_BYTES)
-                .build()
-                .expect("parallel GC mark pool construction failed")
-        }))
-    }
+fn mark_pool() -> Option<ThreadPool> {
+    let available = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let total_threads = if cfg!(test) {
+        PARALLEL_MARK_MAX_THREADS
+    } else {
+        available.min(PARALLEL_MARK_MAX_THREADS)
+    };
+    let worker_threads = total_threads.saturating_sub(1);
+    (worker_threads > 0).then(|| {
+        ThreadPoolBuilder::new()
+            .num_threads(worker_threads)
+            .stack_size(PARALLEL_MARK_STACK_SIZE_BYTES)
+            .build()
+            .expect("parallel GC mark pool construction failed")
+    })
 }
 
 /// The process's mark pool, when it has workers: the collector thread marks too, so the
 /// pool has one thread fewer than the markers. Unit tests mark with every marker the pool
 /// may have on any host, so they cover the parallel path wherever they run.
 pub(super) fn parallel_mark_pool() -> Option<&'static ThreadPool> {
-    static POOL: SharedLazy<MarkPool> = SharedLazy::new(());
-    POOL.demand(()).unwrap_or_else(|never| match *never {}).as_ref()
+    static POOL: SharedLazy<Compute<Option<ThreadPool>>> = SharedLazy::computed(mark_pool);
+    POOL.get(()).as_ref()
 }
 
 impl<'heap> ParallelMarkView<'heap> {

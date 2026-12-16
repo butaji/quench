@@ -199,8 +199,7 @@ impl Function {
     }
 
     pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {
-        let Ok(sets) = self.caches().declared_atom_sets.demand(self);
-        sets
+        self.caches().declared_atom_sets.get(self)
     }
 
     /// The first local slot named `atom`: one probe in a function with many locals, where a

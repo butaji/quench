@@ -58,7 +58,7 @@ impl std::ops::Deref for RopeText {
     type Target = str;
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &str {
-        let Ok(flat) = self.flat.demand(&self.string);
+        let flat = self.flat.get(&self.string);
         flat
     }
 }

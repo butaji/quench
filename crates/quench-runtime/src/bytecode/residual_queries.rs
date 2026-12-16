@@ -75,7 +75,7 @@ impl ResidualProgram {
         if !function.register_roots.covered {
             return None;
         }
-        let Ok(masks) = function.caches().register_masks.demand((function, self));
+        let masks = function.caches().register_masks.get((function, self));
         Some(masks)
     }
 
