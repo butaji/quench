@@ -2142,6 +2142,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-core"
+version = "0.1.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "quench-edge"
 version = "0.1.0"
 dependencies = [

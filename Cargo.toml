@@ -54,6 +54,7 @@ members = [
     "crates/quench-analysis-test",
     "crates/quench-repr",
     "crates/quench-lifetime",
+    "crates/quench-core",
 ]
 
 

@@ -1,0 +1,15 @@
+[package]
+name = "quench-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "New core: Term, Fact, Rule, and the eval/apply kernel they are built on"
+
+[lib]
+doctest = false
+
+[dependencies]
+rustc-hash = { workspace = true }
+
+[lints]
+workspace = true
