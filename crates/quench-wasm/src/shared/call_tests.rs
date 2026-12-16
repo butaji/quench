@@ -1,4 +1,3 @@
-use super::*;
 use super::tests::{lower_i32, on_worker_thread};
 use quench_runtime::{Runtime, SystemHost, WasmTrap};
 

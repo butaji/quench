@@ -280,19 +280,19 @@ impl Analysis<'_> {
         step: Simd,
     ) -> Option<()> {
         let registers = function.registers;
-        let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
+        let a = instruction.register_a();
         match step {
             Simd::Address => {
                 self.memory_offset(instruction.constant_index())?;
-                holds_kind(state, registers, b, Kind::I32)?;
+                holds_kind(state, registers, instruction.register_b(), Kind::I32)?;
                 state.set(a, registers, Slot::Memory32Address)
             }
             Simd::Load => {
-                holds_kind(state, registers, c, Kind::I64)?;
+                holds_kind(state, registers, instruction.register_c(), Kind::I64)?;
                 state.set(a, registers, Slot::Vector)
             }
             _ => {
-                holds_kind(state, registers, c, Kind::I64)?;
+                holds_kind(state, registers, instruction.register_c(), Kind::I64)?;
                 holds_vector(state, registers, a)
             }
         }

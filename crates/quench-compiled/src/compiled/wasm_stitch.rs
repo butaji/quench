@@ -102,7 +102,6 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
 
     fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) -> Self::Out {
         let world = self.world;
-        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(rows) = wasm_stitch_simd::instance(pc, instruction, step, world) {
             return Some(rows);
         }
@@ -123,7 +122,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         match step {
             Instance::Move => Some(vec![row(
                 (codes::MOVE, 0, codes::W64, codes::REGISTER),
-                [slot(a), slot(b), 0],
+                [slot(instruction.register_a()), slot(instruction.register_b()), 0],
                 None,
             )]),
             Instance::Binding if world.memory_slot == Some(instruction.imm()) => Some(vec![]),
@@ -142,7 +141,6 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
     }
 
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out {
-        let (a, b) = (instruction.register_a(), instruction.register_b());
         match flow {
             Flow::Jump => Some(vec![row(
                 (codes::GOTO, 0, codes::W64, codes::REGISTER),
@@ -150,6 +148,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                 Some(instruction.jump_target() as usize),
             )]),
             Flow::Select => {
+                let (a, b) = (instruction.register_a(), instruction.register_b());
                 let (condition, _) = instruction.register_pair();
                 let mut select = row(
                     (codes::SELECT, 0, codes::W64, codes::REGISTER),

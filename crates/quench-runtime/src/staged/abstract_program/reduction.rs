@@ -129,6 +129,8 @@ impl Proof<'_> {
         } else { None };
         let start = cap.as_ref().map_or(cycle.seed, |c| c.at.min(cycle.seed));
         if !isolated(self.source, start, cycle.exit) { return None }
+        // The independent preheader between the copy and seed was checked by limit_copy.
+        let start = start.max(cycle.seed.saturating_sub(1));
         let rows = body.before.get(start..cycle.exit)?;
         for (pc, row) in (start..).zip(rows) {
             if !read.as_ref().is_some_and(|r| r.contains(&pc)) && row.as_ref()?.effect.is_some() { return None }
@@ -171,6 +173,11 @@ impl Proof<'_> {
         for pc in g.head..at {
             let destination = match (self.row(pc)?, body.before[pc].as_ref()?.effect) {
                 (Row::Move { destination, .. }, None) => destination,
+                (Row::Number(NumberOperation::Arithmetic(add)), None) if pc + 1 == at => {
+                    let offset = add.right.register_index()?;
+                    if live(offset) || offset == g.register || offset == add.destination { return None }
+                    add.destination
+                }
                 (Row::LoadEnvLocal { destination, .. }, Some(Effect::Environment { value, write: false, .. }))
                     if pc == g.head && super::closure(self.stage, value).is_some() => destination,
                 _ => return None,
@@ -188,12 +195,7 @@ impl Proof<'_> {
         let (at, source) = if cycle.counted.is_some() {
             (cycle.seed + 1, cycle.input)
         } else {
-            let at = cycle.seed.checked_sub(2)?;
-            let Row::Move { destination, source } = self.row(at)? else { return None };
-            let Row::LoadConst { destination: init, .. } = self.row(at + 1)? else { return None };
-            if destination != cycle.limit || init != total { return None }
-            if !self.source.dead_at(self.program, body.source, cycle.exit, cycle.limit) { return None }
-            (at, source)
+            self.limit_copy(body, cycle, total, guard.read.is_some())?
         };
         let before = body.before[at.min(cycle.seed)].as_ref()?;
         let range = match guard.read {
@@ -210,6 +212,36 @@ impl Proof<'_> {
             ((at > cycle.seed).then_some(bound), bound)
         };
         Some(Cap { at, source, lower, upper })
+    }
+
+    /// The loop bound may be copied before other inputs are selected. Clip
+    /// it only across forward paths that neither observe nor redefine it.
+    /// A live threshold register still requires an adjacent copy.
+    fn limit_copy(&self, body: &Solved, cycle: &Loop, total: Register, solved: bool) -> Option<(usize, Register)> {
+        use crate::bytecode::{Op, unfold};
+        let init = cycle.seed.checked_sub(1)?;
+        let Row::LoadConst { destination, .. } = self.row(init)? else { return None };
+        if destination != total || !self.source.dead_at(self.program, body.source, cycle.exit, cycle.limit) {
+            return None;
+        }
+        for at in (0..init).rev() {
+            let ins = self.source.code[at];
+            if ins.returns_from_frame() || ins.writes_current_this() { return None }
+            if ins.defined_register() == Some(cycle.limit) {
+                let Row::Move { source, .. } = self.row(at)? else { return None };
+                if body.before[at].as_ref()?.effect.is_some() { return None }
+                return Some((at, source));
+            }
+            if !solved { return None }
+            match ins.op() {
+                Op::Jump | Op::JumpFalse if (at + 1..=init).contains(&(ins.jump_target() as usize)) => {}
+                Op::LoadConst | Op::Move | Op::LoadName | Op::GetField | Op::GetIndex => {}
+                _ => return None,
+            }
+            let mut observed = false;
+            if !unfold::visit_reads(ins, &mut |r| observed |= r == cycle.limit) || observed { return None }
+        }
+        None
     }
 
     fn compared(&self, body: &Solved, head: usize, pc: usize, visible: Register, total: Register) -> Option<Loop> {
