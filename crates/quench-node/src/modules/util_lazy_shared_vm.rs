@@ -1,10 +1,10 @@
 //! Node's lazy data properties: a property that reads a library module's export on first
-//! access (SetLazyDataProperty), and the globals the bootstrap defines that way.
+//! access (SetLazyDataProperty), and the lazy data globals of the host table.
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::get;
 use quench_runtime::{HostClosure, NativeContext, RootId, RootedError};
-use crate::host::shared_vm::operation;
+use crate::host::shared_vm::{GlobalDefinition, HOST_GLOBALS, operation};
 
 fn lazy_initializer() -> HostClosure<5> {
     HostClosure::new(operation!("utilLazyPropertyInitialize"))
@@ -50,40 +50,16 @@ fn define_lazy_export(
     context.define_lazy_data_properties_rooted(target, &[&name], enumerable, initializer)
 }
 
-/// Globals Node's bootstrap defines lazily from its library, each `(property, module,
-/// export, enumerable)`: `defineLazyProperties(globalThis, 'buffer', ['atob', 'btoa'])`
-/// and `exposeLazyInterfaces` for the URL interfaces. The `__node*` names are
-/// the host's own aliases of the original interfaces.
-const LAZY_GLOBALS: &[(&str, &str, &str, bool)] = &[
-    ("atob", "buffer", "atob", true),
-    ("btoa", "buffer", "btoa", true),
-    ("URL", "internal/url", "URL", false),
-    ("URLSearchParams", "internal/url", "URLSearchParams", false),
-    ("__nodeURL", "internal/url", "URL", false),
-    (
-        "__nodeURLSearchParams",
-        "internal/url",
-        "URLSearchParams",
-        false,
-    ),
-];
-
-pub fn lazy_global_names() -> impl Iterator<Item = &'static str> {
-    LAZY_GLOBALS.iter().map(|&(property, _, _, _)| property)
-}
-
-/// The modules the lazy globals read their exports from.
-pub fn lazy_global_modules() -> impl Iterator<Item = &'static str> {
-    LAZY_GLOBALS.iter().map(|&(_, id, _, _)| id)
-}
-
+/// Defines the lazy data globals of the host table on the global object.
 pub(crate) fn install_lazy_globals(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
-    for &(property, id, export, enumerable) in LAZY_GLOBALS {
-        let property = context.string_rooted(property);
-        let id = context.string_rooted(id);
-        let export = context.string_rooted(export);
-        define_lazy_export(context, global, id, property, export, enumerable)?;
+    for row in HOST_GLOBALS {
+        if let GlobalDefinition::LazyData { module, export } = row.definition {
+            let property = context.string_rooted(row.name);
+            let id = context.string_rooted(module);
+            let export = context.string_rooted(export);
+            define_lazy_export(context, global, id, property, export, row.enumerable)?;
+        }
     }
     Ok(())
 }

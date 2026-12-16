@@ -62,9 +62,7 @@ pub(crate) use builtins::{builtin, builtin_require, keyed_builtin};
 pub use execute::native_commonjs_source;
 pub(crate) use execute::{compile_public, execute_user_module};
 pub(super) use globals::initialize_process_release;
-pub use globals::{
-    FETCH_API_GLOBALS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS, replaceable_lazy_global_modules,
-};
+pub use globals::{FETCH_API_GLOBALS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS};
 pub(crate) use globals::{
     BUILTIN_EXPORT_VALUES, RELEASE_MEMBERS, builtin_export_values, initialize_console_global,
     lazy_global_get, lazy_global_set, navigator_get,

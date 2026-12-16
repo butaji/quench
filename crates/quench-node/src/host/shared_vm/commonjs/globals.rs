@@ -1,53 +1,15 @@
 //! Global bindings of the CommonJS host: lazy globals, replaceable globals, web globals, `process.release`, `console`, and the builtin export values.
 
 use super::*;
-use crate::host::shared_vm::{marked_operation, operation};
+use crate::host::shared_vm::{GlobalDefinition, HOST_GLOBALS, marked_operation, operation};
 
-/// Node's replaceable lazy globals (`defineReplaceableLazyAttribute`), each `(property,
-/// module, export, enumerable)`: an accessor that loads the module on first read. The
-/// `performance` global and the timeline classes, from `perf_hooks`.
-pub(super) const REPLACEABLE_LAZY_GLOBALS: &[(&str, &str, &str, bool)] = &[
-    ("performance", "perf_hooks", "performance", true),
-    ("PerformanceEntry", "perf_hooks", "PerformanceEntry", false),
-    ("PerformanceMark", "perf_hooks", "PerformanceMark", false),
-    (
-        "PerformanceMeasure",
-        "perf_hooks",
-        "PerformanceMeasure",
-        false,
-    ),
-    (
-        "PerformanceObserver",
-        "perf_hooks",
-        "PerformanceObserver",
-        false,
-    ),
-    (
-        "PerformanceObserverEntryList",
-        "perf_hooks",
-        "PerformanceObserverEntryList",
-        false,
-    ),
-    (
-        "PerformanceResourceTiming",
-        "perf_hooks",
-        "PerformanceResourceTiming",
-        false,
-    ),
-];
-
-/// Each replaceable lazy global and the module it loads: an image links the builder of one
-/// its program can read, which the getter reaches only by name (`aot::cli`).
-pub fn replaceable_lazy_global_modules() -> impl Iterator<Item = (&'static str, &'static str)>
-{
-    REPLACEABLE_LAZY_GLOBALS
-        .iter()
-        .map(|&(name, module, _, _)| (name, module))
-}
-
+/// Installs the replaceable lazy globals of the host table (`defineReplaceableLazyAttribute`):
+/// the `performance` global and the timeline classes, from `perf_hooks`.
 pub(super) fn install_performance_global(context: &mut Context<'_>) -> Result<(), RootedError> {
-    for &(name, module, export, enumerable) in REPLACEABLE_LAZY_GLOBALS {
-        install_lazy_global(context, name, module, export, enumerable)?;
+    for global in HOST_GLOBALS {
+        if let GlobalDefinition::Replaceable { module, export } = global.definition {
+            install_lazy_global(context, global.name, module, export, global.enumerable)?;
+        }
     }
     Ok(())
 }
@@ -60,13 +22,21 @@ pub const WEB_STREAM_GLOBALS: &[&str] = &crate::modules::webstreams_shared_vm::G
 // load undici while the public Buffer binding is still being initialized.
 pub const WEB_API_GLOBALS: &[&str] = &crate::modules::blob_shared_vm::GLOBALS;
 /// The Fetch globals, and `MessageEvent`, which the same initializer defines.
-pub const FETCH_API_GLOBALS: &[&str] = &[
-    crate::modules::fetch_shared_vm::GLOBALS[0],
-    crate::modules::fetch_shared_vm::GLOBALS[1],
-    crate::modules::fetch_shared_vm::GLOBALS[2],
-    crate::modules::fetch_shared_vm::GLOBALS[3],
-    "MessageEvent",
-];
+pub const FETCH_API_GLOBALS: &[&str] = &FETCH_API_NAMES;
+const FETCH_API_NAMES: [&str; crate::modules::fetch_shared_vm::GLOBALS.len() + 1] =
+    fetch_api_names(&crate::modules::fetch_shared_vm::GLOBALS);
+
+/// The Fetch globals followed by `MessageEvent`, as one array.
+const fn fetch_api_names<const N: usize>(fetch: &[&'static str]) -> [&'static str; N] {
+    let mut names = [""; N];
+    let mut index = 0;
+    while index < fetch.len() {
+        names[index] = fetch[index];
+        index += 1;
+    }
+    names[N - 1] = "MessageEvent";
+    names
+}
 
 pub(super) fn install_shared_web_globals(context: &mut Context<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
@@ -267,26 +237,16 @@ fn read_unlisted_exports(
     Ok(())
 }
 
-/// The web and timer globals Node defines enumerable (`fetch` is defined so, lazily).
-pub(super) const ENUMERABLE_GLOBALS: &[&str] = &[
-    "queueMicrotask",
-    "clearImmediate",
-    "clearInterval",
-    "clearTimeout",
-    "setImmediate",
-    "setInterval",
-    "setTimeout",
-    "structuredClone",
-    "crypto",
-    "performance",
-];
-
-/// Node's global descriptors: `ENUMERABLE_GLOBALS` enumerable, a `navigator` getter, and
+/// Node's global descriptors: the plain host globals enumerable, a `navigator` getter, and
 /// `globalThis[Symbol.toStringTag]` as `'global'`.
 pub(super) fn install_global_descriptors(context: &mut Context<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let yes = context.boolean(true);
-    for name in ENUMERABLE_GLOBALS {
+    for name in HOST_GLOBALS
+        .iter()
+        .filter(|global| matches!(global.definition, GlobalDefinition::Plain) && global.enumerable)
+        .map(|global| global.name)
+    {
         let key = context.string_rooted(name);
         let descriptor = context.own_property_descriptor_rooted(global, key)?;
         if !context.is_object_rooted(descriptor)? {
