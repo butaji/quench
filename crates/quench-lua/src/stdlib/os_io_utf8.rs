@@ -1,6 +1,7 @@
 //! Lua 5.4 `io.*`, `os.*`, and `utf8.*` standard libraries.
 
 use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, extract_lua_bytes, raise_msg, to_lua_integer};
+use super::string::resolve_pos;
 use crate::lexer::push_extended_utf8;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
@@ -158,8 +159,4 @@ pub(crate) fn host_utf8_next(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     let p_root = cx.exact_int64(pos as i64 + 1);
     let c_root = cx.exact_int64(i64::from(ch as u32));
     cx.return_multiple(&[p_root, c_root])
-}
-
-fn resolve_pos(pos: i64, len: i64) -> i64 {
-    if pos >= 0 { pos } else { len + pos + 1 }
 }
