@@ -47,7 +47,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
-    /// The dense view of the array in base register `base` that the frame's array storage proofs
+    /// The dense view of the array `object` that the frame's array storage proofs
     /// hold, its readable elements, or its writable ones where `writable` (a store replacing in
     /// place). A proved span has a full-width length at most i32::MAX, origin zero or one
     /// and keeps its bounds check, which also proves the key's tag (`span_access`).
@@ -55,7 +55,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     fn proved_view(
         &mut self,
         _stage: &mut S,
-        _base: (Register, S::Word),
+        _object: S::Word,
         _writable: bool,
     ) -> Option<DenseView<S::Word>> {
         None

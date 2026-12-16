@@ -100,7 +100,7 @@ fn discovery_binds_raw_source_and_generated_inputs() {
         let mut shard = Inputs::new();
         files.add(&mut shard, &path);
         let deps = files
-            .dependencies(rule, &BTreeSet::new(), &[EnvFile(name, path.clone())])
+            .dependencies(rule, &BTreeSet::new(), Some(&[EnvFile(name, path.clone())]))
             .unwrap();
         (shard.0.0, deps.0.0)
     };
@@ -113,7 +113,7 @@ fn discovery_binds_raw_source_and_generated_inputs() {
     fs::remove_file(&path).unwrap();
     assert!(
         Sources::new()
-            .dependencies("rule", &BTreeSet::from([path]), &[])
+            .dependencies("rule", &BTreeSet::from([path]), None)
             .is_none()
     );
 }
@@ -160,4 +160,33 @@ fn indentation_folds_only_ascii_whitespace() {
         };
         assert_eq!(tokens(&source), expected);
     }
+}
+
+#[test]
+fn a_closed_leaf_edit_changes_shard_and_library_but_not_discovery() {
+    let dir = std::env::temp_dir().join(format!("quench-leaf-{}", std::process::id()));
+    let path = dir.join("stencils/numeric/math.rs");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let keys = |body: &str| {
+        fs::write(&path, body).unwrap();
+        let mut files = Sources::new();
+        files.root = dir.join("stencils");
+        let paths = BTreeSet::from([path.clone()]);
+        let graph = files.dependencies("rule", &paths, Some(&[])).unwrap();
+        let library = files.dependencies("rule", &paths, None).unwrap();
+        let mut shard = Inputs::new();
+        files.add(&mut shard, &path);
+        (graph.0.0, library.0.0, shard.0.0)
+    };
+    let first = keys("fn f() { dispatch_static! { K, _ => a(), } }");
+    let next = keys("fn f() { dispatch_static! { K, _ => b(), } }");
+    assert_eq!(first.0, next.0);
+    assert_ne!(first.1, next.1);
+    assert_ne!(first.2, next.2);
+    assert_ne!(next.0, keys("mod child;").0);
+    assert_ne!(keys("mod child;").0, keys("mod other;").0);
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(path.parent().unwrap()).unwrap();
+    fs::remove_dir(dir.join("stencils")).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

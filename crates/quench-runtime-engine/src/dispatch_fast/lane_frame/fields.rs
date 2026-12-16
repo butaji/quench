@@ -306,13 +306,13 @@ pub(super) fn keyed_row<const ACC: u8>(
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {
-    let base = operation.element_base();
     let step = quench_runtime::staged::step_keyed(stage, frame, operation);
+    // An unresolved step wrote nothing, so the base register still holds the array.
     if let Step::Unresolved = step
-        && let (Some(cx), Some(base)) = (frame.element_span, base)
+        && let (Some(cx), Some(base)) = (frame.element_span, operation.element_base())
     {
         // SAFETY: the row has finished using the running lane's span.
-        unsafe { (*cx).proofs.forget_prefix(base.raw()) };
+        unsafe { (*cx).proofs.forget_prefix(frame.registers.get(base)) };
     }
     step
 }

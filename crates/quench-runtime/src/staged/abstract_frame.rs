@@ -236,37 +236,6 @@ impl AbstractFrame {
             .and_then(|index| self.constants.0.get(usize::from(index)).copied().flatten())
     }
 
-    /// The pointwise join with `other`: the registers and receiver either path reaches.
-    pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
-        self.merge(stage, other, false)
-    }
-
-    /// A call entry can be recursive. Only backedges can cycle within a body.
-    /// Count actual growth on every edge, including forward edges.
-    pub(super) fn join_round(&mut self, stage: &mut Abstract, incoming: &Self, cyclic: bool) -> bool {
-        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
-        let grew = self.merge(stage, incoming, widen);
-        self.rounds += u32::from(grew);
-        grew
-    }
-
-    fn merge(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
-        let mut grew = false;
-        if let Some(joined) = self.this.join_delta(stage, &other.this, false) {
-            self.this = joined;
-            grew = true;
-        }
-        // A binding is stored on every path here only where it is on each joined one.
-        grew |= super::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
-        if self.present.is_some() && self.present != other.present {
-            self.present = None;
-            grew = true;
-        }
-        grew |= self.copies.intersect(&other.copies);
-        grew |= self.slots.join(stage, &other.slots, widen);
-        grew
-    }
-
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
     pub fn narrow(&mut self, register: Register, ty: Type) {
         self.slots.refine(register, |slot| {

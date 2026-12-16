@@ -30,11 +30,11 @@ pure_fact!(
 );
 
 pure_fact!(
-    /// A proved element row whose array's proof slot no other base of its loop takes: the subject counts the other
-    /// bases that share the slot.
-    UnsharedArrayProof, usize,
-    |sharers| *sharers == 0,
-    prove_unshared_array
+    /// A proved element row whose base register no instruction of its innermost loop defines, so the loop proves
+    /// the array once: the subject is that finding.
+    LoopInvariantArrayBase, bool,
+    |invariant| *invariant,
+    prove_loop_invariant_array_base
 );
 
 pure_fact!(

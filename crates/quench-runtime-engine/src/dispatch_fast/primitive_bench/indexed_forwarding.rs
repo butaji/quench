@@ -55,7 +55,7 @@ fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, 
     r.set(Register::from_raw(index as u16), Value::integer(next));
     let value = usize::try_from(next)
         .ok()
-        .and_then(|index| proofs.element(base as u16, r.get(Register::from_raw(base as u16)), index))
+        .and_then(|index| proofs.element(r.get(Register::from_raw(base as u16)), index))
         .ok_or(Stop::Read(step))?;
     r.set(Register::from_raw(result as u16), value);
     Ok(value)
@@ -257,8 +257,8 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
     let second = array(&mut heap, &values);
     let mut proofs = ArrayStorageProofs::new();
     let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
-    assert!(heap.prove_array_storage(&mut proofs, Slot::SecondBase as u16, second));
+    assert!(heap.prove_array_storage(&mut proofs, first));
+    assert!(heap.prove_array_storage(&mut proofs, second));
     let mut reached = std::collections::BTreeSet::new();
     sweep_index_pairs(&proofs, first, second, &values, &mut reached);
     sweep_indexed_slots(&proofs, first, second, &values, &mut reached);
@@ -268,7 +268,7 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
         compare(&proofs, initial(first, second, Value::number(0.25))),
         Stop::Read(Step::First)
     );
-    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
+    assert!(heap.prove_array_storage(&mut proofs, first));
     assert_eq!(
         compare(&proofs, initial(first, second, Value::number(0.25))),
         Stop::Read(Step::Second)

@@ -72,7 +72,6 @@ pub struct Solved {
 pub(super) struct Open {
     pub int32: Int32Facts,
     pub speculated: bool,
-    demand: Demand,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -81,6 +80,7 @@ pub(super) struct Body<'code> {
     pub(super) code: Cow<'code, [WideInstruction]>,
     pub(super) blocks: Blocks,
     pub(super) constants: Constants,
+    pub(super) demand: Demand<'code>,
     masks: LiveMasks,
     induction: induction::Induction,
 }
@@ -105,6 +105,7 @@ impl<'code> Body<'code> {
             code,
             blocks,
             constants,
+            demand: Demand::Frame,
             masks: LiveMasks::new(),
             induction,
         }
@@ -119,12 +120,10 @@ impl<'code> Body<'code> {
         stage: &mut Abstract,
         context: DecodeContext<'_>,
         entry: (u32, AbstractFrame),
-        demand: Demand,
     ) -> (Open, Solved) {
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
-            demand,
         };
         let mut solved = self.solve_with(stage, context, entry, &mut open, None, Vec::new());
         solved.entries = Vec::new();
@@ -145,7 +144,6 @@ impl<'code> Body<'code> {
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.slots.len()),
             speculated: false,
-            demand: Demand::Frame,
         };
         let before = vec![None; self.code.len()];
         self.solve_with(stage, context, (index, entry), &mut open, program, before)
@@ -207,6 +205,7 @@ struct Flow<'a> {
     /// Whether each block has a handler edge, derived once from the block structure (`escape_kinds`).
     handled: BitSet,
     count: Count,
+    demand: Demand<'a>,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
     before: Vec<Option<Snapshot>>,
@@ -257,6 +256,7 @@ impl<'a> Flow<'a> {
             handled,
             count: Count::Pending,
             masks,
+            demand: body.demand,
             open: None,
             before: Vec::new(),
             program: None,
@@ -312,7 +312,7 @@ impl<'a> Flow<'a> {
         self.stage.get_mut().missed();
         frame.at.1 = pc as u32;
         if let Some(open) = &mut self.open {
-            open.int32.record(pc, frame, open.demand, self.code[pc]);
+            open.int32.record(pc, frame, self.demand, self.code[pc]);
         }
         if let Some(before) = self.before.get_mut(pc) {
             *before = Some(Snapshot::from(&*frame));

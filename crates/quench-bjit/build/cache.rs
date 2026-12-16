@@ -4,6 +4,9 @@
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use crate::fnv::Fnv128;
+
+#[path = "leaf.rs"]
+mod leaf;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -51,15 +54,18 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
-/// Shared within one build. Source discovery needs exact bytes, while object
-/// reuse ignores comments and spacing. Both projections read the same file.
+/// One read supplies the exact library input, the discovery dependency
+/// and the normalized shard input.
 pub(super) struct Sources {
+    proofs: leaf::Proofs,
+    root: PathBuf,
     start: std::time::SystemTime,
     files: BTreeMap<PathBuf, Source>,
 }
 
 struct Source {
-    raw: Fnv128,
+    raw: [u8; size_of::<u128>()],
+    closed: bool,
     normalized: Vec<u8>,
     // Consecutive families share most of their sorted source prefix.
     transition: Option<(Fnv128, Fnv128)>,
@@ -68,9 +74,22 @@ struct Source {
 impl Sources {
     pub(super) fn new() -> Self {
         Self {
+            proofs: leaf::Proofs::default(),
+            root: super::manifest_dir().join("stencils"),
             start: std::time::SystemTime::now(),
             files: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn load(out: &Path) -> Self {
+        Self {
+            proofs: leaf::Proofs::load(out),
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn save(&self, out: &Path) {
+        self.proofs.save(out);
     }
 
     /// Never persist a dependency graph for a moving source tree.
@@ -91,7 +110,8 @@ impl Sources {
                 let mut raw = Fnv128::new();
                 raw.field(&bytes);
                 entry.insert(Source {
-                    raw,
+                    raw: raw.0.to_le_bytes(),
+                    closed: self.proofs.certified(&self.root, path, &bytes, raw.0),
                     normalized: normalize(path, bytes),
                     transition: None,
                 })
@@ -104,7 +124,7 @@ impl Sources {
     }
 
     pub(super) fn bind(&mut self, inputs: &mut Inputs, path: &Path) -> Option<()> {
-        inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+        inputs.field(path, &self.read(path).ok()?.raw);
         Some(())
     }
 
@@ -130,14 +150,19 @@ impl Sources {
         &mut self,
         rule: &str,
         files: &BTreeSet<PathBuf>,
-        generated: &[EnvFile<'_>],
+        generated: Option<&[EnvFile<'_>]>,
     ) -> Option<Inputs> {
         let mut inputs = Inputs::new();
         inputs.0.field(rule.as_bytes());
-        for EnvFile(name, path) in generated {
+        for EnvFile(name, path) in generated.unwrap_or_default() {
             inputs.field(path, name.as_bytes());
         }
-        for path in files.iter().chain(generated.iter().map(|file| &file.1)) {
+        for path in files {
+            let source = self.read(path).ok()?;
+            let closed = generated.is_some() && source.closed;
+            inputs.field(path, if closed { &[] } else { &source.raw });
+        }
+        for EnvFile(_, path) in generated.unwrap_or_default() {
             self.bind(&mut inputs, path)?;
         }
         Some(inputs)
