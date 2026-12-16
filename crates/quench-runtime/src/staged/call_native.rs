@@ -362,12 +362,7 @@ fn extreme_pair<S: NumericStage>(
         #[inline(always)]
         |stage| {
             let (x, y) = (stage.narrow(left), stage.narrow(right));
-            let greater = stage.relation(NumberRelation::GreaterThan, Domain::Int32, x, y);
-            let chosen = if maximum {
-                stage.select(greater, x, y)
-            } else {
-                stage.select(greater, y, x)
-            };
+            let chosen = super::math::int_extreme(stage, maximum, x, y);
             Some(int_value(stage, chosen))
         },
         #[inline(always)]

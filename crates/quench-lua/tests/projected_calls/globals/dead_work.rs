@@ -357,3 +357,29 @@ fn xor_prefix_requires_an_isolated_unit_reduction() {
         assert!(!js_proof(&js.replace(from, to)), "{to}");
     }
 }
+
+#[test]
+fn guarded_xor_requires_an_invariant_threshold_and_private_limit() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/guard.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/guard.js");
+    let bindings = |body: &Solved| effects(body).filter(|row| matches!(row, Effect::Align(_))).count();
+    let lua_count = |source: &str| bindings(project(source)[0].as_ref().unwrap());
+    let js_count = |source: &str| bindings(solve_js(source).1[1].as_ref().unwrap());
+    assert_eq!(lua_count(lua), 2);
+    assert_eq!(js_count(js), 2);
+    for (from, to) in [
+        ("i < limit", "i >= limit"),
+        ("i < limit", "i < total"),
+        ("i < limit", "i + 1 < limit"),
+        ("999998", "-1"),
+        ("999998", "2.5"),
+        ("999998", "2147483648"),
+    ] {
+        assert_eq!(lua_count(&lua.replace(from, to)), 0, "{to}");
+        assert_eq!(js_count(&js.replace(from, to)), 0, "{to}");
+    }
+    assert_eq!(lua_count(&lua.replace("total=total ~ i", "print(i) total=total ~ i")), 0);
+    assert_eq!(js_count(&js.replace("total ^= i;", "{ console.log(i); total ^= i; }")), 0);
+    assert_eq!(js_count(&js.replace("console.log(total)", "console.log(total + n)")), 0);
+}
