@@ -146,7 +146,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
 }
 fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), RootedError> {
     let data = payload(c, api, handle)?;
-    ensure(!c.is_object_rooted(data)?, || type_error(c, "Invalid compression handle"))?;
+    ensure(c.is_object_rooted(data)?, || type_error(c, "Invalid compression handle"))?;
     let Some(i) = find_index(c, handle)? else {
         return Ok(());
     };

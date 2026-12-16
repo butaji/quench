@@ -146,7 +146,7 @@ fn compress_step(
         &mut None,
         &mut |_, _, _, _| (),
     );
-    ensure(!compressed, || compression_failed())?;
+    ensure(compressed, || compression_failed())?;
     Ok(Step {
         consumed: input_offset,
         produced: output_offset,
@@ -221,7 +221,7 @@ impl Codec {
             let accepted = ENCODER_PARAMETERS
                 .get(index)
                 .is_some_and(|parameter| encoder.set_parameter(*parameter, value));
-            ensure(!accepted, || parameter_failed())?;
+            ensure(accepted, || parameter_failed())?;
         }
         if dictionary.is_some() {
             return Err(Failure::node(

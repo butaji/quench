@@ -220,7 +220,7 @@ fn ec_parameters(
     arg: impl Fn(usize) -> RootId,
 ) -> Result<(Parameters, usize), RootedError> {
     let curve = string(c, arg(1))?;
-    ensure(!super::crypto_asymmetric_generate::curve_available(&curve), || throw_plain_coded(
+    ensure(super::crypto_asymmetric_generate::curve_available(&curve), || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::CRYPTO_INVALID_CURVE,

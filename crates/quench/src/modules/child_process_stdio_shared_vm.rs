@@ -104,7 +104,7 @@ fn normalize_for(
         };
         return Ok(vec![specification; STANDARD_CHANNELS]);
     }
-    ensure_built(!context.is_array_rooted(value)?, || invalid(context, value, Rejection::StdioArgument))?;
+    ensure_built(context.is_array_rooted(value)?, || invalid(context, value, Rejection::StdioArgument))?;
     array_specifications(context, value, synchronous)
 }
 

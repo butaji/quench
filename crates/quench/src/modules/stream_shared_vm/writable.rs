@@ -186,7 +186,7 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         arg(c, args, THIRD_ARGUMENT),
     );
     let writev = get(c, this, "_writev")?;
-    ensure(!c.truthy_rooted(writev)?, || errors::throw(
+    ensure(c.truthy_rooted(writev)?, || errors::throw(
             c,
             StreamError::MethodNotImplemented("_write()"),
         ))?;

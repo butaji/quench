@@ -124,7 +124,7 @@ fn store_block_list(
     let constructor = get(context, module, "BlockList")?;
     let predicate = get(context, constructor, "isBlockList")?;
     let valid = context.call_rooted(predicate, constructor, &[block])?;
-    ensure_built(!context.truthy_rooted(valid)?, || super::super::util_shared_vm::argument_type_error(
+    ensure_built(context.truthy_rooted(valid)?, || super::super::util_shared_vm::argument_type_error(
             context,
             block,
             "options.blockList",

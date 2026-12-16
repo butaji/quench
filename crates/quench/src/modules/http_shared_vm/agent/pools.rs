@@ -124,7 +124,7 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
     let host_name = c.string_rooted("host");
     let host_header = call_method(c, request, "getHeader", &[host_name])?;
     let name = if c.truthy_rooted(host_header)? {
-        ensure(!is_string(c, host_header), || 
+        ensure(is_string(c, host_header), || 
                 crate::modules::util_shared_vm::argument_type_error(
                     c,
                     host_header,

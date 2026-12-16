@@ -263,7 +263,7 @@ fn record(c: &mut Context<'_>, job: RootId) -> Result<RootId, RootedError> {
     let api = api(c)?;
     let map = get(c, api, "jobs")?;
     let record = c.weak_map_get_rooted(map, job)?;
-    ensure(!c.is_object_rooted(record)?, || fail(c, "Invalid SecretKeyGenJob receiver"))?;
+    ensure(c.is_object_rooted(record)?, || fail(c, "Invalid SecretKeyGenJob receiver"))?;
     Ok(record)
 }
 fn register(

@@ -67,7 +67,7 @@ fn copy_views(
     this: RootId,
     target: RootId,
 ) -> Result<(usize, usize), RootedError> {
-    ensure_built(!crate::modules::fs_shared_vm::args::is_view(c, this)?, || not_a_buffer(c, this, "source"))?;
+    ensure_built(crate::modules::fs_shared_vm::args::is_view(c, this)?, || not_a_buffer(c, this, "source"))?;
     ensure_built(!crate::modules::fs_shared_vm::args::is_view(c, target)?, || not_a_buffer(c, target, "target"))?;
     Ok((length_of(c, this), length_of(c, target)))
 }
@@ -124,7 +124,7 @@ pub(super) fn copy_view_bytes(
     offset: RootId,
     length: RootId,
 ) -> Result<RootId, RootedError> {
-    ensure_built(!c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)?, || 
+    ensure_built(c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 view,

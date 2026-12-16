@@ -199,8 +199,7 @@ fn chunk_bytes(
     if context.string_text(chunk)?.is_some() {
         return crate::modules::buffer_shared_vm::encode_bytes(context, chunk, encoding);
     }
-    ensure_built(
-        !context.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)?,
+    ensure_built(context.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)?,
         || {
             super::super::util_shared_vm::argument_type_error_with_expected(
                 context,

@@ -41,7 +41,7 @@ fn error_and_message(
     let error = arg(c, rest, 0);
     let message = arg(c, rest, 1);
     if c.value_type_rooted(error) != Some(ValueType::String) {
-        ensure_built(!(is_nullish(c, error) && !is_object_like(c, error)), || {
+        ensure_built(!(!is_nullish(c, error) && !is_object_like(c, error)), || {
             invalid_error_argument(c, error)})?;
         return Ok((error, message));
     }

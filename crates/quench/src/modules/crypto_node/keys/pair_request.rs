@@ -36,7 +36,7 @@ pub(super) fn pair_encoding(
         if is_nullish(c, value) {
             continue;
         }
-        ensure(!c.is_object_rooted(value)?, || errors::invalid_value(
+        ensure(c.is_object_rooted(value)?, || errors::invalid_value(
                 c,
                 value,
                 &format!("options.{name}"),
@@ -238,7 +238,7 @@ fn dh_group_request(
     others: [(&'static str, RootId); 3],
 ) -> Result<PairRequest, RootedError> {
     for (name, value) in others {
-        ensure(!is_nullish(c, value), || incompatible_pair(c, "group", name))?;
+        ensure(is_nullish(c, value), || incompatible_pair(c, "group", name))?;
     }
     let group = string_argument(c, group, "options.group")?;
     Ok(PairRequest::Dh {
@@ -258,7 +258,7 @@ fn dh_prime_source(
 ) -> Result<(Option<Vec<u8>>, Option<u32>), RootedError> {
     let int32 = i32::MAX as f64;
     let (prime_bytes, bits) = if !is_nullish(c, prime) {
-        ensure(!is_nullish(c, prime_length), || incompatible_pair(c, "prime", "primeLength"))?;
+        ensure(is_nullish(c, prime_length), || incompatible_pair(c, "prime", "primeLength"))?;
         ensure(!is_view(c, prime)?, || errors::invalid_type(
                 c,
                 prime,

@@ -97,7 +97,7 @@ pub(super) fn iterator(c: &mut Context<'_>, this: RootId, kind: f64) -> Outcome 
 pub(super) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = slots(c, this)?;
     let callback = arg(c, args, 0);
-    ensure(!c.is_callable_rooted(callback)?, || type_error(
+    ensure(c.is_callable_rooted(callback)?, || type_error(
             c,
             "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'Function'.",
         ))?;

@@ -169,14 +169,14 @@ fn read_other_primes(
     {
         return Ok(());
     }
-    ensure(!c.is_array_rooted(other_primes)?, || invalid_rsa_jwk(c))?;
+    ensure(c.is_array_rooted(other_primes)?, || invalid_rsa_jwk(c))?;
     let length_value = get(c, other_primes, "length")?;
     let length = c.to_number(length_value)?;
-    ensure(!(length.is_finite() || length < 0.0 || length > MAX_OTHER_PRIMES), || invalid_rsa_jwk(c))?;
+    ensure(!(!length.is_finite() || length < 0.0 || length > MAX_OTHER_PRIMES), || invalid_rsa_jwk(c))?;
     for index in 0..length as usize {
         let index = c.number(index as f64);
         let item = c.get_property_rooted(other_primes, index)?;
-        ensure(!(c.is_object_rooted(item)? || c.is_array_rooted(item)?), || invalid_rsa_jwk(c))?;
+        ensure(!(!c.is_object_rooted(item)? || c.is_array_rooted(item)?), || invalid_rsa_jwk(c))?;
         jwk.oth.push(read_prime_components(c, item)?);
     }
     Ok(())

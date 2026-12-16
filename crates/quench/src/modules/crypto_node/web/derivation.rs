@@ -10,7 +10,7 @@ pub(super) fn derive_bits_body(c: &mut Context<'_>, call: Call, args: &[RootId])
     let length = argument(c, args, Arg::Third);
     let length = length_argument(c, length)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
-    ensure(!usages.contains(&Usage::DeriveBits), || {
+    ensure(usages.contains(&Usage::DeriveBits), || {
         errors::dom(
             c,
             "baseKey does not have deriveBits usage",
@@ -192,7 +192,7 @@ fn key_length(c: &mut Context<'_>, normalized: &Normalized) -> Result<Option<u32
     match normalized.algorithm {
         kind if kind.is_aes() => {
             let length = number_member(c, normalized, "AesDerivedKeyParams", "length")? as u32;
-            ensure(!AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
+            ensure(AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
             Ok(Some(length))
         }
         Algorithm::Hmac => {
@@ -214,8 +214,7 @@ pub(super) fn derive_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) 
     let key_usages = call.usages(c, args, Arg::Fifth)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
     let derived = normalize(c, derived_algorithm, Operation::ImportKey)?;
-    ensure(
-        !supports(Operation::GetKeyLength, derived.algorithm),
+    ensure(supports(Operation::GetKeyLength, derived.algorithm),
         || unrecognized(c),
     )?;
     ensure(!usages.contains(&Usage::DeriveKey), || {

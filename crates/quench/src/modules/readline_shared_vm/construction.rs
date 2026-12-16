@@ -175,7 +175,7 @@ fn read_escape_code_timeout(
 
 /// Checks the completer, history and history size, and derives the defaults of the rest.
 fn check_settings(c: &mut Context<'_>, settings: &mut Settings) -> Result<(), RootedError> {
-    ensure(!(is_undefined(c, settings.completer) && !is_function(c, settings.completer)), || invalid_value(c, settings.completer, "completer"))?;
+    ensure(!(!is_undefined(c, settings.completer) && !is_function(c, settings.completer)), || invalid_value(c, settings.completer, "completer"))?;
     if is_undefined(c, settings.history) {
         settings.history = c.array_rooted(&[])?;
     } else if !c.is_array_rooted(settings.history)? {

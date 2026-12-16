@@ -185,7 +185,7 @@ fn spawn_env_pairs(
     options: RootId,
 ) -> Result<RootId, RootedError> {
     let pairs = property(context, options, "envPairs")?;
-    ensure_built(!(is_undefined(context, pairs) && !context.is_array_rooted(pairs)?), || 
+    ensure_built(!(!is_undefined(context, pairs) && !context.is_array_rooted(pairs)?), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 context,
                 pairs,
@@ -218,7 +218,7 @@ fn spawn_argv(
     let spawnargs = if is_undefined(context, argv) {
         context.array_rooted(&[])?
     } else {
-        ensure_built(!context.is_array_rooted(argv)?, || 
+        ensure_built(context.is_array_rooted(argv)?, || 
                 crate::modules::util_shared_vm::argument_type_error_with_expected(
                     context,
                     argv,

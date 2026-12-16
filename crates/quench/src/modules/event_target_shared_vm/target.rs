@@ -40,7 +40,7 @@ pub(crate) fn event_target_constructor(
 /// The receiver's listener table, when it is an EventTarget (`isEventTarget`: its
 /// constructor carries the brand).
 pub(super) fn target_table(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
-    ensure(!is_event_target(c, receiver)?, || invalid_this_of(c, "EventTarget"))?;
+    ensure(is_event_target(c, receiver)?, || invalid_this_of(c, "EventTarget"))?;
     receiver_slot(c, receiver, TARGET_SLOT, "EventTarget")
 }
 

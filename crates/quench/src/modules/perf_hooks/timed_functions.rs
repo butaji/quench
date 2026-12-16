@@ -41,7 +41,7 @@ fn check_histogram(c: &mut Context<'_>, histogram: RootId) -> Result<(), RootedE
     } else {
         c.undefined()
     };
-    ensure(!c.is_callable_rooted(record)?, || type_error_arg(
+    ensure(c.is_callable_rooted(record)?, || type_error_arg(
             c,
             histogram,
             "options.histogram",

@@ -150,7 +150,7 @@ fn queue_write_callback(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    ensure(!state.borrow().net.sockets.contains_key(id), || RootedError::host("socket is closed"))?;
+    ensure(state.borrow().net.sockets.contains_key(id), || RootedError::host("socket is closed"))?;
     let callback = context.retain(callback)?;
     state
         .borrow_mut()

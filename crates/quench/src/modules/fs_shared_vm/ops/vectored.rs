@@ -34,7 +34,7 @@ fn vector_views(c: &mut Context<'_>, buffers: RootId) -> Result<Vec<RootId>, Roo
     for view in &views {
         valid &= args::is_view(c, *view)?;
     }
-    ensure_built(!valid, || {
+    ensure_built(valid, || {
         crate::modules::util_shared_vm::argument_type_error_with_expected(
             c,
             buffers,

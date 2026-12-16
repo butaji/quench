@@ -125,7 +125,7 @@ fn write_values(c: &mut Context<'_>, target: RootId, values: &[f64]) -> Result<(
     for (index, value) in values.iter().enumerate() {
         let key = c.number(index as f64);
         let value = c.number(*value);
-        ensure(!c.set_property_rooted(target, key, value, target)?, || RootedError::host("cannot fill process metrics result"))?;
+        ensure(c.set_property_rooted(target, key, value, target)?, || RootedError::host("cannot fill process metrics result"))?;
     }
     Ok(())
 }

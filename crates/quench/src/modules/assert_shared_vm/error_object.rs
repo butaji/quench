@@ -82,7 +82,7 @@ pub(crate) fn error_constructor(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = arg(c, args, 0);
-    ensure_built(!c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
         ))?;
     let fields = FAILURE_FIELDS.map(|name| get(c, options, name));

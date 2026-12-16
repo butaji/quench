@@ -96,7 +96,7 @@ impl Input {
     }
     /// True means the caller can complete synchronously and retains no callback.
     pub(crate) fn write(&mut self, bytes: Vec<u8>, callback: RootId) -> std::io::Result<bool> {
-        ensure(!matches!(self.phase, Phase::Open(_)), || {
+        ensure(matches!(self.phase, Phase::Open(_)), || {
             std::io::Error::from_raw_os_error(libc::EPIPE)
         })?;
         let mut offset = 0;

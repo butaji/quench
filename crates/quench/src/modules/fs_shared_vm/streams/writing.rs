@@ -58,7 +58,7 @@ fn require_write_operations(c: &mut Context<'_>, this: RootId) -> Result<(), Roo
         return Ok(());
     };
     let writev = custom_operation(c, this, "writev")?.unwrap_or_else(|| c.undefined());
-    ensure(!(c.truthy_rooted(write)? && !c.truthy_rooted(writev)?), || invalid_type(
+    ensure(!(!c.truthy_rooted(write)? && !c.truthy_rooted(writev)?), || invalid_type(
             c,
             write,
             "options.fs.write",
@@ -78,7 +78,7 @@ fn initialize_flush(c: &mut Context<'_>, this: RootId, options: RootId) -> Resul
     if is_nullish(c, flush) {
         return put_bool(c, this, "flush", false);
     }
-    ensure(!matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)), || invalid_type(c, flush, "options.flush", "of type boolean"))?;
+    ensure(matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)), || invalid_type(c, flush, "options.flush", "of type boolean"))?;
     put(c, this, "flush", flush)?;
     require_operation(c, this, "fsync")
 }

@@ -51,7 +51,7 @@ impl Request {
 
     pub(crate) fn run(self) -> std::result::Result<Result, openssl::error::ErrorStack> {
         let ctx = PkeyContext::new(self.key.raw())?;
-        ensure(!self.init_operation(ctx.0), || {
+        ensure(self.init_operation(ctx.0), || {
             openssl::error::ErrorStack::get()
         })?;
         match &self.ciphertext {

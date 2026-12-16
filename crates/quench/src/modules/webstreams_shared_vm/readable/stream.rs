@@ -187,7 +187,7 @@ fn setup_byte_source(
     size: RootId,
     high_water: RootId,
 ) -> Done {
-    ensure(!is_undefined(c, size), || {
+    ensure(is_undefined(c, size), || {
         throw(c, WebError::ArgValueRange("strategy.size", size))
     })?;
     let mark = high_water_mark(c, high_water, 0.0)?;
@@ -203,7 +203,7 @@ fn setup_default_source(
     size: RootId,
     high_water: RootId,
 ) -> Done {
-    ensure(!is_undefined(c, kind), || {
+    ensure(is_undefined(c, kind), || {
         throw(c, WebError::ArgValue("source.type", kind))
     })?;
     let mark = high_water_mark(c, high_water, 1.0)?;

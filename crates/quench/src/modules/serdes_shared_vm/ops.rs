@@ -189,7 +189,7 @@ pub(crate) fn transfer_array_buffer(
     let accepted = with_serializer(c, receiver, |c, serializer| {
         c.serializer_transfer_array_buffer(serializer, id, buffer)
     })?;
-    ensure(!accepted, || {
+    ensure(accepted, || {
         throw_coded(
             c,
             ErrorClass::TypeError,
@@ -301,7 +301,7 @@ pub(crate) fn receive_array_buffer(
     let accepted = with_deserializer(c, receiver, |c, deserializer| {
         c.deserializer_transfer_array_buffer(deserializer, id, buffer)
     })?;
-    ensure(!accepted, || {
+    ensure(accepted, || {
         throw_coded(
             c,
             ErrorClass::TypeError,

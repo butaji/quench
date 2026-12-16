@@ -43,7 +43,7 @@ impl HashState {
         ctx.digest_init(digest.native_md())?;
         let default = digest.size();
         let length = length.unwrap_or(default);
-        ensure(!(digest.is_xof() && length != default), || {
+        ensure(!(!digest.is_xof() && length != default), || {
             DigestError::InvalidLength {
                 expected: default,
                 actual: length,
@@ -150,7 +150,7 @@ impl HmacState {
         // Native Node resets the actual HMAC context on both success/failure.
         self.ctx = None;
         unsafe { openssl_sys::HMAC_CTX_free(ctx.as_ptr()) };
-        ensure(!ok, || DigestError::OpenSsl(ErrorStack::get()))?;
+        ensure(ok, || DigestError::OpenSsl(ErrorStack::get()))?;
         out.truncate(length as usize);
         Ok(out)
     }

@@ -182,12 +182,12 @@ fn checked(
         Some(value) => Some(normalize(&usv_or_byte_string(c, value)?).to_owned()),
         None => None,
     };
-    ensure(!is_token(&name), || type_error(
+    ensure(is_token(&name), || type_error(
             c,
             &format!("{operation}: \"{name}\" is an invalid header name."),
         ))?;
     if let Some(value) = &value {
-        ensure(!is_valid_value(value), || type_error(
+        ensure(is_valid_value(value), || type_error(
                 c,
                 &format!("{operation}: \"{value}\" is an invalid header value."),
             ))?;

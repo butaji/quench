@@ -12,7 +12,9 @@ fn interpreted<H: Host>(mut runtime: Runtime<H>) -> Runtime<H> {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let path = args.next().expect("expected a Lua, JavaScript or Wasm primitive");
+    let path = args
+        .next()
+        .expect("expected a Lua, JavaScript or Wasm primitive");
     let source = std::fs::read_to_string(&path).unwrap();
     let tail: Vec<_> = args.collect();
     if path.ends_with(".lua") {
@@ -22,23 +24,39 @@ fn main() {
             .execute_bare(program)
             .unwrap();
     } else if path.ends_with(".wat") {
-        let function = quench_wasm::Engine::new()
+        use quench_runtime::WasmValue;
+        let module = quench_wasm::Engine::new()
             .compile_wat(&source)
             .unwrap()
-            .lower_shared_i32("run")
+            .lower_shared_module()
             .unwrap();
-        let args: Vec<i32> = tail.iter().map(|arg| arg.parse().unwrap()).collect();
-        let result = interpreted(Runtime::new(SystemHost))
-            .execute_wasm_i32(&function, &args)
-            .unwrap()
-            .expect("an i32 primitive result");
-        println!("{result}");
+        let (export, values) = match tail.split_first() {
+            Some((flag, values)) if flag.starts_with("--export=") => (&flag[9..], values),
+            _ => ("run", tail.as_slice()),
+        };
+        let entry = module
+            .exports()
+            .iter()
+            .find(|item| item.name == export)
+            .unwrap();
+        let args: Vec<_> = values
+            .iter()
+            .map(|arg| WasmValue::I32(arg.parse().unwrap()))
+            .collect();
+        let mut runtime = interpreted(Runtime::new(SystemHost));
+        let instance = runtime.instantiate_wasm_module(&module).unwrap();
+        match runtime.invoke_wasm(&instance, entry.index, &args).unwrap() {
+            Some(WasmValue::I32(value)) => println!("{value}"),
+            Some(WasmValue::I64(value)) => println!("{value}"),
+            Some(WasmValue::F64(bits)) => println!("{}", f64::from_bits(bits)),
+            other => panic!("expected a scalar result, got {other:?}"),
+        }
     } else {
         assert!(path.ends_with(".js"));
         // Match a Lua chunk's local bindings. Only the argument vector is supplied.
         assert!(
             tail.iter()
-                .all(|s| s.bytes().all(|b| b.is_ascii_alphanumeric()))
+                .all(|s| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
         );
         let script =
             format!("(function(process) {{\n{source}\n}})({{argv: ['', '', ...{tail:?}]}});");

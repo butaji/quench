@@ -123,7 +123,7 @@ pub(crate) fn question_cancel(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
 /// `[kWriteToOutput](stringToWrite)`.
 pub(crate) fn write_to_output(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 0);
-    ensure(!is_string(c, value), || invalid_type(c, value, "stringToWrite", "of type string"))?;
+    ensure(is_string(c, value), || invalid_type(c, value, "stringToWrite", "of type string"))?;
     let output = get(c, this, "output")?;
     if !is_nullish(c, output) {
         call_method(c, output, "write", &[value])?;

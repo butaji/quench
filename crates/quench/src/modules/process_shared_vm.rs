@@ -309,7 +309,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
         let global = context.global_root()?;
         let key = context.string_rooted("__quench_cli_title");
         let value = context.string_rooted(&title);
-        ensure(!context.set_property_rooted(global, key, value, global)?, || RootedError::host("cannot install CLI process title"))?;
+        ensure(context.set_property_rooted(global, key, value, global)?, || RootedError::host("cannot install CLI process title"))?;
         set_text(context, process, "title", &title)?;
     }
     Ok(())
@@ -344,7 +344,7 @@ fn install_environment(
     let tag_key = context.string_rooted("toStringTag");
     let tag = context.get_property_rooted(symbol, tag_key)?;
     let process_tag = context.string_rooted("process");
-    ensure(!context.set_property_rooted(process, tag, process_tag, process)?, || RootedError::host("cannot set process toStringTag"))?;
+    ensure(context.set_property_rooted(process, tag, process_tag, process)?, || RootedError::host("cannot set process toStringTag"))?;
     context.scoped(|context| install_config(context, process))?;
     context.scoped(|context| {
         install_facts(context, process, "features", process_state::feature_facts())

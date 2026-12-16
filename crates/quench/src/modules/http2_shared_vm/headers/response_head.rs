@@ -87,13 +87,12 @@ fn response_array(
 }
 
 fn validate_response(c: &mut Context<'_>, headers: RootId, status: f64) -> Result<(), RootedError> {
-    ensure(!STATUS_RANGE.contains(&status), || {
+    ensure(STATUS_RANGE.contains(&status), || {
         throw(c, Fault::StatusInvalid, &[&number_text(status)])
     })?;
     let key = class(c, Class::SensitiveHeaders)?;
     let never_index = c.get_property_rooted(headers, key)?;
-    ensure_built(
-        !(is_undefined(c, never_index) && !c.is_array_rooted(never_index)?),
+    ensure_built(!(!is_undefined(c, never_index) && !c.is_array_rooted(never_index)?),
         || {
             crate::modules::util_shared_vm::argument_value_error(
                 c,

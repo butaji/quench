@@ -65,6 +65,13 @@ fn install(
         row = lane_row!(fused_rows; Op::IncDec as u16, Op::Jump as u16, false,
             quench_runtime::staged::FUSED_PLAIN, true);
     }
+    if decoded[pc].op() == Op::WasmI32AddImmediate && decoded[pc + 1].op() == Op::WasmI32AddImmediate
+        && let Some(plan) = quench_runtime::staged::induction::RelationalAdd::install(decoded, pc + 1)
+    {
+        mode |= plan;
+        row = lane_row!(fused_rows; Op::WasmI32AddImmediate as u16, Op::WasmI32AddImmediate as u16,
+            false, quench_runtime::staged::FUSED_PLAIN, true);
+    }
     rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
     records[pc].mode = mode;
 }

@@ -259,11 +259,14 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                         affine_store::<B>(head.cx, r, store_ip, unsafe { &*store_ip }, carried, plan);
                     }
                 }
+                if const { REPEAT && B == Op::WasmI32AddImmediate as u16 } {
+                    repeat_add::<A, B>(head.cx, r, ip, carried);
+                }
                 next!(head.cx, r, next, carried)
             },
             SeqFlow::Resumed(Resumed::At(registers, target, carried))
                 if (B == Op::CountedLoopStep as u16 && target == ip)
-                    || REPEAT =>
+                    || (REPEAT && B == Op::Jump as u16) =>
             {
                 repeat_add::<A, B>(head.cx, registers, ip, carried);
                 next!(head.cx, registers, target, carried)
@@ -338,9 +341,16 @@ fn repeat_add<const BODY: u16, const LATCH: u16>(
         let Some(jump) = LaneFields::<LATCH>(latch).decode() else { return };
         jump.repeat_add(&mut read_stage(cx), &mut frame, update, constant, fuel)
     } else {
-        // SAFETY: only the increment/jump installer binds this mode.
+        // SAFETY: only the proved recurrence installers bind REPEAT.
+        let delta = |op| {
+            if const { BODY == Op::WasmI32AddImmediate as u16 } {
+                Some(body.imm() as i32)
+            } else {
+                constant(op)
+            }
+        };
         let plan = unsafe { quench_runtime::staged::induction::RelationalAdd::installed(body.mode) };
-        plan.and_then(|p| p.repeat(&mut read_stage(cx), &mut frame, constant, fuel))
+        plan.and_then(|p| p.repeat(&mut read_stage(cx), &mut frame, delta, fuel))
     };
     if let Some(spent) = spent {
         // SAFETY: the proved prefix cannot call out or exceed the lane's credit.

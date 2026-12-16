@@ -6,7 +6,7 @@ use crate::modules::node_errors_shared_vm::ensure;
 pub(super) fn export_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let format = call.format(c, args, Arg::First)?;
     let (_, key, algorithm, extractable, usages) = call.crypto_key(c, args, Arg::Second)?;
-    ensure(!extractable, || {
+    ensure(extractable, || {
         errors::dom(c, "key is not extractable", "InvalidAccessException")
     })?;
     export_key(c, format, &key, &algorithm, &usages)

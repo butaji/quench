@@ -337,7 +337,7 @@ fn package_json_path(
     base_path: Option<&PackageBase>,
 ) -> Result<Option<PathBuf>, RootedError> {
     if let Some(path) = file_url_path(specifier) {
-        ensure_built(!path.exists(), || module_not_found(
+        ensure_built(path.exists(), || module_not_found(
                 context,
                 &path,
                 base_path.map(|base| base.path.as_path()),

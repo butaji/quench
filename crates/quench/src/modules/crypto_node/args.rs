@@ -101,7 +101,7 @@ pub(crate) fn update_data(
             &units, canonical,
         ));
     }
-    ensure(!is_view(c, data)?, || {
+    ensure(is_view(c, data)?, || {
         errors::invalid_type(c, data, "data", accepts::DATA)
     })?;
     Ok(buffer_bytes(c, data).unwrap_or_default())

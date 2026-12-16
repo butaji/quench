@@ -73,7 +73,7 @@ pub(super) fn transfer_list(
             list = transfer;
         }
     }
-    ensure(!is_iterable(c, list)?, || throw_coded(
+    ensure(is_iterable(c, list)?, || throw_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,

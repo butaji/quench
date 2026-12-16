@@ -26,7 +26,7 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
     } else {
         c.undefined()
     };
-    ensure(!is_function(c, writable), || invalid_type(c, stream, "stream", "an instance of Writable"))?;
+    ensure(is_function(c, writable), || invalid_type(c, stream, "stream", "an instance of Writable"))?;
     put_slot_named(c, this, "#stream", stream)?;
     let auto = if c.is_object_rooted(options)? {
         truthy_member(c, options, "autoCommit")?

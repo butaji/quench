@@ -343,7 +343,7 @@ fn adjust_in_flight(c: &mut Context<'_>, state: RootId, delta: f64) -> Result<()
 fn idle_state(c: &mut Context<'_>, this: RootId) -> Outcome {
     let state = open_state(c, this)?;
     let count = get(c, state, "inFlight")?;
-    ensure(!(is_undefined(c, count) && c.to_number(count)? > 0.0), || failure::plain(
+    ensure(!(!is_undefined(c, count) && c.to_number(count)? > 0.0), || failure::plain(
             c,
             crate::modules::codes::DIR_CONCURRENT_OPERATION,
             "Cannot do synchronous work on directory handle with concurrent asynchronous operations",
