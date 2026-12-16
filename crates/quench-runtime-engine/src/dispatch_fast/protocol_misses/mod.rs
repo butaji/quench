@@ -1,6 +1,21 @@
 //! The protocol miss tables (`lane_frame::protocol_miss`): per family, the body that completes a
 //! protocol record its row leaves unresolved, by the family's static parameters.
 
+/// A family's miss table: each code is a `pub(crate) const` byte, and `$name` maps a record's
+/// parameters to the body its code names, the general step for any other parameter.
+macro_rules! miss_table {
+    (fn $name:ident { $( $(#[$doc:meta])* $code:ident = $value:expr => $row:expr ),* $(,)? }) => {
+        $( $(#[$doc])* pub(crate) const $code: u8 = $value; )*
+        /// The miss body of a record of this family with static parameters `parameters`.
+        pub(crate) const fn $name(parameters: u8) -> LaneRow {
+            match parameters {
+                $( $code => $row, )*
+                _ => lane_row!(general_step_in_lane),
+            }
+        }
+    };
+}
+
 pub(crate) mod element;
 pub(crate) use element::element_miss_of;
 pub(crate) mod private;

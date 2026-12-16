@@ -46,6 +46,14 @@ macro_rules! protocol_row {
     };
 }
 
+/// The protocol row of opcode `$op` at the miss `protocol_family::$family | protocol_misses::$module::$code`
+/// (`protocol_row`'s `ACC_NONE` record, completed by the family's table).
+macro_rules! family_row {
+    ($op:expr, $family:ident, $module:ident :: $code:ident) => {
+        lane_row!(protocol_row; $op as u16, ACC_NONE, protocol_family::$family | protocol_misses::$module::$code as u16)
+    };
+}
+
 /// The instance of `returning_row` with these const parameters (`sharded_handler!`).
 macro_rules! returning_row {
     ($($param:expr),+ $(,)?) => {
