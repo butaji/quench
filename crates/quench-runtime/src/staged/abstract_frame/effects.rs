@@ -45,6 +45,8 @@ pub enum Effect {
         source: Register,
         row: crate::staged::host_rows::NumberOr,
     },
+    /// An aligned initial counter replaces a prefix whose reduction is the identity.
+    Align(super::super::abstract_program::AlignedStart),
     /// An unobserved induction variable permits counting trips alone.
     Trips(crate::staged::counted_loop::Trips),
     /// The sole consumer observes success and discards the numeric payload.

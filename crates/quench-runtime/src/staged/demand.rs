@@ -138,6 +138,7 @@ fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
         NumberOperation::Arithmetic { .. } |
         NumberOperation::Relation { .. } |
         NumberOperation::RelationValue { .. } |
+        NumberOperation::Mask { .. } |
         NumberOperation::Bitwise { .. } |
         NumberOperation::Remainder { .. } |
         NumberOperation::Unary { .. } |

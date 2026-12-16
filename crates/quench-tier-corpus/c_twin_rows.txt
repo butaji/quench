@@ -14,6 +14,7 @@ Operation::LoadCallee - callee read: no benchmark op isolates it
 NumberOperation::Arithmetic int_add
 NumberOperation::Relation cmp_int
 NumberOperation::RelationValue cmp_dbl
+NumberOperation::Mask bitwise
 NumberOperation::Bitwise bitwise
 NumberOperation::Remainder int_mod
 NumberOperation::IncDec inc_local

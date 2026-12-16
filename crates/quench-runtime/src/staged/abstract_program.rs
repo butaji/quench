@@ -11,6 +11,8 @@ mod prepared;
 mod readers;
 use prepared::Solution;
 mod closed;
+mod reduction;
+pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;
 mod forward;
