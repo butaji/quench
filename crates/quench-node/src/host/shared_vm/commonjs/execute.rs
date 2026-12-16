@@ -8,7 +8,7 @@ pub(super) fn module_file_bytes(
     context: &mut Context<'_>,
     path: &Path,
     kind: quench_runtime::SourceKind,
-) -> std::io::Result<Vec<u8>> {
+) -> std::io::Result<std::borrow::Cow<'static, [u8]>> {
     #[cfg(feature = "native-execution")]
     {
         node_host(context).module_bytes(path, kind)
@@ -16,7 +16,7 @@ pub(super) fn module_file_bytes(
     #[cfg(not(feature = "native-execution"))]
     {
         let _ = (context, kind);
-        std::fs::read(path)
+        std::fs::read(path).map(std::borrow::Cow::Owned)
     }
 }
 /// What compiling one module's file needs to know about it.
@@ -101,7 +101,9 @@ pub(super) fn execute_module(
 
 /// The file name's extension, where it is UTF-8.
 fn file_extension(filename: &Path) -> Option<&str> {
-    filename.extension().and_then(|extension| extension.to_str())
+    filename
+        .extension()
+        .and_then(|extension| extension.to_str())
 }
 
 /// The text a module's file loads as: its bytes, or the prepared text an image carries for it.
@@ -116,9 +118,13 @@ fn module_file_text(
         filename,
         declared.unwrap_or(quench_runtime::SourceKind::Script),
     ) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
-            .into(),
+        Ok(std::borrow::Cow::Borrowed(bytes)) => String::from_utf8_lossy(bytes),
+        Ok(std::borrow::Cow::Owned(bytes)) => match String::from_utf8(bytes) {
+            Ok(text) => text.into(),
+            Err(error) => String::from_utf8_lossy(error.as_bytes())
+                .into_owned()
+                .into(),
+        },
         Err(error) => return Err(RootedError::host(error.to_string())),
     };
     #[cfg(feature = "native-execution")]
@@ -131,7 +137,7 @@ fn module_file_text(
         #[cfg(feature = "native-execution")]
         Some(crate::module_assets::PreparedModuleSource::Original) => file_text,
         #[cfg(feature = "native-execution")]
-        Some(crate::module_assets::PreparedModuleSource::Projected(text)) => text.to_owned().into(),
+        Some(crate::module_assets::PreparedModuleSource::Projected(text)) => text.into(),
         _ => file_text,
     };
     if TypeScriptFile::of(filename).is_some_and(TypeScriptFile::loads_as_commonjs) {

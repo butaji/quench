@@ -62,7 +62,6 @@ impl Vm {
         builtins: &'static BuiltinTable,
     ) -> Self {
         super::layer_hooks::enable_jit();
-        super::layer_hooks::install_intl();
         // A build without the WebAssembly frontend (`wasm` off) links none of its JS API.
         #[cfg(feature = "wasm")]
         super::wasm_js::enable_wasm_js();

@@ -166,11 +166,40 @@ pub(crate) fn derive_operation_kinds<const ACCESSORS: bool>(item: ItemEnum) -> T
     let mut output = quote! { #item #kinds };
     // Stencil dispatch uses the typed markers directly.
     if ACCESSORS {
+        output.extend(bind_words(name, &numbered, params[0]));
         for kind in &numbered {
             output.extend(as_method(name, &generics, kind));
         }
     }
     output
+}
+
+/// Bytecode names registers. A decoded row cannot carry a loaded stage word.
+/// Reconstruct each word-free variant with its original fields. The exhaustive
+/// match forces new inhabited word containers to supply a projection too.
+fn bind_words(name: &Ident, kinds: &[Kind<'_>], word: &Ident) -> TokenStream {
+    let arms = kinds.iter().filter_map(|kind| {
+        let Kind { variant, cfg, fields, .. } = kind;
+        if !used_params(variant, &[word]).is_empty() {
+            return None;
+        }
+        let (row, _) = variant_pattern(name, variant, fields);
+        Some(quote! { #cfg #row => #row, })
+    });
+    quote! {
+        #[cfg(not(stencil_build))]
+        impl<P> #name<::core::convert::Infallible, P> {
+            /// Bind the stage's word type only at the execution boundary.
+            #[inline(always)]
+            pub(crate) fn bind_words<W>(self) -> #name<W, P> {
+                match self {
+                    #(#arms)*
+                    #name::Call(CallOperation::Site(site)) =>
+                        #name::Call(CallOperation::Site(site)),
+                }
+            }
+        }
+    }
 }
 
 /// The `kind` method of the operation enum `name`: the number of each variant, its place counted from 1.

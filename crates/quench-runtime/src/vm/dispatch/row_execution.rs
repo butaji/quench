@@ -82,18 +82,6 @@ impl Vm {
         self.maybe_collect(p);
     }
 
-    /// The staged row `i` decodes to under `context`: a general row, a name load (under no context:
-    /// its proof is the frame's), or the lane's suspension and string-case rows.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(in crate::vm) fn decode_row(
-        i: WideInstruction,
-        context: crate::staged::DecodeContext<'_>,
-    ) -> Option<crate::staged::Operation<u64, ()>> {
-        crate::staged::Operation::<u64, ()>::decode(i, context)
-            .or_else(|| crate::staged::Operation::<u64, ()>::decode_load_name(i, ()))
-            .or_else(|| crate::staged::Operation::<u64, ()>::decode_lane(i))
-    }
-
     /// Whether the staged row `operation` reads and writes frame `f`'s local slots as plain storage: a
     /// checked local row does where the function's locals are plain (`Function::has_plain_locals`), and
     /// otherwise takes their binding rules from the VM; every other row does.
@@ -112,9 +100,7 @@ impl Vm {
             .has_plain_locals(function == super::super::ROOT_FUNCTION_ID)
     }
 
-    /// `i` decoded under `context` and run as its staged row (`run_row`). The fast prelude already
-    /// decoded this instruction and tried its row where it declined (`pending_row`): the arm runs its
-    /// miss path without decoding or trying the row again.
+    /// `i` decoded under `context` and run as its staged row (`run_row`).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn step_row_of(
         &mut self,
@@ -125,34 +111,16 @@ impl Vm {
         allow_inline_calls: bool,
         context: crate::staged::DecodeContext<'_>,
     ) -> RowRun {
-        if self.active.pending_row.take().is_some() {
-            return RowRun::Declined;
-        }
         // A record that writes `this` other than a read is the miss path's; a read's store into `this` is `run_row_completed`'s.
         if i.writes_current_this() && !i.op().traits().has(crate::bytecode::Traits::FIELD_LEAF) {
             return RowRun::Declined;
         }
-        match Self::decode_row_completed(i, context) {
+        match crate::staged::Operation::<u64, ()>::decode_routed_completed(i, context) {
             Some((operation, completes)) => {
                 self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes)
             }
             None => RowRun::Declined,
         }
-    }
-
-    /// The staged row `i` decodes to under `context`, and the result flags it completes its frame by
-    /// (`Operation::decode_completed`). A record whose opcode takes no result flags decodes as `decode_row` does.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn decode_row_completed(
-        i: WideInstruction,
-        context: crate::staged::DecodeContext<'_>,
-    ) -> Option<(crate::staged::Operation<u64, ()>, RowCompletion)> {
-        if i.result_flags() == 0 || i.op().result_layout().allowed_flags() == 0 {
-            return Self::decode_row(i, context).map(|operation| (operation, RowCompletion::Continue));
-        }
-        // Every decoder the row takes (`decode_row`: the general one, a name load, the lane's), over the record without its flags.
-        let (plain, flags) = crate::staged::Operation::<u64, ()>::completion_split(i)?;
-        Self::decode_row(plain, context).map(|operation| (operation, flags))
     }
 
     /// Runs `operation` as its staged row, then completes the frame as the record asks: a return of the
@@ -309,8 +277,8 @@ impl Vm {
         Ok(StepResult::Continue)
     }
 
-    /// `Runner::Flow`: a flow row that reads the program's constants (`LoadConst`) decodes over the active program's
-    /// constants (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
+    /// `Runner::Flow`: a `LoadConst` reads the active program's constant (`active_constant`) and runs as its
+    /// row on the frame, which answers every constant load. Any other flow row decodes as it always does.
     fn run_flow_record(
         &mut self,
         p: &ResidualProgram,
@@ -319,15 +287,19 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        let constant_at = |index: usize| {
-            self.active_constant(index)
-                .map(crate::staged::Constant::untyped)
+        let operation = match crate::staged::Operation::<u64, ()>::decode_constant_load(i) {
+            Some((destination, index)) => self.active_constant(index).map(|value| {
+                crate::staged::Operation::LoadConst {
+                    destination,
+                    constant: crate::staged::Constant::untyped(value),
+                }
+            }),
+            None => crate::staged::Operation::<u64, ()>::decode(
+                i,
+                crate::staged::DecodeContext::EMPTY,
+            ),
         };
-        let context = crate::staged::DecodeContext {
-            constant_at: Some(&constant_at),
-            ..crate::staged::DecodeContext::EMPTY
-        };
-        match crate::staged::Operation::<u64, ()>::decode(i, context) {
+        match operation {
             Some(operation)
                 if crate::staged::meaning_facts::is_load_const_operation(Some(&operation)) =>
             {

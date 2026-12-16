@@ -7,6 +7,10 @@ use crate::staged::abstract_stage::{Abstract, AbstractValue};
 use crate::staged::abstract_word::AbstractCond;
 use crate::staged::{DecodeContext, Frame, Operation, Step};
 
+/// No operand has been loaded during decoding. Keep runtime words out of
+/// discovery, proof selection and the decoder's result buffers.
+type Decoded = Operation<std::convert::Infallible, ()>;
+
 /// Runs the staged row of `instruction` on `frame`: the control it ends in, if any. An instruction
 /// that returns its result (`split_return`) runs as the same operation, then returns the register
 /// it wrote.
@@ -50,7 +54,7 @@ fn row(
         Some(Operation::Number(number)) => frame.exact_integer(*number).and_then(|proof| proof.reduction()),
         _ => None,
     };
-    let mut run = |op| crate::staged::steps::run_op(op, stage, frame);
+    let mut run = |op: Decoded| crate::staged::steps::run_op(op.bind_words(), stage, frame);
     let stepped = operation
         .map(&mut run)
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
@@ -112,28 +116,15 @@ pub(super) fn decoded(
     context: DecodeContext<'_>,
     discard: bool,
     owner: Owner<'_, '_>,
-) -> Option<Operation<AbstractValue, ()>> {
-    let staged = Operation::decode_projected(instruction, context, (|| (), ()), discard);
-    staged
+) -> Option<Decoded> {
+    let mut row = Decoded::decode_projected(instruction, context, (|| (), ()), discard)
         .or_else(|| {
             let (destination, allocation) =
                 crate::staged::Allocation::decode(instruction, following)?;
-            Some(Operation::Allocate {
-                destination,
-                allocation,
-                proof: (),
-            })
-        })
-        .map(|operation| match operation {
-            Operation::Allocate {
-                destination,
-                allocation,
-                proof,
-            } => Operation::Allocate {
-                destination,
-                allocation: allocation.in_set(owner),
-                proof,
-            },
-            other => other,
-        })
+            Some(Operation::Allocate { destination, allocation, proof: () })
+        })?;
+    if let Operation::Allocate { allocation, .. } = &mut row {
+        *allocation = allocation.in_set(owner);
+    }
+    Some(row)
 }

@@ -107,10 +107,18 @@ impl Abstract {
         self.objects.literals.get(shape as usize).map(Vec::as_slice)
     }
 
+    fn private_indexed_record(&self, site: Site) -> Option<()> {
+        // A typed empty table has no shape descriptor.
+        if self.typed_table(site) && self.allocation(site).empty_kind().is_some() {
+            return (!self.objects.released.contains(site as usize)).then_some(());
+        }
+        self.literal_keys(site).map(|_| ())
+    }
+
     /// An indexed assignment can invoke inherited behavior even when its
     /// receiver is private. Check the default prototype as well as redirects.
     pub(in crate::staged) fn plain_indexed_literal(&self, site: Site) -> Option<()> {
-        self.literal_keys(site)?;
+        self.private_indexed_record(site)?;
         if self.objects.links.contains_key(&site)
             || self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
             || self.objects.cells.contains_key(&(site, self.objects.proto_atom)) { return None }

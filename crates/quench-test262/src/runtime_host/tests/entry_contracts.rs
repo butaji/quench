@@ -52,8 +52,9 @@ fn native_regions_keep_exact_loop_and_exception_continuations() {
         "region-continuations.js",
     )
     .unwrap();
-    let module = quench_layers::engine::lower_native_js_module(&program, "regions").unwrap();
-    quench_layers::engine::emit_native_module("regions", module.functions, module.data).unwrap();
+    let target = quench_runtime::vm::native_code::NativeTarget::default();
+    let module = quench_layers::engine::lower_native_js_module(&program, "regions", &target).unwrap();
+    quench_layers::engine::emit_native_module("regions", module.functions, module.data, &target, None).unwrap();
     let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
     let mut runtime = Runtime::new(Test262RuntimeHost::new(ExecutionMode::NativeOnly));
     runtime.set_execution_mode(ExecutionMode::NativeOnly);

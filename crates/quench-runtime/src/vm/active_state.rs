@@ -15,9 +15,6 @@ pub struct ActiveState {
     pub(super) prepared_roots: Vec<Value>,
     /// The register file of the frame the general loop dispatches; see `run_general_loop`.
     pub registers: *mut Value,
-    /// The staged row the general loop's fast prelude decoded for the instruction it dispatches and
-    /// found the frame left: the arm that runs next takes it as declined, rather than decode and try it again.
-    pub(super) pending_row: Option<crate::staged::Operation<u64, ()>>,
     /// The active program's context (`program_contexts`), kept by `set_active_program`: its
     /// cache layout and constants are one load from it.
     pub(super) context: *const ProgramContext,
@@ -36,7 +33,6 @@ impl ActiveState {
             roots: vec![],
             prepared_roots: vec![],
             registers: std::ptr::null_mut(),
-            pending_row: None,
             context: &*program.idle_context,
             field_entries: std::ptr::null(),
             program: ProgramId::MAIN,

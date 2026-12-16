@@ -30,14 +30,14 @@ quench-macros = { path = "../quench-macros" }
 quench-bjit = { path = "../quench-bjit" }
 quench-emit = { path = "../quench-emit", default-features = false }
 oxc_ast = { workspace = true }
-smallvec = { version = "1.15.2", features = ["const_generics"] }
-rustc-hash = "2.1"
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
-wasmparser = "0.247"
-cranelift-object = { version = "=0.137.1", default-features = false }
-cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
+smallvec = { workspace = true }
+rustc-hash = { workspace = true }
+object = { workspace = true, features = ["macho"] }
+wasmparser = { workspace = true }
+cranelift-object = { workspace = true }
+cranelift-module = { workspace = true }
 quench-regexp = { path = "../quench-regexp" }
-libc = "0.2"
+libc = { workspace = true }
 
 [lints]
 workspace = true

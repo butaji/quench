@@ -679,10 +679,25 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 
 #[test]
 fn allocation_helper_preserves_only_private_increment() {
-    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua");
-    check_private_increment(src);
-    let noisy = src.replace("return t", "print(1) return t").replace("last_idx + 1", "last_idx + 5");
-    check_increment_source(noisy, true);
+    for src in [
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua"),
+    ] {
+        check_private_increment(src);
+        let noisy = src.replace("return t", "print(1) return t").replace("last_idx + 1", "last_idx + 5");
+        check_increment_source(noisy, true);
+    }
+}
+
+#[test]
+fn indexed_write_requires_the_fresh_returned_child() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua");
+    let read = src.replace("v.last_idx", "v.storage[1]");
+    check_push(&read, true);
+    check_push(&read.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&read.replace("] = 7", "] = 7; self.storage = alloc_array(10)"), false);
+    let shared = read.replace("return t", "return shared");
+    check_push(&format!("local shared = {{n = 10}}\n{shared}"), false);
 }
 
 fn check_private_increment(lua: &str) {

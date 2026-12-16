@@ -3,6 +3,20 @@ use crate::intl_namespace::OptionValue;
 use crate::intl_number::{UnitDisplay, hidden_option, intl_slot_string};
 use crate::intl_prelude::*;
 use crate::temporal::DURATION_FIELDS;
+
+/// Each duration unit's style and display slots, in `DURATION_FIELDS` order.
+const DURATION_FIELD_SLOTS: [(HiddenSlot, HiddenSlot); 10] = [
+    (HiddenSlot::DurationYears, HiddenSlot::DurationYearsDisplay),
+    (HiddenSlot::DurationMonths, HiddenSlot::DurationMonthsDisplay),
+    (HiddenSlot::DurationWeeks, HiddenSlot::DurationWeeksDisplay),
+    (HiddenSlot::DurationDays, HiddenSlot::DurationDaysDisplay),
+    (HiddenSlot::DurationHours, HiddenSlot::DurationHoursDisplay),
+    (HiddenSlot::DurationMinutes, HiddenSlot::DurationMinutesDisplay),
+    (HiddenSlot::DurationSeconds, HiddenSlot::DurationSecondsDisplay),
+    (HiddenSlot::DurationMilliseconds, HiddenSlot::DurationMillisecondsDisplay),
+    (HiddenSlot::DurationMicroseconds, HiddenSlot::DurationMicrosecondsDisplay),
+    (HiddenSlot::DurationNanoseconds, HiddenSlot::DurationNanosecondsDisplay),
+];
 use quench_runtime::units::DECIMAL_RADIX;
 use quench_temporal::{OptionEnum, option_enum};
 
@@ -13,12 +27,6 @@ use options::IntlDurationFormatOptionsVm;
 
 use parts::format_duration_parts;
 
-const DURATION_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-duration-format-locale";
-const DURATION_FORMAT_NUMBERING_SLOT: &str = "\0quench:intl-duration-format-numbering";
-const DURATION_FORMAT_STYLE_SLOT: &str = "\0quench:intl-duration-format-style";
-const DURATION_FORMAT_BOUND_SLOT: &str = "\0quench:intl-duration-format-bound";
-const DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT: &str =
-    "\0quench:intl-duration-format-fractional-digits";
 option_enum! {
     /// The `style` option: unit labels, or the digital clock form.
     pub(crate) enum DurationStyle {
@@ -180,27 +188,27 @@ impl Vm {
         options: &DurationFormatOptions,
     ) -> Result<(), JsError> {
         for (slot, value) in [
-            (DURATION_FORMAT_LOCALE_SLOT, options.locale.as_str()),
+            (HiddenSlot::DurationFormatLocale, options.locale.as_str()),
             (
-                DURATION_FORMAT_NUMBERING_SLOT,
+                HiddenSlot::DurationFormatNumbering,
                 options.numbering_system.as_str(),
             ),
-            (DURATION_FORMAT_STYLE_SLOT, options.style.name()),
+            (HiddenSlot::DurationFormatStyle, options.style.name()),
         ] {
             self.set_hidden_string(instance, slot, value)?;
         }
-        for ((unit, style), display) in DURATION_FIELDS
+        for ((&(style_slot, display_slot), style), display) in DURATION_FIELD_SLOTS
             .iter()
             .zip(options.units.iter())
             .zip(options.displays.iter())
         {
-            self.set_hidden_string(instance, &unit_slot(unit), style.name())?;
-            self.set_hidden_string(instance, &display_slot(unit), display.name())?;
+            self.set_hidden_string(instance, style_slot, style.name())?;
+            self.set_hidden_string(instance, display_slot, display.name())?;
         }
         if let Some(digits) = options.fractional_digits {
             self.set_hidden_value(
                 instance,
-                DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT,
+                HiddenSlot::DurationFormatFractionalDigits,
                 Value::number(digits as f64),
             )?;
         }
@@ -224,7 +232,7 @@ impl Vm {
         self.with_slots_checked(
             p,
             this,
-            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            (HiddenSlot::DurationFormatLocale, "DurationFormat"),
             |vm, _| vm.duration_format_format(p, this, args),
         )
     }
@@ -238,7 +246,7 @@ impl Vm {
         self.with_slots_checked(
             p,
             this,
-            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            (HiddenSlot::DurationFormatLocale, "DurationFormat"),
             |vm, _| vm.duration_format_to_parts(p, this, args),
         )
     }
@@ -251,7 +259,7 @@ impl Vm {
         self.with_slots_checked(
             p,
             this,
-            (DURATION_FORMAT_LOCALE_SLOT, "DurationFormat"),
+            (HiddenSlot::DurationFormatLocale, "DurationFormat"),
             |vm, _| {
                 let options = vm.duration_format_read_options(p, this)?;
                 let display_keys = DURATION_FIELDS.map(|unit| format!("{unit}Display"));
@@ -266,15 +274,15 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        if let Some(bound) = self.hidden_value(this, DURATION_FORMAT_BOUND_SLOT) {
+        if let Some(bound) = self.hidden_value(this, HiddenSlot::DurationFormatBound) {
             return Ok(bound);
         }
         let function = self.native_in(Native::IntlDurationFormatFormat, Value::NULL, Some(self.realm.globals));
-        if intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat").is_err() {
+        if intl_slot_string(self, p, this, HiddenSlot::DurationFormatLocale, "DurationFormat").is_err() {
             return Ok(function);
         }
         let bound = self.bind_function(p, function, &[this])?;
-        self.set_hidden_value(this, DURATION_FORMAT_BOUND_SLOT, bound)?;
+        self.set_hidden_value(this, HiddenSlot::DurationFormatBound, bound)?;
         Ok(bound)
     }
 
@@ -326,16 +334,16 @@ impl Vm {
         &mut self,
         formatter: Value,
     ) -> (Vec<DurationUnitStyle>, Vec<DurationDisplay>) {
-        let units = DURATION_FIELDS
+        let units = DURATION_FIELD_SLOTS
             .iter()
-            .map(|unit| {
-                hidden_option(self, formatter, &unit_slot(unit)).unwrap_or(DurationUnitStyle::Short)
+            .map(|&(style_slot, _)| {
+                hidden_option(self, formatter, style_slot).unwrap_or(DurationUnitStyle::Short)
             })
             .collect();
-        let displays = DURATION_FIELDS
+        let displays = DURATION_FIELD_SLOTS
             .iter()
-            .map(|unit| {
-                hidden_option(self, formatter, &display_slot(unit)).unwrap_or(DurationDisplay::Auto)
+            .map(|&(_, display_slot)| {
+                hidden_option(self, formatter, display_slot).unwrap_or(DurationDisplay::Auto)
             })
             .collect();
         (units, displays)
@@ -350,17 +358,17 @@ impl Vm {
             self,
             p,
             formatter,
-            DURATION_FORMAT_LOCALE_SLOT,
+            HiddenSlot::DurationFormatLocale,
             "DurationFormat",
         )?;
         let numbering_system = self
-            .hidden_string(formatter, DURATION_FORMAT_NUMBERING_SLOT)
+            .hidden_string(formatter, HiddenSlot::DurationFormatNumbering)
             .unwrap_or_else(|| "latn".into());
-        let style = hidden_option(self, formatter, DURATION_FORMAT_STYLE_SLOT)
+        let style = hidden_option(self, formatter, HiddenSlot::DurationFormatStyle)
             .unwrap_or(DurationStyle::Short);
         let (units, displays) = self.duration_unit_options(formatter);
         let fractional_digits = self
-            .hidden_value(formatter, DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT)
+            .hidden_value(formatter, HiddenSlot::DurationFormatFractionalDigits)
             .and_then(Value::as_number)
             .map(|value| value as usize);
         Ok(DurationFormatOptions {
@@ -410,10 +418,3 @@ fn resolved_option_rows(
     rows
 }
 
-fn unit_slot(unit: &str) -> String {
-    format!("\0quench:intl-duration-format:{unit}")
-}
-
-fn display_slot(unit: &str) -> String {
-    format!("\0quench:intl-duration-format:{unit}Display")
-}

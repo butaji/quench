@@ -63,11 +63,16 @@ fn collect(
         };
         let resolved = resolution.full_path();
         let resolved = std::fs::canonicalize(&resolved).unwrap_or(resolved);
-        if super::source_kind(&resolved).ok() != Some(quench_runtime::SourceKind::Script) {
+        let Ok(bytes) = std::fs::read(&resolved) else {
+            continue;
+        };
+        if super::commonjs::source_kind_of_real_bytes(&resolved, &bytes).ok()
+            != Some(quench_runtime::SourceKind::Script)
+        {
             continue;
         }
-        if let Ok(source) = std::fs::read_to_string(&resolved) {
-            collect(&resolved, &source, resolver, visited, names);
+        if let Ok(source) = std::str::from_utf8(&bytes) {
+            collect(&resolved, source, resolver, visited, names);
         }
     }
 }

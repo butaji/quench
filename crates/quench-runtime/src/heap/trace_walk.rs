@@ -75,7 +75,7 @@ pub(crate) trait TraceSpace {
     /// Marks the legacy slot `index`, answering whether it was newly marked.
     fn mark_legacy(&self, index: usize) -> bool;
     /// Marks a child of a walked object where the object walk finds it, answering whether it did
-    /// (`Heap::object_children_marking`); a child not marked here is pushed.
+    /// (`Heap::object_children`); a child not marked here is pushed.
     fn mark_leaf(&self, child: Value, parts: &mut VisitParts<'_>) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
     fn mark_wasm_gc(&self, id: RecordId) -> bool;
@@ -211,7 +211,7 @@ fn trace_object<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Reco
     }
     let object = space.object(id);
     v.with_parts(|mut parts| {
-        Heap::object_children_marking(
+        Heap::object_children(
             value,
             object,
             space.properties(),
@@ -261,7 +261,7 @@ fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Re
     notify_marked(space, v, value);
 }
 
-/// The object children of `owner` (`Heap::object_children`), into `parts`.
+/// The object children of `owner` (`Heap::object_children`), into `parts`, none marked as leaves.
 fn object_children_of<S: TraceSpace>(
     space: &S,
     parts: &mut VisitParts<'_>,
@@ -274,10 +274,8 @@ fn object_children_of<S: TraceSpace>(
         space.properties(),
         space.extras(),
         space.elements(),
-        parts.work,
-        &mut parts.object_roots,
-        parts.trace_kind,
-        parts.last_proto,
+        parts,
+        |_, _| false,
     );
 }
 

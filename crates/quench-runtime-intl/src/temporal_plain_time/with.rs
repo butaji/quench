@@ -37,7 +37,7 @@ impl Vm {
             time[source_index] =
                 self.constrain_plain_time_field(p, integer, maximum, overflow)?;
         }
-        self.temporal_plain_time_object(time)
+        self.temporal_plain_time_object(p, time)
     }
 
     /// The `with` argument must be a plain object without calendar or time zone fields.

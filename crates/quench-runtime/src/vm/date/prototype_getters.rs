@@ -38,7 +38,7 @@ impl Vm {
         match native {
             Native::DateToLocaleString
             | Native::DateToLocaleDateString
-            | Native::DateToLocaleTimeString => Some(layer_hooks::date_to_locale_string(
+            | Native::DateToLocaleTimeString => Some(layer_hooks::intl_date_to_locale_string(
                 self, p, native, this, args,
             )),
             Native::DateToJSON => Some(self.date_to_json(p, this)),

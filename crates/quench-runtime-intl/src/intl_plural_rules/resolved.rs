@@ -9,7 +9,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (locale, rule_type) = self.plural_rules_receiver(p, this)?;
-        let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT)
+        let notation = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesNotation)
             .unwrap_or(PluralNotation::Standard);
         let categories = self.plural_category_array(&locale, rule_type.name());
         let mut rows = vec![
@@ -24,7 +24,7 @@ impl Vm {
             let display = crate::intl_number::hidden_option(
                 self,
                 this,
-                PLURAL_RULES_COMPACT_DISPLAY_SLOT,
+                HiddenSlot::PluralRulesCompactDisplay,
             )
             .unwrap_or(PluralCompactDisplay::Short);
             rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
@@ -44,12 +44,12 @@ impl Vm {
 
     /// The integer, fraction and significant digit rows of the resolved options.
     fn plural_digit_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
-        let minimum_integer = self.plural_rules_slot_number(this, PLURAL_RULES_MIN_INTEGER_SLOT, 1);
+        let minimum_integer = self.plural_rules_slot_number(this, HiddenSlot::PluralRulesMinInteger, 1);
         let minimum_fraction =
-            self.plural_rules_slot_number(this, PLURAL_RULES_MIN_FRACTION_SLOT, 0);
+            self.plural_rules_slot_number(this, HiddenSlot::PluralRulesMinFraction, 0);
         let maximum_fraction = self.plural_rules_slot_number(
             this,
-            PLURAL_RULES_MAX_FRACTION_SLOT,
+            HiddenSlot::PluralRulesMaxFraction,
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
         let mut rows = vec![
@@ -64,8 +64,8 @@ impl Vm {
     /// Pushes the minimum and maximum significant digit rows, each absent where the options name none.
     fn push_significant_digit_rows(&self, this: Value, rows: &mut Vec<(&'static str, OptionValue)>) {
         for (key, slot) in [
-            ("minimumSignificantDigits", PLURAL_RULES_MIN_SIGNIFICANT_SLOT),
-            ("maximumSignificantDigits", PLURAL_RULES_MAX_SIGNIFICANT_SLOT),
+            ("minimumSignificantDigits", HiddenSlot::PluralRulesMinSignificant),
+            ("maximumSignificantDigits", HiddenSlot::PluralRulesMaxSignificant),
         ] {
             let value = self.hidden_value(this, slot).map_or(OptionValue::Absent, OptionValue::Val);
             rows.push((key, value));
@@ -75,14 +75,14 @@ impl Vm {
     /// The rounding rows of the resolved options: increment, mode, priority and trailing zeros.
     fn resolved_rounding_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
         let increment =
-            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
-        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT)
+            self.plural_rules_slot_number(this, HiddenSlot::PluralRulesRoundingIncrement, 1);
+        let mode = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesRoundingMode)
             .unwrap_or(RoundingMode::HalfExpand);
         let priority =
-            crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_PRIORITY_SLOT)
+            crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesRoundingPriority)
                 .unwrap_or(PluralRoundingPriority::Auto);
         let trailing =
-            crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT)
+            crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesTrailingZero)
                 .unwrap_or(PluralTrailingZeroDisplay::Auto);
         vec![
             ("roundingIncrement", OptionValue::Num(increment as f64)),

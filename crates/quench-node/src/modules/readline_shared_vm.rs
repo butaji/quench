@@ -64,8 +64,8 @@ pub(crate) use tty_write::tty_write;
 use crate::modules::js::{Context, Outcome, get, get_slot, memo, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
-const MODULE_CACHE: &str = "\0builtin:readline";
-const PROMISES_CACHE: &str = "\0builtin:readline/promises";
+const MODULE_CACHE: &str = "readline";
+const PROMISES_CACHE: &str = "readline/promises";
 
 /// `kHistorySize`: the history kept by default.
 const HISTORY_SIZE: f64 = 30.0;
@@ -92,7 +92,7 @@ const CLEAR_LINE: &str = "\x1b[2K";
 const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
-    memo(c, &which.cache_key(), |c| Ok(c.symbol_rooted(Some(which.description()))))
+    memo(c, which.cache_key(), |c| Ok(c.symbol_rooted(Some(which.description()))))
 }
 
 impl crate::modules::js::SlotKey for Slot {

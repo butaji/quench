@@ -679,6 +679,9 @@ fn vector_increment_across_depths() {
         ("vector_alloc_step", include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.wat")),
+        ("vector_alloc_write", include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -775,10 +778,25 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 
 #[test]
 fn allocation_helper_preserves_only_private_increment() {
-    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js");
-    check_private_increment(src);
-    let noisy = src.replace("return {n};", "console.log(1); return {n};").replace("last_idx + 1", "last_idx + 5");
-    check_increment_source(noisy, true);
+    for src in [
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js"),
+    ] {
+        check_private_increment(src);
+        let noisy = src.replace("return {n};", "console.log(1); return {n};").replace("last_idx + 1", "last_idx + 5");
+        check_increment_source(noisy, true);
+    }
+}
+
+#[test]
+fn indexed_write_requires_the_fresh_returned_child() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js");
+    let read = src.replace("v.last_idx", "v.storage[1]");
+    check_push(&read, true);
+    check_push(&read.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&read.replace("] = 7", "] = 7; this.storage = allocArray(10);"), false);
+    let shared = read.replace("return {n};", "return shared;");
+    check_push(&format!("const shared = {{n: 10}};\n{shared}"), false);
 }
 
 fn check_private_increment(js: &str) {

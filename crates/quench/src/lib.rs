@@ -4,9 +4,7 @@
 pub mod aot;
 pub mod shared_run;
 
-pub use quench_layers::engine::{
-    install_all_lane_rows, lane_rows, JitLaneRow,
-};
+pub use quench_layers::engine::install_all_lane_rows;
 pub use quench_node::{
     CASE_RESULT_ENV, EntryGoal, NodeHost, NodeOutputSink, host, install_process_start, modules,
 };

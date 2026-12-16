@@ -395,7 +395,7 @@ impl Vm {
     }
 
     /// `key` as a JavaScript property key value.
-    fn property_key_value(&mut self, key: PropertyKey) -> Value {
+    pub(in crate::vm) fn property_key_value(&mut self, key: PropertyKey) -> Value {
         match key {
             PropertyKey::String(atom) | PropertyKey::Private(_, atom) => {
                 self.heap.alloc_string(self.atom_value(atom))

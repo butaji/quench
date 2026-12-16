@@ -16,13 +16,13 @@ text = ["dep:wast"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
-wasmparser = "0.247"
-wast = { version = "247", optional = true }
+wasmparser = { workspace = true }
+wast = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Match the spec runner for both interpreted and compiled execution tests.
 quench-layers = { path = "../quench-layers" }
-wast = "247"
+wast = { workspace = true }
 
 [lints]
 workspace = true

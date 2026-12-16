@@ -9,7 +9,7 @@
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
-# usage: tools/link-order.sh [--start-only|--lua-only] [BINARY]   (default: target/experiment/quench)
+# usage: tools/link-order.sh [--start-only|--lua-only] [BINARY [HOST]]   (default: target/experiment/quench)
 #   --start-only retrains only the start's block and keeps the order's corpus part as it is
 #   (a minute, not the corpus's half hour): for code changes on the start path.
 #
@@ -146,8 +146,12 @@ for program in tools/layout-corpus/rt-*.lua; do
 done
 "$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Match the embedding's own symbol table before unifying names across links.
-cargo build "${LAYOUT_HOST[@]}"
-host="$target/$LAYOUT_PROFILE/examples/primitive_probe"
+if [[ $# == 2 ]]; then
+    host=$(realpath "$2")
+else
+    cargo build "${LAYOUT_HOST[@]}"
+    host="$target/$LAYOUT_PROFILE/examples/primitive_probe"
+fi
 profile_embedding() {
     local profile="$start/$1-${2##*/}.out"
     shift

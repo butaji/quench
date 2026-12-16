@@ -31,8 +31,8 @@ impl Vm {
                 .unwrap_or(Value::UNDEFINED),
         )?;
         let year = self.month_day_reference_year(p, args, month, day, calendar)?;
-        let prototype =
-            self.constructor_prototype(p, new_target, self.proto.temporal_plain_month_day)?;
+        let fallback = self.temporal_prototype(p, TemporalPrototype::PlainMonthDay)?;
+        let prototype = self.constructor_prototype(p, new_target, fallback)?;
         Ok(self.allocate_cell(Cell::TemporalPlainMonthDay {
             object: Box::new(Self::empty_object(prototype)),
             month: month as u32,
@@ -226,8 +226,9 @@ impl Vm {
             fields.int(BagField::EraYear),
         )?;
         let date = self.month_day_date_in_year(p, year, (month, day), reference_year, calendar)?;
+        let prototype = self.temporal_prototype(p, TemporalPrototype::PlainDate)?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
+            object: Box::new(Self::empty_object(prototype)),
             year: date.year,
             month: date.month,
             day: date.day,
