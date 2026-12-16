@@ -4,7 +4,7 @@
 use crate::ext_traits::*;
 
 use crate::compiled::loop_model;
-use quench_rows::cost::{CostKind, Runs, executed_ir};
+use quench_rows::cost::{Runs, Unit, executed_ir};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
@@ -35,10 +35,15 @@ impl super::LoopSite {
     }
 
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
-    pub(crate) fn note_run(&self, region: &crate::compiled::LoopRegion, backedges: u64) {
+    pub(crate) fn note_run(
+        &self,
+        region: &crate::compiled::LoopRegion,
+        crossing: quench_runtime::vm::engine_types::Crossing,
+        backedges: u64,
+    ) {
         self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
-        note_executed(self.tiers.priors.costs.ir(CostKind::RegionEntry));
+        note_executed(self.tiers.priors.costs.ir(loop_model::crossing_cost(crossing)));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
         self.settle(region, &mut tier);
@@ -87,16 +92,25 @@ impl super::LoopSite {
         }
         let trip = (tier.iterations() - from) / (entries - weighed);
         tier.weighed = (entries, tier.iterations());
-        if !self.repays_region(region, trip) {
+        if !self.repays_region(tier, region, trip) {
             self.entering.set(false);
         }
     }
 
     /// Only reads whose receiver changes need a cache probe on every turn.
     /// Count them at a decision boundary, never on the hot backedge.
-    pub(crate) fn repays_region(&self, region: &crate::compiled::LoopRegion, trip: u64) -> bool {
+    pub(crate) fn repays_region(
+        &self,
+        tier: &super::loop_tier::LoopTier,
+        region: &crate::compiled::LoopRegion,
+        trip: u64,
+    ) -> bool {
+        let mut unit = Unit::region(self.span(), Runs::measured(trip));
+        if let Some(code) = tier.code().and_then(|publication| publication.lease()) {
+            unit.entry = loop_model::crossing_cost(code.crossing);
+        }
         let probes = region.dynamic_field_reads.iter().flatten().count() as u64;
-        loop_model::trip_repays_entry(self.tiers, self.span(), trip, probes)
+        loop_model::trip_repays_entry(self.tiers, unit, probes)
     }
 
     /// Whether a loop enclosing this one is admitted by the region analysis and still enters native code

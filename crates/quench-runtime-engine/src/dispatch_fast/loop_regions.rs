@@ -175,7 +175,7 @@ pub(super) fn loop_run_left_in_lane(
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it
     // A run pays for its entry with the iterations it completed, wherever it leaves.
-    site.note_run(region, entry.backedge_count());
+    site.note_run(region, code.crossing, entry.backedge_count());
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }
