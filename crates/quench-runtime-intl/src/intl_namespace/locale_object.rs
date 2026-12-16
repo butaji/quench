@@ -46,6 +46,7 @@ const HOUR_CYCLES: [&str; 4] = ["h11", "h12", "h23", "h24"];
 const CASE_FIRST_VALUES: [&str; 3] = ["upper", "lower", "false"];
 
 /// The parts of a locale's base name that the Intl.Locale getters report.
+#[quench_macros::test_visible]
 pub(crate) struct LocaleFields<'a> {
     pub(crate) language: &'a str,
     pub(crate) script: Option<&'a str>,
