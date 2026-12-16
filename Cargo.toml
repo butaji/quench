@@ -181,6 +181,14 @@ incremental = false
 [profile.experiment.package.quench-rows]
 incremental = false
 
+# The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,
+# from a clean target. `experiment` code generation, but nothing incremental: an incremental build re-partitions
+# its codegen units after a cache clear and moves inlining, which swung no-jit AWFY Ir by ~5% on one tree
+# (12-16). A non-incremental build of one tree partitions the same way every time.
+[profile.measure]
+inherits = "experiment"
+incremental = false
+
 [profile.aot-compact]
 inherits = "experiment"
 opt-level = "z"
