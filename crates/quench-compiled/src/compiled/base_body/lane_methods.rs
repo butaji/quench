@@ -1,6 +1,7 @@
 //! The lane-method and base-body entry points of a base body: the body's inlinable callees, its site facts and the lane method it installs.
 
 use super::*;
+use crate::compiled::admission::{EntryDemand, PaidEntry};
 use crate::compiled::entry_cell::RowEntries;
 use quench_facts::call_facts::{Forget, ReturnFact};
 use quench_runtime::vm::engine_types::EntryFacts;
@@ -39,7 +40,7 @@ impl LaneMethod {
     /// caches and the values its folded reads hold of prototypes), whose change retires it and
     /// sets `invalidation`: the word its rows read, whose address its code names.
     fn of_base_body(
-        tiers: &Tiers,
+        paid: PaidEntry,
         body: Body,
         function: u32,
         registers: u16,
@@ -48,10 +49,9 @@ impl LaneMethod {
         invalidation: Invalidation,
         entry: EntryFacts,
         exits: ExitTable,
-        view: &crate::compiled::lane_interface::LaneView,
     ) -> Option<Self> {
         let placed = place_base_body(function, &body)?;
-        let amortizes = base_amortizes(tiers, &body, &direct, view);
+        let amortizes = paid.amortizes_locally();
         Some(base_lane_method(
             body,
             placed,
@@ -321,6 +321,13 @@ impl Vm {
         caller: &crate::compiled::lane_interface::LaneView,
         entry: EntryFacts,
     ) -> LaneBodyOutcome {
+        // Only the folded body knows the actual work per entry. Settle it
+        // before allocating exit tables or placing code in executable memory.
+        let local = base_amortizes(self.programs.tiers(), &built, &callees.owned, caller);
+        let Some(paid) = PaidEntry::for_residual(caller.called_by_bodies(), local) else {
+            refuse(self, Refusal::NotAmortized);
+            return LaneBodyOutcome::Short;
+        };
         let closed = callees.closed(code, |pc| {
             crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32)
                 .is_empty()
@@ -329,7 +336,7 @@ impl Vm {
         let keyed = std::mem::take(&mut callees.keyed);
         let exits = ExitTable::of_code(code, &built.leaves);
         let Some(method) = LaneMethod::of_base_body(
-            self.programs.tiers(),
+            paid,
             built,
             function,
             registers,
@@ -338,7 +345,6 @@ impl Vm {
             invalidation,
             entry,
             exits,
-            caller,
         ) else {
             return LaneBodyOutcome::Declined;
         };
@@ -355,12 +361,6 @@ impl Vm {
         caller: &crate::compiled::lane_interface::LaneView,
         slot: Slot,
     ) -> LaneBodyOutcome {
-        // A body native callers call by its entry (`bind_callees`) pays for itself whatever its
-        // length, as a Cranelift body does (`start_lane_method`).
-        if !method.amortizes_entry() && !caller.called_by_bodies() {
-            refuse(self, Refusal::NotAmortized);
-            return LaneBodyOutcome::Short;
-        }
         bind_callees(method.calls.callees(), caller);
         match slot {
             Slot::Generic => self.publish_lane_method_outcome(method),
@@ -403,13 +403,14 @@ impl Vm {
     ) -> Result<(), LaneBodyOutcome> {
         let facts = super::admission::UnitFacts {
             covers: super::base_region::covers(code),
-            amortizes: super::body_may_amortize(
-                self.programs.tiers(),
-                body,
-                crate::compiled::admission::Tier::Base,
-                code.iter().copied(),
-            ),
-            called_by_bodies: caller.called_by_bodies(),
+            entry: EntryDemand::of(caller.called_by_bodies(), || {
+                super::body_may_amortize(
+                    self.programs.tiers(),
+                    body,
+                    crate::compiled::admission::Tier::Base,
+                    code.iter().copied(),
+                )
+            }),
             indexes_typed: indexes_typed_parameter(code, |register| {
                 parameters
                     .get(register.index())

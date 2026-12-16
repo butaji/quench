@@ -38,16 +38,56 @@ pub enum UnitKind {
     Claim,
 }
 
+/// Evidence for paying a body's entry cost at this decision point.
+/// Recompute after specialization and again when publishing, since both
+/// the residual work and the set of native callers can change.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum EntryDemand {
+    #[default]
+    Short,
+    LocalWork,
+    NativeCaller,
+}
+
+/// A residual cleared for placement. Keep its local profitability independent
+/// of transient caller demand, since publication checks demand again.
+pub struct PaidEntry(bool);
+
+impl PaidEntry {
+    pub fn for_residual(native_caller: bool, local_work: bool) -> Option<Self> {
+        EntryDemand::of(native_caller, || local_work).pays().then_some(Self(local_work))
+    }
+
+    pub fn amortizes_locally(self) -> bool {
+        self.0
+    }
+}
+
+impl EntryDemand {
+    /// A native caller needs the entry even for a short residual. In that
+    /// case there is no need to scan the code or lease the published body.
+    pub fn of(native_caller: bool, amortizes: impl FnOnce() -> bool) -> Self {
+        if native_caller {
+            Self::NativeCaller
+        } else if amortizes() {
+            Self::LocalWork
+        } else {
+            Self::Short
+        }
+    }
+
+    pub const fn pays(self) -> bool {
+        !matches!(self, Self::Short)
+    }
+}
+
 /// What the gate's decisions read of the unit, computed by the entry that asks, and carried by the
 /// request so proven facts can flow through the same path.
 #[derive(Clone, Copy, Default)]
 pub struct UnitFacts {
     /// The body's rows cover the stencil tier (`base_region::covers`).
     pub covers: bool,
-    /// The body amortizes its b-jit entry (`body_may_amortize` for `Tier::Base`).
-    pub amortizes: bool,
-    /// The caller is native code or a body that calls the function (`LaneView::called_by_bodies`).
-    pub called_by_bodies: bool,
+    pub entry: EntryDemand,
     /// The body indexes a parameter that is a typed array (`indexes_typed_parameter`).
     pub indexes_typed: bool,
     /// The runtime compiles Wasm modules whole at their first entry (`wasm_modules_compile_at_first_entry`).
@@ -136,7 +176,7 @@ const fn base_decision(facts: UnitFacts) -> Decision<CompiledUnit> {
     if !facts.covers {
         return Decision::Declined;
     }
-    if !facts.amortizes && !facts.called_by_bodies {
+    if !facts.entry.pays() {
         return Decision::Short;
     }
     decide(UnitKind::Base, !facts.indexes_typed)

@@ -83,12 +83,38 @@ fn a_body_pays_its_compile_at_the_threshold_from_the_tier_below() {
 
 /// A process read or mutable VM dependency in admission must fail compilation.
 mod static_admission {
-    use crate::compiled::admission::{CompiledUnit, Decision, UnitFacts, UnitKind, UnitRequest, specialize};
+    use crate::compiled::admission::{CompiledUnit, Decision, EntryDemand, PaidEntry, UnitFacts, UnitKind, UnitRequest, specialize};
+
+    #[test]
+    fn placement_keeps_local_work_separate_from_caller_demand() {
+        for caller in [false, true] {
+            for local in [false, true] {
+                let paid = PaidEntry::for_residual(caller, local);
+                assert_eq!(paid.is_some(), caller || local);
+                if let Some(paid) = paid {
+                    assert_eq!(paid.amortizes_locally(), local);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_demand_skips_the_local_work_probe() {
+        let entry = EntryDemand::of(true, || panic!("redundant work probe"));
+        assert_eq!(entry, EntryDemand::NativeCaller);
+        assert_eq!(EntryDemand::of(false, || true), EntryDemand::LocalWork);
+        assert_eq!(EntryDemand::of(false, || false), EntryDemand::Short);
+        let requested = UnitFacts { entry, ..EMPTY };
+        assert!(matches!(plan(UnitKind::Base, requested), Decision::Declined));
+        let covered = UnitFacts { covers: true, ..requested };
+        assert!(matches!(plan(UnitKind::Base, covered), Decision::Compile(_)));
+        let indexed = UnitFacts { indexes_typed: true, ..covered };
+        assert!(matches!(plan(UnitKind::Base, indexed), Decision::Declined));
+    }
 
     const EMPTY: UnitFacts = UnitFacts {
         covers: false,
-        amortizes: false,
-        called_by_bodies: false,
+        entry: EntryDemand::Short,
         indexes_typed: false,
         wasm_first_entry: false,
         wasm_program: false,
@@ -104,7 +130,7 @@ mod static_admission {
     fn stencil_coverage_precedes_amortization() {
         const {
             let covered = UnitFacts { covers: true, ..EMPTY };
-            let ready = UnitFacts { amortizes: true, ..covered };
+            let ready = UnitFacts { entry: EntryDemand::LocalWork, ..covered };
             let indexed = UnitFacts { indexes_typed: true, ..ready };
             assert!(matches!(plan(UnitKind::Base, EMPTY), Decision::Declined));
             assert!(matches!(plan(UnitKind::Base, covered), Decision::Short));
