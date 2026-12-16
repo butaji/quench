@@ -3,16 +3,16 @@
 
 use super::*;
 
-/// Copies a built object into the shared cache: beside its final name, then renamed, so a reader in another build
-/// never sees half an object. A failure leaves the cache without it. The copy to the cache runs after this script, from
+/// Copies a completed artifact into the shared cache: beside its final name, then renamed, so a reader in another build
+/// never sees half an artifact. A failure leaves the cache without it. The copy to the cache runs after this script, from
 /// a local copy named by the cache entry (which a later build cannot overwrite with other contents): a write to the
 /// cache's network mount can block for tens of seconds, which held the shard's worker and the build's tail.
-pub(super) fn publish(object: &Path, out: &Path, shared: &Path) {
+pub(super) fn publish(out: &Path, shared: &Path, stage: impl FnOnce(&Path) -> std::io::Result<()>) {
     let Some(name) = shared.file_name() else {
         return;
     };
     let staged = out.join("publish").join(name);
-    if fs::create_dir_all(staged.parent().unwrap()).is_err() || fs::copy(object, &staged).is_err() {
+    if fs::create_dir_all(staged.parent().unwrap()).is_err() || stage(&staged).is_err() {
         return;
     }
     let script = r#"part="$2.$$.part"; cp "$1" "$part" && mv "$part" "$2"; rm -f "$part" "$1""#;

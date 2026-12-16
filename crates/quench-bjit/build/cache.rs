@@ -21,6 +21,10 @@ pub(super) struct EnvFile<'a>(pub(super) &'a str, pub(super) PathBuf);
 /// Hex digits in one FNV-128 digest.
 const DIGEST_WIDTH: usize = 32;
 
+pub(super) fn digest(hash: Fnv128) -> String {
+    format!("{:0DIGEST_WIDTH$x}", hash.0)
+}
+
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
 pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
     let mut hash = Fnv128::new();
@@ -31,7 +35,7 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
         hash.field(arg.as_bytes());
     }
     hash.fragments(closure);
-    format!("{:0DIGEST_WIDTH$x}", hash.0)
+    digest(hash)
 }
 
 /// One read supplies the exact library input, the discovery dependency
@@ -264,8 +268,7 @@ impl Inputs {
     }
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
-        let Self(Fnv128(hash)) = self;
-        object_key(rustc, args, &[&format!("{hash:0DIGEST_WIDTH$x}")])
+        object_key(rustc, args, &[&digest(self.0)])
     }
 }
 
@@ -307,6 +310,19 @@ impl History {
             .chain(&self.previous)
             .find(|stamp| stamp.inputs == inputs)
             .map(|stamp| stamp.key.as_str())
+    }
+
+    /// A shared hit behaves like a rollback. Recording it still writes the
+    /// local stamp and keeps the displaced object alive for the next edit.
+    pub(super) fn seed(&mut self, inputs: &str, line: &str) -> bool {
+        let Some(stamp) = Stamp::parse(line).filter(|s| s.inputs == inputs) else {
+            return false;
+        };
+        if let Some(key) = self.lookup(inputs) {
+            return key == stamp.key;
+        }
+        self.previous = Some(stamp);
+        true
     }
 
     /// Keep the displaced object live even on a warm build. A hit on the
