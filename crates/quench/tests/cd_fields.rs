@@ -429,5 +429,11 @@ fn vector_own_field_shadows_default_across_depths() {
     let lua = include_str!("../../../quench-bench/primitives/cd/vector_own.lua");
     let wasm = include_str!("../../../quench-bench/primitives/cd/vector_own.wat");
     let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
-    across_depths(|cap| check_reduction(cap, "vector_own", js, lua, wasm, &cases));
+    let js_zero = js.replace("first_idx = 1", "first_idx = 0");
+    let lua_zero = lua.replace("first_idx = 1", "first_idx = 0");
+    let wasm_zero = wasm.replace("(i32.const 8) (i32.const 1)", "(i32.const 8) (i32.const 0)");
+    across_depths(|cap| {
+        check_reduction(cap, "vector_own", js, lua, wasm, &cases);
+        check_reduction(cap, "vector_zero", &js_zero, &lua_zero, &wasm_zero, &[("'run','alt'", 9, 0)]);
+    });
 }
