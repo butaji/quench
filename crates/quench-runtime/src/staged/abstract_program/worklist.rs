@@ -35,6 +35,7 @@ pub(super) fn solve_worklist(
             Some((set, index as u32, &mut *calls)),
         );
         function.edge_checks = calls.take_edges();
+        calls.initial(stage, set, index, &function);
         calls.returns(stage, index, &mut function);
         calls.throws(stage, index, &function.exits);
         solved.resize_with(calls.entries.len(), || None);

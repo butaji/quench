@@ -16,12 +16,12 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_assign")
+VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_assign", "vector_init")
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem == "vector_assign":
+    if stem in ("vector_assign", "vector_init"):
         return [(args, f"{10 * int(count)}\n") for args, count in cases("vector_storage", full)]
     if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
@@ -197,7 +197,7 @@ def verify_vector(q, work, images, stem):
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]
-        if stem == "vector_assign":
+        if stem in ("vector_assign", "vector_init"):
             values = [("shift", 1, 13), ("double", 2, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
@@ -207,7 +207,7 @@ def verify_vector(q, work, images, stem):
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem == "vector_assign":
+            if stem in ("vector_assign", "vector_init"):
                 text = source.replace("(10)", f"({10 * own})")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"

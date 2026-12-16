@@ -34,7 +34,7 @@ impl Store {
         Some(Self { pc, site, atom, receiver, child })
     }
 
-    fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
+    pub(super) fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
         if !stage.closed() || stage.escaped() || !stage.data_field(site, atom)
             || stage.objects.cells.contains_key(&(site, ANY_KEY))
             || stage.objects.released.contains(site as usize) { return None }
@@ -67,6 +67,8 @@ impl Store {
 }
 
 impl Reaching {
+    pub(super) fn pending(&self) -> bool { self.0.is_some() }
+
     pub(in crate::staged) fn step(
         &mut self, stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot,
     ) -> Option<(Store, Register)> {
