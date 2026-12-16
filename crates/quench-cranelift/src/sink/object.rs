@@ -24,6 +24,7 @@ pub enum ObjectError {
 /// Emits the functions and data of one program into an object file.
 pub struct ObjectSink {
     module: ObjectModule,
+    names: HashMap<u32, String>,
     cells: HashMap<u32, DataId>,
     data_count: u32,
     errors: Vec<CompileError>,
@@ -34,10 +35,17 @@ impl ObjectSink {
     pub fn new(module: ObjectModule) -> Self {
         Self {
             module,
+            names: HashMap::new(),
             cells: HashMap::new(),
             data_count: 0,
             errors: Vec::new(),
         }
+    }
+
+    /// Name block `id` `symbol` in the object instead of `quench_block_{id}`. Used before the
+    /// block is lowered, so the function is exported under that symbol.
+    pub fn name_block(&mut self, id: u32, symbol: &str) {
+        self.names.insert(id, symbol.to_owned());
     }
 
     /// Finalize the module and return the object file bytes.
@@ -46,6 +54,14 @@ impl ObjectSink {
             return Err(ObjectError::Compile(self.errors));
         }
         self.module.finish().emit().map_err(ObjectError::Emit)
+    }
+
+    /// The symbol of block `id`: its explicit name if one was given, else `quench_block_{id}`.
+    fn block_symbol(&self, id: u32) -> String {
+        self.names
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("quench_block_{id}"))
     }
 
     /// Declare a function; repeated declarations of one name resolve to the same id.
@@ -83,7 +99,7 @@ impl ObjectSink {
 
 impl Sink for ObjectSink {
     fn direct(&mut self, func: &mut Function, id: u32, signature: &Signature) -> FuncRef {
-        let symbol = format!("quench_block_{id}");
+        let symbol = self.block_symbol(id);
         let func_id = self.declare_function(&symbol, Linkage::Export, signature);
         self.module.declare_func_in_func(func_id, func)
     }
@@ -107,7 +123,7 @@ impl Sink for ObjectSink {
     }
 
     fn define(&mut self, _isa: &dyn TargetIsa, id: u32, func: Function) {
-        let symbol = format!("quench_block_{id}");
+        let symbol = self.block_symbol(id);
         let func_id = match self
             .module
             .declare_function(&symbol, Linkage::Export, &func.signature)

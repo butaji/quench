@@ -10,8 +10,14 @@ use std::collections::HashSet;
 
 use cranelift_codegen::isa::TargetIsa;
 use quench_block::{BlockId, Language, Session};
+use quench_cranelift::sink::ObjectSink;
 use quench_cranelift::{Edges, Sink, lower};
-use quench_machine::Machine;
+use quench_machine::{Callee, Machine};
+
+/// Block id of the AOT entry trampoline. Real block ids are dense from zero, so this is free.
+pub const ENTRY_ID: u32 = u32::MAX;
+/// Symbol the AOT object exports the program's entry under, for the C runtime stub to call.
+pub const ENTRY_SYMBOL: &str = "quench_main";
 
 /// Lower `roots` and the closed world of direct calls they span into `sink`, each block once.
 pub fn project<L: Language, S: Sink>(
@@ -36,5 +42,33 @@ pub fn project<L: Language, S: Sink>(
         })?;
         pending.extend(callees);
     }
+    Ok(())
+}
+
+/// AOT: project the closed world of `root` into `sink`, then export `root` as [`ENTRY_SYMBOL`].
+/// The entry is one trampoline with `root`'s signature that calls `root` directly and returns its
+/// results. It is lowered after the projection, so its own callee list is not projected again.
+pub fn aot<L: Language>(
+    session: &mut Session<'_, L>,
+    isa: &dyn TargetIsa,
+    edges: Edges,
+    root: BlockId,
+    sink: &mut ObjectSink,
+) -> Result<(), L::Error> {
+    project(session, isa, edges, &[root], sink)?;
+    let signature = session.arena.signature(root).clone();
+    sink.name_block(ENTRY_ID, ENTRY_SYMBOL);
+    lower(
+        sink,
+        isa,
+        ENTRY_ID,
+        &signature,
+        edges,
+        |clif, params| -> Result<(), L::Error> {
+            let results = clif.call(Callee::Direct(root.0), &signature, params);
+            clif.ret(&results);
+            Ok(())
+        },
+    )?;
     Ok(())
 }
