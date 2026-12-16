@@ -216,3 +216,54 @@ fn captured_receiver_reaches_the_same_rows_from_js() {
     assert_ne!(row.slots[result.index()].ty, callback.returned.ty);
     assert_eq!(row.read_slot(result), Some(callback.returned));
 }
+
+#[test]
+fn captured_receiver_borrows_the_callers_cell_across_applied_calls() {
+    use super::super::{Effect, effects};
+    let input = include_str!("../../../../../quench-bench/primitives/cd/nested.lua");
+    let bodies = project(input);
+    let cell = |source| {
+        let body = bodies.iter().flatten().find(|b| b.source == source).unwrap();
+        effects(body).find_map(|effect| match effect {
+            Effect::Environment { slot, write: false, .. } => Some(slot),
+            _ => None,
+        })
+    };
+    let shared = cell(6).expect("outer callback reads the receiver");
+    assert_eq!(cell(4), Some(shared), "inner callback must read the same cell");
+    let caller = bodies[8].as_ref().unwrap();
+    assert!(effects(caller).any(|row| matches!(row,
+        Effect::Environment { slot, write: true, .. } if slot == shared)));
+}
+
+#[test]
+fn packed_arguments_preserve_the_consumers_abrupt_exit() {
+    use super::super::{Effect, effects};
+    for (statement, throws) in [("return a+b", false), ("error(b)", true)] {
+        let bodies = project(&format!(
+            "local function last() return 7 end
+             local function consume(a,b) {statement} end
+             local function invoke() return consume(2,last()) end
+             invoke()"));
+        let wrapper = bodies[3].as_ref().unwrap();
+        assert!(effects(wrapper).any(|e| matches!(e, Effect::Pack(Some(_)))));
+        assert_eq!(wrapper.exits.abrupt.is_some(), throws, "{statement}");
+    }
+}
+
+#[test]
+fn counted_call_sums_require_a_bounded_integer_result() {
+    use super::super::{Effect, effects};
+    let input = include_str!("../../../../../quench-bench/primitives/cd/nested.lua");
+    let integer_output = |source: &str| {
+        let bodies = project(source);
+        effects(bodies[0].as_ref().unwrap()).any(|row| matches!(row, Effect::Line))
+    };
+    assert!(integer_output(input));
+    let overflow = input.replace("local total=0\nfor n", "local total=2147483646\nfor n");
+    let fractional = input.replace("return a+b", "return a+b+0.5");
+    assert_ne!(overflow, input);
+    assert_ne!(fractional, input);
+    assert!(!integer_output(&overflow));
+    assert!(!integer_output(&fractional));
+}

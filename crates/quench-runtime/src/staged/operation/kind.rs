@@ -13,6 +13,10 @@ pub(crate) use super::variants::for_each_kind_marker;
 pub trait KindGroup {
     /// The set's bits.
     const MASK: u128;
+
+    /// An analysis projection takes its operation dynamically. Specialized
+    /// consumers keep each admitted body in the caller for constant folding.
+    const OUTLINE_ARMS: bool = false;
 }
 
 /// Every operation kind (every bit): the dispatcher that runs every arm.
