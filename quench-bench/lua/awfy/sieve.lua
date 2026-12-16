@@ -83,11 +83,12 @@ local sieve = {} do
 setmetatable(sieve, {__index = require'benchmark'})
 
 function sieve:benchmark ()
+    local size = 5000 * self.scale
     local flags = {}
-    for i = 1, 5000 do
+    for i = 1, size do
         flags[i] = true
     end
-    return self.sieve(flags, 5000)
+    return self.sieve(flags, size)
 end
 
 function sieve:verify_result (result)
@@ -115,7 +116,9 @@ return sieve
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 3000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('sieve')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Sieve: incorrect result') end
 end

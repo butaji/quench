@@ -90,6 +90,10 @@ pub(crate) struct LazyMember {
 }
 
 impl LazyMember {
+    fn named(atom: Atom, enumerable: bool) -> Self {
+        Self { key: DefinitionKey::Name(atom), enumerable, redefined: false }
+    }
+
     fn slots(self, group: Value) -> [Value; MemberSlot::COUNT] {
         let mut slots = [Value::UNDEFINED; MemberSlot::COUNT];
         slots[MemberSlot::Group as usize] = group;
@@ -194,14 +198,34 @@ impl Vm {
         initializer: Value,
     ) -> Result<(), JsError> {
         let members: smallvec::SmallVec<[LazyMember; 1]> = names
-            .map(|(name, enumerable)| {
-                let atom = self.intern_atom(name);
-                LazyMember { key: DefinitionKey::Name(atom), enumerable, redefined: false }
-            })
+            .map(|(name, enumerable)| LazyMember::named(self.intern_atom(name), enumerable))
             .collect();
         self.with_call_roots([holder, initializer], |vm| {
             vm.define_lazy_data_properties(program, holder, &members, completes_keys, initializer)
         })
+    }
+
+    /// Single-member groups need no member list. Resolve the name once,
+    /// preserving definition order across holders and independent writes.
+    pub(crate) fn define_lazy_slots<'a>(
+        &mut self,
+        holders: &[RootId],
+        names: impl Iterator<Item = &'a str>,
+        enumerable: bool,
+        initializer: RootId,
+    ) -> Result<(), JsError> {
+        let initializer = self.embedding_value(initializer)?;
+        let program = self.embedding_program()?;
+        for name in names {
+            let member = LazyMember::named(self.intern_atom(name), enumerable);
+            for &holder in holders {
+                let holder = self.embedding_value(holder)?;
+                self.with_call_roots([holder, initializer], |vm| {
+                    vm.define_lazy_data_properties(&program, holder, &[member], false, initializer)
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Defines each of `members` on `holder` as one lazy group of configurable properties

@@ -30,9 +30,10 @@ class Permute : public Benchmark {
 
  public:
   std::any benchmark() override {
+    const int32_t size = 6 * scale;
     count = 0;
-    v = new int32_t[6];
-    permute(6);
+    v = new int32_t[size];
+    permute(size);
     delete[] v;
     return count;
   }

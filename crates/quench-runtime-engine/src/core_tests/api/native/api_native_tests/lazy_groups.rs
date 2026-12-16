@@ -354,3 +354,43 @@ fn remaining_lazy_member_keeps_the_initializer_across_collection() {
         runtime.call_rooted(read, global, &[]).unwrap();
     }
 }
+
+#[test]
+fn one_callback_serves_independently_replaced_members_on_distinct_holders() {
+    use quench_runtime::{Host, HostClosure, HostFunction};
+    struct Slots(usize);
+    const INIT: HostClosure<1> = HostClosure::new(HostFunctionId(0));
+    fn init(cx: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+        let [value] = INIT.captures(cx)?;
+        let [holder, key] = *args else { panic!("missing lazy arguments") };
+        cx.host_as::<Slots>().0 += 1;
+        assert!(cx.set_property_rooted(holder, key, value, holder)?);
+        Ok(cx.undefined())
+    }
+    impl Host for Slots {
+        fn clock_millis(&mut self) -> f64 { 0.0 }
+        fn write_line(&mut self, _: &str) {}
+        fn functions(&self) -> &[HostFunction] {
+            quench_runtime::host_functions![method "initialize" (0) => init,]
+        }
+        fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            let global = cx.global_root()?;
+            let ns = cx.object_rooted()?;
+            let key = cx.string_rooted("ns");
+            assert!(cx.set_property_rooted(global, key, ns, global)?);
+            let value = cx.object_rooted()?;
+            let names = ["alpha", "beta", "gamma"].into_iter();
+            INIT.define_lazy_members_on(cx, [value], &[global, ns], names, true)?;
+            cx.collect()
+        }
+    }
+    let source = r#"
+        globalThis.beta = 7;
+        delete ns.gamma;
+        if (ns.alpha !== alpha || ns.beta !== alpha || beta !== 7 ||
+            'gamma' in ns || ns.alpha !== alpha) throw Error('alias');
+    "#;
+    let mut realm = Runtime::new(Slots(0));
+    realm.execute(&Engine::specialize(source, "aliases.js").unwrap()).unwrap();
+    assert_eq!(realm.host_mut().0, 3);
+}

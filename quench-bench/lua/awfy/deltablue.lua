@@ -1423,8 +1423,8 @@ local deltablue = {} do
 setmetatable(deltablue, {__index = require'benchmark'})
 
 function deltablue:inner_benchmark_loop (inner_iterations)
-    Planner.chain_test(inner_iterations)
-    Planner.projection_test(inner_iterations)
+    Planner.chain_test(inner_iterations * self.scale)
+    Planner.projection_test(inner_iterations * self.scale)
     return true
 end
 
@@ -1434,7 +1434,9 @@ return deltablue
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 12000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('deltablue')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('DeltaBlue: incorrect result') end
 end

@@ -92,7 +92,7 @@ impl<'a> NativeContext<'a> {
     }
 
     pub(crate) fn scoped_value(&mut self, value: Value) -> RootId {
-        self.vm.root_scoped(value)
+        self.vm.heap.root_scoped_or_immediate(value)
     }
 
     pub(super) fn completion(

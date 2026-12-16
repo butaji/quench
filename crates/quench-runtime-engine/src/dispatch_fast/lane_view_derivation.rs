@@ -60,8 +60,8 @@ fn specialize_lane<'p>(
     lane.wasm_branch_tables();
     lane.specialize_sites(function_id, sites, tiers, specializations);
     lane.specialize_script_handlers();
-    lane.specialize_operators(function_id, publish);
     let fused = lane.fuse_records();
+    lane.specialize_operators(function_id, publish);
     lane.fall_back_hazards(fused);
     lane.specialize_allocations(placed);
     lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));

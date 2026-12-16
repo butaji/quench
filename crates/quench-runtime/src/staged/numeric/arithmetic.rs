@@ -82,9 +82,9 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     Some(boxed)
 }
 
-/// An `Exact` row over a frame of plain Number words. Lua's float rule decides it where an operand is a float
-/// constant: the result is a float whatever the other operand is, so it is the binary64 operation with no int32
-/// path and no tagged fact. Where no operand is a float constant the integer subtype is undecided, so `None`.
+/// An `Exact` row over a frame of plain Number words. Lua's float rules decide it without an int32 path and
+/// without a tagged fact: a division (`/`) is always a float, whatever its operands, and any other operation is
+/// one where an operand is a float constant. Where neither holds the integer subtype is undecided, so `None`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -93,7 +93,8 @@ fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
     (left, right): (Operand, Operand),
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
-    if !float_constant::<S, F>(frame, left) && !float_constant::<S, F>(frame, right) {
+    let always_float = matches!(operation, NumberArithmetic::Divide);
+    if !always_float && !float_constant::<S, F>(frame, left) && !float_constant::<S, F>(frame, right) {
         return None;
     }
     float_into(stage, frame, destination, (left, right), operation, ArithmeticMode::Exact)

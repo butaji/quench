@@ -24,7 +24,7 @@ impl AbstractFrame {
         };
         // The call producing the target has not returned: nothing is installed or released yet.
         if target.ty == Type::NEVER {
-            return Some((Effect::Callee(Slot::UNSET), Slot::UNSET));
+            return Some((Effect::PendingCall, Slot::UNSET));
         }
         let source = site.arguments.registers(&program.method_arguments).next()?;
         let receiver = stage.plain_table(*target)?;

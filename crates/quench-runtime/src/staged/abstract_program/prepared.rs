@@ -117,7 +117,7 @@ impl Solution {
                     Some(Effect::Callee(slot)) if matches!(
                         stage.host_value(slot), Some(HostObject::Operation(_, HostRow::ExactUnary(_)))
                     ) => {}
-                    Some(Effect::Call(..) | Effect::Callee(_) | Effect::SuperCall(_)) => return,
+                    Some(Effect::Call(..) | Effect::PendingCall | Effect::Callee(_) | Effect::SuperCall(_)) => return,
                     _ => {}
                 }
             }

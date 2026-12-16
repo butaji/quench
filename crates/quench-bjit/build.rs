@@ -206,7 +206,7 @@ pub(crate) fn main() {
     let manifest = manifest_dir();
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
     env::set_current_dir(manifest).expect("enter the quench-bjit crate");
-    declare_build_cfg(manifest);
+    watch_inputs(manifest);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let table = out.join("rustc_stencils.rs");
     build_mode::configure();
@@ -238,10 +238,7 @@ fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
     prune_objects(out, &built_keys());
 }
 
-/// Declares the cfgs the stencil build sets, the extra sources whose edits rerun it, and the shared
-/// cache variable.
-fn declare_build_cfg(manifest: &Path) {
-    catalog::declare_cfg();
+fn watch_inputs(manifest: &Path) {
     for extra in EXTRA_WATCHED {
         println!("cargo::rerun-if-changed={}", manifest.join(extra).display());
     }

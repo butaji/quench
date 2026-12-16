@@ -439,16 +439,23 @@ impl Vm {
         }
         crate::clock::note_step();
         let generation = self.call.return_gen;
+        // A leaf reaches no collection safepoint, so its arguments are lent in place
+        // (`RootTable::borrow`) rather than rooted, until its result is read.
+        let mut arguments = smallvec::SmallVec::<[_; HOST_CALL_INLINE_ARGUMENTS]>::new();
+        let borrowed = self.heap.borrow_roots(args, &mut arguments);
         let value = {
             let mut context = NativeContext::with_new_target(self, None);
             let receiver = context.scoped_value(receiver);
-            let arguments = args
-                .iter()
-                .map(|value| context.scoped_value(*value))
-                .collect::<smallvec::SmallVec<[_; HOST_CALL_INLINE_ARGUMENTS]>>();
+            if !borrowed {
+                arguments.extend(args.iter().map(|value| context.scoped_value(*value)));
+            }
             let result = callback(&mut context, receiver, &arguments);
             context.finish(result).ok()
-        }?;
+        };
+        if borrowed {
+            self.heap.end_borrowed_roots();
+        }
+        let value = value?;
         if self.call.return_gen == generation && self.call.last_return_count != 1 {
             self.clear_extra_returns_cold();
         }

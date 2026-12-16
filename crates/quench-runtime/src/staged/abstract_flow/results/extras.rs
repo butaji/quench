@@ -30,7 +30,7 @@ impl Flow<'_> {
         match row.effect {
             Some(Effect::Direct(body)) => calls.extra_results[body as usize],
             Some(Effect::Super(_) | Effect::SuperError(_)) => Slot::UNSET,
-            Some(Effect::Callee(slot)) if slot == Slot::UNSET => Slot::UNSET,
+            Some(Effect::PendingCall) => Slot::UNSET,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Slot::UNSET,
                 Some(NormalResults::Window(second)) => row.slots[second.index()],

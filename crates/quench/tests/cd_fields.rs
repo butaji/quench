@@ -830,6 +830,11 @@ fn vector_lookup_index_across_depths() {
 }
 
 #[test]
+fn vector_allocator_across_depths() {
+    lookup!("vector_allocator", 1);
+}
+
+#[test]
 fn vector_untouched_across_depths() {
     lookup!("vector_untouched", 1);
     // Distinguish the initializer from the prototype, increment and stored element.
@@ -1243,4 +1248,37 @@ fn folded_arithmetic_keeps_the_producer_proof() {
     check_push(&src.replace("base() + 2", "base() + base() - 3"), true);
     check_push(&src.replace("return 5", "return 2147483647"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+/// The lookup has no normal result while pending. Only the fallback can
+/// be created after the catch. The private receiver can then fold away.
+#[test]
+fn protected_allocator_only_keeps_executable_creations() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let protected = include_str!("../../../quench-bench/primitives/cd/vector_allocator_protected.lua");
+    let program = compiler::compile_chunk(protected.as_bytes(), "allocator.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("allocator.lua", Vec::new()), "_G");
+    let root = program.function(0);
+    let entry = AbstractFrame::new(usize::from(root.registers), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let body = solved[0].as_ref().unwrap();
+    let mut creations = root.instructions().enumerate()
+        .filter(|(_, ins)| ins.op() == quench_runtime::bytecode::Op::MakeClosure)
+        .skip(1).take(2);
+    for live in [false, true] {
+        let (pc, ins) = creations.next().unwrap();
+        assert_eq!(body.before[pc].is_some(), live, "creation at {pc}");
+        if !live {
+            assert!(!solved.iter().flatten().any(|b| b.source == ins.imm()), "unmade allocator at {pc}");
+        }
+    }
+    use quench_runtime::staged::abstract_frame::Effect;
+    assert!(root.instructions().zip(&body.before).any(|(ins, row)| {
+        ins.op() == quench_runtime::bytecode::Op::GetField
+            && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(1))
+    }));
 }
