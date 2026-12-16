@@ -102,7 +102,7 @@ impl<'a> NativeContext<'a> {
     pub fn global_root(&mut self) -> Result<RootId, RootedError> {
         match self.vm.global_root() {
             Ok(root) => {
-                self.roots.push(root);
+                self.listed_roots().push(root);
                 Ok(root)
             }
             Err(error) => Err(self.error(error)),

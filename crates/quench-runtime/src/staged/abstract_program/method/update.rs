@@ -10,6 +10,17 @@ pub(in crate::staged::abstract_program) struct Update {
 }
 
 impl Update {
+    /// A proven exit is an overlay on this invocation's own definitions.
+    /// A write always shadows the initializer, even if its value is unknown.
+    pub(super) fn field(&self, stage: &Abstract, atom: super::Atom, initial: Option<&super::super::fresh::Fresh>) -> Option<Slot> {
+        if let Some(value) = self.fields.get(atom) { return Some(value) }
+        Store::private_field(stage, self.site, atom)?;
+        let value = initial?.field(stage, self.site, atom)?;
+        super::super::fresh::exact_int(value)?;
+        Some(value)
+    }
+
+
     #[cold]
     pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, proofs: &quiet::Proofs) -> Option<Self> {
         Self::plain(program, body)?;

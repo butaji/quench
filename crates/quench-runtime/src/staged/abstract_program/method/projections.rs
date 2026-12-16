@@ -21,7 +21,7 @@ impl Chain<'_> {
                 reads.indexed = Some(child.consumer(stage, source, body, pc, dst)?);
                 break
             }
-            let value = self.update.fields.get(atom)?;
+            let value = self.update.field(stage, atom, self.initial)?;
             let store = Store::returned(after, self.update.site, atom, receiver, value);
             let read = store.project(stage, (program, source), body, pc)?;
             after = read.end();

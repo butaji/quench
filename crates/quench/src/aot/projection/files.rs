@@ -13,10 +13,23 @@ const NO_FILE: u32 = u32::MAX;
 
 /// One file lowered: its program, the realm its stage starts from, its path and its linking inputs.
 pub(super) struct LoweredFile {
-    pub(super) program: ResidualProgram,
+    pub(super) input: Input,
     pub(super) path: String,
-    pub(super) realm: Realm,
     pub(super) linked: LinkedFile,
+}
+
+pub(super) enum Input {
+    Source(ResidualProgram, Realm),
+    Command(Box<quench_runtime::vm::wasm::command::Command>),
+}
+
+impl LoweredFile {
+    pub(super) fn program(&self) -> &ResidualProgram {
+        match &self.input {
+            Input::Source(program, _) => program,
+            Input::Command(command) => command.program(),
+        }
+    }
 }
 
 /// The closed world of an image: its files in initialization order, the entry last. It is the AOT projection's program.
@@ -36,14 +49,26 @@ impl Closed {
 
 impl FileSpec {
     fn lower(&self, several: bool) -> Result<LoweredFile, Rule> {
+        let path = self.path().canonicalize().unwrap_or_else(|_| self.path().to_owned());
+        let path = path.display().to_string();
+        if !several && self.path().extension().is_some_and(|ext| ext == "wasm") {
+            let bytes = std::fs::read(self.path()).map_err(|e| Rule::Frontend(e.to_string()))?;
+            let module = quench_wasm::Engine::new().compile(&bytes)
+                .and_then(|m| m.lower_shared_module_for(quench_runtime::ExecutionMode::Compiled))
+                .map_err(|e| Rule::Frontend(e.to_string()))?;
+            let command = quench_runtime::vm::wasm::command::Command::bind(module)
+                .map_err(|e| Rule::Frontend(e.into()))?;
+            return Ok(LoweredFile {
+                input: Input::Command(Box::new(command)), path, linked: LinkedFile::default(),
+            });
+        }
         let (program, realm) = super::specialized(self.path())?;
         let linked = match several {
             true => LinkedFile::of(&program, self.requests(&program))
                 .map_err(|gap| Rule::Link(format!("{gap:?}")))?,
             false => LinkedFile::default(),
         };
-        let path = self.path().canonicalize().unwrap_or_else(|_| self.path().to_owned());
-        Ok(LoweredFile { program, path: path.display().to_string(), realm, linked })
+        Ok(LoweredFile { input: Input::Source(program, realm), path, linked })
     }
 
     /// `requests[i]`: the index in the image of the file that request `i` of `program` names.

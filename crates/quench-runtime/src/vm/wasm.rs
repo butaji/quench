@@ -1,6 +1,7 @@
 use super::*;
 
 mod allocation;
+pub mod command;
 mod execution;
 mod instantiation;
 mod memory_access;

@@ -222,7 +222,7 @@ impl Selection {
 
 #[test]
 fn every_projection_keeps_unknown_dependencies() {
-    use super::library::ADD;
+    use super::library::{ADD, LT};
     let selection = Selection::new(&mut Sources::new());
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
     let paths = [
@@ -234,21 +234,16 @@ fn every_projection_keeps_unknown_dependencies() {
         "numeric/unknown.rs",
         "places.rs",
         "../../aaa_unknown.rs",
+        "numeric/relation.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
     let (common, tail) = selection.split(all.clone());
     assert!(common.contains(&paths[7]));
     let check = |family, indices: &[usize]| {
-        let expected: BTreeSet<_> = indices
-            .iter()
-            .map(|&i| &paths[i])
-            .chain([&paths[7]])
-            .collect();
-        let projected: BTreeSet<_> = common
-            .iter()
-            .chain(selection.project(family, &tail))
-            .collect();
+        let expected: BTreeSet<_> = indices.iter().map(|&i| &paths[i]).chain([&paths[7]]).collect();
+        let selected = selection.project(family, &tail);
+        let projected: BTreeSet<_> = common.iter().chain(selected).collect();
         assert_eq!(projected, expected);
         assert_eq!(selection.project(family, &all), expected);
     };
@@ -256,6 +251,8 @@ fn every_projection_keeps_unknown_dependencies() {
     check(Family::Call, &[1, 5, 6]);
     check(Family::heap(), &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
+    check(Family::number(LT), &[5, 6, 8]);
+    check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(Family::heap()), &[2, 3, 5, 6]);
     for family in [Family::Wasm, Family::Regexp] {
         assert_eq!(selection.project(family, &all), all.iter().collect());

@@ -138,6 +138,24 @@ pub(crate) fn resolve_native_call_miss(cx: *mut LaneContext, r: Registers, ip: I
     native_resumed(cx, r, ip, i, native)
 }
 
+/// `host_leaf_call_miss`: the linked leaf's value completes the call in place (the leaf raising
+/// leaves at the call, which the general path runs again in full); another callee takes
+/// `resolve_native_call_miss`.
+pub(crate) fn resolve_host_leaf_call(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> RowOutcome {
+    let vm = unsafe { vm(cx) };
+    let callee = r.get(Register::from_raw(i.b));
+    let receiver = r.get(Register::from_raw(i.c));
+    // SAFETY: the call's window is registers of the running function; a leaf runs no guest code.
+    let args = unsafe { crate::dispatch_fast::lane_native_calls::call_window_in_lane(r, i) };
+    match vm.linked_leaf_host_value(callee, i.call_link.get(), receiver, args) {
+        Some(value) => {
+            crate::dispatch_fast::note_allocation(vm);
+            RowOutcome::Resume(native_complete_in_lane(cx, ip, i, value))
+        }
+        None => resolve_native_call_miss(cx, r, ip, i),
+    }
+}
+
 /// The natives whose call resumes in their own handler, else the native's value completes in place.
 fn native_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native) -> RowOutcome {
     let own = if native == Native::HostFunction {
