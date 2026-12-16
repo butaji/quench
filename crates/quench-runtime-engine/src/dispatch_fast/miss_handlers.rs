@@ -3,7 +3,8 @@
 use super::*;
 use quench_runtime::vm::OwnConstantProbe;
 
-miss_projection! { @view
+miss_projection! { @lane
+    /// A Wasm view carries linear memory. Only the running lane owns the exit record.
     /// Not a lane instruction: the general path executes it.
     pub(super) fn exit_lane<>(cx, r, ip, i, view) => exit LaneExit::At((ip) as usize)
 }

@@ -35,3 +35,21 @@ fn plain_lane_calls_remain_visible_after_numeric_tier_rejection() {
         counters.lane_entries
     );
 }
+
+#[test]
+fn entry_evidence_belongs_to_one_publication() {
+    use crate::compiled::entry_cell::EntryCell;
+    let cell = EntryCell::new();
+    assert_eq!(cell.note_leave(), (0, 1));
+    assert_eq!(cell.note_completions(7), 7);
+    assert_eq!(cell.note_leave(), (7, 2));
+    let max = u64::from(u32::MAX);
+    assert_eq!(cell.note_completions(u64::MAX), max);
+    assert_eq!(cell.evidence(), (max, 2));
+    cell.counters.set(max);
+    assert_eq!(cell.note_leave(), (0, max));
+    assert_eq!(cell.note_completions(1), 1);
+    assert_eq!(cell.evidence(), (1, max));
+    cell.reset_evidence();
+    assert_eq!(cell.evidence(), (0, 0));
+}

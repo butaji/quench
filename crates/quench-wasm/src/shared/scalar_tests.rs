@@ -1,4 +1,3 @@
-use super::*;
 use super::tests::lower;
 use quench_runtime::{Runtime, SystemHost, WasmValue};
 

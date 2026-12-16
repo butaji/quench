@@ -74,6 +74,17 @@ impl Vm {
         key: PropertyKey,
         value: Value,
     ) -> Result<(), JsError> {
+        self.store_property_slot(object, key, value).map(drop)
+    }
+
+    /// Only a shape-backed write produces a slot for a field cache. An indexed
+    /// write publishes its descriptor in the element store instead.
+    pub(in crate::vm::object) fn store_property_slot(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        value: Value,
+    ) -> Result<Option<SlotIndex>, JsError> {
         let (shape, slot, old) = {
             let data = self
                 .object_data(object)
@@ -84,19 +95,11 @@ impl Vm {
             (shape, slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;
-        match slot {
-            Some(slot) => self.write_shape_slot(object, key, slot, value),
-            None => {
-                return self.create_data_on_shape(
-                    object,
-                    shape,
-                    key,
-                    value,
-                    DEFAULT_DATA_ATTRIBUTES,
-                );
-            }
+        if let Some(slot) = slot {
+            self.write_shape_slot(object, key, slot, value);
+            return Ok(Some(slot));
         }
-        Ok(())
+        self.create_data_on_shape(object, shape, key, value, DEFAULT_DATA_ATTRIBUTES)
     }
 
     /// Create a shape-backed property after proving its absence.
@@ -123,6 +126,7 @@ impl Vm {
             .ok_or_else(|| JsError("property write on non-object".into()))?
             .shape();
         self.create_data_on_shape(object, shape, key, value, attributes)
+            .map(drop)
     }
 
     /// Carry the shape that proved absence through key classification. Only a
@@ -134,7 +138,7 @@ impl Vm {
         key: PropertyKey,
         value: Value,
         attributes: DataAttributes,
-    ) -> Result<(), JsError> {
+    ) -> Result<Option<SlotIndex>, JsError> {
         // Under string coercion a canonical index names an element.
         if let PropertyKey::String(atom) = key
             && self.is_array_index_atom(atom)
@@ -147,9 +151,12 @@ impl Vm {
                 configurable: Some(attributes.configurable),
                 ..crate::api::DescriptorFields::data(value)
             };
-            return self.define_array_property(object, index as usize, descriptor).map(drop);
+            self.define_array_property(object, index as usize, descriptor)?;
+            return Ok(None);
         }
-        self.add_shape_data_slot(object, shape, key, value, attributes)
+        let slot = self.next_shape_slot(shape);
+        self.add_shape_data_slot(object, shape, key, value, attributes)?;
+        Ok(Some(slot))
     }
 
     /// Adds an absent named key to the receiver's known shape. Key classification

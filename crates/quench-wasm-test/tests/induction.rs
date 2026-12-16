@@ -15,8 +15,9 @@ fn run(relation: &str, delta: i32, step: i32, args: [i32; 3]) -> i32 {
                   (br $next)))
               (i32.xor (local.get $sum) (local.get $i))))"#
     );
+    let bytes = quench_wasm_test::text::encode(&source).unwrap();
     let function = quench_wasm::Engine::new()
-        .compile_wat(&source)
+        .compile_bytes(bytes.into(), quench_wasm::core_features())
         .unwrap()
         .lower_shared_i32("run")
         .unwrap();

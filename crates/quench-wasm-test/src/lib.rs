@@ -11,6 +11,9 @@ use std::{
 
 mod legacy_try;
 mod shared_wast;
+// Keep the gate's binary frontend identical to the standalone host's.
+#[path = "../../quench-wasm/src/text.rs"]
+pub mod text;
 pub use shared_wast::{EXECUTION_MODE_VARIABLE, mode_named};
 mod wast_json;
 pub use wast_json::wast_to_json;
@@ -100,25 +103,14 @@ extern crate quench_layers;
 mod tests {
     use super::{DirectiveKind, TestSuite, testsuite_root};
 
+    fn fixture(name: &str) -> TestSuite {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        TestSuite::new(root.join("tests/fixtures").join(name))
+    }
+
     #[test]
     fn scores_fixture_directives_not_files() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let path = root.path().join("smoke.wast");
-        std::fs::write(
-            &path,
-            r#"
-(assert_malformed (module binary "") "unexpected end")
-(assert_invalid
-  (module (func (unreachable) (drop (local.get 0))))
-  "unknown local")
-(module (func (export "answer") (result i32) i32.const 42))
-(assert_return (invoke "answer") (i32.const 42))
-(invoke "answer")
-"#,
-        )
-        .expect("write");
-        let suite = TestSuite::new(root.path());
-        let report = suite.run_all();
+        let report = fixture("smoke").run_all();
         assert_eq!(report.total, 5, "{report:?}");
         assert_eq!(report.passed, 5, "{report:?}");
         assert_eq!(report.failed, 0, "{report:?}");
@@ -129,35 +121,7 @@ mod tests {
     /// once read the wrong slot (a global as the address; the memory as the lane context).
     #[test]
     fn atomic_windows_and_drops_run_beside_held_bindings() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = root.path().join("proposals/threads");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(
-            dir.join("held.wast"),
-            r#"
-(module
-  (memory 1 1 shared)
-  (data $d "abcd")
-  (global $g (mut i32) (i32.const 7))
-  (func (export "rmw") (result i32)
-    (drop (i32.load (i32.const 0)))
-    (drop (global.get $g))
-    (i32.atomic.rmw.add (i32.const 0) (global.get $g)))
-  (func (export "drops") (param i32) (result i32)
-    (local $i i32)
-    (loop $again
-      (data.drop $d)
-      (i32.store (i32.const 8) (i32.add (i32.load (i32.const 8)) (i32.const 1)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br_if $again (i32.lt_u (local.get $i) (local.get 0))))
-    (i32.load (i32.const 8))))
-(assert_return (invoke "rmw") (i32.const 0))
-(assert_return (invoke "rmw") (i32.const 7))
-(assert_return (invoke "drops" (i32.const 1000)) (i32.const 1000))
-"#,
-        )
-        .expect("write");
-        let report = TestSuite::new(root.path()).run_all();
+        let report = fixture("held").run_all();
         assert_eq!((report.total, report.passed), (4, 4), "{report:?}");
     }
 

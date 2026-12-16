@@ -102,8 +102,8 @@ impl LaneView {
     /// The entries a body's promotion is priced over: its entries at this depth and its retired bodies' runs.
     pub(crate) fn priced_runs(&self) -> quench_rows::cost::Runs {
         // SAFETY: as `lane_body`; read only.
-        let entries = unsafe { &*self.tier().tier_lane.get() }.entries;
-        quench_rows::cost::Runs::measured(entries) + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
+        let entries = unsafe { &*self.tier().tier_lane.get() }.entries();
+        entries + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
     }
 
     /// The one promotion decision of the body after `runs` entries or completions (`tier_machine::decide`), priced as
@@ -129,16 +129,9 @@ impl LaneView {
     /// Records how many entries the next decision waits for: `next` runs, less the runs the retired bodies made
     /// (`priced_runs`), which the entries count on top of. A decision no runs reach stays `Runs::MAX` (`LaneBody::held`).
     fn set_next_decision(&self, next: quench_rows::cost::Runs) {
-        let history_runs = u64::from(self.tier().history.get().runs);
-        let at = if next == quench_rows::cost::Runs::MAX { u64::MAX } else { next.get().saturating_sub(history_runs) };
+        let retired = quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs));
         // SAFETY: as `lane_body`; written here and at a residual's transition only.
-        unsafe { (*self.tier().tier_lane.get()).next_decision_at = at };
-    }
-
-    /// Whether the body warms toward no decision (`LaneBody::held`): the cost layer holds it at its depth.
-    pub(crate) fn held_at_depth(&self) -> bool {
-        // SAFETY: as `lane_body`; read only.
-        self.warming() && unsafe { &*self.tier().tier_lane.get() }.held()
+        unsafe { (*self.tier().tier_lane.get()).schedule(next, retired) };
     }
 
     /// Whether its installed stencil is due its optimizing compile: the full promotion the cost layer decided over it
@@ -222,7 +215,9 @@ impl LaneView {
     /// start, entering the tier prologue.
     fn rearm_held(&self) {
         if self.held_at_depth() {
-            self.reset_warming_body();
+            // SAFETY: the hold has no installed body. Repricing preserves
+            // the predecessor's leave sites and recompile budget.
+            unsafe { (*self.tier().tier_lane.get()).reset_entries() };
             self.reclaim_for_tier();
         }
     }

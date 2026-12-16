@@ -10,6 +10,8 @@ mod index;
 mod interface;
 pub use interface::{interface, Export, ExternKind, Import, Interface};
 mod shared;
+#[cfg(any(feature = "text", test))]
+mod text;
 pub use shared::decode_globals;
 
 pub use decode::{
@@ -44,7 +46,29 @@ impl Module<'_> {
 
 #[cfg(test)]
 mod tests {
+    extern crate quench_layers;
+
     use super::Engine;
+
+    #[test]
+    fn validation_preserves_wire_storage() {
+        let engine = Engine::new();
+        let bytes = b"\0asm\x01\0\0\0";
+        let borrowed = engine.compile(bytes).unwrap();
+        assert_eq!(borrowed.bytes().as_ptr(), bytes.as_ptr());
+        let owned = borrowed.into_owned();
+        assert_eq!(owned.bytes(), bytes);
+        assert_ne!(owned.bytes().as_ptr(), bytes.as_ptr());
+
+        let encoded = engine.compile_wat("(module)").unwrap();
+        assert_eq!(encoded.bytes(), bytes);
+        let ptr = encoded.bytes().as_ptr();
+        assert_eq!(encoded.into_owned().bytes().as_ptr(), ptr);
+        assert!(matches!(
+            engine.compile_wat("("),
+            Err(super::WasmError::Text(_))
+        ));
+    }
 
     #[test]
     fn javascript_validation_accepts_threads_without_changing_the_core_profile() {

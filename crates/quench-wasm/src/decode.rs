@@ -35,10 +35,10 @@ impl<T> Deref for Validated<T> {
 }
 
 impl Validated<Module<'_>> {
-    /// The module over its own copy of the bytes, for a caller that drops them first.
+    /// Detach from the caller, copying only borrowed bytes.
     pub fn into_owned(self) -> Validated<Module<'static>> {
         Validated::new(Module {
-            bytes: Cow::Owned(self.0.bytes().to_vec()),
+            bytes: Cow::Owned(self.0.bytes.into_owned()),
         })
     }
 }
@@ -57,30 +57,33 @@ impl Engine {
         bytes: &'b [u8],
         features: WasmFeatures,
     ) -> Result<Validated<Module<'b>>, WasmError> {
-        inspect_binary_with(bytes, features)?;
-        Ok(Validated::new(Module {
-            bytes: Cow::Borrowed(bytes),
-        }))
+        self.compile_bytes(Cow::Borrowed(bytes), features)
     }
 
-    #[cfg(any(test, feature = "text"))]
+    /// One validation boundary for borrowed binaries and owned encoder output.
+    pub fn compile_bytes<'b>(
+        &self,
+        bytes: Cow<'b, [u8]>,
+        features: WasmFeatures,
+    ) -> Result<Validated<Module<'b>>, WasmError> {
+        inspect_binary_with(&bytes, features)?;
+        Ok(Validated::new(Module { bytes }))
+    }
+}
+
+#[cfg(any(feature = "text", test))]
+impl Engine {
     pub fn compile_wat(&self, source: &str) -> Result<Validated<Module<'static>>, WasmError> {
         self.compile_wat_with_features(source, core_features())
     }
 
-    #[cfg(any(test, feature = "text"))]
     pub fn compile_wat_with_features(
         &self,
         source: &str,
         features: WasmFeatures,
     ) -> Result<Validated<Module<'static>>, WasmError> {
-        let buf = wast::parser::ParseBuffer::new(source).map_err(WasmError::Text)?;
-        let mut wat: wast::Wat<'_> = wast::parser::parse(&buf).map_err(WasmError::Text)?;
-        let bytes = wat.encode().map_err(WasmError::Text)?;
-        inspect_binary_with(&bytes, features)?;
-        Ok(Validated::new(Module {
-            bytes: Cow::Owned(bytes),
-        }))
+        let bytes = crate::text::encode(source).map_err(WasmError::Text)?;
+        self.compile_bytes(Cow::Owned(bytes), features)
     }
 }
 

@@ -80,3 +80,20 @@ if (mapped[1999].o.i !== 1999 || mapped.length !== 2000) throw Error('values sto
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
+
+#[test]
+fn literal_index_stores_only_cache_named_slots() {
+    let source = r#"
+        function store(a, n) {
+            a["4294967294"] = n;
+            a["4294967295"] = n + 1;
+            a["01"] = n + 2;
+            return [a.length, a[4294967294], a["4294967295"], a["01"], a[1]].join();
+        }
+        var result = store([0, 1], 10) + "|" + store([2, 3], 20);
+    "#;
+    assert_eq!(
+        global_text(source, "result"),
+        "4294967295,10,11,12,1|4294967295,20,21,22,3"
+    );
+}

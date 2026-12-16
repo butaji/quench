@@ -103,9 +103,15 @@ fn an_open_argument_window_links_its_own_tail_callee() {
          local function identity(x) return x end
          local function forward(x) return pair(0, x, identity(x + 1)) end",
     );
-    // A view can exist even if every window misses and falls back to a frame.
+    // A view alone can exist even if every window misses. A short callee
+    // releases its claim after the first entry when the scheduler holds it.
+    let held_after_entry = state.contains(
+        r#""state":"held","entries":1,"claimed":false,"warming":false"#,
+    );
     assert!(
-        state.starts_with("QUENCH_LANE_BODY ") || state.contains(r#""claimed":true"#),
+        state.starts_with("QUENCH_LANE_BODY ")
+            || state.contains(r#""claimed":true"#)
+            || held_after_entry,
         "tail callee never entered through its argument window: {state}"
     );
 }

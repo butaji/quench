@@ -73,17 +73,14 @@ impl WasmTypes {
     }
 
     fn of(groups: Box<[Vec<SubType>]>) -> Self {
-        let members = groups
+        let members: Box<[_]> = groups
             .iter()
             .enumerate()
             .flat_map(|(group, types)| {
                 (0..types.len()).map(move |member| (group as u32, member as u32))
             })
             .collect();
-        let shapes = groups
-            .iter()
-            .map(|group| fingerprint::group_shapes(group))
-            .collect();
+        let shapes = fingerprint::group_shapes(&groups, &members);
         Self(Rc::new(Declarations {
             shapes,
             groups,
@@ -195,8 +192,10 @@ impl WasmTypes {
             pending: Vec::new(),
             seen: FxHashSet::default(),
         };
-        comparison.enqueue([index - member, other_index - other_member]);
-        while let Some(origins) = comparison.pending.pop() {
+        // Only external edges enter the worklist. They lead strictly backwards,
+        // so the initial pair can never be revisited.
+        let mut origins = [index - member, other_index - other_member];
+        loop {
             let left = self.locate(origins[0]).unwrap().0;
             let right = other.locate(origins[1]).unwrap().0;
             if left.len() != right.len()
@@ -207,8 +206,11 @@ impl WasmTypes {
             {
                 return false;
             }
+            let Some(next) = comparison.pending.pop() else {
+                return true;
+            };
+            origins = next;
         }
-        true
     }
 
     /// Defined-type subtyping follows declared ancestry, never an accidental

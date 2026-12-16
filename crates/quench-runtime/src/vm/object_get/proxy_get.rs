@@ -185,7 +185,7 @@ impl Vm {
                 .object_data(target)
                 .is_some_and(|data| data.is_extensible(&self.heap.extras_arena) && !data.has_indexed_descriptors(&self.heap.extras_arena))
             && self.heap.string(key).is_some_and(|text| {
-                super::super::object_static::array_index(text.host_string()).is_some()
+                text.array_index().is_some()
             })
     }
 
