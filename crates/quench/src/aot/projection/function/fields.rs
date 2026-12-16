@@ -28,7 +28,8 @@ fn element_widens(rep: Option<Rep>, held: Held) -> Result<bool, String> {
         (Some(Rep::Int32), Held::Int32)
         | (Some(Rep::Float64), Held::Float64)
         | (Some(Rep::Word), Held::Word)
-        | (Some(Rep::Byte), Held::Byte) => Ok(false),
+        | (Some(Rep::Byte), Held::Byte)
+        | (Some(Rep::MaybeByte), Held::Word) => Ok(false),
         _ => Err("an element stored a representation its place does not keep".into()),
     }
 }

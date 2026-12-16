@@ -29,7 +29,8 @@ pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep)
         Rep::Float64 => to_float64(builder, value, rep),
         Rep::Optional => to_optional(builder, value, rep),
         Rep::MaybeNumber => to_maybe_number(builder, value, rep),
-        _ => None,
+        // A boolean-or-absent word converts from no other word: a boolean byte has no runtime-bits word here.
+        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static => None,
     };
     converted.ok_or(home)
 }

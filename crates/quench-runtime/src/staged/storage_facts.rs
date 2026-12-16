@@ -348,7 +348,7 @@ pub fn held_of(rep: ClosedRep) -> Option<Held> {
     match rep {
         ClosedRep::Int32 => Some(Held::Int32),
         ClosedRep::Float64 | ClosedRep::MaybeNumber => Some(Held::Float64),
-        ClosedRep::Word | ClosedRep::Optional => Some(Held::Word),
+        ClosedRep::Word | ClosedRep::Optional | ClosedRep::MaybeByte => Some(Held::Word),
         ClosedRep::Byte => Some(Held::Byte),
         ClosedRep::Static => None,
     }
