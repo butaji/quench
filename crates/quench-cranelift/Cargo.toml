@@ -10,11 +10,13 @@ doctest = false
 
 [dependencies]
 quench-machine = { path = "../quench-machine" }
+quench-exec = { path = "../quench-exec" }
 cranelift-codegen = { workspace = true }
 cranelift-frontend = { workspace = true }
 cranelift-module = { workspace = true }
 cranelift-native = { workspace = true }
 cranelift-object = { workspace = true }
+cranelift-jit = { workspace = true }
 libc = { workspace = true }
 
 [lints]
