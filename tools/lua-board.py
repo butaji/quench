@@ -41,7 +41,12 @@ SIEVE_SIZE, SIEVE_ROUNDS = 5000, 3000
 SCAN_N = (SIEVE_SIZE - 1) * SIEVE_ROUNDS
 # One false flag per complete triple, restarting at each block.
 SCAN_TRUE = SCAN_N - (SCAN_N // 1024) * (1024 // 3) - (SCAN_N % 1024) // 3
+# Four comparisons per block, covering both exits and both equal lengths.
+LIST_BLOCKS = 1_000_000
 PRIMITIVES = {
+    "list_plain": ("list/control", [str(LIST_BLOCKS), "plain"], LIST_BLOCKS),
+    "list_direct": ("list/control", [str(LIST_BLOCKS), "direct"], LIST_BLOCKS),
+    "list_method": ("list/control", [str(LIST_BLOCKS), "method"], LIST_BLOCKS),
     "counted_step": ("counted_step", [str(SIEVE_SIZE), str(SIEVE_ROUNDS)], SCAN_N),
     "boolean_fill": ("boolean_fill", ["15000000"], 15_000_000),
     "scan_count": ("scan/control", [str(SCAN_N), "count"], SCAN_N),
@@ -52,7 +57,8 @@ PRIMITIVES = {
     "strided_store": ("strided_store", ["15000000"], 276),
 }
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
-SPEED_GOAL, RSS_GOAL, STARTUP_GOAL = 2.0, 0.75, 0.75
+SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
+RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
 
 
 def comparison(a):
@@ -61,7 +67,7 @@ def comparison(a):
         return suite
     rivals = (LUA, JIT if a.quench_mode == "default" else JIT_OFF)
     return suite._replace(rivals=rivals, columns=rivals, rss_head="best rival RSS MB",
-                          score_target=SPEED_GOAL, rss_target=RSS_GOAL,
+                          score_target=SPEED_GOAL, rss_target=RSS_GOALS[a.quench_mode],
                           startup_target=STARTUP_GOAL)
 
 

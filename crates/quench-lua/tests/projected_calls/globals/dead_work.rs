@@ -146,3 +146,57 @@ fn constant_parameter_requires_agreement_across_calls_and_writes() {
         assert_eq!(fixed, folded, "{source}");
     }
 }
+
+fn receiver_cell(bodies: &[Option<super::super::Solved>], root: usize) -> bool {
+    use super::super::{Effect, effects};
+    // Both fixtures define each, test and the nested callback in this order.
+    let callback = bodies.iter().flatten().find(|b| b.source as usize == root + 3).unwrap();
+    let Some(cell) = effects(callback).find_map(|effect| match effect {
+        Effect::Environment { slot, write: false, .. } => Some(slot),
+        _ => None,
+    }) else { return false };
+    let entry = bodies[root].as_ref().unwrap();
+    assert!(effects(entry).any(|row| matches!(row,
+        Effect::Environment { slot, write: true, .. } if slot == cell)));
+    true
+}
+
+#[test]
+fn captured_receiver_needs_one_identity_across_activations() {
+    let input = include_str!("../../../../../quench-bench/primitives/cd/captured.lua");
+    let fresh = input.replace("if test(receiver,i)", "local r={} r.limit=i if test(r,i)");
+    let assigned = input.replace("return each(", "receiver={} receiver.limit=1 return each(");
+    assert!(receiver_cell(&project(input), 0));
+    assert!(!receiver_cell(&project(&fresh), 0));
+    assert!(!receiver_cell(&project(&assigned), 0));
+}
+
+#[test]
+fn captured_receiver_reaches_the_same_rows_from_js() {
+    use super::super::{Abstract, AbstractFrame, DecodeContext, Slot, abstract_program, staged};
+    let input = include_str!("../../../../../quench-bench/primitives/cd/captured.js");
+    let source = format!("(function (exports, require, module, __filename, __dirname) {{{input}\n}});");
+    let program = quench_runtime::Engine::specialize(&source, "receiver.js").unwrap();
+    let constants = |i| staged::Constant::from_pool(&program, i);
+    let context = DecodeContext {
+        constant_at: Some(&constants),
+        ..DecodeContext::of(&program)
+    };
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+    let entry = AbstractFrame::new(usize::from(program.function(1).registers), Slot::ANY);
+    let bodies = abstract_program::solve(&mut stage, &program, context, (1, entry));
+    assert!(receiver_cell(&bodies, 1));
+
+    // The comparison overwrites a dead receiver temporary. Its fused return
+    // reads the new boolean even though the incoming slot holds an object.
+    let callback = bodies[4].as_ref().unwrap();
+    let (ins, row) = program.function(4).instructions().zip(&callback.before)
+        .find_map(|(ins, row)| {
+            let row = row.as_ref()?;
+            row.returned.as_ref().map(|_| (ins, row))
+        }).unwrap();
+    let result = ins.result_register();
+    assert_ne!(row.slots[result.index()].ty, callback.returned.ty);
+    assert_eq!(row.read_slot(result), Some(callback.returned));
+}
