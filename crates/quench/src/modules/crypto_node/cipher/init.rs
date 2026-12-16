@@ -60,7 +60,7 @@ pub(super) fn initialize(
     if aead {
         aead_setup(c, &mut state, &mut context, &cipher, name, iv, tag_length)?;
     }
-    ensure(!set_key_and_iv(&mut context, decrypt, key, iv), || {
+    ensure(set_key_and_iv(&mut context, decrypt, key, iv), || {
         errors::throw(c, CryptoError::InvalidKeyLength)
     })?;
     state.lifecycle = Lifecycle::Active(context);

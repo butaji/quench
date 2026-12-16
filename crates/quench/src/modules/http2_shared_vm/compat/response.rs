@@ -87,7 +87,7 @@ fn set_status_code(c: &mut Context<'_>, response: RootId, code: RootId) -> Resul
     if INFORMATIONAL.contains(&code) {
         return Err(throw(c, Fault::InfoStatusNotAllowed, &[]));
     }
-    ensure(!STATUS_RANGE.contains(&code), || throw(c, Fault::StatusInvalid, &[&number_text(code)]))?;
+    ensure(STATUS_RANGE.contains(&code), || throw(c, Fault::StatusInvalid, &[&number_text(code)]))?;
     let code = c.number(code);
     set_state(c, response, "statusCode", code)
 }

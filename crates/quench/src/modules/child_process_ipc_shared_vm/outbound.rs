@@ -81,7 +81,7 @@ fn message_argument(
             "The \"message\" argument must be specified",
         ));
     }
-    ensure_built(!is_sendable(context, message, value)?, || {
+    ensure_built(is_sendable(context, message, value)?, || {
         crate::modules::util_shared_vm::argument_type_error_with_expected(
             context,
             message,

@@ -123,7 +123,7 @@ pub(crate) fn try_native_write(
     let stream = transport
         .socket_mut(socket)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))?;
-    ensure(!matches!(&stream.stream, SocketStream::Plain(_)), || std::io::Error::from_raw_os_error(libc::ENOTSUP))?;
+    ensure(matches!(&stream.stream, SocketStream::Plain(_)), || std::io::Error::from_raw_os_error(libc::ENOTSUP))?;
     if let Some(error) = &stream.write_failure {
         return Err(std::io::Error::from_raw_os_error(
             error.raw_os_error().unwrap_or(libc::EPIPE),

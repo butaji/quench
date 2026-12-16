@@ -86,7 +86,7 @@ const INDEX_OF_NUMBER_END_ARG: usize = 4;
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
-    ensure(!c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
+    ensure(c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,

@@ -69,7 +69,7 @@ fn merged_options(c: &mut Context<'_>, input: RootId, options: RootId) -> Outcom
 
 /// `validateHost(host, name)`.
 pub(super) fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
-    ensure(!(is_nullish(c, host) && !is_string(c, host)), || 
+    ensure(!(!is_nullish(c, host) && !is_string(c, host)), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 host,

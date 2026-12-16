@@ -94,7 +94,7 @@ pub(super) fn buffer_list(
             let class = buffer_class(c)?;
             return Ok(Some(vec![call_method(c, class, "from", &[buffer])?]));
         }
-        ensure_built(!is_view(c, buffer), || {
+        ensure_built(is_view(c, buffer), || {
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 buffer,

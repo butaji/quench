@@ -50,8 +50,7 @@ pub(crate) fn get_event_listeners(
         return context.call_rooted(method, emitter, &[event]);
     }
     event_family(context)?;
-    ensure(
-        !crate::modules::event_target_shared_vm::is_event_target(context, emitter)?,
+    ensure(crate::modules::event_target_shared_vm::is_event_target(context, emitter)?,
         || invalid_emitter(context, emitter, "EventEmitter or EventTarget"),
     )?;
     // Node keys its listener map by the type as given.

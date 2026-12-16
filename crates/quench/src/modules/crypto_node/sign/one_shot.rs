@@ -92,7 +92,7 @@ fn one_shot(
     }
     let undefined = c.undefined();
     let data = binary_like(c, data, "data", undefined)?;
-    ensure(!c.truthy_rooted(key)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
+    ensure(c.truthy_rooted(key)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
     let options = signature_options(c, key)?;
     let key = asymmetric_key(c, key, key_use)?;
     let key = asymmetric(c, &key)?;

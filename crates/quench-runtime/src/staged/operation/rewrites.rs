@@ -111,7 +111,7 @@ impl<W, P> Operation<W, P> {
                 | Self::LoadEnvLocal { destination, .. } | Self::LoadLocalPlain { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
-            (Self::LoadConst { destination, .. }, Some(Effect::Align(start))) => {
+            (Self::LoadConst { destination, .. } | Self::Move { destination, .. }, Some(Effect::Align(start))) => {
                 Self::Number(start.operation(destination))
             }
             (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {

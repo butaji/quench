@@ -79,7 +79,7 @@ fn require_hrtime_tuple(
     context: &mut NativeContext<'_>,
     previous: RootId,
 ) -> Result<(), RootedError> {
-    ensure_built(!context.is_array_rooted(previous)?, || {
+    ensure_built(context.is_array_rooted(previous)?, || {
         super::super::util_shared_vm::argument_type_error_with_expected(
             context,
             previous,

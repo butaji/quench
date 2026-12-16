@@ -131,7 +131,7 @@ pub(super) fn string_list(
     if is_undefined(c, list) {
         return Ok(None);
     }
-    ensure_built(!c.is_array_rooted(list)?, || argument_type_error(
+    ensure_built(c.is_array_rooted(list)?, || argument_type_error(
             c,
             list,
             &format!("options.{name}"),

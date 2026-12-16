@@ -194,7 +194,7 @@ fn requires_message(key: &OwnedKey) -> bool {
 /// `sign.sign(privateKey[, outputEncoding])`. // AUDIT(TOD-2544 #71f) open work order (do it, then delete this comment; never delete it unfixed): compare with crypto_signature_shared_vm.rs sign and delete this copy if equal
 pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (options, encoding) = (arg(c, args, 0), arg(c, args, 1));
-    ensure(!c.truthy_rooted(options)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
+    ensure(c.truthy_rooted(options)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
     let key = asymmetric_key(c, options, KeyUse::ConsumePrivate)?;
     let settings = signature_options(c, options)?;
     let key = asymmetric(c, &key)?;

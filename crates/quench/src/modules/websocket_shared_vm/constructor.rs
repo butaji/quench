@@ -27,8 +27,7 @@ fn protocols(c: &mut Context<'_>, value: RootId) -> Result<Vec<String>, RootedEr
             .iter()
             .any(|seen| seen.eq_ignore_ascii_case(protocol))
     });
-    ensure(
-        !(distinct || !list.iter().all(|protocol| is_token(protocol))),
+    ensure(!(!distinct || !list.iter().all(|protocol| is_token(protocol))),
         || dom_exception(c, "Invalid Sec-WebSocket-Protocol value", "SyntaxError"),
     )?;
     Ok(list)
@@ -51,7 +50,7 @@ fn socket_url(c: &mut Context<'_>, value: RootId) -> Result<url::Url, RootedErro
         url = url::Url::parse(&rewritten)
             .map_err(|_| RootedError::host("rewritten WebSocket URL no longer parses"))?;
     }
-    ensure(!matches!(url.scheme(), "ws" | "wss"), || {
+    ensure(matches!(url.scheme(), "ws" | "wss"), || {
         dom_exception(
             c,
             &format!("Expected a ws: or wss: protocol, got {}:", url.scheme()),

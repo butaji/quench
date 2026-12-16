@@ -278,7 +278,7 @@ fn init_status_text(c: &mut Context<'_>, init: RootId) -> Result<String, RootedE
             || ('\u{21}'..='\u{7e}').contains(&character)
             || ('\u{80}'..='\u{ff}').contains(&character)
     });
-    ensure(!valid_reason, || type_error(c, "Invalid statusText"))?;
+    ensure(valid_reason, || type_error(c, "Invalid statusText"))?;
     Ok(status_text)
 }
 
@@ -289,7 +289,7 @@ fn apply_init(
     init: RootId,
     body: Option<(RootId, Option<String>)>,
 ) -> Result<(), RootedError> {
-    ensure(!(is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
+    ensure(!(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
             c,
             "Response constructor: Expected init (\"Argument 2\") to be an object.",
         ))?;

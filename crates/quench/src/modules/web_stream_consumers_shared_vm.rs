@@ -98,7 +98,7 @@ fn iteration_method(c: &mut Context<'_>, stream: RootId) -> Result<(RootId, bool
     }
     let sync_key = symbol(c, "iterator")?;
     let method = c.get_property_rooted(stream, sync_key)?;
-    ensure(!c.is_callable_rooted(method)?, || not_async_iterable(c))?;
+    ensure(c.is_callable_rooted(method)?, || not_async_iterable(c))?;
     Ok((method, true))
 }
 

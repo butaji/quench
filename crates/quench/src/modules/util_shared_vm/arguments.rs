@@ -49,7 +49,7 @@ pub(crate) fn validate_abort_signal(
     }
     let valid = context.is_object_rooted(signal)? && !context.is_callable_rooted(signal)?;
     let key = context.string_rooted("aborted");
-    ensure_built(!(valid || !context.has_property_rooted(signal, key)?), || argument_type_error(context, signal, name, "AbortSignal"))?;
+    ensure_built(!(!valid || !context.has_property_rooted(signal, key)?), || argument_type_error(context, signal, name, "AbortSignal"))?;
     Ok(())
 }
 

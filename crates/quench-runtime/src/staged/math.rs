@@ -364,6 +364,14 @@ pub fn multiply<S: NumericStage>(stage: &mut S, left: S::Word, right: S::Word) -
     stage.int_multiply(left, right)
 }
 
+/// The extreme of two already narrowed int32 words.
+#[inline(always)]
+pub(crate) fn int_extreme<S: NumericStage>(stage: &mut S, maximum: bool, x: S::Word, y: S::Word) -> S::Word {
+    let greater = stage.relation(NumberRelation::GreaterThan, Domain::Int32, x, y);
+    let (yes, no) = if maximum { (x, y) } else { (y, x) };
+    stage.select(greater, yes, no)
+}
+
 /// `Math.max` (`maximum`) or `Math.min` of two binary64 words, on `stage`.
 #[inline(always)]
 pub fn extreme<S: NumericStage>(

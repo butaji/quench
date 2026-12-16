@@ -100,7 +100,7 @@ fn pipe_options(
 /// The transform's `readable` and `writable` sides: a ReadableStream and a WritableStream.
 fn transform_ends(c: &mut Context<'_>, transform: RootId) -> Result<(RootId, RootId), RootedError> {
     let readable = optional(c, transform, "readable")?;
-    ensure(!is(c, readable, Brand::ReadableStream)?, || throw(
+    ensure(is(c, readable, Brand::ReadableStream)?, || throw(
             c,
             WebError::ArgType("transform.readable", "ReadableStream", readable),
         ))?;

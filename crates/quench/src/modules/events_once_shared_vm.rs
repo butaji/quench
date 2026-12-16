@@ -40,7 +40,7 @@ fn options_signal(c: &mut Context<'_>, options: RootId) -> Result<RootId, Rooted
     let valid = c.is_object_rooted(options)?
         && !c.is_callable_rooted(options)?
         && !c.is_array_rooted(options)?;
-    ensure_built(!(valid || is_nullish(c, options)), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(!valid || is_nullish(c, options)), || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
         ))?;
     let signal = get(c, options, field::SIGNAL)?;

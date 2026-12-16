@@ -200,7 +200,7 @@ fn encode_alpn_protocols(
         validate_alpn_wire(context, &bytes)?;
         return Ok(Some(bytes));
     }
-    ensure_built(!context.is_array_rooted(value)?, || {
+    ensure_built(context.is_array_rooted(value)?, || {
         crate::modules::util_shared_vm::argument_type_error(
             context,
             value,

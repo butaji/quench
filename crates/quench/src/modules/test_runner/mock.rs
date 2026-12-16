@@ -175,7 +175,7 @@ pub(crate) fn method_mock(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let object = args.first().copied().unwrap_or(undefined);
-    ensure_built(!c.is_object_rooted(object)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(c.is_object_rooted(object)?, || crate::modules::util_shared_vm::argument_type_error(
             c, object, "object", "object",
         ))?;
     let key = args.get(1).copied().unwrap_or(undefined);
@@ -185,7 +185,7 @@ pub(crate) fn method_mock(
     } else {
         undefined
     };
-    ensure_built(!c.is_callable_rooted(original)?, || crate::modules::util_shared_vm::argument_value_error(
+    ensure_built(c.is_callable_rooted(original)?, || crate::modules::util_shared_vm::argument_value_error(
             c,
             key,
             "methodName",

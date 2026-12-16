@@ -182,7 +182,7 @@ fn watch_entry(
     let symbolic = method(context, entry, "isSymbolicLink")?;
     let symbolic = context.truthy_rooted(symbolic)?;
     if let Err(error) = watch_entry_target(context, watcher, data, file, entry, symbolic, initial) {
-        ensure(!is_enoent(context, &error)?, || error)?;
+        ensure(is_enoent(context, &error)?, || error)?;
     }
     Ok(())
 }

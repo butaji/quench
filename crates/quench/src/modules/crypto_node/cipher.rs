@@ -211,11 +211,11 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 fn final_bytes(c: &mut Context<'_>, this: RootId) -> Result<Vec<u8>, RootedError> {
     let (started, aead) = state(c, this, |state| (state.is_active(), state.aead))?;
-    ensure(!started, || errors::throw(c, CryptoError::InvalidState(None)))?;
+    ensure(started, || errors::throw(c, CryptoError::InvalidState(None)))?;
     match state(c, this, CipherState::finish)? {
         Ok(output) => Ok(output),
         Err(stack) => {
-            ensure(!stack.errors().is_empty(), || errors::openssl(c, stack))?;
+            ensure(stack.errors().is_empty(), || errors::openssl(c, stack))?;
             let message = if aead {
                 "Unsupported state or unable to authenticate data"
             } else {
@@ -244,7 +244,7 @@ pub(crate) fn set_auto_padding(c: &mut Context<'_>, this: RootId, args: &[RootId
         }
         None => false,
     })?;
-    ensure(!applied, || errors::throw(
+    ensure(applied, || errors::throw(
             c,
             CryptoError::InvalidState(Some("setAutoPadding")),
         ))?;
@@ -276,7 +276,7 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let ready = state(c, this, |state| {
         state.is_active() && state.aead && state.decrypt && state.tag_state == TagState::Unknown
     })?;
-    ensure(!ready, || errors::throw(
+    ensure(ready, || errors::throw(
             c,
             CryptoError::InvalidState(Some("setAuthTag")),
         ))?;
@@ -288,7 +288,7 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             state.tag_length == Some(tag.len())
         }
     })?;
-    ensure(!valid, || auth_tag_error(
+    ensure(valid, || auth_tag_error(
             c,
             format!("Invalid authentication tag length: {}", tag.len()),
         ))?;
@@ -315,7 +315,7 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         ));
     }
     let applied = state(c, this, |state| apply_aad(state, &aad, plaintext_length))?;
-    ensure(!applied, || errors::throw(c, CryptoError::InvalidState(Some("setAAD"))))?;
+    ensure(applied, || errors::throw(c, CryptoError::InvalidState(Some("setAAD"))))?;
     Ok(this)
 }
 

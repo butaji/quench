@@ -195,7 +195,7 @@ pub(super) fn define_global_process(
         ("configurable", configurable),
     ] {
         let key = context.string_rooted(key);
-        ensure(!context.set_property_rooted(descriptor, key, value, descriptor)?, || RootedError::host("cannot define global process descriptor"))?;
+        ensure(context.set_property_rooted(descriptor, key, value, descriptor)?, || RootedError::host("cannot define global process descriptor"))?;
     }
     context.call_rooted(define, object, &[global, name, descriptor])?;
     Ok(())
@@ -213,7 +213,7 @@ pub(super) fn install_config(
     }
     install_frozen(context, config, "variables", variables)?;
     for object in [variables, config] {
-        ensure(!context.prevent_extensions_rooted(object)?, || RootedError::host("cannot freeze process.config"))?;
+        ensure(context.prevent_extensions_rooted(object)?, || RootedError::host("cannot freeze process.config"))?;
     }
     install(context, process, "config", config)
 }

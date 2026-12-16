@@ -59,7 +59,7 @@ fn new_timeout_handle(
     let live = context.boolean(false);
     define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
-    ensure(!context.set_prototype_rooted(handle, api.timeout_prototype)?, || RootedError::host("cannot install Timeout prototype"))?;
+    ensure(context.set_prototype_rooted(handle, api.timeout_prototype)?, || RootedError::host("cannot install Timeout prototype"))?;
     Ok(handle)
 }
 

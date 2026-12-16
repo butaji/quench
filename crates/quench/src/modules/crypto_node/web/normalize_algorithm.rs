@@ -67,7 +67,7 @@ fn algorithm_name(c: &mut Context<'_>, value: RootId) -> Result<(String, RootId)
         put(c, dictionary, "name", value)?;
         return Ok((name, dictionary));
     }
-    ensure(!c.is_object_rooted(value)?, || unrecognized(c))?;
+    ensure(c.is_object_rooted(value)?, || unrecognized(c))?;
     let name = get(c, value, "name")?;
     if is_undefined(c, name) {
         return Err(missing_member(c, "Algorithm", "name"));

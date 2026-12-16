@@ -299,7 +299,7 @@ fn set_target_limit(
         assign(context, data, target, key, no)?;
     } else {
         let method = get(context, target, "setMaxListeners")?;
-        ensure_built(!context.is_callable_rooted(method)?, || super::util_shared_vm::argument_type_error(
+        ensure_built(context.is_callable_rooted(method)?, || super::util_shared_vm::argument_type_error(
                 context,
                 target,
                 "eventTargets",

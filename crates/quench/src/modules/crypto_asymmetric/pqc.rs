@@ -284,7 +284,7 @@ pub(super) fn import_akp_params(
         return Err(KeyError::OpenSsl(ErrorStack::get()));
     }
     let mut pkey = std::ptr::null_mut();
-    ensure(!(fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null()), || KeyError::OpenSsl(ErrorStack::get()))?;
+    ensure(!(!fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null()), || KeyError::OpenSsl(ErrorStack::get()))?;
     Ok(if kind == KeyKind::Private {
         OwnedKey::Private(unsafe { PKey::from_ptr(pkey) })
     } else {

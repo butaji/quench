@@ -115,7 +115,7 @@ fn apply_connect_options(
             .rooted_value(hints)
             .and_then(|value| value.as_number())
             .is_some_and(|value| value.fract() == 0.0);
-        ensure_built(!integer, || {
+        ensure_built(integer, || {
             crate::modules::util_shared_vm::argument_value_error(c, hints, "hints", "is invalid")})?;
     }
     let no_delay = get(c, options, "noDelay")?;

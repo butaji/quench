@@ -301,7 +301,7 @@ pub(crate) fn from_vec(c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, Ro
     let fast = fast_buffer(c)?;
     let prototype = get(c, fast, "prototype")?;
     let value = c.uint8_array_from_rooted(bytes)?;
-    ensure(!c.set_prototype_rooted(value, prototype)?, || {
+    ensure(c.set_prototype_rooted(value, prototype)?, || {
         RootedError::host("New Buffer view rejected its intrinsic prototype")
     })?;
     Ok(value)

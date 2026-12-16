@@ -277,7 +277,7 @@ fn check_chunk(c: &mut Context<'_>, chunk: RootId) -> Result<(), RootedError> {
     if is_null(c, chunk) {
         return Err(errors::throw(c, StreamError::NullValues));
     }
-    ensure(!(is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)?), || 
+    ensure(!(!is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)?), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 chunk,

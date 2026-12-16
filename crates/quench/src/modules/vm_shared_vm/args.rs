@@ -32,7 +32,7 @@ pub(super) fn validate_buffer_source(
     let array_buffer = get(c, global, "ArrayBuffer")?;
     let is_view = get(c, array_buffer, "isView")?;
     let view = c.call_rooted(is_view, array_buffer, &[value])?;
-    ensure_built(!c.truthy_rooted(view)?, || argument_type_error_with_expected(
+    ensure_built(c.truthy_rooted(view)?, || argument_type_error_with_expected(
             c,
             value,
             name,

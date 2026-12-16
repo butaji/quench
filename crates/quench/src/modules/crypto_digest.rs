@@ -173,7 +173,7 @@ impl Digest {
     pub fn hash(&self, input: &[u8], output_length: Option<usize>) -> Result<Vec<u8>, DigestError> {
         let expected = self.size();
         let size = output_length.unwrap_or(expected);
-        ensure(!(self.is_xof() && size != expected), || {
+        ensure(!(!self.is_xof() && size != expected), || {
             DigestError::InvalidLength {
                 expected,
                 actual: size,

@@ -17,7 +17,7 @@ fn subtle_call(
     let call = Call { method };
     let result = (|| {
         let subtle = subtle_instance(c)?;
-        ensure(!c.strict_equal_rooted(this, subtle)?, || {
+        ensure(c.strict_equal_rooted(this, subtle)?, || {
             errors::throw(c, CryptoError::InvalidThis("SubtleCrypto"))
         })?;
         if args.len() < required {

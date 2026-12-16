@@ -77,7 +77,7 @@ fn check_dotenv_read_permission(
                 .config
                 .cli
                 .enabled("--permission-audit");
-            ensure(!(allowed && !audit), || {
+            ensure(!(!allowed && !audit), || {
                 dotenv_permission_error(context, path_text)
             })?;
         }
@@ -105,7 +105,7 @@ fn import_dotenv_entries(
             continue;
         }
         let value = context.string_rooted(&value_text);
-        ensure(!context.set_property_rooted(env, key, value, env)?, || {
+        ensure(context.set_property_rooted(env, key, value, env)?, || {
             RootedError::host("cannot set process.env variable")
         })?;
         // SAFETY: this synchronous Node API mirrors Node's process.env update;

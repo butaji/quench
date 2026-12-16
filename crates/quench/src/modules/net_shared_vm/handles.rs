@@ -62,8 +62,7 @@ pub(crate) fn register_socket(
     let shared = node_state(context);
     let key = context.string_rooted("__quenchNetSocketId");
     let id_value = context.number(id as f64);
-    ensure(
-        !context.set_property_rooted(socket, key, id_value, socket)?,
+    ensure(context.set_property_rooted(socket, key, id_value, socket)?,
         || RootedError::host("cannot tag net socket"),
     )?;
     let retained = context.retain(socket)?;

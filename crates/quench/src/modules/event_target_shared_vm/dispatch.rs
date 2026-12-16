@@ -13,7 +13,7 @@ pub(crate) fn dispatch_event(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    ensure(!is_event_target(c, receiver)?, || {
+    ensure(is_event_target(c, receiver)?, || {
         invalid_this_of(c, "EventTarget")
     })?;
     if args.is_empty() {
