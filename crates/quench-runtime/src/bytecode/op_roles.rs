@@ -28,9 +28,9 @@ pub(crate) const fn the_op(role: Traits) -> Op {
 /// access of an activation that keeps the slot in its environment.
 pub(crate) const fn env_local_twin(access: Op) -> Op {
     if access.traits().has(Traits::FRAME_LOCAL_LOAD) {
-        the_op(Traits::ENV_LOCAL_LOAD)
+        const { the_op(Traits::ENV_LOCAL_LOAD) }
     } else {
-        the_op(Traits::ENV_LOCAL_STORE)
+        const { the_op(Traits::ENV_LOCAL_STORE) }
     }
 }
 

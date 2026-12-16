@@ -69,7 +69,7 @@ impl RegionFacts {
         body.demand = demand;
         let reactive = matches!(demand, Demand::ReactiveOperands(_)) && !has_allocation(decoded);
         if reactive && function.handlers.is_empty() {
-            body.select_operand_entry();
+            body.select_operand_region();
         }
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
         let (assumed, columns) = solve_once(&body, (function, index), context, speculate);

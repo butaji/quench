@@ -37,14 +37,14 @@ use crate::layout::{
     JS_STEP_POP_OBSERVED_HEADER, JS_STEP_RESIDUAL,
     JS_STEP_VM, PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT,
 };
-use crate::places::View;
+use crate::places::{Places, View};
 use crate::stage::StencilStage;
 use crate::staged::frame::{PLAIN_DEPTH_AT, PLAIN_REGISTERS_AT};
 use crate::staged::invoke::{Entered, Room};
 use crate::staged::plan::{Bound, WordList};
 use crate::staged::region::Region;
 use crate::staged::{
-    Arguments, CallEntry, Callee, CalleeKind, Concrete, DirectPlan, Identity, Invocation,
+    Arguments, CallEntry, CallFrame, Callee, CalleeKind, Concrete, DirectPlan, Identity, Invocation,
     Held, Pinned, Receiver, Stage, call::admit_native, protocol, value, word_offset,
 };
 use crate::typed_ir::Rep;
@@ -202,8 +202,18 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     fn plans(&self) -> crate::staged::NoPlans {
         crate::staged::NoPlans
     }
+}
 
-    /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
+// Only the direct row carries the record required by the call protocol.
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> CallFrame<Concrete>
+    for Places<Direct<ARGC, MODE, CHECKED, PLACED>>
+{
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
+
+    #[inline(always)]
+    fn call_registers(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        Some(self.s.frame as u64)
+    }
 
     /// The record's plan: a script callee whose identity and global are the record's words (`call_identity`,
     /// `call_global`; the plan's constants stand for them), checked unless a Stable fact holds the callee; an
@@ -233,7 +243,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// that holds the `this` trust take it as one (`Vm::this_trust`), so any other takes the generic call, whose
     /// binding checks it once. A sloppy callee's binding made it one already; a lexical callee reads none.
     #[inline(always)]
-    fn call_this_bound(&self, stage: &mut Concrete, this: u64, miss: ()) -> Option<()> {
+    fn call_this_bound(&mut self, stage: &mut Concrete, this: u64, miss: ()) -> Option<()> {
         if MODE != STRICT {
             return Some(());
         }
@@ -248,13 +258,13 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
 
     #[inline(always)]
     fn call_words(&self) -> Option<&[u64]> {
-        PLACED.then_some(&self.words[..])
+        PLACED.then_some(&self.view.words[..])
     }
 
     /// The cell's fill, at least the arguments.
     #[inline(always)]
     fn call_fill(&self) -> Option<u16> {
-        let fill = self.admitted?.fill;
+        let fill = self.view.admitted?.fill;
         Some(if fill < ARGC {
             ARGC as u16
         } else {
@@ -263,19 +273,19 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     }
 
     #[inline(always)]
-    fn call_identity(&self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.field(offset_of!(CallRecord, callee)))
+    fn call_identity(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        Some(self.view.field(offset_of!(CallRecord, callee)))
     }
 
     #[inline(always)]
-    fn call_global(&self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.field(offset_of!(CallRecord, global_this)))
+    fn call_global(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        Some(self.view.field(offset_of!(CallRecord, global_this)))
     }
 
     /// The cell's room (`admit_native`, less the callee's recovery space) and the plain depth bound.
     #[inline(always)]
-    fn call_room(&mut self, s: &S, stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
-        let (record, payload) = (self.record, payload(s));
+    fn call_room(&mut self, stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
+        let (record, payload) = (self.view.record, payload(&self.s));
         let cell = word_at(record, offset_of!(CallRecord, cell)) as usize;
         let tops = protocol::lane_tops(stage, payload as u64);
         let recovery = word_at(cell, CELL_RECOVERY_AT) as usize;
@@ -287,7 +297,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         }
         let registers = word_at(tops.plain_at as usize, PLAIN_REGISTERS_AT);
         let records = word_at(word_at(payload, JS_STEP_ACTIVATION_COUNT) as usize, 0);
-        self.admitted = Some(DirectAdmission {
+        self.view.admitted = Some(DirectAdmission {
             cell,
             top: top as usize,
             room: room as usize,
@@ -311,17 +321,16 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     #[inline(always)]
     fn call_enter(
         &mut self,
-        s: &S,
         _stage: &mut Concrete,
         this: u64,
         _room: Room<u64>,
     ) -> Option<Entered<u64, ()>> {
-        let a = self.admitted?;
-        let captures = self.field(offset_of!(CallRecord, captures));
-        self.write_context(&a, this, captures);
-        self.enter_native_frame(&a, self.body_header(s));
-        let body = self.run_body(s, &a, this, captures);
-        self.returned = Some(body);
+        let a = self.view.admitted?;
+        let captures = self.view.field(offset_of!(CallRecord, captures));
+        self.view.write_context(&a, this, captures);
+        self.view.enter_native_frame(&a, self.view.body_header(&self.s));
+        let body = self.view.run_body(&self.s, &a, this, captures);
+        self.view.returned = Some(body);
         Some(Entered {
             status: u64::from(body.status),
             word: body.value,
@@ -333,17 +342,16 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     #[inline(always)]
     fn call_settle(
         &mut self,
-        s: &S,
         stage: &mut Concrete,
         site: &Invocation,
         _entered: Entered<u64, ()>,
         _room: Room<u64>,
         value: u64,
     ) -> Option<()> {
-        Self::pop(&self.admitted?);
+        Direct::<ARGC, MODE, CHECKED, PLACED>::pop(&self.view.admitted?);
         stage.store_u64(
             Region::Frame.mutable(),
-            s.frame as u64,
+            self.s.frame as u64,
             word_offset(site.result),
             value,
         );

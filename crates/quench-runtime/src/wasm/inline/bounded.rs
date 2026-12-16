@@ -426,6 +426,23 @@ impl Addresses {
     }
 }
 
+/// Select the continuation of an empty-result if whose condition is false.
+/// A nested else belongs to its own block. An outer else is live and must
+/// stay in the normal stream until we can represent its continuation.
+fn after_false_if<'r, 'a>(arm: &'r [Operator<'a>]) -> Option<&'r [Operator<'a>]> {
+    let mut depth = 1;
+    for (index, op) in arm.iter().enumerate() {
+        if depth == 1 && matches!(op, Operator::Else) {
+            return None;
+        }
+        depth = super::nesting_after(depth, op);
+        if depth == 0 {
+            return Some(&arm[index + 1..]);
+        }
+    }
+    None
+}
+
 pub(super) fn isolated<'a>(
     rows: &[Operator<'a>],
     memories: &[super::WasmMemory],
@@ -497,6 +514,7 @@ pub(super) fn isolated<'a>(
     // An inlined call can pass the ascending counter as a local.
     // Keep its origin until the prefix establishes both initial values.
     let bound;
+    let mut requires_base = false;
     let (body, argument, ceiling) = if let [
         _, LocalGet { local_index: count }, _, _, LocalGet { local_index: arg },
         LocalGet { local_index: saved }, LocalGet { local_index: remaining },
@@ -504,6 +522,16 @@ pub(super) fn isolated<'a>(
         LocalSet { local_index: elem }, LocalSet { local_index: param }, Block { .. },
         callee @ ..
     ] = body {
+        // Delay the nonzero proof until the caller prefix resolves the base.
+        let mut callee = callee;
+        while let [LocalGet { local_index }, I32Eqz, If { blockty: BlockType::Empty },
+            arm @ ..] = callee
+        {
+            if local_index != param { return Ok(false) }
+            let Some(rest) = after_false_if(arm) else { return Ok(false) };
+            requires_base = true;
+            callee = rest;
+        }
         // A unit counter starting at one visits every unsigned key
         // exactly once. A return above a fixed ceiling selects a prefix.
         let (write, ceiling) = match callee {
@@ -613,6 +641,7 @@ pub(super) fn isolated<'a>(
     let Some(&Address::Fixed(base)) = addresses.locals.get(arg) else {
         return Ok(false);
     };
+    if requires_base && base == 0 { return Ok(false) }
     if load
         .offset
         .checked_add(u64::from(base) + 4)

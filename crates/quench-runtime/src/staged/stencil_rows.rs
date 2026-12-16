@@ -2,12 +2,6 @@
 //! same family gates as rustc, including both sets for a fused shard.
 #![cfg(stencil_build)]
 
-#[cfg(stencil_family = "numeric")]
-#[path = "stencil_rows/flow.rs"]
-mod flow;
-#[cfg(stencil_family = "numeric")]
-pub(crate) use flow::*;
-
 #[cfg(stencil_family = "element")]
 #[path = "stencil_rows/elements.rs"]
 mod elements;

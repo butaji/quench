@@ -16,6 +16,7 @@ use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 use crate::trace::Trace;
 use crate::vm::cost_facts;
+use std::cell::{OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 /// A reader: a code, by its allocation's address, and an owner it read. One entry per pair. The entry's `Weak` keeps the
@@ -31,7 +32,7 @@ type Code = Weak<dyn DependentCode>;
 
 thread_local! {
     /// This thread's one reader table (every owner space of `code_dependencies::space`).
-    static READERS: std::cell::RefCell<CodeReaders> = std::cell::RefCell::new(CodeReaders::default());
+    static READERS: OnceCell<RefCell<CodeReaders>> = const { OnceCell::new() };
 }
 
 #[derive(Default)]
@@ -145,14 +146,22 @@ impl Drop for CodeReaders {
 /// Runs `work` on this thread's reader table. Retiring code is never done inside `work`: it drops code, which may
 /// reach the table again.
 pub(crate) fn readers<R>(work: impl FnOnce(&mut CodeReaders) -> R) -> R {
-    READERS.with(|table| work(&mut table.borrow_mut()))
+    READERS.with(|slot| work(&mut slot.get_or_init(RefCell::default).borrow_mut()))
 }
 
 /// Runs `work` on this thread's one registry (`quench_rows::Dependencies`): the registry the reader table and the
 /// interpreter's specializations (`vm::specializations`) both stamp against, so a change either side makes (a shape
 /// departure, a hook installed) advances the dependency for both. Retiring code is never done inside `work`.
 pub(crate) fn registry<R>(work: impl FnOnce(&mut Dependencies) -> R) -> R {
-    READERS.with(|table| work(&mut table.borrow_mut().registry))
+    readers(|table| work(&mut table.registry))
+}
+
+/// Observation and enrollment create the table. A query or a retirement of
+/// resting readers cannot find any before that, or after thread teardown.
+/// Unconditional generation changes still use `readers`, even on a cold thread.
+#[inline]
+fn existing<R>(work: impl FnOnce(&RefCell<CodeReaders>) -> R) -> Option<R> {
+    READERS.try_with(|slot| slot.get().map(work)).ok().flatten()
 }
 
 /// Retires `codes`, the readers a change took out of the table; whether there were any.
@@ -165,13 +174,13 @@ pub(crate) fn retire_codes(codes: Vec<Rc<dyn DependentCode>>) -> bool {
 /// The Jones census of this thread's installed residuals: the exit edges they keep. Zero once the thread's table is
 /// gone (thread exit), which has retired every residual already.
 pub fn jones_count() -> usize {
-    READERS.try_with(|table| table.borrow().installed.jones_count()).unwrap_or(0)
+    existing(|table| table.borrow().installed.jones_count()).unwrap_or(0)
 }
 
 /// This thread's census handle, which a published code's exit lease is made from (`PublishedCode::count_exits`). Once
 /// the thread's table is gone, the handle is a fresh census nothing reads.
 pub(crate) fn installed() -> Installed {
-    READERS.try_with(|table| table.borrow().installed.clone()).unwrap_or_default()
+    READERS.try_with(|slot| slot.get_or_init(RefCell::default).borrow().installed.clone()).unwrap_or_default()
 }
 
 /// Subscribes `code` to `stamps` on this thread (`CodeReaders::subscribe_stamps`).
@@ -193,7 +202,9 @@ pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn retire(space: Space, owner: u32) -> bool {
-    let codes = readers(|table| table.retire(space, owner));
+    let Some(codes) = existing(|table| table.borrow_mut().retire(space, owner)) else {
+        return false;
+    };
     if !codes.is_empty() {
         cost_facts::count_invalidation(class_of(space));
     }
@@ -220,13 +231,13 @@ fn class_of(space: Space) -> DependencyClass {
 /// Retires every reader of `space` on this thread: a holder that dies or resets calls this for its own space. Once
 /// the thread's table is gone (thread exit), it has retired every reader already.
 pub(crate) fn reset(space: Space) {
-    let codes = READERS.try_with(|table| table.borrow_mut().take_all(space)).unwrap_or_default();
+    let codes = existing(|table| table.borrow_mut().take_all(space)).unwrap_or_default();
     retire_codes(codes);
 }
 
 /// The bytes of this thread's reader table: its one figure in the accounting.
 pub(crate) fn memory_bytes() -> usize {
-    readers(|table| table.memory_bytes())
+    existing(|table| table.borrow().memory_bytes()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -240,4 +251,32 @@ impl CodeReaders {
         let stamp = Stamp::at(Dep::owner(space, owner), &self.registry);
         self.subscribe_stamps(&[stamp], code)
     }
+}
+
+#[test]
+fn cold_retirements_leave_the_table_dormant_until_observation() {
+    use super::PublishedCode;
+
+    std::thread::spawn(|| {
+        assert!(!retire(space::SHAPE, 7));
+        reset(space::SHAPE);
+        assert_eq!(memory_bytes(), 0);
+        assert_eq!(jones_count(), 0);
+        assert!(existing(|_| ()).is_none());
+
+        let stamp = current_stamp(Dep::owner(space::SHAPE, 7));
+        let code: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));
+        assert!(subscribe_stamps(&[stamp], &code));
+        assert!(!retire(space::SHAPE, 8));
+        assert!(code.is_published());
+        assert!(retire(space::SHAPE, 7));
+        assert!(!code.is_published());
+        let replacement: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));
+        assert!(!subscribe_stamps(&[stamp], &replacement));
+        assert!(subscribe(space::SHAPE, 7, &replacement));
+        reset(space::SHAPE);
+        assert!(!replacement.is_published());
+    })
+    .join()
+    .unwrap();
 }

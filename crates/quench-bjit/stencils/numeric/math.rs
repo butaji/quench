@@ -1,5 +1,5 @@
 //! The Number's remainder, Math and integer rows: `%`, the Math functions of one Number, `Math.min` and `Math.max`,
-//! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
+//! `Math.imul`, `Math.clz32`, `switch`'s case slot, and unary `-`.
 
 use std::marker::PhantomData;
 use super::*;
@@ -157,7 +157,7 @@ pub(super) fn int_case_row(mut frame: Places) -> Out {
 /// The Number negation of the first operand, through doubles (`-0` is a double, which an int32
 /// zero negates to): the staged `NumberOperation::Unary`.
 #[inline(always)]
-fn neg_row(mut frame: Places) -> Out {
+pub(super) fn neg_row(mut frame: Places) -> Out {
     let operation = NumberOperation::Unary(UnaryOperation {
         destination: DEST,
         source: Operand::register(LEFT),
@@ -166,14 +166,4 @@ fn neg_row(mut frame: Places) -> Out {
     });
     let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
     finish(frame, done)
-}
-
-/// The unary rows: logical and Number negation.
-#[inline(always)]
-pub(super) fn unary_row<const K: u8>(frame: Places) -> Out {
-    dispatch_static! { K,
-        NOT => not_row(frame, TruthRule::Coercive),
-        NOT_NF => not_row(frame, TruthRule::NullishOrFalse),
-        _ => neg_row(frame),
-    }
 }

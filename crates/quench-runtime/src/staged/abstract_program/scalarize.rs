@@ -131,15 +131,15 @@ pub(super) fn unobserved(
     super::nested::fold(stage, program, solution);
     // Resolve exact constructor-relative values before register forwarding.
     super::forward::fields(stage, program, context, solution);
-    literals(stage, program, solution);
+    literals(stage, program, context, solution);
     super::observers::discard_private(stage, program, context, solution);
 }
 
 /// Resolve the reads before retiring any initializer. Both steps require
 /// the same private shape proof, even for a record with no remaining reads.
 #[cold]
-pub(super) fn literals(stage: &mut Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
-    super::method::discard_unread(stage, program, solution);
+pub(super) fn literals(stage: &mut Abstract, program: &ResidualProgram, context: crate::staged::DecodeContext<'_>, solution: &mut super::Solution) {
+    super::method::discard_unread(stage, program, context, solution);
     literal_reads(stage, solution);
     unread_literals(stage, solution);
 }

@@ -1,19 +1,20 @@
-//! A counted loop's window as a row's frame view (`numeric::counted_row`): the window's five registers are the frame
+//! A counted loop's window as a row's frame view (`counted_row`): the window's five registers are the frame
 //! slots from the one at hole `HOLE_A`, named by the window `WINDOW` that starts past the places' own registers, and
 //! the frame keeps them tagged, as the interpreter's frame does (`View::TAGGED_NUMBERS`). The visible register is the
 //! row's destination place.
 
 use crate::bytecode::{LoopWindow, Register};
 use crate::places::View;
-use crate::words::HOLE_B;
+use crate::words::{HOLE_A, HOLE_B, Out, slot};
+use super::{Concrete, DEST, Places, branched};
 
 /// The window the row's step names: the registers past `RIGHT`, which no place names.
-pub(super) const WINDOW: LoopWindow = LoopWindow::from_base(Register::from_raw(HOLE_B as u16 + 1));
+const WINDOW: LoopWindow = LoopWindow::from_base(Register::from_raw(HOLE_B as u16 + 1));
 
 /// The window's frame slots, from the address of its first.
 #[derive(Clone, Copy)]
-pub(super) struct Window {
-    pub(super) first: usize,
+struct Window {
+    first: usize,
 }
 
 impl Window {
@@ -54,4 +55,17 @@ impl View for Window {
         unsafe { (slot as *mut u64).write(value) };
         true
     }
+}
+
+impl crate::places::StepView for Window {}
+
+/// `CountedLoopStep` of the window from the frame slot at hole `HOLE_A` (`Window`), its visible register the
+/// destination: the staged step's integer arm (`counted_loop::integer_advance`), taken back to the loop's head while
+/// the count runs, on past the loop at its end; a window that counts no integers leaves, and the interpreter steps.
+#[inline(always)]
+pub(super) fn counted_row(frame: Places) -> Out {
+    let window = Window { first: slot::<HOLE_A>(&frame.s) };
+    let mut frame = frame.with_view(window);
+    let step = crate::staged::counted_loop::integer_advance(&mut Concrete::from_hole(0), &mut frame, DEST, WINDOW);
+    branched(step, frame)
 }

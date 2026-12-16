@@ -74,6 +74,8 @@ pub(crate) use crate::layout::environment_run_layout;
 pub(crate) mod counted_loop;
 #[path = "../../quench-runtime/src/staged/guard.rs"]
 mod guard;
+#[cfg(stencil_family = "control")]
+pub(crate) use guard::back_edge;
 #[path = "../../quench-runtime/src/staged/ic.rs"]
 pub(crate) mod ic;
 #[path = "../../quench-runtime/src/staged/ic_flat.rs"]

@@ -228,7 +228,7 @@ impl Selection {
 
 #[test]
 fn every_projection_keeps_unknown_dependencies() {
-    use super::library::{ADD, LT};
+    use super::library::{ADD, COUNTED_STEP, JUMP_FALSE_NF, LT, MOVE, NOT, POLL_COUNT};
     let selection = Selection::new(&mut Sources::new());
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
     let paths = [
@@ -241,6 +241,11 @@ fn every_projection_keeps_unknown_dependencies() {
         "places.rs",
         "../../aaa_unknown.rs",
         "numeric/relation.rs",
+        "direct_frame.rs",
+        "numeric/control.rs",
+        "numeric/transfer.rs",
+        "numeric/window.rs",
+        "numeric/truth.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
@@ -253,11 +258,15 @@ fn every_projection_keeps_unknown_dependencies() {
         assert_eq!(projected, expected);
         assert_eq!(selection.project(family, &all), expected);
     };
-    check(Family::Fixed, &[0, 1, 5, 6]);
-    check(Family::Call, &[1, 5, 6]);
+    check(Family::Fixed, &[0, 1, 5, 6, 9]);
+    check(Family::Call, &[1, 5, 6, 9]);
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
+    check(Family::number(POLL_COUNT), &[5, 6, 10]);
+    check(Family::number(MOVE), &[5, 6, 11]);
+    check(Family::number(COUNTED_STEP), &[5, 6, 12]);
+    check(Family::number(JUMP_FALSE_NF).join(Family::number(NOT)), &[5, 6, 13]);
     check(Family::number(LT), &[5, 6, 8]);
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);
@@ -275,12 +284,13 @@ fn stencil_bindings_follow_their_family() {
     let heap = [
         rows.join("heap.rs"), rows.join("environment.rs"), rows.join("keys.rs"),
         rows.join("property.rs"), root.with_file_name("places_property.rs"),
+        root.with_file_name("places_environment.rs"), root.with_file_name("places_names.rs"),
     ];
-    let numeric = [rows.join("flow.rs"), root.with_file_name("numeric/window.rs")];
+    let numeric = [root.with_file_name("numeric/arith.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
-        root.with_file_name("places_view.rs"),
+        root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
     ];
     let families = [
         (Family::number(ADD), numeric.as_slice()),

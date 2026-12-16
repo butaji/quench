@@ -26,6 +26,9 @@ macro_rules! numeric_modules {
                 UNBOX => guard::unbox_row,
                 UNBOX_INT => guard::unbox_int_row,
             }
+            control "control" "numeric/control.rs" {
+                JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT => control::control_row::<K>,
+            }
             math "math" "numeric/math.rs" {
                 REM | FLOOR_REM => math::remainder_row::<K, SPEC>,
                 MATH_FIRST..=MATH_LAST => math::math_row::<K>,
@@ -33,7 +36,17 @@ macro_rules! numeric_modules {
                 IMUL => math::imul_row::<SPEC>,
                 CLZ32 => math::leading_zeros_row,
                 INT_CASE => math::int_case_row,
-                NOT | NOT_NF | NEG => math::unary_row::<K>,
+                NEG => math::neg_row,
+            }
+            transfer "transfer" "numeric/transfer.rs" {
+                MOVE | COPY | SPILL => transfer::copy_row,
+                TAG_INIT => transfer::tag_init,
+            }
+            window "window" "numeric/window.rs" {
+                COUNTED_STEP => window::counted_row,
+            }
+            truth "truth" "numeric/truth.rs" {
+                JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | NOT | NOT_NF => truth::truth_row::<K>,
             }
         }
     };

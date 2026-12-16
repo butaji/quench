@@ -22,7 +22,6 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
 use crate::staged::{entry, proof::typed_view_entry_guard};
-use crate::words::S;
 
 /// The hole holding the site table an element access reads its shape facts from (a dense access's
 /// stage; the entry rows' views are proved by the loop's entry, so they read no site table).
@@ -71,12 +70,6 @@ impl View for Viewed {
     fn typed_values(&self) -> bool {
         false
     }
-
-    /// A view frame has no register file of its own (`CallFrame` is not reached through it).
-    #[inline(always)]
-    fn call_registers(&self, _s: &S) -> Option<u64> {
-        None
-    }
 }
 
 /// The dense view of the array whose entry words lie at the offset the site of hole `H` holds: the
@@ -121,3 +114,5 @@ pub(crate) fn entry_typed<const KIND: u8>(
         typed_view_entry_guard((values, length), native).view(),
     ))
 }
+
+impl crate::places::StepView for Viewed {}

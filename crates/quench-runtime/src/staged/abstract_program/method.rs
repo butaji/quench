@@ -56,17 +56,32 @@ impl Origin {
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, invocation: Invocation,
     ) -> Option<Self> {
+        let start = pc.checked_sub(payload(stage, invocation)?.len() + SETUP)?;
+        Self::bind_after(stage, code, rows, leaders, start, start, pc, invocation)
+    }
+
+    fn bind_after(
+        stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        leaders: &crate::bitset::BitSet, start: usize, after: usize, pc: usize, invocation: Invocation,
+    ) -> Option<Self> {
         let args = payload(stage, invocation)?;
         let lookup_pc = pc.checked_sub(args.len() + 1)?;
-        let start = lookup_pc.checked_sub(SETUP - 1)?;
-        if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
-        let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
+        if (after + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
+        let [copy, lookup] = code.get(after + 1..=lookup_pc)? else { return None };
+        let (copy, lookup) = (*copy, *lookup);
+        let make = code[start];
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
-        if stage.bare.is_none() && make.op() != Op::Construct { return None }
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
         let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
         constants(args, code, rows, lookup_pc + 1, protected)?;
-        let site = receiver_site(stage, rows.get(lookup_pc)?.as_ref()?)?;
+        let row = rows.get(lookup_pc)?.as_ref()?;
+        let site = receiver_site(stage, row)?;
+        // Ordinary factories may bind only an own data method. A prototype
+        // lookup could invoke user code between construction and the call.
+        if stage.bare.is_none() && make.op() == Op::Call {
+            let Effect::Field { atom, .. } = row.effect? else { return None };
+            Store::own_literal(stage, site, atom)?;
+        }
         Some(Self { lookup: lookup_pc, producer, pc: start, site, receiver })
     }
 
@@ -189,14 +204,19 @@ impl InitialRead {
 
     #[cold]
     fn prove(stage: &Abstract, ins: WideInstruction, row: &Snapshot, stored: &[Stored]) -> Option<Self> {
-        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
-        let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
+        let (base, atom, dst) = Self::receiver(stage, ins, row)?;
         let site = views::single(stage, base)?;
         let producer = leaf::producer(stored, site)?;
+        Some(Self { producer, site, atom, base, dst })
+    }
+
+    fn receiver(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Slot, Atom, Register)> {
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
         if stage.bare.is_some() {
             if operand.register_index()?.index() != 0 { return None }
         } else if operand != FieldBase::THIS { return None }
-        Some(Self { producer, site, atom, base, dst })
+        Some((base, atom, dst))
     }
 }
 
@@ -210,14 +230,14 @@ impl Calls {
     /// Only an own index read, an immediate return, or one private child
     /// store followed by the common recurrence can occur on a visit.
     pub(in crate::staged) fn guarded_store(
-        &self, stage: &mut Abstract, code: &[WideInstruction], row: &Snapshot,
+        &self, stage: &mut Abstract, code: &[WideInstruction], entry: usize, row: &Snapshot,
         stored: &[Stored], set: &crate::staged::program_set::ProgramSet<'_>, source: u32,
     ) -> Option<GuardedStore> {
         use crate::staged::{Comparison, Operation};
-        let guard = *code.first()?;
+        let guard = *code.get(entry)?;
         if guard.op() != Op::GetField { return None }
         let context = set.context(source);
-        let branch = code.iter().take(4).position(|ins| ins.op() != Op::GetField)?;
+        let branch = entry + code[entry..].iter().take(4).position(|ins| ins.op() != Op::GetField)?;
         let test = code[branch];
         if test.op() != Op::JumpBinaryFalse { return None }
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
@@ -244,7 +264,7 @@ impl Calls {
         if parent != owner || receiver != owner || field == atom || index != atom
             || store.op() != Op::SetIndex || store.register_b() != load.register_a()
             || store.register_c() != key.register_a() || store.register_b() == store.register_c()
-            || code[..start + 3].iter().any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins))
+            || code[entry..start + 3].iter().any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins))
         { return None }
         Store::own_literal(stage, site, field)?;
         stage.watch(super::readers::Location::InitialFields(producer));
@@ -255,7 +275,7 @@ impl Calls {
         if child == site { return None }
         // Normalize a fused field site and two separate reads to the
         // same own property of the child receiving the indexed writes.
-        let reads = &code[1..branch];
+        let reads = &code[entry + 1..branch];
         let bound = if let Some(last) = reads.last() {
             let program = set.function(source).0;
             if set.programs().count() != 1 || right.register_index()? != last.register_a()
@@ -328,7 +348,7 @@ pub(super) use update::Update;
 mod projections;
 
 struct Summaries<'a> {
-    updates: &'a [Option<Update>],
+    updates: &'a [Option<update::Transfer>],
     results: &'a [Option<observers::PrivateResult>],
     fresh: &'a [Option<super::fresh::Fresh>],
 }
@@ -342,18 +362,40 @@ struct Chain<'a> {
 }
 
 impl<'a> Chain<'a> {
-    fn prove(stage: &Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
+    fn prove(stage: &mut Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
         pc: usize, facts: &Summaries<'a>) -> Option<Self> {
         let Effect::Direct(id) = body.before[pc].as_ref()?.effect? else { return None };
-        let update = facts.updates[id as usize].as_ref()?;
+        let transfer = facts.updates[id as usize].as_ref()?;
+        let update = transfer.update();
         let call = Invocation::of(source.code[pc], ctx)?;
         let origin = Origin::bind(stage, &source.code, &body.before, &body.leaders, pc, call)?;
         if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
         let result = facts.results[origin.producer as usize].as_ref()?;
-        if !origin.private(stage, body, result) || origin.site != update.site { return None }
-        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
+        if origin.site != update.site { return None }
         let initial = facts.fresh[origin.producer as usize].as_ref();
-        Some(Self { origin, method, pc, update, initial })
+        if !origin.private(stage, body, result, initial) { return None }
+        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
+        let mut end = pc;
+        if matches!(transfer, update::Transfer::Initialize { .. }) {
+            if transfer.initialized(stage, initial?)? == method { return None }
+            // The first call installs a non-null child. Further bindings of
+            // the same method on this receiver leave that child untouched.
+            let width = pc - origin.pc;
+            while let Some(next) = end.checked_add(width)
+                && let Some(Effect::Direct(target)) = body.before.get(next).and_then(Option::as_ref).and_then(|r| r.effect)
+                && target == id
+                && let Some(call) = Invocation::of(source.code[next], ctx)
+                && let Some(bound) = Origin::bind_after(stage, &source.code, &body.before,
+                    &body.leaders, origin.pc, end, next, call)
+                && bound.site == origin.site
+                && let Some(Effect::Field { atom, .. }) = body.before[bound.lookup].as_ref()?.effect
+                && atom == method
+            {
+                end = next;
+            }
+            if end == pc { return None }
+        }
+        Some(Self { origin, method, pc: end, update, initial })
     }
 
     fn private_uses(&self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize) -> Option<()> {
@@ -386,24 +428,28 @@ impl<'a> Chain<'a> {
 
     fn retire(&self, stage: &Abstract, body: &mut Solved, readers: &mut super::Readers, index: usize) {
         for at in self.origin.pc..=self.pc {
-            body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
+            let row = body.before[at].as_mut().unwrap();
+            if matches!(row.effect, Some(Effect::Field { .. })) {
+                readers.retire_lookup(stage, self.origin.site, self.method, (index, at));
+            }
+            row.effect = Some(Effect::Virtual);
         }
-        readers.retire_lookup(stage, self.origin.site, self.method, (index, self.origin.lookup));
     }
 }
 
 impl Origin {
-    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult) -> bool {
+    fn private(&self, stage: &Abstract, body: &Solved, result: &observers::PrivateResult, initial: Option<&super::fresh::Fresh>) -> bool {
         match result {
+            observers::PrivateResult::Builder => matches!(initial,
+                Some(super::fresh::Fresh::Literal(site, _)) if *site == self.site),
             observers::PrivateResult::Literal(site) => *site == self.site,
             observers::PrivateResult::Constructed(init) => init.owns(stage, body.source, self.pc),
-            _ => false,
         }
     }
 }
 
 #[cold]
-pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
+pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, solution: &mut Solution) {
     let quiet = quiet::Quiet::new(stage, program, ctx, &solution.solved);
     let updates = summaries(stage, program, solution, &quiet);
     if updates.iter().all(Option::is_none) { return }
@@ -422,12 +468,15 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
 }
 
 #[cold]
-fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
+fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<update::Transfer>> {
     solution.solved.iter().map(|b| {
-        let update = Update::prove(stage, program, b.as_ref()?, quiet, &solution.proofs)?;
+        let body = b.as_ref()?;
+        let Some(update) = Update::prove(stage, program, body, quiet, &solution.proofs) else {
+            return update::Transfer::conditional(stage, program, body, quiet.context);
+        };
         if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
         }
-        Some(update)
+        Some(update::Transfer::Once(update))
     }).collect()
 }
