@@ -1,6 +1,6 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes its readers.
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, Register};
 use crate::dense_map::find_or_push;
 use super::*;
 use crate::staged::program_set::ProgramSet;
@@ -99,6 +99,22 @@ impl Abstract {
     pub(in crate::staged) fn private_literal(&self, site: Site) -> Option<&[Atom]> {
         if !self.typed_table(site) { return None }
         self.literal_keys(site)
+    }
+
+    /// The registers a populated literal's values are in, in key order: a pair's two, or a window's.
+    pub(in crate::staged) fn literal_registers(&self, site: Site) -> Option<Vec<Register>> {
+        match self.allocation(site) {
+            Allocation::ObjectPair { first, second, .. } => Some(vec![first, second]),
+            Allocation::ObjectLiteral { window, .. } => Some((0..window.count).map(|at| window.base.offset(at)).collect()),
+            Allocation::Empty |
+            Allocation::Array { .. } |
+            Allocation::ArrayOf { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Template { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Concat { .. } => None,
+        }
     }
 
     pub(in crate::staged) fn literal_keys(&self, site: Site) -> Option<&[Atom]> {

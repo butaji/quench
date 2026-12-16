@@ -12,8 +12,8 @@ use crate::typed_ir::{Rep, Type};
 use crate::ValueType;
 
 /// How a value is held in a closed build: the open `Rep` plus the words only a closed world has (an int32 or absent,
-/// a binary64 or absent, a word of an object or string, a byte, and a value the build holds whole). It has no `Int64`
-/// and no `Tagged`: the closed lowering never produces them.
+/// a binary64 or absent, a word of an object or string, a byte, a boolean or absent, and a value the build holds whole).
+/// It has no `Int64` and no `Tagged`: the closed lowering never produces them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClosedRep {
     /// An int32 word, as `Rep::Int32`.
@@ -28,6 +28,9 @@ pub enum ClosedRep {
     Word,
     /// A boolean, as 0 or 1.
     Byte,
+    /// A boolean or `undefined` or `null`, as a word: a boolean as its runtime bits, an absent value as `ValueLayout`'s
+    /// absent word (`Word`'s constants), which no boolean's bits are.
+    MaybeByte,
     /// A value the build holds whole: it has no word of its own and is never written.
     Static,
 }
@@ -50,21 +53,23 @@ impl ClosedRep {
         match self {
             Self::Int32 => Some(Rep::Int32),
             Self::Float64 => Some(Rep::Float64),
-            Self::Optional | Self::MaybeNumber | Self::Word | Self::Byte | Self::Static => None,
+            Self::Optional | Self::MaybeNumber | Self::Word | Self::Byte | Self::MaybeByte | Self::Static => None,
         }
     }
 
     /// The one join of two closed representations: the representation that holds the values of both, or a refusal
     /// where no one representation does. `Static` is the identity; an int32 and a binary64 give `Float64`; an int32
-    /// and an `Optional` give `Optional`; a Number and an absent value give `MaybeNumber`. No conversion is invented.
+    /// and an `Optional` give `Optional`; a Number and an absent value give `MaybeNumber`; a boolean and a boolean or
+    /// absent value give `MaybeByte`. No conversion is invented.
     pub fn join(a: Self, b: Self) -> Result<Self, RepRefusal> {
-        use ClosedRep::{Float64, Int32, MaybeNumber, Optional, Static};
+        use ClosedRep::{Byte, Float64, Int32, MaybeByte, MaybeNumber, Optional, Static};
         Ok(match (a, b) {
             (a, b) if a == b => a,
             (Static, other) | (other, Static) => other,
             (Int32, Float64) | (Float64, Int32) => Float64,
             (Int32, Optional) | (Optional, Int32) => Optional,
             (Int32 | Float64 | Optional | MaybeNumber, Int32 | Float64 | Optional | MaybeNumber) => MaybeNumber,
+            (Byte | MaybeByte, Byte | MaybeByte) => MaybeByte,
             _ => return Err(RepRefusal::Join(a, b)),
         })
     }
@@ -95,13 +100,14 @@ impl std::fmt::Display for RepRefusal {
 pub type RepResult = Result<Option<ClosedRep>, RepRefusal>;
 
 /// The class of the value a register holds, by the solve's proof of its slot: an int32 first among the Number homes,
-/// then a binary64, a byte, a Number-or-undefined, or a word.
+/// then a binary64, a byte, a Number-or-undefined, a boolean-or-undefined, or a word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeldClass {
     Int32,
     Float64,
     Byte,
     Optional,
+    MaybeByte,
     Word,
 }
 
@@ -152,6 +158,8 @@ pub(super) fn held_class_of(slot: Slot) -> HeldClass {
         HeldClass::Byte
     } else if slot.ty == Type::NUMBER.join(Type::language(ValueType::Undefined)) {
         HeldClass::Optional
+    } else if is_maybe_byte(slot.ty) {
+        HeldClass::MaybeByte
     } else {
         HeldClass::Word
     }
@@ -186,8 +194,18 @@ fn scalar(slot: Slot) -> Option<ClosedRep> {
     if slot.ty.is_subtype(Type::language(ValueType::Boolean)) {
         return Some(ClosedRep::Byte);
     }
+    if is_maybe_byte(slot.ty) {
+        return Some(ClosedRep::MaybeByte);
+    }
     if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
         return Some(ClosedRep::Static);
     }
     None
+}
+
+/// Whether `ty` is a boolean or absent value that holds a boolean: its languages are Boolean with `null` or `undefined`
+/// (and no other), so no word holds a record. A pure absent type (`Type::NULLISH`) is no such value.
+fn is_maybe_byte(ty: Type) -> bool {
+    let booleans = Type::language(ValueType::Boolean).join(Type::NULLISH);
+    ty != Type::NEVER && ty.is_subtype(booleans) && !ty.is_subtype(Type::NULLISH)
 }

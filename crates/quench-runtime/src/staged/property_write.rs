@@ -112,6 +112,18 @@ fn armless_join(plan: StorePlan<'_>) -> StoreJoin {
     }
 }
 
+/// A populated literal's field store into the record its allocation just made: `record` is the register the record word
+/// was written to, `value` the register the literal holds the field's value in. The place and proof are the solve's.
+pub fn literal_field<S: ArenaStage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (record, value): (Register, Register),
+    (place, proof): (super::sealed::Place, StoredProof),
+    miss: S::Miss,
+) -> Option<S::Word> {
+    sealed_store(stage, frame, (value, Some(record)), (place, proof), miss)
+}
+
 /// Each plan's route. The host completion reads the same word that an
 /// in-place arm stores, irrespective of whether a register names it.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
