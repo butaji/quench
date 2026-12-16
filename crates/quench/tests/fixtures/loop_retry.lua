@@ -1,5 +1,7 @@
 local methods = {}
-function methods:value(i) return i end
+-- Keep the first store indirect so this exercises the sequence-backed case.
+local alias = methods
+function alias:value(i) return i end
 local function sum(n)
     local total = 0
     for i = 1, n do

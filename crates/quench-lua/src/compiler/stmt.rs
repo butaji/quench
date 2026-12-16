@@ -145,10 +145,14 @@ impl Compiler {
             .collect();
         let saved = self.fn_mut().next_reg;
         let regs = self.alloc_storage_eval_regs(&storages);
-        if let Some(length) = super::tables::initial_extent(names, values, next) {
-            self.emit_table_storage(regs[0], length);
-        } else if !self.init_register_record(&regs, values) {
-            self.eval_rhs_adjusted_into(&regs, values);
+        use super::tables::InitialStorage;
+        match super::tables::initial_storage(names, values, next) {
+            Some(InitialStorage::Record) => {
+                self.fn_mut().code.emit_make_object(regs[0]);
+            }
+            Some(InitialStorage::Sequence(length)) => self.emit_table_storage(regs[0], length),
+            None if self.init_register_record(&regs, values) => {}
+            None => self.eval_rhs_adjusted_into(&regs, values),
         }
         for (idx, ((name, attr), &storage)) in names.iter().zip(&storages).enumerate() {
             let is_close = *attr == LocalAttr::Close;
