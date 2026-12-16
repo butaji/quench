@@ -158,14 +158,14 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
 
 /// The only identity that leaves this straight-line call is its fresh result.
 /// The caller must separately prove that the result has no remaining uses.
-enum PrivateResult {
+pub(super) enum PrivateResult {
     Builder,
     Literal(Site),
     Constructed(receivers::Initializer),
 }
 
 impl PrivateResult {
-    fn prove(
+    pub(super) fn prove(
         stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, body: &Solved, quiet: &quiet::Quiet<'_>,
     ) -> Option<Self> {
         if stage.bare.is_none() {
@@ -175,6 +175,13 @@ impl PrivateResult {
             return None;
         }
         Self::literal(stage, program, context, body, quiet)
+    }
+
+    fn allocates(stage: &Abstract, body: &Solved, site: Site, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
+        use crate::staged::abstract_objects::Position;
+        ins.op() == Op::MakeObjectLiteral && row.effect.is_none()
+            && matches!(stage.sites[site as usize].0, Position::Allocation(owner, at)
+                if owner == body.source && at as usize == pc)
     }
 
     fn literal(
@@ -196,7 +203,7 @@ impl PrivateResult {
                 return fresh.contains(result.index()).then_some(Self::Literal(site));
             }
             let dest = ins.defined_register()?.index();
-            if quiet_step(stage, ins, row.effect, site, &fresh)? {
+            if Self::allocates(stage, body, site, pc, ins, row) || quiet_step(stage, ins, row.effect, site, &fresh)? {
                 fresh.insert(dest);
             } else {
                 fresh.remove(dest);
@@ -353,12 +360,12 @@ fn last_virtual_use(
     let mut stored = false;
     for at in pc + 1..source.code.len() {
         let ins = source.code[at];
-        if body.leaders.contains(at) || ins.returns_from_frame() { return None }
+        if !super::prepared::linear(program, source, body, at) || ins.returns_from_frame() { return None }
         let row = body.before[at].as_ref()?;
         match (ins.op(), row.effect) {
             (Op::SetField | Op::SetFieldStrict, Some(Effect::Virtual)) =>
                 stored |= [ins.register_a(), ins.register_b()].contains(&reg),
-            (_, Some(Effect::Virtual)) => {}
+            (_, Some(Effect::Virtual)) | (Op::JumpBinaryFalse, Some(Effect::Branch(false))) => {}
             (Op::LoadConst, None) | (Op::LoadEnvLocal | Op::LoadCapture,
                 Some(Effect::Environment { write: false, .. })) => {}
             _ => return None,

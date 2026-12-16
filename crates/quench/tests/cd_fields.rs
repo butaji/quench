@@ -549,12 +549,17 @@ fn nullish_equality_preserves_kinds_and_negation() {
 
 #[test]
 fn assigned_capacity_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_assign.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_assign.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_assign.wat");
+    let fixtures = [
+        ("vector_assign", include_str!("../../../quench-bench/primitives/cd/vector_assign.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_assign.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_assign.wat")),
+        ("vector_init", include_str!("../../../quench-bench/primitives/cd/vector_init.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_init.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_init.wat")),
+    ];
     let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
-    across_depths(|cap| {
-        check_reduction(cap, "vector_assign", js, lua, wasm, &cases);
+    across_depths(|cap| for (name, js, lua, wasm) in fixtures {
+        check_reduction(cap, name, js, lua, wasm, &cases);
         let js = js.replace("(10)", "(20)");
         let lua = lua.replace("(10)", "(20)");
         let wasm = wasm.replace("(i32.const 10)", "(i32.const 20)");
@@ -587,5 +592,26 @@ fn assignment_requires_a_private_store_and_quiet_producers() {
             .any(|r| matches!(r.effect, Some(Effect::Constant(n)) if n.as_int() == Some(value)));
         if let Some(value) = expected { assert!(folded(value), "{source}"); }
         if needle == "total +=" { assert!(!folded(10), "{source}"); }
+    }
+}
+
+#[test]
+fn guarded_assignment_needs_a_definite_initial_value() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_init.js");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("this.storage = undefined", "this.storage = {n:7}", false),
+        ("v.storage === undefined", "i === 1", false),
+        ("total +=", "v.storage.n = 7; total +=", false),
+    ] {
+        let source = js.replace("(10)", "(20)").replace(needle, replacement);
+        let program = Engine::specialize_module(&source, "guarded.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let entry = bodies[0].as_ref().unwrap();
+        let capacity = entry.before.iter().flatten()
+            .any(|r| matches!(r.effect, Some(Effect::Constant(n)) if n.as_int() == Some(20)));
+        assert_eq!(capacity, folded, "{source}");
     }
 }

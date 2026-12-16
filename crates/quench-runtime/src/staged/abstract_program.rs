@@ -18,6 +18,7 @@ pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;
 mod forward;
+mod fresh;
 mod reaching;
 pub(super) use reaching::Reaching;
 mod payload;
@@ -63,6 +64,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
+    fresh: Vec<Option<fresh::Fresh>>,
     fixed: Vec<(usize, Slot)>,
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
@@ -96,6 +98,7 @@ impl Calls {
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
             fixed: Vec::new(),
+            fresh: (0..functions).map(|_| None).collect(),
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             abrupt: vec![Slot::UNSET; functions],
@@ -171,6 +174,7 @@ impl Calls {
         versions.push((key, body));
         self.origins.push(source);
         self.entries.push(None);
+        self.fresh.push(None);
         self.returned.push(Slot::UNSET);
         self.abrupt.push(Slot::UNSET);
         self.abrupt_kinds.push(Caught::NONE);

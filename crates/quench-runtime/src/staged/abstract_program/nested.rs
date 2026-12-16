@@ -16,13 +16,15 @@ struct Own {
 }
 
 impl Own {
-    fn read(stage: &Abstract, row: &Snapshot) -> Option<Self> {
+    fn read(stage: &Abstract, row: &Snapshot, known: Option<Slot>) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
+        let receiver = known.unwrap_or(base);
+        let site = views::single(stage, receiver)?;
+        if stage.sites(base.value) != [site] { return None }
         let objects = &stage.objects;
         if objects.released.contains(site as usize) || !stage.data_field(site, atom)
             || objects.cells.contains_key(&(site, ANY_KEY)) { return None }
-        if !objects.definite.contains(&(site, atom)) && !stage.has_field(base.value, atom) {
+        if !objects.definite.contains(&(site, atom)) && !stage.has_field(receiver.value, atom) {
             return None;
         }
         let cell = *objects.cells.get(&(site, atom))?;
@@ -47,7 +49,7 @@ pub(super) fn consume(
     if base.register_index()? != reg || !source.dead_at(program, body.source, pc + READ_PAIR, reg) {
         return None;
     }
-    let leaf = Own::read(stage, body.before[pc + 1].as_ref()?)?;
+    let leaf = Own::read(stage, body.before[pc + 1].as_ref()?, Some(child))?;
     let result = body.normal_result(pc + 1, second, second.defined_register()?)?;
     let value = exact_number(leaf.cell)?;
     if leaf.site != site || exact_number(result)? != value { return None }
@@ -63,9 +65,10 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, solution: &mut S
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        initial_reads(stage, program, source, body, index, &mut solution.readers);
         let mut reaching = super::Reaching::default();
         for (pc, &ins) in source.code.iter().enumerate() {
-            if body.leaders.contains(pc) { reaching = super::Reaching::default(); }
+            if reaching.pending() && !super::prepared::linear(program, source, body, pc) { reaching = super::Reaching::default(); }
             let Some(row) = body.before[pc].as_ref() else {
                 reaching = super::Reaching::default();
                 continue;
@@ -91,7 +94,41 @@ fn origin(
     if let Some(s) = store {
         return Some((Own { site: s.site, atom: s.atom, cell: s.child }, Some(s.pc)));
     }
-    let parent = Own::read(stage, body.before[pc].as_ref()?)?;
+    let parent = Own::read(stage, body.before[pc].as_ref()?, None)?;
     stage.private_literal(parent.site)?;
     (!stage.objects.modified.contains(parent.site as usize)).then_some((parent, None))
+}
+
+/// The solved guard consumes its own decision. Retire its fresh field
+/// read only when no other use of the result survives the branch.
+#[cold]
+fn initial_reads(
+    stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
+    index: usize, readers: &mut Readers,
+) {
+    const CALL_READ_GUARD: usize = 3;
+    for (at, trio) in source.code.windows(CALL_READ_GUARD).enumerate() {
+        let pc = at + 1;
+        if !guarded(source, body, at) { continue }
+        let effect = body.before[pc].as_ref().and_then(|r| r.effect);
+        let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) = effect else { continue };
+        let Some(site) = views::single(stage, base) else { continue };
+        let result = body.normal_result(pc, trio[1], dst);
+        if result.map(|s| s.ty) != Some(super::Type::UNDEFINED)
+            || !source.dead_at(program, body.source, at + CALL_READ_GUARD, dst)
+            || super::reaching::Store::private_field(stage, site, atom).is_none() { continue }
+        body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+        readers.retire_read(site, atom, (index, pc));
+    }
+}
+
+fn guarded(source: &Body<'_>, body: &Solved, at: usize) -> bool {
+    let pc = at + 1;
+    let guard = pc + 1;
+    let effect = |i: usize| body.before[i].as_ref().and_then(|r| r.effect);
+    source.code[pc].op() == Op::GetField && source.code[guard].op() == Op::JumpBinaryFalse
+        && !body.leaders.contains(pc) && !body.leaders.contains(guard)
+        && matches!(effect(at), Some(Effect::Direct(_)))
+        && matches!(effect(guard), Some(Effect::Branch(false)))
+        && super::fresh::receiver(source.code[at], source.code[pc]).is_some()
 }
