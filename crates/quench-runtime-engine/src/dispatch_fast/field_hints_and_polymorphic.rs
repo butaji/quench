@@ -36,9 +36,6 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
 #[cold]
 #[inline(never)]
 pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, refresh: LaneRow, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
-    if holds_loop_site(ip) {
-        return;
-    }
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
     // A record baked over `refresh` (`bake_hint_answer`) still names its hint by its link: its refresh replaces that
@@ -56,8 +53,7 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, refresh: LaneRow,
     }
 }
 
-/// Writes a field record's layout hint, `shape` and `link`, unless it is a held loop header
-/// (`holds_loop_site`). The site's fact rests on the receiver's shape (`Dep::shape`), which the
+/// Writes a field record's layout hint, `shape` and `link`. The site's fact rests on the receiver's shape (`Dep::shape`), which the
 /// registry retires with it. A hint whose site refuses the fact is not written; the record keeps
 /// its generic hint.
 #[inline(always)]
@@ -65,8 +61,7 @@ pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link
     write_hint(cx, ip, shape, link, |site| site.publish_shape(shape));
 }
 
-/// Writes a field record's target hint (an entry of a hint table), `shape` and `link`, unless it is a held loop
-/// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
+/// Writes a field record's target hint (an entry of a hint table), `shape` and `link`. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
 /// the record subscribes to it, so a write to that shape resets the record's hint at the write (`RecordHint`).
 #[inline(always)]
 pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, dependency: quench_rows::Dep) {
@@ -79,9 +74,6 @@ pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link
 /// hint with the assumption it rests on. A refused fact writes nothing.
 #[inline(always)]
 fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
-    if holds_loop_site(ip) {
-        return;
-    }
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
     if publish(site) {
         // SAFETY: as `requicken`; `ip` is a field read/store record of a live view.
@@ -90,17 +82,6 @@ fn write_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16, publish: 
             (*ip).call_link.set(link);
         }
     }
-}
-
-/// Whether the field record at `ip` is a held loop header's, whose `call_link` names its
-/// site (`header_site_in_lane`), so it keeps no hint: an empty hint's link is `NO_CALL_LINK`,
-/// and a held one's shape a recorded one, `INHERITED_HINT` or `HOLDER_HINT`.
-#[inline(always)]
-pub(super) fn holds_loop_site(ip: Ip) -> bool {
-    // SAFETY: `ip` is a field read/store record of a live view.
-    let i = unsafe { &*ip };
-    (unsafe { i.operand.field.shape }) == ShapeId::from_raw(quench_runtime::vm::NO_FIELD_RECEIVER)
-        && i.call_link.get() != NO_CALL_LINK
 }
 
 /// Holds `value`, the `holder` prototype's answer a primitive `GetField` record's refresh read, as its hint, and bakes
@@ -394,6 +375,11 @@ pub(super) fn holder_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Optio
     }
 }
 
+/// The initial and retired state of a read through the inherited chain.
+pub(super) const fn inherited_walk_row() -> LaneRow {
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false)
+}
+
 /// The inherited entry of `object` walked past its immediate prototype (`INHERITED_WALK_SITE`): the
 /// entry that answers is the record's inherited hint, and its answer is baked into the record, which
 /// holds the entry's fact (`Vm::inherited_rests`) as the entry does, and moves to the inherited row that reads the
@@ -410,13 +396,14 @@ pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Op
         return Some(value);
     }
     set_inherited_hint(cx, ip, entry);
-    let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
+    let refresh = inherited_walk_row();
+    let base = quench_runtime::bytecode::FieldBase(i.b);
     if let Some(rests) = rests
         && let Ok(index) = u16::try_from(entry)
         && bake_hint_answer(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh)
     {
-        // The baked record reads its answer on the inherited row of any receiver, as the holder's does on its held row.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_OTHER_THIS, false), crate::dispatch_fast::rewrite::Why::INSTALL);
+        let held = super::field_tier_rows::single_tier_row(FieldSiteTier::Inherited, base, refresh);
+        requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
     }
     Some(value)
 }

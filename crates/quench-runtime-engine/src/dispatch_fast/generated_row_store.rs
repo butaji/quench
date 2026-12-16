@@ -86,7 +86,7 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     // An array's own field the VM stored (a Lua table with named keys): the cell store row
                     // makes it from now on (`CELL_STORE_SITE`), which no in-row store of the plain row proves.
                     // Its hint is the array's layout id (`cell_own_hint`), as the cell read's is.
-                    let cell = crate::dispatch_fast::proof::sites::prove_cell_store(script, $ip, $r.get(Register::from_raw($i.b)), $i.c, $frame.stored.is_some(), $this_store);
+                    let cell = crate::dispatch_fast::proof::sites::prove_cell_store(script, $r.get(Register::from_raw($i.b)), $i.c, $frame.stored.is_some(), $this_store);
                     if let Some(((layout, slot), proof)) = cell {
                         set_record_hint($cx, $ip, quench_edge::ShapeId::from_raw(layout), slot);
                         requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof));

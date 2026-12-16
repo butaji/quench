@@ -2,6 +2,7 @@
 //! callers that compiled against the body before.
 
 use super::*;
+use crate::compiled::admission::EntryDemand;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_rows::cost::{DependencyClass, Unit};
@@ -82,12 +83,12 @@ impl LaneView {
         // the lane's own entries keep the records. A body native code calls (`called_by_bodies`) keeps the prologue:
         // a native caller that enters through the view's cell would otherwise run the records and
         // materialize its frames at each call.
-        if self.called_by_bodies()
-            || method
+        if EntryDemand::of(self.called_by_bodies(), || {
+            method
                 .lease()
                 .expect("a body just published is live")
                 .amortizes_entry()
-        {
+        }).pays() {
             // SAFETY: as `claim_for_tier`; no handler reads the prologue now.
             unsafe {
                 let prologue = &mut *self.prologue.get();

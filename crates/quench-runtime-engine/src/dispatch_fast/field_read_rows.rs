@@ -273,7 +273,11 @@ pub(super) fn tier_miss_row(
         // A getter's own-field hint is the generated read; a local base, which no row names, reads
         // through the getter's activation.
         FieldSiteTier::Getter => Some(single_tier_row(tier, FieldBase(i.b), protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>())),
-        FieldSiteTier::Polymorphic | FieldSiteTier::Inherited => Some(single_tier_row(tier, FieldBase(i.b), general_handler(at, FieldBase(i.b)))),
+        // An own slot's layout can still match here. Only a successful inherited
+        // lookup can pair that layout with a constant answer in the record.
+        FieldSiteTier::Inherited if is_single_field_base(FieldBase(i.b)) => Some(inherited_walk_row()),
+        FieldSiteTier::Inherited => Some(general_handler(at, FieldBase(i.b))),
+        FieldSiteTier::Polymorphic => Some(single_tier_row(tier, FieldBase(i.b), general_handler(at, FieldBase(i.b)))),
         FieldSiteTier::Holder if cell.is_some() => Some(held_cell_miss_row(at, i)),
         FieldSiteTier::Holder => Some(single_tier_row(tier, FieldBase(i.b), general_handler(at, FieldBase(i.b)))),
         FieldSiteTier::Own => cell.and_then(|object| own_cell_row(cx, ip, at, i, object)),
@@ -305,7 +309,7 @@ fn held_cell_miss_row(at: FieldSite, i: &LaneInstruction) -> LaneRow {
 fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction, object: Value) -> Option<LaneRow> {
     let vm = unsafe { vm(cx) };
     match vm.cell_own_hint(object, i.c) {
-        Some((layout, slot)) if !holds_loop_site(ip) => {
+        Some((layout, slot)) => {
             set_record_hint(cx, ip, quench_edge::ShapeId::from_raw(layout), slot);
             Some(cell_layout_row(FieldBase(i.b), quench_edge::LayoutId::from_raw(layout), at))
         }

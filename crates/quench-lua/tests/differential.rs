@@ -66,9 +66,9 @@ lua_cases! {
     metatable_hooks_rewritten_after_attach, load_literal_texts, error_location_command_line,
     hot_indexed_update, dense_growth, fresh_sequences, fresh_chunk_bindings, library_records,
     numeric_for, counter_domains, bounded_expressions, guarded_counter_limits,
-    numeric_for_control_types, counted_edges, constant_store_edges, counted_store_prefix,
+    numeric_for_control_types, counted_edges, counted_add, constant_store_edges, counted_store_prefix,
     strided_edges, indexed_conditions, fallback_join, version_relations, assert_load_literal, library_exports,
-    holder_to_polymorphic, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
+    holder_to_polymorphic, own_to_inherited, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
     raw_replace_lazy_slot, delete_iteration_cursor, recursive_host_escape, store_protocol,
 }
 

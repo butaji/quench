@@ -233,6 +233,11 @@ fn pair_stays_unfused(
     direction: usize,
     loop_sites: bool,
 ) -> bool {
+    if decoded[pc + 1].op() == quench_runtime::bytecode::Op::CountedLoopStep {
+        return decoded[pc + 1].jump_target() as usize != pc
+            || Operation::<u64, ()>::decode_generic(decoded[pc])
+                .and_then(Operation::additive_recurrence).is_none();
+    }
     [pc, pc + 1]
         .into_iter()
         .any(|at| super::super::super::uses_plain_operator_row(records[at].kind(), decoded[at]))

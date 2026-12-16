@@ -284,19 +284,9 @@ fn run_body_method(
 /// What a loop site's attempt leaves the lane to do after native code of its loop left, and the lane
 /// recovered `resumed` (`body_left_in_lane`, `body_inlined_activation_in_lane`): `ip` is the record the run
 /// was reached at.
+#[inline(always)]
 pub(crate) fn loop_attempt(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> LoopAttempt {
-    match resumed {
-        LaneBodyLeft::Terminated => LoopAttempt::Leave(super::exit(cx, LaneExit::At((ip) as usize))),
-        // A callee's run that left the lane for the general path leaves it at its record.
-        LaneBodyLeft::Resume(_, next, _) if body_calls::left_lane(next) => LoopAttempt::Leave(next),
-        LaneBodyLeft::Resume(registers, next, carried) => {
-            LoopAttempt::Carry(registers, next, carried)
-        }
-        LaneBodyLeft::Raised(record) => LoopAttempt::Leave(raised_exit_in_lane(cx, record)),
-        LaneBodyLeft::Completed(record, value) => {
-            LoopAttempt::Resumed(return_value_general_in_lane(cx, record, value))
-        }
-    }
+    LoopAttempt::Resumed(Executor::at(cx, ip).resume(resumed, return_value_general_in_lane))
 }
 
 #[cfg(test)]
