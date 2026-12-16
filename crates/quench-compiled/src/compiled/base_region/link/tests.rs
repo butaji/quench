@@ -30,7 +30,7 @@ fn exiting() -> Stencil {
         addend: -(std::mem::size_of::<i32>() as i64),
     };
     Stencil {
-        code: vec![quench_bjit::stub::JMP_REL32, 0, 0, 0, 0],
+        code: vec![quench_bjit::stub::JMP_REL32, 0, 0, 0, 0].into(),
         relocs: vec![exit],
         imm32: Vec::new(),
         tail: None,
@@ -49,7 +49,7 @@ fn exiting() -> Stencil {
     };
     let code = quench_bjit::stub::A64_B.to_le_bytes().to_vec();
     Stencil {
-        code,
+        code: code.into(),
         relocs: vec![exit],
         imm32: Vec::new(),
         tail: None,

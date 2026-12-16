@@ -151,7 +151,7 @@ pub fn stencil(name: &str) -> Option<Stencil> {
     let (relocs, imm32) = entry_patches(library, entry);
     let tail = trailing_jump(code, &relocs, hot_len);
     Some(Stencil {
-        code: code.to_vec(),
+        code: std::borrow::Cow::Borrowed(code),
         relocs,
         imm32,
         tail,

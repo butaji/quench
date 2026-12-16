@@ -462,7 +462,7 @@ pub fn holds_number(place: Place) -> bool {
 pub fn leave_row(code: Vec<u8>) -> Stencil {
     Stencil {
         hot_len: code.len(),
-        code,
+        code: code.into(),
         relocs: Vec::new(),
         imm32: Vec::new(),
         tail: None,

@@ -27,6 +27,7 @@ use rows::step;
 pub(super) mod coverage;
 mod induction;
 mod propagation;
+mod snapshots;
 mod discriminant;
 pub(super) use discriminant::PresentField;
 use propagation::refined;
@@ -128,7 +129,7 @@ impl<'code> Body<'code> {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
         };
-        let mut solved = self.solve_with(stage, context, entry, &mut open, None, Vec::new());
+        let mut solved = Flow::new(self, context, stage, entry, Capture::Operands(&mut open)).solve();
         solved.entries = Vec::new();
         (open, solved)
     }
@@ -141,47 +142,38 @@ impl<'code> Body<'code> {
         &self,
         stage: &mut Abstract,
         context: DecodeContext<'_>,
-        (index, entry): (u32, AbstractFrame),
+        entry: (u32, AbstractFrame),
         program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
-        let mut open = Open {
-            int32: Int32Facts::new(self.code.len(), entry.slots.len()),
-            speculated: false,
-        };
-        let before = vec![None; self.code.len()];
-        self.solve_with(stage, context, (index, entry), &mut open, program, before)
+        Flow::new(self, context, stage, entry, Capture::Snapshots(program)).solve()
     }
+}
 
-    /// The fixpoint of the blocks over `entry`, recording the proofs into `open`. `program` realizes the calls it
-    /// makes, and `before` keeps the entry snapshot of each instruction it fills (empty where none are kept).
+impl Flow<'_> {
+    /// Both projections propagate the same rows. Only a closed solve keeps
+    /// snapshots. Only an open solve publishes operand proofs.
     #[cold]
-    fn solve_with(
-        &self,
-        stage: &mut Abstract,
-        context: DecodeContext<'_>,
-        (index, entry): (u32, AbstractFrame),
-        open: &mut Open,
-        program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
-        before: Vec<Option<Snapshot>>,
-    ) -> Solved {
-        let mut flow = Flow::new(self, context, stage, (index, entry));
-        flow.before = before;
-        flow.program = program;
-        flow.open = Some(open);
-        let entries = dataflow::solve(&mut flow);
+    fn solve(mut self) -> Solved {
+        let entries = dataflow::solve(&mut self);
         Solved {
-            source: index,
+            source: self.entry.at.0,
             leaders: self.blocks.leaders.clone(),
             entries,
-            before: std::mem::take(&mut flow.before),
-            returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
-            caught: flow.caught_targets(),
-            count: flow.count,
+            before: std::mem::take(&mut self.before),
+            returned: self.returned,
+            exits: Exits::of(self.returned, self.thrown, self.thrown_kinds),
+            caught: self.caught_targets(),
+            count: self.count,
             demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
         }
     }
+}
+
+/// Select exactly one destination for per-instruction proofs at construction.
+enum Capture<'a> {
+    Operands(&'a mut Open),
+    Snapshots(Option<(&'a ProgramSet<'a>, u32, &'a mut Calls)>),
 }
 
 /// The dataflow problem of one function's blocks over the abstract frame.
@@ -233,14 +225,13 @@ impl<'a> Flow<'a> {
         context: DecodeContext<'a>,
         stage: &'a mut Abstract,
         (index, entry): (u32, AbstractFrame),
+        capture: Capture<'a>,
     ) -> Self {
-        let Body {
-            code,
-            blocks,
-            masks,
-            induction,
-            ..
-        } = body;
+        let Body { code, blocks, masks, induction, .. } = body;
+        let (open, before, program) = match capture {
+            Capture::Operands(out) => (Some(out), Vec::new(), None),
+            Capture::Snapshots(program) => (None, vec![None; code.len()], program),
+        };
         stage.allocation_prefix(index, blocks);
         let (handled, caught, caught_kinds) = escape_tables(blocks);
         Self {
@@ -262,9 +253,9 @@ impl<'a> Flow<'a> {
             count: Count::Pending,
             masks,
             demand: body.demand,
-            open: None,
-            before: Vec::new(),
-            program: None,
+            open,
+            before,
+            program,
         }
     }
 
@@ -301,11 +292,8 @@ impl<'a> Flow<'a> {
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
-            self.initial_field(pc, frame, &reaching);
-            self.method_effects(pc, frame, &mut post);
-            if let Some(proof) = reaching.step(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
-            {
-                proof.apply(&mut frame.slots);
+            if self.open.is_none() {
+                self.project_snapshot(pc, frame, &mut reaching, &mut post);
             }
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
@@ -313,47 +301,6 @@ impl<'a> Flow<'a> {
             }
         }
         control
-    }
-
-    fn method_effects(&mut self, pc: usize, frame: &mut AbstractFrame, post: &mut Option<super::abstract_program::Post>) {
-        let Some((_, _, calls)) = self.program.as_ref() else { return };
-        let Some(Some(row)) = self.before.get(pc) else { return };
-        if let Some(effect) = post.take() {
-            *post = effect.step(calls, self.stage.get_mut(), self.code[pc], row, frame);
-        }
-        if let Some(Effect::Direct(id)) = row.effect {
-            *post = calls.post(self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, self.context, id);
-        }
-    }
-
-    fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame, reaching: &super::abstract_program::Reaching) {
-        if self.code[pc].op() != crate::bytecode::Op::GetField || self.stage.get_mut().escaped() { return }
-        let value = reaching.initial(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
-            .or_else(|| self.fresh_field(pc, frame));
-        if let Some((dst, value)) = value {
-            frame.slots[dst.index()] = value;
-            frame.present = None;
-        }
-    }
-
-    #[cold]
-    fn receiver_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
-        let path = self.guarded.at(pc, self.code, self.context)?;
-        let (set, _, calls) = self.program.as_ref()?;
-        let stage = self.stage.get_mut();
-        if matches!(self.code[pc].field_lookup(), Some(crate::bytecode::FieldLookup::Site(_))) {
-            return super::abstract_program::nested_field(stage, set, self.entry.at.0, calls,
-                path, &mut self.before, &frame.stored);
-        }
-        super::abstract_program::entry_field(calls, stage, path, &self.before, &frame.stored)
-    }
-
-    fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
-        if let Some(read) = self.receiver_field(pc, frame) { return Some(read) }
-        let (_, _, calls) = self.program.as_ref()?;
-        if pc == 0 || self.blocks.leaders.contains(pc) { return None }
-        let rows = self.before.get(pc - 1..=pc)?;
-        calls.initial_read(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)
     }
 
     /// Clears what the previous instruction proved about the frame, records the entry facts of
@@ -367,9 +314,8 @@ impl<'a> Flow<'a> {
         frame.at.1 = pc as u32;
         if let Some(open) = &mut self.open {
             open.int32.record(pc, frame, self.demand, self.code[pc]);
-        }
-        if let Some(before) = self.before.get_mut(pc) {
-            *before = Some(Snapshot::from(&*frame));
+        } else {
+            self.before[pc] = Some(Snapshot::from(&*frame));
         }
     }
 
