@@ -243,30 +243,38 @@ impl History {
 /// the digest, as it was, and no shard's IR is emitted again.
 pub fn tokens(source: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(source.len());
-    let (mut start, mut at) = (0, 0);
-    while at < source.len() {
-        let skip = match source[at] {
-            // A single interior space is already canonical. Keep it in the
-            // current run unless the following byte could start a comment.
-            b' ' if at > start && matches!(source.get(at + 1), Some(&next) if next > b' ' && next != b'/') => None,
-            b'/' => comment(&source[at..]),
-            b'r' if !matches!(source.get(at + 1), Some(b'"' | b'#')) => None,
-            b'"' | b'\'' | b'r' => {
-                at += literal(source, at).unwrap_or(1);
+    let mut run = source;
+    let mut rest = source;
+    while let [byte, tail @ ..] = rest {
+        let here = rest;
+        rest = tail;
+        match byte {
+            // Keep canonical spaces in the run unless a comment could follow.
+            b' ' if here.len() < run.len()
+                && matches!(tail, [next, ..] if *next > b' ' && *next != b'/') =>
+            {
                 continue;
             }
-            byte if byte <= b' ' && byte.is_ascii_whitespace() => Some(1),
-            _ => None,
-        };
-        if let Some(width) = skip {
-            append_run(&mut out, &source[start..at]);
-            at += width;
-            start = at;
-        } else {
-            at += 1;
+            b'/' => {
+                let Some(width) = comment(here) else { continue };
+                rest = &here[width..];
+            }
+            b'r' if !matches!(tail, [b'"' | b'#', ..]) => continue,
+            b'"' | b'\'' | b'r' => {
+                let at = source.len() - here.len();
+                rest = &here[literal(source, at).unwrap_or(1)..];
+                continue;
+            }
+            b' ' | b'\t' | b'\n' | b'\r' | 0x0c => {}
+            _ => continue,
         }
+        append_run(&mut out, &run[..run.len() - here.len()]);
+        while let [b' ', more @ ..] = rest {
+            rest = more;
+        }
+        run = rest;
     }
-    append_run(&mut out, &source[start..]);
+    append_run(&mut out, run);
     out
 }
 
