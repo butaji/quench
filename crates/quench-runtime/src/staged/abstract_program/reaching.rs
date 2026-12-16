@@ -113,14 +113,29 @@ impl Store {
         Self { pc, site, cell: Cell::Named(atom), receiver, value }
     }
 
+    /// The first observable receiver read selects the last reaching definition.
+    /// Both selection and retirement stop at the same alias and control barriers.
+    pub(super) fn first_field(stage: &Abstract, source: &super::Body<'_>, body: &super::Solved, pc: usize, receiver: Register) -> Option<Atom> {
+        Self::first_use(stage, source, body, pc, receiver, |_, _, row| {
+            let Effect::Field { atom, access: Access::Read(..), .. } = row.effect? else { return None };
+            Some(atom)
+        })
+    }
+
     pub(super) fn consumer(&self, stage: &Abstract, source: &super::Body<'_>, body: &super::Solved) -> Option<usize> {
-        for pc in self.pc + 1..source.code.len() {
+        Self::first_use(stage, source, body, self.pc, self.receiver, |pc, ins, row| {
+            self.matches(stage, ins, row).map(|_| pc)
+        })
+    }
+
+    fn first_use<T>(stage: &Abstract, source: &super::Body<'_>, body: &super::Solved, start: usize,
+        receiver: Register, select: impl Fn(usize, WideInstruction, &Snapshot) -> Option<T>) -> Option<T> {
+        for pc in start + 1..source.code.len() {
             if body.leaders.contains(pc) { return None }
             let row = body.before[pc].as_ref()?;
             let ins = source.code[pc];
-            if self.matches(stage, ins, row).is_some() { return Some(pc) }
-            // A copy may keep the receiver live after the read.
-            if ins.op() == Op::Move || !self.preserved(stage, ins, row) { return None }
+            if let Some(result) = select(pc, ins, row) { return Some(result) }
+            if ins.op() == Op::Move || !Self::preserves(receiver, stage, ins, row) { return None }
         }
         None
     }

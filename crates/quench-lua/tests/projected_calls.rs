@@ -630,6 +630,18 @@ fn scalar_replacement_requires_a_private_increment() {
     check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
 }
 
+#[test]
+fn private_method_writes_select_the_last_definition_of_the_observed_field() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling.lua");
+    let changed = src.replace("last_idx = 2", "last_idx = 6");
+    check_private_increment(&changed);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
+}
+
 fn check_private_increment(lua: &str) {
     for (prefix, retained) in [
         ("", false),

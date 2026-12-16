@@ -667,12 +667,17 @@ fn vector_increment_across_depths() {
         ("vector_last", include_str!("../../../quench-bench/primitives/cd/vector_last.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_last.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_last.wat")),
+        ("vector_sibling", include_str!("../../../quench-bench/primitives/cd/vector_sibling.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_sibling.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_sibling.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
-        let vary = |s: &str| s.replace("last_idx = 1", "last_idx = 7").replace("last_idx + 1", "last_idx + 3");
+        let vary = |s: &str| s.replace("last_idx = 1", "last_idx = 7").replace("last_idx + 1", "last_idx + 3")
+            .replace("last_idx = 2", "last_idx = 10");
         let changed = wasm.replace("(i32.const 4) (i32.const 1)", "(i32.const 4) (i32.const 7)")
+            .replace("(i32.const 8)) (i32.const 2)", "(i32.const 8)) (i32.const 10)")
             .replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 7)")
             .replace("(i32.const 4))) (i32.const 1)", "(i32.const 4))) (i32.const 3)")
             .replace("(i32.const 0))) (i32.const 1)", "(i32.const 0))) (i32.const 3)")
@@ -694,6 +699,18 @@ fn scalar_replacement_requires_a_private_increment() {
     let changed = method.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.replace("v.step();", "v.step(); v.step();"), true);
     check_increment_source(changed.replace("this.last_idx = this.", "console.log(1); this.last_idx = this."), true);
+}
+
+#[test]
+fn private_method_writes_select_the_last_definition_of_the_observed_field() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling.js");
+    let changed = src.replace("last_idx = 2", "last_idx = 6");
+    check_private_increment(&changed);
+    check_increment_source(changed.replace("this.last_idx = 6", "this.last_idx = 4; this.last_idx = 6"), false);
+    check_increment_source(changed.replace("this.last_idx = 6", "this.last_idx = 6; this.first_idx = 4"), false);
+    check_increment_source(changed.replace("this.last_idx = 6", "console.log(1); this.last_idx = 6"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
 }
 
 fn check_private_increment(js: &str) {

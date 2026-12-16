@@ -170,6 +170,16 @@ impl InitialRead {
 mod update;
 pub(super) use update::Update;
 
+impl Update {
+    fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
+        let (atom, value) = self.fields.single().or_else(|| {
+            let atom = Store::first_field(stage, source, body, pc, receiver)?;
+            Some((atom, self.fields.get(atom)?))
+        })?;
+        Some(Store::returned(pc, self.site, atom, receiver, value))
+    }
+}
+
 struct Chain {
     origin: Origin,
     method: Atom,
@@ -188,7 +198,7 @@ impl Chain {
         let result = results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
         let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
-        let store = Store::returned(pc, update.site, update.atom, origin.receiver, update.value);
+        let store = update.projection(stage, source, body, pc, origin.receiver)?;
         Some(Self { origin, method, store, element: update.element })
     }
 
