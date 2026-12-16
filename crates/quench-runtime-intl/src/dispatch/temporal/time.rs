@@ -70,7 +70,7 @@ impl Vm {
             }
             _ => {
                 let field = known_getter(PLAIN_TIME_CLOCK_ROWS, call);
-                self.temporal_plain_time_getter(p, this, field)
+                self.clock_field(p, this, field, Self::temporal_plain_time_clock)
             }
         }
     }
