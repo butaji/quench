@@ -1,8 +1,15 @@
 //! The bitwise rows: the int32 operators `&`, `|`, `^` and the shifts, and `~`, with the zero-fill shift's binary64
-//! widening where a tagged frame keeps it.
+//! widening where a tagged frame keeps it. An `Exact` row (Lua 5.4's integer operators) reads a Number that is no
+//! int32 by the integer rule: it must be integral and in i64 range, else it raises through the frame.
 
+use super::super::math::FloatUnary;
+use super::{I64_BOUND_F64, I64_MIN_F64};
 use super::super::{Float64, Int32};
 use super::*;
+use crate::staged::steps::Row;
+use crate::staged::wasm::Width;
+use crate::wasm::conversion::ScalarConversionOperator;
+use crate::wasm::integer::I64BinaryOperator;
 
 /// Residual form of a proved int32 AND. Share the bitwise word and result rules.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -49,31 +56,124 @@ pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     op: BitwiseOperation,
 ) -> Step<S::Word, F::Control> {
+    if op.mode == ArithmeticMode::Exact {
+        return exact_value(stage, frame, op);
+    }
     let miss = frame.miss();
-    let read = match op.mode {
-        ArithmeticMode::Canonical => bitwise_word::<S, F>,
-        ArithmeticMode::Exact => int32_word::<S, F>,
-    };
-    let Some(left) = read(stage, frame, op.left, miss).map(Int32::word) else {
+    let Some(left) = bitwise_word::<S, F>(stage, frame, op.left, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
-    let Some(right) = read(stage, frame, op.right, miss).map(Int32::word) else {
+    let Some(right) = bitwise_word::<S, F>(stage, frame, op.right, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
-    let bits = if op.mode == ArithmeticMode::Exact {
-        let Some(bits) = exact_bits(stage, op.operation, left, right, miss) else {
+    if op.operation == NumberBitwise::ShiftRightUnsigned
+        && let Some(step) = unsigned_shift(stage, frame, op.destination, (left, right), miss)
+    {
+        return step;
+    }
+    let bits = stage.int_bitwise(op.operation, left, right);
+    define_int(stage, frame, op.destination, bits)
+}
+
+/// An `Exact` bitwise row. Two int32 operands run the int32 operation as they are. Otherwise both operands are
+/// read as exact i64 words (`exact_operand`), the i64 operation runs on them, and its result defines the int32
+/// it fits (`narrow_checked`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_value<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    op: BitwiseOperation,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let left32 = int32_word::<S, F>(stage, frame, op.left, miss);
+    let right32 = int32_word::<S, F>(stage, frame, op.right, miss);
+    if let (Some(left), Some(right)) = (left32, right32) {
+        let Some(bits) = exact_bits(stage, op.operation, left.word(), right.word(), miss) else {
             return Step::Unresolved;
         };
-        bits
-    } else {
-        if op.operation == NumberBitwise::ShiftRightUnsigned
-            && let Some(step) = unsigned_shift(stage, frame, op.destination, (left, right), miss)
-        {
-            return step;
-        }
-        stage.int_bitwise(op.operation, left, right)
+        return define_int(stage, frame, op.destination, bits);
+    }
+    let Some(left) = exact_operand(stage, frame, op.left, miss) else {
+        return Step::Unresolved;
+    };
+    let Some(right) = exact_operand(stage, frame, op.right, miss) else {
+        return Step::Unresolved;
+    };
+    let Some(wide) = wide_bits(stage, op.operation, left, right) else {
+        return Step::Unresolved;
+    };
+    let Some(bits) = narrow_checked(stage, wide, miss) else {
+        return Step::Unresolved;
     };
     define_int(stage, frame, op.destination, bits)
+}
+
+/// `operand` as an exact i64 word: a Number by the integer rule (`integer_of_number`), where a Number with no
+/// i64 representation raises through the frame's `integer_conversion_failed`. `None` where the frame leaves.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_operand<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operand: Operand,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let number = frame.number_operand(stage, operand, miss)?.word();
+    let integral = integral_in_i64(stage, number);
+    stage.choose_leaving(
+        integral,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| Some(stage.convert(ScalarConversionOperator::SaturateF64SignedI64, number)),
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            frame.integer_conversion_failed(stage, number);
+            None
+        },
+    )
+}
+
+/// Whether the binary64 `number` is an integer in i64 range: `trunc(number) == number` (NaN fails it) and
+/// `-2^63 <= number < 2^63` (an infinity fails it). The truncation saturates, so it is total.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn integral_in_i64<S: NumericStage>(stage: &mut S, number: S::Word) -> S::Cond {
+    let truncated = stage.float_primitive(FloatUnary::Trunc, number);
+    let integral = stage.relation(NumberRelation::Equal, Domain::Float64, truncated, number);
+    let low = Float64::constant(stage, I64_MIN_F64).word();
+    let high = Float64::constant(stage, I64_BOUND_F64).word();
+    let above = stage.relation(NumberRelation::GreaterEqual, Domain::Float64, number, low);
+    let below = stage.relation(NumberRelation::LessThan, Domain::Float64, number, high);
+    let in_range = stage.both(above, below);
+    stage.both(integral, in_range)
+}
+
+/// The i64 result of an `Exact` operator on two i64 words, as the interpreter's `extended_bitwise_i64` makes it.
+/// `None` for the arithmetic right shift, which no `Exact` row takes.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn wide_bits<S: NumericStage>(
+    stage: &mut S,
+    operation: NumberBitwise,
+    left: S::Word,
+    right: S::Word,
+) -> Option<S::Word> {
+    let width = Width::I64;
+    Some(match operation {
+        NumberBitwise::And => stage.operate(I64BinaryOperator::And, width, left, right),
+        NumberBitwise::Or => stage.operate(I64BinaryOperator::Or, width, left, right),
+        NumberBitwise::Xor => stage.operate(I64BinaryOperator::Xor, width, left, right),
+        NumberBitwise::ShiftLeft => shift::Shift::<true>.run(stage, (left, right), &mut ()),
+        NumberBitwise::ShiftRightUnsigned => shift::Shift::<false>.run(stage, (left, right), &mut ()),
+        NumberBitwise::ShiftRight => return None,
+    })
+}
+
+/// The int32 word of the i64 `wide` where it fits int32: its low word, sign-extended back, is `wide`. Else the row
+/// leaves at `miss`, as an int32 result it cannot define.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn narrow_checked<S: NumericStage>(stage: &mut S, wide: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let low = stage.narrow(wide);
+    let restored = stage.convert(ScalarConversionOperator::ExtendI32Signed, low);
+    let fits = stage.eq(wide, restored);
+    stage.guard(fits, miss)?;
+    Some(low)
 }
 
 #[cfg_attr(stencil_build, inline(always))]
@@ -88,7 +188,10 @@ fn exact_bits<S: NumericStage>(
     match operation {
         NumberBitwise::ShiftLeft => shift::Shift::<true>.checked(stage, left, right, miss),
         NumberBitwise::ShiftRightUnsigned => shift::Shift::<false>.checked(stage, left, right, miss),
-        _ => Some(stage.int_bitwise(operation, left, right)),
+        NumberBitwise::And
+        | NumberBitwise::Or
+        | NumberBitwise::Xor
+        | NumberBitwise::ShiftRight => Some(stage.int_bitwise(operation, left, right)),
     }
 }
 

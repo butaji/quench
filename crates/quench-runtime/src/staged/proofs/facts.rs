@@ -1,7 +1,7 @@
 //! One register's decided facts at its read in one row, answered by the solve once. The lowering reads a register through its
 //! home, its absent word and its object test; each of those is a question of the same slot, so `Proofs::register_facts`
 //! asks them together, and the lowering keeps the record for the whole read instead of asking the solve again.
-use super::{ClosedRep, HeldClass, Proofs, Type, ValueType, held_class_of, rep_of_slot};
+use super::{ClosedRep, HeldClass, Proofs, Type, ValueType, held_class_of, rep_of_slot, tagged_number};
 use quench_edge::Lattice;
 use crate::bytecode::Register;
 use crate::staged::closed_numbers::Absent;
@@ -51,7 +51,7 @@ impl Proofs<'_> {
         };
         let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
         RegisterFacts {
-            class: Some(held_class_of(slot)),
+            class: Some(if tagged_number(self.stage, slot) { HeldClass::Tagged } else { held_class_of(slot) }),
             unproven: self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(ClosedRep::Word))),
             absent,
             object: slot.ty != Type::NEVER && slot.ty.is_subtype(objects),

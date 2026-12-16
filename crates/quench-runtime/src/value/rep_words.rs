@@ -53,6 +53,7 @@ impl ClosedRep {
         match self {
             Self::Int32 => Rep::Int32.encode(bits),
             Self::Float64 => Rep::Float64.encode(bits),
+            Self::Tagged => Rep::Tagged.encode(bits),
             Self::Optional => encode_optional(value),
             Self::MaybeNumber => encode_maybe_number(value),
             Self::Word => encode_word(value),
@@ -67,6 +68,7 @@ impl ClosedRep {
         match self {
             Self::Int32 => Rep::Int32.decode(word),
             Self::Float64 => Rep::Float64.decode(word),
+            Self::Tagged => Rep::Tagged.decode(word),
             Self::Optional => decode_optional(word),
             Self::MaybeNumber => decode_maybe_number(word),
             Self::Word => decode_word(word),
@@ -251,6 +253,7 @@ mod tests {
         let closed = [
             ClosedRep::Int32,
             ClosedRep::Float64,
+            ClosedRep::Tagged,
             ClosedRep::Optional,
             ClosedRep::MaybeNumber,
             ClosedRep::Word,

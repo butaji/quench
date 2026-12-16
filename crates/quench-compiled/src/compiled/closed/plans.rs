@@ -270,6 +270,9 @@ pub struct ClosedPlans {
     pub generic: bool,
     /// One linear proof per wrapping sum, held directly by this instruction.
     pub truncated_sum: Option<WrapProof>,
+    /// The row's result is a tagged Number (`ClosedRep::Tagged`): the Number row boxes its result as the tagged word and
+    /// reads its Number operands as tagged words (`ClosedFrame::tagged_number_fact`).
+    pub tagged: bool,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,

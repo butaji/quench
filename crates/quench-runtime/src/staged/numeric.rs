@@ -146,6 +146,10 @@ mod floating;
 pub(super) use floating::Floating;
 #[path = "numeric/shift.rs"]
 pub mod shift;
+/// The binary64 bounds of i64: a float `f` converts to an integer exactly when integral and `I64_MIN_F64 <= f < I64_BOUND_F64`.
+pub const I64_MIN_F64: f64 = -9223372036854775808.0;
+/// The exclusive binary64 upper bound of i64 (2^63).
+pub const I64_BOUND_F64: f64 = 9223372036854775808.0;
 #[path = "numeric/bitwise.rs"]
 mod bitwise;
 #[path = "numeric/comparison.rs"]
