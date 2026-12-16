@@ -18,8 +18,8 @@
 //! miner's `PlaceTable::variants` estimates) fits the budgets below. The evidence of each entry is
 //! its row in the miner's JSON (`pattern`, `static_sites`, `dynamic`, `dispatches_saved`); an entry
 //! whose row is absent or ranked below the budget line is removed, never kept for its own sake.
-//! Each label's opcode name is resolved against the runtime's opcode table by `build/supernodes.rs`,
-//! which also checks every line of the list, and each entry's record is a `FUSED_ROWS` pair (`fused_pairs.rs`)
+//! The library checks family names against the runtime's opcode table. The generator checks each
+//! entry's record is a `FUSED_ROWS` pair (`fused_pairs.rs`)
 //! whose rows its labels instantiate.
 //!
 //! Variants. Only int32 speculating rows over pinned registers (and an immediate) are built;
