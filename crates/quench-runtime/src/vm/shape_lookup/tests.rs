@@ -168,3 +168,33 @@ fn an_owned_dictionary_keeps_order_attributes_and_symbols() {
         "k30,k31,k32,k33,k34,k36,k37,k38,k39,k3,acc 11 got 1 false false 1 sv 31 true false 32 1"
     );
 }
+
+#[test]
+fn edits_follow_their_slot_across_holes_and_reinsertion() {
+    use super::{PropertyKey, ShapeId};
+    use ShapeTransition::{Add, Delete, Descriptor, Vacant};
+
+    let key = PropertyKey::string(Atom::from_raw(9));
+    let attributes = AddAttributes::data(DEFAULT_DATA_ATTRIBUTES);
+    let mut hidden = attributes.shape();
+    hidden.enumerable = false;
+    let mut shapes = vec![Shape::root()];
+    let mut parent = ShapeId::from_raw(0);
+    for (transition, length) in [
+        (Add { key, slot: 0, attributes }, 1),
+        (Descriptor { slot: 0, attributes: hidden }, 1),
+        (Vacant, 2),
+        (Delete { key, slot: 0 }, 2),
+        (Add { key, slot: 2, attributes }, 3),
+        (Descriptor { slot: 2, attributes: hidden }, 3),
+        (Descriptor { slot: 2, attributes: attributes.shape() }, 3),
+        (Descriptor { slot: 2, attributes: hidden }, 3),
+        (Descriptor { slot: 2, attributes: attributes.shape() }, 3),
+    ] {
+        let facts = shapes[parent.index()].facts;
+        shapes.push(Shape::child(Some(parent), transition, length, None, facts));
+        parent = ShapeId::from_raw((shapes.len() - 1) as u32);
+    }
+    let slots = super::active_shape_attributes(&shapes, parent);
+    assert!(slots == [None, None, Some((key, attributes.shape()))]);
+}
