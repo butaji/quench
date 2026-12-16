@@ -2,7 +2,8 @@ use super::*;
 use quench_runtime::bytecode::OperandRef;
 use crate::compiled::Refusal;
 use quench_edge::types::StoreAdmission;
-use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
+use quench_runtime::staged::{ArithmeticMode, BinaryClass, Constant, DecodeContext, Operation};
+use quench_runtime::vm::operations::NumberArithmetic;
 use quench_runtime::vm::global_facts::LexicalSlot;
 pub mod fields;
 use fields::{field_row, field_store_row};
@@ -15,9 +16,22 @@ pub use number_rows::{numeric_row, staged_binary, staged_unary};
 pub fn kind_of(class: BinaryClass) -> Option<Kind> {
     match class {
         BinaryClass::Arithmetic(op) => Some(op.row_kind()),
-        BinaryClass::Remainder => Some(Kind::Rem),
+        BinaryClass::ExactArithmetic(op) => exact_kind(op),
+        BinaryClass::Remainder(ArithmeticMode::Canonical) => Some(Kind::Rem),
+        BinaryClass::Remainder(ArithmeticMode::Exact) => Some(Kind::FloorRem),
         BinaryClass::Bitwise(op) => Some(op.row_kind()),
-        BinaryClass::ExactArithmetic(_) | BinaryClass::Relation(_) | BinaryClass::Other => None,
+        BinaryClass::Relation(_) | BinaryClass::Other => None,
+    }
+}
+
+/// The row kind of an exact (integer) arithmetic operation: its exact twin of the canonical kind. Exact division
+/// (`BINARY_OP_FLOAT_DIV`) always gives a binary64, which no int row writes, so it has none.
+fn exact_kind(op: NumberArithmetic) -> Option<Kind> {
+    match op {
+        NumberArithmetic::Add => Some(Kind::ExactAdd),
+        NumberArithmetic::Subtract => Some(Kind::ExactSub),
+        NumberArithmetic::Multiply => Some(Kind::ExactMul),
+        NumberArithmetic::Divide => None,
     }
 }
 

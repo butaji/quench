@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::case_process::DEFAULT_CASE_TIMEOUT_SECS;
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 use crate::inventory::NodeInventory;
 use crate::stages::discover_fixtures;
 

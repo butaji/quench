@@ -4,7 +4,7 @@
 
 use super::admission::Tier;
 use super::tier_policy::Priors;
-use quench_rows::cost::{CostKind, CostTable, PER_MILLE, Prices};
+use quench_rows::cost::{CostTable, PER_MILLE, Prices};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts;
 
@@ -19,7 +19,7 @@ pub fn compile_wall_permille(priors: &Priors) -> u64 {
         std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
     });
     if second_core {
-        priors.costs.per_mille(CostKind::CompileWallShare)
+        priors.costs.compile_wall_share()
     } else {
         PER_MILLE
     }

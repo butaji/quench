@@ -2,7 +2,7 @@ use super::*;
 
 /// The seeds at one core (`CompileWallShare` a whole compile), no invalidations, λ at its prior, μ at 1.
 fn seeds() -> (CostTable, Prices) {
-    let table = CALIBRATED.with_per_mille(CostKind::CompileWallShare, PER_MILLE);
+    let table = CALIBRATED.with_compile_wall_share(PER_MILLE);
     let prices = Prices {
         lambda: IrPerByte::measured(43 * PER_MILLE),
         mu_milli: PER_MILLE,

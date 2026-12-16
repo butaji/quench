@@ -4,9 +4,7 @@ use super::*;
 
 #[cfg(unix)]
 fn peer_reset_source(port: u16) -> String {
-    format!(
-        child_source!("peer_reset_source.js")
-    )
+    child_source!("peer_reset_source.js", port)
 }
 
 /// Accepts one connection, waits for the guest's first byte, then resets it with `SO_LINGER`.

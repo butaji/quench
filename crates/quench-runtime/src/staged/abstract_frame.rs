@@ -44,6 +44,12 @@ impl Slot {
     /// A refinement can rule out every value on one edge. Neither the
     /// discarded word nor its sites contribute to the other edge.
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
+        self.join_delta(stage, &other, false).unwrap_or(self)
+    }
+
+    // Equal facts stay in their original representation. Reconstructing
+    // binary64 bounds from an int32 word would change a stable fact.
+    fn join_distinct(self, stage: &mut Abstract, other: Self) -> Self {
         if self.ty == Type::NEVER {
             return other;
         }
@@ -245,9 +251,11 @@ impl AbstractFrame {
     }
 
     fn merge(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
-        let this = self.this.join(stage, other.this);
-        let mut grew = this != self.this;
-        self.this = this;
+        let mut grew = false;
+        if let Some(joined) = self.this.join_delta(stage, &other.this, false) {
+            self.this = joined;
+            grew = true;
+        }
         // A binding is stored on every path here only where it is on each joined one.
         grew |= super::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
         if self.present.is_some() && self.present != other.present {
@@ -261,7 +269,7 @@ impl AbstractFrame {
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
     pub fn narrow(&mut self, register: Register, ty: Type) {
-        if let Some(slot) = self.slots.get_mut(register.index()) {
+        self.slots.refine(register, |slot| {
             if !ty.is_subtype(slot.ty) {
                 // A set of language types the test left (`!= null` on its other edge): the slot's values among them.
                 if let Some(bits) = ty.language_bits() {
@@ -277,7 +285,7 @@ impl AbstractFrame {
                 slot.value.word = slot.value.word.meet(super::abstract_stage::int_word(range));
                 slot.value.ints = slot.value.ints.intersect(range).unwrap_or(range);
             }
-        }
+        });
     }
 }
 

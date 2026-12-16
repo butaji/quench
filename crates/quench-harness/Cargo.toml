@@ -6,7 +6,11 @@ description = "Bounded child processes and sorted file walks shared by Quench's 
 license = "MIT"
 publish = false
 
+[features]
+verdict = ["dep:serde"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
 wait-timeout = "0.2.1"
 
 [lints]

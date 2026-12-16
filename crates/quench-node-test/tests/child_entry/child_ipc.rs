@@ -49,9 +49,7 @@ fn ipc_counted_references_preserve_initial_state_explicit_overrides_and_exit() {
             false,
         ),
     ] {
-        let source = format!(
-            child_source!("ipc_counted_references_preserve_initial_state_explicit_overrides_and_exit.js")
-        );
+        let source = child_source!("ipc_counted_references_preserve_initial_state_explicit_overrides_and_exit.js", methods);
         let observations = compare_node_source(&source, &[], Duration::from_secs(15));
         assert_eq!(
             String::from_utf8_lossy(&observations[1].stdout),

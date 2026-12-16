@@ -6,7 +6,7 @@ use crate::compiled::tier_policy::{Loops, Priors};
 
 use crate::compiled::loop_model::*;
 use crate::compiled::tier_model::pricing;
-use quench_rows::cost::{Bytes, CostKind, DependencyClass, Ir, Runs, Unit, threshold};
+use quench_rows::cost::{ByteCost, Bytes, CostKind, DependencyClass, Ir, Runs, Unit, threshold};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::tier_policy::{ASSUMED_LOOP_TRIP, TEST_PRIORS as PRIORS};
 
@@ -38,7 +38,7 @@ fn a_cheap_compile_asks_the_warm_up_alone() {
         costs: PRIORS
             .costs
             .with_ir(CostKind::CompilePerOpStencil, Ir::ZERO)
-            .with_bytes(CostKind::BytesPerOpStencil, Bytes::measured(0)),
+            .with_bytes(ByteCost::BytesPerOpStencil, Bytes::measured(0)),
         ..PRIORS
     };
     assert_eq!(required_taken(&cheap, &LOOPS, 10), LOOPS.warmup_taken);
