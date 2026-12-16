@@ -1,8 +1,8 @@
 //! Write barriers. A store into `target` needs a barrier when `value` does not outlive
 //! `target`: the longer-lived object would point at a shorter-lived value.
 
-use crate::escape::{Event, Solution};
-use crate::lifetime::{Lifetime, Regions, outlives};
+use crate::lifetime::escape::{Event, Solution};
+use crate::lifetime::lattice::{Lifetime, Regions, outlives};
 
 const WORD_BITS: usize = u64::BITS as usize;
 
@@ -39,7 +39,7 @@ impl BarrierFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escape::{SiteId, ValueId, solve};
+    use crate::lifetime::escape::{SiteId, ValueId, solve};
 
     fn store(object: u32, value: u32) -> Event {
         Event::StoreField { object: ValueId(object), value: ValueId(value) }

@@ -31,7 +31,7 @@ mod rep;
 mod row;
 pub use call_target::{MessageSource, Target};
 pub use facts::RegisterFacts;
-pub use rep::{ClosedRep, HeldClass, RepRefusal, RepResult, join_reps, rep_of_slot};
+pub use rep::{ClosedRep, HeldClass, RepRefusal, RepResult, join_reps, rep_of_slot, tagged_number, uses_exact_numbers};
 pub use row::{EnvironmentCell, Fit, RowFacts, StaticResult};
 use rep::held_class_of;
 

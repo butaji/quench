@@ -1,7 +1,7 @@
 //! A term's type is its fact signature (spec decision 11): input facts with their binding
 //! times, output facts, effects and cost. Composition type-checks by fact entailment.
 
-use quench_lifetime::lifetime::Regions;
+use crate::lifetime::Regions;
 
 use crate::Facts;
 

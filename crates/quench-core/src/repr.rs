@@ -5,11 +5,13 @@
 //! a table's slot representations and array part kind, with transitions; a layout change that
 //! widens a representation retires the dependents of the layout it leaves (`deps`), so code
 //! specialized on a layout never checks it.
-//!
-//! Depends on no runtime crate: front ends and the executor see these types, never the reverse.
 
-pub mod repr;
-pub mod word;
-pub mod layout;
 pub mod deps;
+pub mod layout;
+pub mod lattice;
+pub mod site;
+pub mod sparse;
 pub mod table;
+pub mod word;
+
+pub use lattice::Repr;
