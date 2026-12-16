@@ -366,6 +366,7 @@ impl History {
             .map(|stamp| stamp.key.as_str())
     }
 
+    #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.current.is_none() && self.previous.is_none()
     }

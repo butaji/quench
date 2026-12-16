@@ -252,7 +252,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
 }
 
 /// The exact plan survives branch changes. A recent plan for this checkout
-/// and CPU can supply individual matching stamps after a clean and edit.
+/// and CPU can supply individual matching stamps after a clean or a partial edit.
 pub(super) struct SharedPlan {
     exact: PathBuf,
     recent: PathBuf,
@@ -266,7 +266,10 @@ impl SharedPlan {
         {
             return None;
         }
-        let dir = shared_cache()?;
+        Self::restore_in(jobs, shared_cache()?)
+    }
+
+    fn restore_in(jobs: &mut [Shard], dir: &Path) -> Option<Self> {
         let mut hash = fnv::Fnv128::new();
         for job in &*jobs {
             hash.field(job.fingerprint.as_bytes());
@@ -282,9 +285,9 @@ impl SharedPlan {
         scope.field(env::var("TARGET").unwrap_or_default().as_bytes());
         scope.field(jobs.first()?.stem.file_name()?.as_encoded_bytes());
         let recent = dir.join(format!("{}.recent", cache::digest(scope)));
-        if jobs.iter().any(|job| job.history.is_empty())
-            && let Ok(text) = fs::read_to_string(&recent)
-        {
+        // A different output directory may have built some of these inputs
+        // since our last build. Only an exact fingerprint can seed a job.
+        if let Ok(text) = fs::read_to_string(&recent) {
             Self::seed(jobs, &text);
         }
         Some(Self {
@@ -397,4 +400,32 @@ fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
         jobs[1].history.lookup(&jobs[1].fingerprint),
         Some(key.as_str())
     );
+}
+
+#[test]
+fn recent_plan_fills_a_miss_and_preserves_local_rollback() {
+    let dir = env::temp_dir().join(format!("quench-recent-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let plan = ShardPlan {
+        body: cache::Inputs::new(),
+        needs: Needs::FIXED,
+    };
+    let base = deps::Inputs::standalone(Vec::new());
+    let mut jobs = [shard_job(&dir, FIXED_ROWS_SHARD, &plan, None, &base)];
+    let input = jobs[0].fingerprint.clone();
+    let old = cache::digest(fnv::Fnv128::new());
+    jobs[0].history = cache::History::read(&format!("{old} {old}"));
+    let pending = SharedPlan::restore_in(&mut jobs, &dir).unwrap();
+    let key = SharedPlan::checksum(&input);
+    let body = format!("{input} {key}\n");
+    let text = format!("{}\n{body}", SharedPlan::checksum(&body));
+    fs::write(&pending.recent, text).unwrap();
+    assert!(SharedPlan::restore_in(&mut jobs, &dir).is_some());
+    let history = &jobs[0].history;
+    assert_eq!(history.lookup(&input), Some(key.as_str()));
+    let mut local = String::new();
+    history.record(&input, &key, |text| local = text);
+    assert_eq!(local, format!("{input} {key}\n{old} {old}"));
+    fs::remove_file(pending.recent).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

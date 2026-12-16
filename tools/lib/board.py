@@ -3,6 +3,7 @@
 suite, the peak-RSS launcher, the image compile with its refusal reading, and callgrind runs of a program at fixed env.
 Driver scripts import it from here (tools/lib is on their sys.path)."""
 import hashlib, json, os, shutil, tempfile
+from contextlib import contextmanager
 from collections import namedtuple
 
 import callgrind
@@ -18,6 +19,16 @@ REASON_CHARS = 120  # longest refusal reason printed in a note row
 Profile = namedtuple("Profile", "collected cg")
 
 
+@contextmanager
+def fresh_environment(no_jit=True):
+    """One empty cache per invocation, including instruction and RSS runs."""
+    with tempfile.TemporaryDirectory() as cache:
+        env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
+        if no_jit:
+            env.update(QUENCH_STARTUP_SNAPSHOT="off", BUN_JSC_useJIT="0")
+        yield env
+
+
 class BenchmarkImage:
     """Identify a benchmark executable and detect replacement between runs."""
 
@@ -31,14 +42,17 @@ class BenchmarkImage:
             self.sha256 = digest.hexdigest()
         self.check()
 
-    def require_combined_cli(self):
+    def require_combined_cli(self, no_jit=False):
         # Use the same unscored GCD in each guest, outside the measured cache.
         corpus = os.path.join(ROOT, "tools", "layout-corpus")
-        with tempfile.TemporaryDirectory() as cache:
-            env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
+        from tiers import interpreted
+        with fresh_environment(no_jit) as env:
+            wasm = "embedding/gcd.wat" if no_jit else "rt-wasm.js"
             for guest, script in (("Lua", "embedding/gcd.lua"), ("JS", "embedding/gcd.js"),
-                                  ("Wasm", "rt-wasm.js")):
-                result = run([self.path, os.path.join(corpus, script), "462", "1071"], env=env, timeout=30)
+                                  ("Wasm", wasm)):
+                path = os.path.join(corpus, script)
+                command = interpreted(self.path, path, "run" if guest == "Wasm" else None) if no_jit else [self.path, path]
+                result = run([*command, "462", "1071"], env=env, timeout=30)
                 if result.status or result.out.strip() != "21":
                     raise ValueError(f"{self.path} failed the combined quench CLI check for {guest}: "
                                      f"{(result.err or result.out)[:180]}")

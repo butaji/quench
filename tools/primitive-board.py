@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure checked primitive twins with a no-JIT probe or the default Quench CLI."""
+"""Measure checked primitive twins through the unified quench CLI."""
 import argparse
 import csv
 import json
@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/lib"))
 import callgrind
 import proc
-from board import CLEAN_ENV, BenchmarkImage
+from board import BenchmarkImage, fresh_environment
+from tiers import interpreted, quench_path
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
 LUA = runpy.run_path(str(ROOT / "tools/lua-board.py"))
@@ -33,19 +34,19 @@ def cases():
             yield name, FIXTURES / fixture, args[1:]
 
 
-def commands(opts, source, work):
+def commands(opts, source, work, tail):
     lua, js, wat = (source.with_suffix("." + ext) for ext in ("lua", "js", "wat"))
     shim = work / "guest.js"
     shim.write_text(QJS_ARGS + js.read_text())
-    yield "q.lua", [opts.probe, str(lua)]
+    yield "q.lua", interpreted(opts.quench, lua)
     yield "lua5.4", ["lua5.4", str(lua)]
     yield "lj-joff", ["luajit", "-joff", str(lua)]
-    yield "q.js", [opts.probe, str(js)]
+    yield "q.js", interpreted(opts.quench, js)
     yield "qjs", [opts.qjs, str(shim)]
     if wat.exists():
-        yield "q.wasm", [opts.probe, str(wat)]
+        yield "q.wasm", interpreted(opts.quench, wat, tail[0] if tail else "run")
     elif source.name in EXPORTS:
-        yield "q.wasm", [opts.probe, str(CONTROLS), "--export=" + source.name]
+        yield "q.wasm", interpreted(opts.quench, CONTROLS, source.name)
 
 
 def check(output, expected):
@@ -55,7 +56,7 @@ def check(output, expected):
 
 
 def verify(cmd, out, expected):
-    if cmd[-1] == "--export=float_mul":
+    if "--invoke=float_mul" in cmd:
         out = "true\n" if float(out) > 0 else "false\n"
     check(out, expected)
 
@@ -63,7 +64,8 @@ def verify(cmd, out, expected):
 def measure(cmd, inputs, opts, n):
     def run(i, peak=False):
         args, expected = inputs[i]
-        done = proc.run(cmd + args, peak=peak, timeout=60)
+        with fresh_environment() as env:
+            done = proc.run(cmd + args, peak=peak, timeout=60, env=env)
         if done.status:
             raise ValueError(f"exit {done.status}: {done.err[:180]}")
         verify(cmd, done.out, expected)
@@ -73,7 +75,8 @@ def measure(cmd, inputs, opts, n):
     peak = median(run(1, True).peak for _ in range(opts.runs))
     totals = []
     for args, expected in inputs:
-        trace = callgrind.profile(cmd + args, check=True, aslr_off=False)
+        with fresh_environment() as env:
+            trace = callgrind.profile(cmd + args, check=True, aslr_off=False, env=env)
         verify(cmd, trace.stdout, expected)
         totals.append(trace.ir)
     return dict(ir=callgrind.per_iter(totals[1], totals[0], n), n=n, startup=1000*cold,
@@ -93,13 +96,13 @@ def workload(opts, name, source, tail):
 
 def guest_inputs(runtime, tail, inputs):
     if runtime == "q.wasm" and tail:
-        return [(["--export=" + tail[0], args[0]], expected) for args, expected in inputs]
+        return [([args[0]], expected) for args, expected in inputs]
     return inputs
 
 
 def measure_case(opts, name, source, tail, work):
     count, inputs = workload(opts, name, source, tail)
-    for runtime, cmd in commands(opts, source, work):
+    for runtime, cmd in commands(opts, source, work, tail):
         try:
             runs = guest_inputs(runtime, tail, inputs)
             yield runtime, measure(cmd, runs, opts, count)
@@ -113,8 +116,8 @@ def default_guests(opts, source, work, inputs):
     lua, js = (str(source.with_suffix(ext)) for ext in (".lua", ".js"))
     shim = work / "argv.js"
     shim.write_text(QJS_ARGS)
-    yield "lua", [[opts.probe, lua], ["lua5.4", lua], ["luajit", lua]], inputs
-    yield "js", [[opts.probe, js], ["node", js], ["bun", js], [opts.qjs, "-I", str(shim), js]], inputs
+    yield "lua", [[opts.quench, lua], ["lua5.4", lua], ["luajit", lua]], inputs
+    yield "js", [[opts.quench, js], ["node", js], ["bun", js], [opts.qjs, "-I", str(shim), js]], inputs
     host = source.with_suffix(".wasm.js")
     if not host.exists():
         wat = CONTROLS if source.name in EXPORTS else source.with_suffix(".wat")
@@ -125,12 +128,12 @@ def default_guests(opts, source, work, inputs):
             subprocess.run(["wat2wasm", str(wat), "-o", str(module)], check=True)
         host = FIXTURES / "controls.wasm.cjs"
         inputs = [([args[0], source.name, str(module)], expected) for args, expected in inputs]
-    yield "wasm", [[engine, str(host)] for engine in (opts.probe, "node", "bun")], inputs
+    yield "wasm", [[engine, str(host)] for engine in (opts.quench, "node", "bun")], inputs
 
 
-def probe_guests(opts, source, work, inputs, tail):
+def interpreted_guests(opts, source, work, inputs, tail):
     """The same no-JIT guests and arguments as the instruction-count screen."""
-    engines = dict(commands(opts, source, work))
+    engines = dict(commands(opts, source, work, tail))
     yield "lua", [engines[key] for key in ("q.lua", "lua5.4", "lj-joff")], inputs
     js = str(source.with_suffix(".js"))
     yield "js", [engines["q.js"], ["node", "--jitless", js], ["bun", js], engines["qjs"]], inputs
@@ -145,10 +148,7 @@ def timed_samples(commands, inputs, runs, no_jit):
         for metric, (args, expected) in enumerate([inputs[0], inputs[1], inputs[1]]):
             for pos in range(len(commands)):
                 i = (pos + rep) % len(commands)
-                with tempfile.TemporaryDirectory() as cache:
-                    env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
-                    if no_jit:
-                        env.update(QUENCH_STARTUP_SNAPSHOT="off", BUN_JSC_useJIT="0")
+                with fresh_environment(no_jit) as env:
                     result = proc.run(commands[i] + args, peak=metric == 2, timeout=60, env=env)
                 if result.status:
                     raise ValueError(f"{commands[i]} exited {result.status}: {result.err[:180]}")
@@ -170,7 +170,7 @@ def timing_board(opts, names, fixtures, work, image):
         for name in names:
             source, tail = fixtures[name]
             count, inputs = workload(opts, name, source, tail)
-            groups = (probe_guests(opts, source, work, inputs, tail) if opts.no_jit_timing
+            groups = (interpreted_guests(opts, source, work, inputs, tail) if opts.no_jit_timing
                       else default_guests(opts, source, work, inputs))
             for guest, cmds, cases in groups:
                 (cold, elapsed, peak), *others = timed_samples(cmds, cases, opts.runs, opts.no_jit_timing)
@@ -190,10 +190,10 @@ def timing_board(opts, names, fixtures, work, image):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("probe", type=Path)
+    parser.add_argument("quench", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--no-jit-timing", action="store_true",
-                      help="time the interpreted probe against no-JIT rivals and write CSV")
+                      help="time quench --no-jit against no-JIT rivals and write CSV")
     mode.add_argument("--default-cli", action="store_true",
                       help="use a default-mode quench CLI and write a CSV of fresh-process ratios")
     parser.add_argument("--qjs", default="qjs")
@@ -214,15 +214,14 @@ def main():
     names = opts.benches.split(",") if opts.benches else list(fixtures)
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
-    image = BenchmarkImage(opts.probe)
-    opts.probe = image.path
-    if opts.default_cli:
-        image.require_combined_cli()
+    image = BenchmarkImage(quench_path(opts.quench))
+    opts.quench = image.path
+    image.require_combined_cli(no_jit=not opts.default_cli)
     with tempfile.TemporaryDirectory() as temp:
         proc.launcher(temp)
         if opts.default_cli or opts.no_jit_timing:
             return timing_board(opts, names, fixtures, Path(temp), image)
-        report = dict(probe=image.path, sha256=image.sha256, n=opts.n, runs=opts.runs, primitives={})
+        report = dict(binary=image.path, mode="no-jit", sha256=image.sha256, n=opts.n, runs=opts.runs, primitives={})
         for name in names:
             row = dict(measure_case(opts, name, *fixtures[name], Path(temp)))
             image.check()
