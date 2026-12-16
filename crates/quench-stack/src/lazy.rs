@@ -86,6 +86,15 @@ impl<B: Block> Lazy<B> {
         }
     }
 
+    /// Releases a ready block back to `source` through a shared borrow, dropping it.
+    ///
+    /// # Safety
+    /// No reference from `peek`, `demand` or `demand_mut` into the block is live.
+    pub unsafe fn release_shared(&self, source: B::Source) {
+        // SAFETY: per the contract; the write drops the block the state held.
+        unsafe { *self.state.get() = State::Cold(source) };
+    }
+
     /// The ready block for mutation, materializing it on first use.
     pub fn demand_mut(&mut self, ctx: B::Ctx<'_>) -> Result<&mut B::Ready, B::Error> {
         self.demand(ctx)?;
@@ -135,6 +144,34 @@ where
 {
     fn default() -> Self {
         Self::new(B::Source::default())
+    }
+}
+
+impl<B: Block> Clone for Lazy<B>
+where
+    B::Source: Clone,
+    B::Ready: Clone,
+{
+    fn clone(&self) -> Self {
+        // SAFETY: no reference into the state is live across this read, and a clone is never
+        // taken while the block materializes.
+        let state = match unsafe { &*self.state.get() } {
+            State::Cold(source) => State::Cold(source.clone()),
+            State::Ready(ready) => State::Ready(ready.clone()),
+            State::Materializing => panic!("a lazy block was cloned while it materialized"),
+        };
+        Self {
+            state: UnsafeCell::new(state),
+        }
+    }
+}
+
+impl<B: Block> std::fmt::Debug for Lazy<B>
+where
+    B::Ready: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.peek().fmt(f)
     }
 }
 
