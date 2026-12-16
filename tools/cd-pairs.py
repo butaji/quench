@@ -24,7 +24,8 @@ ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", 
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
-LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, "vector_first_alloc": 10, **SIZE_READS}
+LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, "vector_first_alloc": 10, "vector_repeat_alloc": 10, **SIZE_READS}
+INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
 INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
 OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
@@ -219,13 +220,13 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
-def verify_elision(q, work, lang, stem):
+def verify_elision(q, work, lang, stem, variants):
     """Compile at one path so embedded filenames cannot change the image."""
     directory = work / f"elision-{lang}"
     directory.mkdir()
     source = directory / f"{stem}.{lang}"
     hashes = {}
-    for variant in CHILD_PATHS[:CHILD_PATHS.index(stem) + 1]:
+    for variant in variants:
         source.write_bytes((FIXTURES / f"{variant}.{lang}").read_bytes())
         image = directory / variant
         seconds, reason = build(q, stem, lang, image, directory)
@@ -242,7 +243,9 @@ def verify_vector(q, work, images, stem):
         if lang not in images:
             continue
         if stem in CHILD_PATHS[2:]:
-            verify_elision(q, work, lang, stem)
+            verify_elision(q, work, lang, stem, CHILD_PATHS[:CHILD_PATHS.index(stem) + 1])
+        elif stem in INITIALIZATIONS[1:]:
+            verify_elision(q, work, lang, stem, INITIALIZATIONS)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         if stem in OBSERVED_WRITES:
@@ -282,7 +285,7 @@ def verify_vector(q, work, images, stem):
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem == "vector_first_alloc":
+            if stem in INITIALIZATIONS:
                 key = "n: " if lang == "js" else "n = "
                 text = padding + source.replace(key + "10}", key + str(LOOKUPS[stem] + seed) + "}")
             elif stem in ("vector_untouched", "vector_allocator", "vector_allocator_protected", "vector_return", "vector_literal", *SIZE_READS):

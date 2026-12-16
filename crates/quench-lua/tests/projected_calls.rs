@@ -608,16 +608,17 @@ fn guarded_assignment_respects_inherited_storage_and_control_flow() {
 }
 
 #[test]
-fn receiver_entry_facts_expire_on_aliases_and_repeat_calls() {
+fn repeated_receiver_calls_require_a_proven_idempotent_write() {
     let literal = include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.lua");
     let local = literal.replace("if self.storage", "local size = 10\n    if self.storage").replace("n = 10", "n = size");
-    for lua in [
-        include_str!("../../../quench-bench/primitives/cd/vector_method.lua"),
-        literal, &local,
+    for (lua, repeatable) in [
+        (include_str!("../../../quench-bench/primitives/cd/vector_method.lua"), false),
+        (literal, true), (local.as_str(), false),
     ] {
         for (needle, replacement, folded) in [
             ("first_idx = 1", "first_idx = 3", true),
-            ("v:init()", "v:init() v:init()", false),
+            ("v:init()", "v:init() v:init()", repeatable),
+            ("v:init()", "v:init() v.storage.n = 7 v:init()", false),
             ("v:init()", "v:init() print(v.storage)", false),
             ("v:init()", "v:init() v.storage.n = 7", false),
             ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
