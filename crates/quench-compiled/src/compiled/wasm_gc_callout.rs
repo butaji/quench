@@ -214,5 +214,6 @@ pub unsafe extern "C" fn wasm_gc_callout(
     let result = GcCall::from_tag(request & REQUEST_TAG_MASK)
         .ok_or_else(|| JsError::validation("invalid Wasm GC callout".into()))
         .and_then(|call| run(vm, program, call, imm, a, b, c));
-    write_result(context, out, result)
+    // SAFETY: `context` is this callout's live context and `out` its result word.
+    unsafe { write_result(context, out, result) }
 }

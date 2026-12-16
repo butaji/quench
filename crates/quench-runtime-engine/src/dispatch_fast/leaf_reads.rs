@@ -206,14 +206,31 @@ impl LeafRead {
 
 /// The returning field read row kinds (`CallEntry::Reads`) and the leaf class each answers as,
 /// read both ways (`returning_kind`, `classify_returning_record`).
-const RETURNING_FIELD_CLASSES: [(LeafReadClass, u8); 6] = [
-    (LeafReadClass::FieldNested, RETURNING_FIELD_NESTED),
-    (LeafReadClass::FieldPrivate, RETURNING_FIELD_PRIVATE),
-    (LeafReadClass::FieldPolymorphic, RETURNING_FIELD_POLYMORPHIC),
-    (LeafReadClass::FieldOwn, RETURNING_FIELD_OWN),
-    (LeafReadClass::FieldHolder, RETURNING_FIELD_HOLDER),
-    (LeafReadClass::FieldInherited, RETURNING_FIELD_INHERITED),
-];
+macro_rules! returning_field_classes {
+    ($($class:ident => $variant:ident,)*) => {
+        const RETURNING_FIELD_CLASSES: [(LeafReadClass, u8); 6] =
+            [$((LeafReadClass::$class, $variant),)*];
+
+        /// The leaf class of a returning field read row `kind`, by its row's kind.
+        fn returning_class_of(kind: RowKind) -> LeafReadClass {
+            $(
+                if kind == returning_row_of!(quench_runtime::bytecode::FIELD_READ, $variant, NOT_LEAF).kind() {
+                    return LeafReadClass::$class;
+                }
+            )*
+            LeafReadClass::None
+        }
+    };
+}
+
+returning_field_classes! {
+    FieldNested => RETURNING_FIELD_NESTED,
+    FieldPrivate => RETURNING_FIELD_PRIVATE,
+    FieldPolymorphic => RETURNING_FIELD_POLYMORPHIC,
+    FieldOwn => RETURNING_FIELD_OWN,
+    FieldHolder => RETURNING_FIELD_HOLDER,
+    FieldInherited => RETURNING_FIELD_INHERITED,
+}
 
 /// The returning row kind of a field read class, if it returns from the frame.
 #[inline]
@@ -229,13 +246,7 @@ fn classify_returning_record(kind: RowKind) -> LeafReadClass {
     if returning_own_row(kind) {
         return LeafReadClass::FieldOwn;
     }
-    RETURNING_FIELD_CLASSES
-        .iter()
-        .find(|&&(_, variant)| {
-            let row = returning_row_of!(quench_runtime::bytecode::FIELD_READ, variant, NOT_LEAF);
-            kind == row.kind()
-        })
-        .map_or(LeafReadClass::None, |&(class, _)| class)
+    returning_class_of(kind)
 }
 
 /// The dense element a parameter `index` names, of the array `field` reads from `object`.

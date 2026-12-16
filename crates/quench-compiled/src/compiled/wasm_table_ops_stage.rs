@@ -53,7 +53,8 @@ pub unsafe extern "C" fn table_op_callout(
     let environment = context.env;
     let memory = context.memory;
     let result = table_op_result(vm, environment, memory, request, a, b, c, value);
-    write_result(context, out, result)
+    // SAFETY: `context` is this callout's live context and `out` its result word.
+    unsafe { write_result(context, out, result) }
 }
 
 /// The result of the table or segment operation `request` on `vm`, with its operands from the

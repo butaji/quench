@@ -7,7 +7,7 @@ use super::*;
 /// word. The `unit` rows run a method with no result, and return zero. The rules have checked each
 /// argument before the callout runs.
 macro_rules! heap_callouts {
-    (unit $($name:ident($($arg:ident: $ty:ty),*) => $method:ident;)*) => {$(
+    ($(unit $name:ident($($arg:ident: $ty:ty),*) => $method:ident;)*) => {$(
         pub(in super::super) unsafe extern "C" fn $name(context: *mut CallContext, $($arg: $ty),*) -> u64 {
             HeapStage { vm: unsafe { vm_of(context) } }.$method($($arg),*);
             0
