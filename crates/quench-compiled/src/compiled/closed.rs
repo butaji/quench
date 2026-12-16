@@ -36,6 +36,7 @@ mod frame_rows;
 mod locals;
 pub use locals::Locals;
 mod numeric;
+mod tagged;
 mod plans;
 mod representation;
 pub use representation::{closure, convert, optional, payload};

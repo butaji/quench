@@ -12,6 +12,7 @@ pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
 use super::concrete_projection::concrete_projection;
+use quench_facts::thrown::{Caught, Thrown};
 use super::value::{Kind, is_kind};
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -25,8 +26,7 @@ pub enum ParsedNumber {
     Float(f64),
 }
 
-pub const I64_MIN_F64: f64 = -9223372036854775808.0;
-pub const I64_BOUND_F64: f64 = 9223372036854775808.0;
+pub use super::numeric::{I64_BOUND_F64, I64_MIN_F64};
 
 pub fn float_as_exact_i64(f: f64) -> Option<i64> {
     if f.is_finite() && f.fract() == 0.0 && (I64_MIN_F64..I64_BOUND_F64).contains(&f) {
@@ -285,6 +285,20 @@ impl HostRow {
     pub fn ascii_line<T>(self, args: &[T], ascii: impl FnOnce(&T) -> bool) -> bool {
         matches!(self, Self::AsciiLine | Self::AsciiOrIntegerLine)
             && matches!(args, [text] if ascii(text))
+    }
+
+    /// The kinds a call of this operation throws out of itself, where the row does not resolve the call. A row
+    /// that coerces its arguments raises a Text error for an argument it cannot convert; `error` raises any value;
+    /// `assert` raises its message, which may be any value. A row that only moves or returns values throws nothing.
+    pub fn throws(self) -> Caught {
+        match self {
+            Self::Extremum(_) | Self::ExactUnary(_) => Caught::of(Thrown::Text),
+            Self::PackTrailingReturns | Self::AppendTrailing | Self::TakeFirstExtraReturn => Caught::NONE,
+            Self::ReturnMulti | Self::ReturnTrailing => Caught::NONE,
+            Self::Raise | Self::ReturnMultiIfFirstHolds => Caught::ALL,
+            Self::LiteralChunk | Self::SetDescriptor { .. } | Self::ParseNumber(_) => Caught::of(Thrown::Text),
+            Self::AsciiLine | Self::AsciiOrIntegerLine | Self::PlainText { .. } => Caught::of(Thrown::Text),
+        }
     }
 }
 

@@ -2164,6 +2164,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-block"
+version = "0.1.0"
+dependencies = [
+ "quench-lattice",
+ "quench-lifetime",
+ "quench-machine",
+ "quench-repr",
+ "quench-stack",
+]
+
+[[package]]
 name = "quench-compiled"
 version = "0.1.0"
 dependencies = [
@@ -2184,6 +2195,13 @@ dependencies = [
  "rustc-hash",
  "smallvec",
  "wasmparser",
+]
+
+[[package]]
+name = "quench-core"
+version = "0.1.0"
+dependencies = [
+ "rustc-hash",
 ]
 
 [[package]]
@@ -2261,6 +2279,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-lattice"
+version = "0.1.0"
+
+[[package]]
 name = "quench-layers"
 version = "0.1.0"
 dependencies = [
@@ -2302,6 +2324,10 @@ dependencies = [
  "quench-wasm",
  "rustc-hash",
 ]
+
+[[package]]
+name = "quench-machine"
+version = "0.1.0"
 
 [[package]]
 name = "quench-macros"

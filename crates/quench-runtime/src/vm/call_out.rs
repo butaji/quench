@@ -27,6 +27,13 @@ macro_rules! vm_frame_checks {
             crate::vm::call_out::stash_raise(&mut self.raised, result);
         }
 
+        /// An exact bitwise operator's Number with no i64 representation: the VM's own error, as its row raises it.
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        fn integer_conversion_failed(&mut self, _stage: &mut Concrete<Arenas>, _number: u64) {
+            let program = self.program;
+            self.raised = Some(self.vm().no_integer_representation(program));
+        }
+
         /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn set_function_name(

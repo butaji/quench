@@ -257,6 +257,9 @@ impl<T: Relocatable> SideArena<T> {
         ArenaReader { base: self.backing.ptr().cast_const(), top: self.top.get(), _of: PhantomData }
     }
 
+    #[inline]
+    pub(super) fn live_base(&self) -> *const T { self.backing.ptr() }
+
     /// The address of the arena's first element, which a native reader adds a run's index to.
     #[inline]
     pub(crate) fn base_addr(&self) -> usize {
@@ -274,7 +277,7 @@ impl<T: Relocatable> SideArena<T> {
         }
         let index = self.top.get();
         let end = index.checked_add(class.extent)?;
-        self.backing.ensure(end as usize)?;
+        self.backing.grow(end as usize)?;
         self.top.set(end);
         ArenaId::from_raw(index)
     }
@@ -305,7 +308,7 @@ impl<T: Relocatable> SideArena<T> {
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn base_ptr(&self) -> *const T {
-        self.backing.ensure(1).expect("side arena reservation")
+        self.backing.reserve().expect("side arena reservation").base().as_ptr()
     }
 
     /// The run `raw` names, `len` elements; empty where no run is held (`NO_PART`).
@@ -367,7 +370,7 @@ impl<T: Relocatable> SideArena<T> {
         if !whole || !free_lists_fit(&free, count) {
             return None;
         }
-        let base = self.backing.ensure(count)?;
+        let base = self.backing.grow(count)?;
         pages.map_over(base.cast::<u8>())?;
         self.top.set(u32::try_from(count).ok()?);
         *self.free.get_mut() = free;

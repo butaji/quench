@@ -6,51 +6,38 @@ use crate::staged::Table;
 /// Heap bases captured by an interpreter stage. The layout table is process-wide.
 #[derive(Clone, Copy, Default)]
 pub struct Arenas {
+    live: crate::heap::LiveBases,
     values: u64,
     objects: u64,
     arrays: u64,
-    extras: u64,
-    elements: u64,
-    environment: u64,
     functions: u64,
     strings: u64,
     iterators: u64,
     collections: u64,
-    latin1: u64,
-    wide: u64,
 }
 
 impl Arenas {
-    /// The twelve bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, object records, array records, extras records, element runs, environment runs,
-    /// function records, string records, iterator records, collection records, and the Latin-1 and wide
-    /// unit arenas (zero where the heap has none).
+    /// A snapshot for resolving existing ids. Unlike native bindings this
+    /// cannot publish bases for future runs or allocate unused tables.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn of(
-        values: &crate::value_vec::ValueArena,
-        objects: u64,
-        arrays: u64,
-        extras: &crate::heap::extras_arena::ExtrasArena,
-        elements: &crate::heap::ElementArena,
-        environment: &crate::heap::EnvironmentRuns,
-        functions: u64,
-        (strings, iterators, collections): (u64, u64, u64),
-        (latin1, wide): (u64, u64),
-    ) -> Self {
+    pub(super) fn of(heap: &crate::heap::Heap) -> Self {
         Self {
-            values: values.values_base() as u64,
-            objects,
-            arrays,
-            extras: extras.records_base() as u64,
-            elements: elements.base() as u64,
-            environment: environment.base() as u64,
-            functions,
-            strings,
-            iterators,
-            collections,
-            latin1,
-            wide,
+            live: heap.live_bases(),
+            values: heap.properties.values_base() as u64,
+            objects: heap.object_record_base().map_or(0, |base| base as u64),
+            arrays: heap.array_record_base().map_or(0, |base| base as u64),
+            functions: heap.function_record_base().map_or(0, |base| base as u64),
+            strings: heap.string_record_base().map_or(0, |base| base as u64),
+            iterators: heap.iterator_record_base().map_or(0, |base| base as u64),
+            collections: heap.collection_record_base().map_or(0, |base| base as u64),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn environment(runs: &crate::heap::EnvironmentRuns) -> Self {
+        let mut arenas = Self::default();
+        arenas.live.environment = runs.base() as u64;
+        arenas
     }
 
     /// Match the static table directly so a row only materializes the base it reads.
@@ -61,15 +48,15 @@ impl Arenas {
             Table::PropertyValues => self.values,
             Table::ObjectRecords => self.objects,
             Table::ArrayRecords => self.arrays,
-            Table::ExtrasRecords => self.extras,
-            Table::ElementRuns => self.elements,
-            Table::EnvironmentRuns => self.environment,
+            Table::ExtrasRecords => self.live.extras,
+            Table::ElementRuns => self.live.elements,
+            Table::EnvironmentRuns => self.live.environment,
             Table::FunctionRecords => self.functions,
             Table::StringRecords => self.strings,
             Table::IteratorRecords => self.iterators,
             Table::CollectionRecords => self.collections,
-            Table::LatinUnits => self.latin1,
-            Table::WideUnits => self.wide,
+            Table::LatinUnits => self.live.latin1,
+            Table::WideUnits => self.live.wide,
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }
     }

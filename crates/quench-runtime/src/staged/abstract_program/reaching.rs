@@ -55,10 +55,18 @@ impl Store {
             return None;
         }
         let Effect::Field { base, atom, access: Access::Store(source) } = row.effect? else { return None };
-        let value = Self::value_at(stage, row, source)?;
         let receiver = ins.register_b();
         let site = views::single(stage, base)?;
-        Self::private_field(stage, site, atom)?;
+        // A reaching write can narrow a later read before the site-wide
+        // join widens it. Keep the whole slot. Only exact_int may turn
+        // this fact into a constant when the read is retired.
+        let value = *row.slots.get(source.index())?;
+        if value.ty.is_int32() && stage.literal_keys(site).is_some() {
+            Self::own_literal(stage, site, atom)?;
+        } else {
+            Self::private_field(stage, site, atom)?;
+            Self::value_at(stage, row, source)?;
+        }
         Some(Self { pc, site, cell: Cell::Named(atom), receiver, value })
     }
 
@@ -112,6 +120,16 @@ impl Store {
         let value = *row.slots.get(source.index())?;
         if super::fresh::exact_int(value).is_none() { views::single(stage, value)?; }
         Some(value)
+    }
+
+    /// The field must be present on this literal even when a lookup
+    /// could otherwise follow a redirect.
+    pub(super) fn own_literal(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
+        if !stage.closed() || stage.escaped() || stage.objects.cells.contains_key(&(site, ANY_KEY)) {
+            return None;
+        }
+        (stage.objects.definite.contains(&(site, atom))
+            && stage.private_fields(site)?.contains(&atom)).then_some(())
     }
 
     pub(super) fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {

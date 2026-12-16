@@ -182,7 +182,7 @@ impl Parameter {
         let &(index, end) = uses.locals.last()?;
         let source = s.bodies[self.owner as usize].as_ref()?;
         let body = s.solved[index].as_mut()?;
-        if !matches!(rep_of_slot(stage, self.value).ok()??, ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte | ClosedRep::Word)
+        if !matches!(rep_of_slot(stage, self.value).ok()??, ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Tagged | ClosedRep::Byte | ClosedRep::Word)
             || source.blocks.targets.iter().any(|edges| edges.contains(&0))
             || source.blocks.block_of[end] != 0
         {

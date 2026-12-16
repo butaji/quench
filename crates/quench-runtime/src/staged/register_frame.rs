@@ -132,6 +132,12 @@ pub trait Frame<S: Stage> {
     #[inline]
     fn object_coercion_failed(&mut self, _stage: &mut S, _word: S::Word) {}
 
+    /// An exact bitwise operator's Number with no i64 representation (`number has no integer
+    /// representation`): the frame raises the TypeError the VM's bitwise row raises, where it has a host.
+    /// The default raises nothing, and the row leaves.
+    #[inline]
+    fn integer_conversion_failed(&mut self, _stage: &mut S, _number: S::Word) {}
+
     /// `Throw`: raises the value in `source` as the frame's completion; `None` where the frame cannot, which
     /// the general step does.
     #[inline]

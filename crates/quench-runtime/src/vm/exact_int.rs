@@ -130,6 +130,11 @@ impl Vm {
             .or_else(|| value.as_number().and_then(float_to_exact_int64))
     }
 
+    /// The error a bitwise operator raises for a Number with no integer representation (Lua 5.4).
+    pub(in crate::vm) fn no_integer_representation(&mut self, p: &ResidualProgram) -> JsError {
+        self.expected_error(p, Expected::NumberHasNoIntegerRepresentation)
+    }
+
     /// Numeric value as `f64` from either a `Number` or `Cell::ExactInt64`.
     #[inline]
     pub(crate) fn exact_number_as_f64(&self, value: Value) -> Option<f64> {

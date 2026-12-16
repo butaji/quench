@@ -155,7 +155,10 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             Absence::NullZero => staged::closed_numbers::Reading::Zero,
             Absence::Nan | Absence::Equal => staged::closed_numbers::Reading::Nan,
         };
-        let word = staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading);
+        let word = match rep {
+            Rep::Tagged => tagged::unbox_float(stage.builder, word),
+            _ => staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading),
+        };
         Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     fn prove_number(
@@ -181,15 +184,26 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     fn general_operators(&self) -> bool {
         self.plans.host.is_some() || self.plans.text.is_some()
     }
-    /// An operand's word is the word its representation holds (a register's or a constant's).
-    fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
-        self.operand(stage, operand).map(|(word, _)| word)
-    }
+    /// The row's tagged result (`ClosedPlans::tagged`): an int32 result is its tagged word too, so its home is the tagged one.
     fn int_fact(&self) -> Rep {
-        Rep::Int32
+        if self.plans.tagged { Rep::Tagged } else { Rep::Int32 }
     }
     fn number_fact(&self) -> Rep {
         Rep::Float64
+    }
+    /// The tagged fact of a row whose result the solve proves a tagged Number (`ClosedPlans::tagged`); none elsewhere.
+    fn tagged_number_fact(&self) -> Option<Rep> {
+        self.plans.tagged.then_some(Rep::Tagged)
+    }
+    /// The operand's word in the frame's representation: a tagged row reads every Number operand as its tagged word
+    /// (`convert`), so the fast int32 path tests its tag; an operand no tagged word holds leaves the fast path.
+    fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
+        let (word, rep) = self.operand(stage, operand)?;
+        if self.plans.tagged {
+            convert(stage.builder, word, rep, Rep::Tagged).ok()
+        } else {
+            Some(word)
+        }
     }
 }
 
@@ -241,7 +255,7 @@ fn pair_held(rep: Rep) -> staged::compare::Held {
         Rep::MaybeNumber => staged::compare::Held::MaybeNumber,
         Rep::Word => staged::compare::Held::Word,
         Rep::Byte => staged::compare::Held::Byte,
-        Rep::MaybeByte | Rep::Static => staged::compare::Held::Other,
+        Rep::MaybeByte | Rep::Static | Rep::Tagged => staged::compare::Held::Other,
     }
 }
 
@@ -252,6 +266,6 @@ fn number_held(rep: Rep) -> Option<staged::closed_numbers::NumberHeld> {
         Rep::Float64 => staged::closed_numbers::NumberHeld::Float64,
         Rep::Optional => staged::closed_numbers::NumberHeld::Optional,
         Rep::MaybeNumber => staged::closed_numbers::NumberHeld::MaybeNumber,
-        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static => return None,
+        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static | Rep::Tagged => return None,
     })
 }

@@ -150,7 +150,11 @@ impl Sum {
         let delta = frame.operand_slot(self.delta)?;
         let range = if self.stride.is_some() { delta.ty.int_range()? } else { delta.integer_range()? };
         let changes = range.multiply(self.factor)?;
-        let prior = self.seed?.checked_add(iterations.multiply(changes)?)?;
+        Self::prior(self.seed?, iterations, changes)
+    }
+
+    fn prior(seed: IntRange, iterations: IntRange, changes: IntRange) -> Option<IntRange> {
+        let prior = seed.checked_add(iterations.multiply(changes)?)?;
         (prior.fits_int32() && prior.checked_add(changes)?.fits_int32()).then_some(prior)
     }
 }
@@ -181,5 +185,74 @@ impl super::Induction {
                 }
             }
         }
+    }
+}
+
+impl super::super::Flow<'_> {
+    /// Compose the constructor's fresh field with a counted recurrence.
+    /// Each visit must read and replace that same cell exactly once.
+    #[cold]
+    pub(in crate::staged::abstract_flow) fn counted_field(
+        &mut self, pc: usize, frame: &AbstractFrame,
+    ) -> Option<(Register, Slot)> {
+        use crate::bytecode::{FieldLookup, Op};
+        let prep_pc = pc.checked_sub(COUNTED_ROWS)?;
+        let prep = CountedLoop::decode(self.code[prep_pc])?;
+        if prep.phase != LoopPhase::Prep { return None }
+        let end = prep.target as usize;
+        let &[read, update, write, latch] = self.code.get(pc..end)? else { return None };
+        let step = CountedLoop::decode(latch)?;
+        let LoopPhase::Step { register } = step.phase else { return None };
+        let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
+        let receiver = base.register_index()?;
+        if step.window != prep.window || step.target as usize != pc
+            || write.op() != Op::SetField || write.register_b() != receiver || write.atom_index() != atom
+            || register == receiver || step.window.registers().contains(&receiver)
+            || step.window.registers().contains(&register)
+        { return None }
+        let Operation::Number(NumberOperation::Arithmetic(add)) =
+            decoded((update, &self.code[pc + 2..]), self.context, false, None)? else { return None };
+        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
+            || write.register_a() != add.destination || add.right.constant_index().is_none()
+            || [read.register_a(), add.destination].iter().any(|&r| {
+                r == receiver || step.window.registers().contains(&r)
+            })
+        { return None }
+
+        // Require a single path from the producer through preparation.
+        // The only other entrance to the read is the counted backedge.
+        let mut call = prep_pc.checked_sub(1)?;
+        while matches!(self.code[call].op(), Op::Move | Op::LoadConst) {
+            call = call.checked_sub(1)?;
+        }
+        if self.code[call].op() != Op::Call || self.code[pc - 1].op() != Op::Move
+            || self.code[pc - 1].register_a() != register
+            || self.code[call + 1..pc].iter().flat_map(|ins| ins.written_registers()).any(|r| r == receiver)
+        { return None }
+        let first = self.blocks.block_of[call];
+        let head = self.blocks.block_of[pc];
+        let last = self.blocks.block_of[end - 1];
+        for (from, targets) in self.blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+                if first < to && to <= last && (kind != ControlEdge::Normal
+                    || (from + 1 != to && !(from == last && to == head))) {
+                    return None;
+                }
+            }
+        }
+        let inputs = &self.before[prep_pc].as_ref()?.slots;
+        let range = |r: Register| inputs[r.index()].ty.int_range().filter(IntRange::fits_int32);
+        if range(prep.window.step())? != IntRange::singleton(1) { return None }
+        let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
+        let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
+        let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
+        let changes = frame.operand_slot(add.right)?.ty.int_range()?.multiply(IntRange::singleton(sign))?;
+        let (_, _, calls) = self.program.as_ref()?;
+        let (dst, seed) = calls.initial_read(
+            self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
+            [&self.before[call], &self.before[pc]],
+        )?;
+        let prior = Sum::prior(seed.ty.int_range()?, visits, changes)?;
+        Some((dst, Slot::of_ints(prior)))
     }
 }
