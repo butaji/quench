@@ -20,7 +20,7 @@ impl Update {
             let row = body.before[pc].as_ref()?;
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
-                (Op::Return, None) => return Self::finish(stage, program, body, update?, element),
+                (Op::Return, None) => return Self::finish(stage, program, body, quiet, update?, element),
                 (Op::SetField | Op::SetThisFieldStrict, _) =>
                     update = Some(Self::store(stage, ins, row, element, update)?),
                 (Op::SetIndex, _) if element.is_none() =>
@@ -36,12 +36,12 @@ impl Update {
 
     /// Constructor ownership is checked against the producer at retirement.
     /// A method-local allocation must already be private on this exit.
-    fn finish(stage: &Abstract, program: &ResidualProgram, body: &Solved, mut update: Self, element: Option<Element>) -> Option<Self> {
+    fn finish(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, mut update: Self, element: Option<Element>) -> Option<Self> {
         let Some(mut child) = element else { return Some(update) };
         if child.parent != update.site { return None }
         if let Some(object) = update.fields.get(child.field) {
             if views::single(stage, object)? != child.store.site { return None }
-            child.owned(stage, program, body)?;
+            child.assigned(stage, program, body, quiet)?;
             child.definition = super::leaf::Definition::Assigned(object);
         }
         update.element = Some(child);
