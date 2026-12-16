@@ -27,6 +27,7 @@ members = [
     "crates/quench-lua",
     "crates/quench-macros",
     "crates/quench",
+    "crates/quench-node",
     "crates/quench-node-test",
     "crates/quench-runtime",
     "crates/quench-runtime-intl",
