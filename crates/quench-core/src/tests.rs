@@ -115,3 +115,9 @@ fn primitives_describe_themselves() {
     assert_eq!(eval_str("(prim-info '+)"), "(+ 2 pure num)");
     assert_eq!(eval_str("(prim-info 'store!)"), "(store! 3 write any)");
 }
+
+#[test]
+fn equal_terms_share_an_id_and_cells_know_their_length() {
+    assert_eq!(eval_str("(eq (term-id (list 1 2)) (term-id '(1 2)))"), "true");
+    assert_eq!(eval_str("(cell-len (alloc 5))"), "5");
+}

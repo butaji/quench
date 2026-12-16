@@ -115,6 +115,8 @@ pub static PRIMS: &[Prim] = &[
     prim("alloc", Some(1), Alloc, "int", alloc),
     prim("load", Some(2), Read, "any", load),
     prim("store!", Some(3), Write, "any", store_cell),
+    prim("cell-len", Some(1), Read, "int", |m, a| { let addr = index(m, a[0], a[0], m.heap.len())?; Ok(m.store.int(m.heap[addr].len() as i64)) }),
+    prim("term-id", Some(1), Pure, "int", |m, a| Ok(m.store.int(i64::from(a[0].0)))),
     prim("fact", Some(2), Read, "any", |m, a| Ok(m.facts.get(a[0], sym(m, a[1])?).unwrap_or(m.store.nil))),
     prim("assert!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; Ok(m.facts.assert(&mut m.store, a[0], k, a[2])) }),
     prim("depend!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; m.facts.depend((a[0], k), a[2]); Ok(a[2]) }),
