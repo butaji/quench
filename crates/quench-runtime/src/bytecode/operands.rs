@@ -229,6 +229,16 @@ impl LoopWindow {
     pub const fn mode(self) -> Register {
         self.0.offset(LoopSlot::Mode as u16)
     }
+
+    /// The window registers `CountedLoopPrep` writes: the counter, the remaining count and the mode.
+    pub const fn prepared(self) -> [Register; 3] {
+        [self.counter(), self.remaining(), self.mode()]
+    }
+
+    /// The window registers `CountedLoopStep` writes: the counter and the remaining count.
+    pub const fn stepped(self) -> [Register; 2] {
+        [self.counter(), self.remaining()]
+    }
 }
 
 /// A run of consecutive registers: a call's arguments, an object literal's values.
