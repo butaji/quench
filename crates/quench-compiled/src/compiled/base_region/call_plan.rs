@@ -2,9 +2,9 @@
 //! chain of stencil parts (`quench-bjit/stencils/call_rows.rs` holds the rows and their register
 //! and stack contract; `quench_bjit::call` names them).
 //!
-//! A call whose callee is small and monomorphic is not a chain at all: the stitch splices in the
-//! callee's rows (`inline::InlineSite`), so no part is planned and the pinned registers stay where
-//! they are. A call that returns its result (`return f(x)`) is followed by the row that completes
+//! A call whose callees are small is not a chain at all: the stitch splices in each callee's rows
+//! behind its identity guard (`inline::InlineSite`), so no part is planned and the pinned registers
+//! stay where they are. A call that returns its result (`return f(x)`) is followed by the row that completes
 //! the activation with it.
 //!
 //! The chain, in layout order:

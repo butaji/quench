@@ -7,17 +7,21 @@ fn entry_offset(site: u16) -> u64 {
     u64::from(site) * quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64
 }
 
-/// The folded form of a field read at cache `site`: where the site proves exactly one load, held by
-/// a prototype on the receiver's chain, whose value the holder holds now (`InheritedConstant`), the
-/// receiver it stands on and the value. A change of a value any prototype of the holder's shape holds
-/// retires the code (`Body::holders`), as does a layout change of a prototype the read passed
-/// (`Body::chains`).
+/// The folded form of a field read at cache `site`: where the site proves exactly one load that folds
+/// (`folded_load`), the receiver it stands on and the value.
 fn folded_read(reads: Reads, site: u16) -> Option<(Folded, u64)> {
-    let reads = reads?;
-    let loads = reads(site);
+    let loads = reads?(site);
     let [load] = loads.as_slice() else {
         return None;
     };
+    folded_load(load)
+}
+
+/// The folded form of `load`: where a prototype on the receiver's chain holds it, whose value the holder holds now
+/// (`InheritedConstant`), the receiver it stands on and the value. A change of a value any prototype of the holder's
+/// shape holds retires the code (`Body::holders`), as does a layout change of a prototype the read passed
+/// (`Body::chains`).
+pub fn folded_load(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<(Folded, u64)> {
     let inherited = load.inherited?;
     let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
         return None;
@@ -91,10 +95,10 @@ fn cached_read(
 ) -> Decoded {
     let folded = folded_at(reads, second, first);
     if let (Some(object), None, None) = (object, second, folded)
-        && let Some(arms) = holder_arms(reads, first)
+        && let Some(arms) = read_arms(reads, first)
     {
         return Decoded {
-            holder_arms: Some(arms),
+            arms: Some(arms),
             ..Decoded::heap(
                 Heap::IcGetHolder,
                 Some(dst),
@@ -362,25 +366,33 @@ fn ic_hole(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<u64>
     )
 }
 
-/// The receivers of a polymorphic read at cache `site` that every load answers from the receiver's prototype
-/// (`HolderArms`): each load's receiver shape, holder shape and slot. A receiver whose prototype is not of the holder's
-/// shape (a holder further up the chain) fails its arm's compare and the read leaves, so no chain depth is assumed. A
-/// load the chain answers absent has no slot to read, so a site with one gets no arms.
-fn holder_arms(reads: Reads, site: u16) -> Option<HolderArms> {
+/// The receivers of a polymorphic read at cache `site` (`ReadArms`), one per load: the value its holder holds where the
+/// load folds (`folded_load`), else the slot of the receiver's prototype or its own. A receiver whose prototype is not of
+/// the holder's shape (a holder further up the chain) fails its arm's compare and the read leaves, so no chain depth is
+/// assumed. A load the chain answers absent, or of a function's shape, has no slot an arm reads, so a site with one gets
+/// no arms.
+fn read_arms(reads: Reads, site: u16) -> Option<ReadArms> {
     let loads = reads?(site);
     let size = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
     let arms = loads
         .iter()
         .map(|load| {
-            let holder = load.holder.filter(|_| !load.function_shape && !load.absent)?;
-            Some(HolderArm {
-                shape: load.shape()?,
-                holder,
-                offset: u64::from(load.slot) * size,
-            })
+            if let Some((folded, value)) = folded_load(load) {
+                return Some(ReadArm::Folded { folded, value });
+            }
+            let (shape, offset) = (load.shape()?, u64::from(load.slot) * size);
+            (!load.function_shape && !load.absent).then_some(())?;
+            match load.holder {
+                Some(holder) => Some(ReadArm::Holder {
+                    shape,
+                    holder,
+                    offset,
+                }),
+                None => load.valid().then_some(ReadArm::Own { shape, offset }),
+            }
         })
-        .collect::<Option<Vec<HolderArm>>>()?;
-    HolderArms::of(&arms)
+        .collect::<Option<Vec<ReadArm>>>()?;
+    ReadArms::of(&arms)
 }
 
 /// The observed type of the own slot cache `site` stores to, where it proves exactly one own load.

@@ -54,7 +54,7 @@ macro_rules! row_kinds {
 quench_runtime::number_row_kinds!(row_kinds);
 
 pub mod decoded;
-pub use decoded::{Decoded, Folded, HolderArm, HolderArms, Source};
+pub use decoded::{Decoded, Folded, ReadArm, ReadArms, Source};
 
 /// The Number a function's constant table holds at an index: the caller's for a region's own
 /// instructions, the callee's for an inlined body (`inline_plan`).
