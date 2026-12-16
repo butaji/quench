@@ -80,6 +80,17 @@ macro_rules! transfers {
                 let $crate::S { frame, ctx, p: [$($p),+], f: [$($f),+] } = $state;
                 become $target(frame, ctx, $($p,)+ $($f,)+)
             }};
+            ($out:expr) => {{
+                // Numeric shards have many small rows. Unpack once before the
+                // branch. Larger heap and Wasm rows optimize better per arm.
+                #[cfg(stencil_family = "numeric")]
+                {
+                    let (way, $crate::S { frame, ctx, p: [$($p),+], f: [$($f),+] }) = $out.split();
+                    route!(way, frame, ctx, $($p,)+ $($f),+)
+                }
+                #[cfg(not(stencil_family = "numeric"))]
+                route!($out)
+            }};
         }
     };
 }
@@ -212,20 +223,24 @@ use words::{Out, S};
 #[cfg(fixed_rows)]
 row_abi!(row_entry exit_here, s, { go!(HOLE_EXIT0, s) });
 
-/// JS and Wasm share the three successors of a staged row.
-macro_rules! out_row {
-    ($name:ident, $s:ident, $out:expr) => {
-        row_abi!(row_entry $name, $s, {
-            match $out {
-                Out::Next(s) => go!(HOLE_NEXT, s),
-                Out::Taken(s) => go!(HOLE_TAKEN, s),
-                Out::Exit(s) => {
-                    core::hint::cold_path();
-                    go!(HOLE_EXIT0, s)
-                }
+/// Select a direct successor while its address is still a patchable symbol.
+/// The payload is either the whole state or unit with the banks already bound.
+macro_rules! route {
+    ($out:expr $(, $reg:ident)*) => {
+        match $out {
+            Out::Next(s) => route!(@send HOLE_NEXT, s $(, $reg)*),
+            Out::Taken(s) => route!(@send HOLE_TAKEN, s $(, $reg)*),
+            Out::Exit(s) => {
+                core::hint::cold_path();
+                route!(@send HOLE_EXIT0, s $(, $reg)*)
             }
-        });
+        }
     };
+    (@send $target:ident, $s:ident) => { go!($target, $s) };
+    (@send $target:ident, $s:ident, $($reg:ident),+) => {{
+        let () = $s;
+        become $target($($reg),+)
+    }};
 }
 
 /// The pinned register state flows only along NEXT. The planner admits a chain
@@ -233,17 +248,17 @@ macro_rules! out_row {
 /// hole roles are disjoint. A single row uses the same projection.
 macro_rules! stencil_row {
     ($name:ident, $s:ident, $($row:expr),+ $(,)?) => {
-        out_row!($name, $s, specialize_rows!(Out::Next($s) => $($row),+));
+        row_abi!(row_entry $name, $s, {
+            go!(specialize_rows!(Out::Next($s) => $($row),+))
+        });
     };
 }
 
 macro_rules! wasm_row {
     ($name:ident, $k:expr, $op:expr, $w:expr, $shape:expr) => {
-        out_row!(
-            $name,
-            s,
-            wasm_rows::run::<{ $k }, { $op }, { $w }, { $shape }>(s)
-        );
+        row_abi!(row_entry $name, s, {
+            go!(wasm_rows::run::<{ $k }, { $op }, { $w }, { $shape }>(s))
+        });
     };
 }
 
