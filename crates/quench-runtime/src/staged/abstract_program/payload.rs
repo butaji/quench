@@ -1,6 +1,8 @@
-//! Replace a private record with its only varying integer field.
+//! Replace a private record with its only varying numeric field.
 //! The allocation, every transport edge and every consumer must agree.
 //! Prove the entire substitution before changing any row.
+mod borrowed;
+pub(super) use borrowed::replace_borrowed;
 use super::{Abstract, Atom, Effect, ProgramSet, Slot, Solved, views::single};
 use crate::bytecode::{Register, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
@@ -94,14 +96,18 @@ impl Payload {
     /// A straight-line prefix initializes a fresh record from arguments.
     /// One register carries the varying field. The rest must be exact.
     fn constructor(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved, owner: usize) -> Option<Self> {
-        let first = body.before.first()?.as_ref()?;
-        let Effect::EmptyRecord(site) = first.effect? else { return None };
-        if !stage.typed_table(site)
-            || stage.objects.released.contains(site as usize)
-            || single(stage, body.returned)? != site
-        {
+        let (site, destination) = Self::fresh(stage, set, body)?;
+        if !stage.typed_table(site) || single(stage, body.returned)? != site {
             return None;
         }
+        let first = body.before.first()?.as_ref()?;
+        let inputs = Self::initializers(stage, set, body, site, destination)?;
+        Self::select(site, owner, inputs, &first.slots)
+    }
+
+    fn fresh(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<(Site, Register)> {
+        let Effect::EmptyRecord(site) = body.before.first()?.as_ref()?.effect? else { return None };
+        if stage.objects.released.contains(site as usize) { return None }
         let function = set.record(body.source);
         let alloc = function.instructions().next()?;
         let Operation::Allocate { allocation, destination, .. } =
@@ -110,8 +116,7 @@ impl Payload {
             return None;
         };
         allocation.empty_kind()?;
-        let inputs = Self::initializers(stage, set, body, site, destination)?;
-        Self::select(site, owner, inputs, &first.slots)
+        Some((site, destination))
     }
 
     fn initializers(
