@@ -937,6 +937,28 @@ fn vector_size_index_across_depths() {
 }
 
 #[test]
+fn vector_size_readback_across_depths() {
+    check_first_index!("vector_size_readback", 0, 9);
+    check_store_observers(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_readback.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_readback.lua"),
+    );
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_readback.js");
+    let mismatch = source.replace("+ this.storage[this.last_idx]", "+ this.storage[this.first_idx]");
+    for (text, forwarded) in [(source, true), (mismatch.as_str(), false)] {
+        let program = Engine::specialize_module(text, "readback.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let body = solved[1].as_ref().unwrap();
+        let pc = program.function(1).instructions()
+            .position(|ins| ins.op() == quench_runtime::bytecode::Op::GetIndex).unwrap();
+        let effect = body.before[pc].as_ref().and_then(|r| r.effect);
+        assert_eq!(matches!(effect, Some(Effect::Constant(_))), forwarded, "{effect:?}");
+    }
+}
+
+#[test]
 fn counted_field_uses_the_seed_and_signed_stride() {
     for (source, function) in [
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),
@@ -1692,5 +1714,53 @@ fn protected_status_preserves_effects_before_throw_and_in_catch() {
             matches!(row.effect, Some(Effect::Constant(value)) if value == quench_runtime::Value::FALSE)
         });
         assert_eq!(folded, fold, "{input}");
+    }
+}
+
+#[test]
+fn vector_first_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_first_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_first_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_first_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 7), ("'run','alt'", 9, 7)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_first_write", js, lua, wasm, &cases);
+        // A second zero-trip invocation sees the previous write on a live instance.
+        check_wasm(cap, wasm, "reduce", &[([0], 0), ([9], 7), ([0], 7)]);
+    });
+}
+
+#[test]
+fn first_write_requires_a_visit_and_the_initial_key() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_first_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_first_write.lua");
+    for (from, to, expected) in [
+        ("] = 7", "] = 13", Some(13)),
+        ("n > 0", "n >= 0", None),
+        ("storage[1]", "storage[2]", None),
+        ("i = 1", "i = 12", None),
+    ] {
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js.replace(from, to), "first.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.replace(from, to).as_bytes(), "first.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("first.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let read = program.function(0).instructions().enumerate()
+                .filter(|(_, op)| op.op() == Op::GetIndex).last().unwrap().0;
+            let effect = solved[0].as_ref().unwrap().before[read].as_ref().and_then(|r| r.effect);
+            let value = match effect { Some(Effect::Constant(x)) => x.as_int(), _ => None };
+            assert_eq!(value, expected, "{to} {effect:?}");
+        }
     }
 }

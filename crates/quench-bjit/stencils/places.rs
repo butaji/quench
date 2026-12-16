@@ -310,9 +310,6 @@ pub(crate) use arms::{at_place, by_place, on_place};
 #[path = "places/view.rs"]
 mod view;
 pub(crate) use view::{Plain, View};
-#[path = "places/window.rs"]
-mod window;
-pub(crate) use window::{WINDOW, Window};
 
 impl Places {
     #[inline(always)]

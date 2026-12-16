@@ -22,13 +22,15 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0}
+SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
 LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, **SIZE_READS}
-VECTORS = (*LOOKUPS, "vector_own", "vector_storage", "vector_empty", *SCALE)
+VECTORS = (*LOOKUPS, "vector_first_write", "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
+    if stem == "vector_first_write":
+        return [(args, "7\n" if args else "0\n") for args, _ in cases("vector_storage", full)]
     if stem in LOOKUPS:
         offset = LOOKUPS[stem]
         return [(args, f"{int(value) + offset}\n") for args, value in cases("vector_storage", full)]
@@ -78,7 +80,7 @@ def check_image(source, report):
             raise RuntimeError((source, "unexpected Wasm call graph"))
     elif source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
-        if source.stem in ("vector_return", "vector_literal", *SIZE_READS):
+        if source.stem in ("vector_first_write", "vector_return", "vector_literal", *SIZE_READS):
             # A record crossing the constructor's return may need a home.
             # Only the single constructor edge may remain.
             if reachable_edges(report) > 1:
@@ -238,6 +240,19 @@ def verify_vector(q, work, images, stem):
             verify_elision(q, work, lang, stem)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
+        if stem == "vector_first_write":
+            directory = work / f"{stem}-{lang}-rekey"
+            directory.mkdir()
+            changed = source.replace("last_idx: 1", "last_idx: 3").replace("last_idx = 1", "last_idx = 3")
+            changed = changed.replace("storage[1]", "storage[3]").replace("] = 7", "] = 13")
+            (directory / name).write_text(changed)
+            image = directory / "vector"
+            seconds, reason = build(q, stem, lang, image, directory)
+            if seconds is None:
+                raise RuntimeError((image, reason))
+            for args, _ in cases(stem):
+                checked([image, *args], "13\n" if args else "0\n")
+            continue
         values = [("shift", 1, 0), ("positive", 7, 13)]
         if stem in CAPACITY:
             values = [("shift", 1, 13), ("double", 2, 31)]
@@ -473,7 +488,7 @@ def main():
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
     parser.add_argument("--wasm", type=Path, help="binary assembled from the selected lookup primitive's .wat")
     args = parser.parse_args()
-    if args.wasm and args.primitive not in LOOKUPS:
+    if args.wasm and args.primitive not in (*LOOKUPS, "vector_first_write"):
         parser.error("--wasm requires a scalar lookup --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None

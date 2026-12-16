@@ -2,11 +2,6 @@
 //! same family gates as rustc, including both sets for a fused shard.
 #![cfg(stencil_build)]
 
-// Every JS frame implements planned property reads.
-#[path = "stencil_rows/property.rs"]
-mod property;
-pub(crate) use property::*;
-
 #[cfg(stencil_family = "numeric")]
 #[path = "stencil_rows/flow.rs"]
 mod flow;
@@ -27,10 +22,13 @@ mod heap;
 #[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/keys.rs"]
 mod keys;
+#[cfg(stencil_family = "heap")]
+#[path = "stencil_rows/property.rs"]
+mod property;
 #[cfg(stencil_family = "staged")]
 #[path = "stencil_rows/values.rs"]
 mod values;
 #[cfg(stencil_family = "staged")]
 pub(crate) use values::*;
 #[cfg(stencil_family = "heap")]
-pub(crate) use {environment::*, heap::*, keys::*};
+pub(crate) use {environment::*, heap::*, keys::*, property::*};

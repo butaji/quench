@@ -3,16 +3,17 @@
 //! the frame keeps them tagged, as the interpreter's frame does (`View::TAGGED_NUMBERS`). The visible register is the
 //! row's destination place.
 
-use super::*;
-use crate::bytecode::LoopWindow;
+use crate::bytecode::{LoopWindow, Register};
+use crate::places::View;
+use crate::words::HOLE_B;
 
 /// The window the row's step names: the registers past `RIGHT`, which no place names.
-pub(crate) const WINDOW: LoopWindow = LoopWindow::from_base(Register::from_raw(HOLE_B as u16 + 1));
+pub(super) const WINDOW: LoopWindow = LoopWindow::from_base(Register::from_raw(HOLE_B as u16 + 1));
 
 /// The window's frame slots, from the address of its first.
 #[derive(Clone, Copy)]
-pub(crate) struct Window {
-    pub(crate) first: usize,
+pub(super) struct Window {
+    pub(super) first: usize,
 }
 
 impl Window {

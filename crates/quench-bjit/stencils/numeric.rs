@@ -31,6 +31,7 @@ use crate::words::*;
 #[macro_use]
 #[path = "numeric_modules.rs"]
 mod numeric_modules;
+mod window;
 
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
@@ -101,14 +102,14 @@ fn poll_row<const COUNT: bool>(mut frame: Places) -> Out {
     }
 }
 
-/// `CountedLoopStep` of the window from the frame slot at hole `HOLE_A` (`places::Window`), its visible register the
+/// `CountedLoopStep` of the window from the frame slot at hole `HOLE_A` (`window::Window`), its visible register the
 /// destination: the staged step's integer arm (`counted_loop::integer_advance`), taken back to the loop's head while
 /// the count runs, on past the loop at its end; a window that counts no integers leaves, and the interpreter steps.
 #[inline(always)]
 fn counted_row(frame: Places) -> Out {
-    let window = crate::places::Window { first: slot::<HOLE_A>(&frame.s) };
+    let window = window::Window { first: slot::<HOLE_A>(&frame.s) };
     let mut frame = frame.with_view(window);
-    let step = crate::staged::counted_loop::integer_advance(&mut Concrete::from_hole(0), &mut frame, DEST, crate::places::WINDOW);
+    let step = crate::staged::counted_loop::integer_advance(&mut Concrete::from_hole(0), &mut frame, DEST, window::WINDOW);
     branched(step, frame)
 }
 

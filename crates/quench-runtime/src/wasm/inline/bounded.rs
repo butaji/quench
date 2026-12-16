@@ -339,10 +339,13 @@ impl<'s, 'a> Span<'s, 'a> {
 struct Addresses {
     locals: std::collections::BTreeMap<u32, u32>,
     stack: Vec<Option<u32>>,
+    // Only the last full-width store can establish an exact starting
+    // index. Any later store (including an unknown address) replaces it.
+    last_word: Option<(u64, u32)>,
 }
 
 impl Addresses {
-    fn scan(&mut self, rows: &[Operator<'_>], limit: u64) -> Option<()> {
+    fn scan(&mut self, rows: &[Operator<'_>], limit: u64, first: Option<u64>) -> Option<()> {
         use Operator::*;
         for op in rows {
             match *op {
@@ -355,9 +358,17 @@ impl Addresses {
                         self.locals.insert(local_index, n);
                     }
                 }
-                I32Store { .. } => {
-                    self.stack.pop()?;
-                    self.stack.pop()?;
+                I32Store { memarg } => {
+                    let value = self.stack.pop()?;
+                    let address = self.stack.pop()?.and_then(|a| u64::from(a).checked_add(memarg.offset));
+                    self.last_word = address.zip(value);
+                }
+                I32Load8U { memarg } => {
+                    let address = u64::from(self.stack.pop()??).checked_add(memarg.offset)?;
+                    if address != first? {
+                        return None;
+                    }
+                    self.stack.push(None);
                 }
                 I32Load { memarg } => {
                     let start = u64::from(self.stack.pop()??);
@@ -395,6 +406,48 @@ pub(super) fn isolated<'a>(
     };
     let (prefix, rest) = rows.split_at(start);
     let (body, suffix) = rest.split_at(len + 2);
+    // Normalize a same-address byte read to the zero-extended stored
+    // value. The span proof below must still establish that the write
+    // cannot alter the cell supplying the index.
+    let forwarded;
+    let body = if let [
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        LocalGet { local_index: a },
+        I32Load { memarg: x },
+        LocalGet { local_index: b },
+        I32Add,
+        I32Const { value },
+        I32Store8 { memarg: store },
+        _,
+        _,
+        _,
+        LocalGet { local_index: c },
+        I32Load { memarg: y },
+        LocalGet { local_index: d },
+        I32Add,
+        I32Load8U { memarg: read },
+        tail @ ..,
+    ] = body
+    {
+        if a != c || b != d || x.offset != y.offset || store.offset != read.offset {
+            return Ok(false);
+        }
+        forwarded = body[..16]
+            .iter()
+            .cloned()
+            .chain([I32Const { value: value & 255 }])
+            .chain(tail.iter().cloned())
+            .collect::<Vec<_>>();
+        forwarded.as_slice()
+    } else {
+        body
+    };
     let [
         ..,
         Block {
@@ -446,7 +499,7 @@ pub(super) fn isolated<'a>(
         return Ok(false);
     }
     let mut addresses = Addresses::default();
-    if addresses.scan(prefix, u64::MAX).is_none() || !addresses.stack.is_empty() {
+    if addresses.scan(prefix, u64::MAX, None).is_none() || !addresses.stack.is_empty() {
         return Ok(false);
     }
     let Some(&base) = addresses.locals.get(arg) else {
@@ -472,7 +525,16 @@ pub(super) fn isolated<'a>(
     };
     addresses.locals.remove(&update.counter);
     addresses.locals.remove(param);
-    if addresses.scan(suffix, byte.offset).is_none() {
+    // Span::check replays exactly the first store on the nonempty
+    // path. Later stores advance by one without wrap, so a read of
+    // this byte sees the same value even when the loop was skipped.
+    let first = addresses.last_word.and_then(|(address, seed)| {
+        if address != load.offset.checked_add(u64::from(base))? {
+            return None;
+        }
+        byte.offset.checked_add(u64::from(base.wrapping_add(seed)))
+    });
+    if addresses.scan(suffix, byte.offset, first).is_none() {
         return Ok(false);
     }
     for op in prefix {
