@@ -448,3 +448,44 @@ fn edge_proofs_and_widening_rounds_are_local_to_their_source() {
         }
     }
 }
+
+#[test]
+fn operand_proofs_agree_with_snapshots_on_call_free_arithmetic() {
+    use quench_runtime::staged::{
+        Constant, DecodeContext, int32_facts::Demand, region_facts::RegionFacts,
+    };
+    use quench_runtime::typed_ir::Type;
+
+    let source = "function sum(n) {
+        let x = 1;
+        if (n) x = 3;
+        for (let i = 0; i < n; ++i) x = (x + i) | 0;
+        return x + 1;
+    }";
+    let (program, _, solved) = common::solve_program(source, Some("sum"));
+    let index = common::named(&program, "sum");
+    let function = program.function(index);
+    let code = function.instructions().collect::<Vec<_>>();
+    let constant_at = |i| Constant::from_pool(&program, i);
+    let context = DecodeContext {
+        constant_at: Some(&constant_at),
+        ..DecodeContext::of(&program)
+    };
+    let (facts, _) = RegionFacts::solve_open(
+        (function, index as u32),
+        context,
+        &code,
+        false,
+        Demand::Frame,
+    );
+    assert!(facts.has_int32());
+    for (pc, snapshot) in solved[index].as_ref().unwrap().before.iter().enumerate() {
+        assert_eq!(facts.reaches(pc), snapshot.is_some(), "pc {pc}");
+        let Some(snapshot) = snapshot else { continue };
+        for (reg, slot) in snapshot.slots.iter().enumerate() {
+            let proved = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32);
+            let folded = facts.int32(pc, reg).is_some();
+            assert_eq!(folded, proved, "pc {pc}, register {reg}");
+        }
+    }
+}

@@ -1,5 +1,5 @@
 //! The int32 facts one abstract solve (`abstract_flow`) proved: which registers hold an int32
-//! before each instruction, as bits, which of them hold an integer that sums exactly, and which
+//! before each instruction, as bits, and which
 //! instructions a path reaches. The solve records them as it runs each row, so no frame per
 //! instruction is kept.
 
@@ -46,14 +46,13 @@ pub enum Demand<'live> {
 }
 
 /// Which registers a solve proved an int32 before each instruction (`Type::INT32`, a defined
-/// register), which hold an integer that sums exactly (`sums_exactly`), one row of bits per
-/// instruction each, and which instructions a path reaches.
+/// register) and which instructions a path reaches. Exact sums are derived
+/// from the closed solve’s snapshots by the demand fold.
 #[derive(Clone)]
 pub struct Int32Facts {
     registers: usize,
     reached: BitSet,
     int32: BitSet,
-    exact: BitSet,
 }
 
 impl Int32Facts {
@@ -62,7 +61,6 @@ impl Int32Facts {
             registers,
             reached: BitSet::new(instructions),
             int32: BitSet::new(instructions * registers),
-            exact: BitSet::new(instructions * registers),
         }
     }
 
@@ -82,11 +80,6 @@ impl Int32Facts {
                 self.int32.insert(row + register);
             } else {
                 self.int32.remove(row + register);
-            }
-            if slot.sums_exactly() {
-                self.exact.insert(row + register);
-            } else {
-                self.exact.remove(row + register);
             }
         };
         match demand {
@@ -129,14 +122,6 @@ impl Int32Facts {
     /// Whether a path reaches the instruction at `pc`.
     pub fn reaches(&self, pc: usize) -> bool {
         self.reached.contains(pc)
-    }
-
-    /// Whether `register` holds, before the instruction at `pc`, an integer that sums exactly with
-    /// any other `sums_exactly` integer: false where no path reaches `pc`.
-    pub fn exact_integer(&self, pc: usize, register: usize) -> bool {
-        register < self.registers
-            && self.reaches(pc)
-            && self.exact.contains(pc * self.registers + register)
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc`: false where no path
