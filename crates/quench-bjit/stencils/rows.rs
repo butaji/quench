@@ -136,8 +136,8 @@ macro_rules! dispatch_static {
     }};
 }
 
-/// Keep the shared frame implementations available to every JS step. Only a shard
-/// containing a heap step needs the entry points that run those steps.
+/// Every JS step needs the shared frame implementations. Each specialized
+/// frame view follows the row family that constructs it.
 macro_rules! modules {
     ($($name:ident),+ $(,)?) => { $(mod $name;)+ };
 }
@@ -145,18 +145,18 @@ macro_rules! modules {
 #[cfg(stencil_js)]
 modules!(
     places, places_call, places_environment, places_guard, places_heap, places_names,
-    places_property, places_proof, places_view, stage,
+    places_proof, stage,
 );
 
 #[cfg(stencil_family = "numeric")]
 mod numeric;
 
 #[cfg(stencil_family = "element")]
-mod element_rows;
+modules!(element_rows, places_view);
 
 #[cfg(stencil_family = "heap")]
 modules!(
-    environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows,
+    environment_rows, heap_rows, ic_rows, key_rows, name_rows, places_property, site_rows,
 );
 
 #[cfg(stencil_family = "staged")]

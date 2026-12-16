@@ -270,28 +270,31 @@ fn every_projection_keeps_unknown_dependencies() {
 fn stencil_bindings_follow_their_family() {
     use super::library::ADD;
     let selection = Selection::new(&mut Sources::new());
-    let rows = bindings(&manifest_dir().join(SOURCE));
-    let heap = ["heap", "environment", "keys"]
-        .map(|name| rows.join(format!("{name}.rs")));
-    let flow = rows.join("flow.rs");
-    let property = rows.join("property.rs");
-    let staged = [rows.join("values.rs"), manifest_dir().join(SOURCE).with_file_name("staged_rows.rs")];
-    let elements = [rows.join("elements.rs"), manifest_dir().join(SOURCE).with_file_name("element_rows.rs")];
-    let mut all = BTreeSet::from(heap.clone());
-    all.extend(elements.clone());
-    all.extend(staged.clone());
-    all.extend([flow.clone(), property.clone()]);
+    let root = manifest_dir().join(SOURCE);
+    let rows = bindings(&root);
+    let heap = [
+        rows.join("heap.rs"), rows.join("environment.rs"), rows.join("keys.rs"),
+        rows.join("property.rs"), root.with_file_name("places_property.rs"),
+    ];
+    let numeric = [rows.join("flow.rs"), root.with_file_name("numeric/window.rs")];
+    let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
+    let elements = [
+        rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
+        root.with_file_name("places_view.rs"),
+    ];
+    let families = [
+        (Family::number(ADD), numeric.as_slice()),
+        (Family::heap(super::library::FIELD_ROW), heap.as_slice()),
+        (Family::heap(super::library::STAGED_FIRST), staged.as_slice()),
+        (Family::heap(super::library::TYPED_INDEX_ROW), elements.as_slice()),
+    ];
+    let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
     let (common, tail) = selection.split(all);
-    assert_eq!(common, BTreeSet::from([property]));
-    let numeric = Family::number(ADD);
-    assert_eq!(selection.project(numeric, &tail), BTreeSet::from([&flow]));
-    let fields = Family::heap(super::library::FIELD_ROW);
-    assert_eq!(selection.project(fields, &tail), heap.iter().collect());
-    let values = Family::heap(super::library::STAGED_FIRST);
-    assert_eq!(selection.project(values, &tail), staged.iter().collect());
-    let arrays = Family::heap(super::library::TYPED_INDEX_ROW);
-    assert_eq!(selection.project(arrays, &tail), elements.iter().collect());
-    let mixed = numeric.join(fields).join(values).join(arrays);
+    assert!(common.is_empty());
+    for (family, files) in families {
+        assert_eq!(selection.project(family, &tail), files.iter().collect());
+    }
+    let mixed = families.into_iter().map(|(family, _)| family).reduce(Family::join).unwrap();
     assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
     assert!(selection.project(Family::Call, &tail).is_empty());
 }
