@@ -164,7 +164,7 @@ mod tests {
 
 /// Check the whole text, including paths the assumption might have pruned.
 /// A placement must never depend on the speculative solve's reachability.
-fn has_allocation(code: &[WideInstruction]) -> bool {
+pub fn has_allocation(code: &[WideInstruction]) -> bool {
     code.iter().enumerate().any(|(pc, &instruction)| {
         instruction.op().allocates()
             || super::Allocation::decode(instruction, &code[pc + 1..]).is_some()

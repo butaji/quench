@@ -41,7 +41,7 @@ impl<'c> Learn<&'c Closed, ()> for Contract {
         use quench_rows::snapshot::Proof;
         use quench_rows::{Generation, Stamp};
         let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-        let open_because = closed.files().iter().find_map(|file| file.program.dynamic_code());
+        let open_because = closed.files().iter().find_map(|file| file.program().dynamic_code());
         let proven = quench_edge::prove_closed_world(open_because)
             .ok_or_else(|| Rule::DynamicCode(open_because.unwrap_or_default().to_owned()))?;
         Ok(Snapshot::single(Proof::new(&proven, stamp)))

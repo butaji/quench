@@ -118,14 +118,20 @@ impl Operation<u64, ()> {
         run.advance(stage, frame, done.count())
     }
 
-    /// The only write in the body is an addition to its own left operand.
-    pub fn additive_recurrence(self) -> Option<(Register, Operand)> {
+    /// An addition to its own left operand can compose with its successor.
+    pub fn additive_update(self) -> Option<(Register, Operand)> {
         let Self::Number(NumberOperation::Arithmetic(row)) = self else {
             return None;
         };
-        row.right.constant_index()?;
         (row.operation == NumberArithmetic::Add && row.left.register_index()? == row.destination)
             .then_some((row.destination, row.right))
+    }
+
+    /// Repeating an update requires the same delta on every iteration.
+    pub fn additive_recurrence(self) -> Option<(Register, Operand)> {
+        let (sum, delta) = self.additive_update()?;
+        delta.constant_index()?;
+        Some((sum, delta))
     }
 
     /// Integer addition by a constant is monotone. Exact endpoints prove all

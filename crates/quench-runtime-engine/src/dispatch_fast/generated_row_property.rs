@@ -436,7 +436,13 @@ macro_rules! define_property_rows {
                             );
                             next!(script, r, following(ip), Carried::script_in(script, view))
                         } else {
-                            r.set(Register::from_raw(i.a), value);
+                            let destination = if const { crate::dispatch_fast::own_replaces_base(FLAG) } {
+                                debug_assert_eq!(i.a, i.b);
+                                i.b
+                            } else {
+                                i.a
+                            };
+                            r.set(Register::from_raw(destination), value);
                             if const { crate::dispatch_fast::math_site(FLAG) } {
                                 let resume =
                                     crate::dispatch_fast::native_calls::math_row_resume::<_, FLAG>(

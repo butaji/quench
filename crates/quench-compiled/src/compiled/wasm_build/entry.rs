@@ -19,16 +19,14 @@ fn entry_call_args(
     (context, base, length, args): (ir::Value, ir::Value, ir::Value, ir::Value),
     lanes: &[quench_runtime::staged::machine::Lane],
 ) -> Vec<ir::Value> {
-    let mut call_args = vec![context];
-    call_args.extend(memory.select(base, length));
-    call_args.extend(emitted_words::load_arguments(
+    let inputs = emitted_words::load_arguments(
         machine,
         MemFlagsData::trusted(),
         args,
         ENTRY_WORD_BYTES as i32,
         lanes,
-    ));
-    call_args
+    );
+    memory.arguments(context, base, length, inputs)
 }
 
 /// Calls the body of function `index` through its table entry with the entry's arguments, which it

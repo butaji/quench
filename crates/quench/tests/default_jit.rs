@@ -421,3 +421,30 @@ fn read_call_replaces_the_previous_return_count() {
     let (actual, _) = fixture_events(None, "read_return_count.lua");
     assert_eq!(actual, b"1\t42\n1\t43\n");
 }
+
+/// Only a read into its own base register may reuse the receiver index.
+/// Changing the layout and then invoking a getter must preserve both destinations.
+#[test]
+fn field_read_preserves_distinct_and_replacing_destinations() {
+    let source = r#"
+        let calls = 0;
+        function check(a, b, expected) {
+            const saved = b;
+            a = a.next;
+            const other = b.next;
+            if (a !== expected || other !== expected || b !== saved) throw Error("field result");
+        }
+        const target = { value: 42 };
+        const packed = { next: target };
+        const wide = { a: 1, b: 2, c: 3, next: target };
+        const getter = { get next() { calls++; return target; } };
+        for (const o of [packed, wide, getter, packed]) {
+            for (let i = 0; i < 1000; i++) check(o, o, target);
+        }
+        console.log(calls);
+    "#;
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (out, _) = traced(Command::new(env!("CARGO_BIN_EXE_quench")).args(flag).args(["-e", source]));
+        assert_eq!(out, b"2000\n", "{flag:?}");
+    }
+}
