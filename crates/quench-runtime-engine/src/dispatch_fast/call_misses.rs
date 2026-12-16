@@ -1,6 +1,6 @@
 //! Call misses: the slow paths of function, native and spread calls.
 
-use super::row_outcome::resolve_native_call_miss;
+use super::row_outcome::{resolve_host_leaf_call, resolve_native_call_miss};
 use super::*;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
 
@@ -292,6 +292,16 @@ pub(super) enum FrameCallArguments<'a> {
     Window(usize),
     /// Values the caller copied out, as an applied list's elements.
     List(&'a [Value]),
+}
+
+script_handler! {
+    /// A `Call` record linked to a leaf host function (`link_leaf_host_call`): the leaf's value
+    /// over the call's window, with no native resolution; any other callee takes
+    /// `native_call_miss`'s decision.
+    #[inline(never)]
+    pub(super) fn host_leaf_call_miss<>(cx, r, ip, i, view) {
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_host_leaf_call(cx, r, ip, i));
+    }
 }
 
 script_handler! {

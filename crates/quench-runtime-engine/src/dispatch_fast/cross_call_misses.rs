@@ -93,10 +93,33 @@ pub(super) fn resolved_call_form(
     Some(lane_row!(script_call_cross_miss))
 }
 
+/// Links a plain call site of a leaf host function (`Vm::linkable_leaf_host`) once: its record
+/// keeps the function's index in its call link, and its row calls the leaf directly
+/// (`host_leaf_call_miss`). A returning call or a forwarding record (`forward_return_window`)
+/// keeps the general native row.
+fn link_leaf_host_call(cx: *mut LaneContext, i: &LaneInstruction, callee: Value) -> Option<LaneRow> {
+    if i.mode != 0
+        || quench_runtime::staged::call_complete::concrete_returns_callee_completion(Register::from_raw(i.a))
+    {
+        return None;
+    }
+    let index = unsafe { vm(cx) }.linkable_leaf_host(callee)?;
+    i.call_link.set(index);
+    Some(protocol_handler::<
+        { quench_runtime::bytecode::index::CALL },
+        ACC_NONE,
+        { protocol_family::NATIVE_CALL | protocol_misses::native_call::HOST_LEAF as u16 },
+    >())
+}
+
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> LaneRow {
     if let Some((native, proof)) = proof::calls::native_callee(unsafe { vm(cx) }, callee) {
+        if let Some(handler) = link_leaf_host_call(cx, i, callee) {
+            requicken(cx, ip, handler, Why::quicken(proof));
+            return lane_row!(host_leaf_call_miss);
+        }
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(cx, ip, handler, Why::quicken(proof));
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.

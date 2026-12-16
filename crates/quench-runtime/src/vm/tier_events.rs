@@ -47,6 +47,8 @@ pub enum Event {
     OsrInlined,
     /// A body a leave retired: dropped for recompiling or declined.
     Retired,
+    /// A Wasm function invoked from the host returned from its native entry.
+    WasmReturned,
 }
 
 impl Event {
@@ -71,9 +73,10 @@ impl Event {
         Self::OsrExited,
         Self::OsrInlined,
         Self::Retired,
+        Self::WasmReturned,
     ];
     /// How many kinds there are.
-    pub const COUNT: usize = Self::Retired as usize + 1;
+    pub const COUNT: usize = Self::WasmReturned as usize + 1;
 
     /// How a run that ended at `exit` ended: completed, left at its own PC (its entry, or the
     /// stub of an entry cell that ran no body, included), inside an inlined call, into a
