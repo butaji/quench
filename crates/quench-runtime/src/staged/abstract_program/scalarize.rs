@@ -130,6 +130,7 @@ pub(super) fn unobserved(
     super::forward::fields(stage, program, context, solution);
     literal_reads(stage, solution);
     unread_literals(stage, solution);
+    super::observers::discard_private(stage, program, context, solution);
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only
