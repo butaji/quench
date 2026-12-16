@@ -93,16 +93,12 @@ const fn lane_count(indexed: &[&str], width: u32) -> u32 {
 /// The kernel table, one entry per operator in tag order, generated from the operator list.
 macro_rules! simd_kernels {
     ($($name:ident $([$lane:ident])? : $width:expr, $left:ident, $right:expr, $result:ident, $family:ident => |$a:ident, $b:ident, $l:ident| $body:expr;)*) => {
-        // One linked catalog in the runtime. A stencil cannot relocate against a static, so a stencil
-        // build reads the constant table and folds the entry its kernel indexes.
         impl SimdOperator {
             // Stencils must fold the selector without a relocation to the host catalog.
             #[cfg(stencil_build)]
             pub(crate) const KERNELS: &'static [SimdKernel] = &KERNEL_DATA;
             #[cfg(not(stencil_build))]
             pub(crate) const KERNELS: &'static [SimdKernel] = &SIMD_KERNELS;
-            #[cfg(stencil_build)]
-            pub(crate) const KERNELS: &'static [SimdKernel] = &SIMD_KERNEL_TABLE;
         }
 
         #[cfg(not(stencil_build))]
