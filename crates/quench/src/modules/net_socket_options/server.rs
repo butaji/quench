@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn initialize_server(
     context: &mut NativeContext<'_>,
@@ -123,14 +124,12 @@ fn store_block_list(
     let constructor = get(context, module, "BlockList")?;
     let predicate = get(context, constructor, "isBlockList")?;
     let valid = context.call_rooted(predicate, constructor, &[block])?;
-    if !context.truthy_rooted(valid)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
+    ensure(!context.truthy_rooted(valid)?, || super::super::util_shared_vm::argument_type_error(
             context,
             block,
             "options.blockList",
             "net.BlockList",
-        )?);
-    }
+        )?)?;
     let key = context.string_rooted("blockList");
     context.set_property_rooted(server, key, block, server)?;
     Ok(())

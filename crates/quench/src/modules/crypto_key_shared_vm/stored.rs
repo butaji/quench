@@ -1,6 +1,7 @@
 //! A stored key's own methods: its type, and the material of its secret, asymmetric or bytes record.
 use super::dispatch::Call;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A stored key's own method: its type, or the material held by its secret or bytes record.
 pub(super) fn stored_key_method(
@@ -9,9 +10,9 @@ pub(super) fn stored_key_method(
     op: &str,
 ) -> Result<RootId, RootedError> {
     let value = lookup(c, call.state, "handles", call.receiver)?;
-    if !c.is_object_rooted(value)? {
-        return Err(fail(c, "Invalid key handle"));
-    }
+    ensure(!c.is_object_rooted(value)?, || {
+        fail(c, "Invalid key handle")
+    })?;
     if op == "getKeyType" {
         return get(c, value, "type");
     }
@@ -96,9 +97,9 @@ fn bytes_equals(
     bytes: &[u8],
 ) -> Result<RootId, RootedError> {
     let other = lookup(c, call.state, "handles", call.arg)?;
-    if !c.is_object_rooted(other)? {
-        return Err(fail(c, "Invalid key handle"));
-    }
+    ensure(!c.is_object_rooted(other)?, || {
+        fail(c, "Invalid key handle")
+    })?;
     let kind = get(c, value, "type")?;
     let kind = c.to_number(kind)?;
     let other_kind = get(c, other, "type")?;

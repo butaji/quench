@@ -1,6 +1,7 @@
 //! Shared digest authority for the OpenSSL >=3 native backend.
 //! Fetched Md owns EVP_MD throughout all MdCtx operations. No pointer is
 //! disguised as a static MessageDigest, and no algorithm-name table is used.
+use crate::modules::node_errors_shared_vm::ensure;
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, hash::MessageDigest, md::Md, md_ctx::MdCtx, pkey::PKey};
 use openssl_sys::EVP_MD;
@@ -172,12 +173,12 @@ impl Digest {
     pub fn hash(&self, input: &[u8], output_length: Option<usize>) -> Result<Vec<u8>, DigestError> {
         let expected = self.size();
         let size = output_length.unwrap_or(expected);
-        if !self.is_xof() && size != expected {
-            return Err(DigestError::InvalidLength {
+        ensure(!(self.is_xof() && size != expected), || {
+            DigestError::InvalidLength {
                 expected,
                 actual: size,
-            });
-        }
+            }
+        })?;
         let mut output = Vec::new();
         output
             .try_reserve_exact(size)

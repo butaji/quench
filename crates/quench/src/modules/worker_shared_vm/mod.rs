@@ -48,6 +48,7 @@ use std::sync::Arc;
 pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Whether a port delivers messages. A port starts when it is listened to and stays started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -249,12 +250,10 @@ fn validate_transfer_ports(
             .ports
             .get(*id)
             .is_some_and(|port| port.liveness.is_open());
-        if !usable {
-            return Err(data_clone_error(
+        ensure(!usable, || data_clone_error(
                 c,
                 "MessagePort in transfer list is already detached",
-            ));
-        }
+            ))?;
     }
     Ok(())
 }

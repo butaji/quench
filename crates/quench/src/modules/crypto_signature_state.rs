@@ -7,6 +7,7 @@ use super::{
     crypto_digest_state::HashState,
 };
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 #[derive(Debug)]
 pub(crate) enum Error {
     UnknownDigest,
@@ -40,11 +41,9 @@ impl State {
     }
     pub(crate) fn update(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let context = self.context.as_mut().ok_or(Error::NotInitialized)?;
-        if !context.update(bytes)? {
-            return Err(Error::Digest(DigestError::OpenSsl(
+        ensure(!context.update(bytes)?, || Error::Digest(DigestError::OpenSsl(
                 openssl::error::ErrorStack::get(),
-            )));
-        }
+            )))?;
         Ok(())
     }
     fn consume(&mut self, key: &OwnedKey) -> Result<(Arc<Digest>, Vec<u8>), Error> {

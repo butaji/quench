@@ -4,6 +4,7 @@
 use super::*;
 use crate::modules::http2_shared_vm::{get_slot, strict_single_values, throw, Slot};
 use crate::modules::js::put;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A request head: the headers as given or defaulted, the fields to send and the values
 /// the stream's origin and payload default read.
@@ -108,12 +109,8 @@ fn check_connect(
     if is_undefined(c, authority) {
         return Err(throw(c, Fault::ConnectAuthority, &[]));
     }
-    if !is_undefined(c, scheme) {
-        return Err(throw(c, Fault::ConnectScheme, &[]));
-    }
-    if !is_undefined(c, path) {
-        return Err(throw(c, Fault::ConnectPath, &[]));
-    }
+    ensure(!is_undefined(c, scheme), || throw(c, Fault::ConnectScheme, &[]))?;
+    ensure(!is_undefined(c, path), || throw(c, Fault::ConnectPath, &[]))?;
     Ok(())
 }
 

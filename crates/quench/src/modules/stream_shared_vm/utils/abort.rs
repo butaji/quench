@@ -3,6 +3,7 @@
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
     let global = c.global_root()?;
@@ -30,14 +31,12 @@ fn is_signal_shaped(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedE
 
 /// `addAbortSignal(signal, stream)`, validated.
 pub(crate) fn add_abort_signal(c: &mut Context<'_>, signal: RootId, stream: RootId) -> Outcome {
-    if !is_signal_shaped(c, signal)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!is_signal_shaped(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
             c,
             signal,
             "signal",
             "AbortSignal",
-        )?);
-    }
+        )?)?;
     if !is_node_stream(c, stream)? && !is_web_stream(c, stream)? {
         let error = errors::invalid_argument_type(
             c,

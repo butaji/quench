@@ -2,6 +2,7 @@
 //! names for one operation, and the dictionary members each algorithm reads from it.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The operations an algorithm is normalized for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,9 +67,7 @@ fn algorithm_name(c: &mut Context<'_>, value: RootId) -> Result<(String, RootId)
         put(c, dictionary, "name", value)?;
         return Ok((name, dictionary));
     }
-    if !c.is_object_rooted(value)? {
-        return Err(unrecognized(c));
-    }
+    ensure(!c.is_object_rooted(value)?, || unrecognized(c))?;
     let name = get(c, value, "name")?;
     if is_undefined(c, name) {
         return Err(missing_member(c, "Algorithm", "name"));

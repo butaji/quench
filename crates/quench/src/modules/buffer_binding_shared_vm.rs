@@ -33,6 +33,7 @@ pub(crate) use text::{
     string_length_utf8, ucs2_slice, ucs2_write, utf8_slice, utf8_write,
 };
 use text::{decode_slice, encoded_string};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `kMaxLength`: v8::TypedArray::kMaxByteLength on 64-bit hosts, the largest integer
 /// a double represents exactly.
@@ -86,14 +87,12 @@ const INDEX_OF_NUMBER_END_ARG: usize = 4;
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
-    if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
-        return Err(throw_plain_coded(
+    ensure(!c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "argument must be a buffer",
-        ));
-    }
+        ))?;
     Ok(byte_length(c, value))
 }
 

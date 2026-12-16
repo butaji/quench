@@ -1,6 +1,7 @@
 //! AES and ChaCha20-Poly1305 cipher jobs: the constructors and the OpenSSL cipher work.
 use super::requests::AesRequest;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use openssl::symm::{Cipher, Crypter, Mode};
 use std::ops::RangeInclusive;
 
@@ -206,9 +207,10 @@ fn aes_key_wrap(request: AesRequest) -> Result<Vec<u8>, openssl::error::ErrorSta
     } else {
         input_blocks.saturating_sub(1)
     };
-    if !request.data.len().is_multiple_of(WRAP_HALF) || n < WRAP_MIN_HALVES {
-        return Err(openssl::error::ErrorStack::get());
-    }
+    ensure(
+        !(request.data.len().is_multiple_of(WRAP_HALF) || n < WRAP_MIN_HALVES),
+        || openssl::error::ErrorStack::get(),
+    )?;
     let halves = request.data.as_chunks::<WRAP_HALF>().0.to_vec();
     if request.encrypt {
         wrap_key(cipher, &request.key, halves, n)

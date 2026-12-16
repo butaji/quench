@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Argument slots of the stream operations: the callback of a write or destroy, the encoding
 /// of a chunk, and the flag that says a chunk was already accounted.
@@ -149,9 +150,7 @@ fn queue_write_callback(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    if !state.borrow().net.sockets.contains_key(id) {
-        return Err(RootedError::host("socket is closed"));
-    }
+    ensure(!state.borrow().net.sockets.contains_key(id), || RootedError::host("socket is closed"))?;
     let callback = context.retain(callback)?;
     state
         .borrow_mut()

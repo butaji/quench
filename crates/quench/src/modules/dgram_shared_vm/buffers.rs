@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) const BUFFER_TYPES: &str =
     "of type string or an instance of Buffer, TypedArray, or DataView";
@@ -93,16 +94,14 @@ pub(super) fn buffer_list(
             let class = buffer_class(c)?;
             return Ok(Some(vec![call_method(c, class, "from", &[buffer])?]));
         }
-        if !is_view(c, buffer) {
-            return Err(
-                crate::modules::util_shared_vm::argument_type_error_with_expected(
-                    c,
-                    buffer,
-                    "buffer",
-                    BUFFER_TYPES,
-                )?,
-            );
-        }
+        ensure(!is_view(c, buffer), || {
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                buffer,
+                "buffer",
+                BUFFER_TYPES,
+            )?
+        })?;
         return Ok(Some(vec![buffer]));
     }
     let mut list = Vec::new();

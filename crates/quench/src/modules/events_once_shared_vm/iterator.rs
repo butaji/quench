@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
 use crate::modules::pull_queue::{Flow, PullQueue, field as queue_field};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -184,14 +185,12 @@ pub(crate) fn on_throw(
     let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
-    if !c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!(c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?), || crate::modules::util_shared_vm::argument_type_error(
             c,
             error,
             "EventEmitter.AsyncIterator",
             "Error",
-        )?);
-    }
+        )?)?;
     state_queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }

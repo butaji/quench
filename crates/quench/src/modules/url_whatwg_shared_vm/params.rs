@@ -2,6 +2,7 @@
 //! and the list-editing methods (`append`, `set`, `sort`, ...).
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::RootedIterator;
 
@@ -180,14 +181,14 @@ fn iterable_pairs(
     method: RootId,
     iterator_key: RootId,
 ) -> Result<Pairs, RootedError> {
-    if !c.is_callable_rooted(method)? {
-        return Err(throw_coded(
+    ensure(!c.is_callable_rooted(method)?, || {
+        throw_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::ARG_NOT_ITERABLE,
             "Query pairs must be iterable",
-        ));
-    }
+        )
+    })?;
     let iterator = c.iterator_rooted(init)?;
     let mut pairs = Pairs::new();
     while let Some(pair) = c.iterator_step_rooted(&iterator)? {
@@ -264,9 +265,7 @@ fn pair_elements(
         let method = c.get_property_rooted(pair, iterator_key)?;
         c.is_callable_rooted(method)?
     };
-    if !iterable {
-        return Err(invalid_tuple(c)?);
-    }
+    ensure(!iterable, || invalid_tuple(c)?)?;
     let iterator = c.iterator_rooted(pair)?;
     let mut elements = Vec::new();
     while let Some(element) = c.iterator_step_rooted(&iterator)? {

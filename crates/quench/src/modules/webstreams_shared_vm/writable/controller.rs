@@ -3,6 +3,7 @@
 
 use super::stream::*;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn controller_write(
     c: &mut Context<'_>,
@@ -234,9 +235,9 @@ pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let sink = dictionary(c, args, 0, "sink", Dictionary::Objects)?;
     let strategy = dictionary(c, args, 1, "strategy", Dictionary::ObjectsAndNull)?;
     let kind = optional(c, sink, "type")?;
-    if !is_undefined(c, kind) {
-        return Err(throw(c, WebError::ArgValueRange("type", kind)));
-    }
+    ensure(!is_undefined(c, kind), || {
+        throw(c, WebError::ArgValueRange("type", kind))
+    })?;
     let stream = initialize_stream(c, this)?;
     let nop = function(c, Member::Nop, "", &[])?;
     set_error_function(c, this, nop)?;

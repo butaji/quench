@@ -4,6 +4,7 @@
 use super::handshake::connect;
 use super::*;
 use crate::modules::http_protocol::is_token;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::webstreams_shared_vm::record;
 
 /// The requested subprotocols: a string or a sequence of strings, distinct tokens.
@@ -26,13 +27,10 @@ fn protocols(c: &mut Context<'_>, value: RootId) -> Result<Vec<String>, RootedEr
             .iter()
             .any(|seen| seen.eq_ignore_ascii_case(protocol))
     });
-    if !distinct || !list.iter().all(|protocol| is_token(protocol)) {
-        return Err(dom_exception(
-            c,
-            "Invalid Sec-WebSocket-Protocol value",
-            "SyntaxError",
-        ));
-    }
+    ensure(
+        !(distinct || !list.iter().all(|protocol| is_token(protocol))),
+        || dom_exception(c, "Invalid Sec-WebSocket-Protocol value", "SyntaxError"),
+    )?;
     Ok(list)
 }
 
@@ -53,13 +51,13 @@ fn socket_url(c: &mut Context<'_>, value: RootId) -> Result<url::Url, RootedErro
         url = url::Url::parse(&rewritten)
             .map_err(|_| RootedError::host("rewritten WebSocket URL no longer parses"))?;
     }
-    if !matches!(url.scheme(), "ws" | "wss") {
-        return Err(dom_exception(
+    ensure(!matches!(url.scheme(), "ws" | "wss"), || {
+        dom_exception(
             c,
             &format!("Expected a ws: or wss: protocol, got {}:", url.scheme()),
             "SyntaxError",
-        ));
-    }
+        )
+    })?;
     if url.fragment().is_some() || text.contains('#') {
         return Err(dom_exception(c, "Got fragment", "SyntaxError"));
     }

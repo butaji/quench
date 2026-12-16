@@ -4,6 +4,7 @@
 #![cfg(unix)]
 use super::handle_state::RefState;
 use super::unix_rights::{self as rights, PendingHandle};
+use crate::modules::node_errors_shared_vm::ensure;
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
@@ -101,9 +102,9 @@ impl<T> Pipe<T> {
     /// Try ordinary bytes before allocating a native request, as StreamBase does.
     /// A queued write owns ordering; only its front may touch the kernel.
     pub(crate) fn try_write(&self, bytes: &[u8]) -> io::Result<usize> {
-        if !matches!(self.phase, Phase::Open(_)) {
-            return Err(io::Error::from_raw_os_error(libc::EPIPE));
-        }
+        ensure(!matches!(self.phase, Phase::Open(_)), || {
+            io::Error::from_raw_os_error(libc::EPIPE)
+        })?;
         if !self.writes.is_empty() || bytes.is_empty() {
             return Ok(0);
         }
@@ -123,9 +124,9 @@ impl<T> Pipe<T> {
         handle: Option<OwnedFd>,
         request: T,
     ) -> Result<(), (T, io::Error)> {
-        if !matches!(self.phase, Phase::Open(_)) {
-            return Err((request, io::Error::from_raw_os_error(libc::EPIPE)));
-        }
+        ensure(!matches!(self.phase, Phase::Open(_)), || {
+            (request, io::Error::from_raw_os_error(libc::EPIPE))
+        })?;
         if bytes.is_empty() && handle.is_some() {
             return Err((
                 request,

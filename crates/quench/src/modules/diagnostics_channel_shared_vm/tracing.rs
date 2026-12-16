@@ -3,6 +3,7 @@
 use super::*;
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `tracingChannel(nameOrChannels)`: `new TracingChannel(nameOrChannels)`.
 pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -45,14 +46,14 @@ fn event_channel(
             && !is_nullish(c, source) =>
         {
             let channel = get(c, source, event)?;
-            if !is_channel(c, channel)? {
-                return Err(crate::modules::util_shared_vm::argument_type_error(
+            ensure(!is_channel(c, channel)?, || {
+                crate::modules::util_shared_vm::argument_type_error(
                     c,
                     channel,
                     &format!("nameOrChannels.{event}"),
                     "Channel",
-                )?);
-            }
+                )?
+            })?;
             Ok(channel)
         }
         None => Err(

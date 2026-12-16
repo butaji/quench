@@ -23,14 +23,26 @@ pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> quench_runtime::
     }
 }
 
+/// Refuses a snapshot unless `quiescent(state)` holds of the whole state.
+pub(crate) fn require_quiescent_of<T>(
+    state: &T,
+    quiescent: impl FnOnce(&T) -> bool,
+    what: &str,
+) -> quench_runtime::snapshot::SnapshotResult<()> {
+    require_quiescent(quiescent(state), what)
+}
+
 /// Snapshot methods for a state written field by field. Each `quiescent` clause must hold at
-/// the snapshot point, checked in order, each with its own error text. Each `snapped` field is
-/// written, and restored, by its `Snap`, in order; each `cleared` field is emptied on restore.
-/// Any other field is the restoring process's own; `field: _` names a field the snapshot skips.
+/// the snapshot point, checked in order, each with its own error text; `quiescent_with` takes
+/// a predicate over the whole state instead, and follows the `quiescent` clauses. Each `snapped`
+/// field is written, and restored, by its `Snap`, in order; each `cleared` field is emptied on
+/// restore. Any other field is the restoring process's own; `field: _` names a field the
+/// snapshot skips.
 macro_rules! snap_fields {
     (
         $ty:ty { $($(#[$field_attr:meta])* $field:ident $(: $skipped:tt)?),* $(,)? }
         $($(#[$clause_attr:meta])* quiescent($quiescent:expr, $what:literal))*
+        $(quiescent_with($with:expr, $with_what:literal))*
         $(snapped($($snapped:ident),* $(,)?))?
         $(cleared($($cleared:ident),* $(,)?))?
     ) => {
@@ -41,6 +53,7 @@ macro_rules! snap_fields {
             ) -> quench_runtime::snapshot::SnapshotResult<()> {
                 let Self { $($(#[$field_attr])* $field $(: $skipped)?),* } = self;
                 $($(#[$clause_attr])* $crate::host::startup_snapshot::require_quiescent($quiescent, $what)?;)*
+                $($crate::host::startup_snapshot::require_quiescent_of(self, $with, $with_what)?;)*
                 $($(quench_runtime::snapshot::Snap::snap($snapped, _writer)?;)*)?
                 Ok(())
             }

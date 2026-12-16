@@ -32,6 +32,7 @@ pub(crate) use transfer::{encoding_slice, to_json};
 use bytes::{compare_ranges, copy_into, copy_view_bytes, search_operands};
 use construct::{alloc_filled, from, show_flagged_deprecation};
 use transfer::{decode_range, encoding_data, encoding_write_units, fill_buffer, write_string};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
 pub(crate) const MAX_LENGTH: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
@@ -187,13 +188,11 @@ fn zeroed(c: &mut Context<'_>, size: usize) -> Result<RootId, RootedError> {
 /// `validateNumber(size, 'size', 0, kMaxLength)`.
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
-    if !(0.0..=MAX_LENGTH).contains(&number) {
-        return Err(out_of_range(
+    ensure(!(0.0..=MAX_LENGTH).contains(&number), || out_of_range(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            size, Decoration::Shown));
-    }
+            size, Decoration::Shown))?;
     Ok(number as usize)
 }
 
@@ -324,9 +323,7 @@ pub(crate) fn compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
-    if !is_uint8_array(c, target)? {
-        return Err(not_a_buffer(c, target, "target")?);
-    }
+    ensure(!is_uint8_array(c, target)?, || not_a_buffer(c, target, "target")?)?;
     let missing = c.undefined();
     if args.len() <= 1 {
         return binding::compare(c, missing, &[this, target]);

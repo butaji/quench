@@ -3,6 +3,7 @@
 use super::*;
 use crate::host::shared_vm::operation;
 use crate::modules::js::THIRD_ARGUMENT;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`.
@@ -198,16 +199,17 @@ fn chunk_bytes(
     if context.string_text(chunk)?.is_some() {
         return crate::modules::buffer_shared_vm::encode_bytes(context, chunk, encoding);
     }
-    if !context.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)? {
-        return Err(
+    ensure(
+        !context.has_builtin_brand_rooted(chunk, quench_runtime::BuiltinBrand::ArrayBufferView)?,
+        || {
             super::super::util_shared_vm::argument_type_error_with_expected(
                 context,
                 chunk,
                 "chunk",
                 "of type string or an instance of Buffer, TypedArray, or DataView",
-            )?,
-        );
-    }
+            )?
+        },
+    )?;
     context
         .view_bytes_rooted(chunk)
         .ok_or_else(|| RootedError::host("process stream byte view unavailable"))

@@ -8,6 +8,7 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, get, memo};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `mock.method(object, name, implementation)`: the position of the implementation.
 const IMPLEMENTATION_ARGUMENT: usize = 2;
@@ -175,11 +176,9 @@ pub(crate) fn method_mock(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let object = args.first().copied().unwrap_or(undefined);
-    if !c.is_object_rooted(object)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!c.is_object_rooted(object)?, || crate::modules::util_shared_vm::argument_type_error(
             c, object, "object", "object",
-        )?);
-    }
+        )?)?;
     let key = args.get(1).copied().unwrap_or(undefined);
     let descriptor = property_descriptor(c, object, key, undefined)?;
     let original = if c.is_object_rooted(descriptor)? {
@@ -187,14 +186,12 @@ pub(crate) fn method_mock(
     } else {
         undefined
     };
-    if !c.is_callable_rooted(original)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(
+    ensure(!c.is_callable_rooted(original)?, || crate::modules::util_shared_vm::argument_value_error(
             c,
             key,
             "methodName",
             "must be a method",
-        )?);
-    }
+        )?)?;
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
     let replacement = replacement_descriptor(c, descriptor, mock)?;
