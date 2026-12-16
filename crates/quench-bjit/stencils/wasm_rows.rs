@@ -198,9 +198,9 @@ unsafe fn simd_lane_row<const K: u8, const OP: u32>(s: S) -> Out {
 unsafe fn simd_more_arith_row<const K: u8, const OP: u32>(s: S) -> Out {
     unsafe {
         match K {
-            SIMD_MORE_BINARY => simd_more::binary::<OP>(s),
-            SIMD_MORE_COMPARE => simd_more::compare::<OP>(s),
-            SIMD_MORE_FLOAT => simd_more::float::<OP>(s),
+            SIMD_MORE_BINARY => simd::binary::<OP>(s),
+            SIMD_MORE_COMPARE => simd::binary::<OP>(s),
+            SIMD_MORE_FLOAT => simd::binary::<OP>(s),
             SIMD_MORE_SHIFT => simd_more::shift::<OP>(s),
             SIMD_MORE_TEST => simd_more::test::<OP>(s),
             _ => simd_more_width_row::<K, OP>(s),
@@ -214,10 +214,10 @@ unsafe fn simd_more_arith_row<const K: u8, const OP: u32>(s: S) -> Out {
 unsafe fn simd_more_width_row<const K: u8, const OP: u32>(s: S) -> Out {
     unsafe {
         match K {
-            SIMD_MORE_UNARY => simd_more::unary::<OP>(s),
-            SIMD_MORE_WIDEN => simd_more::widen::<OP>(s),
-            SIMD_MORE_WIDE => simd_more::wide::<OP>(s),
-            SIMD_MORE_CONVERT => simd_more::convert::<OP>(s),
+            SIMD_MORE_UNARY => simd::unary::<OP>(s),
+            SIMD_MORE_WIDEN => simd::unary::<OP>(s),
+            SIMD_MORE_WIDE => simd::binary::<OP>(s),
+            SIMD_MORE_CONVERT => simd::unary::<OP>(s),
             SIMD_MORE_LOAD => simd_more::load::<OP>(s),
             _ => Out::Taken(s),
         }
