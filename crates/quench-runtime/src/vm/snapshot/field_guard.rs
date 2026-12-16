@@ -165,7 +165,6 @@ macro_rules! vm_field_guard {
                 roots: _,
                 prepared_roots: _,
                 registers: _,
-                pending_row: _,
                 context: _,
                 field_entries: _,
                 program: _,

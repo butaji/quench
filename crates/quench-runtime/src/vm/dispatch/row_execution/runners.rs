@@ -198,7 +198,7 @@ impl Vm {
         }
     }
 
-    /// `Runner::Value`: a call-out row the interpreter's stage answers in place (`staged_value_step`). A record
+    /// `Runner::Value`: a call-out row the interpreter's stage answers in place (`staged_row_step`). A record
     /// that returns its result (`CallRest` ending an arrow's expression body) completes the frame with it: the
     /// compiler emits no `Return` after it.
     fn run_value_record(
@@ -210,7 +210,7 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         let site = self.frame_call_site(f, *pc);
         let (plain, returning) = i.split_return();
-        self.staged_value_step(p, site, plain)?;
+        self.staged_row_step(p, site, plain)?;
         if returning {
             return Ok(StepResult::Return(self.read(f, plain.result_register())));
         }
