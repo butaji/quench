@@ -5,6 +5,10 @@
 //! primitive with known arguments runs at specialization time); nothing else about a
 //! primitive is special. Groups: words, memory, terms, facts, rules, and the printer hook.
 //! Continuation capture and resume are the `reset`/`shift` forms of `eval`.
+//!
+//! A row body is written once. Rows that compute values are generic over `Domain` and run in
+//! both worlds (`Prim::run` on terms, `Prim::word` on words); rows that read the term store's
+//! facts, rules, globals or printers stay term-only (`kernel/term_rows.rs`) and have no word row.
 
 // The machine half of the kernel: what printed (residual) code runs on. One frame and one
 // calling convention for every printer, the entry cells blocks are entered through, the
@@ -16,6 +20,7 @@ pub mod cost;
 pub mod frame;
 pub mod print;
 pub mod run;
+mod term_rows;
 
 pub use abi::{BlockId, Code, Exit, Next, Word};
 pub use cells::{Cells, Dep, EntryCell};
@@ -26,9 +31,13 @@ pub use print::{Base, Built, Cost, Depth, Ladder};
 pub use run::{Executor, Run};
 
 use crate::fact::Facts;
-use crate::rule::{Rule, Rules};
-use crate::term::{Node, Store, Sym, T};
+use crate::heap::Heap;
+use crate::repr::word::Boxed;
+use crate::rule::Rules;
+use crate::rows;
+use crate::term::{Store, Sym, T};
 use crate::words;
+use term_rows as tr;
 
 /// What a primitive may do besides computing its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,17 +50,34 @@ pub enum Effect {
     Emit,
 }
 
+/// A fault, carrying the offending value of its world (terms by default).
 #[derive(Debug, PartialEq, Eq)]
-pub enum Fault {
-    Type(&'static str, T),
+pub enum Fault<V = T> {
+    Type(&'static str, V),
     Arity(&'static str),
-    Unbound(T),
-    NotCallable(T),
-    Bounds(T),
-    Syntax(T),
+    Unbound(V),
+    NotCallable(V),
+    Bounds(V),
+    Syntax(V),
     NoReset,
     /// Raised by the DSL with `fail!`.
-    User(T),
+    User(V),
+}
+
+impl<V> Fault<V> {
+    /// The same fault over another world's values.
+    pub fn map<W>(self, mut f: impl FnMut(V) -> W) -> Fault<W> {
+        match self {
+            Self::Type(kind, v) => Fault::Type(kind, f(v)),
+            Self::Arity(name) => Fault::Arity(name),
+            Self::Unbound(v) => Fault::Unbound(f(v)),
+            Self::NotCallable(v) => Fault::NotCallable(f(v)),
+            Self::Bounds(v) => Fault::Bounds(f(v)),
+            Self::Syntax(v) => Fault::Syntax(f(v)),
+            Self::NoReset => Fault::NoReset,
+            Self::User(v) => Fault::User(f(v)),
+        }
+    }
 }
 
 /// The kernel state every primitive and `eval` work on.
@@ -70,7 +96,11 @@ pub struct Machine {
     pub out: Vec<u8>,
 }
 
+/// A row on terms.
 pub type PrimFn = fn(&mut Machine, &[T]) -> Result<T, Fault>;
+
+/// A row on words.
+pub type WordFn = fn(&mut Heap, &[Boxed]) -> Result<Boxed, Fault<Boxed>>;
 
 pub struct Prim {
     pub name: &'static str,
@@ -79,118 +109,102 @@ pub struct Prim {
     pub effect: Effect,
     /// The result's type fact, in the `type` lattice.
     pub result: &'static str,
+    /// The row on terms (used by `eval`).
     pub run: PrimFn,
+    /// The row on words; `None` when the row only makes sense on terms.
+    pub word: Option<WordFn>,
 }
 
-const fn prim(name: &'static str, arity: Option<usize>, effect: Effect, result: &'static str, run: PrimFn) -> Prim {
-    Prim { name, arity, effect, result, run }
+/// A row both worlds run: `$m::$f` is generic over `Domain`, instantiated for terms and words.
+macro_rules! shared {
+    ($name:literal, $arity:expr, $effect:expr, $result:literal, $m:ident::$f:ident) => {
+        Prim {
+            name: $name,
+            arity: $arity,
+            effect: $effect,
+            result: $result,
+            run: $m::$f::<Machine>,
+            word: Some($m::$f::<Heap>),
+        }
+    };
+}
+
+/// A row on terms only.
+macro_rules! term_only {
+    ($name:literal, $arity:expr, $effect:expr, $result:literal, $run:expr) => {
+        Prim { name: $name, arity: $arity, effect: $effect, result: $result, run: $run, word: None }
+    };
 }
 
 use Effect::{Alloc, Emit, Fact as Facty, Pure, Read, Write};
 
 /// The kernel table.
 pub static PRIMS: &[Prim] = &[
-    prim("+", Some(2), Pure, "num", |m, a| arith(m, a, i64::wrapping_add, |x, y| x + y)),
-    prim("-", Some(2), Pure, "num", |m, a| arith(m, a, i64::wrapping_sub, |x, y| x - y)),
-    prim("*", Some(2), Pure, "num", |m, a| arith(m, a, i64::wrapping_mul, |x, y| x * y)),
-    prim("/", Some(2), Pure, "num", div),
-    prim("rem", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| x.checked_rem(y))),
-    prim("band", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| Some(x & y))),
-    prim("bor", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| Some(x | y))),
-    prim("bxor", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| Some(x ^ y))),
-    prim("shl", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| Some(x.wrapping_shl(y as u32)))),
-    prim("shr", Some(2), Pure, "int", |m, a| int2(m, a, |x, y| Some(x.wrapping_shr(y as u32)))),
-    prim("<", Some(2), Pure, "bool", |m, a| compare(m, a, |o| o.is_lt())),
-    prim("<=", Some(2), Pure, "bool", |m, a| compare(m, a, |o| o.is_le())),
-    prim("eq", Some(2), Pure, "bool", |m, a| Ok(truth(m, a[0] == a[1]))),
-    prim("int?", Some(1), Pure, "bool", |m, a| Ok(truth(m, matches!(m.store.node(a[0]), Node::Int(_))))),
-    prim("f64?", Some(1), Pure, "bool", |m, a| Ok(truth(m, matches!(m.store.node(a[0]), Node::F64(_))))),
-    prim("sym?", Some(1), Pure, "bool", |m, a| Ok(truth(m, matches!(m.store.node(a[0]), Node::Sym(_))))),
-    prim("list?", Some(1), Pure, "bool", |m, a| Ok(truth(m, matches!(m.store.node(a[0]), Node::List(_))))),
-    prim("list", None, Pure, "list", |m, a| Ok(m.store.list(a))),
-    prim("len", Some(1), Pure, "int", |m, a| Ok(m.store.int(items(m, a[0])?.len() as i64))),
-    prim("item", Some(2), Pure, "any", item),
-    prim("slice", Some(3), Pure, "list", slice),
-    prim("concat", Some(2), Pure, "list", concat),
-    prim("alloc", Some(1), Alloc, "int", alloc),
-    prim("load", Some(2), Read, "any", load),
-    prim("store!", Some(3), Write, "any", store_cell),
-    prim("cell-len", Some(1), Read, "int", |m, a| { let addr = index(m, a[0], a[0], m.heap.len())?; Ok(m.store.int(m.heap[addr].len() as i64)) }),
-    prim("cell->list", Some(3), Read, "list", cell_list),
-    prim("term-id", Some(1), Pure, "int", |m, a| Ok(m.store.int(i64::from(a[0].0)))),
-    prim("global", Some(1), Read, "list", global),
-    prim("try-prim", Some(2), Pure, "list", try_prim),
-    prim("join", Some(3), Pure, "any", |m, a| { let k = sym(m, a[0])?; Ok(m.facts.join(&mut m.store, k, a[1], a[2])) }),
-    prim("leq", Some(3), Pure, "bool", |m, a| { let k = sym(m, a[0])?; let b = m.facts.leq(&mut m.store, k, a[1], a[2]); Ok(truth(m, b)) }),
-    prim("fact", Some(2), Read, "any", |m, a| Ok(m.facts.get(a[0], sym(m, a[1])?).unwrap_or(m.store.nil))),
-    prim("assert!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; Ok(m.facts.assert(&mut m.store, a[0], k, a[2])) }),
-    prim("depend!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[1])?; m.facts.depend((a[0], k), a[2]); Ok(a[2]) }),
-    prim("retire!", Some(1), Facty, "any", |m, a| { m.facts.retire(a[0]); Ok(a[0]) }),
-    prim("retired?", Some(1), Read, "bool", |m, a| Ok(truth(m, m.facts.is_retired(a[0])))),
-    prim("lattice!", Some(3), Facty, "any", |m, a| { let k = sym(m, a[0])?; m.facts.declare(k, a[1], a[2]); Ok(a[1]) }),
-    prim("rule!", Some(1), Facty, "any", |m, a| { let r = Rule::parse(&m.store, a[0]).map_err(|e| Fault::Syntax(e.0))?; m.rules.add(r); Ok(a[0]) }),
-    prim("rewrite", Some(2), Pure, "any", rewrite),
-    prim("emit!", Some(2), Emit, "any", |m, a| { m.emitted.push((a[0], a[1])); Ok(a[1]) }),
-    prim("out!", Some(1), Emit, "bytes", words::out),
-    prim("fail!", Some(1), Emit, "any", |_, a| Err(Fault::User(a[0]))),
-    prim("prim-info", Some(1), Pure, "list", prim_info),
-    prim("bytes?", Some(1), Pure, "bool", words::is_bytes),
-    prim("bytes-len", Some(1), Pure, "int", words::len),
-    prim("byte-at", Some(2), Pure, "int", words::byte_at),
-    prim("byte->bytes", Some(1), Pure, "bytes", words::from_byte),
-    prim("bytes-concat", Some(2), Pure, "bytes", words::concat),
-    prim("bytes-slice", Some(3), Pure, "bytes", words::slice),
-    prim("bytes<", Some(2), Pure, "bool", words::less),
-    prim("num->bytes", Some(1), Pure, "bytes", words::num_to_bytes),
-    prim("bytes->num", Some(1), Pure, "num", words::bytes_to_num),
-    prim("sym->bytes", Some(1), Pure, "bytes", words::sym_to_bytes),
-    prim("bytes->sym", Some(1), Pure, "sym", words::bytes_to_sym),
-    prim("f64", Some(1), Pure, "f64", words::to_f64),
-    prim("int", Some(1), Pure, "int", words::to_int),
-    prim("floor", Some(1), Pure, "f64", words::floor),
-    prim("sqrt", Some(1), Pure, "f64", words::sqrt),
-    prim("pow", Some(2), Pure, "f64", words::pow),
-    prim("sin", Some(1), Pure, "f64", words::sin),
-    prim("cos", Some(1), Pure, "f64", words::cos),
-    prim("f64-fixed", Some(2), Pure, "bytes", words::fixed),
-    prim("f64-exp", Some(2), Pure, "bytes", words::exp_form),
+    shared!("+", Some(2), Pure, "num", rows::add),
+    shared!("-", Some(2), Pure, "num", rows::sub),
+    shared!("*", Some(2), Pure, "num", rows::mul),
+    shared!("/", Some(2), Pure, "num", rows::div),
+    shared!("rem", Some(2), Pure, "int", rows::rem),
+    shared!("band", Some(2), Pure, "int", rows::band),
+    shared!("bor", Some(2), Pure, "int", rows::bor),
+    shared!("bxor", Some(2), Pure, "int", rows::bxor),
+    shared!("shl", Some(2), Pure, "int", rows::shl),
+    shared!("shr", Some(2), Pure, "int", rows::shr),
+    shared!("<", Some(2), Pure, "bool", rows::lt),
+    shared!("<=", Some(2), Pure, "bool", rows::le),
+    shared!("eq", Some(2), Pure, "bool", rows::equal),
+    shared!("int?", Some(1), Pure, "bool", rows::is_int),
+    shared!("f64?", Some(1), Pure, "bool", rows::is_f64),
+    shared!("sym?", Some(1), Pure, "bool", rows::is_sym),
+    shared!("list?", Some(1), Pure, "bool", rows::is_list),
+    shared!("list", None, Pure, "list", rows::list),
+    shared!("len", Some(1), Pure, "int", rows::len),
+    shared!("item", Some(2), Pure, "any", rows::item),
+    shared!("slice", Some(3), Pure, "list", rows::slice),
+    shared!("concat", Some(2), Pure, "list", rows::concat),
+    shared!("alloc", Some(1), Alloc, "int", rows::alloc),
+    shared!("load", Some(2), Read, "any", rows::load),
+    shared!("store!", Some(3), Write, "any", rows::store_cell),
+    shared!("cell-len", Some(1), Read, "int", rows::cell_len),
+    shared!("cell->list", Some(3), Read, "list", rows::cell_list),
+    shared!("term-id", Some(1), Pure, "int", rows::term_id),
+    term_only!("global", Some(1), Read, "list", tr::global),
+    term_only!("try-prim", Some(2), Pure, "list", tr::try_prim),
+    term_only!("join", Some(3), Pure, "any", tr::join),
+    term_only!("leq", Some(3), Pure, "bool", tr::leq),
+    term_only!("fact", Some(2), Read, "any", tr::fact),
+    term_only!("assert!", Some(3), Facty, "any", tr::assert_fact),
+    term_only!("depend!", Some(3), Facty, "any", tr::depend),
+    term_only!("retire!", Some(1), Facty, "any", tr::retire),
+    term_only!("retired?", Some(1), Read, "bool", tr::retired),
+    term_only!("lattice!", Some(3), Facty, "any", tr::lattice),
+    term_only!("rule!", Some(1), Facty, "any", tr::rule),
+    term_only!("rewrite", Some(2), Pure, "any", tr::rewrite),
+    term_only!("emit!", Some(2), Emit, "any", tr::emit),
+    shared!("out!", Some(1), Emit, "bytes", words::out),
+    shared!("fail!", Some(1), Emit, "any", rows::fail),
+    term_only!("prim-info", Some(1), Pure, "list", tr::prim_info),
+    shared!("bytes?", Some(1), Pure, "bool", words::is_bytes),
+    shared!("bytes-len", Some(1), Pure, "int", words::byte_len),
+    shared!("byte-at", Some(2), Pure, "int", words::byte_at),
+    shared!("byte->bytes", Some(1), Pure, "bytes", words::from_byte),
+    shared!("bytes-concat", Some(2), Pure, "bytes", words::bytes_concat),
+    shared!("bytes-slice", Some(3), Pure, "bytes", words::bytes_slice),
+    shared!("bytes<", Some(2), Pure, "bool", words::less),
+    shared!("num->bytes", Some(1), Pure, "bytes", words::num_to_bytes),
+    shared!("bytes->num", Some(1), Pure, "num", words::bytes_to_num),
+    shared!("sym->bytes", Some(1), Pure, "bytes", words::sym_to_bytes),
+    shared!("bytes->sym", Some(1), Pure, "sym", words::bytes_to_sym),
+    shared!("f64", Some(1), Pure, "f64", words::to_f64),
+    shared!("int", Some(1), Pure, "int", words::to_int),
+    shared!("floor", Some(1), Pure, "f64", words::floor),
+    shared!("sqrt", Some(1), Pure, "f64", words::sqrt),
+    shared!("pow", Some(2), Pure, "f64", words::pow),
+    shared!("sin", Some(1), Pure, "f64", words::sin),
+    shared!("cos", Some(1), Pure, "f64", words::cos),
+    shared!("f64-fixed", Some(2), Pure, "bytes", words::fixed),
+    shared!("f64-exp", Some(2), Pure, "bytes", words::exp_form),
 ];
-
-/// `(value)` when the symbol `a[0]` names a global, else `()`: lets DSL code (the partial
-/// evaluator) read a definition without faulting on an unbound name.
-fn global(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let s = sym(m, a[0])?;
-    Ok(match m.globals.get(&s) {
-        Some(&v) => m.store.list(&[v]),
-        None => m.store.nil,
-    })
-}
-
-/// `(value)` of the primitive named `a[0]` applied to the list `a[1]`, or `()` when it
-/// faults: the partial evaluator folds a pure row this way in code that may never run.
-fn try_prim(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let s = sym(m, a[0])?;
-    let p = lookup(&m.store, s).ok_or(Fault::NotCallable(a[0]))?;
-    let args = items(m, a[1])?.to_vec();
-    Ok(match call(m, p, &args) {
-        Ok(v) => m.store.list(&[v]),
-        Err(_) => m.store.nil,
-    })
-}
-
-/// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
-/// reads effects from here (a `pure` row with known arguments folds).
-fn prim_info(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let s = sym(m, a[0])?;
-    let Some(p) = lookup(&m.store, s) else { return Ok(m.store.nil) };
-    let arity = match p.arity {
-        Some(n) => m.store.int(n as i64),
-        None => m.store.atom("any"),
-    };
-    let effect = m.store.atom(&format!("{:?}", p.effect).to_lowercase());
-    let result = m.store.atom(p.result);
-    Ok(m.store.list(&[a[0], arity, effect, result]))
-}
 
 /// The primitive named `s`.
 #[must_use]
@@ -198,7 +212,7 @@ pub fn lookup(store: &Store, s: Sym) -> Option<&'static Prim> {
     PRIMS.iter().find(|p| p.name == store.name(s))
 }
 
-/// Calls `p` after checking its arity.
+/// Calls `p` on terms after checking its arity.
 pub fn call(m: &mut Machine, p: &Prim, args: &[T]) -> Result<T, Fault> {
     if p.arity.is_some_and(|n| n != args.len()) {
         return Err(Fault::Arity(p.name));
@@ -206,121 +220,11 @@ pub fn call(m: &mut Machine, p: &Prim, args: &[T]) -> Result<T, Fault> {
     (p.run)(m, args)
 }
 
-/// The DSL's booleans are the symbols `true` and `false`.
-pub fn truth(m: &mut Machine, b: bool) -> T {
-    m.store.atom(if b { "true" } else { "false" })
-}
-
-fn sym(m: &Machine, t: T) -> Result<Sym, Fault> {
-    m.store.as_sym(t).ok_or(Fault::Type("sym", t))
-}
-
-fn int(m: &Machine, t: T) -> Result<i64, Fault> {
-    m.store.as_int(t).ok_or(Fault::Type("int", t))
-}
-
-fn items(m: &Machine, t: T) -> Result<&[T], Fault> {
-    m.store.items(t).ok_or(Fault::Type("list", t))
-}
-
-pub(crate) fn num(m: &Machine, t: T) -> Result<f64, Fault> {
-    match m.store.node(t) {
-        Node::Int(i) => Ok(*i as f64),
-        Node::F64(b) => Ok(f64::from_bits(*b)),
-        _ => Err(Fault::Type("num", t)),
+/// Calls `p` on words after checking its arity; `None` when `p` has no word row.
+pub fn call_word(h: &mut Heap, p: &Prim, args: &[Boxed]) -> Option<Result<Boxed, Fault<Boxed>>> {
+    let run = p.word?;
+    if p.arity.is_some_and(|n| n != args.len()) {
+        return Some(Err(Fault::Arity(p.name)));
     }
-}
-
-fn arith(m: &mut Machine, a: &[T], on_int: fn(i64, i64) -> i64, on_f64: fn(f64, f64) -> f64) -> Result<T, Fault> {
-    if let (Some(x), Some(y)) = (m.store.as_int(a[0]), m.store.as_int(a[1])) {
-        return Ok(m.store.int(on_int(x, y)));
-    }
-    let (x, y) = (num(m, a[0])?, num(m, a[1])?);
-    Ok(m.store.f64(on_f64(x, y)))
-}
-
-fn div(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    if let (Some(x), Some(y)) = (m.store.as_int(a[0]), m.store.as_int(a[1])) {
-        return x.checked_div(y).map(|q| m.store.int(q)).ok_or(Fault::Bounds(a[1]));
-    }
-    let (x, y) = (num(m, a[0])?, num(m, a[1])?);
-    Ok(m.store.f64(x / y))
-}
-
-fn int2(m: &mut Machine, a: &[T], f: fn(i64, i64) -> Option<i64>) -> Result<T, Fault> {
-    let r = f(int(m, a[0])?, int(m, a[1])?).ok_or(Fault::Bounds(a[1]))?;
-    Ok(m.store.int(r))
-}
-
-fn compare(m: &mut Machine, a: &[T], f: fn(std::cmp::Ordering) -> bool) -> Result<T, Fault> {
-    let ord = match (m.store.as_int(a[0]), m.store.as_int(a[1])) {
-        (Some(x), Some(y)) => x.cmp(&y),
-        _ => num(m, a[0])?.partial_cmp(&num(m, a[1])?).ok_or(Fault::Type("ordered", a[1]))?,
-    };
-    Ok(truth(m, f(ord)))
-}
-
-fn index(m: &Machine, t: T, i: T, len: usize) -> Result<usize, Fault> {
-    usize::try_from(int(m, i)?).ok().filter(|&i| i < len).ok_or(Fault::Bounds(t))
-}
-
-fn item(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let list = items(m, a[0])?;
-    let i = index(m, a[0], a[1], list.len())?;
-    Ok(items(m, a[0])?[i])
-}
-
-fn slice(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[list, from, to] = a else { return Err(Fault::Arity("slice")) };
-    let len = items(m, list)?.len();
-    let from = index(m, list, from, len + 1)?;
-    let to = index(m, list, to, len + 1)?.max(from);
-    let part = items(m, list)?[from..to].to_vec();
-    Ok(m.store.list(&part))
-}
-
-fn concat(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let mut all = items(m, a[0])?.to_vec();
-    all.extend_from_slice(items(m, a[1])?);
-    Ok(m.store.list(&all))
-}
-
-fn alloc(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let n = usize::try_from(int(m, a[0])?).map_err(|_| Fault::Bounds(a[0]))?;
-    let nil = m.store.nil;
-    m.heap.push(vec![nil; n]);
-    Ok(m.store.int(m.heap.len() as i64 - 1))
-}
-
-fn cell(m: &Machine, a: &[T]) -> Result<(usize, usize), Fault> {
-    let addr = index(m, a[0], a[0], m.heap.len())?;
-    Ok((addr, index(m, a[1], a[1], m.heap[addr].len())?))
-}
-
-fn load(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let (addr, i) = cell(m, a)?;
-    Ok(m.heap[addr][i])
-}
-
-/// The words of cells `from..to` as a list (a copy; the cell is unchanged).
-fn cell_list(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[cell_t, from_t, to_t] = a else { return Err(Fault::Arity("cell->list")) };
-    let addr = index(m, cell_t, cell_t, m.heap.len())?;
-    let len = m.heap[addr].len();
-    let from = index(m, from_t, from_t, len + 1)?;
-    let to = index(m, to_t, to_t, len + 1)?.max(from);
-    let part = m.heap[addr][from..to].to_vec();
-    Ok(m.store.list(&part))
-}
-
-fn store_cell(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let &[_, _, value] = a else { return Err(Fault::Arity("store!")) };
-    let (addr, i) = cell(m, a)?;
-    m.heap[addr][i] = value;
-    Ok(value)
-}
-
-fn rewrite(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
-    let mut budget = usize::try_from(int(m, a[1])?).map_err(|_| Fault::Bounds(a[1]))?;
-    Ok(m.rules.rewrite(&mut m.store, &m.facts, a[0], &mut budget))
+    Some(run(h, args))
 }

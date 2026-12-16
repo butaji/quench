@@ -1,0 +1,215 @@
+//! Kernel rows over numbers, predicates, lists, cells and hashing. Each body is generic over
+//! `Domain`: the term world (`eval`) and the word world (`heap`) run the same code.
+
+use std::cmp::Ordering;
+
+use crate::domain::{Domain, Outcome};
+use crate::kernel::Fault;
+
+/// The integer `v` is, or a type fault.
+pub(crate) fn as_i64<D: Domain>(d: &D, v: D::Value) -> Result<i64, Fault<D::Value>> {
+    d.as_int(v).ok_or(Fault::Type("int", v))
+}
+
+/// The number `v` is, as a double.
+pub(crate) fn num<D: Domain>(d: &D, v: D::Value) -> Result<f64, Fault<D::Value>> {
+    d.num(v).ok_or(Fault::Type("num", v))
+}
+
+/// The list `v` is, or a type fault.
+fn list_of<D: Domain>(d: &D, v: D::Value) -> Result<&[D::Value], Fault<D::Value>> {
+    d.items(v).ok_or(Fault::Type("list", v))
+}
+
+/// `i` as an index below `len`, or a bounds fault on `t`.
+fn index<D: Domain>(d: &D, t: D::Value, i: D::Value, len: usize) -> Result<usize, Fault<D::Value>> {
+    usize::try_from(as_i64(d, i)?).ok().filter(|&k| k < len).ok_or(Fault::Bounds(t))
+}
+
+/// The cell `t` is (its address) and its elements.
+fn cell_of<D: Domain>(d: &D, t: D::Value) -> Result<(usize, &[D::Value]), Fault<D::Value>> {
+    let addr = d.cell_addr(t).ok_or(Fault::Type("cell", t))?;
+    let cell = d.cell_items(addr).ok_or(Fault::Bounds(t))?;
+    Ok((addr, cell))
+}
+
+/// Integer arithmetic when both operands are integers (wrapping), else double arithmetic.
+fn arith<D: Domain>(d: &mut D, a: &[D::Value], on_int: fn(i64, i64) -> i64, on_f64: fn(f64, f64) -> f64) -> Outcome<D::Value> {
+    if let (Some(x), Some(y)) = (d.as_int(a[0]), d.as_int(a[1])) {
+        return Ok(d.int(on_int(x, y)));
+    }
+    let (x, y) = (num(d, a[0])?, num(d, a[1])?);
+    Ok(d.f64(on_f64(x, y)))
+}
+
+pub fn add<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    arith(d, a, i64::wrapping_add, |x, y| x + y)
+}
+
+pub fn sub<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    arith(d, a, i64::wrapping_sub, |x, y| x - y)
+}
+
+pub fn mul<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    arith(d, a, i64::wrapping_mul, |x, y| x * y)
+}
+
+/// Integer division faults on a zero divisor or overflow; doubles divide as IEEE.
+pub fn div<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    if let (Some(x), Some(y)) = (d.as_int(a[0]), d.as_int(a[1])) {
+        let q = x.checked_div(y).ok_or(Fault::Bounds(a[1]))?;
+        return Ok(d.int(q));
+    }
+    let (x, y) = (num(d, a[0])?, num(d, a[1])?);
+    Ok(d.f64(x / y))
+}
+
+/// Integer bit or arithmetic that may fail (`None` faults on the second operand).
+fn int2<D: Domain>(d: &mut D, a: &[D::Value], f: fn(i64, i64) -> Option<i64>) -> Outcome<D::Value> {
+    let r = f(as_i64(d, a[0])?, as_i64(d, a[1])?).ok_or(Fault::Bounds(a[1]))?;
+    Ok(d.int(r))
+}
+
+pub fn rem<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, i64::checked_rem)
+}
+
+pub fn band<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, |x, y| Some(x & y))
+}
+
+pub fn bor<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, |x, y| Some(x | y))
+}
+
+pub fn bxor<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, |x, y| Some(x ^ y))
+}
+
+pub fn shl<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, |x, y| Some(x.wrapping_shl(y as u32)))
+}
+
+pub fn shr<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    int2(d, a, |x, y| Some(x.wrapping_shr(y as u32)))
+}
+
+/// Orders two integers exactly, or two numbers as doubles (unordered NaN faults).
+fn compare<D: Domain>(d: &mut D, a: &[D::Value], holds: fn(Ordering) -> bool) -> Outcome<D::Value> {
+    let ord = match (d.as_int(a[0]), d.as_int(a[1])) {
+        (Some(x), Some(y)) => x.cmp(&y),
+        _ => num(d, a[0])?.partial_cmp(&num(d, a[1])?).ok_or(Fault::Type("ordered", a[1]))?,
+    };
+    Ok(d.truth(holds(ord)))
+}
+
+pub fn lt<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    compare(d, a, Ordering::is_lt)
+}
+
+pub fn le<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    compare(d, a, Ordering::is_le)
+}
+
+/// A predicate row: the truth value of `holds` on the first argument.
+fn predicate<D: Domain>(d: &mut D, a: &[D::Value], holds: fn(&D, D::Value) -> bool) -> Outcome<D::Value> {
+    let b = holds(d, a[0]);
+    Ok(d.truth(b))
+}
+
+pub fn equal<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let same = d.eq(a[0], a[1]);
+    Ok(d.truth(same))
+}
+
+pub fn is_int<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    predicate(d, a, |d, v| d.as_int(v).is_some())
+}
+
+pub fn is_f64<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    predicate(d, a, |d, v| d.as_f64(v).is_some())
+}
+
+pub fn is_sym<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    predicate(d, a, |d, v| d.is_sym(v))
+}
+
+pub fn is_list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    predicate(d, a, |d, v| d.is_list(v))
+}
+
+pub fn list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    Ok(d.list(a))
+}
+
+pub fn len<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let n = list_of(d, a[0])?.len();
+    Ok(d.int(n as i64))
+}
+
+pub fn item<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let list = list_of(d, a[0])?;
+    let i = index(d, a[0], a[1], list.len())?;
+    Ok(list[i])
+}
+
+pub fn slice<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[list, from, to] = a else { return Err(Fault::Arity("slice")) };
+    let len = list_of(d, list)?.len();
+    let from = index(d, list, from, len + 1)?;
+    let to = index(d, list, to, len + 1)?.max(from);
+    let part = list_of(d, list)?[from..to].to_vec();
+    Ok(d.list(&part))
+}
+
+pub fn concat<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let mut all = list_of(d, a[0])?.to_vec();
+    all.extend_from_slice(list_of(d, a[1])?);
+    Ok(d.list(&all))
+}
+
+pub fn alloc<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let n = usize::try_from(as_i64(d, a[0])?).map_err(|_| Fault::Bounds(a[0]))?;
+    Ok(d.cell_new(n))
+}
+
+pub fn load<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let (_, cell) = cell_of(d, a[0])?;
+    let i = index(d, a[1], a[1], cell.len())?;
+    Ok(cell[i])
+}
+
+pub fn store_cell<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[cell_t, i_t, value] = a else { return Err(Fault::Arity("store!")) };
+    let (addr, cell) = cell_of(d, cell_t)?;
+    let i = index(d, i_t, i_t, cell.len())?;
+    d.cell_store(addr, i, value).ok_or(Fault::Bounds(i_t))?;
+    Ok(value)
+}
+
+pub fn cell_len<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let (_, cell) = cell_of(d, a[0])?;
+    let n = cell.len();
+    Ok(d.int(n as i64))
+}
+
+/// The elements `from..to` of a cell as a list (a copy; the cell is unchanged).
+pub fn cell_list<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let &[cell_t, from_t, to_t] = a else { return Err(Fault::Arity("cell->list")) };
+    let (_, cell) = cell_of(d, cell_t)?;
+    let from = index(d, from_t, from_t, cell.len() + 1)?;
+    let to = index(d, to_t, to_t, cell.len() + 1)?.max(from);
+    let part = cell[from..to].to_vec();
+    Ok(d.list(&part))
+}
+
+/// The hash of a value, as an integer. Equal values give equal results in each world.
+pub fn term_id<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    let h = d.hash(a[0]);
+    Ok(d.int(h as i64))
+}
+
+/// Raises the user fault carrying `a[0]`.
+pub fn fail<D: Domain>(_: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    Err(Fault::User(a[0]))
+}

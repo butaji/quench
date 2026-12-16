@@ -24,6 +24,8 @@ const TRUE_BITS: u64 = 1;
 const SIGN_BIT: u64 = 1 << 63;
 /// Exponent all ones with the quiet bit set: the NaN space.
 const QUIET_NAN: u64 = 0x7FF8_0000_0000_0000;
+/// The bits above this (magnitude) are NaN: the exponent is all ones and the mantissa is not zero.
+const QUIET_NAN_BOUNDARY: u64 = 0x7FF0_0000_0000_0000;
 /// The only NaN a box holds.
 const NAN_CANON: u64 = QUIET_NAN;
 /// A boxed word with this prefix is tagged; a double never has it once NaNs are canonical.
@@ -35,7 +37,8 @@ const TAG_SHIFT: u32 = PAYLOAD_BITS;
 const TAG_MASK: u64 = 0b111;
 const SIGN_EXTEND_SHIFT: u32 = u64::BITS - PAYLOAD_BITS;
 const SMALL_INT_MIN: i64 = -(1 << (PAYLOAD_BITS - 1));
-const SMALL_INT_MAX: i64 = (1 << (PAYLOAD_BITS - 1)) - 1;
+/// The largest integer a `TAG_INT` word holds.
+pub const SMALL_INT_MAX: i64 = (1 << (PAYLOAD_BITS - 1)) - 1;
 
 const TAG_INT: u64 = 0;
 const TAG_I32: u64 = 1;
@@ -44,8 +47,14 @@ const TAG_NIL: u64 = 3;
 const TAG_STR: u64 = 4;
 const TAG_REF: u64 = 5;
 const TAG_FUNC: u64 = 6;
-/// Tag `0b111` is never produced.
-const TAG_UNUSED: u64 = 7;
+/// A heap object: the kind in the payload's high bits, the index below (see `OBJECT_KIND_SHIFT`).
+const TAG_OBJECT: u64 = 7;
+
+/// Object kinds, in bits `OBJECT_KIND_SHIFT..PAYLOAD_BITS` of a `TAG_OBJECT` payload.
+const OBJECT_KIND_SHIFT: u32 = 32;
+const KIND_SYM: u64 = 0;
+const KIND_BIG: u64 = 1;
+const INDEX_MASK: u64 = u32::MAX as u64;
 
 impl Word {
     /// The nil word.
@@ -116,11 +125,101 @@ impl Boxed {
     }
 
     /// The representation of the boxed value: `I64` for a tagged integer, `I32` for an
-    /// `i32`-tagged one, `F64` for a double.
+    /// `i32`-tagged one, `F64` for a double, `Any` for a heap object.
     #[must_use]
     pub fn repr(self) -> Repr {
         unbox(self).0
     }
+
+    /// The nil word: the empty list.
+    pub const NIL: Self = Self(tagged(TAG_NIL, 0));
+
+    /// A double's bits, with a NaN canonicalized.
+    #[must_use]
+    pub fn double(value: f64) -> Self {
+        Self(canonical_f64(value))
+    }
+
+    /// The word of an integer that fits the 48-bit payload; `None` for a wider one.
+    #[must_use]
+    pub fn small_int(value: i64) -> Option<Self> {
+        try_box(Repr::I64, Word::from_i64(value))
+    }
+
+    /// A byte string, by its index in the heap's string table.
+    #[must_use]
+    pub const fn string(index: u32) -> Self {
+        Self(tagged(TAG_STR, index as u64))
+    }
+
+    /// A tuple (immutable list), by its index in the heap's tuple table.
+    #[must_use]
+    pub const fn tuple(index: u32) -> Self {
+        Self(tagged(TAG_REF, index as u64))
+    }
+
+    /// A symbol, by its index in the heap's string table (a symbol is its name).
+    #[must_use]
+    pub const fn sym(index: u32) -> Self {
+        Self(object(KIND_SYM, index))
+    }
+
+    /// An integer outside the 48-bit payload, by its index in the heap's big-integer table.
+    #[must_use]
+    pub const fn big(index: u32) -> Self {
+        Self(object(KIND_BIG, index))
+    }
+
+    /// The decoded kind of this word.
+    #[must_use]
+    pub fn shape(self) -> Shape {
+        let bits = self.0;
+        if bits & TAG_PREFIX != TAG_PREFIX {
+            return Shape::Double(f64::from_bits(bits));
+        }
+        let payload = bits & PAYLOAD_MASK;
+        let index = (payload & INDEX_MASK) as u32;
+        match (bits >> TAG_SHIFT) & TAG_MASK {
+            TAG_INT | TAG_I32 => Shape::Int(sign_extend(payload)),
+            TAG_BOOL => Shape::Bool(payload != FALSE_BITS),
+            TAG_NIL => Shape::Nil,
+            TAG_STR => Shape::Str(index),
+            TAG_REF => Shape::Tuple(index),
+            TAG_FUNC => Shape::Func(index),
+            _ => match payload >> OBJECT_KIND_SHIFT {
+                KIND_SYM => Shape::Sym(index),
+                KIND_BIG => Shape::Big(index),
+                _ => Shape::Other,
+            },
+        }
+    }
+}
+
+/// What a boxed word holds, decoded. Indexed kinds carry their index in their table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// An integer in the 48-bit payload (`TAG_INT`; an `i32` tag decodes here too).
+    Int(i64),
+    Double(f64),
+    Bool(bool),
+    Nil,
+    /// A byte string.
+    Str(u32),
+    /// A tuple, an immutable list.
+    Tuple(u32),
+    /// A closure (`TAG_FUNC`): reserved, no heap operation builds one yet.
+    Func(u32),
+    /// A symbol, named by the string at the same index.
+    Sym(u32),
+    /// An integer outside the 48-bit payload.
+    Big(u32),
+    /// A heap object of a kind this encoding does not name.
+    Other,
+}
+
+/// The payload of a heap object word: its kind over its index.
+const fn object(kind: u64, index: u32) -> u64 {
+    tagged(TAG_OBJECT, (kind << OBJECT_KIND_SHIFT) | index as u64)
 }
 
 /// A word with no box: a 48-bit payload cannot hold it (an `I64` beyond 48 bits, a bool word
@@ -162,7 +261,8 @@ pub fn unbox(b: Boxed) -> (Repr, Word) {
         TAG_STR => (Repr::Str, Word(payload)),
         TAG_REF => (Repr::Ref, Word(payload)),
         TAG_FUNC => (Repr::Func, Word(payload)),
-        _ => unreachable!("tag {TAG_UNUSED} is never boxed"),
+        TAG_OBJECT => (Repr::Any, Word(payload)),
+        _ => unreachable!("a tag is three bits"),
     }
 }
 
@@ -197,11 +297,13 @@ fn tag_and_fit(repr: Repr, w: Word) -> Option<(u64, bool)> {
     }
 }
 
+/// A NaN is any pattern with an all-ones exponent and a non-zero mantissa, whatever its sign.
 fn canonical_f64(value: f64) -> u64 {
-    if value.is_nan() {
+    let bits = value.to_bits();
+    if bits & !SIGN_BIT > QUIET_NAN_BOUNDARY {
         NAN_CANON
     } else {
-        value.to_bits()
+        bits
     }
 }
 
@@ -214,239 +316,4 @@ fn sign_extend(payload: u64) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ALL: [Repr; 10] = [
-        Repr::Never,
-        Repr::I32,
-        Repr::I64,
-        Repr::F64,
-        Repr::Bool,
-        Repr::Nil,
-        Repr::Str,
-        Repr::Ref,
-        Repr::Func,
-        Repr::Any,
-    ];
-
-    /// Boxes, round trips through the stored bits, and checks the exact word comes back.
-    fn assert_round_trip(repr: Repr, w: Word) {
-        let b = try_box(repr, w).unwrap_or_else(|| panic!("{repr:?} {w:?} must box"));
-        let stored = Boxed::from_bits(b.to_bits());
-        assert_eq!(unbox(stored), (repr, w), "{repr:?} {w:?}");
-    }
-
-    fn word_samples() -> Vec<(Repr, Word)> {
-        let mut out = Vec::new();
-        for i in [0, 1, -1, 42, -42, SMALL_INT_MIN, SMALL_INT_MAX] {
-            out.push((Repr::I64, Word::from_i64(i)));
-        }
-        for i in [i32::MIN, i32::MAX, 0, -1] {
-            out.push((Repr::I32, Word::from_i64(i64::from(i))));
-        }
-        for x in [
-            0.0,
-            -0.0,
-            1.5,
-            -1.5,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::MAX,
-            f64::MIN,
-            f64::MIN_POSITIVE,
-            f64::from_bits(1),
-            -f64::from_bits(1),
-        ] {
-            out.push((Repr::F64, Word::from_f64(x)));
-        }
-        for b in [false, true] {
-            out.push((Repr::Bool, Word::from_bool(b)));
-        }
-        out.push((Repr::Nil, Word::NIL));
-        for index in [0, 1, 12345, u32::MAX] {
-            out.push((Repr::Str, Word::from_ref(index)));
-            out.push((Repr::Ref, Word::from_ref(index)));
-            out.push((Repr::Func, Word::from_ref(index)));
-        }
-        out
-    }
-
-    fn boxed_samples() -> Vec<Boxed> {
-        word_samples()
-            .into_iter()
-            .filter_map(|(repr, w)| try_box(repr, w))
-            .collect()
-    }
-
-    #[test]
-    fn raw_words_read_back() {
-        for i in [i64::MIN, -1, 0, i64::MAX] {
-            assert_eq!(Word::from_i64(i).as_i64(), i);
-        }
-        let nan = f64::from_bits(0xFFF8_0000_0000_0001);
-        assert_eq!(Word::from_f64(nan).to_bits(), nan.to_bits());
-        assert!(Word::from_f64(nan).as_f64().is_nan());
-        assert!(Word::from_bool(true).as_bool());
-        assert!(!Word::from_bool(false).as_bool());
-        assert_eq!(Word::from_bool(true).to_bits(), 1);
-        assert_eq!(Word::from_ref(7).as_ref(), 7);
-        assert_eq!(Word::NIL, Word::from_bits(0));
-        assert_eq!(Word::from_bits(9).to_bits(), 9);
-    }
-
-    #[test]
-    fn every_repr_round_trips() {
-        for (repr, w) in word_samples() {
-            if repr == Repr::F64 && w.as_f64().is_nan() {
-                continue;
-            }
-            assert_round_trip(repr, w);
-        }
-    }
-
-    #[test]
-    fn small_int_bounds_are_48_bits() {
-        assert_round_trip(Repr::I64, Word::from_i64(SMALL_INT_MIN));
-        assert_round_trip(Repr::I64, Word::from_i64(SMALL_INT_MAX));
-        assert!(try_box(Repr::I64, Word::from_i64(SMALL_INT_MAX + 1)).is_none());
-        assert!(try_box(Repr::I64, Word::from_i64(SMALL_INT_MIN - 1)).is_none());
-        assert!(try_box(Repr::I64, Word::from_i64(i64::MAX)).is_none());
-        assert!(try_box(Repr::I64, Word::from_i64(i64::MIN)).is_none());
-    }
-
-    #[test]
-    fn i32_always_boxes_in_range() {
-        for i in [i32::MIN, i32::MAX] {
-            assert_round_trip(Repr::I32, Word::from_i64(i64::from(i)));
-        }
-        assert!(try_box(Repr::I32, Word::from_i64(i64::from(i32::MAX) + 1)).is_none());
-    }
-
-    #[test]
-    fn doubles_keep_their_bits() {
-        for x in [
-            0.0,
-            -0.0,
-            1.5,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::from_bits(1),
-        ] {
-            let (repr, w) = unbox(try_box(Repr::F64, Word::from_f64(x)).expect("double boxes"));
-            assert_eq!((repr, w.to_bits()), (Repr::F64, x.to_bits()));
-        }
-    }
-
-    #[test]
-    fn every_nan_canonicalizes() {
-        let nans = [
-            f64::NAN,
-            -f64::NAN,
-            f64::from_bits(0xFFF8_0000_0000_0000),
-            f64::from_bits(0xFFF0_0000_0000_0001),
-            f64::from_bits(0x7FF0_0000_0000_0001),
-        ];
-        for nan in nans {
-            let b = try_box(Repr::F64, Word::from_f64(nan)).expect("NaN boxes");
-            assert_eq!(unbox(b), (Repr::F64, Word::from_bits(NAN_CANON)));
-        }
-    }
-
-    #[test]
-    fn no_double_collides_with_a_tag() {
-        for tag in [
-            TAG_INT, TAG_I32, TAG_BOOL, TAG_NIL, TAG_STR, TAG_REF, TAG_FUNC,
-        ] {
-            for payload in [0, 1, PAYLOAD_MASK] {
-                let bits = tagged(tag, payload);
-                assert!(
-                    f64::from_bits(bits).is_nan(),
-                    "tagged {bits:#x} must be a NaN"
-                );
-                assert_ne!(Boxed::from_bits(bits).repr(), Repr::F64, "tag {tag}");
-            }
-        }
-        for nan in [
-            f64::from_bits(TAG_PREFIX),
-            f64::from_bits(TAG_PREFIX | PAYLOAD_MASK),
-        ] {
-            let b = try_box(Repr::F64, Word::from_f64(nan)).expect("NaN boxes");
-            assert_eq!(unbox(b), (Repr::F64, Word::from_bits(NAN_CANON)));
-        }
-    }
-
-    #[test]
-    fn tagged_reprs_round_trip_and_reject_wide_words() {
-        assert_round_trip(Repr::Bool, Word::from_bool(true));
-        assert_round_trip(Repr::Nil, Word::NIL);
-        assert!(try_box(Repr::Bool, Word::from_bits(2)).is_none());
-        assert!(try_box(Repr::Nil, Word::from_bits(1)).is_none());
-        for repr in [Repr::Str, Repr::Ref, Repr::Func] {
-            assert!(try_box(repr, Word::from_bits(u64::from(u32::MAX) + 1)).is_none());
-        }
-    }
-
-    #[test]
-    fn never_and_any_have_no_box() {
-        assert!(try_box(Repr::Never, Word::NIL).is_none());
-        assert!(try_box(Repr::Any, Word::NIL).is_none());
-    }
-
-    #[test]
-    fn boxed_repr_names_the_tag() {
-        assert_eq!(
-            try_box(Repr::I64, Word::from_i64(5)).map(Boxed::repr),
-            Some(Repr::I64)
-        );
-        assert_eq!(
-            try_box(Repr::I32, Word::from_i64(5)).map(Boxed::repr),
-            Some(Repr::I32)
-        );
-        assert_eq!(
-            try_box(Repr::F64, Word::from_f64(1.0)).map(Boxed::repr),
-            Some(Repr::F64)
-        );
-        assert_eq!(
-            try_box(Repr::Func, Word::from_ref(0)).map(Boxed::repr),
-            Some(Repr::Func)
-        );
-    }
-
-    #[test]
-    fn fits_follows_the_lattice() {
-        let int = try_box(Repr::I64, Word::from_i64(5)).expect("small int");
-        let wide = try_box(Repr::I64, Word::from_i64(1 << 40)).expect("48-bit int");
-        let double = try_box(Repr::F64, Word::from_f64(1.5)).expect("double");
-        assert!(fits(Repr::I32, int));
-        assert!(fits(Repr::I64, int));
-        assert!(!fits(Repr::F64, int));
-        assert!(!fits(Repr::I32, wide));
-        assert!(fits(Repr::I64, wide));
-        assert!(fits(Repr::F64, double));
-        assert!(!fits(Repr::I64, double));
-    }
-
-    #[test]
-    fn fits_is_monotone_and_bounded_by_any_and_never() {
-        for b in boxed_samples() {
-            for r1 in ALL {
-                assert!(fits(Repr::Any, b));
-                assert!(!fits(Repr::Never, b));
-                for r2 in ALL {
-                    if r1.le(r2) && fits(r1, b) {
-                        assert!(fits(r2, b), "{r1:?} ⊑ {r2:?} with {b:?}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn i32_fit_is_the_i32_range() {
-        let max = try_box(Repr::I64, Word::from_i64(i64::from(i32::MAX))).expect("box");
-        let past = try_box(Repr::I64, Word::from_i64(i64::from(i32::MAX) + 1)).expect("box");
-        assert!(fits(Repr::I32, max));
-        assert!(!fits(Repr::I32, past));
-    }
-}
+mod tests;

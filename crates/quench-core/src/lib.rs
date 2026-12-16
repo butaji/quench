@@ -25,6 +25,9 @@ pub mod read;
 pub mod fact;
 pub mod rule;
 pub mod kernel;
+pub mod domain;
+pub mod heap;
+mod rows;
 mod words;
 pub mod eval;
 pub mod repr;
@@ -35,3 +38,5 @@ pub mod dsl;
 mod tests;
 #[cfg(test)]
 mod interp_tests;
+#[cfg(test)]
+mod domain_tests;
