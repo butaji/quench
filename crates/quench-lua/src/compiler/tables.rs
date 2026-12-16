@@ -11,19 +11,51 @@ use rustc_hash::FxHashSet;
 const ONE_BASED_FLAG: bool = true;
 const APPEND_HELPER_ARG_COUNT: u16 = 3;
 
-/// Reserve holes only for an unobserved fresh table followed by a total dense
-/// initialization. The original loop still performs every assignment.
-pub(super) fn initial_extent(
+/// Storage for a fresh table whose first use is visible at its declaration.
+/// Only the allocation changes. Every initializer still executes in source order.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum InitialStorage {
+    Record,
+    Sequence(u32),
+}
+
+pub(super) fn initial_storage(
     names: &[(String, LocalAttr)],
     values: &[Expr],
     next: Option<&Stmt>,
-) -> Option<u32> {
+) -> Option<InitialStorage> {
     let ([(name, LocalAttr::None | LocalAttr::Const)], [init]) = (names, values) else {
         return None;
     };
     if !matches!(peel_parens(init), Expr::Table { fields, .. } if fields.is_empty()) {
         return None;
     }
+    let next = next?;
+    if starts_record(name, next) {
+        return Some(InitialStorage::Record);
+    }
+    initial_extent(name, next).map(InitialStorage::Sequence)
+}
+
+/// Both function declaration spellings and ordinary named stores establish
+/// the same layout demand. A nested path writes some other receiver.
+fn starts_record(name: &str, next: &Stmt) -> bool {
+    match next {
+        Stmt::FuncDecl { path, method, .. } => {
+            path.first().is_some_and(|root| root == name)
+                && path.len() == if method.is_some() { 1 } else { 2 }
+        }
+        Stmt::Assign { targets, .. } => matches!(
+            targets.as_slice(),
+            [LValue::Field { table, .. }]
+                if matches!(peel_parens(table), Expr::Name(root, _) if root == name)
+        ),
+        _ => false,
+    }
+}
+
+/// Reserve holes only for a total dense initialization.
+fn initial_extent(name: &str, next: &Stmt) -> Option<u32> {
     let Stmt::ForNum {
         var,
         start,
@@ -31,7 +63,7 @@ pub(super) fn initial_extent(
         step,
         body,
         ..
-    } = next?
+    } = next
     else {
         return None;
     };
@@ -285,12 +317,38 @@ fn unique_record_fields(fields: &[TableField], prog: &mut ProgramBuilder) -> Opt
 mod tests {
     use super::*;
 
-    fn extent(source: &str) -> Option<u32> {
+    fn storage(source: &str) -> Option<InitialStorage> {
         let block = crate::parser::parse_chunk(source.as_bytes()).unwrap();
         let Stmt::Local { names, values, .. } = &block.stmts[0] else {
             unreachable!()
         };
-        initial_extent(names, values, block.stmts.get(1))
+        initial_storage(names, values, block.stmts.get(1))
+    }
+
+    fn extent(source: &str) -> Option<u32> {
+        match storage(source)? {
+            InitialStorage::Sequence(length) => Some(length),
+            InitialStorage::Record => None,
+        }
+    }
+
+    #[test]
+    fn a_named_first_write_selects_record_storage_for_its_own_receiver() {
+        for write in ["function t:m() end", "function t.m() end", "t.x = 1"] {
+            assert_eq!(storage(&format!("local t = {{}} {write}")), Some(InitialStorage::Record));
+        }
+        for other in [
+            "function t() end",
+            "function t.sub:m() end",
+            "function t.sub.m() end",
+            "function other:m() end",
+            "other.x = 1",
+            "t[1] = 3",
+            "t[key] = 3",
+            "observe(t) t.x = 1",
+        ] {
+            assert_eq!(storage(&format!("local t = {{}} {other}")), None, "{other}");
+        }
     }
 
     #[test]

@@ -486,3 +486,16 @@ fn unproductive_loop_entries_back_off_without_replaying_the_prefix() {
         assert!(completed > 0 || exits < 60, "{flag:?} {exits} fruitless exits");
     }
 }
+
+/// A known initial layout says nothing about the lifetime of a method.
+/// Replacing and deleting it through an alias must affect the next run.
+#[test]
+fn named_first_write_keeps_method_calls_and_sequence_updates_live() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (out, [_, _, regions, _, _]) = fixture_events(flag, "method_record.lua");
+        assert_eq!(out, b"120060000\n240120000\n360180000\n2\tzero\tone\t17\ttwo\n", "{flag:?}");
+        if cfg!(all(feature = "jit", target_arch = "x86_64")) && flag.is_none() {
+            assert!(regions > 0, "a named first write should admit the method loop");
+        }
+    }
+}

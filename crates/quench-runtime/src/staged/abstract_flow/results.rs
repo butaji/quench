@@ -128,10 +128,13 @@ impl Count {
 
 impl Flow<'_> {
     /// Resolve calls against the program and retain effects only with their input frames.
-    fn origin(&mut self, pc: usize, call: Option<Effect>) -> Option<super::super::abstract_program::Origin> {
+    fn origin(&mut self, pc: usize, call: Option<Effect>) -> Option<super::super::abstract_bindings::Stored> {
+        if self.open.is_some() { return None }
         let Effect::Call(site, None) = call? else { return None };
         super::super::abstract_program::Origin::bind(
             self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, site)
+            .map(|origin| origin.fact())
+            .or_else(|| self.counted_receiver(pc, site))
     }
 
     pub(super) fn realize_effect(&mut self, pc: usize, frame: &mut AbstractFrame) {
