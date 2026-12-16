@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Train the dynamic Linux CLI's read-only data order. Run from the same tree
 # and toolchain as the final link. The map and traces must use the same ELF.
+# --lua-only replaces only the standalone portion of a combined layout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${CARGO_TARGET_DIR:-target}"
+layout=crates/quench/link/x86_64-linux.ld
+case "$#:${1:-}" in
+    0:) prefix="" ;;
+    1:--lua-only) prefix="$layout" ;;
+    *) echo "usage: $0 [--lua-only]" >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cargo build --locked --profile experiment -p quench-symbols --bin data-order
@@ -41,8 +48,11 @@ train() {
         -- -C "link-arg=-Wl,-Map=$map"
     trace_corpus | "$target/experiment/data-order" "$map" "$@"
 }
-features=()
-train quench >"$work/combined.ld"
+if [[ -z $prefix ]]; then
+    features=()
+    prefix="$work/combined.ld"
+    train quench >"$prefix"
+fi
 features=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
-train quench-lua "$work/combined.ld" >"$work/data.ld"
-mv "$work/data.ld" crates/quench/link/x86_64-linux.ld
+train quench-lua "$prefix" >"$work/data.ld"
+mv "$work/data.ld" "$layout"
