@@ -1,11 +1,13 @@
-//! PBKDF2, scrypt and HKDF, synchronous and with a completion callback.
+//! PBKDF2, scrypt and HKDF, synchronous and with a completion callback. Each is one [`Kdf`]
+//! instance (its arguments, checks and derivation); the entry points are generic over it.
 
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::callback_argument;
 use super::errors::{self, CryptoError};
 use crate::modules::crypto_error_shared_vm;
 use crate::modules::crypto_secret_job_shared_vm::{Derivation, Derived, derive_async};
+use crate::modules::crypto_secret_material::Material;
 use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::util_shared_vm::{Decoration, out_of_range};
 use quench_runtime::{RootId, RootedError};
 
 /// The job failure message a derivation reports.
@@ -41,12 +43,67 @@ fn derive_failed(c: &mut Context<'_>, stack: &openssl::error::ErrorStack) -> Roo
     crypto_error_shared_vm::job_failure(c, stack, DERIVE_FAILED)
 }
 
+/// A derivation's bytes, or the job's failure when OpenSSL rejects it.
+fn derived_bytes(
+    c: &mut Context<'_>,
+    derived: Result<Material, openssl::error::ErrorStack>,
+) -> Result<Material, RootedError> {
+    derived.map_err(|stack| derive_failed(c, &stack))
+}
+
 fn digest(
     c: &mut Context<'_>,
     name: &str,
 ) -> Result<std::sync::Arc<crate::modules::crypto_digest::Digest>, RootedError> {
     super::hash::digest_by_name(c, name)
         .map_err(|_| errors::throw(c, CryptoError::InvalidDigest(Some(name))))
+}
+
+/// One KDF the entries run: its arguments, its checks and its derivation.
+trait Kdf: Sized {
+    /// The async job's resource type.
+    const TAG: &'static str;
+    /// The argument slot of the callback.
+    const CALLBACK_ARG: usize;
+    /// The slot before the callback that a call may leave out, its callback taking that slot
+    /// (`pbkdf2(..., digest, callback)`).
+    const OPTIONAL_SLOT: Option<usize>;
+    /// How the derived bytes reach JavaScript.
+    const OUTPUT: Derived;
+
+    /// The arguments before the callback, validated.
+    fn parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<Self, RootedError>;
+    /// The derivation, once the checks that need the callback too have passed.
+    fn derivation(self, c: &mut Context<'_>) -> Result<Derivation, RootedError>;
+}
+
+/// The synchronous entry of a KDF: its bytes as the value of its output kind.
+fn sync_entry<K: Kdf>(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let parameters = K::parameters(c, args)?;
+    let derivation = parameters.derivation(c)?;
+    let bytes = derived_bytes(c, derivation())?;
+    match K::OUTPUT {
+        Derived::Buffer => super::buffer(c, bytes.to_vec()),
+        Derived::ArrayBuffer => super::array_buffer(c, bytes.to_vec()),
+    }
+}
+
+/// The callback entry of a KDF: its bytes reach the callback from the native pool.
+fn async_entry<K: Kdf>(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let mut inputs: Vec<RootId> = (0..K::CALLBACK_ARG)
+        .map(|index| arg(c, args, index))
+        .collect();
+    let mut callback = arg(c, args, K::CALLBACK_ARG);
+    if let Some(slot) = K::OPTIONAL_SLOT {
+        if c.is_callable_rooted(inputs[slot])? {
+            callback = inputs[slot];
+            inputs[slot] = c.undefined();
+        }
+    }
+    let parameters = K::parameters(c, &inputs)?;
+    let callback = callback_argument(c, callback, "callback")?;
+    let derivation = parameters.derivation(c)?;
+    derive_async(c, K::TAG, K::OUTPUT, derivation, callback)
 }
 
 // ---- PBKDF2 --------------------------------------------------------------------------
@@ -59,86 +116,73 @@ struct Pbkdf2Parameters {
     length: usize,
 }
 
-fn pbkdf2_parameters(
-    c: &mut Context<'_>,
-    args: &[RootId],
-) -> Result<Pbkdf2Parameters, RootedError> {
-    let (password, salt, iterations, length, digest_name) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, PBKDF2_ITERATIONS_ARG),
-        arg(c, args, PBKDF2_KEYLEN_ARG),
-        arg(c, args, PBKDF2_DIGEST_ARG),
-    );
-    let name = super::string_argument(c, digest_name, "digest")?;
-    let undefined = c.undefined();
-    let password = super::binary_like(c, password, "password", undefined)?;
-    let salt = super::binary_like(c, salt, "salt", undefined)?;
-    let iterations = super::integer_argument(c, iterations, "iterations", 1.0, INT32_MAX)? as u32;
-    let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
-    let digest = digest(c, &name)?;
-    Ok(Pbkdf2Parameters {
-        digest,
-        password,
-        salt,
-        iterations,
-        length,
-    })
+impl Kdf for Pbkdf2Parameters {
+    const TAG: &'static str = "PBKDF2REQUEST";
+    const CALLBACK_ARG: usize = PBKDF2_CALLBACK_ARG;
+    const OPTIONAL_SLOT: Option<usize> = Some(PBKDF2_DIGEST_ARG);
+    const OUTPUT: Derived = Derived::Buffer;
+
+    fn parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<Self, RootedError> {
+        let (password, salt, iterations, length, digest_name) = (
+            arg(c, args, 0),
+            arg(c, args, 1),
+            arg(c, args, PBKDF2_ITERATIONS_ARG),
+            arg(c, args, PBKDF2_KEYLEN_ARG),
+            arg(c, args, PBKDF2_DIGEST_ARG),
+        );
+        let name = super::string_argument(c, digest_name, "digest")?;
+        let undefined = c.undefined();
+        let password = super::binary_like(c, password, "password", undefined)?;
+        let salt = super::binary_like(c, salt, "salt", undefined)?;
+        let iterations = super::integer_argument(c, iterations, "iterations", 1.0, INT32_MAX)? as u32;
+        let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
+        let digest = digest(c, &name)?;
+        Ok(Pbkdf2Parameters {
+            digest,
+            password,
+            salt,
+            iterations,
+            length,
+        })
+    }
+
+    fn derivation(self, _: &mut Context<'_>) -> Result<Derivation, RootedError> {
+        let Pbkdf2Parameters {
+            digest,
+            password,
+            salt,
+            iterations,
+            length,
+        } = self;
+        let derivation: Derivation = Box::new(move || {
+            crate::modules::crypto_pbkdf2::derive(&digest, &password, &salt, iterations, length)
+        });
+        Ok(derivation)
+    }
 }
 
-fn pbkdf2_bytes(c: &mut Context<'_>, parameters: Pbkdf2Parameters) -> Outcome {
-    let Pbkdf2Parameters {
-        digest,
-        password,
-        salt,
-        iterations,
-        length,
-    } = parameters;
-    let bytes = pbkdf2_output(c, &digest, &password, &salt, iterations, length)?;
-    super::buffer(c, bytes)
-}
-
-/// PBKDF2's output bytes for a digest already fetched.
-fn pbkdf2_output(
+/// PBKDF2's output bytes, for WebCrypto's `deriveBits`.
+pub(crate) fn pbkdf2_derive(
     c: &mut Context<'_>,
-    digest: &crate::modules::crypto_digest::Digest,
+    digest_name: &str,
     password: &[u8],
     salt: &[u8],
     iterations: u32,
     length: usize,
 ) -> Result<Vec<u8>, RootedError> {
-    let derived = crate::modules::crypto_pbkdf2::derive(digest, password, salt, iterations, length);
-    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
+    let digest = digest(c, digest_name)?;
+    let derived = crate::modules::crypto_pbkdf2::derive(&digest, password, salt, iterations, length);
+    Ok(derived_bytes(c, derived)?.to_vec())
 }
 
 /// `crypto.pbkdf2Sync(password, salt, iterations, keylen, digest)`.
 pub(crate) fn pbkdf2_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let parameters = pbkdf2_parameters(c, args)?;
-    pbkdf2_bytes(c, parameters)
+    sync_entry::<Pbkdf2Parameters>(c, args)
 }
 
 /// `crypto.pbkdf2(password, salt, iterations, keylen, digest, callback)`.
 pub(crate) fn pbkdf2(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let mut inputs: Vec<RootId> = (0..PBKDF2_CALLBACK_ARG)
-        .map(|index| arg(c, args, index))
-        .collect();
-    let mut callback = arg(c, args, PBKDF2_CALLBACK_ARG);
-    if c.is_callable_rooted(inputs[PBKDF2_DIGEST_ARG])? {
-        callback = inputs[PBKDF2_DIGEST_ARG];
-        inputs[PBKDF2_DIGEST_ARG] = c.undefined();
-    }
-    let Pbkdf2Parameters {
-        digest,
-        password,
-        salt,
-        iterations,
-        length,
-    } = pbkdf2_parameters(c, &inputs)?;
-    let callback = callback_argument(c, callback, "callback")?;
-    let derive: Derivation = Box::new(move || {
-        crate::modules::crypto_pbkdf2::derive(&digest, &password, &salt, iterations, length)
-    });
-    derive_async(c, "PBKDF2REQUEST", Derived::Buffer, derive, callback)
+    async_entry::<Pbkdf2Parameters>(c, args)
 }
 
 // ---- scrypt --------------------------------------------------------------------------
@@ -151,6 +195,44 @@ struct ScryptParameters {
     block_size: u64,
     parallelization: u64,
     max_memory: u64,
+}
+
+impl Kdf for ScryptParameters {
+    const TAG: &'static str = "SCRYPTREQUEST";
+    const CALLBACK_ARG: usize = SCRYPT_CALLBACK_ARG;
+    const OPTIONAL_SLOT: Option<usize> = Some(SCRYPT_OPTIONS_ARG);
+    const OUTPUT: Derived = Derived::Buffer;
+
+    fn parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<Self, RootedError> {
+        let (password, salt, length, options) = (
+            arg(c, args, 0),
+            arg(c, args, 1),
+            arg(c, args, SCRYPT_KEYLEN_ARG),
+            arg(c, args, SCRYPT_OPTIONS_ARG),
+        );
+        let undefined = c.undefined();
+        let password = super::binary_like(c, password, "password", undefined)?;
+        let salt = super::binary_like(c, salt, "salt", undefined)?;
+        let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
+        let (cost, block_size, parallelization, max_memory) = scrypt_limits(c, options)?;
+        let parameters = ScryptParameters {
+            password,
+            salt,
+            length,
+            cost: cost as u64,
+            block_size: block_size as u64,
+            parallelization: parallelization as u64,
+            max_memory: max_memory as u64,
+        };
+        check_scrypt_parameters(c, &parameters)?;
+        Ok(parameters)
+    }
+
+    fn derivation(self, _: &mut Context<'_>) -> Result<Derivation, RootedError> {
+        let derivation: Derivation =
+            Box::new(move || scrypt_key(&self).map(Material::new));
+        Ok(derivation)
+    }
 }
 
 /// One scrypt parameter and its long-form alias (`N`/`cost`, ...): either, never both.
@@ -175,34 +257,6 @@ fn scrypt_option(
         value = super::integer_argument(c, long_value, long, 0.0, UINT32_MAX)?;
     }
     Ok(if value == 0.0 { default } else { value })
-}
-
-fn scrypt_parameters(
-    c: &mut Context<'_>,
-    args: &[RootId],
-) -> Result<ScryptParameters, RootedError> {
-    let (password, salt, length, options) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, SCRYPT_KEYLEN_ARG),
-        arg(c, args, SCRYPT_OPTIONS_ARG),
-    );
-    let undefined = c.undefined();
-    let password = super::binary_like(c, password, "password", undefined)?;
-    let salt = super::binary_like(c, salt, "salt", undefined)?;
-    let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
-    let (cost, block_size, parallelization, max_memory) = scrypt_limits(c, options)?;
-    let parameters = ScryptParameters {
-        password,
-        salt,
-        length,
-        cost: cost as u64,
-        block_size: block_size as u64,
-        parallelization: parallelization as u64,
-        max_memory: max_memory as u64,
-    };
-    check_scrypt_parameters(c, &parameters)?;
-    Ok(parameters)
 }
 
 /// The cost, block size, parallelization and memory limit `options` sets, each defaulted.
@@ -290,33 +344,14 @@ fn scrypt_key(parameters: &ScryptParameters) -> Result<Vec<u8>, openssl::error::
     Ok(key)
 }
 
-fn scrypt_bytes(c: &mut Context<'_>, parameters: ScryptParameters) -> Outcome {
-    let key = scrypt_key(&parameters).map_err(|stack| derive_failed(c, &stack))?;
-    super::buffer(c, key)
-}
-
 /// `crypto.scryptSync(password, salt, keylen[, options])`.
 pub(crate) fn scrypt_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let parameters = scrypt_parameters(c, args)?;
-    scrypt_bytes(c, parameters)
+    sync_entry::<ScryptParameters>(c, args)
 }
 
 /// `crypto.scrypt(password, salt, keylen[, options], callback)`.
 pub(crate) fn scrypt(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let mut inputs: Vec<RootId> = (0..SCRYPT_CALLBACK_ARG)
-        .map(|index| arg(c, args, index))
-        .collect();
-    let mut callback = arg(c, args, SCRYPT_CALLBACK_ARG);
-    if c.is_callable_rooted(inputs[SCRYPT_OPTIONS_ARG])? {
-        callback = inputs[SCRYPT_OPTIONS_ARG];
-        inputs[SCRYPT_OPTIONS_ARG] = c.undefined();
-    }
-    let parameters = scrypt_parameters(c, &inputs)?;
-    let callback = callback_argument(c, callback, "callback")?;
-    let derive: Derivation = Box::new(move || {
-        scrypt_key(&parameters).map(crate::modules::crypto_secret_material::Material::new)
-    });
-    derive_async(c, "SCRYPTREQUEST", Derived::Buffer, derive, callback)
+    async_entry::<ScryptParameters>(c, args)
 }
 
 // ---- HKDF ----------------------------------------------------------------------------
@@ -360,35 +395,60 @@ struct HkdfParameters {
     length: usize,
 }
 
-fn hkdf_parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<HkdfParameters, RootedError> {
-    let (digest_name, key, salt, info, length) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, HKDF_SALT_ARG),
-        arg(c, args, HKDF_INFO_ARG),
-        arg(c, args, HKDF_LENGTH_ARG),
-    );
-    let digest = super::string_argument(c, digest_name, "digest")?;
-    let key = input_key(c, key)?;
-    let salt = byte_source(c, salt, "salt")?;
-    let info_bytes = byte_source(c, info, "info")?;
-    let maximum = crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
-    let length = super::integer_argument(c, length, "length", 0.0, maximum)? as usize;
-    if info_bytes.len() > HKDF_MAX_INFO_BYTES {
-        let size = c.number(info_bytes.len() as f64);
-        return Err(out_of_range(
-            c,
-            "info",
-            &format!("must not contain more than {HKDF_MAX_INFO_BYTES} bytes"),
-            size, Decoration::Shown));
+impl Kdf for HkdfParameters {
+    const TAG: &'static str = "DERIVEBITSREQUEST";
+    const CALLBACK_ARG: usize = HKDF_CALLBACK_ARG;
+    const OPTIONAL_SLOT: Option<usize> = None;
+    const OUTPUT: Derived = Derived::ArrayBuffer;
+
+    fn parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<Self, RootedError> {
+        let (digest_name, key, salt, info, length) = (
+            arg(c, args, 0),
+            arg(c, args, 1),
+            arg(c, args, HKDF_SALT_ARG),
+            arg(c, args, HKDF_INFO_ARG),
+            arg(c, args, HKDF_LENGTH_ARG),
+        );
+        let digest = super::string_argument(c, digest_name, "digest")?;
+        let key = input_key(c, key)?;
+        let salt = byte_source(c, salt, "salt")?;
+        let info_bytes = byte_source(c, info, "info")?;
+        let maximum = crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
+        let length = super::integer_argument(c, length, "length", 0.0, maximum)? as usize;
+        if info_bytes.len() > HKDF_MAX_INFO_BYTES {
+            let size = c.number(info_bytes.len() as f64);
+            return Err(out_of_range(
+                c,
+                "info",
+                &format!("must not contain more than {HKDF_MAX_INFO_BYTES} bytes"),
+                size,
+                Decoration::Shown,
+            ));
+        }
+        Ok(HkdfParameters {
+            digest,
+            key,
+            salt,
+            info: info_bytes,
+            length,
+        })
     }
-    Ok(HkdfParameters {
-        digest,
-        key,
-        salt,
-        info: info_bytes,
-        length,
-    })
+
+    fn derivation(self, c: &mut Context<'_>) -> Result<Derivation, RootedError> {
+        let HkdfParameters {
+            digest,
+            key,
+            salt,
+            info,
+            length,
+        } = self;
+        // The digest and length are checked before the job runs: an invalid one throws (`HKDFJob`).
+        let digest = hkdf_digest(c, &digest, length)?;
+        let derivation: Derivation = Box::new(move || {
+            crate::modules::crypto_hkdf::derive(&digest, &key, &salt, &info, length)
+        });
+        Ok(derivation)
+    }
 }
 
 /// HKDF's output bytes, for `hkdf` and WebCrypto's `deriveBits`.
@@ -402,7 +462,7 @@ pub(crate) fn hkdf_derive(
 ) -> Result<Vec<u8>, RootedError> {
     let digest = hkdf_digest(c, digest_name, length)?;
     let derived = crate::modules::crypto_hkdf::derive(&digest, key, salt, info, length);
-    Ok(derived.map_err(|stack| derive_failed(c, &stack))?.to_vec())
+    Ok(derived_bytes(c, derived)?.to_vec())
 }
 
 /// HKDF's digest by name, which can derive `length` bytes (`HKDFJob`'s construction).
@@ -418,57 +478,12 @@ fn hkdf_digest(
     Ok(digest)
 }
 
-/// PBKDF2's output bytes, for WebCrypto's `deriveBits`.
-pub(crate) fn pbkdf2_derive(
-    c: &mut Context<'_>,
-    digest_name: &str,
-    password: &[u8],
-    salt: &[u8],
-    iterations: u32,
-    length: usize,
-) -> Result<Vec<u8>, RootedError> {
-    let digest = digest(c, digest_name)?;
-    pbkdf2_output(c, &digest, password, salt, iterations, length)
-}
-
-fn hkdf_bytes(c: &mut Context<'_>, parameters: HkdfParameters) -> Outcome {
-    let HkdfParameters {
-        digest,
-        key,
-        salt,
-        info,
-        length,
-    } = parameters;
-    let bytes = hkdf_derive(c, &digest, &key, &salt, &info, length)?;
-    super::array_buffer(c, bytes)
-}
-
 /// `crypto.hkdfSync(digest, ikm, salt, info, keylen)`.
 pub(crate) fn hkdf_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let parameters = hkdf_parameters(c, args)?;
-    hkdf_bytes(c, parameters)
+    sync_entry::<HkdfParameters>(c, args)
 }
 
 /// `crypto.hkdf(digest, ikm, salt, info, keylen, callback)`.
 pub(crate) fn hkdf(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let HkdfParameters {
-        digest,
-        key,
-        salt,
-        info,
-        length,
-    } = hkdf_parameters(c, args)?;
-    let callback = arg(c, args, HKDF_CALLBACK_ARG);
-    let callback = callback_argument(c, callback, "callback")?;
-    // The digest and length are checked before the job runs: an invalid one throws (`HKDFJob`).
-    let digest = hkdf_digest(c, &digest, length)?;
-    let derive: Derivation =
-        Box::new(move || crate::modules::crypto_hkdf::derive(&digest, &key, &salt, &info, length));
-    derive_async(
-        c,
-        "DERIVEBITSREQUEST",
-        Derived::ArrayBuffer,
-        derive,
-        callback,
-    )
+    async_entry::<HkdfParameters>(c, args)
 }

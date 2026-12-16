@@ -17,6 +17,7 @@ mod forward;
 mod payload;
 mod predicates;
 mod parameters;
+mod tails;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};

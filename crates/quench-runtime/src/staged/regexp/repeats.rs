@@ -32,25 +32,29 @@ impl<M: RegexpMachine> Emit<'_, M> {
             },
             Resume::Greedy(pc) => Resumed::Greedy {
                 pc: pc + 1,
-                floor: first,
+                bound: first,
                 position: second,
+                back: false,
             },
             Resume::Lazy(pc) => Resumed::Lazy {
                 pc: pc + 1,
                 test: self.repeat_test(pc),
-                ceiling: first,
+                bound: first,
                 position: second,
+                back: false,
             },
-            Resume::GreedyBack(pc) => Resumed::GreedyBack {
+            Resume::GreedyBack(pc) => Resumed::Greedy {
                 pc: pc + 1,
-                ceiling: first,
+                bound: first,
                 position: second,
+                back: true,
             },
-            Resume::LazyBack(pc) => Resumed::LazyBack {
+            Resume::LazyBack(pc) => Resumed::Lazy {
                 pc: pc + 1,
                 test: self.back_repeat_test(pc),
-                floor: first,
+                bound: first,
                 position: second,
+                back: true,
             },
             Resume::LookFail(_) => unreachable!("a lookahead failure resumes at its mark"),
         }

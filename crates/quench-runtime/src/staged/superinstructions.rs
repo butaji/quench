@@ -19,7 +19,7 @@ impl Clone for BinaryFields {
 impl BinaryFields {
     /// The `Binary` part `instruction` is, over register or constant operands; `None` for any other record.
     fn decode(instruction: WideInstruction) -> Option<Self> {
-        if !binary(instruction.op()) {
+        if !computes_binary(instruction.op()) {
             return None;
         }
         let (left, right) = (instruction.operand_b(), instruction.operand_c());

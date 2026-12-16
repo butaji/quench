@@ -10,25 +10,14 @@ use quench_runtime::staged::call_iteration::{
 };
 use quench_runtime::vm::iterators::InPlaceStep;
 
-/// A plain iterator step.
-pub(crate) const STEP: u8 = 0;
-/// A for-of step over an array whose values the loop reads emitted.
-pub(crate) const READS_EMITTED: u8 = 1;
-/// A for-of step over an array whose values the loop reads threaded.
-pub(crate) const READS_THREADED: u8 = 2;
-/// A destructuring step.
-pub(crate) const BINDING: u8 = 3;
-
-/// The miss body of a record of this family with static parameters `parameters`
-/// (`protocol_row!(OP, ACC, { protocol_family::ITERATION | parameters })`).
-pub(crate) const fn iteration_miss_of(parameters: u8) -> LaneRow {
-    match parameters {
-        READS_EMITTED => lane_row!(iteration_step_miss::<READS_EMITTED>; READS_EMITTED),
-        READS_THREADED => lane_row!(iteration_step_miss::<READS_THREADED>; READS_THREADED),
-        BINDING => lane_row!(iteration_step_miss::<BINDING>; BINDING),
-        _ => lane_row!(general_step_in_lane),
-    }
-}
+miss_table! { fn iteration_miss_of {
+    /// A for-of step over an array whose values the loop reads emitted.
+    READS_EMITTED = 1 => lane_row!(iteration_step_miss::<READS_EMITTED>; READS_EMITTED),
+    /// A for-of step over an array whose values the loop reads threaded.
+    READS_THREADED = 2 => lane_row!(iteration_step_miss::<READS_THREADED>; READS_THREADED),
+    /// A destructuring step.
+    BINDING = 3 => lane_row!(iteration_step_miss::<BINDING>; BINDING),
+} }
 
 /// The step's records by `FORM`, offsets from its `Call` (`for_of_step_in_lane`,
 /// `binding_step_in_lane`), which fold for each `FORM`: its `done` read, its `value` read, the pattern's done flag move

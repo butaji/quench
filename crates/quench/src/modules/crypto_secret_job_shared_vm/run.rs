@@ -5,7 +5,7 @@ use super::encode::encode_output;
 use super::errors::{exception, native_error};
 use super::*;
 use crate::host::shared_vm::operation;
-use std::sync::mpsc::{self, TryRecvError};
+use crate::modules::native_task_pool::Disconnected;
 
 pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let record = record(c, job)?;
@@ -100,16 +100,15 @@ pub(super) fn run_async(
 /// Hands the work to the native pool and records the job as running until its result arrives.
 fn submit_running(c: &mut Context<'_>, job: RootId, work: Work) -> Result<(), RootedError> {
     let identity = c.host_weak_root(job)?;
-    let (sender, receiver) = mpsc::channel();
     let shared = node_state(c);
-    let worker = shared.borrow_mut().native.tasks.submit(move || {
-        let result = work();
-        let _ = sender.send(result);
-    });
-    if let Err(error) = worker {
-        c.release_host_weak_root(identity);
-        return Err(RootedError::host(error.to_string()));
-    }
+    let submitted = shared.borrow_mut().native.tasks.submit_completion(work);
+    let completion = match submitted {
+        Ok(completion) => completion,
+        Err(error) => {
+            c.release_host_weak_root(identity);
+            return Err(RootedError::host(error.to_string()));
+        }
+    };
     shared
         .borrow_mut()
         .modules
@@ -117,7 +116,7 @@ fn submit_running(c: &mut Context<'_>, job: RootId, work: Work) -> Result<(), Ro
         .running
         .push(Running {
             identity,
-            result: Delivery::Pending(receiver),
+            result: Delivery::Pending(completion),
         });
     Ok(())
 }
@@ -149,19 +148,19 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let result = {
         let state = shared.borrow();
         match &state.modules.crypto_secret_jobs.running[index].result {
-            Delivery::Pending(receiver) => receiver.try_recv(),
+            Delivery::Pending(completion) => completion.poll(),
             Delivery::Ready(_) => {
                 return Err(RootedError::host("Crypto completion already queued"));
             }
         }
     };
     let outcome = match result {
-        Ok(outcome) => outcome,
-        Err(TryRecvError::Empty) => {
+        Some(Ok(outcome)) => outcome,
+        None => {
             queue::queue(c, data, false)?;
             return Ok(c.undefined());
         }
-        Err(TryRecvError::Disconnected) => {
+        Some(Err(Disconnected)) => {
             // Preserve disconnected worker failure as a host error, not empty material.
             shared.borrow_mut().modules.crypto_secret_jobs.running[index].result =
                 Delivery::Ready(Err(Failure::WorkerDisconnected));

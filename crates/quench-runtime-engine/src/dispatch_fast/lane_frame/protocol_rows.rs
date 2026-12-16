@@ -2,76 +2,67 @@
 
 use super::*;
 
-/// Protocol miss families (`protocol_row`'s `MISS`, high byte): which body completes a
-/// protocol record the lane frame does not answer. The low byte carries the family's own
-/// static parameters (an argument count, a leaf form, a plain bit), which its `*_miss_of`
-/// table turns into the instantiation the record had.
-pub(crate) mod protocol_family {
-    /// The family bits of a miss (its high byte), and its parameter bits (its low byte).
-    const FAMILY_MASK: u16 = 0xff00;
-    const PARAMETER_MASK: u16 = 0xff;
+/// The protocol miss families (`protocol_row`'s `MISS`, high byte): each family's code, its table of
+/// miss bodies (`*_miss_of`, by the low byte's static parameters), and the `protocol_miss` match that
+/// dispatches a record to its family's table, with the general step for an unknown family.
+macro_rules! protocol_families {
+    ($( $(#[$doc:meta])* $family:ident = $code:expr => $miss_of:path ;)*) => {
+        /// The families of protocol miss codes. The high byte of a code is its family, and the low byte
+        /// carries the family's own static parameters (an argument count, a leaf form, a plain bit), which
+        /// the family's `*_miss_of` table turns into the instantiation the record had.
+        pub(crate) mod protocol_family {
+            /// The family bits of a miss (its high byte), and its parameter bits (its low byte).
+            const FAMILY_MASK: u16 = 0xff00;
+            const PARAMETER_MASK: u16 = 0xff;
 
-    /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
-    pub(crate) const ELEMENT: u16 = 1 << 8;
-    /// Private names and defined fields (the general step).
-    pub(crate) const PRIVATE: u16 = 2 << 8;
-    /// Script calls (`script_call_miss_of`).
-    pub(crate) const SCRIPT_CALL: u16 = 3 << 8;
-    /// Iterator and generator steps (`iteration_miss_of`).
-    pub(crate) const ITERATION: u16 = 4 << 8;
-    /// Native, applied, spread and array calls (`native_call_miss_of`).
-    pub(crate) const NATIVE_CALL: u16 = 5 << 8;
-    /// Loop headers and numeric protocol records (`loop_miss_of`).
-    pub(crate) const LOOP: u16 = 6 << 8;
-    /// Constructions (`construct_miss_of`).
-    pub(crate) const CONSTRUCT: u16 = 7 << 8;
-    /// Forwarded and kept calls, tier prologues and body entries (`entry_miss_of`).
-    pub(crate) const ENTRY: u16 = 8 << 8;
-    /// Returns and returning records (`return_miss_of`).
-    pub(crate) const RETURN: u16 = 9 << 8;
-    /// Frame calls and memoized script calls (`frame_call_miss_of`).
-    pub(crate) const FRAME_CALL: u16 = 10 << 8;
-    /// Leaf, Math and builtin native calls (`leaf_call_miss_of`).
-    pub(crate) const LEAF_CALL: u16 = 11 << 8;
-    /// The family of `miss`.
-    pub(crate) const fn of(miss: u16) -> u16 {
-        miss & FAMILY_MASK
-    }
-    /// The family's static parameters in `miss`.
-    pub(crate) const fn parameters(miss: u16) -> u8 {
-        (miss & PARAMETER_MASK) as u8
-    }
-}
+            $( $(#[$doc])* pub(crate) const $family: u16 = ($code) << 8; )*
 
-/// The body that completes protocol record `miss` (`protocol_row`) when its row leaves the record
-/// unresolved: the one place a former hand handler's body remains, named `x_miss`. Each family's
-/// table maps its parameters to the instantiation the record had.
-pub(crate) const fn protocol_miss(miss: u16) -> LaneRow {
-    use protocol_family as F;
-    match F::of(miss) {
-        F::ELEMENT => super::super::element_miss_of(F::parameters(miss)),
-        F::SCRIPT_CALL => super::super::script_call_miss_of(F::parameters(miss)),
-        F::NATIVE_CALL => super::super::native_call_miss_of(F::parameters(miss)),
-        F::LOOP => super::super::loop_miss_of(F::parameters(miss)),
-        F::CONSTRUCT => super::super::construct_miss_of(F::parameters(miss)),
-        F::ENTRY => super::super::entry_miss_of(F::parameters(miss)),
-        _ => later_protocol_miss(miss),
-    }
-}
-
-/// The families of `protocol_miss` past its first arms, which it hands on unchanged.
-pub(super) const fn later_protocol_miss(miss: u16) -> LaneRow {
-    use protocol_family as F;
-    match F::of(miss) {
-        F::RETURN => super::super::return_miss_of(F::parameters(miss)),
-        F::FRAME_CALL => super::super::frame_call_miss_of(F::parameters(miss)),
-        F::LEAF_CALL => super::super::leaf_call_miss_of(F::parameters(miss)),
-        F::ITERATION => {
-            super::super::protocol_misses::iteration::iteration_miss_of(F::parameters(miss))
+            /// The family of `miss`.
+            pub(crate) const fn of(miss: u16) -> u16 {
+                miss & FAMILY_MASK
+            }
+            /// The family's static parameters in `miss`.
+            pub(crate) const fn parameters(miss: u16) -> u8 {
+                (miss & PARAMETER_MASK) as u8
+            }
         }
-        F::PRIVATE => super::super::protocol_misses::private::private_miss_of(F::parameters(miss)),
-        _ => lane_row!(general_step_in_lane),
-    }
+
+        /// The body that completes protocol record `miss` (`protocol_row`) when its row leaves the record
+        /// unresolved: the one place a former hand handler's body remains, named `x_miss`. Each family's
+        /// table maps its parameters to the instantiation the record had.
+        pub(crate) const fn protocol_miss(miss: u16) -> LaneRow {
+            use protocol_family as F;
+            match F::of(miss) {
+                $( F::$family => $miss_of(F::parameters(miss)), )*
+                _ => lane_row!(general_step_in_lane),
+            }
+        }
+    };
+}
+
+protocol_families! {
+    /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
+    ELEMENT = 1 => super::super::element_miss_of;
+    /// Private names and defined fields (`private_miss_of`).
+    PRIVATE = 2 => super::super::protocol_misses::private::private_miss_of;
+    /// Script calls (`script_call_miss_of`).
+    SCRIPT_CALL = 3 => super::super::script_call_miss_of;
+    /// Iterator and generator steps (`iteration_miss_of`).
+    ITERATION = 4 => super::super::protocol_misses::iteration::iteration_miss_of;
+    /// Native, applied, spread and array calls (`native_call_miss_of`).
+    NATIVE_CALL = 5 => super::super::native_call_miss_of;
+    /// Loop headers and numeric protocol records (`loop_miss_of`).
+    LOOP = 6 => super::super::loop_miss_of;
+    /// Constructions (`construct_miss_of`).
+    CONSTRUCT = 7 => super::super::construct_miss_of;
+    /// Forwarded and kept calls, tier prologues and body entries (`entry_miss_of`).
+    ENTRY = 8 => super::super::entry_miss_of;
+    /// Returns and returning records (`return_miss_of`).
+    RETURN = 9 => super::super::return_miss_of;
+    /// Frame calls and memoized script calls (`frame_call_miss_of`).
+    FRAME_CALL = 10 => super::super::frame_call_miss_of;
+    /// Leaf, Math and builtin native calls (`leaf_call_miss_of`).
+    LEAF_CALL = 11 => super::super::leaf_call_miss_of;
 }
 
 /// Whether opcode `op`'s protocol row (`protocol_row`) completes no record: its decoder is none of the

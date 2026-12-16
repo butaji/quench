@@ -78,36 +78,13 @@ impl Vm {
             CalendarProjectionNative::YearMonthReferenceISODayGetter => {
                 self.plain_year_month_reference_iso_day(p, this)
             }
-            _ => self.temporal_plain_year_month_calendar_route(p, call, this),
-        }
-    }
-
-    fn temporal_plain_year_month_calendar_route(
-        &mut self,
-        p: &ResidualProgram,
-        call: CalendarProjectionNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let getter = match call {
-            CalendarProjectionNative::YearMonthCalendarIdGetter => CalendarGetter::CalendarId,
-            CalendarProjectionNative::YearMonthYearGetter => CalendarGetter::Year,
-            CalendarProjectionNative::YearMonthMonthGetter => CalendarGetter::Month,
-            CalendarProjectionNative::YearMonthMonthCodeGetter => CalendarGetter::MonthCode,
-            CalendarProjectionNative::YearMonthEraGetter => CalendarGetter::Era,
-            _ => Self::plain_year_month_length_getter(call),
-        };
-        self.calendar_getter(p, this, getter, Self::plain_year_month_calendar_view)
-    }
-
-    /// The getter a `PlainYearMonth` era or length native reads, past the identity, field and era getters.
-    fn plain_year_month_length_getter(call: CalendarProjectionNative) -> CalendarGetter {
-        match call {
-            CalendarProjectionNative::YearMonthEraYearGetter => CalendarGetter::EraYear,
-            CalendarProjectionNative::YearMonthDaysInMonthGetter => CalendarGetter::DaysInMonth,
-            CalendarProjectionNative::YearMonthDaysInYearGetter => CalendarGetter::DaysInYear,
-            CalendarProjectionNative::YearMonthMonthsInYearGetter => CalendarGetter::MonthsInYear,
-            CalendarProjectionNative::YearMonthInLeapYearGetter => CalendarGetter::InLeapYear,
-            _ => unreachable!("the route families before this one route their natives"),
+            _ => self.calendar_route(
+                p,
+                PLAIN_YEAR_MONTH_CALENDAR_ROWS,
+                call,
+                this,
+                Self::plain_year_month_calendar_view,
+            ),
         }
     }
 

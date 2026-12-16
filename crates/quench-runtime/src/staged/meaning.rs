@@ -9,198 +9,97 @@ use super::frame_arm::{FrameArm, frame_arm};
 use super::{DecodeContext, Operation};
 use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
 
-/// Every `Meaning` as one or-pattern: the fallback arm of each group's routing, so a new meaning fails to compile in
-/// every group until it is routed.
-macro_rules! meaning_variants {
-    () => {
-        Meaning::LoadConst
-            | Meaning::Call
-            | Meaning::Construct
-            | Meaning::IncDec
-            | Meaning::Unary
-            | Meaning::Binary
-            | Meaning::Throw
-            | Meaning::ConditionalJump
-            | Meaning::NamedFieldAccess
-            | Meaning::LoadLocal
-            | Meaning::StoreLocal
-            | Meaning::StoreVarBinding
-            | Meaning::InitializeTdz
-            | Meaning::ArgumentGet
-            | Meaning::ArgumentsLength
-            | Meaning::Move
-            | Meaning::Nop
-            | Meaning::Jump
-            | Meaning::TruthJump
-            | Meaning::CompareJump
-            | Meaning::NumericBinary
-            | Meaning::NumericUnary
-            | Meaning::BranchTable
-            | Meaning::MethodCall
-            | Meaning::NumericArithmetic
-            | Meaning::StringCaseIndex
+/// Declares `Meaning` and `means`: each variant is the predicate of the opcode `op` it stands for. `means` is one
+/// exhaustive match over the variants, so a new meaning fails to compile until it has a predicate.
+macro_rules! meaning_table {
+    (
+        $(#[$em:meta])*
+        $vis:vis enum $name:ident {
+            $($(#[$m:meta])* $variant:ident => |$op:ident| $body:expr),* $(,)?
+        }
+    ) => {
+        $(#[$em])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        $vis enum $name {
+            $($(#[$m])* $variant,)*
+        }
+
+        /// Whether `instruction` denotes an operation of `meaning`. A tier asks `means(instruction, meaning)` for each
+        /// meaning it cares about.
+        #[inline(always)]
+        pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: $name) -> bool {
+            let op = instruction.borrow().op();
+            match meaning {
+                $($name::$variant => {
+                    let $op = op;
+                    $body
+                })*
+            }
+        }
     };
 }
 
 mod families;
 pub use families::*;
 
-/// A family of staged operations. One record can mean more than one (a compare-jump is also a
-/// conditional jump), so a tier asks `means(instruction, meaning)` for each it cares about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Meaning {
-    /// `Operation::LoadConst`, whatever the constant.
-    LoadConst,
-    /// A call through its forms (`Operation::Call`), not a construction.
-    Call,
-    /// A construction (`new`, `super(...)`).
-    Construct,
-    /// `NumberOperation::IncDec` and its local-slot form.
-    IncDec,
-    /// Any unary operator.
-    Unary,
-    /// Any binary operator record (arithmetic, bitwise, relational, equality).
-    Binary,
-    /// `throw`.
-    Throw,
-    /// A jump taken on a value's truth or a comparison (`JumpIf`, `CompareJump`).
-    ConditionalJump,
-    /// A named field read or store.
-    NamedFieldAccess,
-    /// A local-slot read.
-    LoadLocal,
-    /// A local-slot store.
-    StoreLocal,
-    /// A store to a `var` binding.
-    StoreVarBinding,
-    /// A binding's temporal-dead-zone initialization.
-    InitializeTdz,
-    /// An `arguments[i]` read.
-    ArgumentGet,
-    /// An `arguments.length` read: the count the function's calls pass.
-    ArgumentsLength,
-    /// A register-to-register move.
-    Move,
-    /// An instruction that does nothing.
-    Nop,
-    /// An unconditional jump.
-    Jump,
-    /// A jump taken on one value's truth (`JumpIf`).
-    TruthJump,
-    /// A jump taken on a binary comparison (`CompareJump`).
-    CompareJump,
-    /// A binary operator of the numeric lowering: `Binary` and its Number forms (`NumericAdd`,
-    /// `NumericMultiply`), whose operator `binary_operator` names.
-    NumericBinary,
-    /// A unary operator of the numeric lowering (`Unary`), whose operator `unary_operator` names.
-    NumericUnary,
-    /// A Wasm branch table (`WasmBranchTable`), which `Wasm` jump decoding reads as a `BranchTable` (`wasm_flow`).
-    BranchTable,
-    /// A method call through its receiver register (`CallMethod`), whose method site `Invocation::method` reads.
-    MethodCall,
-    /// `NumericAdd` and `NumericMultiply`: the Number arithmetic of their own operator, which `decode_generic` reads
-    /// with `Binary`'s operation.
-    NumericArithmetic,
-    /// A string-case index over a constant table (`StringCaseIndex`), which `decode_lane` reads.
-    StringCaseIndex,
-}
-
-/// Whether `instruction` denotes an operation of `meaning`. Each meaning belongs to one group of
-/// `Meaning`'s variants (operators, invocations, slots, flow), and the group answers it.
-#[inline(always)]
-pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Meaning) -> bool {
-    let op = instruction.borrow().op();
-    match meaning {
-        Meaning::IncDec
-        | Meaning::Unary
-        | Meaning::Binary
-        | Meaning::NumericBinary
-        | Meaning::NumericUnary
-        | Meaning::NumericArithmetic
-        | Meaning::StringCaseIndex => operator_means(op, meaning),
-        Meaning::LoadConst
-        | Meaning::Call
-        | Meaning::Construct
-        | Meaning::Throw
-        | Meaning::MethodCall => invocation_means(op, meaning),
-        Meaning::NamedFieldAccess
-        | Meaning::LoadLocal
-        | Meaning::StoreLocal
-        | Meaning::StoreVarBinding
-        | Meaning::InitializeTdz
-        | Meaning::ArgumentGet
-        | Meaning::ArgumentsLength => slot_means(op, meaning),
-        Meaning::ConditionalJump
-        | Meaning::Move
-        | Meaning::Nop
-        | Meaning::Jump
-        | Meaning::TruthJump
-        | Meaning::CompareJump
-        | Meaning::BranchTable => flow_means(op, meaning),
-    }
-}
-
-/// The operator meanings of `means`: unary, binary and increment forms and their Number lowerings, and string case indexes.
-#[inline(always)]
-#[allow(unreachable_patterns)]
-fn operator_means(op: Op, meaning: Meaning) -> bool {
-    match meaning {
-        Meaning::IncDec => op.is_inc_dec(),
-        Meaning::Unary => op.is_unary(),
-        Meaning::Binary => op.is_binary(),
-        Meaning::NumericBinary => {
-            op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary
-        }
-        Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
-        Meaning::NumericArithmetic => matches!(frame_arm(op), FrameArm::NumericArith),
-        Meaning::StringCaseIndex => op.is_string_case_index(),
-        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
-    }
-}
-
-/// The invocation meanings of `means`: calls, constructions and their method forms, function naming, constant loads and throws.
-#[inline(always)]
-#[allow(unreachable_patterns)]
-fn invocation_means(op: Op, meaning: Meaning) -> bool {
-    match meaning {
-        Meaning::LoadConst => op.is_load_const(),
-        Meaning::Call => op.is_call(),
-        Meaning::Construct => op.class() == Class::Construct,
-        Meaning::Throw => op.is_throw(),
-        Meaning::MethodCall => op.class() == Class::CallMethod,
-        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
-    }
-}
-
-/// The slot meanings of `means`: local and binding reads and stores, arguments and named fields.
-#[inline(always)]
-#[allow(unreachable_patterns)]
-fn slot_means(op: Op, meaning: Meaning) -> bool {
-    match meaning {
-        Meaning::NamedFieldAccess => op.is_named_field_access(),
-        Meaning::LoadLocal => op.class() == Class::LoadLocal,
-        Meaning::StoreLocal => op.class() == Class::StoreLocal,
-        Meaning::StoreVarBinding => op.class() == Class::StoreVarBinding,
-        Meaning::InitializeTdz => op.class() == Class::InitializeTdz,
-        Meaning::ArgumentGet => op.class() == Class::ArgumentGet,
-        Meaning::ArgumentsLength => op.class() == Class::ArgumentsLength,
-        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
-    }
-}
-
-/// The flow meanings of `means`: jumps, truth and comparison branches, register moves and nops.
-#[inline(always)]
-#[allow(unreachable_patterns)]
-fn flow_means(op: Op, meaning: Meaning) -> bool {
-    match meaning {
-        Meaning::ConditionalJump => op.is_js_conditional_jump(),
-        Meaning::Move => op.class() == Class::Move,
-        Meaning::Nop => op.class() == Class::Nop,
-        Meaning::Jump => op.class() == Class::Jump,
-        Meaning::TruthJump => matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
-        Meaning::CompareJump => op.class() == Class::JumpBinaryFalse,
-        Meaning::BranchTable => op.class() == Class::WasmBranchTable,
-        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
+meaning_table! {
+    /// A family of staged operations. One record can mean more than one (a compare-jump is also a
+    /// conditional jump), so a tier asks `means(instruction, meaning)` for each it cares about.
+    pub enum Meaning {
+        /// `Operation::LoadConst`, whatever the constant.
+        LoadConst => |op| op.is_load_const(),
+        /// A call through its forms (`Operation::Call`), not a construction.
+        Call => |op| op.is_call(),
+        /// A construction (`new`, `super(...)`).
+        Construct => |op| op.class() == Class::Construct,
+        /// `NumberOperation::IncDec` and its local-slot form.
+        IncDec => |op| op.is_inc_dec(),
+        /// Any unary operator.
+        Unary => |op| op.is_unary(),
+        /// Any binary operator record (arithmetic, bitwise, relational, equality).
+        Binary => |op| op.is_binary(),
+        /// `throw`.
+        Throw => |op| op.is_throw(),
+        /// A jump taken on a value's truth or a comparison (`JumpIf`, `CompareJump`).
+        ConditionalJump => |op| op.is_js_conditional_jump(),
+        /// A named field read or store.
+        NamedFieldAccess => |op| op.is_named_field_access(),
+        /// A local-slot read.
+        LoadLocal => |op| op.class() == Class::LoadLocal,
+        /// A local-slot store.
+        StoreLocal => |op| op.class() == Class::StoreLocal,
+        /// A store to a `var` binding.
+        StoreVarBinding => |op| op.class() == Class::StoreVarBinding,
+        /// A binding's temporal-dead-zone initialization.
+        InitializeTdz => |op| op.class() == Class::InitializeTdz,
+        /// An `arguments[i]` read.
+        ArgumentGet => |op| op.class() == Class::ArgumentGet,
+        /// An `arguments.length` read: the count the function's calls pass.
+        ArgumentsLength => |op| op.class() == Class::ArgumentsLength,
+        /// A register-to-register move.
+        Move => |op| op.class() == Class::Move,
+        /// An instruction that does nothing.
+        Nop => |op| op.class() == Class::Nop,
+        /// An unconditional jump.
+        Jump => |op| op.class() == Class::Jump,
+        /// A jump taken on one value's truth (`JumpIf`).
+        TruthJump => |op| matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
+        /// A jump taken on a binary comparison (`CompareJump`).
+        CompareJump => |op| op.class() == Class::JumpBinaryFalse,
+        /// A binary operator of the numeric lowering: `Binary` and its Number forms (`NumericAdd`,
+        /// `NumericMultiply`), whose operator `binary_operator` names.
+        NumericBinary => |op| op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary,
+        /// A unary operator of the numeric lowering (`Unary`), whose operator `unary_operator` names.
+        NumericUnary => |op| op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
+        /// A Wasm branch table (`WasmBranchTable`), which `Wasm` jump decoding reads as a `BranchTable` (`wasm_flow`).
+        BranchTable => |op| op.class() == Class::WasmBranchTable,
+        /// A method call through its receiver register (`CallMethod`), whose method site `Invocation::method` reads.
+        MethodCall => |op| op.class() == Class::CallMethod,
+        /// `NumericAdd` and `NumericMultiply`: the Number arithmetic of their own operator, which `decode_generic` reads
+        /// with `Binary`'s operation.
+        NumericArithmetic => |op| matches!(frame_arm(op), FrameArm::NumericArith),
+        /// A string-case index over a constant table (`StringCaseIndex`), which `decode_lane` reads.
+        StringCaseIndex => |op| op.is_string_case_index(),
     }
 }
 

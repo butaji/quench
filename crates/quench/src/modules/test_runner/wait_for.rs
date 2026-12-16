@@ -58,14 +58,7 @@ pub(crate) fn wait_for(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let condition = args.first().copied().unwrap_or(undefined);
-    if !c.is_callable_rooted(condition)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            condition,
-            "condition",
-            "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, condition, "condition")?;
     let options = args
         .get(1)
         .copied()

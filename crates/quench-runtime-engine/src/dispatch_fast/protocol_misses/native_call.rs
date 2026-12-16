@@ -2,20 +2,11 @@
 
 use super::super::*;
 
-/// `native_call_miss`: a `Call` record whose callee is a native.
-pub(crate) const NATIVE: u8 = 0;
-/// `call_array_miss`: a `CallArray` record.
-pub(crate) const CALL_ARRAY: u8 = 1;
-/// `call_spread_miss`: a `CallSpread` record.
-pub(crate) const CALL_SPREAD: u8 = 2;
-
-/// The miss body of a record of this family with static parameters `parameters`
-/// (`protocol_row!(OP, ACC, { protocol_family::NATIVE_CALL | parameters })`).
-pub(crate) const fn native_call_miss_of(parameters: u8) -> LaneRow {
-    match parameters {
-        NATIVE => lane_row!(native_call_miss),
-        CALL_ARRAY => lane_row!(call_array_miss),
-        CALL_SPREAD => lane_row!(call_spread_miss),
-        _ => lane_row!(general_step_in_lane),
-    }
-}
+miss_table! { fn native_call_miss_of {
+    /// `native_call_miss`: a `Call` record whose callee is a native.
+    NATIVE = 0 => lane_row!(native_call_miss),
+    /// `call_array_miss`: a `CallArray` record.
+    CALL_ARRAY = 1 => lane_row!(call_array_miss),
+    /// `call_spread_miss`: a `CallSpread` record.
+    CALL_SPREAD = 2 => lane_row!(call_spread_miss),
+} }

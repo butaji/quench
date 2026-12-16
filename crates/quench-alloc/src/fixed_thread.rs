@@ -4,6 +4,8 @@
 //! same address in each run: a state saved from one run that names those addresses (`dump`)
 //! stays valid in the next.
 
+use super::span;
+
 /// The stack's address: below the dump arena (`dump::DUMP_BASE`), above a no-PIE executable.
 pub const STACK_BASE: usize = 0x0e00_0000_0000;
 /// The guard below the stack, never mapped readable, so an overflow faults.
@@ -72,26 +74,15 @@ fn map_stack(kept: usize, length: usize) -> bool {
         // SAFETY: the stack an earlier call kept, of another length; its thread has ended.
         unsafe { libc::munmap(STACK_BASE as *mut libc::c_void, kept) };
     }
-    // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-    let mapped = unsafe {
-        libc::mmap(
-            STACK_BASE as *mut libc::c_void,
+    // SAFETY: the stack's range, mapped only where nothing is mapped.
+    if !unsafe {
+        span::fixed(
+            STACK_BASE,
             length,
             libc::PROT_NONE,
-            libc::MAP_PRIVATE
-                | libc::MAP_ANONYMOUS
-                | libc::MAP_NORESERVE
-                | libc::MAP_STACK
-                | libc::MAP_FIXED_NOREPLACE,
-            -1,
-            0,
+            libc::MAP_NORESERVE | libc::MAP_STACK,
         )
-    };
-    if mapped as usize != STACK_BASE {
-        if mapped != libc::MAP_FAILED {
-            // SAFETY: the mapping just made, which nothing names yet.
-            unsafe { libc::munmap(mapped, length) };
-        }
+    } {
         KEPT_LENGTH.store(0, Ordering::Relaxed);
         STACK.store(FREE, Ordering::Release);
         return false;

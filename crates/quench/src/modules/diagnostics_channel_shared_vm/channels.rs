@@ -175,14 +175,7 @@ pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
         return Ok(c.undefined());
     };
     activate(c, receiver)?;
-    if !c.is_callable_rooted(subscription)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            subscription,
-            "subscription",
-            "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, subscription, "subscription")?;
     let retained = c.retain(subscription)?;
     let key = borrow_key(&key);
     node_state(c)

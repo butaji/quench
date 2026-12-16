@@ -3,7 +3,7 @@
 //! difference is computed with.
 
 use crate::intl_prelude::*;
-use quench_temporal::RoundingMode;
+use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
 use crate::option_read::{get_option, read_number_option, read_string_option};
 
 pub(crate) const DEFAULT_ROUNDING_MODE: RoundingMode = RoundingMode::Trunc;
@@ -73,19 +73,20 @@ pub(crate) fn read_difference_rounding_mode(
     Ok(get_option(vm, p, options, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE))
 }
 
-/// The units a Temporal difference may report, largest first.
-pub(crate) const DIFFERENCE_UNITS: [&str; 10] = [
-    "year",
-    "month",
-    "week",
-    "day",
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
+/// The canonical singular spelling of a Temporal unit name, singular or plural.
+pub(crate) fn canonical_unit(text: &str) -> Option<&'static str> {
+    TemporalUnit::from_spelling(text).map(|unit| unit.name())
+}
+
+/// The position of a unit in the `TemporalUnit` order, largest first; `usize::MAX` for other text.
+pub(crate) fn unit_rank(unit: &str) -> usize {
+    TemporalUnit::from_spelling(unit).map_or(usize::MAX, |unit| unit as usize)
+}
+
+/// The length of a fixed-length unit in nanoseconds; `None` for other text and calendar units.
+pub(crate) fn unit_nanos(unit: &str) -> Option<i128> {
+    TemporalUnit::from_spelling(unit).and_then(TemporalUnit::nanoseconds)
+}
 
 /// A unit name without its plural `s`.
 pub(crate) fn strip_unit_plural(unit: &str) -> &str {

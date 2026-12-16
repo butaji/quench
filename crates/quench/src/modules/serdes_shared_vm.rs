@@ -398,19 +398,6 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     Ok(())
 }
 
-impl State {
-    /// A snapshot point holds no serializer, so the table restores empty and nothing is written.
-    pub(crate) fn write_snapshot(
-        &self,
-        _writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        crate::host::startup_snapshot::require_quiescent(self.entries.is_empty(), "a v8 serializer")
-    }
+// A snapshot point holds no serializer, so the table restores empty and nothing is written.
+crate::host::startup_snapshot::snap_empty!(State { entries } "a v8 serializer");
 
-    pub(crate) fn read_snapshot(
-        &mut self,
-        _reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        Ok(())
-    }
-}

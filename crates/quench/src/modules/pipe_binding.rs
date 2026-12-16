@@ -1,7 +1,7 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::host_members::{define_data, define_table};
+use crate::modules::host_members::{define_constants, define_data};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
@@ -93,7 +93,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     functions(c, p, &PIPE_METHODS)?;
     define_handle_getters(c, p)?;
     define_data(c, b, &[(Key::Name("Pipe"), ctor)], Attrs::ENUMERABLE)?;
-    define_pipe_constants(c, b)?;
+    define_constants(c, b, &PIPE_TYPES)?;
     Ok(b)
 }
 
@@ -125,13 +125,6 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
 
 /// The `PipeConstants` type values: `SOCKET`, `SERVER` and `IPC`.
 const PIPE_TYPES: [(&str, f64); 3] = [("SOCKET", 0.0), ("SERVER", 1.0), ("IPC", 2.0)];
-
-fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedError> {
-    let constants = c.object_rooted()?;
-    define_table(c, constants, &PIPE_TYPES, Attrs::ENUMERABLE)?;
-    define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
-    Ok(())
-}
 
 /// Teardown abandons native work without invoking guest callbacks.
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {

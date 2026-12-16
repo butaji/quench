@@ -68,25 +68,10 @@ impl Vm {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_with(p, this, args)
             }
-            _ => self.temporal_plain_time_route_getters(p, call, this),
+            _ => {
+                let field = known_getter(PLAIN_TIME_CLOCK_ROWS, call);
+                self.temporal_plain_time_getter(p, this, field)
+            }
         }
-    }
-
-    fn temporal_plain_time_route_getters(
-        &mut self,
-        p: &ResidualProgram,
-        call: PlainTimeNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let field = match call {
-            PlainTimeNative::TimeHourGetter => ClockField::Hour,
-            PlainTimeNative::TimeMinuteGetter => ClockField::Minute,
-            PlainTimeNative::TimeSecondGetter => ClockField::Second,
-            PlainTimeNative::TimeMillisecondGetter => ClockField::Millisecond,
-            PlainTimeNative::TimeMicrosecondGetter => ClockField::Microsecond,
-            PlainTimeNative::TimeNanosecondGetter => ClockField::Nanosecond,
-            _ => unreachable!("the route families before this one route their natives"),
-        };
-        self.temporal_plain_time_getter(p, this, field)
     }
 }

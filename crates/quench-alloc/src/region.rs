@@ -1,3 +1,4 @@
+use super::span::{self, Span};
 use super::*;
 
 /// The reservation's first address, or zero before it is made (or after it failed).
@@ -49,11 +50,7 @@ pub(crate) fn take_chunk() -> Option<usize> {
         return None;
     }
     let len = REGION_LEN.load(Ordering::Relaxed);
-    let offset = REGION_NEXT
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |offset| {
-            (offset < len).then(|| offset + CHUNK_BYTES)
-        })
-        .ok()?;
+    let offset = span::bump(&REGION_NEXT, CHUNK_BYTES, CHUNK_BYTES, len)?;
     let chunk = base + offset;
     // SAFETY: a chunk of the reservation no heap has taken; pages fault in on first touch.
     let protected = unsafe {
@@ -84,5 +81,5 @@ pub fn release_empty_pages() {
 pub fn owns(block: *const u8) -> bool {
     // A block of the reservation reached this thread after its length was stored.
     let base = REGION_BASE.load(Ordering::Acquire);
-    base != 0 && (block as usize).wrapping_sub(base) < REGION_LEN.load(Ordering::Relaxed)
+    base != 0 && Span::new(base, REGION_LEN.load(Ordering::Relaxed)).contains(block)
 }

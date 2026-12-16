@@ -42,6 +42,19 @@ def check_image(source, report):
         raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
 
 
+def reachable_edges(report):
+    """Count distinct static call edges reachable from main, including cycles once."""
+    functions = report["residual"]["compiled"]["functions"]
+    graph = {f["symbol"]: set(f["residual_calls"]) for f in functions}
+    pending, seen = ["main"], set()
+    while pending:
+        name = pending.pop()
+        if name not in seen:
+            seen.add(name)
+            pending.extend(graph[name])
+    return sum(len(graph[name]) for name in seen)
+
+
 def build(q, stem, lang, image, directory=FIXTURES):
     source = directory / f"{stem}.{lang}"
     if lang == "cpp":
@@ -139,8 +152,10 @@ def measure(q, stem, work, full):
         ratios["speed"] = 1 / ratios.pop("runtime")
         report = json.loads(Path(str(images[lang]) + ".report.json").read_text())
         size = report["residual"]["compiled"]["code_bytes"]
-        metrics[lang] = dict(ratios, code_bytes=size)
-        print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B", flush=True)
+        edges = reachable_edges(report)
+        metrics[lang] = dict(ratios, code_bytes=size, reachable_edges=edges)
+        print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B",
+              f"reachable_edges={edges}", flush=True)
     return {"sources": sources, "full_runtime": full, "refused": refused,
             "metrics": metrics, "seconds_and_KiB": samples}
 
@@ -155,7 +170,15 @@ def compare(stem, old, new):
         return f"{stem} both languages gained standalone coverage"
     if before - after:
         return f"{stem} one language gained standalone coverage: {sorted(before - after)}"
-    return f"{stem} standalone coverage unchanged"
+    changes = []
+    for lang in ("js", "lua"):
+        if lang in after:
+            continue
+        base = median(old["seconds_and_KiB"][lang]["runtime"])
+        current = median(new["seconds_and_KiB"][lang]["runtime"])
+        changes.append(f"{lang}={base / current:.4f}x")
+    detail = " median speed vs baseline " + " ".join(changes) if changes else ""
+    return f"{stem} standalone coverage unchanged{detail}"
 
 
 def passes(result):

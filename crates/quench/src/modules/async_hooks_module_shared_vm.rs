@@ -162,11 +162,7 @@ pub(crate) fn resource_bind(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let function = arg(c, args, 0);
-    if !c.is_callable_rooted(function)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, function, "fn", "function",
-        )?);
-    }
+    super::util_shared_vm::validate_function(c, function, "fn")?;
     let this = arg(c, args, 1);
     let binding = c.array_rooted(&[receiver, function, this])?;
     let bound = c.host_function_named_with_data(

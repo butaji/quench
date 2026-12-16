@@ -49,7 +49,7 @@ pub(super) fn parse_iso_month_code_syntax(code: &str) -> Option<i32> {
     } else {
         (month_code, false)
     };
-    if digits.len() != ISO_MONTH_CODE_DIGITS || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !quench_temporal::fixed_digits(digits, ISO_MONTH_CODE_DIGITS) {
         return None;
     }
     let month = digits.parse::<i32>().ok()?;
@@ -278,7 +278,7 @@ impl Vm {
 
 pub(super) fn iso_day_of_week(date: IsoDate) -> u32 {
     let weekday =
-        (days_from_iso_date(date) + ISO_UNIX_EPOCH_WEEKDAY - 1).rem_euclid(ISO_DAYS_PER_WEEK) + 1;
+        (quench_temporal::days_from_civil(date) + ISO_UNIX_EPOCH_WEEKDAY - 1).rem_euclid(ISO_DAYS_PER_WEEK) + 1;
     weekday as u32
 }
 
@@ -358,7 +358,7 @@ pub(super) fn shift_iso_months(date: IsoDate, delta: i128) -> Option<IsoDate> {
 }
 
 pub(super) fn shift_iso_days(date: IsoDate, days: i64) -> Option<IsoDate> {
-    let absolute_day = days_from_iso_date(date).checked_add(days)?;
+    let absolute_day = quench_temporal::days_from_civil(date).checked_add(days)?;
     let shifted = iso_date_from_days(absolute_day)?;
     iso_date_in_range(shifted).then_some(shifted)
 }
@@ -366,10 +366,6 @@ pub(super) fn shift_iso_days(date: IsoDate, days: i64) -> Option<IsoDate> {
 fn iso_date_in_range(date: IsoDate) -> bool {
     (date.year, date.month, date.day) >= (MIN_ISO_YEAR, MIN_ISO_DATE_MONTH, MIN_ISO_DATE_DAY)
         && (date.year, date.month, date.day) <= (MAX_ISO_YEAR, MAX_ISO_DATE_MONTH, MAX_ISO_DATE_DAY)
-}
-
-pub(super) fn days_from_iso_date(date: IsoDate) -> i64 {
-    quench_temporal::days_from_civil(date)
 }
 
 fn iso_date_from_days(days: i64) -> Option<IsoDate> {

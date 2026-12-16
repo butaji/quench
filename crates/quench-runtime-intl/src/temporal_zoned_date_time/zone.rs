@@ -172,10 +172,11 @@ pub(crate) fn zoned_local_epoch_from_iso_fields(
         _,
         _,
         _,
+        _,
         millisecond_scale,
         microsecond_scale,
         nanosecond_scale,
-    ] = crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
+    ] = crate::temporal_date_arithmetic::TIME_NANOSECOND_SCALES;
     let subsecond = millisecond * millisecond_scale as u32
         + microsecond * microsecond_scale as u32
         + nanosecond * nanosecond_scale as u32;
@@ -188,7 +189,7 @@ pub(crate) fn local_epoch_from_iso_fields(
     date: crate::temporal_date::IsoDate,
     time: [u32; 6],
 ) -> i128 {
-    i128::from(crate::temporal_date::days_from_iso_date(date)) * NANOSECONDS_PER_DAY
+    i128::from(quench_temporal::days_from_civil(date)) * NANOSECONDS_PER_DAY
         + crate::temporal_date_arithmetic::join_time_nanos(time)
 }
 

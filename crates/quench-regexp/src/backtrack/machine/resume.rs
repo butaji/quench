@@ -3,29 +3,28 @@ use super::*;
 
 /// A backtrack entry that offers a way on, as backtracking pops it: each machine keeps its
 /// entries its own way (the interpreter as `Frame`s, native code as words), and both resume
-/// them here.
+/// them here. A repeat's direction is data: `back` marks a repeat of a lookbehind body, whose
+/// `bound` is the ceiling it gives units back up to (greedy) or the floor it takes units down
+/// to (lazy), where a forward repeat's `bound` is the floor or the ceiling.
 #[derive(Clone, Copy)]
 pub enum Resumed<P, T> {
     /// A choice: the run continues at `pc` from `position`.
     Choice { pc: u32, position: P },
-    /// A greedy repeat before `pc` that ended at `position` and may give units back to `floor`.
-    Greedy { pc: u32, floor: P, position: P },
+    /// A greedy repeat before `pc` that ended at `position` and may give units back to `bound`.
+    Greedy {
+        pc: u32,
+        bound: P,
+        position: P,
+        back: bool,
+    },
     /// A lazy repeat before `pc` that ended at `position` and may take units of `test` up to
-    /// `ceiling`.
+    /// `bound`.
     Lazy {
         pc: u32,
         test: T,
-        ceiling: P,
+        bound: P,
         position: P,
-    },
-    /// `Greedy` of a backward repeat, which gives units back up to `ceiling`.
-    GreedyBack { pc: u32, ceiling: P, position: P },
-    /// `Lazy` of a backward repeat, which takes units down to `floor`.
-    LazyBack {
-        pc: u32,
-        test: T,
-        floor: P,
-        position: P,
+        back: bool,
     },
 }
 
@@ -37,76 +36,91 @@ pub fn resume<M: Machine>(machine: &mut M, entry: Resumed<M::Pos, M::Test>) -> N
         Resumed::Choice { pc, position } => Step::Continue(Cursor::at(pc, position)),
         Resumed::Greedy {
             pc,
-            floor,
+            bound,
             position,
+            back,
         } => {
-            let follower = machine.follower(pc);
-            give_back(machine, pc, follower, (floor, position))
+            let follower = if back { None } else { machine.follower(pc) };
+            give_back(machine, pc, follower, (bound, position), back)
         }
         Resumed::Lazy {
             pc,
             test,
-            ceiling,
+            bound,
             position,
-        } => take_more(machine, pc, test, (ceiling, position)),
-        Resumed::GreedyBack {
-            pc,
-            ceiling,
-            position,
-        } => give_back_back(machine, pc, (ceiling, position)),
-        Resumed::LazyBack {
-            pc,
-            test,
-            floor,
-            position,
-        } => take_more_back(machine, pc, test, (floor, position)),
+            back,
+        } => take_more(machine, pc, test, (bound, position), back),
     }
 }
 
 /// Backtracking a greedy repeat before `pc` that ended at `position`: it gives back a unit and
 /// stays while it can give back more. Where the next instruction takes one unit by `follower`,
 /// the units it refuses fail at once, so the repeat gives back down to the last unit it takes,
-/// which it takes, failing where none down to `floor` does.
+/// which it takes, failing where none down to `bound` does. A backward repeat (`back`) gives
+/// units back toward `bound` from the other side, and has no follower.
 #[inline(always)]
 pub fn give_back<M: Machine>(
     machine: &mut M,
     pc: u32,
     follower: Option<M::Test>,
-    (floor, position): (M::Pos, M::Pos),
+    (bound, position): (M::Pos, M::Pos),
+    back: bool,
 ) -> Next<M> {
     let Some(test) = follower else {
-        let at = machine.offset(position, -1);
-        let more = machine.before(floor, at);
-        machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
+        let at = machine.offset(position, if back { 1 } else { -1 });
+        let more = if back {
+            machine.before(at, bound)
+        } else {
+            machine.before(bound, at)
+        };
+        machine.when(more, |machine| {
+            if back {
+                machine.keep_greedy_back(pc, bound, at)
+            } else {
+                machine.keep_greedy(pc, bound, at)
+            }
+        });
         return Step::Continue(Cursor::at(pc, at));
     };
-    let (found, at) = last_passing(machine, test, floor, position);
+    let (found, at) = last_passing(machine, test, bound, position);
     if !machine.require(found) {
         return Step::Fail;
     }
-    let more = machine.before(floor, at);
-    machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
+    let more = machine.before(bound, at);
+    machine.when(more, |machine| machine.keep_greedy(pc, bound, at));
     // The follower takes the unit at `at`: on past it.
     let after = machine.offset(at, 1);
     Step::Continue(Cursor::at(pc + 1, after))
 }
 
 /// Backtracking a lazy repeat before `pc` that ended at `position`: it takes one more unit
-/// where `test` passes, and stays below `ceiling`.
+/// where `test` passes, and stays below `bound` (above it, for a backward repeat, which takes
+/// the unit before `position`).
 #[inline(always)]
 pub fn take_more<M: Machine>(
     machine: &mut M,
     pc: u32,
     test: M::Test,
-    (ceiling, position): (M::Pos, M::Pos),
+    (bound, position): (M::Pos, M::Pos),
+    back: bool,
 ) -> Next<M> {
-    let unit = machine.unit_at(position);
+    let at = machine.offset(position, if back { -1 } else { 1 });
+    let unit = machine.unit_at(if back { at } else { position });
     let passes = machine.passes(unit, test);
     if !machine.require(passes) {
         return Step::Fail;
     }
-    let at = machine.offset(position, 1);
-    let more = machine.before(at, ceiling);
-    machine.when(more, |machine| machine.keep_lazy(pc, test, ceiling, at));
+    let more = if back {
+        machine.before(bound, at)
+    } else {
+        machine.before(at, bound)
+    };
+    machine.when(more, |machine| {
+        if back {
+            machine.keep_lazy_back(pc, test, bound, at)
+        } else {
+            machine.keep_lazy(pc, test, bound, at)
+        }
+    });
     Step::Continue(Cursor::at(pc, at))
 }

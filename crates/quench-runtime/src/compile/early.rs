@@ -47,7 +47,7 @@ pub(super) fn class_eval_references_arguments(statements: &[Statement<'_>]) -> b
             self.0 |= identifier.name == ARGUMENTS;
         }
         // Ordinary functions introduce their own arguments binding; arrows inherit it.
-        fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+        stop_at_nested_scopes!(functions);
     }
     let mut arguments = Arguments(false);
     for statement in statements {

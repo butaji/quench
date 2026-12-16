@@ -115,7 +115,7 @@ fn invalid_compact_time(value: &str) -> bool {
         clock.len(),
         TIME_FIELD_DIGITS | COMPACT_TIME_MINUTE_END | COMPACT_TIME_SECOND_END
     );
-    if !valid_length || !clock.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !valid_length || !quench_temporal::all_digits(clock) {
         return true;
     }
     let hour = clock[..TIME_FIELD_DIGITS]

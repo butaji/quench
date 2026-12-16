@@ -32,8 +32,8 @@ fn spawn_local_connect(
     id: u64,
     path: std::io::Result<std::path::PathBuf>,
     display: String,
-) -> std::io::Result<Receiver<Result<SocketStream, ConnectFailure>>> {
-    let (sender, receiver) = mpsc::channel();
+) -> std::io::Result<Completion<Result<SocketStream, ConnectFailure>>> {
+    let (sender, receiver) = Completion::channel();
     let wake = crate::modules::napi::thread_wake().ok();
     std::thread::Builder::new()
         .name(format!("quench-local-{id}"))

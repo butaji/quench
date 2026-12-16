@@ -69,7 +69,7 @@ pub(crate) const fn jumps_by_row(op: Op) -> bool {
                     .traits()
                     .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
                 || quench_runtime::staged::compare_jump(op)
-                || quench_runtime::staged::wasm_i32_jump(op)))
+                || matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::WasmJump)))
 }
 
 /// Opcode `OP`'s jump row in direction `backward`.
@@ -250,12 +250,12 @@ fn comparison_fields<const FLAG: u8>(
     let left = Operand(i.b);
     let right = Operand(i.c);
     let register = || Operand::new(Register, left.payload());
-    if let Some((strict, negated, null)) = const { nullish_flag(FLAG) } {
+    if let Some((strict, negated, null)) = const { test_flag(&NULLISH_TESTS, FLAG_COMPARE_NULLISH, FLAG) } {
         use quench_runtime::ValueType::{Null, Undefined};
         let expected = if null { Null } else { Undefined };
         return Comparison::Nullish { expected, strict, negated }.when_false(register(), right);
     }
-    if let Some((expected, negated)) = const { boolean_flag(FLAG) } {
+    if let Some((expected, negated)) = const { test_flag(&BOOLEAN_TESTS, FLAG_COMPARE_BOOLEAN, FLAG) } {
         return Comparison::Boolean { expected, negated }.when_false(register(), right);
     }
     let comparison = match const { compare_flag(FLAG) } {

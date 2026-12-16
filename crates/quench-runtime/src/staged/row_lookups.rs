@@ -2,37 +2,6 @@
 
 use super::*;
 
-/// Whether `op` is a Wasm SIMD operator (`WasmSimd`) on the lane's vector registers.
-#[inline]
-pub const fn wasm_simd(op: Op) -> bool {
-    matches!(op, Op::WasmSimd)
-}
-
-/// Whether `op` is a Wasm `i8x16.shuffle` (`WasmSimdShuffle`), whose lane indices are its constant.
-#[inline]
-pub const fn wasm_simd_shuffle(op: Op) -> bool {
-    matches!(op, Op::WasmSimdShuffle)
-}
-
-/// Whether `op` is a Wasm effective address (`WasmMemoryAddress`) of the function's memory.
-#[inline]
-pub const fn wasm_memory_address(op: Op) -> bool {
-    matches!(op, Op::WasmMemoryAddress)
-}
-
-/// Whether `op` is a generic Wasm memory load (`WasmMemoryLoad`) of the function's memory.
-#[inline]
-pub const fn wasm_memory_load(op: Op) -> bool {
-    matches!(op, Op::WasmMemoryLoad)
-}
-
-/// Whether `op` is a generic Wasm memory store (`WasmMemoryStore`) of the function's memory.
-#[inline]
-pub const fn wasm_memory_store(op: Op) -> bool {
-    matches!(op, Op::WasmMemoryStore)
-}
-
-
 /// The local slot a local-access record names. An environment window's record carries its register
 /// count above the slot (`dispatch_fast::specialize_environment_window`), so the slot is the low half
 /// of its immediate; every local decoder reads it through here.

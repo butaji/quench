@@ -21,59 +21,48 @@ pub enum Verdict {
     Unclassified,
 }
 
-/// The kind of a verdict, without its payload: the index of its count in a [`Tally`], and its label.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Pass,
-    Fail,
-    Skip,
-    GuestExit,
-    Timeout,
-    Crash,
-    Unclassified,
+/// The kinds, one row each: a kind's name (the name of the `Verdict` variant it is the payload-free form of) and its
+/// label, the one string vocabulary for a verdict kind, used by reports and worker results.
+macro_rules! verdict_kinds {
+    ($($kind:ident = $label:literal,)*) => {
+        /// The kind of a verdict, without its payload: the index of its count in a [`Tally`], and its label.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Kind {
+            $($kind,)*
+        }
+
+        impl Kind {
+            pub const COUNT: usize = [$($label),*].len();
+            /// Every kind, in the order of the label table and of [`Tally`].
+            pub const ALL: [Kind; Self::COUNT] = [$(Kind::$kind),*];
+            const LABELS: [&'static str; Self::COUNT] = [$($label),*];
+
+            pub const fn label(self) -> &'static str {
+                Self::LABELS[self as usize]
+            }
+        }
+
+        impl Verdict {
+            pub const fn kind(&self) -> Kind {
+                match self {
+                    $(Self::$kind { .. } => Kind::$kind,)*
+                }
+            }
+        }
+    };
 }
 
-impl Kind {
-    pub const COUNT: usize = 7;
-    /// Every kind, in the order of the label table and of [`Tally`].
-    pub const ALL: [Kind; Self::COUNT] = [
-        Kind::Pass,
-        Kind::Fail,
-        Kind::Skip,
-        Kind::GuestExit,
-        Kind::Timeout,
-        Kind::Crash,
-        Kind::Unclassified,
-    ];
-    /// The one string vocabulary for a verdict kind, used by reports and worker results.
-    const LABELS: [&'static str; Self::COUNT] = [
-        "pass",
-        "fail",
-        "skip",
-        "guestexit",
-        "timeout",
-        "crash",
-        "unclassified",
-    ];
-
-    pub const fn label(self) -> &'static str {
-        Self::LABELS[self as usize]
-    }
+verdict_kinds! {
+    Pass = "pass",
+    Fail = "fail",
+    Skip = "skip",
+    GuestExit = "guestexit",
+    Timeout = "timeout",
+    Crash = "crash",
+    Unclassified = "unclassified",
 }
 
 impl Verdict {
-    pub const fn kind(&self) -> Kind {
-        match self {
-            Self::Pass => Kind::Pass,
-            Self::Fail { .. } => Kind::Fail,
-            Self::Skip { .. } => Kind::Skip,
-            Self::GuestExit { .. } => Kind::GuestExit,
-            Self::Timeout => Kind::Timeout,
-            Self::Crash => Kind::Crash,
-            Self::Unclassified => Kind::Unclassified,
-        }
-    }
-
     /// The one string vocabulary for a verdict, used by reports and worker results.
     pub const fn label(&self) -> &'static str {
         self.kind().label()

@@ -3,15 +3,10 @@ use crate::intl_prelude::*;
 use crate::option_read::{
     get_option, read_fractional_second_digits, read_option, read_string_option,
 };
-use quench_runtime::units::{
-    NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND,
-    NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
-};
+use quench_runtime::units::{NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND};
 use quench_temporal::{RoundingMode, StringUnit};
-const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const DECIMAL_RADIX: i128 = 10;
-use crate::temporal_plain_time::{MINUTES_PER_HOUR, SECONDS_PER_MINUTE};
 pub(crate) const CALENDAR_NAME_OPTIONS: [&str; 4] = ["auto", "always", "never", "critical"];
 
 pub(super) struct TemporalStringOptions {
@@ -121,9 +116,8 @@ pub(super) fn format_temporal_datetime(
     let days = i64::try_from(day_number).ok()?;
     let date = quench_temporal::civil_from_days(days)?;
     crate::temporal_date::checked_iso_date(date.year, date.month as i32, date.day as i32)?;
-    let hour = time / NANOSECONDS_PER_HOUR;
-    let minute = time / NANOSECONDS_PER_MINUTE % MINUTES_PER_HOUR;
-    let second = time / NANOSECONDS_PER_SECOND % SECONDS_PER_MINUTE;
+    let [hour, minute, second, millisecond, microsecond, sub_microsecond] =
+        crate::temporal_date_arithmetic::split_time_nanos(time);
     let nanosecond = (time % NANOSECONDS_PER_SECOND) as u32;
     if !crate::temporal_plain_date_time_conversion::is_within_bounds(
         (date.year, date.month, date.day),
@@ -131,10 +125,9 @@ pub(super) fn format_temporal_datetime(
             hour as i32,
             minute as i32,
             second as i32,
-            (nanosecond / NANOSECONDS_PER_MILLISECOND as u32) as i32,
-            (nanosecond / NANOSECONDS_PER_MICROSECOND as u32 % SUBSECOND_COMPONENTS_PER_UNIT)
-                as i32,
-            (nanosecond % NANOSECONDS_PER_MICROSECOND as u32) as i32,
+            millisecond as i32,
+            microsecond as i32,
+            sub_microsecond as i32,
         ],
     ) {
         return None;

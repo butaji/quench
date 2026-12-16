@@ -19,27 +19,10 @@ impl State {
     pub(crate) fn add_parser(&mut self, parser: Parser) -> u64 {
         self.parsers.insert(parser)
     }
-
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
-        let Self {
-            parsers,
-            intrinsics,
-        } = self;
-        require_quiescent(parsers.is_empty(), "an HTTP connection")?;
-        intrinsics.snap(writer)
-    }
-
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.parsers.clear();
-        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
 }
+
+crate::host::startup_snapshot::snap_fields!(State {
+    parsers,
+    intrinsics,
+} quiescent(parsers.is_empty(), "an HTTP connection") snapped(intrinsics) cleared(parsers));
+

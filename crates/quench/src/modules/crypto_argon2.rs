@@ -1,5 +1,5 @@
 //! OpenSSL provider-backed Argon2 KDF used by Node's Argon2Job.
-use super::crypto_kdf::Context;
+use super::crypto_kdf;
 use super::crypto_secret_material::Material;
 use openssl::error::ErrorStack;
 use openssl_sys::{OSSL_PARAM, OSSL_PARAM_construct_uint};
@@ -9,7 +9,7 @@ use std::ffi::CStr;
 pub(crate) fn available() -> bool {
     [c"ARGON2D", c"ARGON2I", c"ARGON2ID"]
         .into_iter()
-        .all(|name| Context::fetch(name).is_ok())
+        .all(crypto_kdf::available)
 }
 
 pub(crate) fn derive(
@@ -27,7 +27,6 @@ pub(crate) fn derive(
     if tag_length == 0 {
         return Err(ErrorStack::get());
     }
-    let context = Context::fetch(name)?;
     // Node computes serially by default; lanes remain an Argon2 input, while
     // provider worker threads are an optional optimization.
     let mut costs = Costs {
@@ -38,17 +37,7 @@ pub(crate) fn derive(
     };
     let mut output = Material::new(vec![0; tag_length]);
     let params = argon2_params(message, nonce, secret, associated_data, &mut costs);
-    if unsafe {
-        openssl_sys::EVP_KDF_derive(
-            context.as_ptr(),
-            output.as_mut_ptr(),
-            tag_length,
-            params.as_ptr(),
-        )
-    } != 1
-    {
-        return Err(ErrorStack::get());
-    }
+    crypto_kdf::derive(name, &mut output, &params)?;
     Ok(output)
 }
 

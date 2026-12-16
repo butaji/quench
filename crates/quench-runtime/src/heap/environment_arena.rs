@@ -10,7 +10,7 @@
 //! id, the same way element runs are read (`native.rs`). A storage laid out in place (a window's
 //! slots in its frame, `staged::call_environment`) has no run; it names its header's address.
 
-use super::side_arena::{ArenaId, ArenaReader, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new};
 
 mod copies;
 mod native;
@@ -44,6 +44,16 @@ pub(crate) struct EnvironmentRunHeader {
 
 /// Words a run's header takes, ahead of its slots.
 pub(crate) const ENVIRONMENT_RUN_HEADER_WORDS: usize = ENVIRONMENT_RUN_HEADER_BYTES / size_of::<u64>();
+
+// SAFETY: the header is `ENVIRONMENT_RUN_HEADER_WORDS` words, word-aligned, and its five fields are
+// integers, every bit pattern of which is valid. Its body is the `len` slot words that follow it.
+unsafe impl HeaderLayout for EnvironmentRunHeader {
+    const WORDS: usize = ENVIRONMENT_RUN_HEADER_WORDS;
+
+    fn body_words(&self) -> usize {
+        self.len as usize
+    }
+}
 const _: () = assert!(size_of::<EnvironmentRunHeader>() == ENVIRONMENT_RUN_HEADER_BYTES);
 const _: () = assert!(align_of::<EnvironmentRunHeader>() == size_of::<u64>());
 const _: () = assert!(offset_of!(EnvironmentRunHeader, len) == ENVIRONMENT_RUN_LEN_OFFSET);
@@ -74,9 +84,11 @@ impl EnvironmentRun {
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
+}
 
-    pub(super) fn id(self) -> ArenaId<u64> {
-        ArenaId::from_raw(self.0).expect("an environment run is never NO_PART")
+impl RunId for EnvironmentRun {
+    fn index(self) -> u32 {
+        self.0
     }
 }
 
@@ -124,25 +136,11 @@ impl EnvironmentRuns {
         self.words.release(run.id(), words);
     }
 
-    /// A copy of the run's header.
-    pub(crate) fn header(&self, run: EnvironmentRun) -> EnvironmentRunHeader {
-        let words = self.words.run(run.id(), ENVIRONMENT_RUN_HEADER_WORDS as u32);
-        // SAFETY: a run's first words hold an `EnvironmentRunHeader` (every field's bit pattern is
-        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
-        unsafe { words.as_ptr().cast::<EnvironmentRunHeader>().read() }
-    }
-
     /// The run's header, writable.
     pub(crate) fn header_mut(&mut self, run: EnvironmentRun) -> &mut EnvironmentRunHeader {
         let words = self.words.run_mut(run.id(), ENVIRONMENT_RUN_HEADER_WORDS as u32);
         // SAFETY: as `header`; `&mut self` makes the borrow unique.
         unsafe { &mut *words.as_mut_ptr().cast::<EnvironmentRunHeader>() }
-    }
-
-    /// The run's slot words, its sparse listing included.
-    pub(crate) fn body(&self, run: EnvironmentRun) -> &[u64] {
-        let total = ENVIRONMENT_RUN_HEADER_WORDS as u32 + self.header(run).len;
-        &self.words.run(run.id(), total)[ENVIRONMENT_RUN_HEADER_WORDS..]
     }
 
     /// The run's slot words, writable.
@@ -152,33 +150,17 @@ impl EnvironmentRuns {
     }
 
     /// A read-only snapshot of the arena for one stop-the-world round's workers.
-    pub(crate) fn reader(&self) -> EnvironmentReader {
-        EnvironmentReader { words: self.words.reader() }
-    }
-
-}
-
-/// A read-only snapshot of the environment runs for one round (`EnvironmentRuns::reader`).
-#[derive(Clone, Copy)]
-pub(crate) struct EnvironmentReader {
-    words: ArenaReader<u64>,
-}
-
-impl EnvironmentRead for EnvironmentReader {
-    fn run_header(&self, run: EnvironmentRun) -> EnvironmentRunHeader {
-        let words = self.words.run(run.id(), ENVIRONMENT_RUN_HEADER_WORDS as u32);
-        // SAFETY: as `EnvironmentRuns::header`.
-        unsafe { words.as_ptr().cast::<EnvironmentRunHeader>().read() }
-    }
-
-    fn run_body(&self, run: EnvironmentRun) -> &[u64] {
-        let total = ENVIRONMENT_RUN_HEADER_WORDS as u32 + self.run_header(run).len;
-        &self.words.run(run.id(), total)[ENVIRONMENT_RUN_HEADER_WORDS..]
+    pub(crate) fn reader(&self) -> ArenaReader<u64> {
+        self.words.reader()
     }
 }
 
-impl Default for EnvironmentRuns {
-    fn default() -> Self {
-        Self::new().expect("the system refused the environment arena's address range")
+impl RunRead<EnvironmentRunHeader> for EnvironmentRuns {
+    fn run_words_at(&self, id: ArenaId<u64>, count: u32) -> &[u64] {
+        self.words.run(id, count)
     }
+}
+
+default_from_new! {
+    EnvironmentRuns => "the system refused the environment arena's address range",
 }

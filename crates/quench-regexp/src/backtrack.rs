@@ -103,31 +103,20 @@ enum Frame {
         start: usize,
         end: usize,
     },
-    /// A greedy `UnitRepeat` that may give back units down to `floor`.
+    /// A greedy `UnitRepeat` (or `UnitRepeatBack`, `back`) that may give back units to `bound`.
     Greedy {
         pc: u32,
-        floor: usize,
+        bound: usize,
         position: usize,
+        back: bool,
     },
-    /// A lazy `UnitRepeat` that may take units up to `ceiling`.
+    /// A lazy `UnitRepeat` (or `UnitRepeatBack`, `back`) that may take units up to `bound`.
     Lazy {
         pc: u32,
         test: UnitTest,
-        ceiling: usize,
+        bound: usize,
         position: usize,
-    },
-    /// A greedy `UnitRepeatBack` that may give back units up to `ceiling`.
-    GreedyBack {
-        pc: u32,
-        ceiling: usize,
-        position: usize,
-    },
-    /// A lazy `UnitRepeatBack` that may take units down to `floor`.
-    LazyBack {
-        pc: u32,
-        test: UnitTest,
-        floor: usize,
-        position: usize,
+        back: bool,
     },
     /// The bottom of one run: a search, or a lookaround body.
     Barrier,

@@ -25,13 +25,7 @@ type Pc = u32;
 type WebId = Register;
 const NO_WEB: WebId = Register::from_raw(u16::MAX);
 
-/// Where control goes after a row: a row of the region, or a PC outside it (which includes
-/// falling off its last row).
-#[derive(Clone, Copy)]
-pub enum Next {
-    Row(usize),
-    Leave(Pc),
-}
+pub use quench_runtime::webs::Next;
 
 /// The row of the span at `pc`, if it is inside.
 fn row_at(span: &Span, pc: Pc) -> Option<usize> {
@@ -88,6 +82,24 @@ impl Decoded {
         };
         fall.into_iter().chain(branch).chain(table)
     }
+
+    /// The rows of the region row `k` reaches (a `Leave` is no edge).
+    pub fn row_successors(&self, k: usize, count: usize, span: &Span) -> impl Iterator<Item = usize> {
+        self.successors(k, count, span).filter_map(|next| match next {
+            Next::Row(row) => Some(row),
+            Next::Leave(_) => None,
+        })
+    }
+}
+
+/// The rows each row of `decoded` reaches, in successor order: the forward edges of the region's rows.
+pub fn region_edges(span: &Span, decoded: &[Decoded]) -> Vec<Vec<usize>> {
+    let count = decoded.len();
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| row.row_successors(k, count, span).collect())
+        .collect()
 }
 
 /// A definition of a named register: its column, and its number in it. Number 0 is the value the
@@ -202,12 +214,9 @@ fn flow(span: &Span, decoded: &[Decoded], defs: &Defs) -> Flow {
             out[defs.words[def.column] + def.local / WORD] |= 1 << (def.local % WORD);
         }
     };
-    let successors = |k: usize, next: &mut dyn FnMut(quench_runtime::webs::Next)| {
+    let successors = |k: usize, next: &mut dyn FnMut(Next)| {
         for step in decoded[k].successors(k, count, span) {
-            next(match step {
-                Next::Row(row) => quench_runtime::webs::Next::Row(row),
-                Next::Leave(pc) => quench_runtime::webs::Next::Leave(pc),
-            });
+            next(step);
         }
     };
     quench_runtime::webs::solve(

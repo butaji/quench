@@ -5,7 +5,7 @@ use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
 use crate::modules::js::{Context, first_args, get, memo, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
-use std::sync::mpsc::Receiver;
+use crate::modules::native_task_pool::Completion;
 
 #[cfg(quench_openssl_provider)]
 #[path = "crypto_secret_job_shared_vm/aes.rs"]
@@ -171,7 +171,7 @@ type Outcome = Result<Output, Failure>;
 /// The native computation a job's worker thread runs once, yielding its outcome.
 type Work = Box<dyn FnOnce() -> Outcome + Send>;
 enum Delivery {
-    Pending(Receiver<Outcome>),
+    Pending(Completion<Outcome>),
     Ready(Outcome),
 }
 struct Running {
@@ -296,6 +296,25 @@ fn register(
     }
     super::async_hooks_shared_vm::emit_init(c, job, resource_type, id)?;
     Ok(job)
+}
+
+/// Checks a job's mode, builds its request and registers it: `build` returns the fields its
+/// record keeps beside the mode, and the native request.
+#[cfg(quench_openssl_provider)]
+fn create_job(
+    c: &mut Context<'_>,
+    job: RootId,
+    mode_arg: RootId,
+    resource_type: &str,
+    build: impl FnOnce(
+        &mut Context<'_>,
+        u32,
+    ) -> Result<(Vec<(&'static str, RootId)>, NativeRequest), RootedError>,
+) -> Result<RootId, RootedError> {
+    let mode = job_mode(c, mode_arg)?;
+    let (mut fields, request) = build(c, mode)?;
+    fields.insert(0, ("mode", mode_arg));
+    register(c, job, &fields, resource_type, Some(request))
 }
 
 /// Records the native request of a job that is configured for the OpenSSL provider.

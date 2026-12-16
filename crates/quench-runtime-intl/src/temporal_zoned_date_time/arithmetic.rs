@@ -28,7 +28,11 @@ impl Vm {
             has_date_duration,
             epoch_nanoseconds,
         )?;
-        let epoch_nanoseconds = date_epoch + time_delta_nanoseconds(&duration);
+        let epoch_nanoseconds = date_epoch
+            + crate::temporal_date_arithmetic::duration_nanos_from(
+                &duration,
+                crate::temporal_date_arithmetic::DURATION_HOURS_FIELD,
+            );
         self.make_intrinsic_zoned_date_time(
             p,
             ZonedDateTimeRecord {
@@ -221,11 +225,3 @@ impl Vm {
     }
 }
 
-/// The nanoseconds of a duration's time part, from its hours down to its nanoseconds.
-fn time_delta_nanoseconds(duration: &[f64; TEMPORAL_DURATION_FIELDS]) -> i128 {
-    duration[crate::temporal_date_arithmetic::DURATION_HOURS_FIELD..]
-        .iter()
-        .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
-        .map(|(value, scale)| *value as i128 * scale)
-        .sum::<i128>()
-}

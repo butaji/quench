@@ -1,4 +1,3 @@
-use super::box_slab::BoxSlab;
 use super::*;
 use crate::vm::activation::GeneratorRecord;
 
@@ -25,7 +24,7 @@ struct CellEdges<'a, F, X, E> {
     last_proto: &'a mut PushedProtos,
 }
 
-impl<F: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>), X: ExtrasRead, E: ElementRead>
+impl<F: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>), X: ExtrasRead, E: RunRead<HeaderView>>
     ChildVisitor for CellEdges<'_, F, X, E>
 {
     fn work(&mut self) -> &mut Vec<Value> {
@@ -182,7 +181,7 @@ impl Heap {
         cell: &Cell,
         properties: &ValueArena,
         extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
+        elements: &impl RunRead<HeaderView>,
         promises: &PromiseRareTable,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
@@ -207,8 +206,8 @@ impl Heap {
     /// state and suspended generator.
     pub(super) fn iterator_edges(
         iterator: &IteratorRecord,
-        helpers: &BoxSlab<IteratorHelper>,
-        generators: &BoxSlab<GeneratorRecord>,
+        helpers: &Slab<Box<IteratorHelper>>,
+        generators: &Slab<Box<GeneratorRecord>>,
         work: &mut Vec<Value>,
     ) {
         let ext = &iterator.ext;

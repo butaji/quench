@@ -115,8 +115,9 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     fn push_greedy(&mut self, pc: u32, floor: usize, position: usize) {
         self.push(Frame::Greedy {
             pc,
-            floor,
+            bound: floor,
             position,
+            back: false,
         });
     }
 
@@ -125,8 +126,9 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         self.push(Frame::Lazy {
             pc,
             test,
-            ceiling,
+            bound: ceiling,
             position,
+            back: false,
         });
     }
 
@@ -134,8 +136,9 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     fn keep_greedy(&mut self, pc: u32, floor: usize, position: usize) {
         self.keep(Frame::Greedy {
             pc,
-            floor,
+            bound: floor,
             position,
+            back: false,
         });
     }
 
@@ -144,8 +147,9 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         self.keep(Frame::Lazy {
             pc,
             test,
-            ceiling,
+            bound: ceiling,
             position,
+            back: false,
         });
     }
 
@@ -239,39 +243,43 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
     #[inline(always)]
     fn push_greedy_back(&mut self, pc: u32, ceiling: usize, position: usize) {
-        self.push(Frame::GreedyBack {
+        self.push(Frame::Greedy {
             pc,
-            ceiling,
+            bound: ceiling,
             position,
+            back: true,
         });
     }
 
     #[inline(always)]
     fn push_lazy_back(&mut self, pc: u32, test: UnitTest, floor: usize, position: usize) {
-        self.push(Frame::LazyBack {
+        self.push(Frame::Lazy {
             pc,
             test,
-            floor,
+            bound: floor,
             position,
+            back: true,
         });
     }
 
     #[inline(always)]
     fn keep_greedy_back(&mut self, pc: u32, ceiling: usize, position: usize) {
-        self.keep(Frame::GreedyBack {
+        self.keep(Frame::Greedy {
             pc,
-            ceiling,
+            bound: ceiling,
             position,
+            back: true,
         });
     }
 
     #[inline(always)]
     fn keep_lazy_back(&mut self, pc: u32, test: UnitTest, floor: usize, position: usize) {
-        self.keep(Frame::LazyBack {
+        self.keep(Frame::Lazy {
             pc,
             test,
-            floor,
+            bound: floor,
             position,
+            back: true,
         });
     }
 

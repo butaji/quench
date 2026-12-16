@@ -3,6 +3,7 @@
 //! (`ParallelMarkView::mark_rare_value`).
 use super::visit::Visit;
 use crate::heap::small_strings;
+use crate::heap::side_arena::ArenaReader;
 use super::*;
 use crate::heap::trace_walk::{self, TraceSpace, VisitParts};
 use crate::heap::ScopeView;
@@ -81,8 +82,8 @@ impl<'heap> ParallelMarkView<'heap> {
 
 impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     type Extras = ExtrasReader<'heap>;
-    type Elements = ElementReader;
-    type Runs = EnvironmentReader;
+    type Elements = ArenaReader<u64>;
+    type Runs = ArenaReader<u64>;
 
     fn mark_symbol(&self, id: RecordId) -> bool {
         self.symbols.mark_if_new(id)
@@ -144,15 +145,15 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         &self.extras
     }
 
-    fn elements(&self) -> &ElementReader {
+    fn elements(&self) -> &ArenaReader<u64> {
         &self.elements
     }
 
-    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper> {
+    fn iterator_helpers(&self) -> &Slab<Box<IteratorHelper>> {
         self.iterator_helpers
     }
 
-    fn generators(&self) -> &BoxSlab<GeneratorRecord> {
+    fn generators(&self) -> &Slab<Box<GeneratorRecord>> {
         self.generators
     }
 
@@ -232,7 +233,7 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.small_strings.get(local) }
     }
 
-    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
+    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_ {
         self.string_parts
     }
 
@@ -248,7 +249,7 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         scope_view_in(self.environment_scopes, environment.scope)
     }
 
-    fn environment_runs(&self) -> &EnvironmentReader {
+    fn environment_runs(&self) -> &ArenaReader<u64> {
         &self.environments_runs
     }
 
