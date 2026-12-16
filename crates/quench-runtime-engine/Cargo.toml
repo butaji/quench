@@ -12,7 +12,16 @@ doctest = false
 [features]
 # Never enabled here: quench-runtime files this crate mounts name quench-runtime's feature of that name.
 test-support = ["intl", "tzdb", "wasm"]
-default = ["jit", "native-execution", "intl", "tzdb", "wasm"]
+default = [
+    "jit",
+    "native-execution",
+    "intl",
+    "tzdb",
+    "wasm",
+    "quench-runtime/default",
+    "quench-compiled/default",
+    "quench-emit/default",
+]
 # The same features as quench-runtime's, which quench-layers enables together with the core's.
 lane = ["quench-runtime/lane"]
 jit = ["lane", "quench-runtime/jit", "quench-compiled/jit"]

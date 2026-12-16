@@ -11,6 +11,7 @@ pub enum WasmError {
     /// The binary does not decode.
     Parse(wasmparser::BinaryReaderError),
     /// The WAT text does not parse or encode.
+    #[cfg(any(test, feature = "text"))]
     Text(wast::Error),
     /// The binary decodes but fails wasmparser's validation.
     Validate(wasmparser::BinaryReaderError),
@@ -31,6 +32,7 @@ impl fmt::Display for WasmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Parse(error) => write!(f, "parse error: {error}"),
+            #[cfg(any(test, feature = "text"))]
             Self::Text(error) => write!(f, "parse error: {error}"),
             Self::Validate(error) => write!(f, "validate error: {error}"),
             Self::Rule(rule) => write!(f, "validate error: {rule}"),

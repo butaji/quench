@@ -12,7 +12,7 @@ doctest = false
 [features]
 # The runtime `quench` ships (Node has Intl, Temporal and WebAssembly), so a runner built alone
 # measures what a runner built beside `quench` does instead of the layers' stubs.
-default = ["jit", "intl", "wasm"]
+default = ["jit", "intl", "wasm", "quench-runtime/default", "quench-layers/default"]
 jit = ["quench-runtime/jit", "quench-layers/jit"]
 intl = ["quench-runtime/intl", "quench-layers/intl"]
 wasm = ["quench-runtime/wasm", "quench-layers/wasm"]

@@ -1,6 +1,9 @@
 //! Both command-line entry points execute the same runtime. Use its one trained
 //! code and constant order, including only the symbols present in each binary.
 
+#[path = "build_write.rs"]
+mod build_write;
+
 use crate::link_layout::{self, LinkLayout};
 use std::{env, path::PathBuf};
 
@@ -22,7 +25,8 @@ impl BinaryInputs {
 
     fn emit(self) {
         let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-        std::fs::write(out.join("cli_link_inputs.rs"), self.0).expect("write CLI link inputs");
+        build_write::write_if_changed(&out.join("cli_link_inputs.rs"), self.0)
+            .expect("write CLI link inputs");
     }
 }
 
