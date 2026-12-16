@@ -218,6 +218,11 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         if self.plans.clock || self.plans.line {
             return self.host_call(stage, site);
         }
+        if self.plans.text.is_some() {
+            let (word, rep) = self.host_word(stage)?;
+            self.homes.write(stage.builder, site.result, word, rep);
+            return Some(word);
+        }
         let (math, choice, recognize) = match self.homes.row() {
             Some(row) => (row.math(), row.choice(), row.recognize()),
             None => (None, None, None),

@@ -168,8 +168,10 @@ impl Abstract {
         self.watch(Location::Binding(binding));
         let stored = self.bindings().cells.get(&binding).copied();
         let initial = self.bindings().scopes.initial(binding);
-        // A global name is a property of the global object, which a record write reaches too.
-        if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) {
+        // A global name is a property of the global object, which a record write reaches too. A name
+        // the closed host lacks and the program never stores is reached only by environment storage:
+        // guest code of a closed program is the program's own, whose stores the solve already sees.
+        if self.unseen_write(binding, stored.is_some()) {
             return Slot::ANY;
         }
         let start = match initial {
@@ -190,6 +192,15 @@ impl Abstract {
             }
         };
         stored.map_or(start, |stored| start.join(self, stored))
+    }
+
+    /// Whether a step the stage does not run may have written `binding`.
+    fn unseen_write(&self, binding: Binding, stored: bool) -> bool {
+        match binding {
+            Binding::Name(atom) if !stored && self.host_lacks(atom) => self.environment_escaped(),
+            Binding::Name(_) => self.escaped(),
+            Binding::Slot { .. } => self.bindings_escaped(),
+        }
     }
 
     /// Joins `value` into `binding`: the program's store, so a growth re-runs its readers.

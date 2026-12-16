@@ -43,9 +43,13 @@ qcheck = [
     "--lib", "-p", "quench-replay", "-p", "quench-stencils",
     "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
 ]
-# After a stencil edit, run this before the CLI build so Cargo can reuse the
-# host when the stencil metadata is unchanged. The gate does this automatically.
-qstencils = "build --profile experiment -p quench-stencils --lib"
+# The gate stages edited stencils before building the host. Match the CLI and
+# gate's syn features so both commands share the generator and its OUT_DIR.
+# A second generator would repeat native shard compilation.
+qstencils = [
+    "build", "--profile", "experiment", "-p", "quench-stencils", "--lib",
+    "--features", "syn/extra-traits,syn/fold,syn/visit,syn/visit-mut",
+]
 quench = "build --profile experiment -p quench --bin quench"
 
 [env]

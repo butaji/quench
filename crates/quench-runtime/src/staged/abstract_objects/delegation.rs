@@ -32,8 +32,8 @@ impl AbstractFrame {
             self.mark_copies(stage, source, LINK);
             return Some((Effect::Callee(callee), Slot::UNSET));
         }
-        let prototype = stage.plain_table(parent)?;
-        if prototype == receiver || stage.objects.links.contains_key(&prototype) {
+        let prototypes = stage.plain_tables(parent)?;
+        if prototypes.iter().any(|&prototype| prototype == receiver || stage.objects.links.contains_key(&prototype)) {
             return None;
         }
         stage.install(receiver, meta, parent);
@@ -112,8 +112,32 @@ impl Abstract {
 
     fn plain_table(&mut self, slot: Slot) -> Option<Site> {
         let site = self.local_record(slot)?;
-        // Initial data fields do not change the semantics of installing
-        // a redirect. Only a missing own field can use the parent.
+        self.plain_site(site)
+    }
+
+    /// Every site a parent may name, each a plain table. The redirect joins the lookups of all of
+    /// them, so a parent that is the join of several modules still resolves soundly.
+    fn plain_tables(&mut self, slot: Slot) -> Option<Vec<Site>> {
+        if self.escaped() || slot.ty != Type::language(ValueType::Object) {
+            return None;
+        }
+        let sites = self.sites(slot.value).to_vec();
+        let mut plain = Vec::with_capacity(sites.len());
+        for site in sites {
+            self.watch(Location::Structure(site));
+            if self.objects.released.contains(site as usize)
+                || !matches!(self.sites[site as usize].0, Position::Allocation(..))
+            {
+                return None;
+            }
+            plain.push(self.plain_site(site)?);
+        }
+        (!plain.is_empty()).then_some(plain)
+    }
+
+    /// Initial data fields do not change the semantics of installing
+    /// a redirect. Only a missing own field can use the parent.
+    fn plain_site(&mut self, site: Site) -> Option<Site> {
         let allocation = self.allocation(site);
         match allocation {
             Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. } => Some(site),
@@ -252,9 +276,28 @@ impl Abstract {
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
-        let Some(at) = self.plain_table(parent) else {
+        let Some(tables) = self.plain_tables(parent) else {
             return Slot::ANY;
         };
+        let mut read = Slot::UNSET;
+        for at in tables {
+            let one = self.inherited_at(own, parent, at, atom, stored, seen);
+            read = read.join(self, one);
+        }
+        read
+    }
+
+    /// The lookup through one site of the parent. The join over all of the parent's sites is sound
+    /// because each site's answer is a sound answer for that site's records.
+    fn inherited_at(
+        &mut self,
+        own: Slot,
+        parent: Slot,
+        at: Site,
+        atom: Atom,
+        stored: &[super::super::abstract_bindings::Stored],
+        seen: &mut Vec<Site>,
+    ) -> Slot {
         if self.objects.links.contains_key(&at) {
             return Slot::ANY;
         }
