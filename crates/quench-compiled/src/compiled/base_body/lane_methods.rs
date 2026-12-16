@@ -33,7 +33,7 @@ use crate::compiled::base_region::arg_facts::ArgFacts;
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
     /// The lane body `body`'s code makes of `function`, published to executable memory. It names
-    /// no slots, and shapes only in its inline-cache rows, which a compaction retires
+    /// no slots, and shapes only in its field rows (`Body::named_shapes`), which a compaction retires
     /// (`names_shapes`), so otherwise it depends on nothing but its own entry guards, the callees it calls
     /// by their entries (`direct`, which it owns, and whose records it keeps) and its Stable facts
     /// (the globals that hold the callees it inlines, the atoms its stores hold unnamed by method
@@ -90,7 +90,7 @@ fn base_lane_method(
         entry,
         resumes: body.resumes,
         fault_poll: base_fault_poll(&direct),
-        names_shapes: body.names_shapes || !direct.is_empty(),
+        names_shapes: !body.named_shapes.is_empty() || !direct.is_empty(),
         exits,
         scratch_width: window_width(&body.frames, registers),
         framed: true,

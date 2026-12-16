@@ -28,12 +28,7 @@ struct LoopFacts {
 impl LoopFacts {
     /// The facts `input`'s region and program hold at the start of its compile.
     fn of(input: &mut LoopCompile<'_>) -> Self {
-        let globals = (input.region.inlining.is_none() && input.stores).then(|| {
-            (input.global_reads)(
-                &loop_unit(input.program.function(input.function_id as usize)),
-                GlobalTable::Base,
-            )
-        });
+        let globals = input.globals.take();
         let mut fields = loop_fields(input.region, input.observation);
         stored_after_reads(input.region.instructions(), &mut fields);
         Self {
@@ -64,7 +59,7 @@ fn known_pending(
     mut input: LoopCompile<'_>,
     facts: LoopFacts,
 ) -> Result<PendingOsrRegion, Refusal> {
-    let reads = field_reads(&facts.fields);
+    let reads = field_reads(&facts.fields, input.reads);
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores;
     let filled = stored.then_some(&filled as &dyn Fn(u16) -> bool);
@@ -96,16 +91,19 @@ fn known_pending(
     )
 }
 
-/// The loads a field site's read holds, by site: the cached loads `fields` keeps, empty where it keeps none.
-fn field_reads(
-    fields: &[Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
-) -> impl Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>> + '_ {
+/// The loads a field site's read holds, by site: the loads `fields` keeps for the region's own field uses, else
+/// what the site's cache entries prove now (`live`).
+fn field_reads<'a>(
+    fields: &'a [Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
+    live: &'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>,
+) -> impl Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>> + 'a {
     move |site| {
         fields
             .get(usize::from(site))
             .cloned()
             .flatten()
-            .unwrap_or_default()
+            .filter(|loads| !loads.is_empty())
+            .unwrap_or_else(|| live(site))
     }
 }
 
@@ -229,13 +227,18 @@ fn base_call_code(
     }
 }
 
-/// The facts of BaseJIT's `body`: its Stable facts, moved out of it, and the calls' direct callees.
+/// The facts of BaseJIT's `body`: its Stable facts, moved out of it, the calls' direct callees, and the shape ids its
+/// rows embed beside the observation's (`Body::named_shapes`), which a compaction retires the code over.
 fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> OsrFacts {
-    OsrFacts {
+    let mut facts = OsrFacts {
         stable: body.take_stable(),
         calls: LaneDependencies::of(std::iter::empty(), &calls.direct),
         ..OsrFacts::observed(observation)
-    }
+    };
+    facts.shape_dependencies.extend(body.named_shapes.iter());
+    facts.shape_dependencies.sort_unstable();
+    facts.shape_dependencies.dedup();
+    facts
 }
 
 /// The lowering of a BaseJIT body, which is ready at once: its row table and its code.

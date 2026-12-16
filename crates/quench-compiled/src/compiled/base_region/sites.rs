@@ -4,6 +4,7 @@
 //! constructor register against the hinted identity each run, so a hint that is wrong (another path reaches the
 //! register, a name another scope binds) costs the row's fast arm and nothing else.
 
+use quench_edge::ShapeId;
 use super::steps::Step;
 use super::*;
 use quench_runtime::bytecode::OperandRef;
@@ -102,6 +103,21 @@ pub fn distinct<T: Ord>(facts: impl Iterator<Item = T>) -> Box<[T]> {
     facts.sort_unstable();
     facts.dedup();
     facts.into()
+}
+
+/// The shape ids the rows embed in the code, which a shape compaction renumbers: an inline-cache row's receiver shape
+/// (`Decoded::ic`, its low word), a folded read's receiver shape and a polymorphic holder read's receiver and holder shapes.
+pub fn named_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
+    let cached = decoded
+        .iter()
+        .filter_map(|row| row.ic.map(|ic| ShapeId::from_raw(ic as u32)));
+    let folded = decoded.iter().filter_map(|row| row.folded.map(|folded| folded.shape));
+    let arms = decoded
+        .iter()
+        .filter_map(|row| row.holder_arms.as_ref())
+        .flat_map(|arms| arms.as_slice())
+        .flat_map(|arm| [arm.shape, ShapeId::from_raw(arm.holder)]);
+    distinct(cached.chain(folded).chain(arms))
 }
 
 /// The exact shapes of the holders whose values the rows hold folded (`Decoded::folded`) or whose native
