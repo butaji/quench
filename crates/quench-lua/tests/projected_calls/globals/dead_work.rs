@@ -108,3 +108,18 @@ fn distinct_dispatch_keys_preserve_their_own_initializer_edges() {
         assert_eq!(folded, definite, "{guard}");
     }
 }
+
+#[test]
+fn numeric_host_leaves_do_not_keep_unreachable_protected_calls_alive() {
+    use super::super::{Effect, effects};
+    for op in ["floor", "sin", "cos"] {
+        let source = format!("{PROTECTED}
+            local n=arg[1] and 1.25 or 2.25
+            if math.{op}(n)==1 then print(1) else print(2) end");
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        assert!(effects(root).any(|effect| matches!(effect, Effect::Callee(_))), "{op}");
+        assert!(bodies[1].is_none(), "{op}");
+        assert!(bodies.iter().flatten().all(|body| body.source <= 2), "{op}");
+    }
+}
