@@ -228,7 +228,7 @@ impl Selection {
 
 #[test]
 fn every_projection_keeps_unknown_dependencies() {
-    use super::library::{ADD, LT};
+    use super::library::{ADD, LT, POLL_COUNT};
     let selection = Selection::new(&mut Sources::new());
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
     let paths = [
@@ -242,6 +242,7 @@ fn every_projection_keeps_unknown_dependencies() {
         "../../aaa_unknown.rs",
         "numeric/relation.rs",
         "direct_frame.rs",
+        "numeric/control.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
@@ -259,6 +260,7 @@ fn every_projection_keeps_unknown_dependencies() {
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
+    check(Family::number(POLL_COUNT), &[5, 6, 10]);
     check(Family::number(LT), &[5, 6, 8]);
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);

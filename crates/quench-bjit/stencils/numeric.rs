@@ -14,8 +14,7 @@ use crate::bytecode::Operand;
 use crate::codes::*;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
-    step_back_edge_of, step_jump_if_of, step_jump_of, step_logical_not_of,
-    step_move_of, step_safepoint_of,
+    step_jump_if_of, step_logical_not_of, step_move_of,
 };
 use crate::staged::{
     ArithFrame, ArithmeticMode, Concrete, Domain, Frame, Int32, NegativeZero,
@@ -56,52 +55,6 @@ fn copy_row(mut frame: Places) -> Out {
     finish(frame, matches!(copied, Step::Value(_)))
 }
 
-/// The staged safepoint over the row's places: whether the row may continue.
-#[inline(always)]
-fn poll_step(frame: &mut Places) -> bool {
-    matches!(
-        step_safepoint_of::<op_kind::kind_types::Safepoint_, _, _>(&mut Concrete::from_hole(0), frame, ()),
-        Step::Value(_)
-    )
-}
-
-/// The staged back edge over the row's places: polls the interrupt flag, then counts the taken edge.
-#[inline(always)]
-fn back_edge_step(frame: &mut Places) -> bool {
-    matches!(
-        step_back_edge_of::<op_kind::kind_types::BackEdge_, _, _>(&mut Concrete::from_hole(0), frame, ()),
-        Step::Value(_)
-    )
-}
-
-/// A jump that polls the interrupt flag first where `WATCHED`, and counts a taken edge where `COUNT`.
-#[inline(always)]
-fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
-    let proceed = match (WATCHED, COUNT) {
-        (true, true) => back_edge_step(&mut frame),
-        (true, false) => poll_step(&mut frame),
-        (false, _) => true,
-    };
-    if !proceed {
-        return Out::Exit(frame.s);
-    }
-    match step_jump_of::<op_kind::kind_types::Jump_, _, _>(&mut Concrete::from_hole(0), &mut frame) {
-        Step::Control(()) => Out::Taken(frame.s),
-        _ => Out::Exit(frame.s),
-    }
-}
-
-/// Polls the interrupt flag, counting the edge where `COUNT`, and continues.
-#[inline(always)]
-fn poll_row<const COUNT: bool>(mut frame: Places) -> Out {
-    let proceed = if COUNT { back_edge_step(&mut frame) } else { poll_step(&mut frame) };
-    if proceed {
-        Out::Next(frame.s)
-    } else {
-        Out::Exit(frame.s)
-    }
-}
-
 /// `CountedLoopStep` of the window from the frame slot at hole `HOLE_A` (`window::Window`), its visible register the
 /// destination: the staged step's integer arm (`counted_loop::integer_advance`), taken back to the loop's head while
 /// the count runs, on past the loop at its end; a window that counts no integers leaves, and the interpreter steps.
@@ -111,19 +64,6 @@ fn counted_row(frame: Places) -> Out {
     let mut frame = frame.with_view(window);
     let step = crate::staged::counted_loop::integer_advance(&mut Concrete::from_hole(0), &mut frame, DEST, window::WINDOW);
     branched(step, frame)
-}
-
-/// The control rows: a jump (polling the interrupt flag, watching the loop's budget, or neither)
-/// and the poll alone.
-#[inline(always)]
-fn control_row<const K: u8>(frame: Places) -> Out {
-    dispatch_static! { K,
-        JUMP => jump_row::<false, false>(frame),
-        JUMP_POLL => jump_row::<true, true>(frame),
-        JUMP_WATCH => jump_row::<true, false>(frame),
-        POLL_COUNT => poll_row::<true>(frame),
-        _ => poll_row::<false>(frame),
-    }
 }
 
 /// A conditional jump on the first operand's truthiness: to the taken successor where it is `WHEN`;
@@ -183,7 +123,6 @@ macro_rules! dispatch {
             dispatch_static! { K,
                 $($(#[cfg(stencil_family = $label)] $kind => $run(frame),)+)+
                 MOVE | COPY | SPILL => copy_row(frame),
-                JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT => control_row::<K>(frame),
                 COUNTED_STEP => counted_row(frame),
                 JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
                 JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),

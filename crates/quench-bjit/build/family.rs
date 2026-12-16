@@ -3,12 +3,15 @@
 #[path = "../stencils/numeric_modules.rs"]
 mod numeric_modules;
 
-/// Only the standalone row compiler sees these cfgs. Their order is part of the shard cache key.
-pub(super) const FAMILY_CFG: &str =
-    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "element", "staged", "wasm", "regexp", "call"))"#;
-
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
+        /// rustc validates the same leaf labels that dispatch and discovery consume.
+        pub(super) const FAMILY_CFG: &str = concat!(
+            r#"cfg(stencil_family, values("numeric", "#,
+            $(stringify!($label), ", ",)+
+            r#""heap", "element", "staged", "wasm", "regexp", "call"))"#,
+        );
+
         #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
         pub(super) struct Modules {
             heap: bool,
