@@ -3,6 +3,7 @@ mod aliases;
 mod annex_b;
 pub(super) use annex_b::*;
 mod strict;
+use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 use oxc_ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, BindingPattern, CallExpression, Expression,
     FormalParameterKind, FormalParameters, Function, Program, SimpleAssignmentTarget, Statement,
@@ -38,22 +39,23 @@ pub(super) fn normalize_hashbang(source: &str) -> Cow<'_, str> {
 
 /// Eval may inherit new.target from a function, but never its Return grammar.
 pub(super) fn class_eval_references_arguments(statements: &[Statement<'_>]) -> bool {
-    struct Arguments(bool);
-    impl<'a> Visit<'a> for Arguments {
+    struct Arguments;
+    impl<'a> AstVisitor<'a> for Arguments {
+        fn interests(&self) -> AstInterests {
+            // Ordinary functions introduce their own arguments binding; arrows inherit it.
+            AstInterests::visit(&[AstKind::IdentifierReference]).with_skip(AstMask::FUNCTIONS)
+        }
+
         fn visit_identifier_reference(
             &mut self,
             identifier: &oxc_ast::ast::IdentifierReference<'a>,
-        ) {
-            self.0 |= identifier.name == ARGUMENTS;
+        ) -> WalkControl {
+            WalkControl::stop_if(identifier.name == ARGUMENTS)
         }
-        // Ordinary functions introduce their own arguments binding; arrows inherit it.
-        stop_at_nested_scopes!(functions);
     }
-    let mut arguments = Arguments(false);
-    for statement in statements {
-        arguments.visit_statement(statement);
-    }
-    arguments.0
+    statements
+        .iter()
+        .any(|statement| ast_visit::visit_statement(&mut Arguments, statement))
 }
 
 pub(super) fn normalize_dynamic_function_body(source: &str) -> Cow<'_, str> {

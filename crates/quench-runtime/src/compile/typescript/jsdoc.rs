@@ -5,9 +5,12 @@
 //! so a JSDoc function and its TypeScript twin give the same facts and the same code. A type the
 //! TypeScript grammar does not parse, once the Closure spellings are rewritten, declares nothing.
 
+use crate::compile::ast_visit::{
+    WalkControl,
+    mut_visit::{self, AstMutVisitor, MutKind, MutMask},
+};
 use oxc_allocator::{Allocator, Box as ArenaBox, TakeIn};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_span::Span;
 use oxc_syntax::scope::ScopeFlags;
 
@@ -34,7 +37,7 @@ pub(in crate::compile) fn annotate<'a>(
         annotated: !typedefs.is_empty(),
         documented: Vec::new(),
     };
-    annotate.visit_program(program);
+    mut_visit::visit_program(&mut annotate, program);
     for (function, doc) in annotate.documented.drain(..) {
         declared.document(function, doc.start, doc.end);
     }
@@ -352,8 +355,20 @@ impl<'a> Annotate<'a> {
     }
 }
 
-impl<'a> VisitMut<'a> for Annotate<'a> {
-    fn visit_statement(&mut self, statement: &mut Statement<'a>) {
+impl<'a> AstMutVisitor<'a> for Annotate<'a> {
+    fn mask(&self) -> MutMask {
+        MutMask::of(&[
+            MutKind::Statement,
+            MutKind::MethodDefinition,
+            MutKind::PropertyDefinition,
+            MutKind::ObjectProperty,
+            MutKind::ArrowFunctionExpression,
+            MutKind::Function,
+            MutKind::Expression,
+        ])
+    }
+
+    fn visit_statement(&mut self, statement: &mut Statement<'a>) -> WalkControl {
         use oxc_span::GetSpan;
         if let Some(doc) = self.take(statement.span().start) {
             match statement {
@@ -372,10 +387,10 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
                 _ => {}
             }
         }
-        walk_mut::walk_statement(self, statement);
+        WalkControl::Continue
     }
 
-    fn visit_method_definition(&mut self, method: &mut MethodDefinition<'a>) {
+    fn visit_method_definition(&mut self, method: &mut MethodDefinition<'a>) -> WalkControl {
         if let Some(doc) = self.take(method.span.start) {
             // A method's body compiled alone is parsed from the method's own text.
             if doc.span.end <= method.span.start {
@@ -383,10 +398,10 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
             }
             self.function(&doc, &mut method.value);
         }
-        walk_mut::walk_method_definition(self, method);
+        WalkControl::Continue
     }
 
-    fn visit_property_definition(&mut self, property: &mut PropertyDefinition<'a>) {
+    fn visit_property_definition(&mut self, property: &mut PropertyDefinition<'a>) -> WalkControl {
         if let Some(doc) = self.take(property.span.start) {
             if let Some(ty) = doc.ty
                 && property.type_annotation.is_none()
@@ -404,10 +419,10 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
                 _ => {}
             }
         }
-        walk_mut::walk_property_definition(self, property);
+        WalkControl::Continue
     }
 
-    fn visit_object_property(&mut self, property: &mut ObjectProperty<'a>) {
+    fn visit_object_property(&mut self, property: &mut ObjectProperty<'a>) -> WalkControl {
         if let Some(doc) = self.take(property.span.start) {
             match property.value.without_parentheses_mut() {
                 Expression::FunctionExpression(function) => self.function(&doc, function),
@@ -415,25 +430,28 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
                 _ => {}
             }
         }
-        walk_mut::walk_object_property(self, property);
+        WalkControl::Continue
     }
 
-    fn visit_arrow_function_expression(&mut self, arrow: &mut ArrowFunctionExpression<'a>) {
+    fn visit_arrow_function_expression(
+        &mut self,
+        arrow: &mut ArrowFunctionExpression<'a>,
+    ) -> WalkControl {
         if let Some(doc) = self.take(arrow.span.start) {
             self.arrow(&doc, arrow);
         }
-        walk_mut::walk_arrow_function_expression(self, arrow);
+        WalkControl::Continue
     }
 
-    fn visit_function(&mut self, function: &mut Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, function: &mut Function<'a>, _flags: ScopeFlags) -> WalkControl {
         if let Some(doc) = self.take(function.span.start) {
             self.function(&doc, function);
         }
-        walk_mut::walk_function(self, function, flags);
+        WalkControl::Continue
     }
 
     /// `/** @type {T} */ (e)`: the cast `e as T`.
-    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
+    fn visit_expression(&mut self, expression: &mut Expression<'a>) -> WalkControl {
         if let Expression::ParenthesizedExpression(parenthesized) = expression
             && let Some(ty) = self
                 .docs
@@ -449,6 +467,6 @@ impl<'a> VisitMut<'a> for Annotate<'a> {
             *expression = statement.expression.take_in(&self.allocator);
             self.annotated = true;
         }
-        walk_mut::walk_expression(self, expression);
+        WalkControl::Continue
     }
 }

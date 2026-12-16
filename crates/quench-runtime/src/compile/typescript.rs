@@ -4,7 +4,6 @@
 //! (`Function::declared_parameters`).
 
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 
 use crate::staged::value::language as bits;
@@ -43,18 +42,35 @@ pub(super) use names::{Named, TypeNames};
 /// whole program's bindings), or a `declare` (which admission removes). Everything else in a body
 /// has the same early errors and free names before admission as after it.
 pub(super) fn needs_admission(program: &Program<'_>) -> bool {
-    probe_visitor!(Finder<'a> {
-        visit_decorator(decorator: &Decorator<'a>) => walk::walk_decorator, true;
-        visit_ts_enum_declaration(declaration: &TSEnumDeclaration<'a>) => walk::walk_ts_enum_declaration, true;
-        visit_ts_module_block(block: &TSModuleBlock<'a>) => walk::walk_ts_module_block, true;
-        visit_ts_import_equals_declaration(declaration: &TSImportEqualsDeclaration<'a>) => walk::walk_ts_import_equals_declaration, true;
-        visit_variable_declaration(declaration: &VariableDeclaration<'a>) => walk::walk_variable_declaration, declaration.declare;
-        visit_function(function: &Function<'a>, flags: ScopeFlags) => walk::walk_function, function.declare;
-        visit_class(class: &Class<'a>) => walk::walk_class, class.declare;
-    });
-    let mut finder = Finder(false);
-    finder.visit_program(program);
-    finder.0
+    use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
+    struct AdmissionFinder;
+    impl<'a> AstVisitor<'a> for AdmissionFinder {
+        fn interests(&self) -> AstInterests {
+            AstInterests::visit(&[AstKind::VariableDeclaration, AstKind::Function, AstKind::Class])
+                .with_stop(AstMask::of(&[
+                    AstKind::Decorator,
+                    AstKind::TSEnumDeclaration,
+                    AstKind::TSModuleBlock,
+                    AstKind::TSImportEqualsDeclaration,
+                ]))
+        }
+
+        fn visit_variable_declaration(
+            &mut self,
+            declaration: &VariableDeclaration<'a>,
+        ) -> WalkControl {
+            WalkControl::stop_if(declaration.declare)
+        }
+
+        fn visit_function(&mut self, function: &Function<'a>, _flags: ScopeFlags) -> WalkControl {
+            WalkControl::stop_if(function.declare)
+        }
+
+        fn visit_class(&mut self, class: &Class<'a>) -> WalkControl {
+            WalkControl::stop_if(class.declare)
+        }
+    }
+    ast_visit::visit_program(&mut AdmissionFinder, program)
 }
 
 /// The language types (`crate::typed_ir::Type::language` bits) each formal parameter of

@@ -2,8 +2,8 @@
 //! the program's declared environment (`DeclaredTypes::fields`). A declaration is a seed, not a
 //! proof (TypeScript is unsound), so a tier checks it once where a value enters and trusts it.
 
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 
 use super::{DECLARED_ANY, TypeNames, declared_language_in, element_languages};
 use crate::bytecode::DeclaredTypes;
@@ -17,11 +17,11 @@ pub(super) fn collect<'a>(
     names: &TypeNames<'_>,
     declarations: &mut DeclaredTypes,
 ) {
-    Collect {
+    let mut collect = Collect {
         declarations,
         names,
-    }
-    .visit_program(program);
+    };
+    ast_visit::visit_program(&mut collect, program);
 }
 
 struct Collect<'d> {
@@ -29,8 +29,12 @@ struct Collect<'d> {
     names: &'d TypeNames<'d>,
 }
 
-impl<'a> Visit<'a> for Collect<'_> {
-    fn visit_class(&mut self, class: &Class<'a>) {
+impl<'a> AstVisitor<'a> for Collect<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[AstKind::Class])
+    }
+
+    fn visit_class(&mut self, class: &Class<'a>) -> WalkControl {
         // The class's span start: the explicit or implicit constructor's `Function` source span
         // starts at the same offset (`compile::class`), so the object model can key fields by it.
         let class_start = class.span.start;
@@ -48,7 +52,7 @@ impl<'a> Visit<'a> for Collect<'_> {
         if let Some(names) = layout(class) {
             self.declarations.declare_layout(class_start, names);
         }
-        walk::walk_class(self, class);
+        WalkControl::Continue
     }
 }
 

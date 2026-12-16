@@ -11,7 +11,6 @@
 //! a chunk costs its function's text, not the program's.
 use super::*;
 use crate::bytecode::{RETURN_OP, Traits, the_op};
-use oxc_ast_visit::Visit;
 use program_shape::ParsedProgramShape;
 mod append;
 mod stub_options;
@@ -199,10 +198,10 @@ impl TopLevelFunctions {
                     roots.0.insert(function.span.start);
                 }
                 Statement::ExpressionStatement(statement) => {
-                    roots.visit_expression(&statement.expression)
+                    ast_visit::visit_expression(&mut roots, &statement.expression);
                 }
                 Statement::VariableDeclaration(declaration) => {
-                    roots.visit_variable_declaration(declaration)
+                    ast_visit::visit_variable_declaration(&mut roots, declaration);
                 }
                 _ => {}
             }
@@ -211,18 +210,22 @@ impl TopLevelFunctions {
     }
 }
 
-impl<'a> oxc_ast_visit::Visit<'a> for TopLevelFunctions {
+impl<'a> ast_visit::AstVisitor<'a> for TopLevelFunctions {
+    fn interests(&self) -> ast_visit::AstInterests {
+        ast_visit::AstInterests::visit(&[ast_visit::AstKind::Function])
+            .with_skip(ast_visit::AstMask::ARROWS_AND_CLASSES)
+    }
+
     fn visit_function(
         &mut self,
         function: &oxc_ast::ast::Function<'a>,
         _: oxc_syntax::scope::ScopeFlags,
-    ) {
+    ) -> ast_visit::WalkControl {
         if function.is_expression() && function.id.is_none() {
             self.0.insert(function.span.start);
         }
+        ast_visit::WalkControl::Skip
     }
-
-    stop_at_nested_scopes!(arrows_and_classes);
 }
 
 /// What a compilation knows of first-call stubs (`Compiler::first_call`).

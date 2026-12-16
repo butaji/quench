@@ -2,9 +2,9 @@
 //! node the same text would hold. A type that still needs a JSDoc-only node (`T?` nested in a
 //! generic) is not TypeScript: it declares nothing, as a type the grammar rejects does.
 
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_allocator::{Allocator, Box as ArenaBox};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_span::{SourceType, Span};
 
 /// The TypeScript spelling of a JSDoc type expression: Closure's `*`, `?T`, `T?`, `!T`, `T!`, `T=`, `...T`,
@@ -149,14 +149,20 @@ pub(super) fn type_alias<'a>(
 
 /// Whether `program` holds a type only JSDoc spells (`T?`, `!T`, a bare `?`).
 fn holds_jsdoc_type(program: &Program<'_>) -> bool {
-    let mut finder = JsdocTypeFinder(false);
-    finder.visit_program(program);
-    finder.0
-}
+    struct JsdocTypeFinder;
+    impl<'a> AstVisitor<'a> for JsdocTypeFinder {
+        fn interests(&self) -> AstInterests {
+            AstInterests::visit(&[AstKind::TSType])
+        }
 
-probe_visitor!(JsdocTypeFinder<'a> {
-    visit_ts_type(ty: &TSType<'a>) => walk::walk_ts_type, matches!(
-        ty,
-        TSType::JSDocNullableType(_) | TSType::JSDocNonNullableType(_) | TSType::JSDocUnknownType(_)
-    );
-});
+        fn visit_ts_type(&mut self, ty: &TSType<'a>) -> WalkControl {
+            WalkControl::stop_if(matches!(
+                ty,
+                TSType::JSDocNullableType(_)
+                    | TSType::JSDocNonNullableType(_)
+                    | TSType::JSDocUnknownType(_)
+            ))
+        }
+    }
+    ast_visit::visit_program(&mut JsdocTypeFinder, program)
+}
