@@ -1,6 +1,6 @@
 //! A private builder's initial fields belong to this invocation. Later
 //! writes to other instances at its allocation site widen only the heap.
-use super::{Abstract, Atom, Calls, Effect, ProgramSet, Solved, Type, observers, quiet, views};
+use super::{Abstract, Atom, Calls, Effect, ProgramSet, Solved, Slot, Type, observers, quiet, views};
 use crate::bytecode::{FieldLookup, Op, WideInstruction};
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_objects::Position;
@@ -8,8 +8,24 @@ use crate::staged::abstract_stage::Site;
 
 #[derive(PartialEq)]
 pub(super) enum Fresh {
-    Literal(Site, Vec<Atom>),
+    Literal(Site, Fields),
     Constructed(super::receivers::Initializer),
+}
+
+/// Both construction forms preserve definition order. An unknown later
+/// definition hides an earlier constant just as a known one does.
+#[derive(Default, PartialEq)]
+pub(super) struct Fields(Vec<(Atom, Slot)>);
+
+impl Fields {
+    pub(super) fn define(&mut self, key: Atom, value: Slot) {
+        self.0.push((key, value));
+    }
+
+    #[cold]
+    pub(super) fn get(&self, key: Atom) -> Option<Slot> {
+        self.0.iter().rev().find(|(k, _)| *k == key).map(|(_, value)| *value)
+    }
 }
 
 impl Calls {
@@ -23,27 +39,68 @@ impl Calls {
         }
     }
 
-    pub(in crate::staged) fn missing(
+    pub(in crate::staged) fn initial_read(
         &self, stage: &mut Abstract, source: u32, pc: usize, pair: [WideInstruction; 2], rows: &[Option<Snapshot>],
-    ) -> Option<crate::bytecode::Register> {
-        let [call, read] = pair;
+    ) -> Option<(crate::bytecode::Register, Slot)> {
+        let read = Initial::prove(stage, &self.fresh, source, pc, pair, rows)?;
+        Some((read.dst, read.value(stage)?))
+    }
+}
+
+pub(super) struct Initial {
+    pub(super) site: Site,
+    pub(super) atom: Atom,
+    pub(super) dst: crate::bytecode::Register,
+    pub(super) base: Slot,
+    pub(super) slot: Slot,
+}
+
+impl Initial {
+    pub(super) fn prove(
+        stage: &Abstract, facts: &[Option<Fresh>], source: u32, pc: usize,
+        [call, read]: [WideInstruction; 2], rows: &[Option<Snapshot>],
+    ) -> Option<Self> {
         let [Some(producer), Some(row)] = rows else { return None };
         let Effect::Direct(id) = producer.effect? else { return None };
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let result = receiver(call, read)?;
-        let absent = match self.fresh[id as usize].as_ref()? {
-            Fresh::Constructed(init) if call.op() == Op::Construct =>
-                init.read(stage, source, pc, result, row)?.0.ty == Type::UNDEFINED,
-            Fresh::Literal(site, keys) if call.op() == Op::Call =>
-                views::single(stage, base)? == *site && keys.contains(&atom)
-                    && stage.initially_absent(base, *site, atom),
-            _ => false,
-        };
-        absent.then_some(dst)
+        let fresh = facts.get(id as usize)?.as_ref()?;
+        let site = views::single(stage, base)?;
+        if !fresh.owns(stage, source, pc, call.op()) { return None }
+        if views::single(stage, row.slots[result.index()])? != site { return None }
+        let slot = fresh.field(stage, site, atom)?;
+        Some(Self { site, atom, dst, base, slot })
+    }
+
+    pub(super) fn value(&self, stage: &mut Abstract) -> Option<Slot> {
+        if self.slot.ty == Type::UNDEFINED {
+            if stage.typed_table(self.site) && !stage.initially_absent(self.base, self.site, self.atom) { return None }
+            return Some(super::super::abstract_objects::undefined());
+        }
+        exact_int(self.slot)?;
+        Some(self.slot)
     }
 }
 
 impl Fresh {
+    fn owns(&self, stage: &Abstract, source: u32, pc: usize, op: Op) -> bool {
+        match self {
+            Self::Constructed(init) => op == Op::Construct && init.owns(stage, source, pc),
+            Self::Literal(..) => op == Op::Call,
+        }
+    }
+
+    pub(super) fn field(&self, stage: &Abstract, site: Site, atom: Atom) -> Option<Slot> {
+        match self {
+            Self::Constructed(init) => init.field(site, atom),
+            Self::Literal(id, fields) if *id == site => {
+                stage.private_literal(site)?;
+                fields.get(atom)
+            }
+            _ => None,
+        }
+    }
+
     #[cold]
     fn prove(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<Self> {
         if !stage.closed() || stage.escaped() || set.programs().count() != 1 { return None }
@@ -61,13 +118,12 @@ impl Fresh {
                 let keys = stage.private_literal(site)?;
                 let start = ins.register_b().index();
                 let values = row.slots.iter().skip(start).take(keys.len());
-                let mut missing = Vec::new();
+                let mut fields = Fields::default();
                 for (&key, value) in keys.iter().zip(values) {
-                    if value.ty == Type::UNDEFINED && keys.iter().filter(|&&k| k == key).nth(1).is_none() {
-                        missing.push(key);
-                    }
+                    if fields.get(key).is_some() { return None }
+                    fields.define(key, *value);
                 }
-                (!missing.is_empty()).then_some(Self::Literal(site, missing))
+                Some(Self::Literal(site, fields))
             }
             _ => None,
         }
@@ -78,4 +134,9 @@ pub(super) fn receiver(call: WideInstruction, read: WideInstruction) -> Option<c
     let FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
     let result = call.defined_register()?;
     (base.register_index()? == result).then_some(result)
+}
+
+pub(super) fn exact_int(value: Slot) -> Option<crate::Value> {
+    let number = super::super::abstract_host::numbers::exact_number(value)?;
+    number.as_int().map(|_| number)
 }

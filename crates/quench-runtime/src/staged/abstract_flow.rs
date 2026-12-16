@@ -299,7 +299,7 @@ impl<'a> Flow<'a> {
             if let Some(Some(row)) = self.before.get(pc)
                 && let Some((store, dst)) = reaching.step(self.stage.get_mut(), pc, self.code[pc], row)
             {
-                frame.slots[dst.index()] = store.child;
+                frame.slots[dst.index()] = store.value;
             }
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
@@ -311,13 +311,13 @@ impl<'a> Flow<'a> {
 
     fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame) {
         if self.code[pc].op() != crate::bytecode::Op::GetField || self.stage.get_mut().escaped() { return }
-        if let Some(dst) = self.absent_field(pc, frame) {
-            frame.slots[dst.index()] = super::abstract_objects::undefined();
+        if let Some((dst, value)) = self.fresh_field(pc, frame) {
+            frame.slots[dst.index()] = value;
             frame.present = None;
         }
     }
 
-    fn absent_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<crate::bytecode::Register> {
+    fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
         let (_, _, calls) = self.program.as_ref()?;
         if pc == 0 {
             let row = self.before.first()?.as_ref()?;
@@ -325,7 +325,7 @@ impl<'a> Flow<'a> {
         }
         if self.blocks.leaders.contains(pc) { return None }
         let rows = self.before.get(pc - 1..=pc)?;
-        calls.missing(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)
+        calls.initial_read(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)
     }
 
     /// Clears what the previous instruction proved about the frame, records the entry facts of

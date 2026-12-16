@@ -345,34 +345,11 @@ impl PrivateResult {
             _ => return None,
         }
         let reg = call.defined_register()?;
-        let end = last_virtual_use(program, source, body, pc, reg)?;
+        let end = super::reaching::last_virtual_use(program, source, body, pc, reg)?;
         body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
         for row in body.before[pc + 1..=end].iter_mut().flatten() {
             row.slots[reg.index()] = Slot::UNSET;
         }
         Some(())
     }
-}
-
-#[cold]
-fn last_virtual_use(
-    program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize, reg: Register,
-) -> Option<usize> {
-    let mut stored = false;
-    for at in pc + 1..source.code.len() {
-        let ins = source.code[at];
-        if !super::prepared::linear(program, source, body, at) || ins.returns_from_frame() { return None }
-        let row = body.before[at].as_ref()?;
-        match (ins.op(), row.effect) {
-            (Op::SetField | Op::SetFieldStrict, Some(Effect::Virtual)) =>
-                stored |= [ins.register_a(), ins.register_b()].contains(&reg),
-            (_, Some(Effect::Virtual)) | (Op::JumpBinaryFalse, Some(Effect::Branch(false))) => {}
-            (Op::LoadConst, None) | (Op::LoadEnvLocal | Op::LoadCapture,
-                Some(Effect::Environment { write: false, .. })) => {}
-            _ => return None,
-        }
-        if ins.written_registers().any(|r| r == reg) { return None }
-        if stored && source.dead_at(program, body.source, at + 1, reg) { return Some(at) }
-    }
-    None
 }

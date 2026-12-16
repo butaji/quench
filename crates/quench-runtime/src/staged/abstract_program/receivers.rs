@@ -11,7 +11,7 @@ use super::Slot;
 pub(super) struct Initializer {
     site: Site,
     parent: Site,
-    fields: Vec<(Atom, Slot)>,
+    fields: super::fresh::Fields,
 }
 
 fn returns_receiver(program: &ResidualProgram, body: &Solved) -> bool {
@@ -47,7 +47,7 @@ impl Initializer {
         if result.is_none() { *result = Some(Self::fresh(stage, site)?); }
         let record = result.as_mut()?;
         if record.site != site || !stage.data_field(site, atom) { return None }
-        record.fields.push((atom, row.slots[reg.index()]));
+        record.fields.define(atom, row.slots[reg.index()]);
         Some(())
     }
 
@@ -60,13 +60,13 @@ impl Initializer {
         {
             return None;
         }
-        Some(Self { site, parent, fields: Vec::new() })
+        Some(Self { site, parent, fields: super::fresh::Fields::default() })
     }
 
     #[cold]
     pub(super) fn field(&self, site: Site, atom: Atom) -> Option<Slot> {
         if self.site != site { return None }
-        self.fields.iter().rev().find(|(key, _)| *key == atom).map(|(_, value)| *value)
+        self.fields.get(atom)
     }
 
     pub(super) fn owns(&self, stage: &Abstract, source: u32, pc: usize) -> bool {

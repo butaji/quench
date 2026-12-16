@@ -177,6 +177,15 @@ impl Abstract {
 }
 
 impl Readers {
+    pub(super) fn retire_lookup(&mut self, stage: &Abstract, site: Site, atom: Atom, point: (usize, usize)) {
+        self.retire_read(site, atom, point);
+        if let Some(link) = stage.objects.links.get(&site)
+            && let Some(parent) = super::views::single(stage, *link)
+        {
+            self.retire_read(parent, atom, point);
+        }
+    }
+
     /// The body whose rows are being solved, including argument versions.
     pub(in crate::staged) fn summary(&self) -> Option<u32> {
         self.current.map(|index| index as u32)

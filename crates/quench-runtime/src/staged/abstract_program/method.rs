@@ -1,7 +1,7 @@
 //! Bind a fresh instance to a direct invocation. Only the argument actually
 //! receiving the instance can import its initial fields at method entry.
 use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, nested, observers, quiet, reaching::Store};
-use super::{Abstract, Calls, Effect, Stored, fresh::Fresh, views};
+use super::{Abstract, Calls, Effect, Stored, views};
 use crate::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
 use crate::staged::{Arguments, Invocation, Receiver};
 use crate::staged::abstract_frame::{Access, Snapshot};
@@ -63,15 +63,15 @@ impl Origin {
 /// the consumer so later refinement never gets lost at the entry join.
 pub(in crate::staged) fn entry(
     calls: &Calls, stage: &mut Abstract, ins: WideInstruction, row: &Snapshot, stored: &[Stored],
-) -> Option<Register> {
+) -> Option<(Register, Slot)> {
     let field = InitialRead::prove(stage, ins, row, stored)?;
     stage.watch(super::readers::Location::InitialFields(field.producer));
-    let missing = match calls.fresh[field.producer as usize].as_ref()? {
-        Fresh::Constructed(init) => init.field(field.site, field.atom)?.ty == super::Type::UNDEFINED,
-        Fresh::Literal(site, keys) => *site == field.site && keys.contains(&field.atom)
-            && stage.initially_absent(field.base, field.site, field.atom),
+    let fresh = calls.fresh[field.producer as usize].as_ref()?;
+    let slot = fresh.field(stage, field.site, field.atom)?;
+    let read = super::fresh::Initial {
+        site: field.site, atom: field.atom, base: field.base, dst: field.dst, slot,
     };
-    missing.then_some(field.dst)
+    Some((field.dst, read.value(stage)?))
 }
 
 struct InitialRead {
@@ -197,16 +197,11 @@ impl Chain {
         let read = self.store.consumer(stage, source, body)?;
         self.private_uses(program, source, body, read)?;
         let pc = self.store.pc;
-        nested::consume(stage, readers, (program, source), body, (index, read), self.store.child)?;
+        nested::consume(stage, readers, (program, source), body, (index, read), self.store.value)?;
         for at in (self.origin.pc..=pc).chain([read]) {
             body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
-        readers.retire_read(self.origin.site, self.method, (index, pc - 1));
-        if let Some(link) = stage.objects.links.get(&self.origin.site)
-            && let Some(parent) = views::single(stage, *link)
-        {
-            readers.retire_read(parent, self.method, (index, pc - 1));
-        }
+        readers.retire_lookup(stage, self.origin.site, self.method, (index, pc - 1));
         Some(())
     }
 }

@@ -642,3 +642,42 @@ fn method_write_requires_a_private_receiver_and_no_other_effects() {
         assert_eq!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
     }
 }
+
+#[test]
+fn vector_increment_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_increment.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_increment.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_increment.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_increment", js, lua, wasm, &cases);
+        let vary = |s: &str| s.replace("last_idx = 1", "last_idx = 7").replace("last_idx + 1", "last_idx + 3");
+        let changed = wasm.replace("(i32.const 4) (i32.const 1)", "(i32.const 4) (i32.const 7)")
+            .replace("(i32.const 0))) (i32.const 1)", "(i32.const 0))) (i32.const 3)");
+        check_reduction(cap, "changed_increment", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 90)]);
+    });
+}
+
+#[test]
+fn scalar_replacement_requires_a_private_increment() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_increment.js");
+    for (prefix, retained) in [
+        ("", false),
+        ("let alias = v; alias.last_idx = 7;", true),
+        ("console.log(v);", true),
+    ] {
+        let source = js.replace("last_idx + 1", "last_idx + 5").replace("total +=", &format!("{prefix} total +="));
+        let program = Engine::specialize_module(&source, "increment.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let entry = bodies[0].as_ref().unwrap();
+        let effects = || entry.before.iter().flatten().filter_map(|r| r.effect);
+        assert_eq!(effects().any(|e| matches!(e, Effect::Direct(_))), retained, "{source}");
+        let reads_six = program.function(0).instructions().zip(&entry.before).any(|(ins, row)| {
+            ins.op() == quench_runtime::bytecode::Op::GetField
+                && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
+        });
+        assert_eq!(reads_six, !retained, "{source}");
+    }
+}
