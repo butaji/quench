@@ -52,7 +52,7 @@ pub(crate) fn host_tostring(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     Ok(alloc_lua_bytes(cx, &bytes))
 }
 
-pub(super) static NUMBER_PARSER: NumberParser = NumberParser::Staged(&crate::lexer::NUMERAL);
+pub(super) static NUMBER_PARSER: NumberParser = NumberParser::Staged(&crate::numeral::NUMERAL);
 
 pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tonumber", 1)?;

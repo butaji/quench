@@ -4,14 +4,14 @@
 use super::scope::FnState;
 use super::{Compiler, ENV_NAME, GLOBAL_ENV_NAME, capture_scan, compile_block};
 use crate::ast::{Block, CallExpr, Expr};
-use crate::error::LuaError;
-use crate::parser::parse_chunk;
+use crate::error::CompileError;
+use quench_lua_syntax::parse_chunk;
 use crate::stdlib::base_load::{LOAD_CHUNK_NAME, LOAD_GLOBAL};
 use quench_runtime::bytecode::{Emit as _, FunctionDraft};
 
 impl Compiler {
     /// Compiles `block` as a chunk's main function, whose `_ENV` is the realm's global table: its id and draft.
-    pub(super) fn compile_main(&mut self, block: &Block) -> Result<(u32, FunctionDraft), LuaError> {
+    pub(super) fn compile_main(&mut self, block: &Block) -> Result<(u32, FunctionDraft), CompileError> {
         let scan = capture_scan::scan_block(block);
         let id = self.prog.reserve_function();
         let rest = scan.reads_varargs;

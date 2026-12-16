@@ -57,6 +57,7 @@ members = [
     "crates/quench-repr",
     "crates/quench-lifetime",
     "crates/quench-core",
+    "crates/quench-lua-syntax",
 ]
 
 

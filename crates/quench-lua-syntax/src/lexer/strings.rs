@@ -263,7 +263,7 @@ fn scan_unicode_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> R
     Ok(())
 }
 
-pub(crate) fn push_extended_utf8(out: &mut Vec<u8>, cp: u32) {
+pub fn push_extended_utf8(out: &mut Vec<u8>, cp: u32) {
     if cp < ASCII_UPPER_BOUND {
         out.push(cp as u8);
         return;

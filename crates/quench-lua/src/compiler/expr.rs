@@ -1,6 +1,7 @@
 //! Lua 5.4 expression, binary/unary operator, short-circuit, and constant compilation.
 
 use super::Compiler;
+use super::loops_num_scan::as_const_int;
 use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
@@ -277,7 +278,7 @@ impl Compiler {
     fn try_fold_neg(&mut self, expr: &Expr, dst: Register) -> bool {
         let c = if let Expr::Float(f, _) = expr {
             self.prog.const_float(-*f)
-        } else if let Some(v) = expr.as_const_int() {
+        } else if let Some(v) = as_const_int(expr) {
             self.prog.const_exact_int(v.wrapping_neg())
         } else {
             return false;
@@ -306,8 +307,7 @@ impl Compiler {
             return (Operand::register(dst), range);
         }
         let operand = self.compile_operand(expr);
-        let range = expr
-            .as_const_int()
+        let range = as_const_int(expr)
             .and_then(|n| i32::try_from(n).ok())
             .map(IntRange::singleton)
             .or_else(|| {

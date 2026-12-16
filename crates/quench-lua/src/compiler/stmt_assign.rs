@@ -4,7 +4,7 @@ use super::Compiler;
 use super::expr::peel_parens;
 use super::scope::{Helper, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
-use crate::error::{LuaError, LuaErrorKind};
+use crate::error::{CompileError, CompileErrorKind};
 use quench_runtime::bytecode::Emit as _;
 use quench_runtime::bytecode::{Atom, ImmediateLayout, Register};
 
@@ -29,7 +29,7 @@ impl Compiler {
         &mut self,
         targets: &[LValue],
         values: &[Expr],
-    ) -> Result<(), LuaError> {
+    ) -> Result<(), CompileError> {
         if targets.len() == 1
             && values.len() == 1
             && self.try_single_assign(&targets[0], &values[0])?
@@ -49,14 +49,14 @@ impl Compiler {
         Ok(())
     }
 
-    fn try_single_assign(&mut self, target: &LValue, value: &Expr) -> Result<bool, LuaError> {
+    fn try_single_assign(&mut self, target: &LValue, value: &Expr) -> Result<bool, CompileError> {
         match target {
             LValue::Name { name, .. } => {
                 if let VarLookup::Reg { reg, is_const } =
                     resolve_var(&mut self.fn_stack, name, &mut self.prog)
                 {
                     if is_const {
-                        return Err(LuaError::unlocated(LuaErrorKind::ConstAssign(name.clone())));
+                        return Err(CompileError::unlocated(CompileErrorKind::ConstAssign(name.clone())));
                     }
                     if !expr_writes_dst_early(value) {
                         self.compile_expr_single(value, reg);
@@ -108,7 +108,7 @@ impl Compiler {
         }
     }
 
-    fn store_eval_target(&mut self, lhs: &EvalLValue, val_reg: Register) -> Result<(), LuaError> {
+    fn store_eval_target(&mut self, lhs: &EvalLValue, val_reg: Register) -> Result<(), CompileError> {
         match lhs {
             EvalLValue::Name(name) => self.store_named_var(name, val_reg)?,
             EvalLValue::Field { table, key } => {
@@ -125,13 +125,13 @@ impl Compiler {
         Ok(())
     }
 
-    pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), LuaError> {
+    pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), CompileError> {
         let loc = resolve_var(&mut self.fn_stack, name, &mut self.prog);
         match loc {
             VarLookup::Reg { is_const: true, .. }
             | VarLookup::Local { is_const: true, .. }
             | VarLookup::Capture { is_const: true, .. } => {
-                return Err(LuaError::unlocated(LuaErrorKind::ConstAssign(name.to_owned())));
+                return Err(CompileError::unlocated(CompileErrorKind::ConstAssign(name.to_owned())));
             }
             VarLookup::Reg { reg, .. } => {
                 if reg != val_reg {

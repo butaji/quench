@@ -1,10 +1,15 @@
-//! Lua numeral grammar shared by source tokens and string conversion.
-//! A token stops before the next operator. A conversion consumes the entire
-//! trimmed string and includes its optional sign in the decimal range check.
+//! Numeral tokens: the lexer's view of the numeral grammar, with the source position errors name.
 
+use super::grammar::scan_numeral;
 use crate::ast::Span;
 use crate::error::{LuaError, LuaErrorKind};
-pub(super) use quench_runtime::staged::host_rows::ParsedNumber as NumLit;
+
+/// The value of a numeral token: an integer, or a float once its spelling leaves the integers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum NumLit {
+    Int(i64),
+    Float(f64),
+}
 
 pub(super) const HEX_BASE: u32 = 16;
 pub(super) const DECIMAL_BASE: u8 = 10;
@@ -15,9 +20,7 @@ pub(super) fn scan_number_token(
     col: &mut u32,
     span: Span,
 ) -> Result<NumLit, LuaError> {
-    let (value, len) = super::grammar::NUMERAL
-        .scan_number(&bytes[*pos..], Some(b".."))
-        .ok_or_else(|| bad_num(span))?;
+    let (value, len) = scan_numeral(&bytes[*pos..]).ok_or_else(|| bad_num(span))?;
     *pos += len;
     reject_trailing_ident(bytes, *pos, span)?;
     *col += len as u32;

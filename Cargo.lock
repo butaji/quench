@@ -2260,10 +2260,15 @@ dependencies = [
  "libc",
  "quench-alloc",
  "quench-layers",
+ "quench-lua-syntax",
  "quench-runtime",
  "quench-wasm",
  "rustc-hash",
 ]
+
+[[package]]
+name = "quench-lua-syntax"
+version = "0.1.0"
 
 [[package]]
 name = "quench-machine"
@@ -2339,19 +2344,6 @@ dependencies = [
  "tempfile",
  "url",
  "wast",
-]
-
-[[package]]
-name = "quench-project"
-version = "0.1.0"
-dependencies = [
- "cranelift-codegen",
- "cranelift-module",
- "cranelift-object",
- "quench-block",
- "quench-cranelift",
- "quench-lattice",
- "quench-machine",
 ]
 
 [[package]]

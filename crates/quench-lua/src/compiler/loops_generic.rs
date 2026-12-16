@@ -3,7 +3,7 @@
 use super::Compiler;
 use super::scope::{LoopFrame, ScopeKind, VarStorage};
 use crate::ast::{Block, Expr};
-use crate::error::{LuaError, LuaErrorKind};
+use crate::error::{CompileError, CompileErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{IteratorWindow, Operand, Pc};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
@@ -64,7 +64,7 @@ impl Compiler {
     ) {
         let saved = self.fn_mut().next_reg;
         let Some(window) = IteratorWindow::checked(saved, var_storages.len(), u16::MAX) else {
-            self.error = Some(LuaError::unlocated(LuaErrorKind::InvalidProgram(
+            self.error = Some(CompileError::unlocated(CompileErrorKind::InvalidProgram(
                 "iterator window exceeds the register domain".into(),
             )));
             return;
@@ -98,9 +98,9 @@ impl Compiler {
         }
     }
 
-    pub(super) fn compile_break(&mut self) -> Result<(), LuaError> {
+    pub(super) fn compile_break(&mut self) -> Result<(), CompileError> {
         let Some(top) = self.fn_mut().loops.last() else {
-            return Err(LuaError::unlocated(LuaErrorKind::BreakOutsideLoop));
+            return Err(CompileError::unlocated(CompileErrorKind::BreakOutsideLoop));
         };
         let base_depth = top.scope_depth;
         let close_slots = self.fn_mut().close_slots_above(base_depth);

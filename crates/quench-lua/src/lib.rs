@@ -3,11 +3,10 @@
 #[cfg(feature = "layers")]
 extern crate quench_layers;
 
-pub mod ast;
+pub use quench_lua_syntax::ast;
 pub mod compiler;
 pub mod error;
-pub mod lexer;
-pub mod parser;
+mod numeral;
 pub mod stdlib;
 
 use quench_runtime::experiments::{self, Experiments};

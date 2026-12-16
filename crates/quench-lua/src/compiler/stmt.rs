@@ -3,7 +3,7 @@
 use super::Compiler;
 use super::scope::{ScopeKind, VarStorage};
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
-use crate::error::LuaError;
+use crate::error::CompileError;
 
 /// How a compiled block's flow ends: it can fall through to the code after it, or it ends
 /// (a `return`, or every path through it ends in one).
@@ -36,7 +36,7 @@ impl Compiler {
     }
 
     /// Compiles one statement and returns how its flow ends (a `return`, or a block that ends in one).
-    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<Flow, LuaError> {
+    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<Flow, CompileError> {
         match stmt {
             Stmt::Do { body } => self.compile_scoped_block(body),
             Stmt::Assign { targets, values, .. } => {
@@ -71,7 +71,7 @@ impl Compiler {
     }
 
     /// Compiles a statement that branches, jumps or loops: a conditional, a jump or one of the loops.
-    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<Flow, LuaError> {
+    fn compile_control_stmt(&mut self, stmt: &Stmt) -> Result<Flow, CompileError> {
         match stmt {
             Stmt::Break(_) => self.compile_break().map(|()| Flow::Falls),
             Stmt::Label { name, span } => self.record_label(name, *span).map(|()| Flow::Falls),
@@ -97,7 +97,7 @@ impl Compiler {
         }
     }
 
-    fn compile_scoped_block(&mut self, body: &Block) -> Result<Flow, LuaError> {
+    fn compile_scoped_block(&mut self, body: &Block) -> Result<Flow, CompileError> {
         self.push_scope(ScopeKind::Block);
         let flow = self.compile_block_stmts(&body.stmts);
         match flow {
@@ -111,7 +111,7 @@ impl Compiler {
         &mut self,
         branches: &[(Expr, Block)],
         else_block: Option<&Block>,
-    ) -> Result<Flow, LuaError> {
+    ) -> Result<Flow, CompileError> {
         let mut exit_jumps = Vec::new();
         let mut all_ends = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
@@ -219,7 +219,7 @@ impl Compiler {
         path: &[String],
         method: Option<&str>,
         func: &FuncBody,
-    ) -> Result<(), LuaError> {
+    ) -> Result<(), CompileError> {
         let saved = self.fn_mut().next_reg;
         if let Some(m) = method {
             let mut body = func.clone();

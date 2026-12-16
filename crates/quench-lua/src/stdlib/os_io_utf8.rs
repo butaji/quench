@@ -2,7 +2,7 @@
 
 use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, extract_lua_bytes, raise_msg, to_lua_integer};
 use super::string::resolve_pos;
-use crate::lexer::push_extended_utf8;
+use quench_lua_syntax::push_extended_utf8;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};

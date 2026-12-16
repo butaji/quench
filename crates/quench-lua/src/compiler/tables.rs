@@ -286,7 +286,7 @@ mod tests {
     use super::*;
 
     fn extent(source: &str) -> Option<u32> {
-        let block = crate::parser::parse_chunk(source.as_bytes()).unwrap();
+        let block = quench_lua_syntax::parse_chunk(source.as_bytes()).unwrap();
         let Stmt::Local { names, values, .. } = &block.stmts[0] else {
             unreachable!()
         };

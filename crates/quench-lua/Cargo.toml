@@ -21,6 +21,7 @@ native-execution = ["quench-runtime/native-execution", "quench-layers?/native-ex
 jit = ["lane", "quench-runtime/jit", "quench-layers?/jit"]
 
 [dependencies]
+quench-lua-syntax = { path = "../quench-lua-syntax" }
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-layers = { path = "../quench-layers", default-features = false, optional = true }
 rustc-hash = { workspace = true }
