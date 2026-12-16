@@ -185,7 +185,7 @@ pub(crate) fn begin_settling_in_lane(
         Err(next) => {
             // A refused activation releases the promise's root before any effect.
             if let Some(root) = root {
-                vm.drop_root(root);
+                vm.release_root(root);
             }
             Err(next)
         }
@@ -276,7 +276,7 @@ fn settling_root_in_lane(
         return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     note_allocation(vm);
-    Ok(Some(vm.hold_root(promise)))
+    Ok(Some(vm.root(promise)))
 }
 
 /// The environment activation (`activate_environment_in_lane`) of settling `target`, called at

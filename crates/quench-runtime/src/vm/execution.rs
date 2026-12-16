@@ -17,8 +17,7 @@ impl Vm {
         }
     }
 
-    #[quench_macros::test_visible]
-    pub(crate) fn root(&mut self, value: Value) -> RootId {
+    pub fn root(&mut self, value: Value) -> RootId {
         self.heap.root(value)
     }
 
@@ -41,8 +40,7 @@ impl Vm {
         });
     }
 
-    #[quench_macros::test_visible]
-    pub(crate) fn release_root(&mut self, root: RootId) -> bool {
+    pub fn release_root(&mut self, root: RootId) -> bool {
         self.heap.release_root(root)
     }
 

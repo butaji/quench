@@ -139,7 +139,7 @@ impl Vm {
         let value = self.with_call_roots([holder], |vm| {
             vm.json_property_value(p, holder, key, value, to_json, replacer)
         })?;
-        w.after_guest_code(self.json_epoch());
+        w.after_guest_code(self.collection_epoch());
         self.with_call_roots([value], |vm| vm.json_serialize_value(p, value, w))
     }
 
@@ -269,7 +269,7 @@ impl Vm {
         }
         let unboxed = self.json_unbox(p, value)?;
         if unboxed != value {
-            w.after_guest_code(self.json_epoch());
+            w.after_guest_code(self.collection_epoch());
             return self.json_serialize_value(p, unboxed, w);
         }
         if let Some(raw) = self.json_raw_text(value) {
