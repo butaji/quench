@@ -17,6 +17,8 @@ LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
 AWFY_CPP_SOURCES = ["harness.cpp", "deltablue.cpp", "memory/object_tracker.cpp", "richards.cpp"]
+# The work multiplier every awfy engine gets as its third (Lua, Quench) or fourth (C++) argument; 1 is the default size.
+AWFY_SCALE = "1"
 # bench -> (the C++ harness's class name, the inner iterations every engine gets as its second argument)
 AWFY_CPP = {
     "bounce": ("Bounce", 1500), "cd": ("CD", 250), "deltablue": ("DeltaBlue", 12000), "havlak": ("Havlak", 1500),
@@ -169,7 +171,7 @@ def quench_engine(a, tail, script, expected):
 
 def cpp_engine(name, exe, iterations):
     cls, inner = AWFY_CPP[name]
-    return Engine(exe, lambda p: [p, cls, str(iterations), str(inner)], False, cpp_check)
+    return Engine(exe, lambda p: [p, cls, str(iterations), str(inner), AWFY_SCALE], False, cpp_check)
 
 
 def build_cpp(work):
@@ -341,9 +343,10 @@ def run_benches(a, suite, names, cpp, exported):
     tail = []
     for name in names:
         if suite.awfy:
-            # The inner iterations reach every engine at run time, as they reach the C++ harness: a constant baked into
-            # the script would let a closed-world compiler run the whole benchmark at build time.
-            tail = [str(a.iterations), str(AWFY_CPP[name][1])]
+            # The inner iterations and the scale reach every engine at run time, as they reach the C++ harness: a
+            # constant baked into the script would let a closed-world AOT compiler evaluate the whole benchmark body at
+            # build time, and the timed loop would compare a constant.
+            tail = [str(a.iterations), str(AWFY_CPP[name][1]), AWFY_SCALE]
         if a.suite == "primitives":
             fixture, tail, result = PRIMITIVES[name]
             script = os.path.join(suite.dir, fixture + ".lua")

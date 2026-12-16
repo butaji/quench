@@ -978,8 +978,12 @@ class Json : public Benchmark {
  private:
  public:
   std::any benchmark() override {
-    JsonPureStringParser parser{rapBenchmarkMinified};
-    const JsonValue* const result = parser.parse();
+    const JsonValue* result = nullptr;
+    for (int32_t i = 0; i < scale; i += 1) {
+      JsonPureStringParser parser{rapBenchmarkMinified};
+      delete result;
+      result = parser.parse();
+    }
     return result;
   }
 

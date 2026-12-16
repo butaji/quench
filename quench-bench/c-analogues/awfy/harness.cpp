@@ -12,13 +12,16 @@ static Run process_arguments(int32_t argc, const char* argv[]) {  // NOLINT
     if (argc > 3) {
       run.set_inner_iterations(std::stoi(argv[3]));
     }
+    if (argc > 4) {
+      run.set_scale(std::stoi(argv[4]));
+    }
   }
 
   return run;
 }
 
 static void print_usage() {
-  std::cout << "./harness benchmark [num-iterations [inner-iter]]\n";
+  std::cout << "./harness benchmark [num-iterations [inner-iter [scale]]]\n";
   std::cout << "\n";
   std::cout << "  benchmark      - benchmark class name\n";
   std::cout << "  num-iterations - number of times to execute benchmark, "
@@ -26,6 +29,8 @@ static void print_usage() {
   std::cout << "  inner-iter     - number of times the benchmark is executed "
                "in an inner loop,\n";
   std::cout << "                   which is measured in total, default: 1\n";
+  std::cout << "  scale          - work multiplier for the benchmark's size, "
+               "default: 1\n";
 }
 
 int main(int argc, const char* argv[]) {

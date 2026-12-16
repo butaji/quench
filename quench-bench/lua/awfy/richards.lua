@@ -163,10 +163,10 @@ end -- class HandlerTaskDataRecord
 local IdleTaskDataRecord = {_CLASS = 'IdleTaskDataRecord'} do
 setmetatable(IdleTaskDataRecord, {__index = RBObject})
 
-function IdleTaskDataRecord.new ()
+function IdleTaskDataRecord.new (count)
     local obj = {
         control = 1,
-        count   = 10000,
+        count   = count,
     }
     return setmetatable(obj, {__index = IdleTaskDataRecord})
 end
@@ -336,8 +336,9 @@ local WORK_PACKET_KIND   = 1
 
 local DATA_SIZE = 4
 
-function Scheduler.new ()
+function Scheduler.new (idle_count)
     local obj = {
+        idle_count = idle_count,
         -- init tracing
         layout = 0,
 
@@ -412,7 +413,7 @@ end
 
 function Scheduler:create_idler (identity, priority, work, state)
     self:create_task(identity, priority, work, state,
-                     IdleTaskDataRecord.new(),
+                     IdleTaskDataRecord.new(self.idle_count),
                      function (_, data)
         data.count = data.count - 1
         if 0 == data.count then
@@ -564,7 +565,7 @@ local richards = {} do
 setmetatable(richards, {__index = require'benchmark'})
 
 function richards:benchmark ()
-    return Scheduler.new():start()
+    return Scheduler.new(10000 * self.scale):start()
 end
 
 function richards:verify_result (result)
@@ -577,7 +578,9 @@ return richards
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 100
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('richards')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Richards: incorrect result') end
 end

@@ -5,6 +5,7 @@
 
 #include <any>
 #include <array>
+#include <vector>
 
 class Ball {
  private:
@@ -64,13 +65,13 @@ class Bounce : public Benchmark {
   std::any benchmark() override {
     Random random;
 
-    const int32_t ball_count = 100;
+    const int32_t ball_count = 100 * scale;
     int32_t bounces = 0;
 
-    std::array<Ball, ball_count> balls = {};
-
-    for (auto& ball : balls) {
-      ball = Ball(random);
+    std::vector<Ball> balls;
+    balls.reserve(ball_count);
+    for (int32_t i = 0; i < ball_count; i += 1) {
+      balls.emplace_back(random);
     }
 
     for (int32_t j = 0; j < 50; j += 1) {
