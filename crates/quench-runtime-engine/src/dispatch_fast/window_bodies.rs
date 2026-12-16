@@ -62,13 +62,19 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
         return match activation.script() {
             // SAFETY: as the caller's contract.
             Some(script) if script.environment => unsafe {
-                osr_window(code, registers, none, activation.function())
+                osr_window::<true>(code, registers, none, activation.function())
             },
             _ => none,
         };
     }
     // SAFETY: as the caller's contract.
-    unsafe { osr_frame_locals(cx, vm, code, registers, none) }
+    let mut locals = unsafe { osr_frame_locals(cx, vm, code, registers, none) };
+    if vm.frames.get(unsafe { (*cx).frame() }).is_some_and(|frame| frame.captured)
+        && let Some(slots) = frame_storage_in_lane(cx, None)
+    {
+        locals.environment = slots.storage.as_ptr() as u64;
+    }
+    locals
 }
 
 /// `osr_locals` where no environment activation is on top: the VM frame's own storage where it
@@ -98,7 +104,7 @@ unsafe fn osr_frame_locals(
         // No record of the function addresses a local (`context_locals_in_window_in_lane`).
         Some(body) if !body.call_plan(code).addresses_locals => none,
         // SAFETY: as the caller's contract.
-        _ => unsafe { osr_window(code, registers, none, function) },
+        _ => unsafe { osr_window::<false>(code, registers, none, function) },
     }
 }
 
@@ -106,7 +112,7 @@ unsafe fn osr_frame_locals(
 ///
 /// # Safety
 /// As `osr_locals`: `registers` is the register file of the running activation.
-unsafe fn osr_window(
+unsafe fn osr_window<const ENVIRONMENT: bool>(
     code: &ResidualProgram,
     registers: *mut Value,
     none: BodyLocals,
@@ -115,12 +121,22 @@ unsafe fn osr_window(
     code.function_get(function as usize)
         .filter(|body| body.locals != 0)
         // SAFETY: the activation's window follows its register file.
-        .map_or(none, |body| BodyLocals {
-            locals: unsafe {
-                registers.add(usize::from(body.registers) + usize::from(WINDOW_LOCALS))
-            },
-            count: usize::from(body.locals),
-            environment: none.environment,
+        .map_or(none, |body| unsafe {
+            let entries = registers.add(usize::from(body.registers));
+            // Only script environment activations have this header. In-place
+            // slots can move to a closure, so only publish materialized runs.
+            let environment = if ENVIRONMENT
+                && !(*entries.add(usize::from(WINDOW_ENVIRONMENT))).is_deleted()
+            {
+                (*entries.add(usize::from(WINDOW_SLOTS))).to_bits()
+            } else {
+                none.environment
+            };
+            BodyLocals {
+                locals: entries.add(usize::from(WINDOW_LOCALS)),
+                count: usize::from(body.locals),
+                environment,
+            }
         })
 }
 
