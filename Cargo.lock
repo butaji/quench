@@ -2268,6 +2268,7 @@ dependencies = [
  "quench-alloc",
  "quench-layers",
  "quench-runtime",
+ "quench-wasm",
  "rustc-hash",
 ]
 

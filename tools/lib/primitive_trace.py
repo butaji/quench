@@ -2,10 +2,12 @@
 
 Build the same example against each revision, keeping the guest fixtures fixed.
 Run tools/lua-board.py NEW --suite primitives --trace-core --before-probe OLD.
-The two columns count instructions attributed to runtime methods, excluding
+The language columns count instructions attributed to runtime methods, excluding
 the outer host, CLI and compiler wrappers. Inlined code belongs to its caller.
 The overlap column measures reachability within one build. Compare changes in
-both columns before crediting an optimization to both languages.
+all columns before crediting an optimization to all frontends.
+Add --with-wasm --benches counted_step to include the validated WAT guest.
+For a three-way setup trace, --with-wasm --benches startup prints an i32.
 For fixed setup work, use --benches startup alone. This includes the first
 print and runtime-owned compilation functions, and is not a wall-time score.
 For the counted recurrence, add --benches counted_step,scan_count
@@ -13,6 +15,8 @@ For the counted recurrence, add --benches counted_step,scan_count
 and lower core costs in both languages against a pre-optimization build.
 """
 import collections
+import functools
+import operator
 import os
 import subprocess
 import tempfile
@@ -29,9 +33,9 @@ def profile(binary, script, args, expected):
         return callgrind.raw_self_costs([out.name])
 
 
-def samples(binary, source, args):
+def samples(binary, source, args, languages):
     """Hold setup fixed. Scale complete rounds for a nested loop, blocks otherwise."""
-    counts = {lang: [] for lang in ("lua", "js")}
+    counts = {lang: [] for lang in languages}
     for blocks in (2, 32):
         if os.path.basename(source) == "counted_step":
             tail, work = [args[0], str(blocks)], (int(args[0]) - 1) * blocks
@@ -61,7 +65,14 @@ def core_costs(runs):
     return costs
 
 
-def require_shared(lua, js, symbol):
+LABELS = {"lua": "Lua", "js": "JS", "wat": "Wasm"}
+
+
+def columns(values):
+    return "  ".join(f"{LABELS[lang]} {value:.3f}" for lang, value in values.items())
+
+
+def require_shared(traces, symbol):
     """Compare concrete symbols, ignoring only Callgrind caller contexts."""
     def matching(costs):
         result = collections.Counter()
@@ -71,43 +82,50 @@ def require_shared(lua, js, symbol):
                 result[name] += cost
         return result
 
-    left, right = matching(lua), matching(js)
-    shared = left & right
+    matches = {lang: matching(costs) for lang, costs in traces.items()}
+    shared = functools.reduce(operator.and_, matches.values())
     if not shared:
-        raise ValueError(f"{symbol!r} has no identical runtime symbol with positive costs "
-                         f"in both traces (Lua {left.total():.6f}, JS {right.total():.6f})")
+        totals = columns({lang: costs.total() for lang, costs in matches.items()})
+        raise ValueError(f"{symbol!r} has no identical positive-cost runtime symbol in every trace ({totals})")
     for name in sorted(shared):
-        print(f"Shared  Lua {left[name]:.6f}  JS {right[name]:.6f}  {name}")
+        print(f"Shared  {columns({lang: costs[name] for lang, costs in matches.items()})}  {name}")
 
 
 def compare(runs, title, required=None):
-    lua, js = (core_costs(runs[lang]) for lang in ("lua", "js"))
-    shared = lua & js
-    print(f"{title}  Lua {lua.total():.3f}  JS {js.total():.3f}  overlap {shared.total():.3f}")
-    keys = dict(lua.most_common(4) + js.most_common(4) + shared.most_common(2))
+    traces = {lang: core_costs(pair) for lang, pair in runs.items()}
+    shared = functools.reduce(operator.and_, traces.values())
+    totals = {lang: costs.total() for lang, costs in traces.items()}
+    print(f"{title}  {columns(totals)}  overlap {shared.total():.3f}")
+    keys = dict(item for costs in traces.values() for item in costs.most_common(4))
+    keys.update(shared.most_common(2))
     for key in keys:
-        print(f"{lua[key]:9.3f} {js[key]:9.3f}  {key}")
+        print(" ".join(f"{costs[key]:9.3f}" for costs in traces.values()), key)
     if required:
-        require_shared(lua, js, required)
-    return lua.total(), js.total()
+        require_shared(traces, required)
+    return totals
 
 
 def compare_builds(measure, binary, before, required, unit):
     current = compare(measure(binary), "current", required)
     if before:
         old = compare(measure(before), "before")
-        saved = [a - b for a, b in zip(old, current, strict=True)]
-        print(f"Runtime instructions saved per {unit}  Lua {saved[0]:.3f}  JS {saved[1]:.3f}")
-        if required and min(saved) <= 0:
-            raise ValueError("shared execution did not reduce both runtime costs")
+        saved = {lang: old[lang] - value for lang, value in current.items()}
+        print(f"Runtime instructions saved per {unit}  {columns(saved)}")
+        if required and min(saved.values()) <= 0:
+            raise ValueError("shared execution did not reduce every runtime cost")
 
 
-def trace_startup(binary, source, expected, before=None, required=None):
+def trace_startup(binary, source, expected, before=None, required=None, with_wasm=False):
     """A startup sample measures one whole invocation against zero invocations."""
     print("Runtime self instructions through first print, including runtime-owned compilation.")
     with tempfile.TemporaryDirectory() as directory:
         paths = {}
-        for lang, code in (("lua", source), ("js", 'console.log("hi");\n')):
+        scripts = {"lua": source, "js": 'console.log("hi");\n'}
+        if with_wasm:
+            expected = "1\n"
+            scripts = {"lua": "print(1)", "js": "console.log(1);",
+                       "wat": '(module (func (export "run") (result i32) i32.const 1))'}
+        for lang, code in scripts.items():
             paths[lang] = os.path.join(directory, "startup." + lang)
             with open(paths[lang], "w") as script:
                 script.write(code)
@@ -119,11 +137,12 @@ def trace_startup(binary, source, expected, before=None, required=None):
         compare_builds(measure, binary, before, required, "startup")
 
 
-def trace(binary, directory, cases, names, before=None, required=None):
+def trace(binary, directory, cases, names, before=None, required=None, with_wasm=False):
     print("Runtime self instructions per input element. Both sizes checked against Lua 5.4.")
-    print("Overlap sums the smaller positive cost for each matching symbol. Columns are Lua and JS.")
+    languages = tuple(LABELS) if with_wasm else ("lua", "js")
+    print("Overlap sums the minimum positive cost per matching symbol. Columns:", *map(LABELS.get, languages))
     for name in names:
         fixture, args, _ = cases[name]
         source = os.path.join(directory, fixture)
         print(f"\n{name}")
-        compare_builds(lambda image: samples(image, source, args), binary, before, required, "element")
+        compare_builds(lambda image: samples(image, source, args, languages), binary, before, required, "element")
