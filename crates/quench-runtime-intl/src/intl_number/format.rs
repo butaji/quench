@@ -17,7 +17,6 @@ const FRACTION_DIGIT_CLAMP: i32 = 100;
 /// The magnitude from which German compact notation groups an unscaled integer.
 const GERMAN_UNSCALED_COMPACT_THRESHOLD: f64 = 10_000.0;
 
-
 /// The formatter's hidden slots, read once for a format call.
 struct FormatSettings {
     digits: DigitSettings,
@@ -49,7 +48,6 @@ struct PresentationSettings {
     currency_sign: CurrencySign,
     sign_display: SignDisplay,
 }
-
 
 /// The unit, currency and percent decorations a number's text takes for its style.
 fn decorate_number_text(
@@ -113,7 +111,6 @@ fn scaled_magnitude(absolute: f64, exponent: Option<i32>, compact_scale: i32) ->
         None => absolute / DECIMAL_BASE.powi(compact_scale),
     }
 }
-
 
 /// Groups the integer digits of a number under its notation, as the locale does.
 fn group_integer_for_notation(

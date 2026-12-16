@@ -15,7 +15,6 @@ option_enum! {
     }
 }
 
-
 #[quench_macros::ext(IntlSegmenterVm)]
 impl Vm {
     pub(super) fn install_intl_segmenter_for_realm(

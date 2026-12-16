@@ -12,8 +12,6 @@ pub(crate) mod tags;
 use groups::INTL_GROUPS;
 pub(crate) use locale_object::IntlNamespaceLocaleVm;
 
-
-
 /// One value of a `plain_object_from_rows` row.
 pub(crate) enum OptionValue {
     Str(String),
