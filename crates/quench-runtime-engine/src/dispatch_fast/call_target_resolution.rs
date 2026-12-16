@@ -322,6 +322,11 @@ impl Vm {
                 body.params,
                 !body.kind.is_arrow(),
             );
+        } else if shape.leaf.is_some() {
+            // A leaf form is the body's final form (its returns are specialized for good): it never warms toward a
+            // body, so its callers stop waiting for one and plan the call as the leaf it is (`late_callee_in_loops`).
+            // SAFETY: as above.
+            unsafe { &*view }.decline_leaf_body();
         }
     }
 
