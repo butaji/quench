@@ -2435,6 +2435,7 @@ dependencies = [
  "proc-macro2",
  "quench-bjit",
  "quote",
+ "rustc-hash",
  "syn 2.0.119",
 ]
 
