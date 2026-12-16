@@ -169,10 +169,13 @@ fn heap_plan(
     );
     // The row's stencil reads pinned operands and delivers a pinned result itself.
     let row = heap_row_of(heap, (dst, a, b), entry);
-    if let Some(run) = holder_heap_run(decoded, row, pc, dst_hole, a_hole)? {
+    if let Some(run) = read_arms::read_run(decoded, row, pc, site_object_hole(dst_hole, a_hole))? {
         return Ok(run);
     }
     let planned = planned_heap_row(decoded, homes, row, holes, pc)?;
+    if let (Heap::Identity, Some(target)) = (heap, decoded.target) {
+        return missing_to(planned, pc, target);
+    }
     ic_plan(
         decoded,
         homes,
@@ -181,6 +184,19 @@ fn heap_plan(
         [(dst, dst_hole), (a, a_hole)],
         planned,
     )
+}
+
+/// The guard `guard` at `pc` whose miss branches to the row `target` (the next callee of a call's dispatch,
+/// `stitch::What::Ahead`) instead of leaving: its hit takes the jump to the next row, which the stitcher drops where that
+/// row follows, and its miss the jump to `target`, laid out with the cold parts.
+fn missing_to(guard: Planned, pc: u32, target: u32) -> Result<Planned, Refusal> {
+    let mut miss = steps::branches::jump_to(target)?;
+    miss.cold = true;
+    Ok(Planned {
+        exits: vec![HoleKind::Ahead(2)],
+        post: vec![steps::branches::jump_to(pc + 1)?, miss],
+        ..guard
+    })
 }
 
 /// The heap row of `heap` over its destination, first and second operand places, in its entry variant or not.
@@ -192,23 +208,6 @@ fn heap_row_of(heap: Heap, (dst, a, b): (Place, Place, Place), entry: bool) -> H
         b,
         entry,
     }
-}
-
-/// The run a holder's arms plan for the heap row `row`, whose object is the `dst` hole and the `a` hole's site
-/// (`holder_arms::holder_run`), when it has arms.
-fn holder_heap_run(
-    decoded: &Decoded,
-    row: HeapRow,
-    pc: u32,
-    dst_hole: u64,
-    a_hole: u64,
-) -> Result<Option<Planned>, Refusal> {
-    holder_arms::holder_run(
-        decoded,
-        base_rows::stencil(row)?,
-        pc,
-        site_object_hole(dst_hole, a_hole),
-    )
 }
 
 /// Whether a heap row is the entry variant: a store's gate, else the variant its heap and hole name.
@@ -442,8 +441,8 @@ mod fallback;
 mod numbers;
 pub(in crate::compiled::base_region) use numbers::poll_holes;
 use self::fallback::*;
-#[path = "plan/holder_arms.rs"]
-mod holder_arms;
+#[path = "plan/read_arms.rs"]
+mod read_arms;
 use self::numbers::*;
 #[path = "plan/ic.rs"]
 mod ic;

@@ -106,7 +106,7 @@ pub fn distinct<T: Ord>(facts: impl Iterator<Item = T>) -> Box<[T]> {
 }
 
 /// The shape ids the rows embed in the code, which a shape compaction renumbers: an inline-cache row's receiver shape
-/// (`Decoded::ic`, its low word), a folded read's receiver shape and a polymorphic holder read's receiver and holder shapes.
+/// (`Decoded::ic`, its low word), a folded read's receiver shape and a polymorphic read's receiver and holder shapes.
 pub fn named_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
     let cached = decoded
         .iter()
@@ -114,9 +114,9 @@ pub fn named_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
     let folded = decoded.iter().filter_map(|row| row.folded.map(|folded| folded.shape));
     let arms = decoded
         .iter()
-        .filter_map(|row| row.holder_arms.as_ref())
+        .filter_map(|row| row.arms.as_ref())
         .flat_map(|arms| arms.as_slice())
-        .flat_map(|arm| [arm.shape, ShapeId::from_raw(arm.holder)]);
+        .flat_map(|arm| arm.shapes());
     distinct(cached.chain(folded).chain(arms))
 }
 
@@ -128,7 +128,7 @@ pub fn held_holders(decoded: &[Decoded]) -> Box<[u32]> {
     distinct(
         decoded
             .iter()
-            .filter_map(|row| row.folded.map(|folded| folded.holder))
+            .flat_map(|row| row.folds().map(|folded| folded.holder))
             .chain(natives),
     )
 }
@@ -145,7 +145,7 @@ pub fn held_chains(
     distinct(
         decoded
             .iter()
-            .filter_map(|row| row.folded.map(Folded::chain))
+            .flat_map(|row| row.folds().map(Folded::chain))
             .chain(added),
     )
 }

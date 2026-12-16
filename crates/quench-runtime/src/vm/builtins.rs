@@ -10,8 +10,6 @@ mod symbol_install;
 
 /// Marks a cached atom field that has not been interned since the last program reset.
 pub(super) const NO_CACHED_ATOM: Atom = Atom::from_raw(u32::MAX);
-/// `Math`'s functions, in installation order: derived from the rows of `native_rows`.
-const MATH_FUNCTIONS: &[(&str, Native)] = super::native_rows::MATH_FUNCTIONS;
 /// The number of natives that are shared function objects: `Native::ALL` less the unshared ones.
 const fn shared_native_count() -> usize {
     let mut count = 0;

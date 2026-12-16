@@ -7,17 +7,18 @@ use quench_runtime::staged::Arenas;
 mod global_frame;
 
 /// The running frame's environment storage and the environment that holds it, where a staged
-/// environment row may read its slots: a captured frame of a non-root function whose every local
-/// lives in its environment and whose `arguments` alias no parameter, in a run that holds no
-/// environment window. `store` names the slot a write targets, which the function's self binding
-/// keeps from the row.
+/// environment row may read or (`store`) write its `slot`: a captured frame that binds the slot
+/// itself (`frame_binds_slot`: any function's, a root's own binding) and whose `arguments` alias
+/// no parameter, in a run that holds no environment window. A store to the function's self
+/// binding is kept from the row.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn environment_of(
     cx: *mut LaneContext,
-    store: Option<u16>,
+    slot: u16,
+    store: bool,
     window: Register,
 ) -> Option<(*mut usize, Value)> {
     let registers = unsafe { (*cx).registers };
@@ -31,14 +32,12 @@ pub(super) unsafe fn environment_of(
         // SAFETY: the running environment activation's window starts `window` registers into its file.
         return Some(unsafe { window_environment(registers, window) });
     }
-    let frame = super::super::frame_storage_in_lane(cx, None)?;
+    let frame = super::super::frame_storage_in_lane(cx, Some(slot))?;
     // A window record keeps the same slot when its activation materializes
     // a frame. Window selection already excluded mapped arguments for reads.
-    if window.raw() == 0 || store.is_some() {
+    if window.raw() == 0 || store {
         let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-        if aliases_arguments(function)
-            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
-        {
+        if aliases_arguments(function) || (store && function.is_self_binding_slot(usize::from(slot))) {
             return None;
         }
     }
@@ -339,7 +338,7 @@ pub(super) unsafe fn environment_write_storage(
     slot: u16,
     window: Register,
 ) -> Option<*mut usize> {
-    let (storage, environment) = unsafe { environment_of(cx, Some(slot), window) }?;
+    let (storage, environment) = unsafe { environment_of(cx, slot, true, window) }?;
     // Storage a window holds in place takes no barrier; a made environment's does.
     if !environment.is_deleted() {
         unsafe { vm(cx) }.write_barrier(environment);

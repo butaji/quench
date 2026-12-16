@@ -184,7 +184,7 @@ impl<S: Stage, F: EnvironmentFrame<S>> EnvironmentFrame<Guided<S>> for GuidedFra
         lower inner::<S>, super::words::inner_cond::<S>;
         lift top::<S>, super::words::top_cond::<S>;
         mut {
-            fn environment(&mut self, @stage stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn environment(&mut self, @stage stage: &mut Guided<S>, slot: u16) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
             fn environment_write(
                 &mut self,
                 @stage stage: &mut Guided<S>,

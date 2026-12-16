@@ -46,26 +46,14 @@ fn chain_read(
     scratch: Register,
     row: HeapRow,
 ) -> Result<Option<ChainRead>, Refusal> {
-    let (Some(holder), Some(inherited)) = (load.holder, load.inherited) else {
+    let Some((folded, value)) = super::decode::fields::folded_load(load) else {
         return Ok(None);
-    };
-    let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
-        return Ok(None);
-    };
-    let Some(shape) = load.shape().filter(|_| !load.function_shape) else {
-        return Ok(None);
-    };
-    let folded = Folded {
-        shape,
-        link: *link,
-        holder,
-        depth: chain.depth,
     };
     let object = site_object_hole(frame_slot(scratch), frame_slot(receiver));
-    let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
+    let holes = padded_holes([object, folded.word(), value, 0, 0]);
     Ok(Some(ChainRead {
-        callee: value.to_bits(),
-        holder,
+        callee: value,
+        holder: folded.holder,
         stencil: base_rows::stencil(row)?,
         holes,
     }))

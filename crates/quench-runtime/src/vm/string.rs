@@ -17,22 +17,13 @@ enum StringReplacement {
 
 const MATCH_ALL_FLAGS: &str = "g";
 
-/// `String.prototype`'s methods with their lengths, in installation order: derived from the
-/// rows of `native_rows`.
-const STRING_METHODS: &[(&str, Native, f64)] = super::native_rows::STRING_METHODS;
+const STRING_METHODS: &[super::native_rows::NativeRow] =
+    super::native_rows::Holder::StringPrototype.rows();
 
 const STRING_METHOD_ALIASES: &[(&str, &str)] =
     &[("trimLeft", "trimStart"), ("trimRight", "trimEnd")];
 
 pub(super) const fn string_native_length(native: Native) -> Option<f64> {
-    let mut index = 0;
-    while index < STRING_METHODS.len() {
-        let (_, candidate, length) = STRING_METHODS[index];
-        if candidate as u16 == native as u16 {
-            return Some(length);
-        }
-        index += 1;
-    }
     let mut index = 0;
     while index < STRING_HTML_METHODS.len() {
         let method = &STRING_HTML_METHODS[index];
@@ -61,7 +52,7 @@ const STRING_RECEIVERS: [StringReceiver; Native::COUNT as usize] = {
     let mut table = [StringReceiver::Kept; Native::COUNT as usize];
     let mut index = 0;
     while index < STRING_METHODS.len() {
-        let native = STRING_METHODS[index].1;
+        let native = STRING_METHODS[index].native;
         if !matches!(native, Native::StringToString | Native::StringValueOf) {
             table[native as usize] = StringReceiver::Converted;
         }

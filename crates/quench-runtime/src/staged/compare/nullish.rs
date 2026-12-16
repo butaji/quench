@@ -54,34 +54,27 @@ pub(super) fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const 
     expected: ValueType,
     negate: bool,
 ) -> Option<S::Cond> {
-    let equal_edge = if NEGATED == negate {
-        Edge::Target
-    } else {
-        Edge::Following
-    };
-    let equal = nullish::<S, F, STRICT>(stage, frame, tested, expected, equal_edge)?;
-    Some(if NEGATED { stage.not(equal) } else { equal })
+    let register = tested.register_index()?;
+    let known = frame.register_type(register);
+    decide::<S, F, STRICT, NEGATED>(stage, frame, register, known, expected, negate)
 }
 
-/// Whether the tested operand is `expected` (or, loosely, either nullish value): a type that
-/// already decides it folds the test, else the word's tag does, and the equal edge refines the
-/// register. A heap cell an IsHTMLDDA object may be leaves at the miss edge.
+/// Both a decoded nullish test and an equality whose constant becomes known during
+/// specialization take this path. The same decision supplies the edge facts and
+/// the branch condition, including when the tested register still varies.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
+fn decide<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
-    tested: Operand,
+    register: Register,
+    known: Option<Type>,
     expected: ValueType,
-    equal_edge: Edge,
+    negate: bool,
 ) -> Option<S::Cond> {
-    let register = tested.register_index()?;
-    // A plain match, not `and_then`/`is_some_and`: those closures stay out of line in an interpreter
-    // row, a call and a frame per test though its frame keeps no types (`register_type` is `None`).
-    let known = frame.register_type(register);
     if let Some(ty) = known
         && let Some(equal) = known_equal::<STRICT>(ty, expected)
     {
-        let word = stage.constant(u64::from(equal));
+        let word = stage.constant(u64::from(equal != NEGATED));
         return Some(stage.ne_imm(word, 0u64));
     }
     let word = frame.tagged(stage, register);
@@ -93,8 +86,13 @@ fn nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
         None => false,
     };
     let equal = nullish_test::<S, F, STRICT>(stage, frame, word, expected, nullable_object)?;
+    let equal_edge = if NEGATED == negate {
+        Edge::Target
+    } else {
+        Edge::Following
+    };
     refine_nullish::<S, F, STRICT>(frame, register, (expected, nullable_object), equal_edge);
-    Some(equal)
+    Some(if NEGATED { stage.not(equal) } else { equal })
 }
 
 /// Refines the register an equality (`p != null`, `x === undefined`) compares with a nullish constant, as a nullish
@@ -131,19 +129,7 @@ pub(super) fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const 
         let Some(expected) = frame.constant_operand(constant).and_then(nullish_of) else {
             continue;
         };
-        if let Some(equal) = known_equal::<STRICT>(known, expected) {
-            let word = stage.constant(u64::from(equal != NEGATED));
-            return Some(stage.ne_imm(word, 0u64));
-        }
-        let equal_edge = if NEGATED == negate {
-            Edge::Target
-        } else {
-            Edge::Following
-        };
-        let nullable_object = (!STRICT || matches!(expected, ValueType::Null))
-            && known.is_subtype(Type::NULLABLE_DIRECT_OBJECT);
-        refine_nullish::<S, F, STRICT>(frame, register, (expected, nullable_object), equal_edge);
-        break;
+        return decide::<S, F, STRICT, NEGATED>(stage, frame, register, Some(known), expected, negate);
     }
     None
 }
@@ -204,11 +190,10 @@ fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 /// alone: the nullish types are, and objects, Numbers and Booleans are not.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool> {
-    if ty.is_subtype(Type::language(ValueType::Null)) {
-        Some(!STRICT || matches!(expected, ValueType::Null))
-    } else if ty.is_subtype(Type::language(ValueType::Undefined)) {
-        Some(!STRICT || matches!(expected, ValueType::Undefined))
-    } else if STRICT && ty.is_subtype(Type::language(expected).complement_languages()) {
+    let matched = if STRICT { Type::language(expected) } else { Type::NULLISH };
+    if ty.is_subtype(matched) {
+        Some(true)
+    } else if STRICT && ty.is_subtype(matched.complement_languages()) {
         // Strict equality cannot cross language kinds, including a function versus nil.
         Some(false)
     } else {

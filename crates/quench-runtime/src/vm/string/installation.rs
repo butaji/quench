@@ -1,6 +1,7 @@
 //! String builtins: installation.
 
 use super::*;
+use crate::vm::native_rows::Holder;
 use crate::vm::meta_hooks::PrimitiveCell;
 
 impl Vm {
@@ -30,21 +31,7 @@ impl Vm {
         let string = self.native_in(Native::String, global, Some(global));
         self.install_string_prototype(program, string, object_proto, global)?;
         self.set_builtin_value_named(global, "String", string)?;
-        self.set_builtin_named_for_realm(
-            program,
-            string,
-            "fromCharCode",
-            Native::StringFromCharCode,
-            global,
-        )?;
-        self.set_builtin_named_for_realm(
-            program,
-            string,
-            "fromCodePoint",
-            Native::StringFromCodePoint,
-            global,
-        )?;
-        self.set_builtin_named_for_realm(program, string, "raw", Native::StringRaw, global)
+        self.install_method_rows(string, Holder::StringConstructor, Some((global, global)))
     }
 
     pub(super) fn install_string_prototype(
@@ -86,9 +73,7 @@ impl Vm {
         prototype: Value,
         realm: Value,
     ) -> Result<(), JsError> {
-        for (name, native, _) in STRING_METHODS {
-            self.set_builtin_named_for_realm(program, prototype, name, *native, realm)?;
-        }
+        self.install_method_rows(prototype, Holder::StringPrototype, Some((realm, realm)))?;
         for method in STRING_HTML_METHODS {
             self.set_builtin_named_for_realm(
                 program,

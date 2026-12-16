@@ -1,3 +1,5 @@
+mod catalog;
+
 use super::*;
 use crate::{HostExecutionContext, HostFunctionId, NativeContext};
 
@@ -54,25 +56,6 @@ impl Vm {
         self.host
             .function_descriptor(id.0 as usize)
             .ok_or_else(|| JsError("unknown host function index".into()))
-    }
-
-    pub(crate) fn install_host_function(
-        &mut self,
-        target: Value,
-        key: &str,
-        id: HostFunctionId,
-    ) -> Result<(), JsError> {
-        let binding = crate::HostBinding::named(id, key, self.host_descriptor(id)?);
-        self.install_binding(target, binding)
-    }
-
-    /// Install one resolved member. The property's key can alias the operation.
-    fn install_binding(&mut self, target: Value, binding: crate::HostBinding<'_>) -> Result<(), JsError> {
-        let function = self.host_callback(
-            binding.id(), binding.name, binding.length, Binding::Function(&[]), None,
-        );
-        let atom = self.intern_atom(binding.key());
-        self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
     }
 
     /// A native function's private environment: traced slots outside any scope chain.
@@ -284,15 +267,6 @@ impl Vm {
         }
         let mut context = NativeContext::new(self);
         (context.host_statics().promise_job_boundary)(&mut context, resource, before)
-            .map_err(|error| context.finish_error(error))
-    }
-
-    pub(super) fn initialize_host(&mut self) -> Result<(), JsError> {
-        for global in self.host.global_functions().iter() {
-            self.install_binding(self.realm.globals, *global)?;
-        }
-        let mut context = NativeContext::new(self);
-        (context.host_statics().initialize)(&mut context)
             .map_err(|error| context.finish_error(error))
     }
 

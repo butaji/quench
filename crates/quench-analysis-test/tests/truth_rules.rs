@@ -206,3 +206,47 @@ fn bound_comparison_fields_preserve_the_branch_of_the_decoded_row() {
         }
     }
 }
+
+#[test]
+fn a_constant_discovered_during_equality_preserves_the_nullish_row() {
+    use quench_runtime::Value;
+    use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::abstract_frame::{AbstractControl, Constants};
+    use quench_runtime::staged::abstract_word::AbstractCond;
+    use quench_runtime::staged::{Comparison, Constant, Step};
+
+    let reg = Operand::register(R0);
+    let pool = Operand::constant(0).unwrap();
+    for (value, expected) in [(Value::NULL, ValueType::Null), (Value::UNDEFINED, ValueType::Undefined)] {
+        for ty in [Type::NULLABLE_DIRECT_OBJECT, Type::NULLISH, Type::UNDEFINED, Type::DIRECT_OBJECT_FAMILY] {
+            for bits in 0..8 {
+                let (strict, negated, negate) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+                let run = |left, right, comparison| {
+                    let mut frame = AbstractFrame::new(1, Slot::ANY);
+                    frame.slots[0] = Slot::of_type(ty);
+                    frame.constants = Constants([Some(Constant::untyped(value))].into());
+                    let row = Row::CompareJump { left, right, comparison, negate };
+                    let Step::Control(control) = staged::step(&mut Abstract::default(), &mut frame, row) else {
+                        panic!("nullish comparison must resolve");
+                    };
+                    (control, frame.refinements, frame.tagged)
+                };
+                let specialized = run(reg, pool, Comparison::Nullish { expected, strict, negated });
+                let all_match = !strict && ty == Type::NULLISH;
+                let none_match = strict && value == Value::UNDEFINED && ty == Type::NULLABLE_DIRECT_OBJECT;
+                if all_match || none_match {
+                    let taken = all_match ^ negated ^ negate;
+                    let answer = if taken { AbstractCond::True } else { AbstractCond::False };
+                    assert_eq!(specialized.0, AbstractControl::Branch(answer));
+                    assert!(specialized.2.is_none(), "the union alone decides this branch");
+                }
+                for (left, right) in [(reg, pool), (pool, reg)] {
+                    assert_eq!(run(left, right, Comparison::Equality { strict, negated }), specialized);
+                    if strict {
+                        assert_eq!(run(left, right, Comparison::ValueEquality { negated }), specialized);
+                    }
+                }
+            }
+        }
+    }
+}
