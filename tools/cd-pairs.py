@@ -16,10 +16,12 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", "vector_own")
 
 
 def cases(stem, full=True):
+    if stem == "vector_own":
+        return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
         # Each fresh receiver contributes (n-i)+(n+i) on three calls.
         rounds = 18000 if full else 18
@@ -54,7 +56,7 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem == "nested":
+    if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
         # These controls allocate records. JS prints its result as a Number.
         allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
@@ -97,7 +99,7 @@ def short_source(work, stem, lang):
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
     text = source.read_text()
-    if stem == "nested":
+    if stem in ("nested", "vector_own"):
         text = text.replace("18000", "18")
     else:
         text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")

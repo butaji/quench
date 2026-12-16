@@ -422,3 +422,12 @@ fn forwarded_arguments(js: &str) -> usize {
     }
     forwarded
 }
+
+#[test]
+fn vector_own_field_shadows_default_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_own.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_own.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_own.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_own", js, lua, wasm, &cases));
+}
