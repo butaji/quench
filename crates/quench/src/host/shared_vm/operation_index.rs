@@ -30,12 +30,28 @@ pub(super) const fn bootstrap_abi(words: &[u64]) -> u64 {
 
 /// Resolve host-owned literal names at Rust binding time, before any VM exists.
 pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
-    quench_runtime::host_functions!(@id OPERATION_DESCRIPTORS, name)
+    // Lower bound, as in commonjs::named_operation. The stable merge keeps
+    // the first catalog id when several entries share the spelling.
+    let mut start = 0;
+    let mut end = NAME_ORDER.len();
+    while start < end {
+        let mid = start + (end - start) / 2;
+        if name_before(NAME_ORDER[mid], name) {
+            start = mid + 1;
+        } else {
+            end = mid;
+        }
+    }
+    assert!(start < NAME_ORDER.len(), "unregistered host operation");
+    let id = NAME_ORDER[start];
+    assert!(
+        quench_runtime::property_names::same_text(OPERATION_DESCRIPTORS[id as usize].name, name),
+        "unregistered host operation"
+    );
+    HostFunctionId(id)
 }
 
-/// Every operation's identity in name order, catalog order among equal names: the index that
-/// resolves a name found as the code runs (`commonjs::named_operation`) by binary search. Sorted
-/// when the catalog compiles, so no run pays for it.
+/// The single name index for literal and dynamic lookups. Equal names retain catalog order.
 pub(in crate::host::shared_vm) static NAME_ORDER: [u32; OPERATION_DESCRIPTORS.len()] = name_order();
 
 /// The runs one merge joins.
@@ -75,7 +91,7 @@ const fn merge(
     let (mut left, mut right, mut out) = (start, middle, start);
     while out < end {
         let take_right = left == middle
-            || (right < end && name_before(from[right] as usize, from[left] as usize));
+            || (right < end && name_before(from[right], OPERATION_DESCRIPTORS[from[left] as usize].name));
         into[out] = if take_right { from[right] } else { from[left] };
         if take_right {
             right += 1;
@@ -86,12 +102,10 @@ const fn merge(
     }
 }
 
-/// Whether operation `a`'s name sorts strictly before operation `b`'s, bytewise as `str`'s order.
-const fn name_before(a: usize, b: usize) -> bool {
-    let (a, b) = (
-        OPERATION_DESCRIPTORS[a].name.as_bytes(),
-        OPERATION_DESCRIPTORS[b].name.as_bytes(),
-    );
+/// Whether operation `a`'s name sorts strictly before `name`, bytewise as `str`'s order.
+const fn name_before(a: u32, name: &str) -> bool {
+    let a = OPERATION_DESCRIPTORS[a as usize].name.as_bytes();
+    let b = name.as_bytes();
     let mut byte = 0;
     while byte < a.len() && byte < b.len() {
         if a[byte] != b[byte] {
