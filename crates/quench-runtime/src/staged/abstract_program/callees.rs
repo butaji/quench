@@ -104,12 +104,10 @@ impl Argument {
     #[cold]
     pub(super) fn of(stage: &Abstract, edge: CallEdge<'_>) -> Option<Self> {
         let CallEdge { at, arguments: args } = edge;
-        // A capacity argument has no object identity. Keep the caller's
-        // summary across such an edge, without keying on the numeric value.
+        // Keep capacity calls and bounded integer tuples distinct by edge.
+        // Joining unrelated fields can widen a bounded product to a double.
         // The per-source version limit also bounds recursive contexts.
-        if stage.typed_keys()
-            && (args.is_empty() || matches!(args, [size] if size.ty != Type::NEVER && size.ty.is_subtype(Type::NUMBER)))
-        {
+        if stage.typed_keys() && Self::numeric_origin(args) {
             let caller = stage.readers.summary().unwrap_or(at.0);
             return Some(Self::Origin { caller, pc: at.1 });
         }
@@ -132,6 +130,14 @@ impl Argument {
             }
         }
         view.or_else(|| Self::record(stage, args, boolean))
+    }
+
+    fn numeric_origin(args: &[Slot]) -> bool {
+        match args {
+            [] => true,
+            [size] => size.ty != Type::NEVER && size.ty.is_subtype(Type::NUMBER),
+            fields => fields.iter().all(|field| field.ty.is_int32()),
+        }
     }
 
     /// Partition by one interned set of possible receiver layouts.
