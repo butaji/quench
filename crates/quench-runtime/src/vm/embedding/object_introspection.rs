@@ -79,9 +79,6 @@ impl Vm {
         Ok(self.heap.root(reference))
     }
 
-    pub(crate) fn embedding_collection_epoch(&self) -> u64 {
-        self.heap.collection_epoch()
-    }
 
     #[quench_macros::test_visible]
     pub(crate) fn embedding_host_weak_value(&self, reference: RootId) -> Option<Value> {

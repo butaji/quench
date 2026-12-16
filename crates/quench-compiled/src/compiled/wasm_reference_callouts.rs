@@ -374,7 +374,7 @@ fn settle_reference_callout<const DIAGNOSTICS: bool>(
     state: &CalloutState,
 ) {
     if let Some(root) = state.direct_target_root {
-        vm.drop_root(root);
+        vm.release_root(root);
     }
     if DIAGNOSTICS {
         note_reference_call_site(context, site, state);

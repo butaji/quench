@@ -48,9 +48,8 @@ impl Vm {
         if self.is_object_like(left) || self.is_object_like(right) {
             return None;
         }
-        let nullish = |value: Value| value.is_null() || value.is_undefined();
-        if nullish(left) || nullish(right) {
-            return Some(nullish(left) && nullish(right));
+        if left.is_nullish() || right.is_nullish() {
+            return Some(left.is_nullish() && right.is_nullish());
         }
         let symbol = |value: Value| self.heap.is_symbol(value);
         if symbol(left) || symbol(right) {

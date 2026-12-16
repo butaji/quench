@@ -278,13 +278,12 @@ pub const LANE_STACK_VALUES: usize = 1 << 20;
 
 impl LaneStack {
     /// Forget resolved call targets, as the general loop's call target cache is reset. Every link names an
-    /// entry of this cache, so the event that empties it retires the links too (`retire_linked_calls`).
+    /// entry of this cache, so the event that empties it retires the links too (`retire_resolved_calls`).
     #[inline]
     pub fn clear_script_targets(&mut self) {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
-        self.retire_memos();
-        self.retire_linked_calls();
+        crate::vm::engine_calls::retire_resolved_calls(&mut self.resolved);
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation

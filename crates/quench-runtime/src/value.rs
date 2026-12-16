@@ -267,6 +267,13 @@ impl Value {
         self.0 == TAG_NULL
     }
 
+    /// Whether the value is `undefined` or `null`, which loose equality equates only with each other
+    /// (and [[IsHTMLDDA]] objects).
+    #[inline]
+    pub fn is_nullish(self) -> bool {
+        self.is_null() || self.is_undefined()
+    }
+
     /// ToNumber where the value alone decides it: a Number, a Boolean, `null` or `undefined`
     /// (the deleted marker reads as `undefined`). `None` for a heap value, whose conversion
     /// reads its cell and may run guest code.

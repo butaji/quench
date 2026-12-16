@@ -86,8 +86,10 @@ engine_shim!(quench_engine_fn_direct_memory(vm: &Vm, binding: Value) -> Option<(
 engine_shim!(quench_engine_fn_in_place_in_loop(native: Native) -> bool => crate::dispatch_fast::in_place_in_loop(native));
 engine_shim!(quench_engine_fn_note_int_speculation_retired() -> bool => crate::dispatch_fast::int_kinds::note_retired());
 engine_shim!(quench_engine_fn_retire_running_lane_context() -> () => crate::dispatch_fast::retire_running_lane_context());
-engine_shim!(quench_engine_fn_retire_read_memos(memos: &mut Vec<quench_runtime::vm::engine_types::ReadMemo>) -> () => crate::dispatch_fast::retire_requickens(memos));
-engine_shim!(quench_engine_fn_retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) -> () => crate::dispatch_fast::retire_requickens(calls));
+engine_shim!(quench_engine_fn_retire_resolved_calls(calls: &mut ResolvedCalls) -> () => {
+    crate::dispatch_fast::retire_requickens(&mut calls.read_memos);
+    crate::dispatch_fast::retire_requickens(&mut calls.linked_calls);
+});
 engine_shim!(quench_engine_fn_names_dead_callee(inlined: &[InlinedCall], direct: &[DirectCallee], live: &dyn Fn(Value) -> bool) -> bool => crate::compiled::direct_callee::names_dead_callee(inlined, direct, live));
 engine_shim!(quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> () => crate::dispatch_fast::name_probe::settle_name_record(view, pc, op, lands));
 engine_shim!(quench_engine_fn_native_js_lane_helpers() -> *const () => crate::compiled::native_js_lane_helpers());

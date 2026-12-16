@@ -7,7 +7,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, TableWords};
 use crate::heap::mutation::WideView;
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
@@ -194,18 +194,6 @@ impl Vm {
     #[inline(always)]
     pub fn allocate_cell(&mut self, cell: Cell) -> Value {
         self.heap.alloc(cell)
-    }
-
-    /// A root that keeps `value` alive across a tier's collection point (`Heap::root`).
-    #[inline(always)]
-    pub fn hold_root(&mut self, value: Value) -> RootId {
-        self.heap.root(value)
-    }
-
-    /// Releases a root `hold_root` made (`Heap::release_root`).
-    #[inline(always)]
-    pub fn drop_root(&mut self, root: RootId) -> bool {
-        self.heap.release_root(root)
     }
 
     /// Adds `value` as the next property of `object`, which moves to `shape` (`Heap::property_add`).

@@ -10,7 +10,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = argument_or_undefined(args, 0);
-        if is_nullish(value) {
+        if value.is_nullish() {
             return Ok(value);
         }
         self.require_object(p, value, Expected::UsingValueIsNotAnObject)?;
@@ -33,7 +33,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = argument_or_undefined(args, 0);
-        if is_nullish(value) {
+        if value.is_nullish() {
             self.push_stack_entry(
                 stack,
                 Value::UNDEFINED,
@@ -68,7 +68,7 @@ impl Vm {
             .get(WellKnownSymbol::Dispose)
             .ok_or_else(|| JsError("Symbol.dispose is unavailable".into()))?;
         let callback = self.get_index(p, value, async_symbol)?;
-        if !is_nullish(callback) {
+        if !callback.is_nullish() {
             return Ok((callback, DISPOSAL_USE_MODE));
         }
         let sync_callback = self.get_index(p, value, dispose_symbol)?;
