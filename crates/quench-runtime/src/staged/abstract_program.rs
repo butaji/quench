@@ -15,6 +15,7 @@ mod limits;
 mod scalarize;
 mod forward;
 mod payload;
+mod predicates;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
@@ -43,8 +44,8 @@ use worklist::solve_worklist;
 
 use crate::typed_ir::Type;
 
-/// Bound residual code growth for a function consuming many different
-/// static inputs. Overflow joins the ordinary summary, as dynamic calls do.
+/// Bound both the number of lexical origins and the contexts per origin.
+/// Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
@@ -152,7 +153,7 @@ impl Calls {
             versions.push((key, source));
             return source;
         }
-        if versions.len() == MAX_VARIANTS {
+        if !key.fits(versions, &self.origins) {
             return source;
         }
         let body = self.origins.len() as u32;
@@ -373,6 +374,7 @@ pub fn project_with<R: Reduction>(
     };
     scalarize::unobserved(stage, program, context, &mut solution);
     payload::replace(stage, &set, &mut solution);
+    predicates::reduce(stage, program, context, &mut solution);
     let Solution {
         mut solved, bodies, ..
     } = solution;

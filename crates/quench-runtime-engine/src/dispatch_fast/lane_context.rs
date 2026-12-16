@@ -38,9 +38,25 @@ pub(super) unsafe fn retire_lane_binding(context: *mut ()) {
     // live while it is the thread's running or a suspended outer one.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
+        revoke_caller_capture_stores(&vm(cx).lane_stack);
         forget_environment_walks(&mut (*cx).walks);
         (*cx).walks.frame_storage = NO_FRAME_STORAGE;
         (*cx).walks.instance_slots = (Value::DELETED, std::ptr::null());
+    }
+}
+
+/// Revokes the `CAPTURE_STORES` admission of every plain caller window under the running one: the
+/// admission stood on the barrier its environment took once (`Vm::target_capture`), and a collection
+/// marks that environment old again, so a caller's stores after its callee returns must take the
+/// barrier anew (`admit_own_capture_stores`). The slots stay named: a live environment's run keeps its
+/// address across collections, so only the tag is the fact the collection retires.
+fn revoke_caller_capture_stores(stack: &LaneStack) {
+    let mut window = Registers(stack.plain.registers.get());
+    for _ in 0..stack.plain.depth.get() {
+        // SAFETY: a plain header's caller registers word, written at its push.
+        window = window.plain_caller().1;
+        // The caller resumes with these words once its callee returns: the run's root activation last.
+        window.set_capture(capture_reads(window.capture()));
     }
 }
 

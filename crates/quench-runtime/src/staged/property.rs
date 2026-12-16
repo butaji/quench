@@ -36,7 +36,7 @@ pub use plan::{
     Arm, EntryLookup, FieldPlan, NoPlans, OwnRead, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
     StorePlan,
 };
-pub use read::receiver;
+pub use read::{DirectRead, receiver};
 pub use step::property_step_with;
 #[cfg(stencil_build)]
 pub(crate) use read::{inherited, ops_read};

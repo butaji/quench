@@ -88,3 +88,88 @@ fn only_exact_integer_results_discharge_arithmetic() {
             "{expression} with {inputs} produced {effect:?}");
     }
 }
+
+#[test]
+fn storage_factories_keep_initial_and_growth_allocations_distinct() {
+    let bodies = project(
+        "local function alloc(n) local t={} t.n=n return t end
+         local function init(holder)
+             holder.data=alloc(10)
+             holder.more=alloc(20)
+         end
+         local a,b,c,d,e,f,g,h={},{},{},{},{},{},{},{}
+         init(a) init(b) init(c) init(d) init(e) init(f) init(g) init(h)
+         a.data[1]=arg[1] ~= nil
+         h.more[1]={x=13}
+         if a.data[1] then print(h.more[1].x) else print(3) end"
+    );
+    let factories = bodies.iter().flatten().filter(|body| body.source == 1);
+    let sites = factories.map(|body| body.returned.value.points).collect::<Vec<_>>();
+    assert_eq!(sites.len(), 16);
+    for (i, site) in sites.iter().enumerate() {
+        assert!(!sites[..i].contains(site));
+    }
+}
+
+#[test]
+fn excess_origins_join_the_general_summary() {
+    let bodies = project(
+        "local function alloc(x) local t={} t.x=x return t end
+         local a,b,c=alloc(1),alloc(2),alloc(3)
+         local d,e,f=alloc(4),alloc(5),alloc(6)
+         local g,h,i=alloc(7),alloc(8),alloc(9)
+         print(a.x+i.x)"
+    );
+    assert_eq!(bodies.iter().flatten().filter(|body| body.source == 1).count(), 8);
+    let general = bodies[1].as_ref().unwrap();
+    let range = general.entries[0].as_ref().unwrap().slots[0].ty.int_range().unwrap();
+    assert!(range.min <= 1 && range.max >= 9);
+}
+
+#[test]
+fn marker_calls_retain_the_receivers_key_method() {
+    let bodies = project(
+        "local A,B={},{}
+         function A:read() return self.x end
+         function B:read() return self.y end
+         local function put(t,k,v) t.value=v return k:read() end
+         local t,u={},{}
+         local a=setmetatable({x=13},{__index=A})
+         local b=setmetatable({y=7},{__index=B})
+         print((put(t,a,true)))
+         print((put(u,b,true)))
+         print((put(t,a,false)))"
+    );
+    let mut targets = bodies.iter().flatten()
+        .filter(|body| body.source == 3)
+        .flat_map(super::effects)
+        .filter_map(|effect| match effect {
+            Effect::Direct(target) => Some(bodies[target as usize].as_ref().unwrap().source),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    targets.sort_unstable();
+    assert_eq!(targets, [1, 2]);
+}
+
+#[test]
+fn optional_boolean_requires_every_observer_to_branch() {
+    use super::{Type, ValueType};
+    let boolean = Type::language(ValueType::Boolean);
+    for (observer, reduced) in [
+        ("if get(p) then print(7) else print(3) end", true),
+        ("if not get(p) then print(3) end", true),
+        ("if get(p)==nil then print(3) end", false),
+        ("local r=get(p) if r then print(7) else print(r==nil) end", false),
+        ("if get(p) then print(7) end print((get(p)))", false),
+        ("return get(p)", false),
+    ] {
+        let bodies = project(&format!(
+            "local function get(p) if p then return true end return nil end
+             local p=arg[1] ~= nil
+             {observer}"
+        ));
+        let get = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        assert_eq!(get.returned.ty == boolean, reduced, "{observer}");
+    }
+}

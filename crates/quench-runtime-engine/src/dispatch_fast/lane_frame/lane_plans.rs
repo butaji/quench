@@ -85,7 +85,7 @@ impl RecordPlan {
     /// A read the frame's host answers (`plan`, a `FieldPlan::Geometry` or `FieldPlan::Length`):
     /// no record is addressed, so the plan's operands are the receiver's word alone.
     #[inline(always)]
-    pub(crate) fn host_read(plan: quench_runtime::staged::property::FieldPlan<'static>) -> Self {
+    pub(crate) fn host_read(plan: quench_runtime::staged::property::DirectRead<'static>) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardShape(ShapeId::from_raw(0));
         Self {
             ops: [none, none],
@@ -107,30 +107,28 @@ pub(crate) struct LanePlans {
     pub(super) read: Option<([quench_runtime::staged::ic::IcOp<'static>; 2], usize)>,
     pub(super) store: Option<quench_runtime::staged::property::StorePlan<'static>>,
     pub(super) nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
-    pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
+    pub(super) host: Option<quench_runtime::staged::property::DirectRead<'static>>,
     pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
-    type Read<'a> = quench_runtime::staged::property::FieldPlan<'a>;
+    type Read<'a> = quench_runtime::staged::property::DirectRead<'a>;
 
     #[inline(always)]
     fn field_plan(
         &self,
         _lookup: quench_runtime::bytecode::FieldLookup,
-    ) -> Option<quench_runtime::staged::property::FieldPlan<'_>> {
+    ) -> Option<quench_runtime::staged::property::DirectRead<'_>> {
         if let Some(host) = self.host {
             return Some(host);
         }
-        use quench_runtime::staged::property::FieldPlan;
-        match (self.read.as_ref(), self.entry) {
-            (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted {
-                ops: &ops[..*len],
-                entry,
-            }),
-            (_, Some(entry)) => Some(FieldPlan::Entry(entry)),
-            (read, None) => read.map(|(ops, len)| FieldPlan::Ops(&ops[..*len])),
-        }
+        use quench_runtime::staged::property::DirectRead;
+        let ops = match &self.read {
+            Some((ops, len)) => &ops[..*len],
+            None if self.entry.is_some() => &[],
+            None => return None,
+        };
+        Some(DirectRead::ops(ops, self.entry))
     }
     /// A nested read's two own hops, as the record holds them.
     #[inline]
