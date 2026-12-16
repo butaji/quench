@@ -15,6 +15,10 @@ struct Own {
     cell: Slot,
 }
 
+pub(super) fn own_integer(stage: &Abstract, row: &Snapshot) -> Option<crate::Value> {
+    super::fresh::exact_int(Own::read(stage, row, None)?.cell)
+}
+
 impl Own {
     fn read(stage: &Abstract, row: &Snapshot, known: Option<Slot>) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
@@ -104,14 +108,14 @@ impl super::reaching::Forward {
             if !stage.typed_table(store.site) && body.exits.abrupt.is_some() { return None }
             let edits = path.retire(program, source, body, at.1)?;
             store.forward(stage, readers, pair, body, at)?;
-            for pc in edits {
+            for (pc, constant) in edits {
                 let row = body.before[pc].as_mut()?;
                 if let Some(Effect::Field { base, atom, .. }) = row.effect
                     && let Some(site) = views::single(stage, base)
                 {
                     readers.retire_read(site, atom, (at.0, pc));
                 }
-                row.effect = Some(Effect::Virtual);
+                row.effect = Some(constant.map_or(Effect::Virtual, Effect::Constant));
             }
         } else {
             store.forward(stage, readers, pair, body, at)?;

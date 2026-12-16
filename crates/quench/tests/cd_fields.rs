@@ -713,12 +713,20 @@ fn indexed_write_across_depths() {
         ("vector_slot", include_str!("../../../quench-bench/primitives/cd/vector_slot.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_slot.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_slot.wat")),
+        ("vector_key", include_str!("../../../quench-bench/primitives/cd/vector_key.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_key.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_key.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 126000), ("'run','alt'", 9, 63)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
-        let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21");
-        let changed = wasm.replace("(i32.const 4)", "(i32.const 16)").replace("(i32.const 7)", "(i32.const 21)");
+        let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
+            .replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
+        let changed = if name == "vector_key" {
+            wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
+        } else {
+            wasm.replace("(i32.const 4)", "(i32.const 16)")
+        }.replace("(i32.const 7)", "(i32.const 21)");
         check_reduction(cap, "rekey", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 189)]);
     });
 }
@@ -747,6 +755,16 @@ fn indexed_store_requires_same_key_and_private_lifetime() {
         }
     }
     check_index(&slot.replace("v.storage[1] = 7;", "if (i === 2) v.storage[1] = 7;"), false);
+}
+
+#[test]
+fn sibling_index_requires_a_stable_key_and_receiver() {
+    let key = include_str!("../../../quench-bench/primitives/cd/vector_key.js");
+    check_index(key, true);
+    check_index(&key.replace("last_idx: 1", "last_idx: 4"), true);
+    check_index(&key.replace("total +=", "v.last_idx = 2; total +="), false);
+    check_index(&key.replace("total +=", "v.storage = {n: 9}; total +="), false);
+    check_index(&key.replace("total +=", "let a = v.storage; a[1] = 9; total +="), false);
 }
 
 fn check_index(source: &str, folded: bool) {

@@ -10,10 +10,12 @@ enum Alias {
     Wrapped(Atom),
 }
 
+type Edits = SmallVec<[(usize, Option<crate::Value>); 4]>;
+
 #[derive(Default)]
 pub(in crate::staged) struct Path {
     aliases: SmallVec<[(Register, Alias); 4]>,
-    edits: SmallVec<[usize; 4]>,
+    edits: Edits,
 }
 
 impl Path {
@@ -29,7 +31,7 @@ impl Path {
     fn define(&mut self, pc: usize, dst: Register, kind: Alias) {
         self.forget(dst);
         self.aliases.push((dst, kind));
-        self.edits.push(pc);
+        self.edits.push((pc, None));
     }
 
     fn projection(&self, ins: WideInstruction, row: &Snapshot) -> Option<Alias> {
@@ -44,11 +46,27 @@ impl Path {
     }
 
     fn wrapper(&self, stage: &Abstract, ins: WideInstruction, after: &Snapshot) -> Option<Alias> {
-        if self.get(ins.register_b())? != Alias::Value { return None }
         let site = views::single(stage, after.slots[ins.defined_register()?.index()])?;
         stage.plain_indexed_literal(site)?;
-        let &[atom] = stage.literal_keys(site)? else { return None };
+        let keys = stage.literal_keys(site)?;
+        let atom = match keys {
+            &[one] if self.get(ins.register_b())? == Alias::Value => one,
+            &[a, b] if ins.op() == Op::MakeObject2 && a != b => {
+                match (self.get(ins.register_b()), self.get(ins.register_c())) {
+                    (Some(Alias::Value), None) => a,
+                    (None, Some(Alias::Value)) => b,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
         Some(Alias::Wrapped(atom))
+    }
+
+    fn scalar(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<crate::Value> {
+        let FieldLookup::Atom { base, .. } = ins.field_lookup()? else { return None };
+        let Alias::Wrapped(_) = self.get(base.register_index()?)? else { return None };
+        super::super::nested::own_integer(stage, row)
     }
 
     #[cold]
@@ -77,13 +95,15 @@ impl Path {
     fn step(&mut self, store: &Store, stage: &Abstract, pc: usize, ins: WideInstruction, rows: &[Option<Snapshot>]) -> Option<()> {
         let row = rows[pc].as_ref()?;
         if ins.returns_from_frame() { return None }
-        if ins.op() == Op::MakeObjectLiteral {
+        if matches!(ins.op(), Op::MakeObjectLiteral | Op::MakeObject2) {
             let wrapper = self.wrapper(stage, ins, rows[pc + 1].as_ref()?)?;
             self.define(pc, ins.defined_register()?, wrapper);
         } else if let Some(kind) = self.projection(ins, row) {
             self.define(pc, ins.defined_register()?, kind);
         } else {
-            if ins.op() == Op::Move || !store.preserved(stage, ins, row) { return None }
+            if ins.op() == Op::GetField && let Some(number) = self.scalar(stage, ins, row) {
+                self.edits.push((pc, Some(number)));
+            } else if !store.preserved(stage, ins, row) { return None }
             for reg in ins.written_registers() { self.forget(reg); }
         }
         Some(())
@@ -91,7 +111,7 @@ impl Path {
 
     #[cold]
     pub(in crate::staged) fn retire(self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize)
-        -> Option<SmallVec<[usize; 4]>> {
+        -> Option<Edits> {
         if self.aliases.iter().any(|&(reg, _)| !source.dead_at(program, body.source, read + 1, reg)) { return None }
         Some(self.edits)
     }
