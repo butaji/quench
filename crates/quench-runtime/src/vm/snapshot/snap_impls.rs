@@ -127,9 +127,9 @@ crate::snapshot::snap_struct!(ErrorRealmIntrinsics {
     constructor,
     stack_getter,
     stack_setter,
-    call_site_constructor,
-    call_site_prototype,
+    call_sites,
 });
+crate::snapshot::snap_struct!(CallSiteIntrinsics { constructor, prototype });
 crate::snapshot::snap_struct!(PrivateHomeKey {
     environment,
     program,

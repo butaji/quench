@@ -98,7 +98,7 @@ impl Vm {
         let formatter_root = self.heap.root(formatter);
         let global_root = self.heap.root(self.realm.globals);
         let result = (|| {
-            let sites = self.error_call_site_array(records)?;
+            let sites = self.error_call_site_array(program, records)?;
             let sites_root = self.heap.root(sites);
             let formatter = self.heap.root_value(formatter_root).unwrap();
             let global = self.heap.root_value(global_root).unwrap();
@@ -127,7 +127,7 @@ impl Vm {
         records: &[CallSiteRecord],
         roots: &[RootId],
     ) -> Result<Value, JsError> {
-        let sites = self.error_call_site_array(records)?;
+        let sites = self.error_call_site_array(program, records)?;
         let sites_root = self.heap.root(sites);
         let target = self.heap.root_value(receiver_root).unwrap();
         let constructor = self.heap.root_value(roots[0]).unwrap();
@@ -295,8 +295,6 @@ impl Vm {
             .function(constructor)
             .map_or(self.realm.globals, |function| self.record_realm(function));
         let (stack_getter, stack_setter) = self.install_stack_accessors(constructor, global)?;
-        let (call_site_constructor, call_site_prototype) =
-            self.install_call_site_intrinsics(program, constructor, global)?;
         self.realm.intrinsics.error_intrinsics.insert(
             global,
             ErrorRealmIntrinsics {
@@ -304,8 +302,7 @@ impl Vm {
                 constructor,
                 stack_getter,
                 stack_setter,
-                call_site_constructor,
-                call_site_prototype,
+                call_sites: None,
             },
         );
         self.set_builtin_named(
@@ -344,14 +341,31 @@ impl Vm {
         Ok((stack_getter, stack_setter))
     }
 
-    /// The `CallSite` constructor of `global` with its prototype and the methods of
-    /// `CALL_SITE_METHODS`, returning the constructor and the prototype.
+    /// Publish only after the constructor, prototype and every method are linked.
+    pub(super) fn call_site_intrinsics(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<Option<CallSiteIntrinsics>, JsError> {
+        let global = self.realm.globals;
+        let Some(entry) = self.realm.intrinsics.error_intrinsics.get(&global) else {
+            return Ok(None);
+        };
+        if let Some(sites) = entry.call_sites {
+            return Ok(Some(sites));
+        }
+        let sites = self.install_call_site_intrinsics(program, entry.constructor, global)?;
+        self.realm.intrinsics.error_intrinsics.get_mut(&global)
+            .expect("installing CallSite methods preserves the realm")
+            .call_sites = Some(sites);
+        Ok(Some(sites))
+    }
+
     fn install_call_site_intrinsics(
         &mut self,
         program: &ResidualProgram,
         constructor: Value,
         global: Value,
-    ) -> Result<(Value, Value), JsError> {
+    ) -> Result<CallSiteIntrinsics, JsError> {
         let call_site_constructor =
             if global == self.realm.globals && constructor == self.native_value(Native::Error) {
                 self.native_value(Native::CallSiteConstructor)
@@ -370,7 +384,10 @@ impl Vm {
         )?;
         self.set_builtin_value_named(call_site_prototype, "constructor", call_site_constructor)?;
         self.install_call_site_methods(constructor, global, call_site_prototype)?;
-        Ok((call_site_constructor, call_site_prototype))
+        Ok(CallSiteIntrinsics {
+            constructor: call_site_constructor,
+            prototype: call_site_prototype,
+        })
     }
 
     /// Installs the `CALL_SITE_METHODS` on the `CallSite` prototype `call_site_prototype`.

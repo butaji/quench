@@ -344,3 +344,39 @@ fn native_creation_names_survive_public_edits_and_restore() {
         .unwrap();
     restored.execute_restored(&rebased).unwrap();
 }
+
+#[test]
+fn call_sites_survive_restore_before_and_after_first_use() {
+    for source in [
+        "Error.stackTraceLimit = 0; Error.prepareStackTrace = (_, sites) => sites.length;
+         if (new Error().stack !== 0) throw Error('expected empty stack');",
+        "Error.prepareStackTrace = (_, sites) => Object.getPrototypeOf(sites[0]);
+         globalThis.saved = new Error().stack;
+         saved.marker = 42;",
+    ] {
+        let program = Engine::specialize(source, "capture.js").unwrap();
+        let mut builder = Runtime::new(quench_runtime::SystemHost);
+        builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+        builder.execute(&program).unwrap();
+        let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+        let check = r#"
+            Error.stackTraceLimit = 10;
+            Error.prepareStackTrace = (_, sites) => sites[0];
+            function frame() { return new Error().stack; }
+            const a = frame(), b = frame();
+            const proto = Object.getPrototypeOf(a);
+            if (proto !== Object.getPrototypeOf(b) || proto.constructor.prototype !== proto ||
+                a.getFunctionName() !== "frame" || a.getFileName() !== "verify.js")
+                throw Error("lost CallSite identity");
+            if (globalThis.saved && (saved !== proto || proto.marker !== 42))
+                throw Error("replaced CallSite prototype");
+        "#;
+        let entry = Engine::specialize(check, "verify.js").unwrap();
+        let mut restored = Runtime::new(quench_runtime::SystemHost);
+        restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+        let rebased = restored
+            .restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(()))
+            .unwrap();
+        restored.execute_restored(&rebased).unwrap();
+    }
+}
