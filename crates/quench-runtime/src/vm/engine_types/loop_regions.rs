@@ -208,9 +208,9 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     /// once a missed entry's loop repays its entry (`LoopTier::missed_entry`): a loop that appends past
     /// its bound misses every versioned entry.
     pub unbounded: bool,
-    /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
-    /// the iterations only add, so until the entries pass this count the check is not due.
-    pub settle_at: u64,
+    /// The entries and iterations at the site's last weighing (`LoopSite::settle`): the next one is due once the
+    /// entries double, and weighs the runs since this one.
+    pub weighed: (u64, u64),
 }
 
 /// A loop a region runs itself (`VectorRegion::looping`): its closing jump's comparison of
@@ -285,7 +285,7 @@ impl LoopTier {
             iterations: 0,
             declined: 0,
             unbounded: false,
-            settle_at: 0,
+            weighed: (0, 0),
         }
     }
 

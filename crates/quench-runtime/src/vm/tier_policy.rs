@@ -91,8 +91,8 @@ pub struct Loops {
     /// it runs (its own census replaces the guess in the learned cost per IR instruction).
     pub ir_per_bytecode: u64,
     /// The weight of the prior that a site's native entries repay themselves, in entries: the
-    /// site's measured runs outweigh it as they mount (`loop_model::repaid_entries`), and it stops
-    /// entering where its entries cost more than the iterations they ran save.
+    /// site is first weighed past it (`LoopSite::settle`), and stops entering where its runs cost more
+    /// than the iterations they ran save.
     pub prior_runs: u64,
     /// Compilations a site may make: each after the first widens a value the last one held as
     /// an `i32`, and a region has few such values.

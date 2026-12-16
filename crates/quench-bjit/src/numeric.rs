@@ -102,6 +102,8 @@ row_kinds! {
     Poll = POLL,
     /// `Poll` that also counts the edge in the loop entry record (`JumpPoll`'s count without its jump).
     PollCount = POLL_COUNT,
+    /// A counted loop's step over its window, the window's first slot at `a` and its visible register the destination.
+    CountedStep = COUNTED_STEP,
     /// Go to `taken` when the operand is truthy (`JumpTrue`) or falsy (`JumpFalse`); a heap value
     /// whose cell decides its truthiness leaves.
     JumpTrue = JUMP_TRUE,

@@ -35,7 +35,7 @@ mod numeric_modules;
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
 #[inline(always)]
-fn branched(decided: Step<u64, ()>, frame: Places) -> Out {
+fn branched<V: crate::places::View>(decided: Step<u64, ()>, frame: Places<V>) -> Out {
     match decided {
         Step::Control(()) if frame.taken => Out::Taken(frame.s),
         Step::Control(()) => Out::Next(frame.s),
@@ -117,6 +117,17 @@ fn poll_row<const COUNT: bool>(mut frame: Places) -> Out {
     }
 }
 
+/// `CountedLoopStep` of the window from the frame slot at hole `HOLE_A` (`places::Window`), its visible register the
+/// destination: the staged step's integer arm (`counted_loop::integer_advance`), taken back to the loop's head while
+/// the count runs, on past the loop at its end; a window that counts no integers leaves, and the interpreter steps.
+#[inline(always)]
+fn counted_row(frame: Places) -> Out {
+    let window = crate::places::Window { first: slot::<HOLE_A>(&frame.s) };
+    let mut frame = frame.with_view(window);
+    let step = crate::staged::counted_loop::integer_advance(&mut Concrete::from_hole(0), &mut frame, DEST, crate::places::WINDOW);
+    branched(step, frame)
+}
+
 /// The control rows: a jump (polling the interrupt flag, watching the loop's budget, or neither)
 /// and the poll alone.
 #[inline(always)]
@@ -166,6 +177,11 @@ fn tag_init(s: S) -> Out {
     Out::Next(s)
 }
 
+/// The arithmetic mode of kind `K` (`is_exact`).
+pub(crate) const fn mode_of(kind: u8) -> ArithmeticMode {
+    if is_exact(kind) { ArithmeticMode::Exact } else { ArithmeticMode::Canonical }
+}
+
 macro_rules! dispatch {
     ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
         $(
@@ -183,6 +199,7 @@ macro_rules! dispatch {
                 $($(#[cfg(stencil_family = $label)] $kind => $run(frame),)+)+
                 MOVE | COPY | SPILL => copy_row(frame),
                 JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT => control_row::<K>(frame),
+                COUNTED_STEP => counted_row(frame),
                 JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
                 JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
                 JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
