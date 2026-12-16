@@ -17,9 +17,21 @@ pub fn to_integer_or_infinity(number: f64) -> f64 {
 /// negative count is from the end, and the result is clamped to `0..=len`.
 #[inline]
 pub fn relative_index(number: f64, len: usize) -> usize {
-    // An infinity saturates to the widest integer, which clamps the same way
-    // (`staged::string_search::clamped_index`).
-    crate::staged::string_search::relative_bound(to_integer_or_infinity(number) as i64, len)
+    // An infinity saturates to the widest integer, which clamps the same way.
+    let bound = to_integer_or_infinity(number) as i64 as u64;
+    let mut stage = crate::staged::Concrete::new();
+    crate::staged::string_search::clamped_index(&mut stage, len as u64, bound, true) as usize
+}
+
+/// A relative bound of an array or typed-array method, read in place: `default` for an absent or
+/// undefined argument, else `relative_index` of an immediate Number (an int32 is one); `None` for a
+/// value whose ToNumber could run guest code.
+#[inline(always)]
+pub fn relative_value(value: Option<crate::Value>, default: usize, len: usize) -> Option<usize> {
+    let Some(value) = value.filter(|value| !value.is_undefined()) else {
+        return Some(default);
+    };
+    Some(relative_index(value.immediate_number()?, len))
 }
 
 /// ToLength of a Number: NaN and non-positive values are 0, the rest truncate and clamp to

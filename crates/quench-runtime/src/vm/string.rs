@@ -182,7 +182,7 @@ impl Vm {
         };
         let units = receiver.units();
         let from_end = native == Native::StringAt;
-        let Some(index) = crate::staged::strings::relative_unit(units, raw, from_end) else {
+        let Some(index) = crate::staged::strings::relative_index(raw, units.len(), from_end) else {
             return Ok(Value::UNDEFINED);
         };
         if from_end {
@@ -386,7 +386,7 @@ fn string_unit_index(index: Value) -> Option<i64> {
 
 impl Vm {
     /// The steady body of `String.prototype.codePointAt` at a Number `index`, which needs no
-    /// ToNumber: the native's own steps (`relative_unit`, `code_point_at`), `undefined` outside the
+    /// ToNumber: the native's own steps (`relative_index`, `code_point_at`), `undefined` outside the
     /// string. `None` where the receiver is no string or the index is no Number.
     #[inline(always)]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
@@ -394,7 +394,7 @@ impl Vm {
         let string = self.heap.string(receiver)?;
         let units = string.units();
         Some(
-            crate::staged::strings::relative_unit(units, raw, false)
+            crate::staged::strings::relative_index(raw, units.len(), false)
                 .and_then(|position| crate::staged::strings::code_point_at(units, position))
                 .map_or(Value::UNDEFINED, |point| Value::number(f64::from(point))),
         )
