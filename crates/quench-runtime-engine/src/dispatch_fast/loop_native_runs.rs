@@ -32,14 +32,14 @@ pub(super) fn loop_run_native_in_lane(
     let views = match loop_entry_checked_in_lane(cx, r, region, entry) {
         Ok(views) => views,
         Err(decline) => {
-            decline_entry(site, decline);
+            decline_entry(site, region, decline);
             return None;
         }
     };
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
     count_continuation(cx, region, &continuation);
-    note_run_continuation(site, &continuation);
+    note_run_continuation(site, region, &continuation);
     Some(continuation)
 }
 
@@ -55,15 +55,15 @@ fn skip_awaited_entries(site: &LoopSite, wait: u32) {
 /// A region whose entry record cannot be built declines, and the site notes the decline.
 #[cold]
 #[inline(never)]
-fn decline_entry(site: &LoopSite, decline: RegionDecline) {
+fn decline_entry(site: &LoopSite, region: &crate::compiled::LoopRegion, decline: RegionDecline) {
     site.count_decline(decline);
-    site.note_decline();
+    site.note_decline(region);
 }
 
 /// Notes a run's continuation at its site: a taken jump declines.
-fn note_run_continuation(site: &LoopSite, continuation: &LoopContinuation) {
+fn note_run_continuation(site: &LoopSite, region: &crate::compiled::LoopRegion, continuation: &LoopContinuation) {
     if matches!(continuation, LoopContinuation::Jump) {
-        site.note_decline();
+        site.note_decline(region);
     }
 }
 

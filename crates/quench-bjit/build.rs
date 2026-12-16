@@ -17,9 +17,7 @@ mod build_mode;
 mod build_write;
 #[path = "build/bytes.rs"]
 mod bytes;
-#[allow(dead_code)]
-#[path = "../quench-runtime/src/fnv.rs"]
-mod fnv;
+use quench_stencil_key::fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
@@ -34,6 +32,8 @@ mod call_rows;
 mod checks;
 #[path = "build/family.rs"]
 mod family;
+#[path = "build/selection.rs"]
+mod selection;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
 #[path = "build/catalog.rs"]
@@ -45,8 +45,6 @@ mod class;
 mod deps;
 #[path = "build/elf.rs"]
 mod elf;
-#[path = "build/ir_key.rs"]
-mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
 #[allow(dead_code, unused_macros)]
@@ -321,7 +319,7 @@ fn project_shards(
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(&path, &cache::tokens(source.as_bytes()));
+            digest.field(&path, &quench_stencil_key::tokens(source.as_bytes()));
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
@@ -355,23 +353,18 @@ fn family_inputs(
 ) -> BTreeMap<Family, cache::Inputs> {
     use std::collections::BTreeSet;
     let mut discovered = BTreeMap::new();
+    let selection = selection::Selection::new(files);
     let mut inputs = BTreeMap::new();
     let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
-        let components = family.components();
-        for &part in &components {
-            discovered.entry(part).or_insert_with(|| {
-                Discovery::new(out, part, args)
-                    .sources(files)
-                    .unwrap_or_else(|| sources::watched(manifest_dir()))
-            });
-        }
-        let mut sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
-        for (_, path) in family.inactive_leaves() {
-            sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
-        }
+        let group = Discovery::of(family);
+        let all = discovered.entry(group).or_insert_with(|| {
+            group.sources(out, args, files)
+                .unwrap_or_else(|| sources::watched(manifest_dir()))
+        });
+        let sources = selection.project(family, all);
         let mut digest = cache::Inputs::new();
         for source in sources.into_iter().chain(dependencies) {
             files.add(&mut digest, source);

@@ -1,0 +1,12 @@
+[package]
+name = "quench-stencil-key"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Build-time projection of stencil LLVM IR into object cache keys"
+
+[dependencies]
+rustc-hash = "2.1"
+
+[lints]
+workspace = true

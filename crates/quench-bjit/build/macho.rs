@@ -4,7 +4,8 @@
 //! (`ARM64_RELOC_UNSIGNED`, 8 bytes) and a successor is `ARM64_RELOC_BRANCH26`; a conditional
 //! branch to a hole has no relocation, so LLVM branches over an unconditional one.
 
-use crate::bytes::{ObjectReloc, ObjectRow, is_row_name};
+use crate::bytes::{ObjectReloc, ObjectRow};
+use quench_stencil_key::is_row_name;
 use crate::class::{ABS64, BRANCH26};
 use object::macho::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM64, N_SECT, Nlist64, RelocationInfo,
