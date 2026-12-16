@@ -21,13 +21,20 @@ macro_rules! dependencies {
                 Self::Js(Modules { heap: true, numeric: true, $($module: true,)+ })
             }
 
-            /// Only the dispatcher's own module paths are conditional. Keep
-            /// every other input rustc found, including transitive dependencies.
-            pub(super) fn inactive_leaves(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-                [$(
-                    (!matches!(self, Self::Js(m) if m.$module))
-                        .then_some(($label, $path)),
-                )+].into_iter().flatten()
+        }
+
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum Leaf { $($module,)+ }
+
+        impl Leaf {
+            pub(super) const ALL: &[(Self, &str, &str)] = &[
+                $((Self::$module, $label, $path),)+
+            ];
+
+            pub(super) fn enabled(self, family: Family) -> bool {
+                let Family::Js(m) = family else { return false };
+                match self { $(Self::$module => m.$module,)+ }
             }
         }
 
@@ -160,7 +167,11 @@ fn discovery_projects_every_module_selection() {
     for family in selections {
         let union = Family::javascript();
         assert_eq!(family.join(union), union);
-        let excluded: BTreeSet<_> = family.inactive_leaves().collect();
+        let excluded: BTreeSet<_> = Leaf::ALL
+            .iter()
+            .filter(|(leaf, _, _)| !leaf.enabled(family))
+            .map(|&(_, name, path)| (name, path))
+            .collect();
         let missing = union
             .args()
             .into_iter()

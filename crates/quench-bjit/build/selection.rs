@@ -1,7 +1,7 @@
 //! JS switches only add modules. Discover the union with rustc, then
 //! specialize the root declarations for each shard. Unclassified inputs
 //! stay in every projection, including new transitive dependencies.
-use super::{Discovery, Family, SOURCE, cache::Sources, manifest_dir};
+use super::{Discovery, Family, SOURCE, cache::Sources, family::Leaf, manifest_dir};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -14,6 +14,7 @@ enum Gate {
     Calls,
     Numeric,
     Heap,
+    Leaf(Leaf),
 }
 
 impl Gate {
@@ -22,6 +23,7 @@ impl Gate {
             Self::Fixed => family == Family::Fixed,
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
             Self::Numeric => family.numeric(),
+            Self::Leaf(leaf) => leaf.enabled(family),
             Self::Heap => family.uses_heap(),
         }
     }
@@ -124,9 +126,9 @@ impl Selection {
     pub(super) fn new(files: &mut Sources) -> Self {
         let mut selected = Self::default();
         let root = manifest_dir().join(SOURCE);
-        for path in [root.with_file_name("staged_root.rs"), root] {
-            for item in declarations(files, &path) {
-                selected.register(&path, item);
+        for path in [&root.with_file_name("staged_root.rs"), &root] {
+            for item in declarations(files, path) {
+                selected.register(path, item);
             }
         }
         // A module owns its declared children, never an entire directory.
@@ -145,7 +147,27 @@ impl Selection {
                 .collect();
             selected.0.extend(children);
         }
+        selected.0.extend(
+            Leaf::ALL
+                .iter()
+                .map(|&(leaf, _, path)| (Gate::Leaf(leaf), root.with_file_name(path))),
+        );
         selected
+    }
+
+    /// No gate can remove a dependency before the first conditional path.
+    pub(super) fn split(
+        &self,
+        mut all: BTreeSet<PathBuf>,
+    ) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
+        let tail = self
+            .0
+            .iter()
+            .map(|(_, path)| path)
+            .min()
+            .map(|first| all.split_off(first))
+            .unwrap_or_default();
+        (all, tail)
     }
 
     fn register(&mut self, path: &Path, item: Item) {
@@ -189,9 +211,6 @@ impl Selection {
                     sources.remove(file);
                 }
             }
-            for (_, path) in family.inactive_leaves() {
-                sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
-            }
         }
         sources
     }
@@ -210,11 +229,23 @@ fn every_projection_keeps_unknown_dependencies() {
         "numeric/math.rs",
         "numeric/unknown.rs",
         "places.rs",
+        "../../aaa_unknown.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
+    let (common, tail) = selection.split(all.clone());
+    assert!(common.contains(&paths[7]));
     let check = |family, indices: &[usize]| {
-        let expected = indices.iter().map(|&i| &paths[i]).collect();
+        let expected: BTreeSet<_> = indices
+            .iter()
+            .map(|&i| &paths[i])
+            .chain([&paths[7]])
+            .collect();
+        let projected: BTreeSet<_> = common
+            .iter()
+            .chain(selection.project(family, &tail))
+            .collect();
+        assert_eq!(projected, expected);
         assert_eq!(selection.project(family, &all), expected);
     };
     check(Family::Fixed, &[0, 1, 5, 6]);

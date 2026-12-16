@@ -16,11 +16,12 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", "vector_own", "vector_storage")
+VECTORS = ("vector_own", "vector_storage", "vector_empty")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in ("vector_own", "vector_storage"):
+    if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
         # Each fresh receiver contributes (n-i)+(n+i) on three calls.
@@ -56,9 +57,9 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem in ("nested", "vector_own", "vector_storage"):
+    if source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
-        if source.stem in ("vector_own", "vector_storage"):
+        if source.stem in VECTORS:
             if reachable_edges(report):
                 raise RuntimeError((source, "unexpected residual constructor call"))
         else:
@@ -103,7 +104,7 @@ def short_source(work, stem, lang):
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
     text = source.read_text()
-    if stem in ("nested", "vector_own", "vector_storage"):
+    if stem in ("nested", *VECTORS):
         text = text.replace("18000", "18")
     else:
         text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")
@@ -194,13 +195,18 @@ def verify_vector(q, work, images, stem):
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]
+        if stem == "vector_empty":
+            values = [("shift", 1, 13), ("present", 0, 31)]
         if stem == "vector_own":
             values.extend([("zero", 0, 31), ("negative", -3, 15)])
         for case, own, seed in values:
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem == "vector_storage":
+            if stem == "vector_empty":
+                missing = "undefined" if lang == "js" else "nil"
+                text = source.replace(f"storage = {missing}", "storage = 7") if not own else source
+            elif stem == "vector_storage":
                 ctor = "new Vector" if lang == "js" else "Vector.new"
                 text = source.replace(f"{ctor}(1)", f"{ctor}({own})")
             else:
@@ -247,7 +253,7 @@ def verify(q, stem, images, work, full, modes):
         verify_xor_remainders(q, work, images)
     if stem == "nested":
         verify_nested(q, work, images)
-    if stem in ("vector_own", "vector_storage"):
+    if stem in VECTORS:
         verify_vector(q, work, images, stem)
     if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)

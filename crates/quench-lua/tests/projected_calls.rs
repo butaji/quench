@@ -515,3 +515,34 @@ fn nested_record_reads_preserve_mutations_and_effects() {
         assert_eq!(direct, retained, "{source}");
     }
 }
+
+#[test]
+fn nil_initializer_requires_a_terminal_miss() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_empty.lua");
+    for (prototype, retained) in [
+        ("{first_idx = 79}", false),
+        ("{storage = 7}", true),
+        ("{storage = function() end}", true),
+    ] {
+        let source = lua.replace("{first_idx = 79}", prototype);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
+
+#[test]
+fn guarded_counted_sum_includes_skipped_steps() {
+    for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
+        let source = format!(
+            "local total={seed}
+             local n=arg[1] and 18000 or 0
+             for i=1,n do if i>4 then total=total {op} 1 end end
+             print(total)"
+        );
+        let bodies = project(&source);
+        let output = effects(bodies[0].as_ref().unwrap()).any(|r| matches!(r, Effect::Line));
+        assert_eq!(output, bounded, "{source}");
+    }
+}

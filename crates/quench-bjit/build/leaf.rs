@@ -33,7 +33,7 @@ impl Scope {
     }
 }
 
-/// Each record proves one outcome for one source digest under this checker.
+/// Each record proves one projection for an exact input under its rule.
 /// Keep only this build's inputs. Truncation costs at most a recheck.
 #[derive(Default)]
 pub(super) struct Proofs {
@@ -60,6 +60,15 @@ impl Proofs {
         let _ = crate::build_write::write_if_changed(&out.join(RECORD), &self.current);
     }
 
+    pub(super) fn lookup(&self, key: u128) -> Option<u128> {
+        self.previous.get(&key).copied()
+    }
+
+    pub(super) fn record(&mut self, key: u128, value: u128) {
+        self.current.extend_from_slice(&key.to_le_bytes());
+        self.current.extend_from_slice(&value.to_le_bytes());
+    }
+
     pub(super) fn dependency(
         &mut self,
         root: &Path,
@@ -71,15 +80,14 @@ impl Proofs {
             return digest;
         };
         let key = fnv128_bytes(RULE ^ digest, &[scope as u8]);
-        let value = self.previous.get(&key).copied().unwrap_or_else(|| {
+        let value = self.lookup(key).unwrap_or_else(|| {
             if closed(bytes, scope) {
                 0
             } else {
                 residual(bytes).unwrap_or(digest)
             }
         });
-        self.current.extend_from_slice(&key.to_le_bytes());
-        self.current.extend_from_slice(&value.to_le_bytes());
+        self.record(key, value);
         value
     }
 }
