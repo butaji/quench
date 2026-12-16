@@ -170,6 +170,7 @@ fn a_closed_leaf_edit_changes_shard_and_library_but_not_discovery() {
     let keys = |body: &str| {
         fs::write(&path, body).unwrap();
         let mut files = Sources::new();
+        files.root = dir.join("stencils");
         let paths = BTreeSet::from([path.clone()]);
         let graph = files.dependencies("rule", &paths, Some(&[])).unwrap();
         let library = files.dependencies("rule", &paths, None).unwrap();

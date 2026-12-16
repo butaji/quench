@@ -57,6 +57,8 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
 /// One read supplies the exact library input, the discovery dependency
 /// and the normalized shard input.
 pub(super) struct Sources {
+    proofs: leaf::Proofs,
+    root: PathBuf,
     start: std::time::SystemTime,
     files: BTreeMap<PathBuf, Source>,
 }
@@ -72,9 +74,22 @@ struct Source {
 impl Sources {
     pub(super) fn new() -> Self {
         Self {
+            proofs: leaf::Proofs::default(),
+            root: super::manifest_dir().join("stencils"),
             start: std::time::SystemTime::now(),
             files: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn load(out: &Path) -> Self {
+        Self {
+            proofs: leaf::Proofs::load(out),
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn save(&self, out: &Path) {
+        self.proofs.save(out);
     }
 
     /// Never persist a dependency graph for a moving source tree.
@@ -96,8 +111,7 @@ impl Sources {
                 raw.field(&bytes);
                 entry.insert(Source {
                     raw: raw.0.to_le_bytes(),
-                    closed: super::Family::numeric_leaf(path)
-                        && leaf::certified(path, &bytes, raw.0),
+                    closed: self.proofs.certified(&self.root, path, &bytes, raw.0),
                     normalized: normalize(path, bytes),
                     transition: None,
                 })
