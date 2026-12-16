@@ -279,13 +279,13 @@ pub(super) struct History {
     previous: Option<Stamp>,
 }
 
-struct Stamp {
+pub(super) struct Stamp {
     inputs: String,
     key: String,
 }
 
 impl Stamp {
-    fn parse(line: &str) -> Option<Self> {
+    pub(super) fn parse(line: &str) -> Option<Self> {
         let (inputs, key) = line.split_once(' ')?;
         let digest = |s: &str| s.len() == DIGEST_WIDTH && s.bytes().all(|b| b.is_ascii_hexdigit());
         (digest(inputs) && digest(key)).then(|| Self {
@@ -312,12 +312,16 @@ impl History {
             .map(|stamp| stamp.key.as_str())
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.current.is_none() && self.previous.is_none()
+    }
+
     /// A shared hit behaves like a rollback. Recording it still writes the
     /// local stamp and keeps the displaced object alive for the next edit.
-    pub(super) fn seed(&mut self, inputs: &str, line: &str) -> bool {
-        let Some(stamp) = Stamp::parse(line).filter(|s| s.inputs == inputs) else {
+    pub(super) fn seed(&mut self, inputs: &str, stamp: Stamp) -> bool {
+        if stamp.inputs != inputs {
             return false;
-        };
+        }
         if let Some(key) = self.lookup(inputs) {
             return key == stamp.key;
         }

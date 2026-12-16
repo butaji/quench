@@ -142,7 +142,7 @@ pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
     pack_objects(&units, &building);
     fs::rename(&building, &object).unwrap();
     if let Some(shared) = &shared {
-        publish(out, shared, |path| fs::copy(&object, path).map(drop));
+        publish(out, &[shared], |path| fs::copy(&object, path).map(drop));
     }
     object
 }

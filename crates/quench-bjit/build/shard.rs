@@ -247,9 +247,12 @@ fn shard_identity_binds_effective_flags_and_cpu() {
     assert_ne!(first, key(flags, VARIANTS[1].1));
 }
 
-/// One shared read per CPU plan, only when local history misses. Each entry
-/// uses the same input stamp and IR-derived object key as the local store.
-pub(super) struct SharedPlan(PathBuf);
+/// The exact plan survives branch changes. A recent plan for this output
+/// and CPU can supply individual matching stamps after a clean and edit.
+pub(super) struct SharedPlan {
+    exact: PathBuf,
+    recent: PathBuf,
+}
 
 impl SharedPlan {
     pub(super) fn restore(jobs: &mut [Shard]) -> Option<Self> {
@@ -270,7 +273,18 @@ impl SharedPlan {
         {
             return None;
         }
-        Some(Self(path))
+        let mut scope = fnv::Fnv128::new();
+        scope.field(jobs.first()?.stem.as_os_str().as_encoded_bytes());
+        let recent = dir.join(format!("{}.recent", cache::digest(scope)));
+        if jobs.iter().any(|job| job.history.is_empty())
+            && let Ok(text) = fs::read_to_string(&recent)
+        {
+            Self::seed(jobs, &text);
+        }
+        Some(Self {
+            exact: path,
+            recent,
+        })
     }
 
     fn seed(jobs: &mut [Shard], text: &str) -> bool {
@@ -280,9 +294,19 @@ impl SharedPlan {
         if Self::checksum(body) != check || body.lines().count() != jobs.len() {
             return false;
         }
-        jobs.iter_mut()
-            .zip(body.lines())
-            .all(|(job, line)| job.history.seed(&job.fingerprint, line))
+        let Some(stamps) = body
+            .lines()
+            .map(cache::Stamp::parse)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        // A miss at one position must not hide a later hit.
+        let mut complete = true;
+        for (job, stamp) in jobs.iter_mut().zip(stamps) {
+            complete &= job.history.seed(&job.fingerprint, stamp);
+        }
+        complete
     }
 
     fn checksum(body: &str) -> String {
@@ -308,7 +332,7 @@ impl SharedPlan {
             writeln!(body, "{} {key}", job.fingerprint).unwrap();
         }
         let check = Self::checksum(&body);
-        publish(out, &self.0, |path| {
+        publish(out, &[&self.exact, &self.recent], |path| {
             fs::write(path, format!("{check}\n{body}"))
         });
     }
@@ -347,4 +371,28 @@ fn shared_plan_requires_intact_matching_stamps() {
     let mut local = String::new();
     jobs[0].history.record(&input, &key, |text| local = text);
     assert_eq!(local, format!("{input} {key}"));
+}
+
+#[test]
+fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
+    let plan = ShardPlan {
+        body: cache::Inputs::new(),
+        needs: Needs::FIXED,
+    };
+    let mut jobs =
+        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &[]));
+    let first = &jobs[0].fingerprint;
+    let second = &jobs[1].fingerprint;
+    let key = cache::digest(fnv::Fnv128::new());
+    let seal = |body: &str| format!("{}\n{body}", SharedPlan::checksum(body));
+    let broken = seal(&format!("{first} {key}\n{second} truncated\n"));
+    let changed = seal(&format!("{key} {key}\n{second} {key}\n"));
+    assert!(!SharedPlan::seed(&mut jobs, &broken));
+    assert!(jobs.iter().all(|job| job.history.is_empty()));
+    assert!(!SharedPlan::seed(&mut jobs, &changed));
+    assert!(jobs[0].history.is_empty());
+    assert_eq!(
+        jobs[1].history.lookup(&jobs[1].fingerprint),
+        Some(key.as_str())
+    );
 }
