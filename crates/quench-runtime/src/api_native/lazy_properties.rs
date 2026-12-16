@@ -58,12 +58,9 @@ impl<'a> NativeContext<'a> {
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), RootedError> {
-        for &name in names {
-            self.vm
-                .define_lazy_group_rooted(holder, std::iter::once((name, enumerable)), false, initializer)
-                .map_err(|error| self.error(error))?;
-        }
-        Ok(())
+        self.vm
+            .define_lazy_slots(&[holder], names.iter().copied(), enumerable, initializer)
+            .map_err(|error| self.error(error))
     }
 
     /// Defines `names` on `holder` as one group of writable, configurable lazy data
@@ -112,6 +109,26 @@ impl<'a> NativeContext<'a> {
         self.vm
             .define_lazy_members_rooted(holder, members, initializer)
             .map_err(|error| self.error(error))
+    }
+}
+
+impl<const N: usize> HostClosure<N> {
+    /// Bind the common environment once. Each (holder, name) retains its own
+    /// lazy state and supplies both arguments to the callback on demand.
+    pub fn define_lazy_members_on<'a>(
+        self,
+        cx: &mut NativeContext<'_>,
+        captures: [RootId; N],
+        holders: &[RootId],
+        names: impl Iterator<Item = &'a str>,
+        enumerable: bool,
+    ) -> Result<(), RootedError> {
+        cx.scoped(|cx| {
+            let initializer = self.bind(cx, captures)?;
+            cx.vm
+                .define_lazy_slots(holders, names, enumerable, initializer)
+                .map_err(|error| cx.error(error))
+        })
     }
 }
 
