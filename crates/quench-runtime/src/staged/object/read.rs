@@ -322,7 +322,6 @@ pub unsafe fn concrete_own_read(
         word,
         Form::Either,
         slot + 1,
-        PackedAccess::Reload,
         (),
     )
     .expect("the interpreter knows every storage form");

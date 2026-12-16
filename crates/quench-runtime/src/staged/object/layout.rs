@@ -18,14 +18,9 @@ pub(crate) fn own_layout<S: ArenaStage>(
     inline: S::Cond,
     form: Form,
     storage_len: usize,
-    access: PackedAccess,
     miss: S::Miss,
 ) -> Option<Layout<S::Word, S::Cond>> {
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        OBJECT.payload_offset as i32,
-    );
+    let payload = payload_word(stage, record);
     let extras = has_extras(stage, payload);
     layout_of(
         stage,
@@ -35,7 +30,6 @@ pub(crate) fn own_layout<S: ArenaStage>(
         extras,
         form,
         storage_len,
-        access,
         miss,
     )
 }
@@ -50,7 +44,6 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
     word: S::Word,
     form: Form,
     storage_len: usize,
-    access: PackedAccess,
     miss: S::Miss,
 ) -> Option<Layout<S::Word, S::Cond>> {
     // A stage that decides the form takes the arena run, the common form, on one test.
@@ -59,15 +52,18 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
         u64::from(OBJECT.inline_form | OBJECT.extras_form | OBJECT.narrow_form),
     );
     let arena = stage.eq_imm(bits, 0u32);
-    let payload = payload_word(stage, record);
     if stage.known(arena) == Some(true) && form != Form::Packed {
         return Some(Layout {
-            slots: Slots::Flat(arena_run(stage, payload)),
+            slots: Slots::Flat(record_run(stage, record)),
             storage_len,
         });
     }
     let extras = storage_form(stage, word, OBJECT.extras_form);
     let inline = storage_form(stage, word, OBJECT.inline_form);
+    if stage.known(inline) == Some(true) && stage.known(extras) == Some(false) {
+        return Some(Layout { slots: Slots::Packed(Packed::Record(record)), storage_len });
+    }
+    let payload = payload_word(stage, record);
     layout_of(
         stage,
         record,
@@ -76,9 +72,17 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
         extras,
         form,
         storage_len,
-        access,
         miss,
     )
+}
+
+/// A proved arena run needs just the low half of the payload. Its integrity
+/// flags still share that half, so resolve it through the usual masked index.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn record_run<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
+    const _: () = assert!(cfg!(target_endian = "little"));
+    let start = stage.load_u32(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
+    arena_run(stage, start)
 }
 
 /// The layout of the record at `record` whose whole auxiliary word a guard proved equal to a
@@ -95,14 +99,8 @@ pub(crate) fn proved_own_layout<S: ArenaStage>(
 ) -> Option<Layout<S::Word, S::Cond>> {
     let slots = match bits {
         bits if bits == OBJECT.inline_form => Slots::Packed(Packed::Record(shaped.record())),
-        0 => {
-            let payload = payload_word(stage, shaped.record());
-            Slots::Flat(arena_run(stage, payload))
-        }
-        bits if bits == OBJECT.narrow_form => {
-            let payload = payload_word(stage, shaped.record());
-            Slots::Narrow(arena_run(stage, payload))
-        }
+        0 => Slots::Flat(record_run(stage, shaped.record())),
+        bits if bits == OBJECT.narrow_form => Slots::Narrow(record_run(stage, shaped.record())),
         bits if bits == OBJECT.extras_form || bits == OBJECT.extras_form | OBJECT.inline_form => {
             let payload = payload_word(stage, shaped.record());
             let pointer = extras_record(stage, payload);
@@ -125,7 +123,6 @@ pub(crate) fn proved_own_layout<S: ArenaStage>(
 /// `own_layout` past its loads: `payload` is the record's payload word, `inline` and `extras`
 /// its inline flag and extras tag.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-#[allow(clippy::too_many_arguments)]
 fn layout_of<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -134,7 +131,6 @@ fn layout_of<S: ArenaStage>(
     extras: S::Cond,
     form: Form,
     storage_len: usize,
-    access: PackedAccess,
     miss: S::Miss,
 ) -> Option<Layout<S::Word, S::Cond>> {
     if stage.known(extras) == Some(true) {
@@ -146,9 +142,8 @@ fn layout_of<S: ArenaStage>(
     // The extras test already decided it: one compare of the masked tag, not a second one.
     let plain = stage.not(extras);
     stage.guard(plain, miss)?;
-    let packed = match access {
-        PackedAccess::Reload => Packed::Record(record),
-    };
+    // Keep the record address so each packed read observes intervening stores.
+    let packed = Packed::Record(record);
     Some(Layout {
         slots: plain_slots(stage, payload, packed, inline, form, miss)?,
         storage_len,
@@ -166,11 +161,7 @@ pub fn arena_extras_layout<S: ArenaStage>(
     storage_len: usize,
     miss: S::Miss,
 ) -> Option<Layout<S::Word, S::Cond>> {
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        OBJECT.payload_offset as i32,
-    );
+    let payload = payload_word(stage, record);
     let extras = has_extras(stage, payload);
     stage.guard(extras, miss)?;
     let flat = stage.not(inline);
