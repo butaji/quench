@@ -59,9 +59,15 @@ enum Flow {
     Branch(Option<u64>),
 }
 
-struct Op {
-    /// The relocations inside this instruction, as offsets from its start.
-    relocs: Vec<Reloc>,
+/// Existing fields borrow the row's sorted storage. Folding a branch
+/// synthesizes exactly one field, which the branch owns.
+enum Fields<'a> {
+    Original(&'a [Reloc]),
+    Folded(Reloc),
+}
+
+struct Op<'a> {
+    fields: Fields<'a>,
     instr: Instruction,
     flow: Flow,
 }
@@ -70,7 +76,14 @@ pub(crate) fn continues(r: &Reloc) -> bool {
     r.1 == SUCCESSOR && u32::from(r.2) == NEXT
 }
 
-impl Op {
+impl Op<'_> {
+    fn relocs(&self) -> &[Reloc] {
+        match &self.fields {
+            Fields::Original(fields) => fields,
+            Fields::Folded(field) => std::slice::from_ref(field),
+        }
+    }
+
     fn target(&self) -> Option<u64> {
         match self.flow {
             Flow::Jump(target) | Flow::Branch(target) => target,
@@ -79,7 +92,7 @@ impl Op {
     }
 
     fn is_continuation(&self) -> bool {
-        self.flow == Flow::Jump(None) && self.relocs.iter().any(continues)
+        self.flow == Flow::Jump(None) && self.relocs().iter().any(continues)
     }
 }
 
@@ -94,10 +107,7 @@ fn hole_flow(bytes: &[u8]) -> Flow {
     }
 }
 
-fn flow_of(instr: &Instruction, bytes: &[u8], hole: bool) -> Option<Flow> {
-    if hole {
-        return Some(hole_flow(bytes));
-    }
+fn flow_of(instr: &Instruction) -> Option<Flow> {
     if instr.is_jmp_short_or_near() {
         return Some(Flow::Jump(Some(instr.near_branch_target())));
     }
@@ -129,51 +139,56 @@ fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
     data
 }
 
-fn operations(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) -> Option<Vec<Op>> {
+fn operations<'a>(
+    code: &[u8],
+    decoded: Vec<Instruction>,
+    mut fields: &'a mut [Reloc],
+) -> Option<Vec<Op<'a>>> {
     // Object formats need not list relocations in instruction order.
-    let mut fields = relocs.to_vec();
     fields.sort_by_key(|r| r.0);
-    let mut fields = fields.into_iter().peekable();
     let mut ops = Vec::with_capacity(decoded.len());
     for instr in decoded {
         if instr.is_invalid() {
             return None;
         }
         let start = usize::try_from(instr.ip() - ORIGINAL_BASE).ok()?;
-        let bytes = &code[start..start + instr.len()];
-        let mut inside = Vec::new();
-        while let Some((offset, class, index, addend)) =
-            fields.next_if(|r| usize::from(r.0) < start + bytes.len())
-        {
-            inside.push((offset - start as u16, class, index, addend));
+        let end = start + instr.len();
+        let mut count = 0;
+        while count < fields.len() && usize::from(fields[count].0) < end {
+            fields[count].0 -= start as u16;
+            count += 1;
         }
-        let flow = flow_of(&instr, bytes, !inside.is_empty())?;
-        ops.push(Op {
-            instr: if inside.is_empty() {
-                instr
-            } else {
-                fixed(instr.ip(), bytes)
-            },
-            relocs: inside,
-            flow,
-        });
+        let op = if count == 0 {
+            Op {
+                instr,
+                flow: flow_of(&instr)?,
+                fields: Fields::Original(&[]),
+            }
+        } else {
+            let bytes = &code[start..end];
+            Op {
+                instr: fixed(instr.ip(), bytes),
+                flow: hole_flow(bytes),
+                fields: Fields::Original(fields.split_off_mut(..count)?),
+            }
+        };
+        ops.push(op);
     }
     Some(ops)
 }
 
 /// The hole (index, addend) of a run that is a lone `jmp HOLE` other than `HOLE_NEXT`.
 fn trampoline_hole(ops: &[Op], at: usize) -> Option<(u8, i32)> {
-    let after_a_jump = at > 0 && matches!(ops[at - 1].flow, Flow::Jump(_));
-    let reloc = ops[at].relocs.first()?;
-    (after_a_jump
-        && ops[at].flow == Flow::Jump(None)
-        && reloc.1 == SUCCESSOR
-        && u32::from(reloc.2) != NEXT)
-        .then_some((reloc.2, reloc.3))
+    let op = &ops[at];
+    if op.flow != Flow::Jump(None) || at == 0 || !matches!(ops[at - 1].flow, Flow::Jump(_)) {
+        return None;
+    }
+    let reloc = op.relocs().first()?;
+    (reloc.1 == SUCCESSOR && u32::from(reloc.2) != NEXT).then_some((reloc.2, reloc.3))
 }
 
 /// `op`'s branch, going through `hole` itself.
-fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
+fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
     let bytes: &[u8] = match op.flow {
         Flow::Branch(_) => {
             // iced orders conditions by the low nibble of the Jcc opcode.
@@ -185,7 +200,7 @@ fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
     let field = u16::try_from(bytes.len() - REL32_BYTES).expect("a short instruction");
     Op {
         instr: fixed(op.instr.ip(), bytes),
-        relocs: vec![(field, SUCCESSOR, index, addend)],
+        fields: Fields::Folded((field, SUCCESSOR, index, addend)),
         flow: hole_flow(bytes),
     }
 }
@@ -257,7 +272,7 @@ impl Layout {
     /// boundary need a LOCAL relocation because the stitcher separates the parts.
     fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
         let start = address[k];
-        for &(offset, class, index, addend) in &ops[k].relocs {
+        for &(offset, class, index, addend) in ops[k].relocs() {
             let field = u16::try_from(start + usize::from(offset)).ok()?;
             self.relocs.push((field, class, index, addend));
         }
@@ -324,7 +339,8 @@ pub(crate) fn reorder(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) 
     if !relocs.iter().any(continues) {
         return None;
     }
-    let mut ops = operations(code, decoded, relocs)?;
+    let mut fields = relocs.to_vec();
+    let mut ops = operations(code, decoded, &mut fields)?;
     fold_trampolines(&mut ops);
     assemble(&ops, placement(&ops)?)
 }
@@ -349,6 +365,20 @@ mod tests {
 
     fn successor(offset: u16, hole: u8) -> Reloc {
         (offset, SUCCESSOR, hole, REL32_ADDEND)
+    }
+
+    #[test]
+    fn fields_share_storage_but_use_instruction_relative_offsets() {
+        // nop; mov dword ptr [rip + disp32], imm32; jmp NEXT
+        let code = [
+            NOP, 0xc7, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, JMP_REL32, 0, 0, 0, 0,
+        ];
+        let field = |offset| (offset, crate::class::ABS32, 0, 0);
+        let mut fields = [successor(12, 0), field(7), field(3)];
+        let ops = operations(&code, decode(&code), &mut fields).unwrap();
+        assert!(ops[0].relocs().is_empty());
+        assert_eq!(ops[1].relocs(), [field(2), field(6)]);
+        assert_eq!(ops[2].relocs(), [successor(1, 0)]);
     }
 
     #[test]

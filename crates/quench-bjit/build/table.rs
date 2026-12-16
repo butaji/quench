@@ -1,6 +1,8 @@
 //! The stencil table's rows: each shard's rows checked and laid out, and the library source that holds them.
 
 use super::*;
+use std::collections::hash_map::Entry;
+use std::io::{BufWriter, Write};
 
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
@@ -63,84 +65,82 @@ fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> TableRow {
     }
 }
 
-/// The code is already resident in the rows. Keep the unique slices in
-/// first-use order until the writer streams them to the linker input.
-#[derive(Default)]
-struct Packed<'a> {
-    index: Vec<u8>,
-    names: Vec<u8>,
-    code: Vec<&'a [u8]>,
-    relocs: Vec<u8>,
+impl TableRow {
+    /// The relocation column uses the little-endian layout read by RawLibrary.
+    fn write_relocs(&self, out: &mut BufWriter<fs::File>) -> std::io::Result<()> {
+        for &(offset, class, index, addend) in &self.relocs {
+            let [lo, hi] = offset.to_le_bytes();
+            let [a, b, c, d] = addend.to_le_bytes();
+            out.write_all(&[lo, hi, class, index, a, b, c, d])?;
+        }
+        Ok(())
+    }
 }
 
-fn pack_rows(rows: &[(String, TableRow)]) -> Packed<'_> {
-    let mut packed = Packed::default();
-    let mut code_len = 0;
-    let mut placed = std::collections::HashMap::new();
+const COLUMNS: [&str; 4] = ["index", "names", "code", "relocs"];
+
+/// Write each column in row order. Only the first occurrence of each
+/// distinct code slice occupies space in the code column.
+fn write_rows(
+    rows: &[(String, TableRow)],
+    [index, names, code, relocs]: &mut [BufWriter<fs::File>; COLUMNS.len()],
+    sizes: &mut BufWriter<fs::File>,
+) -> std::io::Result<()> {
+    let mut placed = rustc_hash::FxHashMap::default();
+    let (mut name_len, mut code_len, mut reloc_count) = (0, 0, 0);
     for (name, row) in rows {
-        let start = *placed.entry(row.code.as_slice()).or_insert_with(|| {
-            let start = code_len;
-            packed.code.push(&row.code);
-            code_len += row.code.len();
-            start
-        });
+        let start = match placed.entry(row.code.as_slice()) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                code.write_all(&row.code)?;
+                let start = *entry.insert(code_len);
+                code_len += row.code.len();
+                start
+            }
+        };
         let fields = [
-            packed.names.len(),
+            name_len,
             name.len(),
             start,
             row.code.len(),
             row.hot_len,
-            packed.relocs.len() / RELOC_ENTRY_BYTES,
+            reloc_count,
             row.relocs.len(),
         ];
-        for field in fields {
-            let value = u32::try_from(field).expect("a stencil table field past u32");
-            packed.index.extend_from_slice(&value.to_le_bytes());
-        }
-        packed.names.extend_from_slice(name.as_bytes());
-        for &(offset, class, at, addend) in &row.relocs {
-            packed.relocs.extend_from_slice(&offset.to_le_bytes());
-            packed.relocs.extend_from_slice(&[class, at]);
-            packed.relocs.extend_from_slice(&addend.to_le_bytes());
-        }
+        let bytes = fields.map(|v| {
+            u32::try_from(v)
+                .expect("a stencil table field past u32")
+                .to_le_bytes()
+        });
+        index.write_all(bytes.as_flattened())?;
+        names.write_all(name.as_bytes())?;
+        name_len += name.len();
+        row.write_relocs(relocs)?;
+        reloc_count += row.relocs.len();
+        writeln!(sizes, "{name} {} {}", row.hot_len, row.code.len())?;
     }
-    packed
+    Ok(())
 }
 
-/// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
-/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads), and
-/// `stencils_{table}_sizes.txt`, one `name hot-length code-length` line a row, which the size gate reads. As Rust
-/// literals the table was ~47 MB of source with two pointers a row, ~25 s of writing and compiling on every
-/// stencil edit.
+/// Emit the binary columns and the size gate's report in a single traversal.
 pub(super) fn library_source(
     out: &Path,
     table: &str,
     counts: Counts,
     rows: &[(String, TableRow)],
 ) -> String {
-    use std::io::{BufWriter, Write};
-    let packed = pack_rows(rows);
-    let part = |what: &str, chunks: &[&[u8]]| {
-        let file = out.join(format!("stencils_{table}_{what}.bin"));
-        let mut writer = BufWriter::new(fs::File::create(&file).unwrap());
-        for chunk in chunks {
-            writer.write_all(chunk).unwrap();
-        }
-        writer.flush().unwrap();
-        format!("{what}: include_bytes!({file:?})")
-    };
-    let sizes: String = rows
-        .iter()
-        .map(|(name, row)| format!("{name} {} {}\n", row.hot_len, row.code.len()))
-        .collect();
-    fs::write(out.join(format!("stencils_{table}_sizes.txt")), sizes).unwrap();
-    let parts = [
-        part("index", &[&packed.index]),
-        part("names", &[&packed.names]),
-        part("code", &packed.code),
-        part("relocs", &[&packed.relocs]),
-    ]
-    .join(", ");
+    let column = |name| (name, out.join(format!("stencils_{table}_{name}.bin")));
+    let parts = COLUMNS.map(column);
+    let writer = |path: &Path| BufWriter::new(fs::File::create(path).unwrap());
+    let mut files = parts.each_ref().map(|(_, path)| writer(path));
+    let mut sizes = writer(&out.join(format!("stencils_{table}_sizes.txt")));
+    write_rows(rows, &mut files, &mut sizes).unwrap();
+    for file in files.iter_mut().chain([&mut sizes]) {
+        file.flush().unwrap();
+    }
+    let parts = parts
+        .map(|(name, file)| format!("{name}: include_bytes!({file:?})"))
+        .join(", ");
     let Counts { framed, unchained } = counts;
     format!(
         "pub(crate) static {table}: RawLibrary = RawLibrary {{ stencils_with_stack_frame: {framed}, stencils_not_ending_in_continuation: {unchained}, {parts} }};\n"
@@ -148,7 +148,7 @@ pub(super) fn library_source(
 }
 
 /// The relocations of one row as (offset, class, index, addend).
-fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> Vec<(u16, u8, u8, i32)> {
+fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> Vec<layout::Reloc> {
     check_no_return(decoded, &row.name);
     check_call(decoded, &row.name);
     check_movw_groups(row);
