@@ -15,9 +15,36 @@ const CRATES: [(&str, &str); 3] = [
 const DIR: &str = "stencil_deps";
 
 /// Discovery, cache keys and compilation all read the same link inputs.
+#[derive(Default)]
 pub(super) struct Inputs {
-    pub(super) args: Vec<String>,
-    pub(super) files: Vec<PathBuf>,
+    flags: Vec<String>,
+    links: Vec<String>,
+    files: Vec<(&'static str, cache::ContentHash)>,
+}
+
+impl Inputs {
+    pub(super) fn args(&self) -> impl Iterator<Item = &String> {
+        self.flags.iter().chain(&self.links)
+    }
+
+    /// Only the links we generated may move. Their names and exact bytes
+    /// specialize the plan while rustc receives the current physical paths.
+    pub(super) fn specialize(
+        &self,
+        mut body: cache::Inputs,
+        suffix: Vec<String>,
+    ) -> (String, Vec<String>) {
+        for (name, digest) in &self.files {
+            body.field(Path::new(name), digest);
+        }
+        let fingerprint = body.fingerprint(&rustc(), self.flags.iter().chain(&suffix));
+        let args = self.args().cloned().chain(suffix).collect();
+        (fingerprint, args)
+    }
+
+    pub(super) fn standalone(flags: Vec<String>) -> Self {
+        Self { flags, ..Self::default() }
+    }
 }
 
 pub(super) struct Linked {
@@ -26,20 +53,22 @@ pub(super) struct Linked {
 }
 
 impl Linked {
-    fn new(flags: Vec<String>, out: &Path, crates: Vec<(&'static str, PathBuf)>) -> Self {
+    fn new(
+        flags: Vec<String>,
+        out: &Path,
+        crates: Vec<(&'static str, PathBuf)>,
+        files: &mut cache::Sources,
+    ) -> Self {
         let dir = out.join(DIR);
-        let mut args = flags.clone();
-        args.push("--cfg=stencil_js".to_string());
-        let mut files: Vec<_> = crates.into_iter().map(|(name, path)| {
-            args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
-            path
-        }).collect();
-        files.push(out.join(operations::FILE));
-        args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
-        Self {
-            standalone: Inputs { args: flags, files: Vec::new() },
-            machine: Inputs { args, files },
+        let mut machine = Inputs::standalone(flags.clone());
+        machine.flags.push("--cfg=stencil_js".to_string());
+        for (name, path) in crates {
+            machine.files.push((name, files.content_hash(&path)));
+            machine.links.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
         }
+        machine.files.push((operations::FILE, files.content_hash(&out.join(operations::FILE))));
+        machine.links.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
+        Self { standalone: Inputs::standalone(flags), machine }
     }
 
     /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
@@ -53,21 +82,39 @@ impl Linked {
 }
 
 #[test]
-fn only_machine_rows_link_and_track_the_machine_crates() {
-    let flags = vec!["--cfg".to_string(), "stencil_build".to_string()];
-    let path = Path::new(DIR).join("libquench_layout.rlib");
-    let linked = Linked::new(flags.clone(), Path::new(""), vec![("quench_layout", path.clone())]);
-    for family in [Family::Regexp, Family::Wasm] {
-        let inputs = linked.for_family(family);
-        assert_eq!(inputs.args, flags);
-        assert!(inputs.files.is_empty());
-    }
-    for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
-        let inputs = linked.for_family(family);
-        assert_eq!(inputs.files, [path.clone(), PathBuf::from("operation_kinds.rs")]);
-        assert!(inputs.args.iter().any(|arg| arg == "--cfg=stencil_js"));
-        assert!(inputs.args.contains(&format!("quench_layout={}", path.display())));
-    }
+fn relocated_links_reuse_only_the_same_named_inputs() {
+    let root = env::temp_dir().join(format!("quench-links-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let project = |dir: &str, name, library: &str, operations: &str| {
+        let out = root.join(dir);
+        fs::create_dir_all(out.join(DIR)).unwrap();
+        let path = out.join(DIR).join(format!("lib{name}.rlib"));
+        fs::write(&path, library).unwrap();
+        fs::write(out.join(operations::FILE), operations).unwrap();
+        let flags = vec!["--cfg=stencil_build".to_string()];
+        let mut files = cache::Sources::new();
+        let linked = Linked::new(flags.clone(), &out, vec![(name, path.clone())], &mut files);
+        for family in [Family::Regexp, Family::Wasm] {
+            let inputs = linked.for_family(family);
+            assert!(inputs.args().eq(&flags));
+            assert!(inputs.files.is_empty());
+        }
+        let argument = format!("{name}={}", path.display());
+        for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
+            let inputs = linked.for_family(family);
+            assert!(inputs.args().any(|arg| arg == "--cfg=stencil_js"));
+            assert!(inputs.args().any(|arg| arg == &argument));
+        }
+        linked.for_family(Family::Fixed).specialize(cache::Inputs::new(), Family::Fixed.args())
+    };
+    let (key, args) = project("a", "layout", "rlib", "ops");
+    let (moved, command) = project("b", "layout", "rlib", "ops");
+    assert_eq!(key, moved);
+    assert_ne!(args, command);
+    assert_ne!(key, project("b", "edge", "rlib", "ops").0);
+    assert_ne!(key, project("b", "layout", "edit", "ops").0);
+    assert_ne!(key, project("b", "layout", "rlib", "edit").0);
+    fs::remove_dir_all(root).unwrap();
 }
 
 /// Compiles each of `CRATES` as an rlib with `flags` (the shards' flags, without their crate type, name or emit)
@@ -80,7 +127,7 @@ pub(super) fn build(out: &Path, flags: Vec<String>, files: &mut cache::Sources) 
         let rlib = compile(files, &dir, &flags, &rlibs, (name, Path::new(crate_dir)));
         rlibs.push((name, rlib));
     }
-    Linked::new(flags, out, rlibs)
+    Linked::new(flags, out, rlibs, files)
 }
 
 /// Compiles one crate of `CRATES` to `dir/lib<name>.rlib` with the crates before it already in `linked`, and prints its
