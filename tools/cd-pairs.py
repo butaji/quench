@@ -18,7 +18,8 @@ FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init", "vector_child_load")
 INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step", "vector_pair")
-ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", "vector_child_advance", "vector_child_skip")
+CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_loop")
+ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
@@ -195,11 +196,31 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
+def verify_elision(q, work, lang):
+    """Compile at one path so embedded filenames cannot change the image."""
+    directory = work / f"elision-{lang}"
+    directory.mkdir()
+    stem = CHILD_PATHS[-1]
+    source = directory / f"{stem}.{lang}"
+    hashes = {}
+    for variant in CHILD_PATHS:
+        source.write_bytes((FIXTURES / f"{variant}.{lang}").read_bytes())
+        image = directory / variant
+        seconds, reason = build(q, stem, lang, image, directory)
+        if seconds is None:
+            raise RuntimeError((variant, lang, reason))
+        hashes[variant] = hashlib.sha256(image.read_bytes()).hexdigest()
+    if len(set(hashes.values())) != 1:
+        raise RuntimeError(("skipped control flow changed the image", lang, hashes))
+
+
 def verify_vector(q, work, images, stem):
     """Vary the accumulator register, sign and own value independently of the timed source."""
     for lang, local in (("js", "let"), ("lua", "local")):
         if lang not in images:
             continue
+        if stem == CHILD_PATHS[-1]:
+            verify_elision(q, work, lang)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]

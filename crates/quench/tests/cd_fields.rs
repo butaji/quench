@@ -848,6 +848,12 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_bound", include_str!("../../../quench-bench/primitives/cd/vector_bound.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_bound.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_bound.wat")),
+        ("vector_child_dead_loop", include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.wat")),
+        ("vector_child_advance", include_str!("../../../quench-bench/primitives/cd/vector_child_advance.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.wat")),
         ("vector_child_skip", include_str!("../../../quench-bench/primitives/cd/vector_child_skip.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_skip.wat")),
@@ -1058,6 +1064,11 @@ fn assigned_element_composes_with_receiver_increment() {
 #[test]
 fn forward_jump_preserves_only_the_selected_arm() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_child_skip.js");
+    let skipped = include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.js");
+    check_push(skipped, true);
+    check_push(&skipped.replace("while (j < 1) j = j + 1;",
+        "while (j < 1) { while (j < 1) j = j + 1; }"), true);
+    check_push(&skipped.replace("v.storage[1]", "v.storage[2]"), false);
     check_push(src, true);
     check_push(&src.replace("else return;", "else { console.log(1); return; }"), true);
     check_push(&src.replace("this.storage = {n: 10};", "{ console.log(1); this.storage = {n: 10}; }"), false);
