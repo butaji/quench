@@ -851,6 +851,9 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_child_dead_loop", include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.wat")),
+        ("vector_child_add", include_str!("../../../quench-bench/primitives/cd/vector_child_add.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_add.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_add.wat")),
         ("vector_child_chain", include_str!("../../../quench-bench/primitives/cd/vector_child_chain.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_chain.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_chain.wat")),
@@ -871,10 +874,12 @@ fn indexed_write_then_increment_across_depths() {
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
-            .replace("return 7", "return 21").replace("push(7)", "push(21)").replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
+            .replace("return 7", "return 21").replace("return 5", "return 19")
+            .replace("push(7)", "push(21)").replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
         let changed = wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
             .replace("(i32.load (local.get $v)) (i32.const 4)", "(i32.load (local.get $v)) (i32.const 16)")
-            .replace("(i32.const 7)", "(i32.const 21)");
+            .replace("(i32.const 7)", "(i32.const 21)")
+            .replace("(func $base (result i32) (i32.const 5))", "(func $base (result i32) (i32.const 19))");
         check_reduction(cap, "rekey_advance", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 234)]);
     });
 }
@@ -1099,5 +1104,18 @@ fn scalar_calls_compose_only_through_proven_targets() {
     check_push(&format!("function inner() {{return 7;}}\n{nested}"), true);
     check_push(&src.replace("return 7", "console.log(1); return 7"), false);
     check_push(&src.replace("return base()", "console.log(1); return base()"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn folded_arithmetic_keeps_the_producer_proof() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_add.js");
+    check_push(src, true);
+    check_push(&src.replace("return 5", "return 9").replace("base() + 2", "base() - 2"), true);
+    check_push(&src.replace("return 5", "console.log(1); return 5"), false);
+    check_push(&src.replace("return base()", "console.log(1); return base()"), false);
+    check_push(&src.replace("return 5", "return {valueOf() { console.log(1); return 5; }}"), false);
+    check_push(&src.replace("base() + 2", "base() + base() - 3"), true);
+    check_push(&src.replace("return 5", "return 2147483647"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }

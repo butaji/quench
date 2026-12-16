@@ -79,9 +79,9 @@ pub struct Body {
     /// The registers its rows name past the function's own: its inlined callees' windows and the scratch of its
     /// `instanceof`/`in` jumps, whose frame slots its recovery room covers (`LaneRecoverySpace::reaching`).
     pub scratch: usize,
-    /// Whether its inline-cache rows hold shape ids, which a shape compaction renumbers
-    /// (`LaneMethod::names_shapes`).
-    pub names_shapes: bool,
+    /// The shape ids its rows embed (`sites::named_shapes`), which a shape compaction renumbers
+    /// (`LaneMethod::names_shapes`, `OsrFacts::shape_dependencies`).
+    pub named_shapes: Box<[ShapeId]>,
     /// The run-time addresses the code names by symbol (`SymbolSite`), which a linked image's loader fills; none
     /// for a body built for this process.
     pub symbols: Box<[SymbolSite]>,

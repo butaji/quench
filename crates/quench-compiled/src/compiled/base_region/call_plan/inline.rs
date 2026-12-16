@@ -36,6 +36,7 @@ use super::super::decode::{
     Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
 };
 use super::super::callees::Feedback;
+use super::super::Reads;
 use super::{CallShape, Choice, DirectFacts, choose};
 use quench_bjit::numeric::Kind;
 use quench_runtime::bytecode::unfold;
@@ -68,6 +69,9 @@ pub struct Callee<'f> {
     /// The address and length of the closure's own capture slots (its environment's dense run), which
     /// the site's proof fixes with `identity`: a depth-0 capture read is a read of one slot's address.
     pub captures: (usize, usize),
+    /// The loads the callee's field cache sites prove (`Known::reads`): the callee is the caller program's, so its
+    /// sites are the program's, which its read and store rows take their inline-cache rows from.
+    pub reads: Reads<'f>,
 }
 
 /// The activations around a call being planned, and what is left of the stitch's budget.
@@ -191,12 +195,15 @@ fn admit(
     // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
     // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
     // A receiver read is a move of the call's `this` or a site read on it (`unfold`, `Emitter::field_row`).
+    // An instruction that returns its result is admitted by its computation, which the unfolding
+    // follows with that move and jump (`unfold::returns_result`).
     match callee.code.iter().find(|instruction| {
-        !quench_runtime::staged::meaning::stitchable(**instruction)
-            && !reads_plain_receiver(**instruction)
-            && !stores_plain_receiver(**instruction)
-            && !reads_plain_field(**instruction)
-            && !reads_plain_element(**instruction)
+        let computed = instruction.split_return().0;
+        !quench_runtime::staged::meaning::stitchable(computed)
+            && !reads_plain_receiver(computed)
+            && !stores_plain_receiver(computed)
+            && !reads_plain_field(computed)
+            && !reads_plain_element(computed)
     }) {
         Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
         None => Ok(()),

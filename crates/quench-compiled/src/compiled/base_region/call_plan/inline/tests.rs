@@ -111,6 +111,7 @@ fn callee<'f>(
         stable: None,
         captures: (0, 0),
         feedback: no_feedback(),
+        reads: None,
     }
 }
 
