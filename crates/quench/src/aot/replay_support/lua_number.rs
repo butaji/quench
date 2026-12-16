@@ -2,7 +2,8 @@
 //! white space around it and an optional sign. A decimal integer that fits 63 bits is exact; a hexadecimal integer
 //! wraps modulo 2^64, as Lua's does; a float takes its decimal or binary exponent. Any other text is no number. The
 //! support edges that answer `tonumber` (`quench_lua_number`, `quench_lua_number_or`) are defined here too.
-use super::string_text;
+use super::edges::string_text;
+use super::float_layout::power_of_two;
 use super::value_encoding::ValueLayout;
 
 /// The white space `isspace` admits around a numeral.
@@ -84,7 +85,7 @@ fn decimal(body: &[u8]) -> Option<f64> {
             return Some(value);
         }
     }
-    std::str::from_utf8(body).ok()?.parse().ok()
+    core::str::from_utf8(body).ok()?.parse().ok()
 }
 
 /// The value of a decimal integer, if it fits in an i64.
@@ -123,7 +124,7 @@ fn hex_value(byte: u8) -> u64 {
 fn scale(significand: f64, exponent: i64) -> f64 {
     let exponent = exponent.clamp(-4096, 4096) as i32;
     let half = exponent / 2;
-    significand * 2f64.powi(half) * 2f64.powi(exponent - half)
+    significand * power_of_two(half) * power_of_two(exponent - half)
 }
 
 /// The Number of the text `string` as a Lua numeral (`tonumber`), or nil (`MaybeNumber`'s `undefined` bits) where it
