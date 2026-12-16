@@ -830,6 +830,63 @@ fn vector_lookup_index_across_depths() {
 }
 
 #[test]
+fn wasm_local_loop_preserves_stack_counter_and_exit() {
+    use quench_runtime::bytecode::for_each_instruction_successor;
+    // The sum and final counter both escape. A back edge discards surplus
+    // operands, and the outer branch skips everything after the inner end.
+    let source = r#"(module
+        (func (export "reduce") (param $n i32) (result i32)
+            (local $i i32) (local $sum i32)
+            (local.set $i (i32.const 1))
+            (block $done
+                (loop $again
+                    (br_if $done (i32.gt_s (local.get $i) (i32.const 3)))
+                    (local.set $sum (i32.add (local.get $sum) (local.get $i)))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br $again)))
+            (i32.add (local.get $i) (local.get $sum))))"#;
+    for (wat, expected, back_edge) in [
+        (source.to_owned(), 10, false),
+        (source.replace("const 3", "const 0"), 1, false),
+        (source.replace("const 3", "const 5"), 21, true),
+        (source.replacen("const 1", "const 2147483647", 1)
+            .replace("gt_s", "lt_s").replace("const 3", "const 0"), -1, false),
+        (source.replacen("const 1", "const 3", 1)
+            .replace("gt_s", "lt_s").replace("get $i) (i32.const 3", "get $i) (i32.const 1")
+            .replace("i32.add (local.get $i) (i32.const 1", "i32.sub (local.get $i) (i32.const 1"), 6, false),
+        (source.replace("const 3", "const 2").replace("gt_s", "ge_u"), 3, false),
+        (source.replace("(i32.const 3)", "(local.get $n)"), 10, true),
+        (source.replace("(br $again)", "(i32.const 9) (br $again)"), 10, true),
+        (source.replace("(br $again))", "(br $again)) (local.set $sum (i32.const 9))"), 10, true),
+        (source.replace("(local.set $sum", "(local.set $i (i32.const 3)) (local.set $sum"), 7, true),
+    ] {
+        let buffer = wast::parser::ParseBuffer::new(&wat).unwrap();
+        let mut text = wast::parser::parse::<wast::Wat>(&buffer).unwrap();
+        let bytes = text.encode().unwrap();
+        let module = quench_wasm::Engine::new().compile(&bytes).unwrap();
+        let lowered = module.lower_shared_module().unwrap();
+        let mut found = false;
+        for (pc, ins) in lowered.residual().function(0).instructions().enumerate() {
+            for_each_instruction_successor(pc, ins, |next| found |= next <= pc);
+        }
+        assert_eq!(found, back_edge, "{wat}");
+        across_depths(|cap| { check_wasm(cap, &wat, "reduce", &[([3], expected)]); });
+    }
+}
+
+#[test]
+fn vector_return_across_depths() {
+    lookup!("vector_return", 1);
+    check_lookup(
+        "vector_return_loop",
+        include_str!("../../../quench-bench/primitives/cd/vector_return.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return_loop.wat"),
+        1,
+    );
+}
+
+#[test]
 fn vector_allocator_across_depths() {
     lookup!("vector_allocator_protected", 1);
     lookup!("vector_allocator", 1);

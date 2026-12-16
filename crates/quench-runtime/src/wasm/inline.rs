@@ -22,6 +22,7 @@
 //! makes, so only that pass reads it, and every read of a body or of a leaf
 //! it copies comes from the frontend's source again.
 
+mod bounded;
 mod built_leaves;
 mod callees;
 mod form_stream;
@@ -381,10 +382,11 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         form: &Form,
         sink: &mut Sink<'_, 'a>,
     ) -> Result<(), Diagnostic> {
+        let mut stream = bounded::Stream::default();
         match self.stream(self.rounds.len(), index, form, &mut |operator| {
-            sink(operator).map_err(Halt::Failed)
+            stream.push(operator, sink).map_err(Halt::Failed)
         }) {
-            Ok(()) | Err(Halt::Enough) => Ok(()),
+            Ok(()) | Err(Halt::Enough) => stream.flush(sink),
             Err(Halt::Failed(diagnostic)) => Err(diagnostic),
         }
     }

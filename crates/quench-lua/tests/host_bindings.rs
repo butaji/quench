@@ -93,3 +93,36 @@ fn pending_library_slots_keep_their_shared_environment_across_collections() {
         realm.call_rooted(check, global, &[]).unwrap();
     }
 }
+
+#[test]
+fn abstract_methods_are_own_mutable_fields_of_the_concrete_libraries() {
+    use std::fmt::Write;
+    let host = LuaHost::new("methods.lua", Vec::new());
+    let mut source = String::from(
+        r#"
+        local function check(name, key)
+            local lib = require(name)
+            assert(lib == _G[name])
+            local callback = rawget(lib, key)
+            assert(type(callback) == "function", key)
+            rawset(lib, key, false)
+            assert(lib[key] == false)
+            lib[key] = nil
+            assert(rawget(lib, key) == nil)
+            lib[key] = callback
+            assert(lib[key] == callback)
+        end
+        "#,
+    );
+    host.global_methods(&mut |name, key, _| {
+        writeln!(source, "check({name:?}, {key:?})").unwrap();
+    });
+    source.push_str(
+        r#"
+        assert(getmetatable("").__index == string)
+        assert(("abc"):sub(2) == "bc" and "3" + 4 == 7)
+        "#,
+    );
+    let program = quench_lua::compiler::compile_chunk(source.as_bytes(), "methods.lua").unwrap();
+    quench_runtime::Runtime::new_bare(host).execute_bare(&program).unwrap();
+}

@@ -412,7 +412,7 @@ impl<'a> NativeContext<'a> {
     ) -> Result<RootId, RootedError> {
         let result = self
             .vm
-            .create_embedding_record(null_prototype, names, values);
+            .create_embedding_record(null_prototype, names, values, &[]);
         self.completion(result)
     }
 
