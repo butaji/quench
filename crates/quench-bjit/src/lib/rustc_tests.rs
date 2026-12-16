@@ -189,3 +189,19 @@ fn copying_and_symbol_projection_share_hot_and_cold_offsets() {
     }
     assert_eq!(placed.into_starts(12), [20, 12]);
 }
+
+/// Treating an unboxed int as a tagged double folds every clz32 to 32
+/// and drops the input hole entirely. Both integer sources must stay live.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn clz32_keeps_its_unboxed_integer_operand() {
+    use library::{CLZ32, IMM, MEM, MEMINT};
+    for source in [MEMINT, IMM] {
+        let name = library::name((CLZ32, MEM, source, MEM, true));
+        let row = rustc::stencil(&name).expect("integer clz32 row");
+        let mut holes: Vec<_> = row.imm32.iter().map(|field| field.index).collect();
+        holes.sort_unstable();
+        holes.dedup();
+        assert_eq!(holes, [0, 1], "{name}");
+    }
+}
