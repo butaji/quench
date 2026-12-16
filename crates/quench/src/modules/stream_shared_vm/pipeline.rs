@@ -39,14 +39,7 @@ use quench_runtime::{RootId, RootedError};
 /// `pipeline(...streams, callback)`.
 pub(crate) fn pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let callback = arg(c, args, args.len().saturating_sub(1));
-    if !c.is_callable_rooted(callback)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
-            c,
-            callback,
-            "streams[stream.length - 1]",
-            "function",
-        )?);
-    }
+    super::super::util_shared_vm::validate_function(c, callback, "streams[stream.length - 1]")?;
     let streams = c.array_rooted(&args[..args.len() - 1])?;
     let undefined = c.undefined();
     run(c, streams, callback, undefined)

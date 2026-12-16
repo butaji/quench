@@ -348,11 +348,7 @@ pub(crate) fn from_json(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
         let parse = get(c, json, "parse")?;
         data = c.call_rooted(parse, json, &[data])?;
     }
-    if !c.is_array_rooted(data)? {
-        return Err(util_shared_vm::argument_type_error(
-            c, data, "data", "Array",
-        )?);
-    }
+    util_shared_vm::validate_array(c, data, "data")?;
     let entries = c.array_like_values_rooted(data)?;
     let mut parsed = Vec::with_capacity(entries.len());
     for entry in entries {

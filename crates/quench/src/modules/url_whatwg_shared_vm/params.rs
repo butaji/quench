@@ -435,11 +435,7 @@ pub(crate) fn for_each(
 ) -> Result<RootId, RootedError> {
     let list = this_list(c, this)?;
     let callback = arg(c, args, 0);
-    if !c.is_callable_rooted(callback)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, callback, "callback", "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, callback, "callback")?;
     let receiver = arg(c, args, 1);
     let mut index = 0;
     while index < pair_count(c, list)? {

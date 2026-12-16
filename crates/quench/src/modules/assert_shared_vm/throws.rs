@@ -16,11 +16,7 @@ pub(super) fn throws_family(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let function = arg(c, args, 0);
-    if !c.is_callable_rooted(function)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, function, "fn", "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, function, "fn")?;
     let undefined = c.undefined();
     let thrown = match c.call_rooted(function, undefined, &[]) {
         Ok(_) => None,

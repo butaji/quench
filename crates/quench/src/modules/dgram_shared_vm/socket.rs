@@ -60,11 +60,7 @@ fn socket_lookup(c: &mut Context<'_>, lookup: RootId) -> Result<RootId, RootedEr
         let dns = crate::host::shared_vm::commonjs::dns_module(c)?;
         return get(c, dns, "lookup");
     }
-    if !c.is_callable_rooted(lookup)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, lookup, "lookup", "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, lookup, "lookup")?;
     Ok(lookup)
 }
 

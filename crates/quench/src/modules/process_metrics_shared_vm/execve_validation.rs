@@ -20,11 +20,7 @@ pub(crate) fn public_execve(
     ensure_not_worker(c)?;
     let undefined = c.undefined();
     let path = args.first().copied().unwrap_or(undefined);
-    if c.string_text(path)?.is_none() {
-        return Err(util_shared_vm::argument_type_error(
-            c, path, "execPath", "string",
-        )?);
-    }
+    util_shared_vm::validate_string(c, path, "execPath")?;
     let arguments = execve_arguments(c, args.get(1).copied())?;
     validate_argument_strings(c, arguments)?;
     let environment = args.get(ENVIRONMENT_ARGUMENT).copied().unwrap_or(undefined);
@@ -56,11 +52,7 @@ fn execve_arguments(c: &mut Context<'_>, given: Option<RootId>) -> Result<RootId
         Some(arguments) => arguments,
         None => c.array_rooted(&[])?,
     };
-    if !c.is_array_rooted(arguments)? {
-        return Err(util_shared_vm::argument_type_error(
-            c, arguments, "args", "Array",
-        )?);
-    }
+    util_shared_vm::validate_array(c, arguments, "args")?;
     Ok(arguments)
 }
 

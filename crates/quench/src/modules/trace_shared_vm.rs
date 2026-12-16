@@ -84,14 +84,7 @@ fn string_array(
     array: RootId,
     validate: bool,
 ) -> Result<Vec<String>, RootedError> {
-    if !context.is_array_rooted(array)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            array,
-            "options.categories",
-            "Array",
-        )?);
-    }
+    super::util_shared_vm::validate_array(context, array, "options.categories")?;
     if validate {
         get(context, array, "length")?;
     }

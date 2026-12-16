@@ -204,14 +204,7 @@ fn spawn_file(
     receiver: RootId,
 ) -> Result<RootId, RootedError> {
     let file = property(context, options, "file")?;
-    if context.string_text(file)?.is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            context,
-            file,
-            "options.file",
-            "string",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_string(context, file, "options.file")?;
     set_checked(context, receiver, "spawnfile", file, CHILD_RESULT_OWNER)?;
     Ok(file)
 }
