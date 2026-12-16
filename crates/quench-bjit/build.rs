@@ -150,12 +150,7 @@ const VARIANTS: [(&str, Option<&str>); 2] =
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// Cargo watches the generator inputs. Each shard key binds their effects via
 /// parsed compiler arguments and the generated rows of that shard.
-const EXTRA_WATCHED: [&str; 4] = [
-    "supernodes.txt",
-    RUSTC_FLAGS_FILE,
-    supernodes::OPCODE_TABLE,
-    supernodes::FUSED_ROWS_SOURCE,
-];
+const EXTRA_WATCHED: [&str; 2] = [supernodes::LIST, RUSTC_FLAGS_FILE];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
 fn rustc_flags() -> Vec<String> {
@@ -298,10 +293,15 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
     parts
 }
 
-/// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
-/// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
-fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+/// Each generated file is written and bound to its family in the same pass.
+/// Only the fixed shard's empty includes are needed before discovery.
+fn project_shards(
+    out: &Path,
+    parts: &[Part<'_>],
+    inputs: &BTreeMap<Family, cache::Inputs>,
+) -> Vec<ShardPlan> {
     use std::fmt::Write;
+    let mut plans = Vec::with_capacity(parts.len());
     let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
@@ -312,15 +312,20 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
             }
             rows.push_str("}\n");
         }
-        let (calls, generated) = if part.needs.family == Family::Call {
-            (rows.as_str(), "")
-        } else {
-            ("", rows.as_str())
+        let generated = match part.needs.family {
+            Family::Call => ["", rows.as_str()],
+            _ => [rows.as_str(), ""],
         };
-        let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
-        build_write::write_if_changed(&instances, generated).unwrap();
-        build_write::write_if_changed(&call_rows, calls).unwrap();
+        let mut digest = inputs[&part.needs.family];
+        for (EnvFile(_, path), source) in generated_files(out, shard).into_iter().zip(generated) {
+            if shard != FIXED_ROWS_SHARD {
+                build_write::write_if_changed(&path, source).unwrap();
+            }
+            digest.field(&path, &cache::tokens(source.as_bytes()));
+        }
+        plans.push(ShardPlan { body: digest, needs: part.needs });
     }
+    plans
 }
 
 /// Finish the CPU-independent work and release the row catalog and source
@@ -330,24 +335,13 @@ fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
     let (listed, _) = supernodes::load(manifest_dir());
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
-    write_shard_files(out, &parts);
+    for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
+        build_write::write_if_changed(&path, "").unwrap();
+    }
     let mut files = cache::Sources::new();
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
-    let plans = parts
-        .iter()
-        .enumerate()
-        .map(|(shard, part)| {
-            let mut digest = inputs[&part.needs.family];
-            for EnvFile(_, path) in generated_files(out, shard) {
-                files.add(&mut digest, &path);
-            }
-            ShardPlan {
-                body: digest,
-                needs: part.needs,
-            }
-        })
-        .collect();
+    let plans = project_shards(out, &parts, &inputs);
     (linked, plans)
 }
 
@@ -373,7 +367,10 @@ fn family_inputs(
                     .unwrap_or_else(|| sources::watched(manifest_dir()))
             });
         }
-        let sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
+        let mut sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
+        for (_, path) in family.inactive_leaves() {
+            sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
+        }
         let mut digest = cache::Inputs::new();
         for source in sources.into_iter().chain(dependencies) {
             files.add(&mut digest, source);

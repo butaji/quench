@@ -157,7 +157,7 @@ pub struct VariantOutcome {
     pub compilation: Option<NativeCompilation>,
 }
 
-pub use quench_stack::verdict::Verdict;
+pub use quench_harness::verdict::Verdict;
 
 /// Aggregate result for one runner-selected batch or stage.
 #[derive(Debug, Default, PartialEq, Eq)]

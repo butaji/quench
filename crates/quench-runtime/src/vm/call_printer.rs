@@ -4,7 +4,6 @@
 //! descriptions before publication, so their error path needs no syntax frontend.
 
 use oxc_ast::ast::{CallExpression, Comment, Expression, NewExpression};
-use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser, config::TokensParserConfig};
 use oxc_span::SourceType;
 
@@ -345,7 +344,7 @@ fn parse_call_sites_in(
         comments: &parsed.program.comments,
         found,
     };
-    finder.visit_program(&parsed.program);
+    crate::compile::ast_visit::visit_program(&mut finder, &parsed.program);
     let mut found = finder.found;
     freeze_expressions(source, &parsed.tokens, &mut found);
     Ok((found, parsed.diagnostics.is_empty()))
@@ -374,16 +373,29 @@ impl CallFinder<'_> {
     }
 }
 
-impl<'a> Visit<'a> for CallFinder<'_> {
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        let offset = self.call_position(call);
-        self.observe(offset, false, &call.callee);
-        oxc_ast_visit::walk::walk_call_expression(self, call);
+impl<'a> crate::compile::ast_visit::AstVisitor<'a> for CallFinder<'_> {
+    fn interests(&self) -> crate::compile::ast_visit::AstInterests {
+        crate::compile::ast_visit::AstInterests::visit(&[
+            crate::compile::ast_visit::AstKind::CallExpression,
+            crate::compile::ast_visit::AstKind::NewExpression,
+        ])
     }
 
-    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+    fn visit_call_expression(
+        &mut self,
+        call: &CallExpression<'a>,
+    ) -> crate::compile::ast_visit::WalkControl {
+        let offset = self.call_position(call);
+        self.observe(offset, false, &call.callee);
+        crate::compile::ast_visit::WalkControl::Continue
+    }
+
+    fn visit_new_expression(
+        &mut self,
+        new: &NewExpression<'a>,
+    ) -> crate::compile::ast_visit::WalkControl {
         self.observe(new.span.start, true, &new.callee);
-        oxc_ast_visit::walk::walk_new_expression(self, new);
+        crate::compile::ast_visit::WalkControl::Continue
     }
 }
 #[cfg(test)]

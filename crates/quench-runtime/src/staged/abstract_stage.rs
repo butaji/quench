@@ -181,8 +181,14 @@ impl Abstract {
 
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
-    pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
+    /// Once all cells have escaped, joining another row cannot grow this fact. Leave its
+    /// effect projection unevaluated since the first request runs the staged interpreter.
+    pub(super) fn escape_by(&mut self, project: impl FnOnce() -> super::effects::Effects) {
         use quench_rows::Effects;
+        if self.bindings_escaped() {
+            return;
+        }
+        let effects = project();
         let all = effects.contains(Effects::CALLS_JS)
             || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
         if all {

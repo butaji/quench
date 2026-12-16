@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
-from tiers import TIERS
+from tiers import modes
 TABLE = os.path.join(ROOT, "crates", "quench-rows", "src", "cost_table.txt")
 QUENCH = "target/experiment/quench"
 
@@ -61,23 +61,23 @@ def product(*factors):
 class Micro:
     """One kind's measurement: program, quench mode and env, units per n, and deductions."""
 
-    def __init__(self, program, flags, env, units_per_n, deduct=()):
+    def __init__(self, program, mode, env, units_per_n, deduct=()):
         self.program = program
-        self.flags = flags
+        self.mode = mode
         self.env = env
         self.units_per_n = units_per_n  # kind-units one n adds, None until the trace is known
         self.deduct = deduct  # (kind, units of that kind per unit of this kind)
 
 
 MICROS = {
-    "InterpPerBytecode": Micro(P1, TIERS["no-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BasePerBytecode": Micro(P1, TIERS["b-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "AheadPerBytecode": Micro(P1, TIERS["u-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "InterpPerBytecode": Micro(P1, "no-jit", SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "BasePerBytecode": Micro(P1, "b-jit", SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "AheadPerBytecode": Micro(P1, "u-jit", SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
     # A u-jit body compiled without the mid-end: the wasm root-only mode (wasm_jit_modes.rs). Confirm the
     # root selection before trusting this row.
-    "QuickPerBytecode": Micro(P1, TIERS["u-jit"], dict(SYNC, QUENCH_DEV="wasm-root-only"),
+    "QuickPerBytecode": Micro(P1, "u-jit", dict(SYNC, QUENCH_DEV="wasm-root-only"),
                               product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BodyEntry": Micro(P14, TIERS["b-jit"], SYNC, P14_ENTRIES_PER_N,
+    "BodyEntry": Micro(P14, "b-jit", SYNC, P14_ENTRIES_PER_N,
                        deduct=(("BasePerBytecode", P14_BYTECODES_PER_ENTRY),)),
 }
 # Kinds with no micro program wired yet: RegionEntry, CompilePerIr, PlanPerIr, GuardRead, ProbeRead,
@@ -98,11 +98,12 @@ def parse_runs(args):
 
 def plan(out=sys.stdout):
     """The command lines that produce each run, for the user to execute."""
+    flags = dict(modes(QUENCH))
     for kind, micro in MICROS.items():
         env = " ".join(f"{k}={v}" for k, v in micro.env.items())
         for n in (LO, HI):
             cmd = f"{env} setarch -R valgrind --tool=callgrind --smc-check=all " \
-                  f"--callgrind-out-file={kind}.{n}.cg {QUENCH} {' '.join(micro.flags)} {micro.program} {n}"
+                  f"--callgrind-out-file={kind}.{n}.cg {QUENCH} {flags[micro.mode]} {micro.program} {n}"
             print(f"{kind}@{n}=... # {cmd.strip()}", file=out)
 
 
@@ -158,7 +159,7 @@ def rewrite(path, values):
     for line in lines:
         match = re.match(r"^([A-Za-z]+)(\s+)(\d+)(\s*)$", line)
         if match and match.group(1) in values:
-            line = f"{match.group(1)}{match.group(2)}{values[match.group(1)]}{match.group(4)}\n"
+            line = f"{match.group(1)}{match.group(2)}{values[match.group(1)]}{match.group(4)}"
         out.append(line)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as table:

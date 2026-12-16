@@ -3,7 +3,7 @@ use super::pending::observe_pending_fixtures;
 use super::*;
 use quench_harness::process::output_text;
 use quench_node_test::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
-use quench_stack::verdict::{Kind, Tally};
+use quench_harness::verdict::{Kind, Tally};
 use std::io::BufWriter;
 
 pub(super) fn run_all(

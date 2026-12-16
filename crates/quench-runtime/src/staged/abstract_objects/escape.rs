@@ -58,10 +58,42 @@ impl Abstract {
     /// only released records, so reading any value through it stays sound.
     #[cold]
     pub fn release(&mut self, values: impl IntoIterator<Item = Slot>) {
-        let mut work: Vec<Site> = values
+        let work = values
             .into_iter()
             .flat_map(|slot| self.reachable_sites(slot.value).iter().copied())
             .collect();
+        self.release_sites(work);
+    }
+
+    /// Project reads to their reachable sites before mutating the frame.
+    /// A partial read set is not evidence: replace it with all roots, including
+    /// the receiver, before publishing any callbacks.
+    #[cold]
+    pub(in crate::staged) fn release_reads(
+        &mut self,
+        frame: &AbstractFrame,
+        instruction: crate::bytecode::WideInstruction,
+    ) {
+        // The image of any read set in an empty allocation domain is empty.
+        // This is a property of the current solve, independent of guest data.
+        if self.sites.is_empty() {
+            return;
+        }
+        let mut roots = Vec::new();
+        let complete = crate::bytecode::unfold::visit_reads(instruction, &mut |register| {
+            roots.extend_from_slice(self.reachable_sites(frame.slot(register).value));
+        });
+        if complete {
+            self.release_sites(roots);
+        } else {
+            self.release(frame.slots.iter().copied().chain([frame.this]));
+        }
+    }
+
+    /// One transitive walk for every source of roots. Only the root projection
+    /// depends on the caller's iterator.
+    #[cold]
+    fn release_sites(&mut self, mut work: Vec<Site>) {
         while let Some(site) = work.pop() {
             if !self.objects.released.insert_growing(site as usize) {
                 continue;

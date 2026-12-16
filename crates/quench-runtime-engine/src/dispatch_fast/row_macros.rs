@@ -120,9 +120,7 @@ macro_rules! lane_return_value {
         let (cx, ip, value): (*mut LaneContext, Ip, Value) = ($cx, $ip, $value);
         let window = Registers(unsafe { vm(cx) }.lane_stack.plain.registers.get());
         if let Some((registers, next)) =
-            by_leaf!($leaf, |L| crate::dispatch_fast::lane_return_one_op::<L>(
-                cx, window, value
-            ))
+            (const { crate::dispatch_fast::select_return_one_op($leaf) })(cx, window, value)
         {
             next!(
                 cx,
@@ -135,10 +133,9 @@ macro_rules! lane_return_value {
                 }
             )
         }
-        if let Some(resumed) = by_leaf!(
-            $leaf,
-            |L| crate::dispatch_fast::complete_past_op_in_lane::<L>(cx, value)
-        ) {
+        if let Some(resumed) =
+            (const { crate::dispatch_fast::select_complete_past_op($leaf) })(cx, value)
+        {
             resume!(cx, resumed)
         }
         resume!(

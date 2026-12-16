@@ -3,6 +3,7 @@
 //! receiver across activations only with a unique identity or a proof
 //! that every read belongs to the current invocation.
 mod extent;
+mod inputs;
 use super::{Abstract, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, views};
 use crate::bytecode::{Register, WideInstruction, unfold};
 use crate::compile::liveness::{RegisterSet, transfer};
@@ -44,10 +45,19 @@ impl Solution {
         if (stage.bare.is_some() || stage.host_names.is_some()) && set.programs().count() == 1 {
             let entry = self.entry as u32;
             let (program, _) = set.function(entry);
+            if stage.bare.is_none() && stage.closed() && !stage.escaped()
+                && self.solved[self.entry].as_ref().is_some_and(|b| b.returned.ty == super::Type::UNDEFINED)
+            {
+                super::observers::discard_private(stage, program, set.context(entry), &mut self);
+                super::receivers::unread_defaults(stage, program, &mut self);
+            }
             place(stage, program, set.context(entry), &mut self);
+            super::payload::replace_borrowed(stage, set, &mut self.solved);
             super::tails::compose(stage, program, set.context(entry), &mut self);
+            super::sums::compose(stage, program, set.context(entry), &mut self);
             // Reductions consume the same composed target and argument window as Emit.
             super::reduction::shorten(stage, program, set.context(entry), &mut self);
+            inputs::place(stage, program, set.context(entry), &mut self);
         }
         self
     }
@@ -269,7 +279,7 @@ impl Parameter {
             let row = s.solved[index].as_mut().unwrap().before[at].as_mut().unwrap();
             row.effect = Some(Effect::Environment { slot, value: self.value, write });
         }
-        Some(ParameterHome::Cell)
+        Some(ParameterHome::Cell(slot))
     }
 
     /// A packed final argument has the same register provenance as an
@@ -295,7 +305,7 @@ impl Parameter {
                 Some(Supply::Copy((index, at))),
             (Row::LoadEnvLocal { slot: local, destination }, Some(Effect::Environment { slot, write: false, .. }))
                 if destination == arg && matches!(stage.bindings().homes.get(&(body.source, local)),
-                    Some(ParameterHome::Cell)) => Some(Supply::Borrow(slot)),
+                    Some(ParameterHome::Cell(_))) => Some(Supply::Borrow(slot)),
             _ => None,
         }
     }

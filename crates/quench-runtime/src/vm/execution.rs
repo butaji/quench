@@ -87,6 +87,13 @@ impl Vm {
         self.execute_in_realm(&program.into(), builtins::RealmScope::Complete, scripts, true)
     }
 
+    pub(crate) fn check_entry(&self, program: &ResidualProgram) -> Result<(), JsError> {
+        if program.functions.is_empty() {
+            return Err(JsError::validation("program has no entry function".into()));
+        }
+        self.check_execution_interrupt()
+    }
+
     /// Install and run the same program. The program store retains its own
     /// handle so continuations and host jobs can outlive this entry.
     pub(crate) fn execute_in_realm(
@@ -96,10 +103,7 @@ impl Vm {
         scripts: &[(&str, &str)],
         drain_jobs: bool,
     ) -> Result<Value, JsError> {
-        if program.functions.is_empty() {
-            return Err(JsError::validation("program has no entry function".into()));
-        }
-        self.check_execution_interrupt()?;
+        self.check_entry(program)?;
         self.initialize_shared(program, scope)?;
         for (source, name) in scripts {
             self.eval_script_source(program, source, name)?;
@@ -114,10 +118,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        if program.functions.is_empty() {
-            return Err(JsError::validation("program has no entry function".into()));
-        }
-        self.check_execution_interrupt()?;
+        self.check_entry(program)?;
         self.initialize(program)
     }
 

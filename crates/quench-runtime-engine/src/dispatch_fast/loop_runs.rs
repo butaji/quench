@@ -9,6 +9,10 @@ use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
 use crate::compiled::tier_policy::MAX_ENTRY_BACKOFF;
+use quench_runtime::vm::engine_types::Registers;
+
+/// The `needed` of a site no compile ever pays for: its backward jumps never reach it.
+const NEVER: u32 = u32::MAX;
 /// The entries passed untried after `declines` declined entries in a row.
 fn backoff(declines: u8) -> u32 {
     (1u32 << u32::from(declines).min(MAX_ENTRY_BACKOFF)) - 1
@@ -19,6 +23,15 @@ impl super::LoopSite {
     /// The bytecodes of one iteration, from the header to the backward jump.
     pub(crate) fn span(&self) -> u64 {
         u64::from(self.backedge - self.header + 1)
+    }
+
+    /// Work attributable to a body entry. The first region entry can start partway
+    /// through an activation. It earns credit for the region's own budget immediately,
+    /// but does not establish a repeatable trip count for compiling the whole body.
+    pub(crate) fn body_work(&self) -> u64 {
+        let tier = self.tier.borrow();
+        let trips = body_trips(Runs::measured(tier.runs()), tier.mean_trip());
+        trips.scaled(self.span()).get()
     }
 
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
@@ -62,28 +75,20 @@ impl super::LoopSite {
         true
     }
 
-    /// Stops entering native code once the entries cost more than the iterations they ran save.
-    /// The check is due only once the entries pass `settle_at`, the count the last check found the
-    /// spare covers: iterations only add, so until then every entry is repaid, and a run or decline
-    /// that cannot change the decision costs one compare.
+    /// Stops entering native code once its recent runs cost more than the iterations they ran save. The site is
+    /// weighed when its entries double (Lindy), past the prior's weight in entries (`prior_runs`), over the runs
+    /// since its last weighing: a loop whose runs stop paying (a value outgrew the region's representation, so
+    /// every run leaves at once) retires within a doubling, and a paying one costs a compare per run.
     fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
-        if entries <= tier.settle_at {
+        let (weighed, from) = tier.weighed;
+        if entries < self.tiers.loops.prior_runs.max(weighed.saturating_mul(2)) {
             return;
         }
-        // Past the prior's weight in entries, a site whose mean run does not repay its entry
-        // (`loop_model::trip_repays_entry`) leaves the loop to the interpreter.
-        if entries >= self.tiers.loops.prior_runs
-            && tier
-                .mean_trip()
-                .is_some_and(|trip| !loop_model::trip_repays_entry(self.tiers, self.span(), trip))
-        {
+        let trip = (tier.iterations() - from) / (entries - weighed);
+        tier.weighed = (entries, tier.iterations());
+        if !loop_model::trip_repays_entry(self.tiers, self.span(), trip) {
             self.entering.set(false);
-            return;
-        }
-        match loop_model::repaid_entries(self.tiers, self.span(), entries, tier.iterations()) {
-            Some(spare) => tier.settle_at = entries.saturating_add(spare),
-            None => self.entering.set(false),
         }
     }
 
@@ -121,44 +126,85 @@ impl super::LoopSite {
         true
     }
 
-    /// The warm-up part of `interprets`, as a loop site's backward jump row takes it: true, with the
-    /// same count `interprets` makes, while the site warms up; false, changing nothing, once warm,
-    /// where `interprets` decides.
+    /// The warm-up part of `interprets`, as a loop site's backward jump row takes it in the activation whose
+    /// registers are `frame`: true, with the same count `interprets` makes, while the site warms up; false,
+    /// changing nothing, once warm, where `interprets` decides.
     #[inline(always)]
-    pub(crate) fn warm_backedge(&self) -> bool {
+    pub(crate) fn warm_backedge(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken >= needed {
             return false;
         }
-        self.taken.set(taken + 1);
-        self.note_span_trips(Depth::Zero, 1);
+        self.count_warm_jump(taken, frame);
         true
     }
 
-    /// Whether the interpreter takes this backward jump: while the site warms up, and until the
-    /// model, weighing the compile where the count reaches `needed`, finds it pays.
+    /// Whether the interpreter takes this backward jump in the activation whose registers are `frame`: while the
+    /// site warms up, and until the model, weighing the compile where the count reaches `needed`, finds it pays.
     #[inline(always)]
-    pub(crate) fn interprets(&self) -> bool {
+    pub(crate) fn interprets(&self, frame: Registers) -> bool {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
-            self.taken.set(taken + 1);
-            self.note_span_trips(Depth::Zero, 1);
+            self.count_warm_jump(taken, frame);
             return true;
         }
         taken == needed && self.decide()
     }
 
-    /// The model's decision at the end of the count: a compile that needs more jumps to pay
-    /// raises `needed` to them and keeps interpreting; one that pays moves `taken` past it.
+    /// Counts one warm-up backward jump, in a new run of the loop where `frame` is another activation's.
+    #[inline(always)]
+    fn count_warm_jump(&self, taken: u32, frame: Registers) {
+        self.taken.set(taken + 1);
+        let frame = frame.0.addr();
+        if self.run_frame.get() != frame {
+            self.run_frame.set(frame);
+            self.runs.set(self.runs.get().saturating_add(1));
+        }
+        self.note_span_trips(Depth::Zero, 1);
+    }
+
+    /// What the warm-up has seen (`loop_model::Warmup`).
+    pub(crate) fn warmup(&self) -> loop_model::Warmup {
+        loop_model::Warmup { taken: self.taken.get(), runs: self.runs.get() }
+    }
+
+    /// Whether the model found that no compile of this loop ever pays (`Admission::Never`).
+    pub(crate) fn never_pays(&self) -> bool {
+        self.needed.get() == NEVER
+    }
+
+    /// The model's decision at the end of the count: a compile that pays moves `taken` past `needed`; one that
+    /// needs more jumps raises `needed` to them and keeps interpreting; one that never pays sets `needed` to `NEVER`.
     #[cold]
     fn decide(&self) -> bool {
         let taken = self.taken.get();
         self.taken.set(taken.saturating_add(1));
-        let required = loop_model::admission_taken(self.tiers, self.span());
-        if required <= taken {
-            return false;
-        }
-        self.needed.set(required);
+        let needed = match loop_model::admission(self.tiers, self.span(), self.warmup()) {
+            loop_model::Admission::Admit => return false,
+            loop_model::Admission::Wait(needed) => needed,
+            loop_model::Admission::Never => NEVER,
+        };
+        self.needed.set(needed);
         true
+    }
+}
+
+fn body_trips(samples: Runs, mean: Option<u64>) -> Runs {
+    match mean {
+        Some(trips) if samples > Runs::ONE => Runs::measured(trips),
+        _ => Runs::ONE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_partial_region_run_does_not_establish_body_work() {
+        assert_eq!(body_trips(Runs::ZERO, None), Runs::ONE);
+        assert_eq!(body_trips(Runs::ONE, Some(120)), Runs::ONE);
+        assert_eq!(body_trips(Runs::measured(2), Some(6)), Runs::measured(6));
+        assert_eq!(body_trips(Runs::measured(2), Some(0)), Runs::ZERO);
     }
 }

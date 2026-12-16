@@ -6,10 +6,9 @@
 # (a dense element read), and the `FUSED_ROWS` op it is an instance of (its own name where it is one). Each name must
 # be an opcode of the runtime's table (`quench-runtime/src/bytecode/opcode_rows.rs`).
 #
-# `pattern | record | feeds | first places | second places | evidence`: the miner's pattern text (`Pattern::render`),
-# the `FUSED_ROWS` record the pattern instantiates (`Row;Row`, a pair of `quench-runtime/src/staged/fused_rows.rs`,
-# whose rows are the labels' instance rows in order), the operands the first row's result may feed (`A`, `B`, or
-# `A,B`), the place sets of the two rows (names of `supernode_rules.rs`: VALUE_FIRST, INDEX_FIRST, VALUE_SECOND,
+# `pattern | feeds | first places | second places | evidence`: the miner's pattern text (`Pattern::render`),
+# the operands the first row's result may feed (`A`, `B`, or `A,B`), the place sets of the two rows
+# (names of `supernode_rules.rs`: VALUE_FIRST, INDEX_FIRST, VALUE_SECOND,
 # BRANCH_SECOND), and the evidence of the entry.
 opcode Binary value Binary
 opcode NumericAdd value Binary
@@ -19,10 +18,10 @@ opcode CountedLoopPrep branch CountedLoopPrep
 opcode CountedLoopStep branch CountedLoopStep
 opcode GetIndex index GetIndex
 
-NumericMultiply(*) ; NumericAdd(+) [0>1] | Binary;Binary | B | VALUE_FIRST | VALUE_SECOND | a + b * c: miner row for this pattern
-NumericAdd(+) ; NumericAdd(+) [0>1] | Binary;Binary | B | VALUE_FIRST | VALUE_SECOND | a + b + c: miner row for this pattern
-NumericMultiply(*) ; Binary(-) [0>1] | Binary;Binary | B | VALUE_FIRST | VALUE_SECOND | a - b * c: miner row for this pattern
-Binary(>>) ; Binary(&) [0>1] | Binary;Binary | B | VALUE_FIRST | VALUE_SECOND | (a >> b) & c: miner row for this pattern
-NumericAdd(+) ; JumpBinaryFalse(<) [0>1] | Binary;JumpBinaryFalse | A,B | VALUE_FIRST | BRANCH_SECOND | a + b < c branch: miner row for this pattern
-GetIndex ; NumericAdd(+) [0>1] | GetIndex;Binary | B | INDEX_FIRST | VALUE_SECOND | a + array[i]: miner row for this pattern
-GetIndex ; JumpBinaryFalse(<) [0>1] | GetIndex;JumpBinaryFalse | A,B | INDEX_FIRST | BRANCH_SECOND | array[i] < c branch: miner row for this pattern
+NumericMultiply(*) ; NumericAdd(+) [0>1] | B | VALUE_FIRST | VALUE_SECOND | a + b * c: miner row for this pattern
+NumericAdd(+) ; NumericAdd(+) [0>1] | B | VALUE_FIRST | VALUE_SECOND | a + b + c: miner row for this pattern
+NumericMultiply(*) ; Binary(-) [0>1] | B | VALUE_FIRST | VALUE_SECOND | a - b * c: miner row for this pattern
+Binary(>>) ; Binary(&) [0>1] | B | VALUE_FIRST | VALUE_SECOND | (a >> b) & c: miner row for this pattern
+NumericAdd(+) ; JumpBinaryFalse(<) [0>1] | A,B | VALUE_FIRST | BRANCH_SECOND | a + b < c branch: miner row for this pattern
+GetIndex ; NumericAdd(+) [0>1] | B | INDEX_FIRST | VALUE_SECOND | a + array[i]: miner row for this pattern
+GetIndex ; JumpBinaryFalse(<) [0>1] | A,B | INDEX_FIRST | BRANCH_SECOND | array[i] < c branch: miner row for this pattern

@@ -39,6 +39,15 @@ impl JumpEffect {
             Self::ControlOnly
         }
     }
+
+    /// Where a lane that leaves at this jump's taken edge resumes: the jump `record` itself, which replays it,
+    /// where it only selects a successor; its `target` where its row has written registers already.
+    pub fn resume<T>(self, record: T, target: T) -> T {
+        match self {
+            Self::ControlOnly => record,
+            Self::WritesRegisters => target,
+        }
+    }
 }
 
 #[test]

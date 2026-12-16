@@ -5,7 +5,6 @@ use crate::staged::CallKind;
 use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
 use super::*;
-use crate::Value;
 use crate::typed_ir::Type;
 
 /// A global-name step the host makes by the binding rules of the running activation
@@ -13,6 +12,8 @@ use crate::typed_ir::Type;
 /// binding's load and store.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GlobalName {
+    /// The closed host's immutable argument binding, including absent arguments.
+    Argument(u32),
     /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
     /// uninitialized binding).
     Load { atom: Atom, site: u16 },
@@ -282,15 +283,7 @@ fn undefined_receiver<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     receiver: Option<Register>,
 ) {
     if let Some(receiver) = receiver {
-        let undefined = Value::UNDEFINED;
-        let (word, fact) = frame.constant(
-            stage,
-            Constant {
-                value: undefined,
-                ty: Type::UNDEFINED,
-                string_index: None,
-            },
-        );
+        let (word, fact) = frame.constant(stage, Constant::UNDEFINED);
         frame.write(stage, receiver, word, fact);
     }
 }

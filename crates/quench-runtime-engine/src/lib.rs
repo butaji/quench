@@ -20,12 +20,11 @@ pub(crate) mod ahead_runner;
 mod build_id;
 // The compiled tiers live below the lane in their own crate; their modules keep their paths here.
 #[cfg(feature = "jit")]
-pub use quench_compiled::regexp_native;
-pub use quench_compiled::{
-    aot_image, compiled, compiled_ext_traits, compiled_prelude, js_compiled, lifted,
-    native_object, native_program, symbol_words,
+pub(crate) use quench_compiled::regexp_native;
+pub(crate) use quench_compiled::{
+    compiled, compiled_ext_traits, compiled_prelude, js_compiled, native_object, native_program,
 };
-pub mod dispatch_fast;
+pub(crate) mod dispatch_fast;
 pub(crate) mod engine_calls;
 pub(crate) mod engine_calls2;
 pub(crate) mod jit_routes;
@@ -57,7 +56,7 @@ pub(crate) mod test_oracle;
 #[allow(unused_imports)]
 pub(crate) mod engine_prelude {
     pub use crate::compiled_prelude::*;
-    pub use crate::dispatch_fast;
+    pub(crate) use crate::dispatch_fast;
     pub use crate::dispatch_fast::DispatchFastVm;
     pub use crate::dispatch_fast::DispatchFastVm2;
     pub use crate::dispatch_fast::DispatchFastVm3;

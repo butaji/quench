@@ -10,9 +10,9 @@ use super::super::*;
 use super::Step;
 use quench_runtime::staged::row_facts::{Reads, RowFacts};
 
-/// The most registers a step the helper makes writes: its result, and the `this` a name call
-/// defines beside its callee.
-pub const STEP_WRITES: usize = 2;
+/// The most registers a step the helper makes writes: its result, and beside it the `this` a name call defines
+/// beside its callee or the window a counted loop's step advances.
+pub const STEP_WRITES: usize = 1 + quench_runtime::bytecode::LOOP_WINDOW_LEN as usize;
 
 /// Whether `instruction` is made in place by `LaneHelper::Step`: no result flag but a numeric operator's local target,
 /// which the interpreter's step writes to the frame's local slot (`Vm::step`'s `numeric_local_target`) and defines no
@@ -295,43 +295,21 @@ fn lowering_of(
     }
 }
 
-/// Whether `instruction` at `pc` may jump backward, which only a row that polls the interrupt flag
-/// may do: a body polls before every row that branches back (`function::preludes`), a region only
-/// at its own backedge.
-fn branches_back(pc: u32, instruction: WideInstruction) -> bool {
-    instruction.op().control_flow_layout().jumps() && instruction.jump_target() <= pc
-}
-
 /// The row of an instruction at `pc` that has no numeric or heap row: a `Nop` is the jump to the
-/// next instruction, the rest their step. `polls` where a row before it polls the interrupt flag,
-/// as a body's do, so a step that jumps backward may be made in place. A helper step names the register it writes, and a fast
+/// next instruction, the rest their step; a step that jumps backward is made in place, after the poll every
+/// branch back takes (`function::preludes`). A helper step names the register it writes, and a fast
 /// arm the register it reads; an add row also names its transition and the atom it holds unnamed.
 pub fn decode_step(
     pc: u32,
     instruction: WideInstruction,
     known: Known,
-    (helpers, polls): (LaneHelpers, bool),
+    helpers: LaneHelpers,
 ) -> Decoded {
     let denoted = Denoted::of(instruction);
     if quench_runtime::staged::meaning_facts::is_nop_operation(denoted.operation.as_ref()) {
         Decoded::number(Kind::Jump, None, None, None, Some(pc + 1))
     } else {
-        lowered_row(pc, instruction, &denoted, known, (helpers, polls))
-    }
-}
-
-/// The lowering step of an instruction: a backward branch leaves where the region does not poll.
-fn lowering_step(
-    pc: u32,
-    instruction: WideInstruction,
-    denoted: &Denoted,
-    known: Known,
-    (helpers, polls): (LaneHelpers, bool),
-) -> Step {
-    if branches_back(pc, instruction) && !polls {
-        Step::Leave
-    } else {
-        lowering_of(instruction, denoted, known, helpers)
+        lowered_row(instruction, &denoted, known, helpers)
     }
 }
 
@@ -377,13 +355,12 @@ fn step_operands(
 /// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
 /// takes.
 fn lowered_row(
-    pc: u32,
     instruction: WideInstruction,
     denoted: &Denoted,
     known: Known,
-    (helpers, polls): (LaneHelpers, bool),
+    helpers: LaneHelpers,
 ) -> Decoded {
-    let step = lowering_step(pc, instruction, denoted, known, (helpers, polls));
+    let step = lowering_of(instruction, denoted, known, helpers);
     let helped = step.runs_helper();
     let mut written = instruction.written_registers().filter(|_| helped);
     let target = (helped && instruction.op().control_flow_layout().jumps())
@@ -398,7 +375,7 @@ fn lowered_row(
         a: read,
         b: right,
         base,
-        also: written.next(),
+        also: std::array::from_fn(|_| written.next()),
         add,
         atom: add.map(|_| instruction.atom_index()),
         packed,

@@ -2,20 +2,13 @@ use crate::compiled_ext_traits::*;
 use quench_emit::codegen::ir::{self};
 use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::tier_policy::{Loops, Priors};
+use crate::compiled::tier_policy::Priors;
 
 use crate::compiled::loop_model::*;
 use crate::compiled::tier_model::pricing;
-use quench_rows::cost::{Bytes, CostKind, DependencyClass, Ir, Runs, Unit, threshold};
+use quench_rows::cost::{ByteCost, Bytes, CostKind, DependencyClass, Ir, Runs, Unit, threshold};
 use quench_rows::depth::Depth;
-use quench_runtime::vm::tier_policy::{ASSUMED_LOOP_TRIP, TEST_PRIORS as PRIORS};
-
-const LOOPS: Loops = Loops {
-    warmup_taken: 64,
-    ir_per_bytecode: 8,
-    prior_runs: 100,
-    max_compilations: 8,
-};
+use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
 /// The entries a region of `span` ops must run at `trips` iterations each (the threshold, `cost::threshold`).
 fn region_runs(priors: &Priors, span: u64, trips: u64) -> Runs {
@@ -23,25 +16,37 @@ fn region_runs(priors: &Priors, span: u64, trips: u64) -> Runs {
     threshold(&table, &prices, Unit::region(span, Runs::measured(trips)), Depth::Zero, Depth::Stencil)
 }
 
+/// One run seen: its remaining iterations are a `remaining_divisor` share of those taken (Lindy), and the one
+/// entry that would run the region now. The site waits, doubling its jumps, until they repay the compile.
 #[test]
-fn a_region_pays_once_its_iterations_repay_the_threshold() {
-    // Entries at the assumed trip, each 8 iterations: required = R* x 8 x 4 remaining-divisor jumps, at least 64.
-    let entries = region_runs(&PRIORS, 10, ASSUMED_LOOP_TRIP).get();
-    assert_eq!(required_taken(&PRIORS, &LOOPS, 10), (entries * ASSUMED_LOOP_TRIP * 4).max(64) as u32);
-    assert!(keeps_entering(&PRIORS, 10, entries, entries * ASSUMED_LOOP_TRIP));
-    assert!(!keeps_entering(&PRIORS, 10, entries - 1, (entries - 1) * ASSUMED_LOOP_TRIP));
+fn a_single_run_is_admitted_once_its_remaining_iterations_repay_the_compile() {
+    let short = Warmup { taken: 64, runs: 1 };
+    assert_eq!(weigh_warmup(&PRIORS, 10, short), Admission::Wait(128));
+    let entries = region_runs(&PRIORS, 10, 1 << 20).get();
+    assert_eq!(entries, 1, "a run of 2^20 iterations repays its compile in one entry");
+    let long = Warmup { taken: 4 << 20, runs: 1 };
+    assert_eq!(weigh_warmup(&PRIORS, 10, long), Admission::Admit);
+}
+
+/// Many runs measured at a trip that repays no entry never pay: the site stops warming.
+#[test]
+fn measured_runs_too_short_to_repay_an_entry_never_pay() {
+    let short_runs = Warmup { taken: 2 * 64, runs: 64 };
+    assert_eq!(weigh_warmup(&PRIORS, 10, short_runs), Admission::Never);
+    let long_runs = Warmup { taken: 64 * 64, runs: 64 };
+    assert_ne!(weigh_warmup(&PRIORS, 10, long_runs), Admission::Never);
 }
 
 #[test]
-fn a_cheap_compile_asks_the_warm_up_alone() {
+fn a_cheap_compile_pays_after_the_warm_up() {
     let cheap = Priors {
         costs: PRIORS
             .costs
             .with_ir(CostKind::CompilePerOpStencil, Ir::ZERO)
-            .with_bytes(CostKind::BytesPerOpStencil, Bytes::measured(0)),
+            .with_bytes(ByteCost::BytesPerOpStencil, Bytes::measured(0)),
         ..PRIORS
     };
-    assert_eq!(required_taken(&cheap, &LOOPS, 10), LOOPS.warmup_taken);
+    assert_eq!(weigh_warmup(&cheap, 10, Warmup { taken: 64, runs: 1 }), Admission::Admit);
 }
 
 #[test]
@@ -51,17 +56,7 @@ fn a_loop_that_saves_nothing_is_never_compiled() {
         costs: PRIORS.costs.with_ir(CostKind::BasePerBytecode, interpreted),
         ..PRIORS
     };
-    assert_eq!(required_taken(&free, &LOOPS, 10), u32::MAX);
-}
-
-#[test]
-fn a_site_keeps_its_region_while_entries_reach_the_threshold_at_its_trip() {
-    let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    let entries = region_runs(&tiers.priors, 10, ASSUMED_LOOP_TRIP).get();
-    let iterations = entries * ASSUMED_LOOP_TRIP;
-    assert_eq!(repaid_entries(tiers, 10, entries - 1, iterations - ASSUMED_LOOP_TRIP), None);
-    assert_eq!(repaid_entries(tiers, 10, entries, iterations), Some(u64::MAX));
-    assert_eq!(repaid_entries(tiers, 10, 0, iterations), None);
+    assert_eq!(weigh_warmup(&free, 10, Warmup { taken: 1 << 20, runs: 2 }), Admission::Never);
 }
 
 #[test]
@@ -154,10 +149,10 @@ mod static_admission {
 fn interpreted_backedges_pay_for_the_first_region_before_a_native_run_exists() {
     use quench_runtime::vm::{engine_types::LoopMemo, memo_entry::Decided, tier_policy::STATIC_ROWS};
     for span in [4, 5, 10, 100] {
-        let taken = admission_taken(STATIC_ROWS, span);
-        assert_ne!(taken, u32::MAX);
+        let seen = Warmup { taken: 1 << 20, runs: 1 };
+        assert_eq!(admission(STATIC_ROWS, span, seen), Admission::Admit);
         assert!(matches!(
-            decide(STATIC_ROWS, LoopMemo::start(), span, LoopHistory::Backedges(taken)),
+            decide(STATIC_ROWS, LoopMemo::start(), span, LoopHistory::Backedges(seen)),
             Decided::Compile(_)
         ));
         assert!(matches!(

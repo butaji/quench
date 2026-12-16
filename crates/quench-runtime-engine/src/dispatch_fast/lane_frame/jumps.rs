@@ -98,6 +98,25 @@ macro_rules! row_jump_noted {
     };
 }
 
+/// A conditional loop site's own step (`row_jump_body`): continues at the following record where the jump falls
+/// through, leaves to the record's general step where its words do not decide it, and falls into the site's back
+/// edge where it is taken.
+macro_rules! loop_step_or_leave {
+    ($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {{
+        let Some(operation) = LaneFields::<OP>($i).decode() else {
+            sibling!(general_step_in_lane, $r, $ip, $view)
+        };
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>($cx, $r, $ip, $i, $view);
+        match step_row::<OP, _>(&mut read_stage($cx), &mut frame, operation) {
+            Step::Control(LaneControl::Edge(Edge::Target)) => {}
+            Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => {
+                next!($cx, $r, following($ip), Carried::past_result($view))
+            }
+            _ => sibling!(general_step_in_lane, $r, $ip, $view),
+        }
+    }};
+}
+
 /// The body of a comparison jump row (`row_jump`, and its twin `row_jump_noted`, which records nothing):
 /// `$notes` says whether the row notes its compare operands while its form is not yet settled.
 macro_rules! row_jump_body {
@@ -112,28 +131,45 @@ macro_rules! row_jump_body {
         // spent here, as the site's body does. Fuel out, or a site past its warm-up, leaves to that
         // body (`loop_jump_miss`), which spends the fuel and decides the site itself.
         if const { FLAG == FLAG_LOOP } {
+            // A conditional backward jump (Lua's `CountedLoopStep`) makes its own step first: only the jump it takes
+            // is the loop's back edge, and the site sees the header past that step, as the interpreter's own jump does.
+            if const { LaneFields::<OP>::OPCODE.control_flow_layout().falls_through() } {
+                loop_step_or_leave!(cx, r, ip, i, view);
+            }
             let site = i.loop_site();
-            if unsafe { (*cx).fuel } == 0 || !site.warm_backedge() {
+            if unsafe { (*cx).fuel } == 0 || !site.warm_backedge(r) {
                 sibling!(crate::dispatch_fast::loop_jump_miss, r, ip, view)
             }
             unsafe { (*cx).fuel -= 1 };
             let header = unsafe { ip.byte_offset(site.jump) };
             next!(cx, r, header, Carried::script_in(cx, view))
-        }
+        } else if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
+            // `instanceof` of two registers decides its steady case under the constructor's proof
+            // (`Vm::record_instanceof`, which calls nothing) before anything spills; any other case is the
+            // plain `instanceof` instance's, which runs the whole decision.
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(Register::from_raw(i.b & payload)), r.get(Register::from_raw(i.c & payload))) else {
+                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
+            };
+            if !holds {
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, JumpEffect::ControlOnly))
+            }
+            next!(cx, r, following(ip), view)
+        } else {
         // Field B fixes the truth rule for the record's lifetime. Leave an invalid field to
         // the ordinary decoder, which owns its default.
-        if const { LaneFields::<OP>::OPCODE.is_truthiness_jump() && FLAG == FLAG_UNREAD }
-            && let Some(flag) = quench_runtime::staged::Fields::boolean_field(
+        if const { LaneFields::<OP>::OPCODE.is_truthiness_jump() && FLAG == FLAG_UNREAD } {
+            if let Some(flag) = quench_runtime::staged::Fields::boolean_field(
                 LaneFields::<OP>(i), quench_runtime::bytecode::InstructionField::B,
-            )
-        {
-            let (row, proof) = proof::sites::prove_flag_row(
-                u32::from(flag),
-                lane_row!(row_jump; OP, BACKWARD, FLAG_SET),
-                lane_row!(row_jump; OP, BACKWARD, FLAG_CLEAR),
-            );
-            requicken(cx, ip, row, Why::quicken(proof));
-            sibling!(row.dispatch(), r, ip, view)
+            ) {
+                let (row, proof) = proof::sites::prove_flag_row(
+                    u32::from(flag),
+                    lane_row!(row_jump; OP, BACKWARD, FLAG_SET),
+                    lane_row!(row_jump; OP, BACKWARD, FLAG_CLEAR),
+                );
+                requicken(cx, ip, row, Why::quicken(proof));
+                sibling!(row.dispatch(), r, ip, view)
+            }
         }
         // A comparison jump's operator is a constant of its record: its first run moves the record to
         // the instance whose `FLAG` names the operator (`compare_jump_row`), where the comparison is a
@@ -172,35 +208,33 @@ macro_rules! row_jump_body {
                 sibling!(handler.dispatch(), r, ip, view)
             }
         }
-        // `instanceof` of two registers decides its steady case under the constructor's proof
-        // (`Vm::record_instanceof`, which calls nothing) before anything spills; any other case is the
-        // plain `instanceof` instance's, which runs the whole decision.
-        if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
-            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-            let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(Register::from_raw(i.b & payload)), r.get(Register::from_raw(i.c & payload))) else {
-                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
-            };
-            let negate = comparison_fields::<FLAG>(i).negate;
-            if holds != negate {
-                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, JumpEffect::ControlOnly))
-            }
-            next!(cx, r, following(ip), view)
-        }
         let result = if const { quench_runtime::staged::compare_jump(LaneFields::<OP>::OPCODE) } {
             project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
-                let notes = const { $notes && notes_compare_operands(OP, FLAG) };
-                let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, notes);
+                let mut operator = operator_frame::<OP, ACC_NONE>(
+                    cx,
+                    r,
+                    ip,
+                    view,
+                    const { $notes && notes_compare_operands(OP, FLAG) },
+                );
                 if const { matches!(compare_operands(FLAG), Some(true)) } {
                     operator.reads = operator.reads.with_immediate(Value::from_bits(i.mode));
                 }
                 operator.operands_int = const { proven_compare_flag(FLAG) };
-                let step = comparison_fields::<FLAG>(i).step(&mut read_stage(cx), &mut operator);
+                let step = (const { crate::dispatch_fast::lane_frame::select_compare_step::<FLAG>() })(
+                    i,
+                    cx,
+                    &mut operator,
+                );
                 // The staged row consumes its feedback slot only on a widened pair. Once
                 // settled, the twin skips observation entirely, including the tag reads.
-                if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
-                    && unsafe { proof::derivation::compare_settled(cx, ip) }
-                {
-                    requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
+                if const { $notes && notes_compare_operands(OP, FLAG) } {
+                    if operator.feedback.is_none()
+                        && !matches!(step, Step::Unresolved)
+                        && unsafe { proof::derivation::compare_settled(cx, ip) }
+                    {
+                        requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
+                    }
                 }
                 step
             })
@@ -217,6 +251,7 @@ macro_rules! row_jump_body {
             sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view)
         };
         resume!(cx, resumed)
+        }
     }}
 }
 
@@ -236,37 +271,5 @@ sharded_handler! { view_handler, row_jump_noted_shards, row_jump_noted_handler, 
     /// Numbers (`form_noted`): the same row, which records no operand feedback.
     pub(crate) fn row_jump_noted<OP: u16, BACKWARD: bool, FLAG: u8>(cx, r, ip, i, view) {
         row_jump_body!(false, cx, r, ip, i, view)
-    }
-}
-
-/// The installed instance fixes the comparison and any known operand tags.
-/// Only the initial, unformed record reads the operator from its instruction.
-#[inline(always)]
-fn comparison_fields<const FLAG: u8>(
-    i: &LaneInstruction,
-) -> quench_runtime::staged::op_kind::kind_types::CompareJumpFields {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    use quench_runtime::staged::Comparison;
-    let left = Operand(i.b);
-    let right = Operand(i.c);
-    let register = || Operand::new(Register, left.payload());
-    if let Some((strict, negated, null)) = const { test_flag(&NULLISH_TESTS, FLAG_COMPARE_NULLISH, FLAG) } {
-        use quench_runtime::ValueType::{Null, Undefined};
-        let expected = if null { Null } else { Undefined };
-        return Comparison::Nullish { expected, strict, negated }.when_false(register(), right);
-    }
-    if let Some((expected, negated)) = const { test_flag(&BOOLEAN_TESTS, FLAG_COMPARE_BOOLEAN, FLAG) } {
-        return Comparison::Boolean { expected, negated }.when_false(register(), right);
-    }
-    let comparison = match const { compare_flag(FLAG) } {
-        Some(code) => Comparison::of_operator(code),
-        None => Comparison::of_operator(u32::from(i.a)),
-    };
-    match const { compare_operands(FLAG) } {
-        Some(constant) => {
-            let kind = if constant { Constant } else { Register };
-            comparison.when_false(register(), Operand::new(kind, right.payload()))
-        }
-        None => comparison.when_false(left, right),
     }
 }

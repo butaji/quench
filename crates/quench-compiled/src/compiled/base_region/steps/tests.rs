@@ -137,7 +137,7 @@ fn lane_fixtures_use_the_generic_helper_only_for_residual_opcodes() {
             let function = program.function(index);
             for packed in &function.code {
                 let instruction = function.widened(*packed);
-                let row = decode_step(0, instruction, known(&program), (process, false));
+                let row = decode_step(0, instruction, known(&program), process);
                 if row.step == Some(Step::Helper) {
                     assert!(
                         RESIDUAL.contains(&instruction.op()) || !instruction.op().steps_in_lane(),
@@ -166,7 +166,7 @@ fn a_throw_is_the_raising_step_and_ends_the_run() {
         Step::Throw
     );
     assert_eq!(
-        decode_step(0, instruction(Op::Throw), known(&program), (process, false)).step,
+        decode_step(0, instruction(Op::Throw), known(&program), process).step,
         Some(Step::Throw)
     );
     assert!(
@@ -177,23 +177,14 @@ fn a_throw_is_the_raising_step_and_ends_the_run() {
     );
 }
 
-/// A conditional jump backward is a helper step where a row polls before it (a body's), and a
-/// leave where none does (a loop region's).
+/// A conditional jump backward is a helper step, in a loop region as in a body: the poll every branch back takes
+/// runs before it (`function::preludes`).
 #[test]
-fn a_backward_conditional_jump_is_a_helper_step_where_a_row_polls_before_it() {
+fn a_backward_conditional_jump_is_a_helper_step() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
-    let back = |polls| {
-        decode_step(
-            5,
-            instruction(Op::JumpBinaryFalse),
-            known(&program),
-            (process, polls),
-        )
-    };
-    assert_eq!(back(false).step, Some(Step::Leave));
-    let polled = back(true);
-    assert_eq!((polled.step, polled.target), (Some(Step::Helper), Some(0)));
+    let back = decode_step(5, instruction(Op::JumpBinaryFalse), known(&program), process);
+    assert_eq!((back.step, back.target), (Some(Step::Helper), Some(0)));
 }
 
 /// The opcode table, not a list here, says which operation raises: the throw alone.
@@ -264,7 +255,7 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
         0,
         WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)).raw(), 0, 0),
         known(&program),
-        (process, false),
+        process,
     );
     assert!(matches!(row.a, Some(Source::Register(2))) && row.base == Some(1) && row.dst.is_none());
 }
@@ -292,7 +283,7 @@ fn an_empty_array_has_a_fast_row_an_object_the_allocation_and_a_literal_the_help
         0,
         WideInstruction::new(Op::MakeArray, 1, 0, 0, 0),
         known(&program),
-        (process, false),
+        process,
     );
     assert!(row.dst == Some(1) && row.a.is_none() && row.b.is_none());
 }
@@ -353,7 +344,7 @@ fn nothing_in_the_lane_fixtures_is_refused() {
             let function = program.function(index);
             for packed in &function.code {
                 let instruction = function.widened(*packed);
-                let row = decode_step(0, instruction, known(&program), (process, false));
+                let row = decode_step(0, instruction, known(&program), process);
                 assert!(
                     row.step.is_some() || row.target.is_some(),
                     "{path:?}: {:?}",

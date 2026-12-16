@@ -84,46 +84,6 @@ impl ParallelShapeTrace<'_> {
     }
 }
 
-pub(super) fn chain_shape_attributes(
-    shapes: &[Shape],
-    shape: ShapeId,
-) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
-    // Both vectors are sized exactly: collections call this for every rooted shape.
-    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id.index()].parent());
-    let mut chain = Vec::with_capacity(ancestors().count());
-    chain.extend(ancestors());
-    chain.reverse();
-
-    let mut entries = Vec::with_capacity(shapes[shape.index()].storage_len());
-    for id in chain {
-        match shapes[id.index()].transition {
-            ShapeTransition::Add {
-                key, attributes, ..
-            } => {
-                entries.push(Some((key, attributes.shape())));
-            }
-            ShapeTransition::Delete { slot, .. } => {
-                if let Some(entry) = entries.get_mut(slot as usize) {
-                    *entry = None;
-                }
-            }
-            ShapeTransition::Descriptor { slot, attributes } => {
-                if let Some(Some((_, current))) = entries.get_mut(slot as usize) {
-                    *current = attributes;
-                }
-            }
-            ShapeTransition::Vacant => entries.push(None),
-            ShapeTransition::Root
-            | ShapeTransition::FunctionName { .. }
-            | ShapeTransition::FunctionNameReconfigured
-            | ShapeTransition::FunctionLengthReconfigured
-            | ShapeTransition::Constructed { .. }
-            | ShapeTransition::Dictionary { .. } => {}
-        }
-    }
-    entries
-}
-
 fn append_shape_roots(
     shapes: &[Shape],
     accessors: &[ShapeAccessors],

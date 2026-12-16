@@ -79,6 +79,9 @@ mod numeric_frame;
 #[path = "lane_frame/property_frame.rs"]
 mod property_frame;
 pub(crate) use fields::*;
+#[path = "lane_frame/row_select.rs"]
+mod row_select;
+use row_select::{select_decode, select_step_row};
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
@@ -100,6 +103,9 @@ pub(crate) use row_handlers::*;
 #[path = "lane_frame/jumps.rs"]
 mod jumps;
 pub(crate) use jumps::*;
+#[path = "lane_frame/jump_compare.rs"]
+mod jump_compare;
+pub(crate) use jump_compare::select_compare_step;
 #[path = "lane_frame/property_misses.rs"]
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
@@ -154,6 +160,9 @@ pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
     ORDINARY.iter().any(|row| row.handler() == i.handler())
 }
 
+#[path = "generated_row_slow.rs"]
+mod generated_row_slow;
+pub(crate) use generated_row_slow::{field_read_slow_row, typed_key_store_misses, typed_nil_store};
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;
@@ -400,7 +409,7 @@ pub(crate) use suspends::*;
 pub(crate) mod fused;
 pub(crate) use fused::fused_row;
 #[cfg(feature = "lane")]
-pub(crate) use fused::{fuse_chains, fuse_rows};
+pub(crate) use fused::{chain_closes_at, fuse_chains, fuse_rows};
 
 // `generated_row`'s body, once per shard (`row_shard`).
 /// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,

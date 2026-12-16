@@ -12,6 +12,8 @@ mod readers;
 use prepared::Solution;
 mod closed;
 mod reduction;
+mod sums;
+pub use sums::ExactSum;
 pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;
@@ -24,6 +26,7 @@ mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
 mod observers;
+mod receivers;
 mod worklist;
 pub(super) use readers::{Location, Readers};
 

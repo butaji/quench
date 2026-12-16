@@ -281,20 +281,36 @@ struct InitializerReferences<'a> {
     activation_bound: bool,
 }
 
-impl<'a> oxc_ast_visit::Visit<'a> for InitializerReferences<'a> {
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+impl<'a> super::ast_visit::AstVisitor<'a> for InitializerReferences<'a> {
+    fn interests(&self) -> super::ast_visit::AstInterests {
+        super::ast_visit::AstInterests::visit(&[
+            super::ast_visit::AstKind::IdentifierReference,
+            super::ast_visit::AstKind::NewTarget,
+            super::ast_visit::AstKind::CallExpression,
+        ])
+    }
+
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> super::ast_visit::WalkControl {
         self.names.push(identifier.name.as_str());
+        super::ast_visit::WalkControl::Continue
     }
 
-    fn visit_new_target(&mut self, _: &oxc_ast::ast::NewTarget) {
+    fn visit_new_target(&mut self, _: &oxc_ast::ast::NewTarget) -> super::ast_visit::WalkControl {
         self.activation_bound = true;
+        super::ast_visit::WalkControl::Continue
     }
 
-    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+    fn visit_call_expression(
+        &mut self,
+        call: &oxc_ast::ast::CallExpression<'a>,
+    ) -> super::ast_visit::WalkControl {
         if super::early::is_direct_eval_call(call) {
             self.activation_bound = true;
         }
-        oxc_ast_visit::walk::walk_call_expression(self, call);
+        super::ast_visit::WalkControl::Continue
     }
 }
 
@@ -306,9 +322,8 @@ impl FunctionCompiler<'_, '_> {
     /// direct `eval` see the activation; an initializer can name neither `arguments` nor
     /// `await` or `yield` (early errors).
     fn initializer_inlines(&mut self, initializer: &Expression<'_>) -> bool {
-        use oxc_ast_visit::Visit;
         let mut references = InitializerReferences::default();
-        references.visit_expression(initializer);
+        super::ast_visit::visit_expression(&mut references, initializer);
         // A name a function initializer binds as a parameter resolves inside it, to that
         // parameter or an inner shadow, never to the constructor's binding.
         let own = function_parameter_names(initializer);

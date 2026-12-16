@@ -56,7 +56,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         stage: &mut Emit<'_, '_>,
         constant: staged::Constant,
     ) -> (ir::Value, Rep) {
-        if let Some(index) = constant.string_index {
+        if let Some(index) = constant.string_index() {
             if let Some(address) = self.homes.string_address(stage.builder, index) {
                 return (address, Rep::Word);
             }

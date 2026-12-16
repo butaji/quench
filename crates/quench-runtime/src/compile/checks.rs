@@ -4,11 +4,11 @@
 //! order the compiler reports them in; a caller reads each finding in its own order.
 
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
 
 use super::annex_b_targets::call_target;
+use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 
 /// The passes one walk serves. A pass whose flag is off records nothing, and a walk runs only
 /// when some pass is on.
@@ -67,7 +67,7 @@ pub(super) fn walk(program: &Program<'_>, passes: Passes) -> Findings {
         callables: 0,
         findings: Findings::default(),
     };
-    visitor.visit_program(program);
+    visitor.exhausted |= ast_visit::visit_program(&mut visitor, program);
     visitor.findings.stack_exhausted = visitor.exhausted;
     visitor.findings
 }
@@ -86,9 +86,9 @@ struct Walk {
 impl Walk {
     /// Visits one level deeper, unless the budget is spent. Once spent, nothing below is walked:
     /// the caller reports exhaustion and no other finding is read.
-    fn descend(&mut self, visit: impl FnOnce(&mut Self)) {
+    fn descend(&mut self, visit: impl FnOnce(&mut Self) -> bool) -> WalkControl {
         if self.exhausted {
-            return;
+            return WalkControl::Stop;
         }
         let depth = self.depth;
         if self
@@ -97,11 +97,12 @@ impl Walk {
             .is_some_and(|budget| !budget.admits(depth))
         {
             self.exhausted = true;
-            return;
+            return WalkControl::Stop;
         }
         self.depth += 1;
-        visit(self);
+        self.exhausted |= visit(self);
         self.depth -= 1;
+        WalkControl::stop_or_skip(self.exhausted)
     }
 
     fn decorated(&mut self, decorators: &[Decorator<'_>], span: Span) {
@@ -113,68 +114,110 @@ impl Walk {
     }
 }
 
-impl<'a> Visit<'a> for Walk {
-    fn visit_expression(&mut self, expression: &Expression<'a>) {
-        self.descend(|this| walk::walk_expression(this, expression));
+impl<'a> AstVisitor<'a> for Walk {
+    fn interests(&self) -> AstInterests {
+        let mut mask = AstMask::EMPTY;
+        if self.budget.is_some() {
+            mask = mask.or(AstMask::of(&[
+                AstKind::Expression,
+                AstKind::Statement,
+                AstKind::BindingPattern,
+                AstKind::AssignmentTarget,
+            ]));
+        }
+        if self.passes.decorators {
+            mask = mask.or(AstMask::of(&[
+                AstKind::FormalParameter,
+                AstKind::Class,
+                AstKind::PropertyDefinition,
+                AstKind::AccessorProperty,
+                AstKind::MethodDefinition,
+            ]));
+        }
+        if self.passes.eval_return {
+            mask = mask.or(AstMask::of(&[
+                AstKind::ReturnStatement,
+                AstKind::Function,
+                AstKind::ArrowFunctionExpression,
+            ]));
+        }
+        if self.passes.targets {
+            mask = mask.or(AstMask::of(&[
+                AstKind::AssignmentExpression,
+                AstKind::AssignmentTargetMaybeDefault,
+                AstKind::AssignmentTargetRest,
+            ]));
+        }
+        AstInterests {
+            visit: mask,
+            skip: AstMask::EMPTY,
+            stop: AstMask::EMPTY,
+        }
     }
 
-    fn visit_statement(&mut self, statement: &Statement<'a>) {
-        self.descend(|this| walk::walk_statement(this, statement));
+    fn visit_expression(&mut self, expression: &Expression<'a>) -> WalkControl {
+        self.descend(|this| ast_visit::walk_expression(this, expression))
     }
 
-    fn visit_binding_pattern(&mut self, pattern: &BindingPattern<'a>) {
-        self.descend(|this| walk::walk_binding_pattern(this, pattern));
+    fn visit_statement(&mut self, statement: &Statement<'a>) -> WalkControl {
+        self.descend(|this| ast_visit::walk_statement(this, statement))
     }
 
-    fn visit_assignment_target(&mut self, target: &AssignmentTarget<'a>) {
-        self.descend(|this| walk::walk_assignment_target(this, target));
+    fn visit_binding_pattern(&mut self, pattern: &BindingPattern<'a>) -> WalkControl {
+        self.descend(|this| ast_visit::walk_binding_pattern(this, pattern))
     }
 
-    fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) {
+    fn visit_assignment_target(&mut self, target: &AssignmentTarget<'a>) -> WalkControl {
+        self.descend(|this| ast_visit::walk_assignment_target(this, target))
+    }
+
+    fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) -> WalkControl {
         self.decorated(&parameter.decorators, parameter.span);
-        walk::walk_formal_parameter(self, parameter);
+        WalkControl::Continue
     }
 
-    fn visit_class(&mut self, class: &Class<'a>) {
+    fn visit_class(&mut self, class: &Class<'a>) -> WalkControl {
         self.decorated(&class.decorators, class.span);
-        walk::walk_class(self, class);
+        WalkControl::Continue
     }
 
-    fn visit_property_definition(&mut self, property: &PropertyDefinition<'a>) {
+    fn visit_property_definition(&mut self, property: &PropertyDefinition<'a>) -> WalkControl {
         self.decorated(&property.decorators, property.span);
-        walk::walk_property_definition(self, property);
+        WalkControl::Continue
     }
 
-    fn visit_accessor_property(&mut self, accessor: &AccessorProperty<'a>) {
+    fn visit_accessor_property(&mut self, accessor: &AccessorProperty<'a>) -> WalkControl {
         self.decorated(&accessor.decorators, accessor.span);
-        walk::walk_accessor_property(self, accessor);
+        WalkControl::Continue
     }
 
-    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
+    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) -> WalkControl {
         self.decorated(&method.decorators, method.span);
-        walk::walk_method_definition(self, method);
+        WalkControl::Continue
     }
 
-    fn visit_return_statement(&mut self, statement: &ReturnStatement<'a>) {
+    fn visit_return_statement(&mut self, statement: &ReturnStatement<'a>) -> WalkControl {
         if self.passes.eval_return && self.callables == 0 {
             self.findings.eval_return.get_or_insert(statement.span);
         }
-        walk::walk_return_statement(self, statement);
+        WalkControl::Continue
     }
 
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) -> WalkControl {
         self.callables += 1;
-        walk::walk_function(self, function, flags);
+        self.exhausted |= ast_visit::walk_function(self, function, flags);
         self.callables -= 1;
+        WalkControl::stop_or_skip(self.exhausted)
     }
 
-    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
+    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) -> WalkControl {
         self.callables += 1;
-        walk::walk_arrow_function_expression(self, arrow);
+        self.exhausted |= ast_visit::walk_arrow_function_expression(self, arrow);
         self.callables -= 1;
+        WalkControl::stop_or_skip(self.exhausted)
     }
 
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
+    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) -> WalkControl {
         if self.passes.targets
             && assignment.operator.is_logical()
             && assignment
@@ -187,10 +230,13 @@ impl<'a> Visit<'a> for Walk {
                 .invalid_target
                 .get_or_insert_with(|| assignment.left.span());
         }
-        walk::walk_assignment_expression(self, assignment);
+        WalkControl::Continue
     }
 
-    fn visit_assignment_target_maybe_default(&mut self, target: &AssignmentTargetMaybeDefault<'a>) {
+    fn visit_assignment_target_maybe_default(
+        &mut self,
+        target: &AssignmentTargetMaybeDefault<'a>,
+    ) -> WalkControl {
         if self.passes.targets {
             let binding = match target {
                 AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => {
@@ -207,10 +253,10 @@ impl<'a> Visit<'a> for Walk {
                     .get_or_insert_with(|| call.span());
             }
         }
-        walk::walk_assignment_target_maybe_default(self, target);
+        WalkControl::Continue
     }
 
-    fn visit_assignment_target_rest(&mut self, rest: &AssignmentTargetRest<'a>) {
+    fn visit_assignment_target_rest(&mut self, rest: &AssignmentTargetRest<'a>) -> WalkControl {
         if self.passes.targets
             && let Some(call) = rest
                 .target
@@ -221,6 +267,6 @@ impl<'a> Visit<'a> for Walk {
                 .invalid_target
                 .get_or_insert_with(|| call.span());
         }
-        walk::walk_assignment_target_rest(self, rest);
+        WalkControl::Continue
     }
 }

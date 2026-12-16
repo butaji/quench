@@ -147,6 +147,12 @@ macro_rules! catalog {
     JUMP_WATCH twin: none("watched jump; no kernel isolates it"),
     /// Polls the interrupt flag and continues: the guard a conditional branch back passes first.
     POLL twin: kernel(empty),
+    /// `POLL` that also counts the edge in the loop entry record, as `JUMP_POLL` does: the guard a loop region's
+    /// conditional branch back passes first.
+    POLL_COUNT twin: kernel(empty),
+    /// A counted loop's step over its window (`counted_loop::integer_advance`): back to the head while the count
+    /// runs, on past the loop at its end.
+    COUNTED_STEP twin: none("counted loop step; its loop body's rows measure it"),
     /// Branches to the taken successor when the first operand is truthy, or falsy (`JUMP_FALSE`).
     JUMP_TRUE twin: kernel(truthy_int),
     JUMP_FALSE twin: kernel(truthy_int),

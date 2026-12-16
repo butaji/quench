@@ -367,7 +367,7 @@ pub fn native_bits(native: Native, left: u128, right: u128) -> u128 {
 
 /// The bits of operator `selector` on `left` and `right` by its kernel, the scalar in the low bits
 /// where its result is one.
-#[inline(always)]
+#[cfg_attr(any(stencil_build, not(quench_unoptimized)), inline(always))]
 pub fn kernel_bits(selector: u32, left: u128, right: Option<u128>) -> u128 {
     // Validation admitted the selector, so its operator names a table entry and its lane is in
     // range; a lane immediate that reaches here as a row hole is taken as given, so no check

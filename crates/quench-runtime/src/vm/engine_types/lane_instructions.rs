@@ -357,21 +357,13 @@ impl<T: Copy> Slot<T> {
     }
 }
 
-/// The bits a loop site's address spans: the record keeps its low 16 bits in `a`, the next in `b`,
-/// the next in `c`, and the rest must be zero (`set_loop_site`).
-pub const LOOP_SITE_B_SHIFT: u32 = 16;
-pub const LOOP_SITE_C_SHIFT: u32 = 32;
-
 impl LaneInstruction {
-    /// The loop site of a loop's backward jump record (`set_loop_site`): its address, split over
-    /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
+    /// The loop site of a loop's backward jump record (`set_loop_site`): its address, in `mode`, which no jump row
+    /// that can close a loop reads, so the record keeps its operands and its distance for its own step.
     #[inline(always)]
     pub fn loop_site(&self) -> &LoopSite {
-        let address = u64::from(self.a)
-            | u64::from(self.b) << LOOP_SITE_B_SHIFT
-            | u64::from(self.c) << LOOP_SITE_C_SHIFT;
         // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
-        unsafe { &*(address as usize as *const LoopSite) }
+        unsafe { &*(self.mode as usize as *const LoopSite) }
     }
 }
 

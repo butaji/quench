@@ -88,6 +88,7 @@ indexmap = "2"
 bumpalo = { version = "3", features = ["collections", "allocator-api2"] }
 crossbeam-epoch = "0.9"
 either = "1"
+bitflags = { version = "2", features = ["std"] }
 
 [build-dependencies]
 # Feature pin, not used by build.rs: quench's proc-macros enable syn "visit-mut", and

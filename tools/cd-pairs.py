@@ -16,10 +16,12 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", "vector_own")
 
 
 def cases(stem, full=True):
+    if stem == "vector_own":
+        return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
         # Each fresh receiver contributes (n-i)+(n+i) on three calls.
         rounds = 18000 if full else 18
@@ -54,9 +56,13 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem == "nested":
-        # These controls allocate records. JS prints its result as a Number.
-        allowed = allowed | {"quench_arena_allocate"}
+    if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
+        # A fresh receiver used only for its own scalar field needs no runtime storage.
+        if source.stem == "vector_own":
+            if reachable_edges(report):
+                raise RuntimeError((source, "unexpected residual constructor call"))
+        else:
+            allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
             allowed = allowed | {"quench_line_number"}
     extra = {edge for f in functions for edge in f["support_edges"]} - allowed
@@ -97,7 +103,7 @@ def short_source(work, stem, lang):
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
     text = source.read_text()
-    if stem == "nested":
+    if stem in ("nested", "vector_own"):
         text = text.replace("18000", "18")
     else:
         text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")
@@ -162,6 +168,10 @@ def verify_guard_bounds(q, work, images, stem):
 
 def verify_nested(q, work, images):
     """Weight the first callback twice so a wrong forwarded index cannot cancel."""
+    if "js" in images:
+        # An empty JS string is false even though the argument exists.
+        for args, n in ((("",), 3), (("run", "", "x"), 9), (("run", "x", ""), 0)):
+            checked([images["js"], *args], f"{3 * n * (n + 1)}\n")
     directory = work / "nested-weighted"
     directory.mkdir()
     for lang in images:
@@ -174,6 +184,28 @@ def verify_nested(q, work, images):
             raise RuntimeError((image, reason))
         for args, n in (((), 3), (("run",), 9), (("run", "empty"), 0), (("run", "full", "rounds"), 37)):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
+
+
+def verify_vector_own(q, work, images):
+    """Vary the accumulator register, sign and own value independently of the timed source."""
+    for lang, local in (("js", "let"), ("lua", "local")):
+        if lang not in images:
+            continue
+        name = f"vector_own.{lang}"
+        source = (FIXTURES / name).read_text()
+        for case, own, seed in (("shift", 1, 0), ("zero", 0, 31), ("positive", 7, 13), ("negative", -3, 15)):
+            directory = work / f"vector-{lang}-{case}"
+            directory.mkdir()
+            padding = f"{local} pad = 2;\n" if case == "shift" else ""
+            text = source.replace("first_idx = 1", f"first_idx = {own}")
+            text = text.replace(f"{local} total = 0", f"{padding}{local} total = {seed}")
+            (directory / name).write_text(text)
+            image = directory / "vector"
+            seconds, reason = build(q, "vector_own", lang, image, directory)
+            if seconds is None:
+                raise RuntimeError((image, reason))
+            for args, count in cases("vector_own"):
+                checked([image, *args], f"{seed + own * int(count)}\n")
 
 
 def verify(q, stem, images, work, full, modes):
@@ -208,6 +240,8 @@ def verify(q, stem, images, work, full, modes):
         verify_xor_remainders(q, work, images)
     if stem == "nested":
         verify_nested(q, work, images)
+    if stem == "vector_own":
+        verify_vector_own(q, work, images)
     if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)
     return failures
@@ -336,6 +370,9 @@ def main():
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
+    # Generated .js twins inherit the same module semantics as their originals.
+    module_type = json.loads((ROOT / "package.json").read_text())["type"]
+    (args.work / "package.json").write_text(json.dumps({"type": module_type}))
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):

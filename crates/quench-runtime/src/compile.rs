@@ -56,59 +56,7 @@ fn plain_local_form(op: Op) -> Option<Op> {
     }
 }
 
-/// The three boundary overrides of a `Visit` that stops at nested functions, arrows and classes:
-/// each sets `$field` to `$value` and does not walk the nested scope.
-macro_rules! stop_at_nested_scopes {
-    (functions) => {
-        fn visit_function(&mut self, _: &oxc_ast::ast::Function<'a>, _: oxc_syntax::scope::ScopeFlags) {}
-    };
-    (functions_and_arrows) => {
-        stop_at_nested_scopes!(functions);
-        fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {}
-    };
-    (arrows_and_classes) => {
-        fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {}
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {}
-    };
-    ($field:tt = $value:expr) => {
-        fn visit_function(
-            &mut self,
-            _: &oxc_ast::ast::Function<'a>,
-            _: oxc_syntax::scope::ScopeFlags,
-        ) {
-            self.$field = $value;
-        }
-        fn visit_arrow_function_expression(
-            &mut self,
-            _: &oxc_ast::ast::ArrowFunctionExpression<'a>,
-        ) {
-            self.$field = $value;
-        }
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-            self.$field = $value;
-        }
-    };
-}
-
-/// A boolean `Visit` finder `$name(bool)`: each listed node visit ORs its condition into the flag
-/// and walks its children only while the flag is still unset (the flag never clears, so the
-/// result is the same as stopping early).
-macro_rules! probe_visitor {
-    ($name:ident<$lt:lifetime> { $($visit:ident($($arg:ident: $ty:ty),+) => $walk:expr, $cond:expr;)* }) => {
-        struct $name(bool);
-        impl<$lt> oxc_ast_visit::Visit<$lt> for $name {
-            $(
-                fn $visit(&mut self, $($arg: $ty),+) {
-                    self.0 |= $cond;
-                    if !self.0 {
-                        $walk(self, $($arg),+);
-                    }
-                }
-            )*
-        }
-    };
-}
-
+pub(crate) mod ast_visit;
 mod dynamic_functions;
 pub use dynamic_functions::*;
 mod module_declarations;

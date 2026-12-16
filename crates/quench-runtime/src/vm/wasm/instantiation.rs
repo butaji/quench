@@ -22,12 +22,17 @@ impl Vm {
         module: &crate::WasmModule,
         imports: &[RootId],
     ) -> Result<crate::WasmInstance, JsError> {
-        module
-            .program
-            .validate_unless_proven()
-            .map_err(JsError::validation)?;
         let linked = self.link_wasm_imports(module, imports)?;
         let id = self.register_wasm_program(module)?;
+        self.instantiate_linked(module, linked, id)
+    }
+
+    fn instantiate_linked(
+        &mut self,
+        module: &crate::WasmModule,
+        linked: WasmLinkedImports,
+        id: ProgramId,
+    ) -> Result<crate::WasmInstance, JsError> {
         // A host-driven sequence of instantiations need not enter dispatch.
         // Collect only before constructing the new, not-yet-rooted bindings.
         if self.heap.should_collect() {
@@ -62,6 +67,10 @@ impl Vm {
         module: &crate::WasmModule,
         imports: &[RootId],
     ) -> Result<WasmLinkedImports, JsError> {
+        module
+            .program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         if imports.len() != module.imports().len() {
             return Err(JsError::wasm_link("Wasm import count mismatch"));
         }
@@ -305,11 +314,33 @@ impl Vm {
             self.materialize_program_constants(id, program);
             id
         };
+        self.attach_wasm_program(id, module)
+    }
+
+    fn attach_wasm_program(
+        &mut self,
+        id: ProgramId,
+        module: &crate::WasmModule,
+    ) -> Result<ProgramId, JsError> {
         if !self.programs.attach_wasm_signatures(id, &module.signatures) {
             return Err(JsError::validation(
                 "invalid or conflicting Wasm signature authority".into(),
             ));
         }
         Ok(id)
+    }
+}
+
+impl crate::api::FirstRealm<'_> {
+    /// Link before installing the host, as on reuse. Installation already establishes
+    /// the main program id, so there is no program-store search on this edge.
+    pub(crate) fn instantiate(
+        self,
+        module: &crate::WasmModule,
+    ) -> Result<crate::WasmInstance, JsError> {
+        let linked = self.vm().link_wasm_imports(module, &[])?;
+        let vm = self.install(&module.program, super::super::builtins::RealmScope::Core)?;
+        let id = vm.attach_wasm_program(ProgramId::MAIN, module)?;
+        vm.instantiate_linked(module, linked, id)
     }
 }

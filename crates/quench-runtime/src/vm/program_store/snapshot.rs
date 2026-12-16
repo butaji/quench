@@ -248,12 +248,7 @@ impl ProgramStore {
     /// Installs `main` in the main program's slot, which a restored store leaves empty.
     pub(crate) fn install_main(&mut self, main: Rc<ResidualProgram>) {
         let restored = std::mem::take(&mut self.programs);
-        let module = main.is_module();
-        let id = self.insert_shared(main);
-        debug_assert_eq!(id, Some(ProgramId::MAIN));
-        if module && let Some(entry) = self.entry_mut(ProgramId::MAIN) {
-            entry.module = true;
-        }
+        self.insert_main(main);
         self.programs.extend(restored.into_iter().skip(1));
     }
 }

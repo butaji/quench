@@ -134,3 +134,30 @@ fn generated_inputs_and_flags_distinguish_siblings() {
     );
     assert_eq!(key, left.fingerprint(compiler, &[]));
 }
+
+#[test]
+fn canonical_spaces_stop_at_comments_and_preserve_literal_contents() {
+    for source in [
+        &b"row r#\"a  b\"# next"[..],
+        b"  row /* gap */ r#\"a  b\"# // gap\n next ",
+        b"row\tr#\"a  b\"#\r\nnext /* tail */",
+    ] {
+        assert_eq!(tokens(source), b"row r#\"a  b\"# next");
+    }
+    assert_eq!(tokens(b"a / b // tail"), b"a / b");
+    assert_eq!(tokens(b"a /* tail */"), b"a");
+}
+
+#[test]
+fn indentation_folds_only_ascii_whitespace() {
+    for byte in 0..=b' ' {
+        let source = [b'a', byte, b' ', b' ', b'b'];
+        let preserved = [b'a', byte, b' ', b'b'];
+        let expected: &[u8] = if byte.is_ascii_whitespace() {
+            b"a b"
+        } else {
+            &preserved
+        };
+        assert_eq!(tokens(&source), expected);
+    }
+}

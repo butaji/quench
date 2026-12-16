@@ -84,6 +84,7 @@ fn order(
     map: impl BufRead,
     trace: impl BufRead,
     prefix: &str,
+    extra: &str,
     output: impl Write,
 ) -> io::Result<()> {
     let sections = read_sections(map)?;
@@ -95,7 +96,19 @@ fn order(
     }
     let mut observed = Region::ALL.map(|_| false);
     observe_trace(trace, &sections, &mut groups, &mut seen, &mut observed)?;
+    append_extra(extra, &mut groups, &mut seen);
     write_script(output, &groups, &observed)
+}
+
+/// Appends exact immutable input selectors from an independently trained script.
+fn append_extra<'a>(extra: &'a str, groups: &mut [Vec<&'a str>], seen: &mut BTreeSet<&'a str>) {
+    for name in extra.lines() {
+        if let Some(region) = selector(name)
+            && seen.insert(name)
+        {
+            groups[region as usize].push(name);
+        }
+    }
 }
 
 /// The input sections of a link map, by base address.
@@ -165,6 +178,26 @@ fn observe_trace<'a>(
     Ok(())
 }
 
+// lld keeps input order within a wildcard. Bound that reordering without a
+// separate scan of the input sections for every constant.
+const SELECTORS_PER_GROUP: usize = 16;
+
+fn write_selectors(mut output: impl Write, entries: &[&str]) -> io::Result<()> {
+    let mut used = 0;
+    for entry in entries {
+        // The standalone boundary is a comment, even at the end of a full group.
+        if entry.starts_with('.') {
+            if used == SELECTORS_PER_GROUP {
+                writeln!(output, ") *(")?;
+                used = 0;
+            }
+            used += 1;
+        }
+        writeln!(output, "{entry}")?;
+    }
+    Ok(())
+}
+
 /// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
 fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
@@ -184,9 +217,7 @@ fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool])
         }
         let name = region.name();
         writeln!(output, "{name} : {{ *(")?;
-        for entry in entries {
-            writeln!(output, "{entry}")?;
-        }
+        write_selectors(&mut output, entries)?;
         writeln!(output, ") *({name} {name}.*) }}")?;
     }
     writeln!(output, "}}")
@@ -194,17 +225,23 @@ fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool])
 
 fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
-    let path = args
-        .next()
-        .ok_or_else(|| io::Error::other("usage: data-order LINK_MAP [PREFIX.ld] < TRACE"))?;
+    let usage = || io::Error::other("usage: data-order LINK_MAP [PREFIX.ld [EXTRA.ld]] < TRACE");
+    let path = args.next().ok_or_else(usage)?;
+    let mut script = || {
+        args.next()
+            .map(std::fs::read_to_string)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    };
+    let (prefix, extra) = (script()?, script()?);
+    if args.next().is_some() {
+        return Err(usage());
+    }
     order(
         BufReader::new(File::open(path)?),
         io::stdin().lock(),
-        &args
-            .next()
-            .map(std::fs::read_to_string)
-            .transpose()?
-            .unwrap_or_default(),
+        &prefix,
+        &extra,
         io::stdout().lock(),
     )
 }
@@ -214,12 +251,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_full_group_ends_only_when_another_selector_follows() {
+        let mut entries = vec![".rodata.first"; SELECTORS_PER_GROUP];
+        entries.push("/* standalone .rodata */");
+        let render = |entries: &[&str]| {
+            let mut output = Vec::new();
+            write_selectors(&mut output, entries).unwrap();
+            String::from_utf8(output).unwrap()
+        };
+        let prefix = render(&entries);
+        assert!(!prefix.contains(") *("));
+        entries.push(".rodata.next");
+        assert_eq!(render(&entries), format!("{prefix}) *(\n.rodata.next\n"));
+    }
+
+    #[test]
     fn first_touch_within_each_region() {
         let map =
             b"10 10 4 1 a:(.rodata.a)\n20 20 c 1 b:(.rodata.b)\n30 30 8 8 c:(.data.rel.ro.c)\n";
         let trace = b"I  10,1\n L 14,1\n L 30,1\n L 2b,1\n M 11,1\n L 20,1\n";
         let mut script = Vec::new();
-        order(&map[..], &trace[..], "", &mut script).unwrap();
+        order(&map[..], &trace[..], "", "", &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
         let sections: Vec<_> = text
             .lines()
@@ -239,10 +291,25 @@ mod tests {
         let trace = b" L 10,1\n L 20,1\n";
         let prefix = ".rodata.first\n.rodata.*\n.data.mutable\n.data.rel.ro.b\n";
         let mut script = Vec::new();
-        order(&map[..], &trace[..], prefix, &mut script).unwrap();
+        order(&map[..], &trace[..], prefix, "", &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
         assert!(text.contains("*(\n.rodata.first\n/* standalone .rodata */\n.rodata.a\n)"));
         assert_eq!(text.matches(".data.rel.ro.b").count(), 1);
+        assert!(!text.contains(".data.mutable"));
+    }
+
+    #[test]
+    fn append_extra_exact_selectors_after_trace_and_deduplicate() {
+        let map = b"10 10 4 1 a:(.rodata.a)\n20 20 4 1 b:(.data.rel.ro.b)\n";
+        let trace = b" L 10,1\n L 20,1\n";
+        let extra = ".rodata.extra\n.data.rel.ro.b\n.rodata.*\n.data.mutable\n/* comment */\n";
+        let mut out = Vec::new();
+        order(map.as_slice(), trace.as_slice(), "", extra, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("*(\n.data.rel.ro.b\n)"));
+        assert!(text.contains("*(\n.rodata.a\n.rodata.extra\n)"));
+        assert_eq!(text.matches(".data.rel.ro.b").count(), 1);
+        assert!(!text.lines().any(|line| line == ".rodata.*"));
         assert!(!text.contains(".data.mutable"));
     }
 
@@ -252,7 +319,7 @@ mod tests {
         let render = |name: &str, prefix: &str| {
             let map = format!("10 10 4 1 a:(.rodata.{name})\n20 20 4 1 b:(.data.rel.ro.{name})\n");
             let mut out = Vec::new();
-            order(map.as_bytes(), &trace[..], prefix, &mut out).unwrap();
+            order(map.as_bytes(), &trace[..], prefix, "", &mut out).unwrap();
             String::from_utf8(out).unwrap()
         };
         let combined = render("both", "");
@@ -270,7 +337,16 @@ mod tests {
         let map = b"10 10 4 1 a:(.rodata.a)\n20 20 4 1 b:(.data.rel.ro.b)\n";
         let mut out = Vec::new();
         let trace = b" L 10,1\n L 20,1\n";
-        assert!(order(&map[..], &trace[..], "/* standalone .rodata */", &mut out).is_err());
+        assert!(
+            order(
+                &map[..],
+                &trace[..],
+                "/* standalone .rodata */",
+                "",
+                &mut out
+            )
+            .is_err()
+        );
         assert!(out.is_empty());
     }
 
@@ -289,6 +365,7 @@ mod tests {
                 io::empty(),
                 io::empty(),
                 ".rodata.a\n.data.rel.ro.c",
+                "",
                 io::sink()
             )
             .is_err()

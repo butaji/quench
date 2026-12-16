@@ -110,7 +110,10 @@ fn parse_recompiled<'a>(
     end: u32,
 ) -> Result<(oxc_parser::ParserReturn<'a>, StartSet), String> {
     let mut parsed = parse_wrapped(allocator, &snippet.wrapped, replay.source_type)?;
-    oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
+    crate::compile::ast_visit::mut_visit::visit_program(
+        &mut ShiftSpans(snippet.delta),
+        &mut parsed.program,
+    );
     let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
     super::super::lazy_bodies::stand_in(allocator, &mut parsed.program, &lazy_bodies);
     Ok((parsed, lazy_bodies))

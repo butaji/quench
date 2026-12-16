@@ -1,66 +1,62 @@
 //! The values a register frame trades in: an instruction's constant, a Wasm scalar's
 //! representation, a staged instruction's outcome and a vector's width.
 
-use quench_facts::ids::TextId;
-use crate::typed_ir::Type;
+#[cfg(not(stencil_build))]
+use {crate::typed_ir::Type, quench_facts::ids::TextId};
+
+/// Stencils only receive materialized words. The other stages can defer a
+/// literal until linking or a host binding until entry, never both.
+#[derive(Clone, Copy)]
+enum Binding {
+    Word,
+    #[cfg(not(stencil_build))]
+    Text(TextId),
+    #[cfg(not(stencil_build))]
+    Argument(u32),
+}
 
 /// A constant an instruction materializes: its value and the semantic type a stage that
 /// keeps type facts records for it.
 #[derive(Clone, Copy)]
 pub struct Constant {
     pub value: crate::Value,
+    #[cfg(not(stencil_build))]
     pub ty: Type,
-    /// A literal whose address is assigned only when materializing the program: the set's text id of its text.
-    /// The stencil build has no string constants.
-    pub string_index: Option<TextId>,
+    binding: Binding,
 }
 
 impl Constant {
-    /// The non-string pool constants available before materialization. A string's text is the
-    /// set's to give (`ProgramSet::text`), so a string pool index types as `None` here.
-    #[cfg(not(stencil_build))]
-    pub fn from_pool(program: &crate::ResidualProgram, index: usize) -> Option<Self> {
-        use crate::Value;
-        use crate::bytecode::Constant as Pool;
-        let value = match program.constants.get(index)? {
-            Pool::Number(number) => Value::number(*number),
-            Pool::ExactInt64(integer) => Value::integer(i32::try_from(*integer).ok()?),
-            Pool::Float64(float) => Value::from_float_bits64(float.to_bits()),
-            Pool::Boolean(boolean) => Value::boolean(*boolean),
-            Pool::Null => Value::NULL,
-            Pool::Undefined => Value::UNDEFINED,
-            _ => return None,
-        };
-        Some(Self::untyped(value))
-    }
-
-    /// The string constant of text id `text`, a literal with no machine address yet.
-    #[cfg(not(stencil_build))]
-    pub(in crate::staged) fn text(text: TextId) -> Self {
-        Self {
-            value: crate::Value::UNDEFINED,
-            ty: Type::language(crate::ValueType::String),
-            string_index: Some(text),
-        }
-    }
-
-    /// A string's placeholder cannot participate in a word comparison.
-    #[inline]
-    pub fn immediate(self) -> Option<crate::Value> {
-        let text = Type::language(crate::ValueType::String);
-        (!self.ty.is_subtype(text)).then_some(self.value)
-    }
+    pub(in crate::staged) const UNDEFINED: Self = Self {
+        value: crate::Value::UNDEFINED,
+        #[cfg(not(stencil_build))]
+        ty: Type::UNDEFINED,
+        binding: Binding::Word,
+    };
 
     /// A constant whose type the stage does not keep.
     #[inline(always)]
     pub const fn untyped(value: crate::Value) -> Self {
         Self {
             value,
+            #[cfg(not(stencil_build))]
             ty: Type::ANY,
-            string_index: None,
+            binding: Binding::Word,
+        }
+    }
+
+    #[inline(always)]
+    pub(in crate::staged) fn argument_index(self) -> Option<u32> {
+        match self.binding {
+            #[cfg(not(stencil_build))]
+            Binding::Argument(index) => Some(index),
+            _ => None,
         }
     }
 }
+
+#[cfg(not(stencil_build))]
+#[path = "bindings.rs"]
+mod bindings;
 
 /// The representation a Wasm scalar takes in a register frame (`WasmFrame::wasm_read`, `WasmFrame::wasm_write`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

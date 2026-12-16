@@ -302,6 +302,18 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
 }
 
 impl Abstract {
+    /// Unknown writes can change the prototype chain. Keep the original
+    /// receiver protocol whenever the keys of an implicit prototype escape.
+    #[cold]
+    pub(in crate::staged) fn private_prototype(&self, slot: Slot, site: Site) -> bool {
+        self.prototype_object(slot) && !self.objects.released.contains(site as usize)
+            && !self.objects.links.contains_key(&site) && !self.objects.cells.contains_key(&(site, ANY_KEY))
+    }
+
+    pub(in crate::staged) fn private_default(&mut self, slot: Slot, site: Site, atom: Atom) -> bool {
+        self.private_prototype(slot, site) && self.field_owner(site, atom).is_some()
+    }
+
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
     fn field_owner(&mut self, site: Site, atom: Atom) -> Option<u32> {

@@ -19,7 +19,7 @@ use crate::typed_ir::{IntRange, Type};
 
 pub(in crate::staged) mod callbacks;
 pub(super) mod numbers;
-mod slices;
+pub(super) mod slices;
 
 /// A host object the solve models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

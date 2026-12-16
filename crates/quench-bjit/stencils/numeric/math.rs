@@ -24,7 +24,7 @@ fn remainder<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
             domain,
             zero: NegativeZero::Exit,
             divisor_nonzero: false,
-            mode: super::arith::mode_of(K),
+            mode: super::mode_of(K),
         }),
         PhantomData::<numeric::kind::Remainder_>,
     )

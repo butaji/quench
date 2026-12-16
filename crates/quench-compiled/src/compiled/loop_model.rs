@@ -4,7 +4,7 @@
 //! calibrated table. The span is the region's ops, so the thresholds depend on it.
 
 use super::tier_model::pricing;
-use super::tier_policy::{Loops, Priors, Tiers};
+use super::tier_policy::{Priors, Tiers};
 use crate::compiled::admission::{Tier, tier_runs};
 use quench_rows::cost::{DependencyClass, Runs, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
@@ -14,21 +14,48 @@ use quench_runtime::vm::memo_entry::{Decided, Promotion};
 use quench_runtime::vm::tier_machine::{CodeResidual, Codes, loop_id};
 use quench_rows::FunctionId;
 use quench_rows::residual::Certificate;
-use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 
 /// The depth a loop region's code runs at: the stencil stage (b-jit).
 const REGION_DEPTH: Depth = Depth::Stencil;
 
-/// Before a native sample, the interpreter has counted backward jumps. Afterwards
-/// the region knows both its entries and the iterations per run.
+/// Before a native sample, the interpreter's warm-up has counted the loop's backward jumps and runs
+/// (`Warmup`). Afterwards the region knows both its entries and the iterations per run.
 pub enum LoopHistory {
-    Backedges(u32),
+    Backedges(Warmup),
     Native { entries: u64, trip: u64 },
 }
 
-/// Backward jumps charged per prospective entry, shared by warm-up and promotion.
-fn jumps_per_entry(priors: &Priors) -> u64 {
-    ASSUMED_LOOP_TRIP.saturating_mul(priors.remaining_divisor)
+/// What a site's warm-up has seen in the interpreter: its backward jumps (`taken`) and the runs of the loop they came
+/// in (`runs`, one per activation the jumps were taken in). A run's own trip is the measured mean, never a prior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Warmup {
+    pub taken: u32,
+    pub runs: u32,
+}
+
+impl Warmup {
+    /// The entries and the iterations per entry still to come, by Lindy: a `remaining_divisor` share of the runs
+    /// and of the iterations seen. The entry that would run the region now is one of them.
+    fn ahead(self, priors: &Priors) -> (u64, u64) {
+        let entries = u64::from(self.runs).div_ceil(priors.remaining_divisor).max(1);
+        (entries, u64::from(self.taken) / priors.remaining_divisor / entries)
+    }
+
+    /// The iterations of one run, measured.
+    fn mean_trip(self) -> u64 {
+        u64::from(self.taken) / u64::from(self.runs.max(1))
+    }
+}
+
+/// The model's word on a warming site (`admission`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// The compile pays now.
+    Admit,
+    /// Weigh it again at this many backward jumps.
+    Wait(u32),
+    /// The loop's runs are measured and their trip saves less than an entry costs: no compile ever pays.
+    Never,
 }
 
 /// Price the same evidence that admitted the site. At its first promotion the native
@@ -36,10 +63,7 @@ fn jumps_per_entry(priors: &Priors) -> u64 {
 pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) -> Decided<LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
     let (entries, trip) = match history {
-        LoopHistory::Backedges(taken) => (
-            u64::from(taken).checked_div(jumps_per_entry(&tiers.priors)).unwrap_or(u64::MAX),
-            ASSUMED_LOOP_TRIP,
-        ),
+        LoopHistory::Backedges(seen) => seen.ahead(&tiers.priors),
         LoopHistory::Native { entries, trip } => (entries, trip),
     };
     let unit = Unit::region(span, Runs::measured(trip));
@@ -77,38 +101,29 @@ fn region_threshold(priors: &Priors, span: u64, trips: Runs) -> Runs {
     threshold(&table, &prices, Unit::region(span, trips), Depth::Zero, REGION_DEPTH)
 }
 
-/// The fewest backward jumps after which the region's compile pays, and never fewer than the warm-up. The entries
-/// are priced at `ASSUMED_LOOP_TRIP` iterations each, a backward jump is one iteration, and a run is
-/// `remaining_divisor` entries' worth of future uses (Lindy).
-#[quench_macros::test_visible]
-fn required_taken(priors: &Priors, loops: &Loops, span: u64) -> u32 {
-    region_threshold(priors, span, Runs::measured(ASSUMED_LOOP_TRIP))
-        .scaled(jumps_per_entry(priors))
-        .saturating_u32()
-        .max(loops.warmup_taken)
-}
-
-/// The backward jumps a loop of `span` ops takes in the interpreter before its compile pays; under `tier-stress`
-/// the warm-up alone.
-pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
+/// The model's word on a site whose warm-up has seen `seen`: a compile pays where the entries still to come reach the
+/// region's threshold at the trip still to come (`Warmup::ahead`); a loop whose runs are measured (more than one)
+/// at a mean trip that repays no entry never pays; else the site weighs again once its backward jumps double, as a
+/// running loop's trip grows with them. Under `tier-stress` every site is admitted after its warm-up.
+pub fn admission(tiers: &Tiers, span: u64, seen: Warmup) -> Admission {
     if tiers.admits_all {
-        return tiers.loops.warmup_taken;
+        return Admission::Admit;
     }
-    required_taken(&tiers.priors, &tiers.loops, span)
+    weigh_warmup(&tiers.priors, span, seen)
 }
 
-/// Whether a site whose native entries number `entries` and whose iterations number `iterations` keeps its region:
-/// at its mean trip (`iterations / entries`), its entries reach the region's threshold.
+/// `admission` at `priors`.
 #[quench_macros::test_visible]
-fn keeps_entering(priors: &Priors, span: u64, entries: u64, iterations: u64) -> bool {
-    let trips = Runs::measured(iterations.checked_div(entries).unwrap_or(0));
-    Runs::measured(entries) >= region_threshold(priors, span, trips)
-}
-
-/// Whether a site keeps entering its region at `entries` and `iterations`. Every entry is a run, so a kept site stays
-/// kept whatever entries follow: the entries it repays are unbounded (`u64::MAX`); a site not yet kept is `None`.
-pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -> Option<u64> {
-    keeps_entering(&tiers.priors, span, entries, iterations).then_some(u64::MAX)
+fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
+    let (entries, trip) = seen.ahead(priors);
+    if Runs::measured(entries) >= region_threshold(priors, span, Runs::measured(trip)) {
+        return Admission::Admit;
+    }
+    let unit = Unit::region(span, Runs::measured(seen.mean_trip()));
+    if seen.runs > 1 && !repays_entry(&priors.costs, unit, Depth::Zero, REGION_DEPTH) {
+        return Admission::Never;
+    }
+    Admission::Wait(seen.taken.saturating_mul(2))
 }
 
 /// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:

@@ -462,4 +462,4 @@ pub(crate) const fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(
 #[path = "fused/passes.rs"]
 mod passes;
 #[cfg(feature = "lane")]
-pub(crate) use passes::{fuse_chains, fuse_rows};
+pub(crate) use passes::{chain_closes_at, fuse_chains, fuse_rows};

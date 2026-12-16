@@ -112,7 +112,7 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             .is_subtype(Type::language(crate::ValueType::String)) =>
         {
             let mut text = Slot::of_type(constant.ty);
-            if let Some(index) = constant.string_index {
+            if let Some(index) = constant.string_index() {
                 text.value.points = super::super::abstract_stage::Points::string(index);
             }
             (text.value, text.ty)

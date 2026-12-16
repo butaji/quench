@@ -85,9 +85,9 @@ impl HolderArms {
 pub struct Decoded {
     pub kind: Kind,
     pub dst: Option<Register>,
-    /// The second register a step writes: the `this` a name call defines beside its callee
-    /// (`STEP_WRITES`). Its value is a tagged word the step made in its frame slot.
-    pub also: Option<Register>,
+    /// The registers a step writes beside its result: the `this` a name call defines beside its callee, a counted
+    /// loop's window (`STEP_WRITES`). Each value is a tagged word the step made in its frame slot.
+    pub also: Also,
     pub a: Option<Source>,
     pub b: Option<Source>,
     pub target: Option<u32>,
@@ -202,7 +202,7 @@ impl Decoded {
     const UNRECORDED: Self = Self {
         kind: Kind::Move,
         dst: None,
-        also: None,
+        also: [None; STEP_WRITES - 1],
         a: None,
         b: None,
         target: None,
@@ -357,20 +357,38 @@ impl Decoded {
     pub fn takes_ic_row(&self) -> bool {
         self.ic.is_some()
             && matches!(self.heap, Some(Heap::Site | Heap::SiteStore))
-            && self.also.is_none()
+            && !self.writes_also()
             && !self.completes
     }
 
     /// The registers the row names.
     pub fn registers(&self) -> impl Iterator<Item = Register> {
-        [
-            self.dst,
-            self.also,
-            self.a.and_then(register_of),
-            self.b.and_then(register_of),
-            self.base,
-        ]
-        .into_iter()
-        .flatten()
+        [self.a.and_then(register_of), self.b.and_then(register_of), self.base]
+            .into_iter()
+            .chain(self.writes())
+            .flatten()
+    }
+
+    /// The registers the row writes, its result first, each in its place (`STEP_WRITES`).
+    pub fn writes(&self) -> [Option<Register>; STEP_WRITES] {
+        std::array::from_fn(|index| index.checked_sub(1).map_or(self.dst, |also| self.also[also]))
+    }
+
+    /// The registers the row writes.
+    pub fn written(&self) -> impl Iterator<Item = Register> {
+        self.writes().into_iter().flatten()
+    }
+
+    /// The `also` of a step that writes at most `register` beside its result.
+    pub fn also_one(register: Option<Register>) -> Also {
+        std::array::from_fn(|index| register.filter(|_| index == 0))
+    }
+
+    /// Whether the row writes a register beside its result.
+    pub fn writes_also(&self) -> bool {
+        self.also.iter().any(Option::is_some)
     }
 }
+
+/// The registers a step writes beside its result (`Decoded::also`).
+pub type Also = [Option<Register>; STEP_WRITES - 1];

@@ -6,7 +6,7 @@ use super::*;
 /// object, and it names no second register and is not declined (so no step runs in its place).
 pub(super) fn admitted_store(row: &Decoded, held: &Proved) -> bool {
     matches!(row.heap, Some(Heap::SiteStore))
-        && row.also.is_none()
+        && !row.writes_also()
         && row.declined.is_none()
         && receiver(row).is_some_and(|register| held.holds(register))
 }

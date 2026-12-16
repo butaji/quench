@@ -27,6 +27,10 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Host
     ) -> Option<(AbstractValue, Type)> {
         let stage = stage.abstract_half();
         let (binding, store) = match name {
+            GlobalName::Argument(index) => {
+                self.effect = Some(Effect::Input(crate::staged::abstract_host::Input::FixedArgument(index)));
+                return Some((AbstractValue::TOP, Type::ANY));
+            }
             GlobalName::Load { atom, .. } => (Binding::Name(atom), false),
             GlobalName::Write { atom, .. } => (Binding::Name(atom), true),
             GlobalName::LexicalLoad { declaration, .. } => {

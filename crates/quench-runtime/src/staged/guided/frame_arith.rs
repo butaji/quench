@@ -126,9 +126,15 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
             fn number_fact(&self) -> Self::Fact => pass;
             fn tagged_number_fact(&self) -> Option<Self::Fact> => pass;
             fn general_operators(&self) -> bool => pass;
-            #[cfg(not(stencil_build))]
-            fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation => pass;
         }
+    }
+
+    // A register can have several homes over its lifetime. Its fitted slots
+    // here can still prove exact arithmetic for this particular use.
+    #[cfg(not(stencil_build))]
+    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
+        let exact = decoded.exact_from(|operand| Some(self.slot(operand.register_index()?)));
+        self.inner.number_by_facts(exact)
     }
 
     fn int_operand(

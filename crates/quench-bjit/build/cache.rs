@@ -243,25 +243,38 @@ impl History {
 /// the digest, as it was, and no shard's IR is emitted again.
 pub fn tokens(source: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(source.len());
-    let (mut start, mut at) = (0, 0);
-    while at < source.len() {
-        let skip = match source[at] {
-            b'/' => comment(&source[at..]),
-            b'"' | b'\'' | b'r' => {
-                at += literal(source, at).unwrap_or(1);
+    let mut run = source;
+    let mut rest = source;
+    while let [byte, tail @ ..] = rest {
+        let here = rest;
+        rest = tail;
+        match byte {
+            // Keep canonical spaces in the run unless a comment could follow.
+            b' ' if here.len() < run.len()
+                && matches!(tail, [next, ..] if *next > b' ' && *next != b'/') =>
+            {
                 continue;
             }
-            byte => byte.is_ascii_whitespace().then_some(1),
-        };
-        if let Some(width) = skip {
-            append_run(&mut out, &source[start..at]);
-            at += width;
-            start = at;
-        } else {
-            at += 1;
+            b'/' => {
+                let Some(width) = comment(here) else { continue };
+                rest = &here[width..];
+            }
+            b'r' if !matches!(tail, [b'"' | b'#', ..]) => continue,
+            b'"' | b'\'' | b'r' => {
+                let at = source.len() - here.len();
+                rest = &here[literal(source, at).unwrap_or(1)..];
+                continue;
+            }
+            b' ' | b'\t' | b'\n' | b'\r' | 0x0c => {}
+            _ => continue,
         }
+        append_run(&mut out, &run[..run.len() - here.len()]);
+        while let [b' ', more @ ..] = rest {
+            rest = more;
+        }
+        run = rest;
     }
-    append_run(&mut out, &source[start..]);
+    append_run(&mut out, run);
     out
 }
 

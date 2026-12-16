@@ -1,5 +1,5 @@
 use super::*;
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 use std::process::ExitCode;
 
 /// Both runner binaries consume this private mode before parsing public options.

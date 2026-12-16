@@ -8,14 +8,13 @@
 //! passed (`CallForwardingArguments`). A `...rest` spread is the binding's last read, where
 //! the object it makes is the array the activation made on entry before.
 use super::FunctionOptions;
+use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 use super::early::{ARGUMENTS, is_direct_eval_call};
 use oxc_ast::ast::{
     Argument, BindingIdentifier, BindingPattern, CallExpression, DoWhileStatement, Expression,
-    ForInStatement, ForOfStatement, ForStatement, IdentifierReference, NewExpression,
-    Statement, TaggedTemplateExpression, TryStatement, VariableDeclaration, WhileStatement,
-    WithStatement,
+    ForInStatement, ForOfStatement, ForStatement, IdentifierReference, NewExpression, Statement,
+    TaggedTemplateExpression, TryStatement, VariableDeclaration, WhileStatement,
 };
-use oxc_ast_visit::{Visit, walk};
 
 /// The rest parameter's name, where a function compiled with `options` from `body` may read it
 /// as its `arguments` binding: an ordinary function or method, not a constructor, arrow,
@@ -40,7 +39,10 @@ pub(super) fn rest_alias<'a>(
     }
     let mut uses = RestUses::new(alias);
     for statement in body {
-        uses.visit_statement(statement);
+        if !uses.safe {
+            break;
+        }
+        uses.safe &= !ast_visit::visit_statement(&mut uses, statement);
     }
     uses.admits().then(|| alias.to_owned())
 }
@@ -140,16 +142,37 @@ impl<'s> RestUses<'s> {
         }
     }
 
-    fn in_loop(&mut self, walk: impl FnOnce(&mut Self)) {
+    fn in_loop(&mut self, walk: impl FnOnce(&mut Self) -> bool) -> WalkControl {
         self.loops += 1;
-        walk(self);
+        self.safe &= !walk(self);
         self.loops -= 1;
+        WalkControl::stop_or_skip(!self.safe)
     }
 }
 
-impl<'a> Visit<'a> for RestUses<'_> {
+impl<'a> AstVisitor<'a> for RestUses<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::Expression,
+            AstKind::IdentifierReference,
+            AstKind::BindingIdentifier,
+            AstKind::BindingPattern,
+            AstKind::CallExpression,
+            AstKind::NewExpression,
+            AstKind::TaggedTemplateExpression,
+            AstKind::TryStatement,
+            AstKind::VariableDeclaration,
+            AstKind::ForStatement,
+            AstKind::ForInStatement,
+            AstKind::ForOfStatement,
+            AstKind::WhileStatement,
+            AstKind::DoWhileStatement,
+        ])
+        .with_stop(AstMask::NESTED_SCOPES.or(AstMask::of(&[AstKind::WithStatement])))
+    }
+
     // A `delete alias[key]` writes the array.
-    fn visit_expression(&mut self, expression: &Expression<'a>) {
+    fn visit_expression(&mut self, expression: &Expression<'a>) -> WalkControl {
         if self.alias_read(expression) {
             self.reads += 1;
         }
@@ -158,82 +181,81 @@ impl<'a> Visit<'a> for RestUses<'_> {
         {
             self.safe &= !self.alias_read(&unary.argument);
         }
-        walk::walk_expression(self, expression);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
+    fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) -> WalkControl {
         if identifier.name == self.alias {
             self.references.push(identifier.span.start);
         }
         self.safe &= identifier.name != ARGUMENTS;
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_binding_identifier(&mut self, identifier: &BindingIdentifier<'a>) {
+    fn visit_binding_identifier(&mut self, identifier: &BindingIdentifier<'a>) -> WalkControl {
         self.safe &= identifier.name != self.alias && identifier.name != ARGUMENTS;
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_binding_pattern(&mut self, pattern: &BindingPattern<'a>) {
+    fn visit_binding_pattern(&mut self, pattern: &BindingPattern<'a>) -> WalkControl {
         self.handlers |= matches!(pattern, BindingPattern::ArrayPattern(_));
-        walk::walk_binding_pattern(self, pattern);
+        WalkControl::Continue
     }
 
     // A read as a callee binds `this` to the array; a direct eval reaches either binding.
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         self.safe &= !self.alias_read(&call.callee) && !is_direct_eval_call(call);
         let apply = matches!(&call.callee, Expression::StaticMemberExpression(member)
             if !member.optional && member.property.name == "apply");
         self.argument_reads(call.arguments.as_slice(), apply);
-        walk::walk_call_expression(self, call);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+    fn visit_new_expression(&mut self, new: &NewExpression<'a>) -> WalkControl {
         self.safe &= !self.alias_read(&new.callee);
         self.argument_reads(new.arguments.as_slice(), false);
-        walk::walk_new_expression(self, new);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
+    fn visit_tagged_template_expression(
+        &mut self,
+        tagged: &TaggedTemplateExpression<'a>,
+    ) -> WalkControl {
         self.safe &= !self.alias_read(&tagged.tag);
-        walk::walk_tagged_template_expression(self, tagged);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_try_statement(&mut self, statement: &TryStatement<'a>) {
+    fn visit_try_statement(&mut self, _statement: &TryStatement<'a>) -> WalkControl {
         self.handlers = true;
-        walk::walk_try_statement(self, statement);
+        WalkControl::Continue
     }
 
-    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
+    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) -> WalkControl {
         self.handlers |= declaration.kind.is_using();
-        walk::walk_variable_declaration(self, declaration);
+        WalkControl::Continue
     }
 
-    fn visit_for_statement(&mut self, statement: &ForStatement<'a>) {
-        self.in_loop(|uses| walk::walk_for_statement(uses, statement));
+    fn visit_for_statement(&mut self, statement: &ForStatement<'a>) -> WalkControl {
+        self.in_loop(|uses| ast_visit::walk_for_statement(uses, statement))
     }
 
-    fn visit_for_in_statement(&mut self, statement: &ForInStatement<'a>) {
-        self.in_loop(|uses| walk::walk_for_in_statement(uses, statement));
+    fn visit_for_in_statement(&mut self, statement: &ForInStatement<'a>) -> WalkControl {
+        self.in_loop(|uses| ast_visit::walk_for_in_statement(uses, statement))
     }
 
     // Its iterator's close is a handler's.
-    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) -> WalkControl {
         self.handlers = true;
-        self.in_loop(|uses| walk::walk_for_of_statement(uses, statement));
+        self.in_loop(|uses| ast_visit::walk_for_of_statement(uses, statement))
     }
 
-    fn visit_while_statement(&mut self, statement: &WhileStatement<'a>) {
-        self.in_loop(|uses| walk::walk_while_statement(uses, statement));
+    fn visit_while_statement(&mut self, statement: &WhileStatement<'a>) -> WalkControl {
+        self.in_loop(|uses| ast_visit::walk_while_statement(uses, statement))
     }
 
-    fn visit_do_while_statement(&mut self, statement: &DoWhileStatement<'a>) {
-        self.in_loop(|uses| walk::walk_do_while_statement(uses, statement));
+    fn visit_do_while_statement(&mut self, statement: &DoWhileStatement<'a>) -> WalkControl {
+        self.in_loop(|uses| ast_visit::walk_do_while_statement(uses, statement))
     }
-
-    fn visit_with_statement(&mut self, _: &WithStatement<'a>) {
-        self.safe = false;
-    }
-
-    stop_at_nested_scopes!(safe = false);
 }
 
 impl super::ast::FunctionCompiler<'_, '_> {

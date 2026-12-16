@@ -24,7 +24,9 @@ use oxc_ast::ast::{
     Argument, CallExpression, Expression, ExpressionStatement, Function, FunctionBody,
     IdentifierReference, Program, Statement,
 };
-use oxc_ast_visit::{VisitMut, walk_mut};
+use crate::compile::ast_visit::{
+    self, AstInterests, AstKind, AstVisitor, WalkControl, mut_visit,
+};
 use oxc_span::SourceType;
 pub(crate) use parse_arena::sized_arena;
 pub(super) use parse_arena::{arena, release_after, release_parsed_free_pages};
@@ -78,7 +80,7 @@ pub(super) fn parse<'a>(
 /// Replaces the statements of each function body of `program` starting at one of `starts`
 /// with the stand-in (see the module documentation).
 pub(super) fn stand_in<'a>(allocator: &'a Allocator, program: &mut Program<'a>, starts: &StartSet) {
-    StandIns { allocator, starts }.visit_program(program);
+    mut_visit::visit_program(&mut StandIns { allocator, starts }, program);
 }
 
 /// Whether `body` is a released body's stand-in (`stand_in`): one statement, empty and at the
@@ -94,8 +96,15 @@ struct StandIns<'s, 'a> {
     starts: &'s StartSet,
 }
 
-impl<'a> VisitMut<'a> for StandIns<'_, 'a> {
-    fn visit_function_body(&mut self, body: &mut FunctionBody<'a>) {
+impl<'a> mut_visit::AstMutVisitor<'a> for StandIns<'_, 'a> {
+    fn mask(&self) -> mut_visit::MutMask {
+        mut_visit::MutMask::of(&[mut_visit::MutKind::FunctionBody])
+    }
+
+    fn visit_function_body(
+        &mut self,
+        body: &mut FunctionBody<'a>,
+    ) -> crate::compile::ast_visit::WalkControl {
         if self.starts.contains(body.span.start) {
             let builder = oxc_ast::builder::AstBuilder::new(self.allocator);
             let span = oxc_span::Span::empty(body.span.start);
@@ -114,9 +123,9 @@ impl<'a> VisitMut<'a> for StandIns<'_, 'a> {
             body.statements.clear();
             body.statements
                 .push(Statement::ExpressionStatement(statement));
-            return;
+            return crate::compile::ast_visit::WalkControl::Skip;
         }
-        walk_mut::walk_function_body(self, body);
+        crate::compile::ast_visit::WalkControl::Continue
     }
 }
 
@@ -210,7 +219,7 @@ fn syntax_verdict(text: &str, source_type: SourceType, lazy_from: u32) -> Verdic
         strict: source_type.is_module() || has_use_strict(&parsed.program.directives),
         found: Vec::new(),
     };
-    oxc_ast_visit::Visit::visit_program(&mut lazy, &parsed.program);
+    ast_visit::visit_program(&mut lazy, &parsed.program);
     let found = lazy.found;
     drop(parsed);
     drop(allocator);
@@ -258,10 +267,18 @@ struct LazyFunctions {
     found: Vec<LazyFunction>,
 }
 
-impl<'a> oxc_ast_visit::Visit<'a> for LazyFunctions {
-    fn visit_function(&mut self, function: &Function<'a>, flags: oxc_syntax::scope::ScopeFlags) {
+impl<'a> AstVisitor<'a> for LazyFunctions {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[AstKind::Function, AstKind::Class])
+    }
+
+    fn visit_function(
+        &mut self,
+        function: &Function<'a>,
+        flags: oxc_syntax::scope::ScopeFlags,
+    ) -> WalkControl {
         let Some(body) = function.body.as_deref() else {
-            return oxc_ast_visit::walk::walk_function(self, function, flags);
+            return WalkControl::Continue;
         };
         if self.starts.contains(body.span.start) {
             self.found.push(LazyFunction {
@@ -270,18 +287,20 @@ impl<'a> oxc_ast_visit::Visit<'a> for LazyFunctions {
                 expression: function.r#type == oxc_ast::ast::FunctionType::FunctionExpression,
                 inherited_strict: self.strict,
             });
-            return;
+            return WalkControl::Skip;
         }
         let strict = self.strict;
         self.strict |= has_use_strict(&body.directives);
-        oxc_ast_visit::walk::walk_function(self, function, flags);
+        ast_visit::walk_function(self, function, flags);
         self.strict = strict;
+        WalkControl::Skip
     }
 
-    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) {
+    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) -> WalkControl {
         let strict = std::mem::replace(&mut self.strict, true);
-        oxc_ast_visit::walk::walk_class(self, class);
+        ast_visit::walk_class(self, class);
         self.strict = strict;
+        WalkControl::Skip
     }
 }
 

@@ -209,3 +209,264 @@ fn full_xor_across_depths() {
         xor_cases(cap, 2000000, 999998);
     });
 }
+
+/// Inspect the shared proof before any emitter runs. A receiver that has
+/// another mutable field or an escaping alias must keep its identity.
+#[test]
+fn nested_payload_requires_exclusive_numeric_reads() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/nested.lua");
+    let check = |js: &str, lua: &str, scalar, sum| {
+        use quench_runtime::staged::abstract_stage::Abstract;
+        let mut host = Abstract::default();
+        host.close_host(vec!["console".to_string(), "process".to_string()]);
+        let program = Engine::specialize_module(js, "nested.mjs").unwrap();
+        check_payload(host, &program, scalar, sum);
+        let host = quench_lua::stdlib::LuaHost::new("nested.lua", Vec::new());
+        let program = quench_lua::compiler::compile_chunk(lua.as_bytes(), "nested.lua").unwrap();
+        check_payload(Abstract::bare_host(&host, "_G"), &program, scalar, sum);
+    };
+    check(js, lua, true, true);
+    check(
+        &js.replace("return a+b", "return a+a+b"),
+        &lua.replace("return a+b", "return a+a+b"),
+        true,
+        false,
+    );
+    check(
+        &js.replace("return total", "return receiver"),
+        &lua.replace("return total", "return receiver"),
+        false,
+        false,
+    );
+    for write in ["receiver.limit=n+1", "receiver.other=n"] {
+        let mutate =
+            |text: &str| text.replace("receiver.limit=n", &format!("receiver.limit=n; {write}"));
+        check(&mutate(js), &mutate(lua), false, false);
+    }
+}
+
+fn check_payload(
+    mut stage: quench_runtime::staged::abstract_stage::Abstract,
+    program: &quench_runtime::ResidualProgram,
+    scalar: bool,
+    sum: bool,
+) {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot},
+        abstract_program,
+        program_set::ProgramSet,
+    };
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
+    let set = ProgramSet::new(vec![program]).unwrap();
+    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let mut rows = bodies
+        .iter()
+        .flatten()
+        .flat_map(|body| body.before.iter().flatten());
+    let composed = rows.clone().any(|row| matches!(row.effect, Some(Effect::Sum(_))));
+    assert_eq!(composed, sum);
+    let kept = rows
+        .clone()
+        .any(|row| matches!(row.effect, Some(Effect::EmptyRecord(_))));
+    assert_eq!(kept, !scalar);
+    if scalar {
+        assert!(rows.any(|row| matches!(row.effect,
+            Some(Effect::Environment { write: true, value, .. })
+            if value.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER))));
+    }
+}
+
+/// A copied guard, a varying bound and an inner loop must all retain
+/// their integer facts through the call and back to the output row.
+#[test]
+fn nested_sum_requires_integer_steps_and_a_bounded_result() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(output_number(js), NumberHeld::Int32);
+    for (from, to) in [
+        ("return a+b", "return a+b+0.5"),
+        ("18000", "30000"),
+        ("receiver.limit=n", "receiver.limit=n+0.25"),
+    ] {
+        let variant = js.replace(from, to);
+        assert_ne!(js, variant);
+        assert_eq!(output_number(&variant), NumberHeld::Float64, "{to}");
+    }
+}
+
+fn solve_js(
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+) -> Vec<Option<quench_runtime::staged::abstract_flow::Solved>> {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot},
+        abstract_program,
+        abstract_stage::Abstract,
+    };
+    let (program, local) = set.function(0);
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_string(), "process".to_string()]);
+    let entry = AbstractFrame::entry(program.function(local as usize), Slot::ANY);
+    abstract_program::solve_set(&mut stage, set, (0, entry))
+}
+
+fn output_number(js: &str) -> quench_runtime::staged::closed_numbers::NumberHeld {
+    use quench_runtime::staged::{
+        Invocation,
+        abstract_frame::Effect,
+        program_set::ProgramSet,
+    };
+    let program = Engine::specialize_module(js, "nested.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let rows = &bodies[0].as_ref().unwrap().before;
+    for (ins, row) in program.function(0).instructions().zip(rows) {
+        let Some(row) = row else { continue };
+        if matches!(row.effect, Some(Effect::Line)) {
+            let call = Invocation::of(ins, set.context(0)).unwrap();
+            let value = call
+                .arguments
+                .registers(&program.method_arguments)
+                .next()
+                .unwrap();
+            return row.slots[value.index()].number_held().unwrap();
+        }
+    }
+    panic!("missing output row")
+}
+
+#[test]
+fn comparing_a_saved_integer_cannot_narrow_a_reassigned_source() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    let js = "let n=process.argv[2]?1:3;
+        let saved=n;
+        if(process.argv[3]) n=2147483647;
+        console.log(saved<=2?n+1:0);";
+    assert_eq!(output_number(js), NumberHeld::Float64);
+}
+
+#[test]
+fn only_private_immutable_argument_reads_can_move_to_entry() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(entry_arguments(js), [2, 3, 4]);
+    let mutated = format!("process.argv[3] = '';\n{js}");
+    assert!(entry_arguments(&mutated).is_empty());
+    // A dynamic key cannot be replaced with the first value of the loop index.
+    let dynamic = js.replace("process.argv[3]", "process.argv[n]");
+    assert!(!entry_arguments(&dynamic).contains(&3));
+}
+
+fn entry_arguments(js: &str) -> Vec<u32> {
+    use quench_runtime::staged::{
+        abstract_frame::Effect,
+        program_set::ProgramSet,
+        proofs::Input,
+    };
+    let program = Engine::specialize_module(js, "input.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let body = bodies[0].as_ref().unwrap();
+    let mut indices = Vec::new();
+    for (pc, row) in body.before.iter().enumerate() {
+        if let Some(Effect::Input(Input::FixedArgument(index))) =
+            row.as_ref().and_then(|r| r.effect)
+        {
+            assert!(!(1..=pc).any(|i| body.leaders.contains(i)));
+            indices.push(index);
+        }
+    }
+    indices.sort_unstable();
+    indices
+}
+
+#[test]
+fn exact_integer_results_compose_through_callback_arguments() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(forwarded_arguments(js), 2);
+    let changed = js.replace("return f(x);", "return f(x+1);");
+    assert_eq!(forwarded_arguments(&changed), 0);
+    for value in ["i+0.5", "i*0.0*-1", "i+2147483647"] {
+        let variant = js.replace("return i+1;", &format!("return {value};"));
+        assert_ne!(js, variant);
+        assert_eq!(forwarded_arguments(&variant), 0, "{value}");
+    }
+}
+
+fn forwarded_arguments(js: &str) -> usize {
+    use quench_runtime::staged::{
+        Invocation,
+        abstract_frame::Effect,
+        program_set::ProgramSet,
+    };
+    let program = Engine::specialize_module(js, "forward.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let mut forwarded = 0;
+    for body in bodies.iter().flatten() {
+        let code = program.function(body.source as usize).instructions();
+        for (ins, row) in code.zip(&body.before) {
+            let Some(row) = row else { continue };
+            let (Some(Effect::Direct(_)), Some(args)) = (row.effect, row.arguments) else {
+                continue;
+            };
+            let site = Invocation::of(ins, set.context(body.source)).unwrap();
+            if !site.returns && site.arguments.count() == 2 && args.count() == 1 {
+                let mut original = site.arguments.registers(&program.method_arguments);
+                assert_eq!(
+                    args.registers(&program.method_arguments).next(),
+                    original.nth(1)
+                );
+                forwarded += 1;
+            }
+        }
+    }
+    forwarded
+}
+
+#[test]
+fn vector_own_field_shadows_default_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_own.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_own.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_own.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
+    let js_zero = js.replace("first_idx = 1", "first_idx = 0");
+    let lua_zero = lua.replace("first_idx = 1", "first_idx = 0");
+    let wasm_zero = wasm.replace("(i32.const 8) (i32.const 1)", "(i32.const 8) (i32.const 0)");
+    across_depths(|cap| {
+        check_reduction(cap, "vector_own", js, lua, wasm, &cases);
+        check_reduction(cap, "vector_zero", &js_zero, &lua_zero, &wasm_zero, &[("'run','alt'", 9, 0)]);
+    });
+}
+
+/// The implicit prototype and the fresh instance have distinct observers.
+#[test]
+fn constructor_and_default_require_independent_proofs() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_own.js");
+    for (change, replacement, call, store) in [
+        ("this.first_idx = 1;", "this.first_idx = 1;", false, false),
+        ("Vector.prototype.first_idx = 79;", "Vector.prototype.first_idx = 79; Object.freeze(Vector.prototype);", true, true),
+        ("Vector.prototype.first_idx = 79;", "Vector.prototype.first_idx = 79; Vector.prototype[process.argv[2]] = 21;", true, true),
+        ("Vector.prototype.first_idx = 79;", "Object.defineProperty(Vector.prototype, 'first_idx', {set(x){console.log(x)}});", true, false),
+        ("console.log(total)", "console.log(Vector.prototype.first_idx)", false, true),
+        ("console.log(total)", "console.log(Vector.prototype[process.argv[2]])", false, true),
+        ("this.last_idx = 1;", "if (process.argv[2]) throw 42;", true, false),
+        ("this.first_idx = 1;", "", true, true),
+        ("this.first_idx = 1;", "this.first_idx = 0;", false, false),
+        ("this.last_idx = 1;", "console.log(3);", true, false),
+        ("this.last_idx = 1;", "return {first_idx: 23};", true, false),
+        ("total += v.first_idx;", "total += v.first_idx; console.log(v === Vector);", true, false),
+    ] {
+        let source = js.replace(change, replacement);
+        let program = Engine::specialize_module(&source, "vector.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let rows = root.before.iter().flatten().filter_map(|row| row.effect);
+        let direct = rows.clone().any(|e| matches!(e, Effect::Direct(_)));
+        let writes = rows.clone().any(|e| matches!(e, Effect::Field {
+            access: quench_runtime::staged::abstract_frame::Access::Store(_), ..
+        }));
+        assert_eq!((direct, writes), (call, store), "{source}");
+    }
+}

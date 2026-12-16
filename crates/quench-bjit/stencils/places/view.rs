@@ -29,6 +29,14 @@ pub(crate) trait View: Sized {
     fn read_override(&self, _register: Register) -> Option<u64> {
         None
     }
+    /// Whether the frame keeps its Numbers tagged (`NumericFrame::tagged_number_fact`): an int result is its boxed
+    /// word, as the interpreter's frame keeps it.
+    const TAGGED_NUMBERS: bool = false;
+    /// Writes `value` where the view keeps `register` itself (`Frame::write`); `false` where the places keep it.
+    #[inline(always)]
+    fn write_override(&self, _register: Register, _value: u64) -> bool {
+        false
+    }
     /// The tagged word `Frame::tagged` answers for `register` instead of the places.
     #[inline(always)]
     fn tagged_override(&self, _register: Register) -> Option<u64> {

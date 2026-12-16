@@ -102,11 +102,8 @@ script_handler! {
 /// The activation completed with the value its returning record made (`returning_operator_row` and its miss).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
-    by_leaf!(
-        LEAF,
-        |L| super::super::complete_plain_activation_in_lane::<L>(cx, value)
-    )
-    .unwrap_or_else(|| super::super::return_value_general_in_lane(cx, ip, value))
+    (const { super::super::select_complete_plain_activation(LEAF) })(cx, value)
+        .unwrap_or_else(|| super::super::return_value_general_in_lane(cx, ip, value))
 }
 
 /// The miss of a returning constant-right `Binary`: its completion, or the exit where the pure operator leaves.
@@ -226,17 +223,21 @@ const fn steady_int32_operation<const FORM: u8, const OPERATOR: u8>() -> bool {
 
 /// The steady entry's Number step over the record's operands, or `None` where `operator_row_full` takes the record.
 fn operator_steady_step<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    let number = steady_number::<ACC, OPERATOR, FORM>(r, i)?;
-    let mut stage = read_stage(cx);
-    let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
-    frame.general = false;
-    if const { OperandForm::<FORM>::FACTS.int32_constant } {
-        frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
-    }
-    frame.operands_int = true;
-    match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
-        Step::Value(value) => Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })),
-        Step::Control(_) | Step::Unresolved => None,
+    if const { steady_form_admitted::<ACC, FORM>() } {
+        let number = steady_number::<ACC, OPERATOR, FORM>(r, i)?;
+        let mut stage = read_stage(cx);
+        let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
+        frame.general = false;
+        if const { OperandForm::<FORM>::FACTS.int32_constant } {
+            frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
+        }
+        frame.operands_int = true;
+        match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
+            Step::Value(value) => Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })),
+            Step::Control(_) | Step::Unresolved => None,
+        }
+    } else {
+        None
     }
 }
 
@@ -247,10 +248,10 @@ miss_projection! { @raw
     /// Every other form, operand pair or step outcome runs the full row over the same record, which
     /// the step has not written.
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view)
-        chain [ let Some(resumed) = operator_steady_step::<OP, ACC, OPERATOR, FORM>(cx, r, ip, i, view), else sibling!(operator_row_full::<OP, ACC, OPERATOR, FORM> as Handler); resume resumed ]
+        chain [ let Some(resumed) = operator_steady_step::<OP, ACC, OPERATOR, FORM>(cx, r, ip, i, view), else sibling!(const { operator_row_full_handler::<OP, ACC, OPERATOR, FORM>() }); resume resumed ]
 }
 
-script_handler! {
+sharded_handler! { script_handler, operator_row_full_shards, operator_row_full_handler, [OP];
     /// The lane handler of a plain `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
     /// value) whose accumulator field is `ACC`: `generated_row`'s row with the operator a parameter of the
     /// instantiation rather than a field the row decodes and dispatches on. `FORM` (`OPERANDS_*`) states
@@ -272,6 +273,34 @@ pub(crate) const fn binary_number_shape(operator: u32) -> Option<NumberOperation
     quench_runtime::staged::numeric::binary_operation(operator, destination, operand, operand)
 }
 
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn step_num<
+    K: quench_runtime::staged::op_kind::KindGroup,
+    S: quench_runtime::staged::NumericStage,
+    F: quench_runtime::staged::ArithFrame<S>,
+>(
+    stage: &mut S,
+    frame: &mut F,
+    number: NumberOperation,
+) -> Step<S::Word, F::Control> {
+    quench_runtime::staged::numeric::step_of::<K, S, F>(stage, frame, number)
+}
+
+const fn select_binary_number_step<
+    const OPERATOR: u8,
+    S: quench_runtime::staged::NumericStage,
+    F: quench_runtime::staged::ArithFrame<S>,
+>() -> fn(&mut S, &mut F, NumberOperation) -> Step<S::Word, F::Control> {
+    use quench_runtime::staged::numeric::kind;
+    match binary_number_shape(OPERATOR as u32) {
+        Some(NumberOperation::Arithmetic(_)) => step_num::<kind::Arithmetic_, S, F>,
+        Some(NumberOperation::Remainder(_)) => step_num::<kind::Remainder_, S, F>,
+        Some(NumberOperation::Bitwise(_)) => step_num::<kind::Bitwise_, S, F>,
+        Some(NumberOperation::RelationValue(_)) => step_num::<kind::RelationValue_, S, F>,
+        _ => step_num::<kind::Any_, S, F>,
+    }
+}
+
 /// Instantiate only the Number arm selected by the operator.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_binary_number<
@@ -283,14 +312,7 @@ pub(crate) fn step_binary_number<
     frame: &mut F,
     number: NumberOperation,
 ) -> Step<S::Word, F::Control> {
-    use quench_runtime::staged::numeric::{kind, step_of};
-    static_cases! { binary_number_shape(OPERATOR as u32);
-        Some(NumberOperation::Arithmetic(_)) => step_of::<kind::Arithmetic_, S, F>(stage, frame, number),
-        Some(NumberOperation::Remainder(_)) => step_of::<kind::Remainder_, S, F>(stage, frame, number),
-        Some(NumberOperation::Bitwise(_)) => step_of::<kind::Bitwise_, S, F>(stage, frame, number),
-        Some(NumberOperation::RelationValue(_)) => step_of::<kind::RelationValue_, S, F>(stage, frame, number),
-        ; step_of::<kind::Any_, S, F>(stage, frame, number)
-    }
+    (const { select_binary_number_step::<OPERATOR, S, F>() })(stage, frame, number)
 }
 
 #[cfg(test)]

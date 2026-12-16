@@ -12,7 +12,7 @@ impl Dataflow for Flow<'_> {
         &self.edges
     }
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
-        (block == 0).then(|| self.entry.clone())
+        (block == 0).then(|| self.entry.successor())
     }
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
         into.join(&mut self.stage.borrow_mut(), incoming)
@@ -40,15 +40,14 @@ impl Dataflow for Flow<'_> {
         frame
     }
     fn transfer_edge_at(&self, _block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
-        self.sent[index].clone()
+        self.sent[index].successor()
     }
 }
 
 /// `out` sent along `edge`: the registers its row proved a narrower type of there.
 pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
-    let mut frame = out.clone();
-    let proved = std::mem::take(&mut frame.refinements);
-    for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
+    let mut frame = out.successor();
+    for &(register, ty, _) in out.refinements.iter().filter(|refinement| refinement.2 == edge) {
         // An inductive bound can describe more than this visit's exact
         // result. Replace its word too, so no first-iteration constant survives.
         if let Some(range) = ty.int_range()
@@ -61,9 +60,33 @@ pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
             frame.narrow(register, ty);
         }
     }
-    let bounded = std::mem::take(&mut frame.bounds);
-    for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {
+    for &(register, reals, _) in out.bounds.iter().filter(|bound| bound.2 == edge) {
         frame.bound(register, reals);
     }
     frame
+}
+
+
+impl AbstractFrame {
+    /// Widening counts growth at the destination join. A caller's entry
+    /// count and a preceding loop's visits are not facts about this join.
+    /// Edge proofs belong to the source row. Each successor borrows only
+    /// its own proofs in `refined` and carries the resulting facts onward.
+    pub(super) fn successor(&self) -> Self {
+        Self {
+            copies: self.copies.clone(),
+            present: self.present,
+            slots: self.slots.clone(),
+            this: self.this,
+            refinements: Vec::new(),
+            rounds: 0,
+            constants: self.constants.clone(),
+            at: self.at,
+            effect: self.effect,
+            tagged: self.tagged,
+            compared: self.compared,
+            bounds: Vec::new(),
+            stored: self.stored.clone(),
+        }
+    }
 }

@@ -18,9 +18,12 @@ use super::enum_folding;
 use super::enums::{self, Computed, Member, Value};
 use super::module_ast;
 use super::namespace_ast;
+use crate::compile::ast_visit::{
+    WalkControl,
+    mut_visit::{self, AstMutVisitor, MutKind, MutMask},
+};
 use oxc_allocator::{Allocator, Box as ArenaBox, TakeIn, Vec as ArenaVec};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -72,7 +75,7 @@ pub(in crate::compile) fn admit<'a>(
         },
         metadata_namespaces: Vec::new(),
     };
-    admit.visit_program(program);
+    mut_visit::visit_program(&mut admit, program);
     admit.drop_type_exports(&mut program.body);
     admit.import_metadata_namespaces(&mut program.body);
 }
@@ -129,7 +132,7 @@ impl<'a> Admit<'a, '_> {
         for statement in input {
             for (mut statement, admitted) in self.statement(statement, namespace, &mut seen) {
                 if !admitted {
-                    self.visit_statement(&mut statement);
+                    mut_visit::visit_statement(self, &mut statement);
                 }
                 output.push(statement);
             }
@@ -314,15 +317,20 @@ fn enum_member_read<'e>(expression: &'e Expression<'_>) -> Option<(&'e str, &'e 
 /// How many bindings of each name `program` declares (an inlined `const enum` name must
 /// denote the enum wherever it is read).
 fn binding_counts(program: &Program<'_>) -> FxHashMap<String, u32> {
-    use oxc_ast_visit::Visit;
+    use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor};
     struct Counts(FxHashMap<String, u32>);
-    impl<'a> Visit<'a> for Counts {
-        fn visit_binding_identifier(&mut self, identifier: &BindingIdentifier<'a>) {
+    impl<'a> AstVisitor<'a> for Counts {
+        fn interests(&self) -> AstInterests {
+            AstInterests::visit(&[AstKind::BindingIdentifier])
+        }
+
+        fn visit_binding_identifier(&mut self, identifier: &BindingIdentifier<'a>) -> WalkControl {
             *self.0.entry(identifier.name.to_string()).or_default() += 1;
+            WalkControl::Continue
         }
     }
     let mut counts = Counts(FxHashMap::default());
-    counts.visit_program(program);
+    ast_visit::visit_program(&mut counts, program);
     counts.0
 }
 

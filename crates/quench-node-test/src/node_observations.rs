@@ -6,7 +6,7 @@ use crate::{
     },
     fixture_metadata::fixture_flags,
 };
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 
 use std::{
     env,

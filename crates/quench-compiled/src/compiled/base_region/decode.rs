@@ -443,12 +443,7 @@ pub fn decode(
                     known,
                     pc,
                     instruction,
-                    decode_step(
-                        pc,
-                        instruction,
-                        known,
-                        (helpers, matches!(facts, Facts::Site)),
-                    ),
+                    decode_step(pc, instruction, known, helpers),
                 ),
             )
         })

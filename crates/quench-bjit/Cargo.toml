@@ -21,11 +21,6 @@ quench-facts = { path = "../quench-facts" }
 [lints]
 workspace = true
 
-[build-dependencies]
-# The opcode table is read by the lint's catalog reader (`build/catalog.rs` includes `quench-lint`'s `catalog.rs`).
-syn = { version = "2", features = ["full"] }
-proc-macro2 = "1"
-
 [dev-dependencies]
 # The stencil tables the library tests read (`rustc::stencil`).
 quench-stencils = { path = "../quench-stencils" }
