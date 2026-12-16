@@ -399,9 +399,8 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
     let context = unsafe { &mut *context };
     note_compiled_callout(context.reference_callouts);
     let vm_pointer = context.vm.cast::<Vm>();
-    let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
     let mut state = CalloutState::default();
-    let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let called = outside_native(|| {
         // SAFETY: as this function's: the context, argument words and output storage are this call's.
         unsafe {
             run_reference_callout::<DIAGNOSTICS>(
@@ -411,8 +410,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
                 &mut state,
             )
         }
-    }));
-    ACTIVE_CONTEXT.with(|current| current.set(active));
+    });
     let vm = unsafe { &mut *vm_pointer };
     settle_reference_callout::<DIAGNOSTICS>(context, vm, site, &state);
     state

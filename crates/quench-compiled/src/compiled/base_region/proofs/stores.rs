@@ -17,22 +17,11 @@ pub(super) fn recheck_store(row: &Decoded, held: &Proved) -> bool {
     !held.stores && held.released && admitted_store(row, held)
 }
 
-/// The rows of `from`'s successors that are rows of the region.
-pub(super) fn next_rows(rows: &[Decoded], span: &Span, from: usize) -> Vec<usize> {
-    rows[from]
-        .successors(from, rows.len(), span)
-        .filter_map(|next| match next {
-            Next::Row(k) => Some(k),
-            Next::Leave(_) => None,
-        })
-        .collect()
-}
-
 /// Whether a proven store follows `from` before the next row that may rewrite the stores word: the re-read at `from`
 /// then admits it too, so the re-read is worth its test.
 pub(super) fn admits_after(rows: &[Decoded], span: &Span, before: &[Option<Proved>], from: usize) -> bool {
     let mut seen = BitSet::default();
-    let mut pending = next_rows(rows, span, from);
+    let mut pending: Vec<usize> = rows[from].row_successors(from, rows.len(), span).collect();
     while let Some(k) = pending.pop() {
         if seen.contains(k) {
             continue;
@@ -45,7 +34,7 @@ pub(super) fn admits_after(rows: &[Decoded], span: &Span, before: &[Option<Prove
             return true;
         }
         if !clears_stores(&rows[k]) {
-            pending.extend(next_rows(rows, span, k));
+            pending.extend(rows[k].row_successors(k, rows.len(), span));
         }
     }
     false

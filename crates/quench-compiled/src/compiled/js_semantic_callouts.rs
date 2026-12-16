@@ -82,46 +82,28 @@ pub unsafe fn js_semantic_callout_with(
     result: *mut u64,
 ) -> i64 {
     // The shared trampoline marks its active context while native code runs.
-    // Clear it while Rust semantics and any host or guest helper run, so a
-    // fault there is never mistaken for a generated-code fault.
-    let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
+    // `outside_native` clears it while Rust semantics and any host or guest
+    // helper run, so a fault there is never mistaken for a generated-code fault.
     // SAFETY: the compiled entry's owner keeps this context and adapter payload
     // alive through the callout.
     let context_ref = unsafe { &mut *context };
     // The program whose code called (a function of another program than the one running makes
     // its constants the active ones for the step), restored after it.
     let entered_from = std::cell::Cell::new(None);
-    let called = run_guarded(operation, context_ref, function, arguments, &entered_from);
+    let called = outside_native(|| {
+        // SAFETY: forwarded from this callout's contract.
+        unsafe {
+            chain::run_callout(operation.as_ref(), context_ref, function, arguments, &entered_from)
+        }
+    });
     // SAFETY: the context's VM outlives the callout.
-    unsafe { leave_callout(context_ref, &entered_from, &called, active) };
+    unsafe { leave_callout(context_ref, &entered_from, &called) };
     // SAFETY: the callout's context and result word are live, as this callout's contract makes them.
     unsafe { settle_callout(called, context_ref, function, result) }
 }
 
-/// Runs the callout's chain, catching a panic so the caller can leave the callout either way.
-fn run_guarded(
-    operation: Option<StaticJsOperation>,
-    context: &mut CallContext,
-    function: u64,
-    arguments: *const u64,
-    entered_from: &std::cell::Cell<Option<ProgramId>>,
-) -> std::thread::Result<Result<JsCalloutStep, JsError>> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: forwarded from this callout's contract.
-        unsafe {
-            chain::run_callout(
-                operation.as_ref(),
-                context,
-                function,
-                arguments,
-                entered_from,
-            )
-        }
-    }))
-}
-
-/// Leaves the callout: the active native context is restored, then the program the activation
-/// entered from, unless the callout pushed a frame (that frame runs in the program its push made active).
+/// Leaves the callout: the program the activation entered from is restored, unless the callout pushed a frame
+/// (that frame runs in the program its push made active).
 ///
 /// # Safety
 /// The context's VM is live.
@@ -129,9 +111,7 @@ unsafe fn leave_callout(
     context: &CallContext,
     entered_from: &std::cell::Cell<Option<ProgramId>>,
     called: &std::thread::Result<Result<JsCalloutStep, JsError>>,
-    active: *mut CallContext,
 ) {
-    ACTIVE_CONTEXT.with(|current| current.set(active));
     if let Some(previous) = entered_from.get().filter(|_| !pushed_a_frame(called)) {
         // SAFETY: as the caller promises.
         unsafe { &mut *context.vm.cast::<Vm>() }.set_active_program(previous);
