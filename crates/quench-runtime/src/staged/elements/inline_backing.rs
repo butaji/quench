@@ -77,9 +77,11 @@ pub(super) fn double_with_origin<S: Stage>(
     )
 }
 
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-pub(super) fn encoded_element<S: Stage>(
+/// Every backing shares the same origin and bounds. Keep the format choice
+/// in the row so a wide read need not materialize the whole arena snapshot
+/// for a possible call to the other decoders.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn backed_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
     length: S::Word,
