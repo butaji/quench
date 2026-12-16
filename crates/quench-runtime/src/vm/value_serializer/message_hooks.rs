@@ -1,6 +1,7 @@
 //! Embedder message hooks: a message's host objects and shared buffers, by index.
 
 use super::*;
+use crate::dense_map::find_or_push;
 use crate::heap::BufferState;
 
 /// Hooks for messages within and between agents (Node's messaging delegate): host
@@ -47,15 +48,12 @@ impl WriteHooks for MessageHooks {
         let backing = bytes
             .shared_backing()
             .expect("shared buffers own a shared backing");
-        if let Some(index) = self
-            .shared
-            .iter()
-            .position(|shared| Arc::ptr_eq(shared, &backing))
-        {
-            return Ok(index as u32);
-        }
-        self.shared.push(backing);
-        Ok(self.shared.len() as u32 - 1)
+        let index = find_or_push(
+            &mut self.shared,
+            |shared| Arc::ptr_eq(shared, &backing),
+            || backing.clone(),
+        );
+        Ok(index as u32)
     }
 
     fn data_clone_error(

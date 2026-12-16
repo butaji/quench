@@ -1,6 +1,7 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes its readers.
 use crate::bytecode::Atom;
+use crate::dense_map::find_or_push;
 use super::*;
 use crate::staged::program_set::ProgramSet;
 use quench_facts::ids::TextId;
@@ -46,12 +47,9 @@ impl Objects {
     /// into `names`, and the object holds them.
     #[cold]
     fn realm_atoms(names: &mut Vec<std::rc::Rc<str>>) -> Self {
-        let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
-            Some(at) => Atom::from_raw(at as u32),
-            None => {
-                names.push(name.into());
-                Atom::from_raw((names.len() - 1) as u32)
-            }
+        let mut atom = |name: &str| {
+            let at = find_or_push(names, |text| &**text == name, || name.into());
+            Atom::from_raw(at as u32)
         };
         let (prototype, length) = (atom("prototype"), atom("length"));
         let proto_atom = atom("__proto__");

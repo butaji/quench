@@ -35,6 +35,7 @@ use quench_runtime::bytecode::{
     Operand, OperandKind, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterSet;
+use quench_runtime::dense_map::find_or_push;
 use quench_runtime::value::Value;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
@@ -264,20 +265,16 @@ fn intern_field(fields: &mut Vec<FieldUse>, path: &FieldPath, tagged: bool) -> u
     let mut index = usize::MAX;
     for (step, (atom, cache_site)) in path.steps.iter().copied().enumerate() {
         let tagged = tagged || step + 1 < path.steps.len();
-        index = match fields.iter().position(|field| {
-            field.receiver == receiver && field.atom == atom && field.tagged == tagged
-        }) {
-            Some(index) => index,
-            None => {
-                fields.push(FieldUse {
-                    receiver,
-                    atom,
-                    cache_site,
-                    tagged,
-                });
-                fields.len() - 1
-            }
-        };
+        index = find_or_push(
+            fields,
+            |field| field.receiver == receiver && field.atom == atom && field.tagged == tagged,
+            || FieldUse {
+                receiver,
+                atom,
+                cache_site,
+                tagged,
+            },
+        );
         receiver = FieldReceiver::Field(index);
     }
     index
