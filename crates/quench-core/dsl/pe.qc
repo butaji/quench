@@ -32,6 +32,10 @@
     (do (store! pe-state 0 (+ n 1))
         (bytes->sym (bytes-concat prefix (num->bytes n)))))))
 
+; Whether the term t contains the symbol x.
+(define pe-mentions? (fn (t x)
+  (if (eq t x) true (if (and (list? t) (not (nil? t))) (any? (fn (s) (pe-mentions? s x)) t) false))))
+
 ; ---- PE values --------------------------------------------------------------------------
 (define pe-s (fn (v) (list 's v)))
 (define pe-d (fn (x ty) (list 'd x ty)))
@@ -165,8 +169,18 @@
 ; ---- control stays residual; the body is specialized inside it --------------------------
 (define pe-reset (fn (body env blk)
   (let ((arm (pe-arm body env))) (pe-emit blk (list 'reset (item arm 0)) 'any))))
+; The continuation is bound only when the body names it: otherwise every closure and residual
+; call made in the body would carry it as a dynamic argument, and the printer would see a
+; resumed continuation where the program never uses one.
+(define pe-resumes? (fn (k t)
+  (if (eq t k) true
+  (if (and (list? t) (not (nil? t)))
+    (if (or (eq (first t) 'quote) (and (eq (first t) 'shift) (eq (item t 1) k))) false
+      (any? (fn (s) (pe-resumes? k s)) t))
+    false))))
 (define pe-shift (fn (k body env blk)
-  (let ((kx (pe-gensym "k")) (arm (pe-arm body (cons (list k (pe-d kx 'any)) env))))
+  (let ((kx (pe-gensym "k"))
+        (arm (pe-arm body (if (pe-resumes? k body) (cons (list k (pe-d kx 'any)) env) env))))
     (pe-emit blk (list 'shift kx (item arm 0)) 'any))))
 
 ; ---- applications -----------------------------------------------------------------------

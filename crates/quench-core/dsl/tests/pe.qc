@@ -2,8 +2,6 @@
 ; (eval (pe-program p)) = (eval p). Inputs read from a cell are dynamic to the specializer.
 
 (define pe-law (fn (name p) (check name (eval (pe-program p)) (eval p))))
-(define pe-mentions? (fn (t x)
-  (if (eq t x) true (if (and (list? t) (not (nil? t))) (any? (fn (s) (pe-mentions? s x)) t) false))))
 
 ; Static code folds away entirely.
 (check 'fold-static (pe-program '(+ 1 (* 2 3))) '(do 7))
@@ -56,3 +54,15 @@
   '(let ((f (fn (args) (list (+ (item args 0) 1) (item args 1)))))
      (item (f (list (load c 0) 5)) 0))))
 (pe-law 'plist-escape (list 'let (list (list 'c pe-in)) '(list 1 (load c 0))))
+
+; A shift whose body runs a residual loop never uses its continuation: the loop must not carry
+; the continuation as an argument, or the printer would refuse the residual shift.
+(define pe-resumed-shift? (fn (t)
+  (if (and (list? t) (not (nil? t)))
+    (if (and (eq (first t) 'shift) (eq (len t) 3)) (or (pe-resumes? (item t 1) (item t 2)) (any? (fn (s) (pe-resumed-shift? s)) t))
+      (any? (fn (s) (pe-resumed-shift? s)) t))
+    false)))
+(define pe-loop-escape (list 'let (list (list 'c pe-in))
+  '(reset (+ 1 (shift k ((fn (lp) (lp lp 0)) (fn (lp i) (if (< i (load c 0)) (lp lp (+ i 1)) i))))))))
+(pe-law 'loop-escape-law pe-loop-escape)
+(check 'loop-escape-no-resumed-shift (pe-resumed-shift? (pe-program pe-loop-escape)) false)
