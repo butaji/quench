@@ -52,12 +52,25 @@ esac
 LAYOUT_FEATURES+=(--features quench-runtime/source,quench-layers/intl,quench-layers/wasm)
 LAYOUT_HOST=("${LAYOUT_BUILD[@]}" -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
 
+# Check each guest against an independent answer before adding any trace.
+layout_example() {
+    local host=$1 visit=$2 expected=$3 actual
+    shift 3
+    actual=$("$host" "$@") || return 1
+    if [[ "$actual" != "$expected" ]]; then
+        echo "layout fixture $* returned '$actual', expected '$expected'" >&2
+        return 1
+    fi
+    "$visit" "$@"
+}
+
 # The text trainer separates entry and execution. Data traces use one visitor
 # to keep the combined first-touch order across both kinds of work.
 layout_embedding() {
-    local visit=$1 run=${2:-$1} guest
+    local host=$1 visit=$2 run=${3:-$2} guest
     for guest in lua js wat; do
-        "$visit" "tools/layout-corpus/embedding/gcd.$guest" 462 1071
-        "$run" "tools/layout-corpus/embedding/energy.$guest" 7 32
+        layout_example "$host" "$visit" 21 "tools/layout-corpus/embedding/gcd.$guest" 462 1071 || return 1
+        layout_example "$host" "$run" 116144 "tools/layout-corpus/embedding/energy.$guest" 7 32 || return 1
+        layout_example "$host" "$run" 959 "tools/layout-corpus/embedding/pyramid.$guest" 4 17 || return 1
     done
 }

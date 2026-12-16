@@ -157,7 +157,7 @@ profile_embedding() {
 }
 profile_entry() { profile_embedding host "$@"; }
 profile_run() { profile_embedding run "$@"; }
-layout_embedding profile_entry profile_run
+layout_embedding "$host" profile_entry profile_run
 "$symbols" "$host" "$work/host-run.order" --sets "$start"/run-*.out
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them

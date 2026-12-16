@@ -60,7 +60,7 @@ fi
 binary=examples/primitive_probe
 flags=()
 cargo rustc "${LAYOUT_HOST[@]}" -- -C "link-arg=-Wl,-Map=$work/host.map"
-layout_embedding trace_layout | "$target/$LAYOUT_PROFILE/data-order" "$work/host.map" >"$work/host.ld"
+layout_embedding "$target/$LAYOUT_PROFILE/$binary" trace_layout | "$target/$LAYOUT_PROFILE/data-order" "$work/host.map" >"$work/host.ld"
 features=("${LAYOUT_FEATURES[@]}")
 train quench-lua "$prefix" "$work/host.ld" >"$work/data.ld"
 mv "$work/data.ld" "$layout"
