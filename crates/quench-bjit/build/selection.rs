@@ -228,7 +228,7 @@ impl Selection {
 
 #[test]
 fn every_projection_keeps_unknown_dependencies() {
-    use super::library::{ADD, LT, POLL_COUNT};
+    use super::library::{ADD, COUNTED_STEP, JUMP_FALSE_NF, LT, MOVE, NOT, POLL_COUNT};
     let selection = Selection::new(&mut Sources::new());
     let path = |file: &str| manifest_dir().join(SOURCE).with_file_name(file);
     let paths = [
@@ -243,6 +243,9 @@ fn every_projection_keeps_unknown_dependencies() {
         "numeric/relation.rs",
         "direct_frame.rs",
         "numeric/control.rs",
+        "numeric/transfer.rs",
+        "numeric/window.rs",
+        "numeric/truth.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
@@ -261,6 +264,9 @@ fn every_projection_keeps_unknown_dependencies() {
     check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
     check(Family::number(POLL_COUNT), &[5, 6, 10]);
+    check(Family::number(MOVE), &[5, 6, 11]);
+    check(Family::number(COUNTED_STEP), &[5, 6, 12]);
+    check(Family::number(JUMP_FALSE_NF).join(Family::number(NOT)), &[5, 6, 13]);
     check(Family::number(LT), &[5, 6, 8]);
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
     check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);
@@ -280,7 +286,7 @@ fn stencil_bindings_follow_their_family() {
         rows.join("property.rs"), root.with_file_name("places_property.rs"),
         root.with_file_name("places_environment.rs"), root.with_file_name("places_names.rs"),
     ];
-    let numeric = [rows.join("flow.rs"), root.with_file_name("numeric/window.rs")];
+    let numeric = [rows.join("flow.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
