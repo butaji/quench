@@ -7,6 +7,27 @@ use super::*;
 /// owned faults before enqueuing ordinary host signal notifications.
 pub struct NativeFaultHandler;
 
+impl NativeFaultHandler {
+    /// Ensure owned native-fault recovery is prepared before a host installs a signal observer.
+    pub fn prepare(signal: i32) {
+        crate::vm::engine_calls::fault_handler_prepare(signal);
+    }
+
+    /// Consume an owned native guard/poll fault inside a POSIX `SA_SIGINFO` signal handler.
+    ///
+    /// # Safety
+    /// Arguments must be the original kernel-supplied `SA_SIGINFO` handler arguments on the
+    /// interrupted thread.
+    pub unsafe fn resume(
+        signal: i32,
+        info: *mut libc::siginfo_t,
+        context: *mut libc::c_void,
+    ) -> bool {
+        // SAFETY: forwarded from the signal-handler contract.
+        unsafe { crate::vm::engine_calls::fault_handler_resume(signal, info, context) }
+    }
+}
+
 /// How the shared VM executes guest functions. The dynamic modes share the
 /// interpreter/JIT; NativeOnly requires linked code. All use the same heap,
 /// frames and host APIs.

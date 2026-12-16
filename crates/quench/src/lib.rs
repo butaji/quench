@@ -1,29 +1,19 @@
-//! Node API host backed by the canonical shared Quench runtime.
-//!
-//! The host boundary owns Node policy and API behavior. JavaScript semantics
-//! and execution belong to the shared runtime.
+//! Thin executable/AOT facade backed by `quench-node` and the runtime layers.
 
-mod allocator_policy;
 #[cfg(feature = "native-execution")]
 pub mod aot;
-pub(crate) mod handle_table;
-pub mod host;
-mod io_transient;
-pub mod modules;
 pub mod shared_run;
 
-pub use host::{NodeHost, NodeOutputSink};
 pub use quench_layers::engine::{
     install_all_lane_rows, lane_rows, JitLaneRow,
 };
-
-/// The environment variable naming the file a `quench-node-test` case process writes its result to.
-pub const CASE_RESULT_ENV: &str = "QUENCH_NODE_TEST_CASE_RESULT";
-pub use shared_run::EntryGoal;
+pub use quench_node::{
+    CASE_RESULT_ENV, EntryGoal, NodeHost, NodeOutputSink, host, install_process_start, modules,
+};
 
 /// On unix, every binary that links this host (the CLI and the Node test runners alike)
 /// allocates through Quench's size-classed small-object allocator, which serves small requests
-/// only once the process's memory policy asks for it (`shared_run::apply_allocator_policy`);
+/// only once the process's memory policy asks for it (`shared_run::select_memory_policy`);
 /// until then, and under the memory-first policy, every request goes to the system allocator.
 #[cfg(unix)]
 #[global_allocator]

@@ -120,6 +120,10 @@ impl Host for LuaHost {
         registry::BESIDE_OPERATIONS.contains(index)
     }
 
+    fn host_function_runs_no_guest_code(&self, index: usize) -> bool {
+        registry::LEAF_OPERATIONS.contains(index)
+    }
+
     fn global_bodies(&self) -> &'static [quench_runtime::bytecode::GlobalBody] {
         base_pcall::GLOBAL_BODIES
     }

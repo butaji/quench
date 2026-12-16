@@ -163,6 +163,12 @@ define_engine_contract! {
         /// Drops the code generator's held compile context on its thread (`native_code::worker`), which the
         /// engine's build of the code generator releases.
         safe fn release_compile_context => quench_engine_fn_release_compile_context() -> ();
+        safe fn fault_handler_prepare => quench_engine_fault_handler_prepare(signal: i32) -> ();
+        unsafe fn fault_handler_resume => quench_engine_fault_handler_resume(
+            signal: i32,
+            info: *mut libc::siginfo_t,
+            context: *mut libc::c_void,
+        ) -> bool;
     }
 }
 

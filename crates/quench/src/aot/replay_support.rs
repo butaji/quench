@@ -33,7 +33,7 @@ mod arena;
 mod preserving;
 #[path = "replay_support/collector.rs"]
 mod collector;
-#[path = "../modules/readline_rules.rs"]
+#[path = "../../../quench-node/src/modules/readline_rules.rs"]
 mod readline_rules;
 #[path = "replay_support/edges.rs"]
 mod edges;

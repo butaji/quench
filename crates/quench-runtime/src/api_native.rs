@@ -224,6 +224,11 @@ macro_rules! host_functions {
     // A host operation may run beside a frameless activation only by declaration.
     (@beside) => { false };
     (@beside beside) => { true };
+    (@beside leaf) => { true };
+    // A host operation runs no guest code (`Host::host_function_runs_no_guest_code`) only by declaration.
+    (@leaf) => { false };
+    (@leaf beside) => { false };
+    (@leaf leaf) => { true };
     (@policies $vis:vis $table:ident, $catalog:ident; $($flags:tt)*) => {
         $vis const $table: $crate::bitset::ConstBitSet<{
             $crate::bitset::words_for($catalog.len())
@@ -231,7 +236,7 @@ macro_rules! host_functions {
     };
     // Grouped catalogs project the same entries into the dispatch table and named
     // member lists. An underscore group holds only globals and private callbacks.
-    (@catalog $vis:vis $catalog:ident, $beside:ident, $intrinsics:ident; $($group:tt {
+    (@catalog $vis:vis $catalog:ident, $beside:ident, $leaf:ident, $intrinsics:ident; $($group:tt {
         $($scope:ident $name:literal ($arity:literal $(, $policy:ident)?) => $call:path
             $([$key:expr])? $(as $field:literal)? $(, $intrinsic:ident)?;)*
     })*) => {
@@ -240,6 +245,9 @@ macro_rules! host_functions {
         };
         $crate::host_functions!(@policies $vis $beside, $catalog;
             $($($crate::host_functions!(@beside $($policy)?),)*)*
+        );
+        $crate::host_functions!(@policies $vis $leaf, $catalog;
+            $($($crate::host_functions!(@leaf $($policy)?),)*)*
         );
         $vis const $intrinsics: &[Option<$crate::HostIntrinsic>] = &[
             $($($crate::host_functions!(@intrinsic $($intrinsic)?),)*)*

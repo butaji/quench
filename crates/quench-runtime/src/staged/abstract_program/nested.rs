@@ -82,38 +82,63 @@ fn stored_reads(
             continue;
         };
         let stored = reaching.step(stage, pc, ins, row);
-        if ins.op() != Op::GetField { continue }
-        let Some((parent, write)) = origin(stage, body, pc, stored.map(|(s, _)| s)) else { continue };
-        replace(stage, readers, (program, source), body, (index, pc), parent, write);
+        if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
+        let pair = (program, source);
+        let at = (index, pc);
+        if let Some((store, _)) = stored {
+            store.replace(stage, readers, pair, body, at);
+        } else if ins.op() == Op::GetField {
+            literal_read(stage, readers, pair, body, at);
+        }
     }
 }
 
-fn replace(
+impl super::reaching::Store {
+    fn replace(&self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
+        body: &mut Solved, at: (usize, usize)) -> Option<()> {
+        let (program, source) = pair;
+        if self.indexed_cell() {
+            if !stage.typed_table(self.site) && body.exits.abrupt.is_some() { return None }
+            let owner = self.local_owner(stage, program, source, body, at.1)?;
+            self.forward(stage, readers, pair, body, at)?;
+            body.before[owner].as_mut()?.effect = Some(Effect::Virtual);
+        } else {
+            self.forward(stage, readers, pair, body, at)?;
+            if readers.observers(self.site, self.dependency()).next().is_some() { return None }
+        }
+        body.before[self.pc].as_mut()?.effect = Some(Effect::Virtual);
+        Some(())
+    }
+
+    /// Only a reaching write can supply a scalar directly. A private object
+    /// requires consuming the nested read before its identity disappears.
+    pub(super) fn forward(
+        &self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
+        body: &mut Solved, at: (usize, usize),
+    ) -> Option<()> {
+        let effect = if let Some(number) = super::fresh::exact_int(self.value) {
+            Effect::Constant(number)
+        } else {
+            consume(stage, readers, pair, body, at, self.value)?;
+            Effect::Virtual
+        };
+        body.before[at.1].as_mut()?.effect = Some(effect);
+        readers.retire_read(self.site, self.dependency(), at);
+        Some(())
+    }
+}
+
+fn literal_read(
     stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>), body: &mut Solved,
-    at: (usize, usize), parent: Own, write: Option<usize>,
-) {
-    let effect = if let Some(value) = write.and_then(|_| super::fresh::exact_int(parent.cell)) {
-        Effect::Constant(value)
-    } else {
-        if consume(stage, readers, pair, body, at, parent.cell).is_none() { return }
-        Effect::Virtual
-    };
-    body.before[at.1].as_mut().unwrap().effect = Some(effect);
-    readers.retire_read(parent.site, parent.atom, at);
-    if let Some(write) = write && readers.observers(parent.site, parent.atom).next().is_none() {
-        body.before[write].as_mut().unwrap().effect = Some(Effect::Virtual);
-    }
-}
-
-fn origin(
-    stage: &Abstract, body: &Solved, pc: usize, store: Option<super::reaching::Store>,
-) -> Option<(Own, Option<usize>)> {
-    if let Some(s) = store {
-        return Some((Own { site: s.site, atom: s.atom, cell: s.value }, Some(s.pc)));
-    }
-    let parent = Own::read(stage, body.before[pc].as_ref()?, None)?;
+    at: (usize, usize),
+) -> Option<()> {
+    let parent = Own::read(stage, body.before[at.1].as_ref()?, None)?;
     stage.private_literal(parent.site)?;
-    (!stage.objects.modified.contains(parent.site as usize)).then_some((parent, None))
+    if stage.objects.modified.contains(parent.site as usize) { return None }
+    consume(stage, readers, pair, body, at, parent.cell)?;
+    body.before[at.1].as_mut()?.effect = Some(Effect::Virtual);
+    readers.retire_read(parent.site, parent.atom, at);
+    Some(())
 }
 
 /// The interpreter has already evaluated the initial read. Keep its

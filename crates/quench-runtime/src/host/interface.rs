@@ -34,6 +34,14 @@ pub trait Host: core::any::Any {
         false
     }
 
+    /// Whether host function `index` is a leaf: it runs beside activations and, besides, calls no guest code
+    /// (no metamethod, callback or hook), depends on no realm, and changes nothing before it can raise, so a call
+    /// that raises can run again in full. A lane calls a leaf in place, over the call's window, without a native
+    /// activation (`Vm::host_value_in_place`). Read it from operation metadata in constant time.
+    fn host_function_runs_no_guest_code(&self, _index: usize) -> bool {
+        false
+    }
+
     /// Optional runtime intrinsic implemented directly by the VM for host function `index`.
     fn host_function_intrinsic(&self, _index: usize) -> Option<HostIntrinsic> {
         None

@@ -26,7 +26,7 @@ pub(super) fn write_file_assets(
 fn asset_bytes_reference(
     directory: &Path,
     index: usize,
-    file: &super::super::assets::ModuleFile,
+    file: &super::super::ModuleFile,
     pool: &SourcePool,
 ) -> Result<String, String> {
     match std::str::from_utf8(&file.bytes) {
@@ -45,7 +45,7 @@ fn asset_bytes_reference(
 }
 
 /// The Rust expression of a module asset's prepared source, if it has one.
-fn prepared_reference(file: &super::super::assets::ModuleFile, pool: &SourcePool) -> String {
+fn prepared_reference(file: &super::super::ModuleFile, pool: &SourcePool) -> String {
     match &file.prepared {
         Some(PreparedModuleSource::Original) => {
             "Some(quench::aot::PreparedModuleSource::Original)".to_owned()

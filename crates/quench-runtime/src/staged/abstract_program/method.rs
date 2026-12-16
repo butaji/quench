@@ -1,6 +1,6 @@
 //! Bind a fresh instance to a direct invocation. Only the argument actually
 //! receiving the instance can import its initial fields at method entry.
-use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, nested, observers, quiet, reaching::Store};
+use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, observers, quiet, reaching::Store};
 use super::{Abstract, Calls, Effect, Stored, views};
 use crate::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
 use crate::staged::{Arguments, Invocation, Receiver};
@@ -104,7 +104,7 @@ impl InitialRead {
 struct Update {
     site: Site,
     atom: Atom,
-    child: Slot,
+    value: Slot,
 }
 
 impl Update {
@@ -124,7 +124,7 @@ impl Update {
                     entry_check(stage, ins, row, body)?;
                 }
                 (Op::JumpBinaryFalse, Some(Effect::Branch(false))) | (Op::LoadConst, None) => {}
-                (Op::Call | Op::LoadCapture, _) if quiet.admits(pc, ins, row) => {}
+                (Op::Call | Op::LoadCapture | Op::Binary, _) if quiet.admits(pc, ins, row) => {}
                 _ => return None,
             }
             if stage.bare.is_some() && ins.written_registers().any(|r| r.index() == 0) { return None }
@@ -147,9 +147,8 @@ impl Update {
         } else if ins.op() != Op::SetThisFieldStrict { return None }
         let site = views::single(stage, base)?;
         Store::private_field(stage, site, atom)?;
-        let child = row.slots[src.index()];
-        views::single(stage, child)?;
-        Some(Self { site, atom, child })
+        let value = Store::value_at(stage, row, src)?;
+        Some(Self { site, atom, value })
     }
 }
 
@@ -157,7 +156,8 @@ fn entry_check(stage: &Abstract, ins: WideInstruction, row: &Snapshot, body: &So
     let frame = body.entries.first()?.as_ref()?;
     let field = InitialRead::prove(stage, ins, row, &frame.stored)?;
     Store::private_field(stage, field.site, field.atom)?;
-    (body.normal_result(0, ins, field.dst)?.ty == super::Type::UNDEFINED).then_some(())
+    let value = body.normal_result(0, ins, field.dst)?;
+    (value.ty == super::Type::UNDEFINED || super::fresh::exact_int(value).is_some()).then_some(())
 }
 
 struct Chain {
@@ -176,7 +176,7 @@ impl Chain {
         let result = results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
         let Effect::Field { atom: method, .. } = body.before[pc - 1].as_ref()?.effect? else { return None };
-        let store = Store::returned(pc, update.site, update.atom, origin.receiver, update.child);
+        let store = Store::returned(pc, update.site, update.atom, origin.receiver, update.value);
         Some(Self { origin, method, store })
     }
 
@@ -197,8 +197,8 @@ impl Chain {
         let read = self.store.consumer(stage, source, body)?;
         self.private_uses(program, source, body, read)?;
         let pc = self.store.pc;
-        nested::consume(stage, readers, (program, source), body, (index, read), self.store.value)?;
-        for at in (self.origin.pc..=pc).chain([read]) {
+        self.store.forward(stage, readers, (program, source), body, (index, read))?;
+        for at in self.origin.pc..=pc {
             body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
         readers.retire_lookup(stage, self.origin.site, self.method, (index, pc - 1));
