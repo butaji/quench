@@ -7,8 +7,9 @@ use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
 /// Keep a write's slot payload within one KiB, rounding down to a power of
-/// two for constant-time addressing. A slot currently occupies 120 bytes.
+/// two for constant-time addressing. The bound is checked against the slot layout.
 const PAGE: usize = 8;
+const _: () = assert!(size_of::<[Slot; PAGE]>() <= 1024);
 
 /// The facts retained at an instruction, without transient solver state.
 #[derive(Clone, Debug)]
@@ -51,9 +52,58 @@ impl From<&super::AbstractFrame> for Snapshot {
     }
 }
 
+/// A partial last page copies exactly its visible facts on write.
+type Page = Rc<[Slot]>;
+
+/// Three slice pointers fit alongside the length and tag in a cache line.
+/// Wide functions share the directory itself, keeping clones constant-time.
+const INLINE_PAGES: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Directory {
+    Inline(arrayvec::ArrayVec<Page, INLINE_PAGES>),
+    Shared(Rc<[Page]>),
+}
+
+impl Directory {
+    fn new(len: usize, initial: Slot) -> Self {
+        let count = len.div_ceil(PAGE);
+        let mut full = None;
+        let pages = (0..count).map(|index| {
+            let remaining = len - index * PAGE;
+            if remaining >= PAGE {
+                return Rc::clone(full.get_or_insert_with(|| Page::from([initial; PAGE])));
+            }
+            std::iter::repeat_n(initial, remaining).collect::<Page>()
+        });
+        if count <= INLINE_PAGES {
+            Self::Inline(pages.collect())
+        } else {
+            Self::Shared(pages.collect())
+        }
+    }
+
+    #[inline]
+    fn pages(&self) -> &[Page] {
+        match self {
+            Self::Inline(pages) => pages,
+            Self::Shared(pages) => pages,
+        }
+    }
+
+    #[inline]
+    fn page_mut(&mut self, index: usize) -> &mut [Slot] {
+        let pages: &mut [Page] = match self {
+            Self::Inline(pages) => pages,
+            Self::Shared(pages) => Rc::make_mut(pages),
+        };
+        Rc::make_mut(&mut pages[index])
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registers {
-    pages: Rc<[Rc<[Slot]>]>,
+    directory: Directory,
     len: usize,
 }
 
@@ -109,18 +159,19 @@ impl super::AbstractFrame {
     /// A reachable function entry. Incoming values are unknown until
     /// the caller supplies facts. Bottom would drop them at the first join.
     pub fn entry(function: &crate::bytecode::Function, this: Slot) -> Self {
-        Self::with_slots(Registers::new(usize::from(function.registers), Slot::ANY), this)
+        Self::unknown(usize::from(function.registers), this)
+    }
+
+    pub(in crate::staged) fn unknown(registers: usize, this: Slot) -> Self {
+        Self::with_slots(Registers::new(registers, Slot::ANY), this)
     }
 }
 
 impl Registers {
     #[cold]
     fn new(len: usize, initial: Slot) -> Self {
-        let pages = (0..len)
-            .step_by(PAGE)
-            .map(|start| Rc::from(vec![initial; PAGE.min(len - start)]))
-            .collect();
-        Self { pages, len }
+        let pages = Directory::new(len, initial);
+        Self { directory: pages, len }
     }
 
     pub fn len(&self) -> usize {
@@ -132,17 +183,15 @@ impl Registers {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Slot> {
-        self.pages.iter().flat_map(|page| page.iter())
+        self.directory.pages().iter().flat_map(|page| page.iter())
     }
 
     pub fn fill(&mut self, value: Slot) {
-        for page in Rc::make_mut(&mut self.pages) {
-            Rc::make_mut(page).fill(value);
-        }
+        self.directory = Directory::new(self.len, value);
     }
 
     pub fn get(&self, at: usize) -> Option<&Slot> {
-        self.pages.get(at / PAGE)?.get(at % PAGE)
+        (at < self.len).then(|| &self[at])
     }
 
     pub(in crate::staged) fn get_mut(&mut self, at: usize) -> Option<&mut Slot> {
@@ -171,12 +220,12 @@ impl Registers {
         live: Option<&RegisterSet>,
     ) -> bool {
         debug_assert_eq!(self.len, other.len);
-        if Rc::ptr_eq(&self.pages, &other.pages) {
+        if std::ptr::eq(self.directory.pages(), other.directory.pages()) {
             return false;
         }
         let mut changed = false;
-        for (index, incoming) in other.pages.iter().enumerate() {
-            let old = &self.pages[index];
+        for (index, incoming) in other.directory.pages().iter().enumerate() {
+            let old = &self.directory.pages()[index];
             if Rc::ptr_eq(old, incoming) {
                 continue;
             }
@@ -185,7 +234,7 @@ impl Registers {
                 old[i].join_delta(stage, &incoming[i], widen).map(|slot| (i, slot))
             });
             if let Some((offset, slot)) = first {
-                let page = Rc::make_mut(&mut Rc::make_mut(&mut self.pages)[index]);
+                let page = self.directory.page_mut(index);
                 page[offset] = slot;
                 for i in offsets {
                     if let Some(next) = page[i].join_delta(stage, &incoming[i], widen) {
@@ -252,13 +301,14 @@ impl Index<usize> for Registers {
     type Output = Slot;
 
     fn index(&self, at: usize) -> &Slot {
-        &self.pages[at / PAGE][at % PAGE]
+        assert!(at < self.len);
+        &self.directory.pages()[at / PAGE][at % PAGE]
     }
 }
 
 impl IndexMut<usize> for Registers {
     fn index_mut(&mut self, at: usize) -> &mut Slot {
-        let page = &mut Rc::make_mut(&mut self.pages)[at / PAGE];
-        &mut Rc::make_mut(page)[at % PAGE]
+        assert!(at < self.len);
+        &mut self.directory.page_mut(at / PAGE)[at % PAGE]
     }
 }

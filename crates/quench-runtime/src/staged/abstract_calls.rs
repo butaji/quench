@@ -354,8 +354,7 @@ pub(super) fn entered(
     (this, passed): (Slot, &Passed),
     mut check: impl FnMut(&mut Abstract, u16, Slot) -> Slot,
 ) -> AbstractFrame {
-    let mut entry = AbstractFrame::new(usize::from(function.registers), this);
-    entry.slots.fill(Slot::ANY);
+    let mut entry = AbstractFrame::entry(function, this);
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in 0..function.params {
         let index = usize::from(parameter);

@@ -64,3 +64,37 @@ fn equal_integer_words_preserve_their_numeric_representation() {
         assert_eq!(frame.this, fact);
     }
 }
+
+#[test]
+fn register_snapshots_detach_only_the_changed_page() {
+    let one = Slot::of_ints(IntRange::singleton(1));
+    let two = Slot::of_ints(IntRange::singleton(2));
+    for count in [0, 1, 7, 8, 9, 16, 17, 23, 24, 25, 31, 32, 33, 63, 64, 65, 257] {
+        let mut frame = AbstractFrame::new(count, Slot::ANY);
+        frame.slots.fill(one);
+        let original = frame.slots.clone();
+        assert_eq!(original.len(), count);
+        assert_eq!(original.iter().count(), count);
+        assert!(original.get(count).is_none());
+        assert!(original.get(usize::MAX).is_none());
+        for at in 0..count {
+            let mut next = original.clone();
+            next[at] = two;
+            assert_eq!(original[at], one);
+            assert_eq!(next[at], two);
+            for i in 0..count {
+                if i != at {
+                    assert_eq!(next[i], one);
+                }
+                if i / 8 != at / 8 {
+                    assert!(ptr::eq(&next[i], &original[i]));
+                }
+            }
+            next[at] = one;
+            assert_eq!(next, original);
+        }
+        frame.slots.fill(Slot::UNSET);
+        assert_eq!(frame.slots, AbstractFrame::new(count, Slot::ANY).slots);
+        assert!(original.iter().all(|slot| *slot == one));
+    }
+}
