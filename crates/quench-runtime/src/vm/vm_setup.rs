@@ -67,6 +67,7 @@ impl Vm {
     }
     /// A reset or restored heap can assign old object indices to unrelated values.
     pub(super) fn forget_heap_slots(&mut self) {
+        self.call.constructed_shapes.clear();
         self.region_records = Default::default();
         // Program and function indices can also be reused by the new realm.
         self.placements.clear();

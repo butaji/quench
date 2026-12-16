@@ -463,3 +463,23 @@ fn error_source_metadata_owns_original_text_across_same_named_scripts_and_collec
         runtime.execute(&program).unwrap();
     }
 }
+
+#[test]
+fn construction_names_keep_the_base_and_target_distinct_across_resets() {
+    let mut runtime = Runtime::new(constructor_provenance_host());
+    for name in ["First", "Second", "First"] {
+        let source = format!(r#"
+            function {name}() {{}}
+            function Target() {{}}
+            Target.prototype = {name}.prototype;
+            for (let i = 0; i < 4; i++) {{
+                const direct = new {name}();
+                const reflected = Reflect.construct({name}, [], Target);
+                if (constructedName(direct) !== "{name}") throw Error("lost base");
+                if (constructedName(reflected) !== undefined) throw Error("wrong target");
+            }}
+        "#);
+        let program = Engine::specialize(&source, "construction-names.js").unwrap();
+        runtime.execute(&program).unwrap();
+    }
+}

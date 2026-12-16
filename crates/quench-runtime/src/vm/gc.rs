@@ -278,9 +278,7 @@ impl Vm {
         } else {
             self.host.before_collection();
         }
-        self.call
-            .constructed_shapes
-            .fill(super::provenance::ConstructedShape::EMPTY);
+        self.call.constructed_shapes.clear();
         // Atom strings are not kept, so a collection may free a cached key string. The atoms stay.
         self.shape.enumerable_key_table.clear_values();
         self.call.preshaped_receivers.clear();
