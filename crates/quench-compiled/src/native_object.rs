@@ -8,9 +8,7 @@ pub mod module;
 mod layout;
 mod parallel;
 use layout::define_native_bodies;
-pub use module::{
-    NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
-};
+pub use module::{NativeCode, NativeJsModule, NativeReloc, lower_native_js_module};
 
 use quench_emit::codegen::ir;
 use cranelift_module::{DataDescription, Linkage, Module};
@@ -73,55 +71,22 @@ pub enum NativeFunction {
     },
 }
 
-/// Emit a host-native relocatable object without allocating executable memory.
-/// All symbols are declared before compilation so recursion and forward calls
-/// resolve through the same table. The system linker performs final placement.
-pub fn emit_native_object(
-    module_name: &str,
-    functions: Vec<NativeFunction>,
-) -> Result<Vec<u8>, String> {
-    emit_native_module(module_name, functions, Vec::new())
-}
-
-/// Publish native functions and data together, resolving symbolic references
-/// through their respective declaration namespaces before execution.
+/// Publish native functions and data together, resolving symbolic references through their
+/// respective declaration namespaces before execution, as an object for `target`: its triple picks the
+/// object format (ELF, Mach-O, COFF), its baseline the instructions. The `Temperature::Once` bodies compile
+/// for the target's quick level (`jit_backend::relocatable_isa_level`). Data record `sites` (where given) is
+/// filled with the defined functions' site table (`jit_backend::code_sites`), which an image's unwinder reads.
+/// All symbols are declared before compilation so recursion and forward calls resolve through the same
+/// table. The system linker performs final placement.
 pub fn emit_native_module(
-    module_name: &str,
-    functions: Vec<NativeFunction>,
-    data: Vec<NativeData>,
-) -> Result<Vec<u8>, String> {
-    emit_native_module_for(
-        module_name,
-        functions,
-        data,
-        &quench_runtime::vm::native_code::NativeTarget::default(),
-    )
-}
-
-/// Publish a module as an object for `target`. The triple picks the object format (ELF,
-/// Mach-O, COFF); the baseline picks the instructions.
-pub fn emit_native_module_for(
-    module_name: &str,
-    functions: Vec<NativeFunction>,
-    data: Vec<NativeData>,
-    target: &quench_runtime::vm::native_code::NativeTarget,
-) -> Result<Vec<u8>, String> {
-    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
-    emit_native_module_with_sites(module_name, functions, data, isa.clone(), isa, None)
-}
-
-/// The object of `functions`, whose leaves are spliced in (`inline_leaves`, or `LeafSplicer` as each was defined),
-/// compiled for `isa`, except the `Temperature::Once` bodies, which compile for `quick` (the same target at the
-/// quick level, `jit_backend::relocatable_isa_level`). Data record `sites` (where given) is filled with the defined
-/// functions' site table (`jit_backend::code_sites`), which an image's unwinder reads.
-pub fn emit_native_module_with_sites(
     module_name: &str,
     mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
-    isa: quench_emit::codegen::isa::OwnedTargetIsa,
-    quick: quench_emit::codegen::isa::OwnedTargetIsa,
+    target: &quench_runtime::vm::native_code::NativeTarget,
     sites: Option<usize>,
 ) -> Result<Vec<u8>, String> {
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
+    let quick = quench_emit::jit_backend::relocatable_isa_level(target, quench_emit::jit_backend::CompileLevel::Quick)?;
     let builder = ObjectBuilder::new(
         isa.clone(),
         module_name,

@@ -81,6 +81,57 @@ pub(crate) const BUILTIN_MODULES: &[&str] = &[
     "node:test/reporters",
 ];
 
+/// `BUILTIN_MODULES` in byte order, which `from_specifier` searches.
+pub(crate) const SORTED_BUILTIN_MODULES: [&str; BUILTIN_MODULES.len()] =
+    sorted_names(BUILTIN_MODULES);
+
+/// The indices that sort `names` by bytes, found at compile time by insertion. It is the one sort
+/// behind each builtin table a lookup searches (`SORTED_BUILTIN_MODULES`, `SORTED_SPECIFIERS`).
+pub(crate) const fn sorted_order<const N: usize>(names: &[&str]) -> [usize; N] {
+    let mut order = [0; N];
+    let mut index = 0;
+    while index < N {
+        order[index] = index;
+        index += 1;
+    }
+    let mut next = 1;
+    while next < N {
+        let mut at = next;
+        while at > 0 && name_before(names[order[at]], names[order[at - 1]]) {
+            let before = order[at - 1];
+            order[at - 1] = order[at];
+            order[at] = before;
+            at -= 1;
+        }
+        next += 1;
+    }
+    order
+}
+
+/// `names` in byte order (`sorted_order`).
+pub(crate) const fn sorted_names<const N: usize>(names: &[&'static str]) -> [&'static str; N] {
+    let order: [usize; N] = sorted_order(names);
+    let mut sorted = [""; N];
+    let mut index = 0;
+    while index < N {
+        sorted[index] = names[order[index]];
+        index += 1;
+    }
+    sorted
+}
+
+const fn name_before(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut index = 0;
+    while index < a.len() && index < b.len() {
+        if a[index] != b[index] {
+            return a[index] < b[index];
+        }
+        index += 1;
+    }
+    a.len() < b.len()
+}
+
 pub(crate) fn is_builtin(
     context: &mut NativeContext<'_>,
     _: RootId,

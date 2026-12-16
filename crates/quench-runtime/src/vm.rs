@@ -351,6 +351,7 @@ mod active_state;
 pub(crate) use active_state::ActiveState;
 mod native_state;
 pub(crate) use native_state::NativeState;
+pub use native_state::HiddenSlot;
 mod execution_state;
 pub(crate) use execution_state::ExecutionState;
 mod runtime_proofs;

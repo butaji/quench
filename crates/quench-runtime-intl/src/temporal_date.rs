@@ -174,7 +174,7 @@ impl Vm {
         };
         let date = checked_iso_date(year, month as i32, day as i32)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
-        Ok(self.allocate_plain_date(date, calendar))
+        self.allocate_plain_date(p, date, calendar)
     }
 
     pub(super) fn plain_date_overflow(
@@ -231,14 +231,20 @@ impl Vm {
         Ok(format!("{date}[{critical_marker}u-ca={}]", calendar.name()))
     }
 
-    fn allocate_plain_date(&mut self, date: IsoDate, calendar: CalendarId) -> Value {
-        self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
+    fn allocate_plain_date(
+        &mut self,
+        p: &ResidualProgram,
+        date: IsoDate,
+        calendar: CalendarId,
+    ) -> Result<Value, JsError> {
+        let prototype = self.temporal_prototype(p, TemporalPrototype::PlainDate)?;
+        Ok(self.allocate_cell(Cell::TemporalPlainDate {
+            object: Box::new(Self::empty_object(prototype)),
             year: date.year,
             month: date.month,
             day: date.day,
             calendar,
-        })
+        }))
     }
 
     pub(super) fn plain_date_optional_integer(

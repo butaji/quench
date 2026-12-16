@@ -36,6 +36,37 @@ pub(crate) fn site_targets_in_lane(
 }
 const _: [fn(&quench_runtime::vm::Vm, &quench_runtime::vm::engine_types::LaneView, u32) -> Vec<crate::compiled::CallTarget>; 2] = [site_targets_in_lane, crate::compiled::lane_interface::site_targets_in_lane];
 
+/// Whether `site_targets_in_lane` would name a callee at `pc` of `view`: the same answer, without building the list.
+#[unsafe(export_name = "quench_lane_site_has_targets_in_lane")]
+pub(crate) fn site_has_targets_in_lane(vm: &Vm, view: &LaneView, pc: u32) -> bool {
+    // SAFETY: as `site_targets_in_lane`; reading the record's link changes nothing.
+    let Some(record) = view
+        .records
+        .get(pc as usize)
+        .map(|record| unsafe { &*record.get() })
+    else {
+        return false;
+    };
+    let history = vm.lane_stack.call_sites.borrow();
+    let recorded = history
+        .get(&std::ptr::from_ref(&record.call_link).addr())
+        .map(|recorded| recorded.as_slice());
+    linked_site_target(vm, &record.call_link, recorded).is_some()
+        || match recorded {
+            Some(recorded) => !recorded.is_empty(),
+            None => view.body_view_in_lane().is_some_and(|method| {
+                method
+                    .inlined
+                    .iter()
+                    .any(|frame| is_inlined_call_at(frame, pc))
+            }),
+        }
+}
+const _: [fn(&quench_runtime::vm::Vm, &quench_runtime::vm::engine_types::LaneView, u32) -> bool; 2] = [
+    site_has_targets_in_lane,
+    crate::compiled::lane_interface::site_has_targets_in_lane,
+];
+
 /// The entry of the callee the call record linked at `link` names now, where it is still a plain
 /// target of the active program that `recorded` admits (`site_targets_in_lane`).
 fn linked_site_target<'a>(
@@ -103,10 +134,15 @@ fn inlined_site_targets(view: &LaneView, pc: u32) -> Vec<crate::compiled::CallTa
         method
             .inlined
             .iter()
-            .filter(|frame| frame.parent.is_none() && frame.call == pc)
+            .filter(|frame| is_inlined_call_at(frame, pc))
             .map(|frame| frame.target)
             .collect()
     })
+}
+
+/// Whether `frame` is an inlined call of the caller's own body made at `pc`.
+fn is_inlined_call_at(frame: &quench_runtime::vm::engine_types::InlinedCall, pc: u32) -> bool {
+    frame.parent.is_none() && frame.call == pc
 }
 
 /// `site_targets_in_lane` of any function of the running program, by its view.

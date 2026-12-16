@@ -58,7 +58,7 @@ impl Vm {
         zoned: ZonedLocaleParts,
     ) -> Result<Value, JsError> {
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let formatter_calendar = self
             .date_time_option(resolved, "calendar")

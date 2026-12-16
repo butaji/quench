@@ -342,7 +342,8 @@ if (effects.join(",") !== "rhs,create,plain") throw Error(effects.join(","));
 // Rewritten from "more definitions than functions": per-region definitions are deleted; an AOT
 // image places one compiled base body (`NativeFunction::Code`) per function (`aot_image::object`).
 fn assert_native_regions_lower_to_definitions(program: &quench_runtime::ResidualProgram) {
-    let module = crate::native_object::lower_native_js_module(program, "native_regions").unwrap();
+    let target = quench_runtime::vm::native_code::NativeTarget::default();
+    let module = crate::native_object::lower_native_js_module(program, "native_regions", &target).unwrap();
     let placed = module
         .functions
         .iter()
@@ -353,7 +354,7 @@ fn assert_native_regions_lower_to_definitions(program: &quench_runtime::Residual
         "placed {placed} of {} functions",
         program.function_count()
     );
-    crate::native_object::emit_native_module("native_regions", module.functions, module.data)
+    crate::native_object::emit_native_module("native_regions", module.functions, module.data, &target, None)
         .unwrap();
 }
 

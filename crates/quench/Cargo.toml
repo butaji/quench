@@ -47,8 +47,8 @@ quench-emit = { path = "../quench-emit", default-features = false }
 quench-lua = { path = "../quench-lua", default-features = false }
 quench-layers = { path = "../quench-layers", default-features = false }
 quench-wasm = { path = "../quench-wasm", default-features = false }
-serde_json = "1"
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
+serde_json = { workspace = true }
+object = { workspace = true }
 oxc_allocator = { workspace = true }
 oxc_ast = { workspace = true }
 oxc_ast_visit = { workspace = true }
@@ -60,15 +60,15 @@ quench-rows = { path = "../quench-rows" }
 quench-edge = { path = "../quench-edge" }
 quench-facts = { path = "../quench-facts" }
 quench-stack = { path = "../quench-stack" }
-url = { version = "2", features = ["expose_internals"] }
+url = { workspace = true, features = ["expose_internals"] }
 libm = "=0.2.16"
-libc = "0.2"
+libc = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 quench-alloc = { path = "../quench-alloc" }
 
 [dev-dependencies]
-wast = "247"
+wast = { workspace = true }
 
 [lints]
 workspace = true

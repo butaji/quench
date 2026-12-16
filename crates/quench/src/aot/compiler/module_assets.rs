@@ -1,13 +1,17 @@
 use super::*;
+use quench_node::module_assets::resolution_cmp;
 
-/// The `files` entries: each module asset's bytes, which a non-UTF-8 file writes beside the catalog.
+/// The `files` entries, in the byte order of their paths (the order `EmbeddedModules::file`
+/// searches): each module asset's bytes, which a non-UTF-8 file writes beside the catalog.
 pub(super) fn write_file_assets(
     catalog: &mut fs::File,
     directory: &Path,
     assets: &ModuleAssets,
     pool: &SourcePool,
 ) -> Result<(), String> {
-    for (index, (path, file)) in assets.files.iter().enumerate() {
+    let mut files: Vec<_> = assets.files.iter().collect();
+    files.sort_by(|(a, _), (b, _)| a.as_os_str().cmp(b.as_os_str()));
+    for (index, (path, file)) in files.into_iter().enumerate() {
         let bytes = asset_bytes_reference(directory, index, file, pool)?;
         let prepared = prepared_reference(file, pool);
         writeln!(
@@ -58,19 +62,29 @@ fn prepared_reference(file: &super::super::ModuleFile, pool: &SourcePool) -> Str
     }
 }
 
-/// The `resolutions` entries: each import of a parent and specifier, resolved to its target.
+/// The `resolutions` entries, in the order of `resolution_cmp`: each import of a parent and
+/// specifier, resolved to its target.
 pub(super) fn write_resolutions(
     catalog: &mut fs::File,
     assets: &ModuleAssets,
 ) -> Result<(), String> {
-    for ((parent, specifier), target) in &assets.resolutions {
-        writeln!(
-            catalog,
-            "({:?}, {specifier:?}) => {:?},",
-            parent.to_str().ok_or("module parent is not UTF-8")?,
-            target.to_str().ok_or("module target is not UTF-8")?
-        )
-        .map_err(|error| error.to_string())?;
+    let mut edges = assets
+        .resolutions
+        .iter()
+        .map(|((parent, specifier), target)| {
+            Ok((
+                parent.to_str().ok_or("module parent is not UTF-8")?,
+                specifier.as_str(),
+                target.to_str().ok_or("module target is not UTF-8")?,
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    edges.sort_by(|(parent, specifier, _), (other, other_specifier, _)| {
+        resolution_cmp(parent, specifier, other, other_specifier)
+    });
+    for (parent, specifier, target) in edges {
+        writeln!(catalog, "({parent:?}, {specifier:?}) => {target:?},")
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

@@ -16,7 +16,7 @@ icu_properties = { version = "2.3", features = ["compiled_data"] }
 oxc_allocator.workspace = true
 oxc_diagnostics.workspace = true
 oxc_regular_expression.workspace = true
-memchr = "2"
+memchr = { workspace = true }
 
 [build-dependencies]
 icu_casemap = { version = "2.2", features = ["compiled_data"] }

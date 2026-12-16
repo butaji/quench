@@ -22,12 +22,6 @@ pub(crate) use resolved::*;
 pub(crate) use temporal::*;
 pub(crate) use zone::*;
 
-const DATE_TIME_FORMAT_OPTIONS_SLOT: &str = "\0quench:intl-datetime-options";
-const DATE_TIME_FORMAT_RESOLVED_SLOT: &str = "\0quench:intl-datetime-resolved-options";
-const DATE_TIME_FORMAT_DATE_SLOT: &str = "\0quench:intl-datetime-date";
-const DATE_TIME_FORMAT_TIME_SLOT: &str = "\0quench:intl-datetime-time";
-const DATE_TIME_FORMAT_BOUND_SLOT: &str = "\0quench:intl-datetime-bound-format";
-const DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT: &str = "\0quench:intl-datetime-temporal-defaults";
 const INTL_LEGACY_CONSTRUCTED_SYMBOL: &str = "IntlLegacyConstructedSymbol";
 const DEFAULT_TIME_ZONE_SHORT_NAME: &str = "GMT-5";
 const DEFAULT_TIME_ZONE_LONG_NAME: &str = "Peru Standard Time";
@@ -169,7 +163,7 @@ impl Vm {
                     .unwrap_or(locale);
                 let formatter = vm.allocate_object(Self::empty_object(prototype));
                 let locale_value = vm.allocate_string(locale.into());
-                vm.set_hidden_value(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
+                vm.set_hidden_value(formatter, HiddenSlot::DateTimeFormatOptions, locale_value)?;
                 vm.store_formatter_flags(formatter, options)?;
                 Ok(formatter)
             })
@@ -233,7 +227,7 @@ impl Vm {
     }
 
     fn date_time_locale(&self, object: Value) -> Option<String> {
-        self.date_time_slot(object, DATE_TIME_FORMAT_OPTIONS_SLOT)
+        self.date_time_slot(object, HiddenSlot::DateTimeFormatOptions)
             .and_then(|value| {
                 self.heap_reads()
                     .string(value)

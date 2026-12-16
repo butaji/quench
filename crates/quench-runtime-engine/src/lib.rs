@@ -183,15 +183,11 @@ pub mod api {
     /// What the closed projection's driver may emit besides the rows (`compiled::closed_code`).
     pub use crate::compiled::closed_code;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
-    pub use crate::jit_routes::{
-        JitLaneRow, install_all_lane_rows, install_lane_fusion,
-        lane_rows,
-    };
+    pub use crate::jit_routes::install_all_lane_rows;
     pub use crate::native_object::{
         LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        Temperature, emit_native_module, emit_native_module_for, emit_native_module_with_sites,
-        emit_native_object, lower_native_js_module, lower_native_js_module_for,
+        Temperature, emit_native_module, lower_native_js_module,
     };
     pub use crate::native_program::NativeJsProgramOps1;
 }

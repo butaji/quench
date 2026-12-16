@@ -164,7 +164,7 @@ impl Vm {
         mut fields: DateTimeFields,
     ) -> Result<DateTimeFields, JsError> {
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let date_style = self.has_option(resolved, "dateStyle");
         let time_style = self.has_option(resolved, "timeStyle");
@@ -179,7 +179,7 @@ impl Vm {
         self.validate_temporal_options(p, formatter, &fields)?;
         fields.has_date = fields.has_date
             && self
-                .date_time_slot(formatter, DATE_TIME_FORMAT_DATE_SLOT)
+                .date_time_slot(formatter, HiddenSlot::DateTimeFormatDate)
                 .is_some_and(|value| value == Value::TRUE);
         fields.has_time =
             fields.has_time && self.temporal_formatter_has_time(formatter, resolved, &fields);
@@ -193,10 +193,10 @@ impl Vm {
         resolved: Value,
         fields: &DateTimeFields,
     ) -> bool {
-        self.date_time_slot(formatter, DATE_TIME_FORMAT_TIME_SLOT)
+        self.date_time_slot(formatter, HiddenSlot::DateTimeFormatTime)
             .is_some_and(|value| value == Value::TRUE)
             || self
-                .date_time_option(resolved, DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT)
+                .date_time_option(resolved, HiddenSlot::DateTimeFormatTemporalDefaults)
                 .is_some_and(|value| value == Value::TRUE)
                 && matches!(
                     fields.temporal_kind,
@@ -220,7 +220,7 @@ impl Vm {
         }
         let milliseconds = self.epoch_milliseconds_for_value(p, value)?;
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let zone = self
             .date_time_option(resolved, "timeZone")
@@ -245,14 +245,14 @@ impl Vm {
     /// The date and time flags an epoch-based value takes from its formatter.
     fn set_instant_flags(&self, formatter: Value, resolved: Value, fields: &mut DateTimeFields) {
         fields.has_date = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_DATE_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatDate)
             .is_some_and(|value| value == Value::TRUE);
         fields.has_time = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_TIME_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatTime)
             .is_some_and(|value| value == Value::TRUE)
             || fields.temporal_kind == Some(TemporalKind::Instant)
                 && self
-                    .date_time_option(resolved, DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT)
+                    .date_time_option(resolved, HiddenSlot::DateTimeFormatTemporalDefaults)
                     .is_some_and(|value| value == Value::TRUE);
     }
 
@@ -289,7 +289,7 @@ impl Vm {
             return;
         }
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let calendar = self
             .date_time_option(resolved, "calendar")
@@ -320,7 +320,7 @@ impl Vm {
         fields: &DateTimeFields,
     ) -> Result<(), JsError> {
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         self.check_month_day_and_year_month(p, resolved, fields)?;
         self.check_plain_date_and_time(p, resolved, fields)?;
@@ -395,7 +395,7 @@ impl Vm {
         fields: &DateTimeFields,
     ) -> Result<(), JsError> {
         let temporal_defaults = self
-            .date_time_option(resolved, DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT)
+            .date_time_option(resolved, HiddenSlot::DateTimeFormatTemporalDefaults)
             .is_some_and(|value| value == Value::TRUE);
         let has_plain_time_only_date_field = ["year", "month", "day", "weekday"]
             .into_iter()
@@ -453,7 +453,7 @@ impl Vm {
         let mut prototype = object.proto();
         let mut branded = false;
         while !prototype.is_null() {
-            if prototype == self.proto.temporal_plain_time {
+            if self.is_temporal_prototype(prototype, TemporalPrototype::PlainTime) {
                 branded = true;
                 break;
             }

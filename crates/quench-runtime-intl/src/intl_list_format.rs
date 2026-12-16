@@ -23,9 +23,6 @@ option_enum! {
     }
 }
 
-const LIST_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-list-format-locale";
-const LIST_FORMAT_TYPE_SLOT: &str = "\0quench:intl-list-format-type";
-const LIST_FORMAT_STYLE_SLOT: &str = "\0quench:intl-list-format-style";
 const LIST_PAIR_LENGTH: usize = 2;
 
 struct ListPart {
@@ -93,9 +90,9 @@ impl Vm {
             let (style, kind) = vm.list_format_options(p, args.get(1).copied())?;
 
             let instance = vm.allocate_object(Self::empty_object(prototype));
-            vm.set_hidden_string(instance, LIST_FORMAT_LOCALE_SLOT, &locale)?;
-            vm.set_hidden_string(instance, LIST_FORMAT_STYLE_SLOT, style.name())?;
-            vm.set_hidden_string(instance, LIST_FORMAT_TYPE_SLOT, kind.name())?;
+            vm.set_hidden_string(instance, HiddenSlot::ListFormatLocale, &locale)?;
+            vm.set_hidden_string(instance, HiddenSlot::ListFormatStyle, style.name())?;
+            vm.set_hidden_string(instance, HiddenSlot::ListFormatType, kind.name())?;
             Ok(instance)
         })
     }
@@ -118,7 +115,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, _| {
+        self.with_slots_checked(p, this, (HiddenSlot::ListFormatLocale, "ListFormat"), |vm, _| {
             let parts = vm.list_format_parts(p, this, args.first().copied())?;
             let text = parts
                 .iter()
@@ -134,7 +131,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, _| {
+        self.with_slots_checked(p, this, (HiddenSlot::ListFormatLocale, "ListFormat"), |vm, _| {
             let parts = vm.list_format_parts(p, this, args.first().copied())?;
             vm.format_parts_array(parts.into_iter().map(|part| (part.kind, part.value, None)))
         })
@@ -145,11 +142,11 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, locale| {
+        self.with_slots_checked(p, this, (HiddenSlot::ListFormatLocale, "ListFormat"), |vm, locale| {
             let kind =
-                intl_slot_option::<ListType>(vm, p, this, LIST_FORMAT_TYPE_SLOT, "ListFormat")?;
+                intl_slot_option::<ListType>(vm, p, this, HiddenSlot::ListFormatType, "ListFormat")?;
             let style =
-                intl_slot_option::<ListStyle>(vm, p, this, LIST_FORMAT_STYLE_SLOT, "ListFormat")?;
+                intl_slot_option::<ListStyle>(vm, p, this, HiddenSlot::ListFormatStyle, "ListFormat")?;
             vm.plain_object_from_rows(&[
                 ("locale", OptionValue::Str(locale)),
                 ("type", OptionValue::Str(kind.name().into())),
@@ -171,17 +168,17 @@ impl Vm {
                 vm,
                 p,
                 formatter,
-                LIST_FORMAT_TYPE_SLOT,
+                HiddenSlot::ListFormatType,
                 "ListFormat",
             )?;
             let style = intl_slot_option::<ListStyle>(
                 vm,
                 p,
                 formatter,
-                LIST_FORMAT_STYLE_SLOT,
+                HiddenSlot::ListFormatStyle,
                 "ListFormat",
             )?;
-            let locale = intl_slot_string(vm, p, formatter, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
+            let locale = intl_slot_string(vm, p, formatter, HiddenSlot::ListFormatLocale, "ListFormat")?;
             Ok(join_list_parts(&items, &locale, kind, style))
         })
     }

@@ -69,7 +69,7 @@ pub(super) fn stage_image(
     Ok((inputs, held))
 }
 
-/// Appends the image's build flags to its catalog: whether it runs WebAssembly and reaches `Intl`.
+/// Appends the image's build flags to its catalog: whether it runs WebAssembly.
 fn append_image_flags(inputs: &NativeImageInputs, graph: &DependencyGraph) -> Result<(), String> {
     fs::OpenOptions::new()
         .append(true)
@@ -77,9 +77,8 @@ fn append_image_flags(inputs: &NativeImageInputs, graph: &DependencyGraph) -> Re
         .and_then(|mut catalog| {
             catalog.write_all(
                 format!(
-                    "const RUNS_WASM: bool = {};\nconst REACHES_INTL: bool = {};\n",
-                    runs_wasm(graph),
-                    reaches_intl(graph)
+                    "const RUNS_WASM: bool = {};\n",
+                    runs_wasm(graph)
                 )
                 .as_bytes(),
             )
@@ -104,13 +103,7 @@ fn kept_operations(
     let compresses = names_any || compresses_streams(graph);
     // A group is read where the program names one of its globals, or where host code reads
     // one by name as it runs (`shared_vm::HOST_READ_GLOBALS`).
-    let kept = |names: &Vec<String>| {
-        names_any
-            || names.iter().any(|name| {
-                graph.global_names.contains(name)
-                    || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
-            })
-    };
+    let kept = |names: &Vec<String>| names_any || names.iter().any(|name| reads_name(graph, name));
     record_unnamed_globals(report, held, &kept);
     let lazy = held
         .1
@@ -127,6 +120,11 @@ fn kept_operations(
     )
 }
 
+/// Whether the program names global `name`, or host code reads it by name as it runs.
+fn reads_name(graph: &DependencyGraph, name: &str) -> bool {
+    graph.global_names.contains(name) || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name)
+}
+
 /// The operations of the builtins the program may name as it runs, by name.
 fn builtin_builders(
     graph: &DependencyGraph,
@@ -136,15 +134,10 @@ fn builtin_builders(
     graph
         .snapshot_builtins()
         .into_iter()
-        .chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
         .chain(compresses.then(|| "zlib".to_owned()))
         .chain(
-            crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
-                .filter(move |(name, _)| {
-                    names_any
-                        || graph.global_names.contains(*name)
-                        || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name)
-                })
+            crate::host::shared_vm::lazy_global_modules()
+                .filter(move |(name, _)| names_any || reads_name(graph, name))
                 .map(|(_, module)| module.to_owned()),
         )
         .filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name))

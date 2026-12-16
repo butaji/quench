@@ -6,7 +6,7 @@ license = "MIT"
 description = "Build-time projection of stencil LLVM IR into object cache keys"
 
 [dependencies]
-rustc-hash = "2.1"
+rustc-hash = { workspace = true }
 
 [lints]
 workspace = true
