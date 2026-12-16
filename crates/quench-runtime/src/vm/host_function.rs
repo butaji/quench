@@ -417,6 +417,35 @@ impl Vm {
     }
 
     /// Runs host operation `index`'s callback for the active host function's call.
+    /// The leaf host function `index`'s value over `receiver` and `args` (`host_value_in_place`): its callback in
+    /// a native scope of its own, with the bookkeeping `call_native_activated` makes for any native call (the
+    /// interrupt check, the step clock, the multi-return reset, the text charge) but no activation: a leaf reads no
+    /// frame, realm or callee. `None` where it raises, having changed nothing the activated call does not redo.
+    #[inline(never)]
+    pub(super) fn leaf_host_value(&mut self, index: usize, receiver: Value, args: &[Value]) -> Option<Value> {
+        let callback = self.host.function_callback(index)?;
+        if self.check_execution_interrupt().is_err() {
+            return None;
+        }
+        crate::clock::note_step();
+        let generation = self.call.return_gen;
+        let value = {
+            let mut context = NativeContext::with_new_target(self, None);
+            let receiver = context.scoped_value(receiver);
+            let arguments = args
+                .iter()
+                .map(|value| context.scoped_value(*value))
+                .collect::<smallvec::SmallVec<[_; HOST_CALL_INLINE_ARGUMENTS]>>();
+            let result = callback(&mut context, receiver, &arguments);
+            context.finish(result).ok()
+        }?;
+        if self.call.return_gen == generation && self.call.last_return_count != 1 {
+            self.clear_extra_returns_cold();
+        }
+        self.heap.charge_materialized_text();
+        Some(value)
+    }
+
     fn invoke_host_operation(
         &mut self,
         index: u32,

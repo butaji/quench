@@ -17,8 +17,10 @@ fn host_str_format(cx: &mut NativeContext<'_>, this: RootId, args: &[RootId]) ->
     sf::host_str_format(cx, this, args, &b::NUMBER_PARSER)
 }
 
+// `leaf` (beside, and also `Host::host_function_runs_no_guest_code`): a single-result operation that calls no
+// metamethod or other guest code, reads no frame or realm and changes nothing before it can raise.
 quench_runtime::host_functions! {
-    @catalog pub(in crate::stdlib) LUA_HOST_FUNCTIONS, BESIDE_OPERATIONS, HOST_INTRINSICS;
+    @catalog pub(in crate::stdlib) LUA_HOST_FUNCTIONS, BESIDE_OPERATIONS, LEAF_OPERATIONS, HOST_INTRINSICS;
     _ {
         global "__qlua_ret" (0, beside) => h::host_ret [Helper::Ret.binding()], ReturnMulti;
         global "__qlua_ret_tail" (0, beside) => h::host_ret_tail [Helper::RetTail.binding()];
@@ -31,13 +33,13 @@ quench_runtime::host_functions! {
         global "print" (0, beside) => b::host_print;
         global "tostring" (1, beside) => b::host_tostring;
         global "tonumber" (1, beside) => b::host_tonumber;
-        global "type" (1, beside) => b::host_type;
+        global "type" (1, leaf) => b::host_type;
         global "assert" (1, beside) => b::host_assert, ReturnMultiIfFirstHolds;
         global "error" (1, beside) => b::host_error;
-        global "rawget" (2, beside) => b::host_rawget;
+        global "rawget" (2, leaf) => b::host_rawget;
         global "rawset" (3, beside) => b::host_rawset;
-        global "rawequal" (2, beside) => b::host_rawequal;
-        global "rawlen" (1, beside) => b::host_rawlen;
+        global "rawequal" (2, leaf) => b::host_rawequal;
+        global "rawlen" (1, leaf) => b::host_rawlen;
         global "setmetatable" (2, beside) => b::host_setmetatable, SetMetaDescriptor;
         global "getmetatable" (1, beside) => b::host_getmetatable;
         global "next" (1, beside) => b::host_next, RawNext;
@@ -49,29 +51,29 @@ quench_runtime::host_functions! {
         global "dofile" (1, beside) => bl::host_dofile;
     }
     MATH {
-        method "math_abs" (1, beside) => m::host_math_abs as "abs", ExactAbs;
-        method "math_acos" (1, beside) => m::host_math_acos as "acos";
-        method "math_asin" (1, beside) => m::host_math_asin as "asin";
-        method "math_atan" (1, beside) => m::host_math_atan as "atan";
-        method "math_ceil" (1, beside) => m::host_math_ceil as "ceil", ExactCeil;
-        method "math_cos" (1, beside) => m::host_math_cos as "cos", FloatCos;
-        method "math_deg" (1, beside) => m::host_math_deg as "deg";
-        method "math_exp" (1, beside) => m::host_math_exp as "exp";
-        method "math_floor" (1, beside) => m::host_math_floor as "floor", ExactFloor;
-        method "math_fmod" (2, beside) => m::host_math_fmod as "fmod", FloatRemainderTruncated;
-        method "math_log" (1, beside) => m::host_math_log as "log";
-        method "math_max" (1, beside) => m::host_math_max as "max";
-        method "math_min" (1, beside) => m::host_math_min as "min";
+        method "math_abs" (1, leaf) => m::host_math_abs as "abs", ExactAbs;
+        method "math_acos" (1, leaf) => m::host_math_acos as "acos";
+        method "math_asin" (1, leaf) => m::host_math_asin as "asin";
+        method "math_atan" (1, leaf) => m::host_math_atan as "atan";
+        method "math_ceil" (1, leaf) => m::host_math_ceil as "ceil", ExactCeil;
+        method "math_cos" (1, leaf) => m::host_math_cos as "cos", FloatCos;
+        method "math_deg" (1, leaf) => m::host_math_deg as "deg";
+        method "math_exp" (1, leaf) => m::host_math_exp as "exp";
+        method "math_floor" (1, leaf) => m::host_math_floor as "floor", ExactFloor;
+        method "math_fmod" (2, leaf) => m::host_math_fmod as "fmod", FloatRemainderTruncated;
+        method "math_log" (1, leaf) => m::host_math_log as "log";
+        method "math_max" (1, leaf) => m::host_math_max as "max";
+        method "math_min" (1, leaf) => m::host_math_min as "min";
         method "math_modf" (1, beside) => m::host_math_modf as "modf", FloatSplit;
-        method "math_rad" (1, beside) => m::host_math_rad as "rad";
+        method "math_rad" (1, leaf) => m::host_math_rad as "rad";
         method "math_random" (0, beside) => m::host_math_random as "random";
         method "math_randomseed" (0, beside) => m::host_math_randomseed as "randomseed";
-        method "math_sin" (1, beside) => m::host_math_sin as "sin", FloatSin;
-        method "math_sqrt" (1, beside) => m::host_math_sqrt as "sqrt", FloatSqrt;
-        method "math_tan" (1, beside) => m::host_math_tan as "tan";
-        method "math_tointeger" (1, beside) => m::host_math_tointeger as "tointeger";
-        method "math_type" (1, beside) => m::host_math_type as "type";
-        method "math_ult" (2, beside) => m::host_math_ult as "ult";
+        method "math_sin" (1, leaf) => m::host_math_sin as "sin", FloatSin;
+        method "math_sqrt" (1, leaf) => m::host_math_sqrt as "sqrt", FloatSqrt;
+        method "math_tan" (1, leaf) => m::host_math_tan as "tan";
+        method "math_tointeger" (1, leaf) => m::host_math_tointeger as "tointeger";
+        method "math_type" (1, leaf) => m::host_math_type as "type";
+        method "math_ult" (2, leaf) => m::host_math_ult as "ult";
     }
     COROUTINE {
         method "co_create" (1) => co::host_co_create as "create";
@@ -95,13 +97,13 @@ quench_runtime::host_functions! {
     }
     STRING {
         method "str_byte" (1, beside) => s::host_str_byte as "byte", StringByte;
-        method "str_char" (0, beside) => s::host_str_char as "char", StringChar;
-        method "str_len" (1, beside) => s::host_str_len as "len", StringLen;
-        method "str_sub" (2, beside) => s::host_str_sub as "sub", StringSliceOneBased;
-        method "str_rep" (2, beside) => s::host_str_rep as "rep", StringRep;
-        method "str_reverse" (1, beside) => s::host_str_reverse as "reverse";
-        method "str_lower" (1, beside) => s::host_str_lower as "lower";
-        method "str_upper" (1, beside) => s::host_str_upper as "upper";
+        method "str_char" (0, leaf) => s::host_str_char as "char", StringChar;
+        method "str_len" (1, leaf) => s::host_str_len as "len", StringLen;
+        method "str_sub" (2, leaf) => s::host_str_sub as "sub", StringSliceOneBased;
+        method "str_rep" (2, leaf) => s::host_str_rep as "rep", StringRep;
+        method "str_reverse" (1, leaf) => s::host_str_reverse as "reverse";
+        method "str_lower" (1, leaf) => s::host_str_lower as "lower";
+        method "str_upper" (1, leaf) => s::host_str_upper as "upper";
         method "str_format" (1, beside) => host_str_format as "format", StringFormat;
         method "str_find" (2, beside) => sp::host_str_find as "find", StringFind;
         method "str_match" (2, beside) => sp::host_str_match as "match", StringMatch;
