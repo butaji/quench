@@ -31,7 +31,7 @@ pub enum Stored {
     /// Entry-only fact about this invocation’s receiver, intersected across calls.
     Receiver(super::abstract_stage::Site, u32),
     /// Entry-only bound on preceding invocations of one method on a fresh receiver.
-    CountedReceiver { site: super::abstract_stage::Site, producer: u32, method: Atom, prior: u32 },
+    CountedReceiver { site: super::abstract_stage::Site, producer: u32, method: Atom, prior: u32, counter_start: Option<i32> },
     Binding(Binding),
     /// This activation wrote its own slot on every path to the read.
     /// The fact expires at a call boundary, including recursive calls.

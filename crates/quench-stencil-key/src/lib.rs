@@ -5,6 +5,8 @@
 //! A row has no call (`checks`), so its object depends on these definitions and the shard's arguments.
 
 use rustc_hash::FxHashMap;
+use siphasher::sip128::{Hasher128, SipHasher13};
+use std::hash::Hasher;
 
 mod rows;
 mod source;
@@ -171,24 +173,24 @@ impl<'a> Module<'a> {
 
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
     /// `!^`), so the text does not depend on how the rest of the module numbered them.
-    fn expand(&self, text: &'a str, open: &mut Vec<&'a str>, into: &mut Vec<&'a str>) {
+    fn expand(&self, text: &'a str, open: &mut Vec<&'a str>, into: &mut impl FnMut(&'a str)) {
         let mut start = 0;
         for at in markers(text) {
             let Some((end, key, body)) = self.reference(text, at) else {
                 continue;
             };
             if start < at {
-                into.push(&text[start..at]);
+                into(&text[start..at]);
             }
             if diagnostic_location(text, at, end) {
-                into.push("!<location>");
+                into("!<location>");
             } else {
                 self.write_body(key, body, open, into);
             }
             start = end;
         }
         if start < text.len() {
-            into.push(&text[start..]);
+            into(&text[start..]);
         }
     }
 
@@ -216,16 +218,16 @@ impl<'a> Module<'a> {
         key: &'a str,
         body: Body<'a>,
         open: &mut Vec<&'a str>,
-        into: &mut Vec<&'a str>,
+        into: &mut impl FnMut(&'a str),
     ) {
         let metadata = key.starts_with('!');
         if metadata && open.contains(&key) {
-            into.push("!^");
+            into("!^");
             return;
         }
-        into.push(if metadata { "!{" } else { "#{" });
+        into(if metadata { "!{" } else { "#{" });
         match body {
-            Body::Literal(text) => into.push(text),
+            Body::Literal(text) => into(text),
             Body::Nested(text) if metadata => {
                 open.push(key);
                 self.expand(text, open, into);
@@ -233,14 +235,19 @@ impl<'a> Module<'a> {
             }
             Body::Nested(text) => self.expand(text, open, into),
         }
-        into.push("}");
+        into("}");
     }
 }
 
-/// The definitions the rows (`is_row_name`) of the module `ll` reach through uses, by name, each written out
-/// (`Module::expand`), as borrowed fragments. The key hashes their concatenation without copying the IR.
-/// Only the rows and their reachable definitions contribute to the key.
-pub fn closure(ll: &str) -> Vec<&str> {
+/// A digest of only the definitions reachable from rows, in name order.
+/// Stream their canonical bytes without keeping an expanded fragment list.
+pub fn closure(ll: &str) -> [u8; 16] {
+    let mut hash = SipHasher13::new();
+    project(ll, |fragment| hash.write(fragment.as_bytes()));
+    hash.finish128().as_bytes()
+}
+
+fn project<'a>(ll: &'a str, mut emit: impl FnMut(&'a str)) {
     let mut module = Module::read(ll);
     // The map contains only unreached definitions. Taking an entry claims
     // it once even when several paths reach it or the graph contains cycles.
@@ -258,20 +265,28 @@ pub fn closure(ll: &str) -> Vec<&str> {
         next += 1;
     }
     reached.sort_unstable_by_key(|&(name, _)| name);
-    let mut text = Vec::new();
     let mut open = Vec::new();
     for (name, body) in reached {
-        text.push(name);
-        text.push("\n");
-        module.expand(body, &mut open, &mut text);
-        text.push("\n");
+        emit(name);
+        emit("\n");
+        module.expand(body, &mut open, &mut emit);
+        emit("\n");
     }
-    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn expanded(ll: &str) -> String {
+        let mut text = String::new();
+        project(ll, |fragment| text.push_str(fragment));
+        assert_eq!(
+            closure(ll),
+            SipHasher13::new().hash(text.as_bytes()).as_bytes()
+        );
+        text
+    }
 
     #[test]
     fn only_a_standalone_brace_ends_a_definition() {
@@ -280,7 +295,7 @@ mod tests {
                 .replace('\n', newline);
             let ll = format!("{body}{newline}@unused = constant i8 0");
             assert_eq!(definition(&body), body);
-            assert_eq!(closure(&ll).concat(), format!("row\n{body}\n"));
+            assert_eq!(expanded(&ll), format!("row\n{body}\n"));
         }
     }
 
@@ -288,7 +303,7 @@ mod tests {
     fn attribute_and_metadata_numbers_have_distinct_meanings() {
         let ll = "define void @row() #12 {\n  ret void, !x !12\n}\n\
                   attributes #12 = { nounwind }\n!12 = !{!13}\n!13 = !{!12}\n";
-        let text = closure(ll).concat();
+        let text = expanded(ll);
         assert!(text.contains("@row() #{{ nounwind }}"));
         assert!(text.contains("!x !{!{!{!{!^}}}}"));
     }
@@ -297,7 +312,7 @@ mod tests {
     fn mixed_references_preserve_unresolved_and_literal_markers() {
         let ll = "define void @row() #1 {\n  ret void, !x !2 ; a#1 b!2 #9 # ! λ\n}\n\
                   attributes #1 = { nounwind }\n!2 = !{i32 3}\n";
-        let text = closure(ll).concat();
+        let text = expanded(ll);
         assert!(text.contains("@row() #{{ nounwind }}"));
         assert!(text.contains("!x !{!{i32 3}} ; a#1 b!2 #9 # ! λ"));
     }
@@ -308,7 +323,7 @@ mod tests {
                   define void @_RNvCs1a_5crate4step() {\n  ret void\n}\n\
                   define void @_RNvCs1a_5crate8identity() {\n  ret void\n}\n\
                   attributes #0 = { nounwind }\n";
-        let text = closure(ll).concat();
+        let text = expanded(ll);
         assert!(
             text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}")
         );
@@ -320,7 +335,7 @@ mod tests {
         let ll = "define void @z() {\n  call void @_Rhelper()\n}\n\
                   define void @_Rhelper() {\n  call void @z()\n}\n\
                   define void @a() {\n  call void @_Rhelper()\n}\n";
-        let text = closure(ll).concat();
+        let text = expanded(ll);
         assert_eq!(text.matches("define void").count(), 3);
         assert!(text.starts_with("_Rhelper\n"));
         assert!(text.find("\na\n").unwrap() < text.find("\nz\n").unwrap());
@@ -329,7 +344,7 @@ mod tests {
     #[test]
     fn only_the_diagnostic_use_of_an_asm_location_is_ignored() {
         let ll = "define void @row() {\n  call void asm \"nop\", \"\"(), !srcloc !2\n  ret void\n}\n!2 = !{i64 123}\n";
-        let key = |s: &str| closure(s).concat();
+        let key = closure;
         let moved = ll.replace("123", "456");
         assert_eq!(key(ll), key(&moved));
         assert_ne!(key(ll), key(&ll.replace("nop", "pause")));

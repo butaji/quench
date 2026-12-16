@@ -153,7 +153,7 @@ pub(super) struct ChildWrite {
     pub(super) child: Site,
     register: Register,
     key: Option<(Atom, Register)>,
-    payload: IndexedValue<()>,
+    payload: IndexedValue<(), Register>,
 }
 
 impl ChildWrite {
@@ -195,6 +195,11 @@ impl ChildWrite {
                 if !receiver || atom != field { return None }
             }
             IndexedValue::Key
+        } else if constants.is_empty() && key.is_some() {
+            let arg = store.register_a();
+            if arg.index() != usize::from(stage.bare.is_some())
+                || [register, store.register_c()].contains(&arg) { return None }
+            IndexedValue::Argument(arg)
         } else {
             for ins in constants {
                 let dst = ins.defined_register()?;
@@ -222,6 +227,9 @@ impl ChildWrite {
                 if !row.slots[key.index()].ty.is_int32() { return None }
                 match path.payload {
                     IndexedValue::Constant(()) => { super::super::fresh::exact_int(value)?; }
+                    IndexedValue::Argument(_) => {
+                        if !value.ty.is_int32() { return None }
+                    }
                     IndexedValue::Key => {
                         let Effect::Field { base, atom, access: Access::Read(..) } = rows[pc-1].as_ref()?.effect? else { return None };
                         if atom != path.key_field()? || views::single(stage, base)? != path.parent || !value.ty.is_int32() { return None }
@@ -378,21 +386,21 @@ pub(super) struct FirstWrite {
     field: Atom,
     key: Atom,
     child: Site,
-    value: IndexedValue<Slot>,
+    value: IndexedValue<Slot, Register>,
     run: Option<UnitWrites>,
 }
 
 impl FirstWrite {
     // Only a single additive update of the same receiver field can
     // extend an initial write to a contiguous prefix.
-    fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<UnitWrites> {
+    fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved, at: usize) -> Option<UnitWrites> {
         use crate::staged::{NumberOperation, Operation};
         use crate::vm::operations::CheckedInt32Stage;
         let (program, local) = set.function(body.source);
         let f = program.function(local as usize);
-        if !(8..=9).contains(&body.before.len()) { return None }
-        let [read, arithmetic, write] = [4, 5, 6].map(|pc| f.instruction_at(pc));
-        if read.op() != Op::GetField || (body.before.len() == 9 && f.instruction_at(7).op() != Op::LoadConst)
+        if !(4..=5).contains(&body.before.len().checked_sub(at)?) { return None }
+        let [read, arithmetic, write] = [at, at + 1, at + 2].map(|pc| f.instruction_at(pc));
+        if read.op() != Op::GetField || (body.before.len() == at + 5 && f.instruction_at(at + 3).op() != Op::LoadConst)
             || !matches!(write.op(), Op::SetField | Op::SetThisFieldStrict) { return None }
         let crate::bytecode::FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
         match (base, write.op()) {
@@ -405,7 +413,7 @@ impl FirstWrite {
         if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
             || write.register_a() != add.destination { return None }
         let rhs = set.context(body.source).constant(usize::from(add.right.constant_index()?))?.immediate()?.as_int()?;
-        let input = body.before[5].as_ref()?.slots[read.register_a().index()].ty.int_range()?;
+        let input = body.before[at + 1].as_ref()?.slots[read.register_a().index()].ty.int_range()?;
         if !input.fits_int32() || input.max >= i64::from(i32::MAX) { return None }
         UnitWrites::prove(add.operation.apply(&mut CheckedInt32Stage, 0, rhs)?)
     }
@@ -420,7 +428,10 @@ impl FirstWrite {
         if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
         let prefix = [0, 1, 2, 3].map(|at| f.instruction_at(at));
-        let path = ChildWrite::prove(stage, &prefix, &body.before[..4])?;
+        let at = if prefix[2].op() == Op::SetIndex { 3 } else { 4 };
+        let path = ChildWrite::prove(stage, &prefix[..at], &body.before[..at])?;
+        if let IndexedValue::Argument(arg) = path.payload
+            && (arg.index() >= f.fixed_parameters() || f.rest || f.arguments_slot.is_some()) { return None }
         let key = path.key_field()?;
         for ins in &prefix[..2] {
             let FieldLookup::Atom { base, .. } = ins.field_lookup()? else { return None };
@@ -428,15 +439,15 @@ impl FirstWrite {
                 if base.register_index()?.index() != 0 { return None }
             } else if base != FieldBase::THIS { return None }
         }
-        let Effect::Element { write: Some(value), .. } = body.before[3].as_ref()?.effect? else { return None };
-        for pc in 4..body.before.len() {
+        let Effect::Element { write: Some(value), .. } = body.before[at - 1].as_ref()?.effect? else { return None };
+        for pc in at..body.before.len() {
             let ins = f.instruction_at(pc);
             let row = body.before[pc].as_ref()?;
             if body.leaders.contains(pc) { return None }
             match (ins.op(), row.effect) {
                 (Op::Return, _) if pc + 1 == body.before.len() =>
                     return Some(Self { parent: path.parent, field: path.atom, key, child: path.child, value: path.payload.map(|()| value),
-                        run: Self::progression(set, body) }),
+                        run: Self::progression(set, body, at) }),
                 (Op::Binary | Op::LoadConst, None) => {}
                 (Op::GetField | Op::SetField | Op::SetThisFieldStrict, Some(Effect::Field { base, atom, .. }))
                     if atom == key && views::single(stage, base)? == path.parent => {}
@@ -450,7 +461,7 @@ impl FirstWrite {
 impl super::Calls {
     pub(in crate::staged) fn covered_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
         receiver: Register, limit: (Register, i64), code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, Effect)> {
-        let super::Stored::CountedReceiver { producer, site, .. } = origin else { return None };
+        let super::Stored::CountedReceiver { producer, site, counter_start, .. } = origin else { return None };
         let fact = self.updates[id as usize].first.as_ref()?;
         if fact.parent != site || stage.escaped() { return None }
         stage.watch(super::super::readers::Location::InitialFields(producer));
@@ -471,7 +482,8 @@ impl super::Calls {
             [_, _] if key == limit.0 && fact.run?.last_offset(i64::from(seed.as_int()?), limit.1)? == 0 => {}
             _ => return None,
         }
-        fact.value.map(|value| {
+        let payload = fact.value.bind(|_| Some((fact.run?, seed.as_int()?, counter_start?)))?;
+        payload.map(|value| {
             Some((value, Effect::Constant(super::super::fresh::exact_int(value)?)))
         }).at(|| {
             let slot = row.slots[key.index()];

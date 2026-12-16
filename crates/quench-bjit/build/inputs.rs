@@ -122,7 +122,7 @@ impl Product<'_> {
                 inputs
             }
         };
-        Some((sources, inputs.fingerprint(&rustc(), args)))
+        Some((sources, cache::Invocation::new(&rustc(), args).fingerprint(inputs)))
     }
 
     pub(super) fn resolve(

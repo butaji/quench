@@ -24,13 +24,14 @@ INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
 LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, **SIZE_READS}
-OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", "vector_key_write")
+INDEX_VALUES = ("vector_key_write", "vector_argument_write")
+OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem == "vector_key_write":
+    if stem in INDEX_VALUES:
         return [(args, f"{int(n) & 255}\n") for args, n in cases("vector_storage", full)]
     if stem in OBSERVED_WRITES:
         return [(args, "7\n" if args else "0\n") for args, _ in cases("vector_storage", full)]
@@ -259,7 +260,7 @@ def verify_vector(q, work, images, stem):
             if seconds is None:
                 raise RuntimeError((image, reason))
             for args, expected in cases(stem):
-                if stem != "vector_key_write":
+                if stem not in INDEX_VALUES:
                     expected = "13\n" if args else "0\n"
                 checked([image, *args], expected)
             continue
