@@ -273,10 +273,16 @@ pub struct Validity {
     published: std::cell::Cell<bool>,
 }
 
+/// The one `Validity` a thread keeps subscribed to a space, which the space's next change retires.
+type SpaceWatch = std::cell::RefCell<Option<Rc<Validity>>>;
+
 thread_local! {
     /// This thread's collection watch: the one `Validity` subscribed to `space::COLLECTION`, kept until a collection
     /// retires it (`until_collection`).
-    static COLLECTION_WATCH: std::cell::RefCell<Option<Rc<Validity>>> = const { std::cell::RefCell::new(None) };
+    static COLLECTION_WATCH: SpaceWatch = const { std::cell::RefCell::new(None) };
+    /// This thread's field table watch: the one `Validity` subscribed to `space::FIELD_TABLE`, kept until the table
+    /// moves (`until_field_table_moves`).
+    static FIELD_TABLE_WATCH: SpaceWatch = const { std::cell::RefCell::new(None) };
 }
 
 impl Validity {
@@ -288,22 +294,32 @@ impl Validity {
     /// Valid until the next finished collection. The thread subscribes one such fact per collection and hands out
     /// its `Rc`: a hot path pays a clone and a flag read, and only the first call after a collection subscribes again.
     pub fn until_collection() -> Rc<Self> {
-        COLLECTION_WATCH.with(|watch| {
+        Self::watched(&COLLECTION_WATCH, space::COLLECTION)
+    }
+
+    /// Valid until the field cache table next moves. Like `until_collection`, the thread subscribes once per move
+    /// and every nested entry between moves shares that subscription.
+    pub fn until_field_table_moves() -> Rc<Self> {
+        Self::watched(&FIELD_TABLE_WATCH, space::FIELD_TABLE)
+    }
+
+    /// The thread's `watch` of `space`: its valid `Validity` when one is kept, else a fresh subscription kept in
+    /// its place.
+    fn watched(
+        watch: &'static std::thread::LocalKey<SpaceWatch>,
+        space: quench_rows::Space,
+    ) -> Rc<Self> {
+        watch.with(|watch| {
             let mut watch = watch.borrow_mut();
             match watch.as_ref() {
                 Some(valid) if valid.is_valid() => Rc::clone(valid),
                 _ => {
-                    let valid = Self::until(space::COLLECTION, SOLE_OWNER);
+                    let valid = Self::until(space, SOLE_OWNER);
                     *watch = Some(Rc::clone(&valid));
                     valid
                 }
             }
         })
-    }
-
-    /// Valid until the field cache table next moves.
-    pub fn until_field_table_moves() -> Rc<Self> {
-        Self::until(space::FIELD_TABLE, SOLE_OWNER)
     }
 
     fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
