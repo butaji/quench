@@ -19,10 +19,10 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();
-    let at = frame.receiver_record(stage, owner, object, readable, miss)?;
+    let mut at = frame.receiver_record(stage, owner, object, readable, miss)?;
     match proof {
         PrototypeProof::Watched { holder } => {
-            let shaped = guard_receiver_shape(stage, frame, (owner, !readable), &at, shape, miss)?;
+            let shaped = guard_receiver_shape(stage, frame, (owner, !readable), &mut at, shape, miss)?;
             frame.hold_prototype(stage, holder, miss)?;
             let at = Reached {
                 shaped: Some(shaped),

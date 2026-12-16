@@ -8,7 +8,7 @@ use quench_edge::ShapeId;
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, LoadCell, Resolve, Stage, StoreCell, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -146,7 +146,7 @@ impl Stage for Trace {
         fn any(a: u32, b: u32) = "any w{a} w{b}";
         fn pick(cond: u32, then: u32, otherwise: u32) = "pick w{cond} w{then} w{otherwise}";
         fn number_truthy(bits: u32) = "number_truthy w{bits}";
-        fn shape_in(shape: ShapeId, shapes: &[ShapeId]) = "shape_in w{shape} {shapes:?}";
+        fn shape_in(shape: u32, shapes: &[ShapeId]) = "shape_in w{shape} {shapes:?}";
     }
     /// The body is recorded once, over fresh carried words, and its exits are fresh words too.
     fn loop_words<const N: usize>(
@@ -164,10 +164,10 @@ impl Stage for Trace {
         self.ops
             .push(format!("{} w{base}+{offset} w{value}", cell.name()));
     }
-    fn shape_in_site(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
+    fn shape_in_site(&mut self, shape: u32, shapes: &[ShapeId]) -> u32 {
         let mut found = None;
         for &candidate in shapes {
-            let candidate = self.site(u64::from(candidate.word()));
+            let candidate = self.site(u64::from(candidate.raw()));
             let same = self.eq_imm(shape, candidate);
             found = Some(found.map_or(same, |any| self.any(any, same)));
         }
