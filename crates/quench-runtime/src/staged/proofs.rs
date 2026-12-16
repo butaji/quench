@@ -73,6 +73,12 @@ pub enum Frequency {
 pub enum Host {
     Input(Input),
     TextNumber(Operand),
+    /// A Lua numeral conversion of a text: its Number, or nil where the text is none. `default` is the integer the row's
+    /// `or` writes where the conversion is nil (`None` where no `or` follows, so the result may be nil).
+    ParseNumber {
+        source: Operand,
+        default: Option<i32>,
+    },
     Concatenate([TextPart; 2]),
     Other,
 }
@@ -196,6 +202,7 @@ impl<'a> Proofs<'a> {
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
+            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. }) => Target::Host,
             _ => Target::Unresolved,
         }
     }
@@ -236,6 +243,14 @@ impl<'a> Proofs<'a> {
         match self.effect(function, pc) {
             Some(Effect::Input(input)) => Host::Input(input),
             Some(Effect::TextNumber(source)) => Host::TextNumber(source),
+            Some(Effect::ParseNumber { source, .. }) => Host::ParseNumber {
+                source: Operand::register(source),
+                default: None,
+            },
+            Some(Effect::NumberOr { source, row }) => Host::ParseNumber {
+                source: Operand::register(source),
+                default: Some(row.default_value()),
+            },
             Some(Effect::Concatenate(parts)) => Host::Concatenate(parts),
             _ => Host::Other,
         }

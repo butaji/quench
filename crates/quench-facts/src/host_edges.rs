@@ -76,6 +76,8 @@ host_edges! {
     TextBegin => ("quench_text_begin", &[], &[], TEXT),
     TextString => ("quench_text_string_value", &[Wire::I64], &[], TEXT),
     TextNumber => ("quench_text_number", &[Wire::F64], &[], TEXT),
+    LuaNumber => ("quench_lua_number", &[Wire::I64], &[Wire::F64], TEXT),
+    LuaNumberOr => ("quench_lua_number_or", &[Wire::I64, Wire::F64], &[Wire::F64], TEXT),
     TextValue => ("quench_text_string", &[], &[Wire::I64], TEXT),
     Allocate => ("quench_arena_allocate", &[Wire::I64], &[Wire::I64], ALLOCATE),
     TimeValue => ("quench_time_value", &[], &[Wire::F64], CLOCK),
