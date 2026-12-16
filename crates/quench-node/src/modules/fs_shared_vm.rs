@@ -255,29 +255,61 @@ fn functions(
     Ok(())
 }
 
-/// The `fs` module.
+/// The `fs` module. Its functions are lazy members, each built on its first observation
+/// (`member_initialize`): a program that reads a file pays for `readFileSync`, not for the
+/// hundred and more functions beside it. The other members are built here, in their places.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
-    let mut other = |c: &mut Context<'_>, name: &str| module_member(c, module, name);
-    functions(c, module, MODULE_MEMBERS, &mut other)?;
-    for (name, op) in [("realpathSync", Sy), ("realpath", Cb)] {
-        let function = get(c, module, name)?;
+    let initializer = c.host_function(operation!("fsMemberInitialize"))?;
+    for member in MODULE_MEMBERS {
+        match *member {
+            Call(name, ..) => c.define_lazy_members_each_rooted(module, &[name], true, initializer)?,
+            Other(name) => module_member(c, module, name)?,
+        }
+    }
+    Ok(module)
+}
+
+/// Initializer of one lazy `fs` function: `holder` is the module, `key` the member's name.
+pub(crate) fn member_initialize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+    let module = arg(c, args, 0);
+    let key = arg(c, args, 1);
+    let name = c.to_string(key)?;
+    let Some(&Call(name, length, op, flavor)) = MODULE_MEMBERS
+        .iter()
+        .find(|member| matches!(member, Call(member, ..) if *member == name))
+    else {
+        return Err(RootedError::host(format!("fs has no function {name}")));
+    };
+    let function = api::function(c, op, flavor, name, length)?;
+    decorate_function(c, name, function)?;
+    define_value(c, module, name, function, Attrs::ENUMERABLE)?;
+    Ok(c.undefined())
+}
+
+/// What Node adds to some `fs` functions: `realpath.native`, the names `util.promisify` gives a
+/// callback's results, and `exists`'s custom promisified form.
+fn decorate_function(c: &mut Context<'_>, name: &str, function: RootId) -> Result<(), RootedError> {
+    if let Some(op) = [("realpathSync", Sy), ("realpath", Cb)]
+        .into_iter()
+        .find_map(|(realpath, op)| (realpath == name).then_some(op))
+    {
         let native = api::function(c, Op::RealpathNative, op, "native", REALPATH_NATIVE_LENGTH)?;
         put(c, function, "native", native)?;
     }
-    let promisify_arguments =
-        crate::modules::util_module_shared_vm::primordials::promisify_args_symbol(c)?;
-    for (name, values) in PROMISIFY_ARGUMENTS {
-        let function = get(c, module, name)?;
+    if let Some((_, values)) = PROMISIFY_ARGUMENTS.iter().find(|(member, _)| *member == name) {
+        let promisify_arguments =
+            crate::modules::util_module_shared_vm::primordials::promisify_args_symbol(c)?;
         let names = values.map(|value| c.string_rooted(value));
         let names = c.array_rooted(&names)?;
         define_data(c, function, &[(Key::Rooted(promisify_arguments), names)], Attrs::of(&[]))?;
     }
-    let exists = get(c, module, "exists")?;
-    let promisified = api::function(c, Op::Exists, Pr, "exists", 1)?;
-    let custom = crate::modules::util_module_shared_vm::primordials::promisify_custom_symbol(c)?;
-    define_data(c, exists, &[(Key::Rooted(custom), promisified)], Attrs::of(&[]))?;
-    Ok(module)
+    if name == "exists" {
+        let promisified = api::function(c, Op::Exists, Pr, "exists", 1)?;
+        let custom = crate::modules::util_module_shared_vm::primordials::promisify_custom_symbol(c)?;
+        define_data(c, function, &[(Key::Rooted(custom), promisified)], Attrs::of(&[]))?;
+    }
+    Ok(())
 }
 
 /// Defines one of `fs`'s members that `MODULE_MEMBERS` marks as built apart.
