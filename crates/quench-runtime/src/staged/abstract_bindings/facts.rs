@@ -62,7 +62,7 @@ impl StoredFacts {
     pub(in crate::staged) fn shared(&self) -> Self {
         let shared = |cell: &Stored| match cell {
             Stored::Binding(_) | Stored::Field(..) => true,
-            Stored::Local(_) | Stored::Captured(_) | Stored::Receiver(..) => false,
+            Stored::Local(_) | Stored::Captured(_) | Stored::Receiver(..) | Stored::CountedReceiver { .. } => false,
         };
         if self.iter().all(shared) {
             return self.clone();

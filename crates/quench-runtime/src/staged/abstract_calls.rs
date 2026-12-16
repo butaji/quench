@@ -44,7 +44,7 @@ pub(super) fn realize(
     set: &ProgramSet<'_>,
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
-    origin: Option<super::abstract_program::Origin>,
+    origin: Option<super::abstract_bindings::Stored>,
 ) -> Effect {
     let source = calls.source(caller);
     let mut call = Call::at(stage, (caller, frame), &site);
@@ -105,9 +105,9 @@ fn non_callable(call: &Call) -> bool {
 }
 
 impl Call {
-    fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_program::Origin>) {
+    fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_bindings::Stored>) {
         if let Some(origin) = origin && matches!(effect, Effect::Direct(_)) {
-            self.stored.extend([origin.fact()]);
+            self.stored.extend([origin]);
         }
     }
 }
