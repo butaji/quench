@@ -61,7 +61,11 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                 let script: *mut LaneContext = $view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).
                 if let Some(hint) = $frame.stored {
-                    set_field_hint($cx, $ip, hint);
+                    // A polymorphic store's hint moves monotonically, as its read's does (`field_hints_and_polymorphic::first_layout_hint`): set once,
+                    // so receivers that alternate layouts never republish its fact per store.
+                    if const { $flag != crate::dispatch_fast::POLY_SITE } || $i.field_hint().receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
+                        set_field_hint($cx, $ip, hint);
+                    }
                     // A tracked runtime's own store completes through the VM's own-field hit each time from the
                     // plain row (its layout store observes no representation): the record takes the tracked
                     // site's hinted store, as a refused one does (`store_miss!`), and stops asking the site.
