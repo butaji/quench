@@ -1,8 +1,5 @@
 use crate::reactive::{Dependent, Graph};
-use crate::{
-    Basis, DepId, Exact, Fact, Facts, Interval, Kind, Kinds, Lattice, Life, Place, ShapeId, Slot,
-    Ty, representation,
-};
+use crate::{Basis, DepId, Exact, Fact, Interval, Kind, Kinds, Lattice, ShapeId, Ty};
 
 fn laws<L: Lattice + std::fmt::Debug>(values: &[L]) {
     for a in values {
@@ -32,45 +29,12 @@ fn every_domain_is_a_lattice() {
         Interval { lo: -5, hi: 9 },
     ]);
     laws(&[Exact::Is(1), Exact::Is(2), Exact::None, Exact::Any]);
-    let places = [
-        None,
-        Some(Place::Register),
-        Some(Place::Frame),
-        Some(Place::Region),
-        Some(Place::Static),
-        Some(Place::Heap),
-    ];
-    laws::<Life>(&places);
-    assert_eq!(
-        Some(Place::Static).join(&Some(Place::Frame)),
-        Some(Place::Heap)
-    );
     laws(&[
         Ty::int(Interval::point(1)),
         Ty::object(ShapeId(4)),
         Ty::kind(Kind::Str),
         Ty::bottom(),
     ]);
-}
-
-#[test]
-fn representation_follows_the_type() {
-    assert_eq!(
-        representation(&Ty::int(Interval { lo: 0, hi: 99 })),
-        Exact::Is(Slot::I32)
-    );
-    let wide = Ty::int(Interval {
-        lo: 0,
-        hi: i64::from(i32::MAX) + 1,
-    });
-    assert_eq!(representation(&wide), Exact::Is(Slot::I64));
-    let number = Ty::int(Interval::point(1)).join(&Ty::kind(Kind::Float));
-    assert_eq!(representation(&number), Exact::Is(Slot::F64));
-    assert_eq!(
-        representation(&number.join(&Ty::kind(Kind::Str))),
-        Exact::Is(Slot::Tagged)
-    );
-    assert_eq!(Kinds::of(Kind::Bool).single(), Some(Kind::Bool));
 }
 
 #[test]
@@ -88,7 +52,7 @@ fn a_join_keeps_the_weaker_basis_and_both_dependencies() {
         Fact::declared(Ty::kind(Kind::Str)).join(&proven).basis(),
         &Basis::Declared
     );
-    assert_eq!(Facts::of(proven).repr, Exact::Is(Slot::I32));
+    assert_eq!(Kinds::of(Kind::Bool).single(), Some(Kind::Bool));
 }
 
 #[test]

@@ -10,7 +10,9 @@ doctest = false
 
 [dependencies]
 quench-lattice = { path = "../quench-lattice" }
+quench-lifetime = { path = "../quench-lifetime" }
 quench-machine = { path = "../quench-machine" }
+quench-repr = { path = "../quench-repr" }
 quench-stack = { path = "../quench-stack" }
 
 [lints]

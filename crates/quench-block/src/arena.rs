@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
+use quench_lattice::DepId;
 use quench_lattice::reactive::{Dependent, Graph};
-use quench_lattice::{DepId, Exact, Facts};
 use quench_machine::{Signature, Slot};
 use quench_stack::lazy::Phase;
 
-use crate::Language;
+use crate::{Facts, Language};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
@@ -166,7 +166,7 @@ impl<L: Language> Arena<L> {
         if let Some(known) = self.memo.get(&key) {
             return *known;
         }
-        let params = facts.iter().map(|fact| exact_slot(fact.repr)).collect();
+        let params = facts.iter().map(Facts::slot).collect();
         let signature = Signature {
             params,
             results: self.signature(block).results.clone(),
@@ -216,12 +216,5 @@ impl<L: Language> Arena<L> {
     /// The block a lazy block resolved to, once demanded.
     pub fn resolved(&self, lazy: LazyId) -> Option<BlockId> {
         self.resolved[lazy.0 as usize]
-    }
-}
-
-fn exact_slot(repr: Exact<Slot>) -> Slot {
-    match repr {
-        Exact::Is(slot) => slot,
-        Exact::None | Exact::Any => Slot::Tagged,
     }
 }
