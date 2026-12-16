@@ -45,9 +45,9 @@ impl Linked {
     /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
     /// dependency on a machine crate fails compilation instead of bypassing the cache key.
     pub(super) fn for_family(&self, family: Family) -> &Inputs {
-        match family {
-            Family::Wasm | Family::Regexp => &self.standalone,
-            _ => &self.machine,
+        match Discovery::of(family) {
+            Discovery::Wasm | Discovery::Regexp => &self.standalone,
+            Discovery::Machine => &self.machine,
         }
     }
 }

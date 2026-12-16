@@ -26,6 +26,8 @@ mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
 mod observers;
+mod quiet;
+mod nested;
 mod receivers;
 mod worklist;
 pub(super) use readers::{Location, Readers};

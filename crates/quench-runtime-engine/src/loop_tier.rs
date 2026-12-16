@@ -40,11 +40,11 @@ impl LoopTier {
     /// code retires through its dependency and no residual is published for the site until it compiles again
     /// (`resumable` finds none). Where the loop's measured trips repay an entry (`loop_model::trip_repays_entry`),
     /// the next compilation versions no loop bound on entry, once. The miss itself is weighed as a decline.
-    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite) {
+    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite, region: &LoopRegion) {
         let trip = self.mean_trip().unwrap_or(0);
         if !self.unbounded
             && self.compilations < site.tiers.loops.max_compilations
-            && loop_model::trip_repays_entry(site.tiers, site.span(), trip)
+            && site.repays_region(region, trip)
         {
             self.unbounded = true;
         }

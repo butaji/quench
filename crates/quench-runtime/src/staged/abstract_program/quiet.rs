@@ -1,0 +1,113 @@
+//! Summarize fresh record builders before their callers. A direct call
+//! inherits silence only from a completed proof at the solved target.
+use super::{Abstract, BitSet, DecodeContext, Effect, ResidualProgram, Solved, tails, views};
+use crate::bytecode::{Op, WideInstruction};
+use crate::staged::abstract_stage::Site;
+use crate::staged::abstract_frame::{Access, Snapshot};
+use crate::staged::abstract_objects::Position;
+use crate::staged::{NumberOperation, Operation, compare::Comparison};
+
+pub(super) struct Quiet<'a> {
+    context: DecodeContext<'a>,
+    builders: BitSet,
+}
+
+impl<'a> Quiet<'a> {
+    pub(super) fn new(stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'a>,
+        solved: &[Option<Solved>]) -> Self {
+        let mut builders = BitSet::new(solved.len());
+        for (id, body) in solved.iter().enumerate() {
+            if body.as_ref().is_some_and(|b| builder(stage, program, b).is_some()) {
+                builders.insert(id);
+            }
+        }
+        Self { context, builders }
+    }
+
+    pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
+        if ins.returns_from_frame() || ins.writes_current_this() { return false }
+        match (ins.op(), row.effect) {
+            (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
+            (Op::Call, Some(Effect::Direct(id))) => self.builders.contains(id as usize),
+            (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
+                ins.jump_target() as usize > pc,
+            (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
+                ins.jump_target() as usize > pc && self.numeric(ins, row).is_some(),
+            (Op::Binary, None) => self.numeric(ins, row).is_some(),
+            _ => false,
+        }
+    }
+
+    fn numeric(&self, ins: WideInstruction, row: &Snapshot) -> Option<()> {
+        type Row = Operation<(), ()>;
+        let operands = match Row::decode(ins, self.context)? {
+            Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } => [left, right],
+            Row::Number(NumberOperation::RelationValue(op)) => [op.left, op.right],
+            _ => return None,
+        };
+        for operand in operands {
+            if let Some(r) = operand.register_index() {
+                row.slots[r.index()].ty.is_int32().then_some(())?;
+            } else {
+                self.context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
+            }
+        }
+        Some(())
+    }
+}
+
+fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<()> {
+    if !tails::transparent(program, body) || body.exits.abrupt.is_some() { return None }
+    let (site, at) = origin(stage, body)?;
+    let f = program.function(body.source as usize);
+    prefix(program, body, at as usize)?;
+    let ins = f.instruction_at(at as usize);
+    let row = body.before[at as usize].as_ref()?;
+    if ins.returns_from_frame() {
+        return (ins.op() == Op::MakeObjectLiteral && row.effect.is_none()).then_some(());
+    }
+    if ins.op() != Op::MakeArray || !matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == site) {
+        return None;
+    }
+    if !stage.typed_table(site) || stage.objects.links.contains_key(&site) { return None }
+    stores(stage, program, body, site, at as usize)
+}
+
+/// A site can also denote earlier invocations. Require the very register
+/// just defined by this allocation, with no intervening redefinition.
+fn stores(stage: &Abstract, program: &ResidualProgram, body: &Solved, site: Site, at: usize) -> Option<()> {
+    let f = program.function(body.source as usize);
+    let fresh = f.instruction_at(at).defined_register()?;
+    for (pc, before) in body.before.iter().enumerate().skip(at + 1) {
+        let ins = f.instruction_at(pc);
+        let row = before.as_ref()?;
+        if ins.returns_from_frame() { return None }
+        match (ins.op(), row.effect) {
+            (Op::SetField, Some(Effect::Field { base, atom, access: Access::Store(_) })) => {
+                if ins.register_b() != fresh || views::single(stage, base)? != site
+                    || !stage.data_field(site, atom) { return None }
+            }
+            (Op::Return, None) => return (ins.register_a() == fresh).then_some(()),
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn prefix(program: &ResidualProgram, body: &Solved, at: usize) -> Option<()> {
+    let f = program.function(body.source as usize);
+    for pc in 0..at {
+        let ins = f.instruction_at(pc);
+        if !matches!(ins.op(), Op::LoadConst | Op::Move) || ins.returns_from_frame()
+            || body.before[pc].as_ref()?.effect.is_some() { return None }
+    }
+    Some(())
+}
+
+fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
+    let site = views::single(stage, body.returned)?;
+    if stage.objects.released.contains(site as usize) { return None }
+    let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
+    if owner != body.source { return None }
+    Some((site, at))
+}
