@@ -257,3 +257,36 @@ fn a_full_sweep_returns_empty_blocks_past_the_reserve_and_lowers_the_high_water(
     let reused = records.try_insert(99).unwrap();
     assert!((reused as usize) < RECORDS_PER_BLOCK);
 }
+
+#[test]
+fn cursor_prepays_one_word_then_grows_to_block_runs() {
+    let mut arena = RecordSpace::<u64, TEST_RECORD_CAPACITY>::default();
+    let mut charged = 0;
+    for i in 0..=RECORDS_PER_BLOCK {
+        let id = arena.bump_id(&mut charged).unwrap();
+        // SAFETY: the bump just claimed this slot and no safepoint has intervened.
+        unsafe { arena.record_ptr(id).write(i as u64) };
+        assert_eq!(id as usize, i);
+        let expected = (i + 1).next_power_of_two().max(OCCUPANCY_WORD_BITS);
+        assert_eq!(charged, expected);
+    }
+    assert_eq!(arena.retire_cursor(), RECORDS_PER_BLOCK - 1);
+    assert_eq!(arena.live, RECORDS_PER_BLOCK + 1);
+    assert!(arena.is_live(RECORDS_PER_BLOCK as super::RecordId));
+    assert!(!arena.is_live((RECORDS_PER_BLOCK + 1) as super::RecordId));
+}
+
+#[test]
+fn retiring_a_partial_word_resumes_at_the_first_unused_id() {
+    let mut arena = RecordSpace::<u64, TEST_RECORD_CAPACITY>::default();
+    let mut charged = 0;
+    let first = arena.bump_id(&mut charged).unwrap();
+    // SAFETY: the bump just claimed this slot and no safepoint has intervened.
+    unsafe { arena.record_ptr(first).write(42) };
+    charged -= arena.retire_cursor();
+    assert_eq!(charged, 1);
+    assert_eq!(arena.cursor_refill(), Some(OCCUPANCY_WORD_BITS - 1));
+    assert_eq!(arena.retire_cursor(), OCCUPANCY_WORD_BITS - 1);
+    assert_eq!(arena.try_insert(43), Ok(first + 1));
+    assert!(arena.is_live(first));
+}
