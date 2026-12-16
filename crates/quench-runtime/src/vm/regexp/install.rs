@@ -79,7 +79,7 @@ impl Vm {
             let method = if constructor == initial_constructor {
                 self.native_value(native)
             } else {
-                self.native_with_realm(native, realm, realm)
+                self.native_in(native, realm, Some(realm))
             };
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
@@ -137,7 +137,7 @@ impl Vm {
         native: Native,
         realm: Value,
     ) -> Result<(), JsError> {
-        let getter = self.native_with_realm(native, realm, realm);
+        let getter = self.native_in(native, realm, Some(realm));
         self.set_builtin_function_name(getter, &format!("get {name}"))?;
         let atom = self.intern_atom(name);
         self.set_named(program, prototype, name, getter)?;
@@ -161,7 +161,7 @@ impl Vm {
             }
         }
         self.install_species(constructor, |vm| {
-            vm.native_with_realm(Native::RegExpSpecies, realm, realm)
+            vm.native_in(Native::RegExpSpecies, realm, Some(realm))
         })
     }
 
@@ -175,7 +175,7 @@ impl Vm {
         name: &str,
         realm: Value,
     ) -> Result<(), JsError> {
-        let method = self.native_with_realm(native, realm, realm);
+        let method = self.native_in(native, realm, Some(realm));
         self.set_builtin_function_name(method, name)?;
         self.set_symbol_property(prototype, symbol, method)?;
         self.set_property_attributes(

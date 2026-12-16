@@ -74,7 +74,7 @@ impl Vm {
             rejected_atom,
             if rejected { Value::TRUE } else { Value::FALSE },
         )?;
-        Ok(self.native_with_realm(Native::ShadowRealmImportValueFulfilled, env, caller_global))
+        Ok(self.native_in(Native::ShadowRealmImportValueFulfilled, env, Some(caller_global)))
     }
 
     pub(super) fn shadow_realm_import_fulfilled(

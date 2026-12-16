@@ -24,7 +24,7 @@ impl Vm {
         realm: Value,
     ) -> Result<(), JsError> {
         let to_string_tag =
-            self.native_with_realm(Native::TypedArrayToStringTag, Value::NULL, realm);
+            self.native_in(Native::TypedArrayToStringTag, Value::NULL, Some(realm));
         self.set_builtin_function_name(to_string_tag, "get [Symbol.toStringTag]")?;
         let tag_symbol = self
             .well_known_symbols
@@ -37,7 +37,7 @@ impl Vm {
             PropertyAttributes::builtin_accessor(Some(to_string_tag), None),
         );
         self.install_species(constructor, |vm| {
-            vm.native_with_realm(Native::ArraySpecies, realm, realm)
+            vm.native_in(Native::ArraySpecies, realm, Some(realm))
         })?;
         self.install_realm_native_rows(
             constructor,

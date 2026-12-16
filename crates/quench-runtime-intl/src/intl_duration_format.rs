@@ -110,7 +110,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlDurationFormat, global, global);
+        let constructor = self.native_in(Native::IntlDurationFormat, global, Some(global));
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm.intrinsics.set_intl(
             global,
@@ -133,19 +133,19 @@ impl Vm {
         prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        let format = self.native_with_realm(Native::IntlDurationFormatFormat, global, global);
+        let format = self.native_in(Native::IntlDurationFormatFormat, global, Some(global));
         self.set_builtin_function_name(format, "format")?;
         self.set_builtin_value_named(prototype, "format", format)?;
         for (name, native) in [
             ("formatToParts", Native::IntlDurationFormatFormatToParts),
             ("resolvedOptions", Native::IntlDurationFormatResolvedOptions),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         let supported =
-            self.native_with_realm(Native::IntlDurationFormatSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlDurationFormatSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         Ok(())
@@ -269,11 +269,7 @@ impl Vm {
         if let Some(bound) = self.hidden_value(this, DURATION_FORMAT_BOUND_SLOT) {
             return Ok(bound);
         }
-        let function = self.native_with_realm(
-            Native::IntlDurationFormatFormat,
-            Value::NULL,
-            self.realm.globals,
-        );
+        let function = self.native_in(Native::IntlDurationFormatFormat, Value::NULL, Some(self.realm.globals));
         if intl_slot_string(self, p, this, DURATION_FORMAT_LOCALE_SLOT, "DurationFormat").is_err() {
             return Ok(function);
         }

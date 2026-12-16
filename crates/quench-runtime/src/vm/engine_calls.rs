@@ -153,8 +153,9 @@ define_engine_contract! {
         safe fn in_place_in_loop => quench_engine_fn_in_place_in_loop(native: Native) -> bool;
         safe fn note_int_speculation_retired => quench_engine_fn_note_int_speculation_retired() -> bool;
         safe fn retire_running_lane_context => quench_engine_fn_retire_running_lane_context() -> ();
-        safe fn retire_read_memos => quench_engine_fn_retire_read_memos(memos: &mut Vec<ReadMemo>) -> ();
-        safe fn retire_linked_calls => quench_engine_fn_retire_linked_calls(calls: &mut Vec<LinkedCall>) -> ();
+        /// Requickens every read memo's site and every linked call record to its row and empties both lists: the
+        /// event that makes every memo and link stale (`LaneStack::clear_script_targets`).
+        safe fn retire_resolved_calls => quench_engine_fn_retire_resolved_calls(calls: &mut ResolvedCalls) -> ();
         safe fn names_dead_callee => quench_engine_fn_names_dead_callee(inlined: &[InlinedCall], direct: &[DirectCallee], live: &dyn Fn(Value) -> bool) -> bool;
         safe fn settle_name_record => quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> ();
         safe fn native_js_lane_helpers => quench_engine_fn_native_js_lane_helpers() -> *const ();

@@ -104,10 +104,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let atom = self.intern_atom(name);
         let selector = Value::number(atom.raw() as f64);
-        let getter = self.native_with_realm(Native::RegExpLegacyGetter, selector, realm);
+        let getter = self.native_in(Native::RegExpLegacyGetter, selector, Some(realm));
         self.set_builtin_function_name(getter, &format!("get RegExp.{name}"))?;
         let setter =
-            has_setter.then(|| self.native_with_realm(Native::RegExpLegacySetter, selector, realm));
+            has_setter.then(|| self.native_in(Native::RegExpLegacySetter, selector, Some(realm)));
         if let Some(setter) = setter {
             self.set_builtin_function_name(setter, &format!("set RegExp.{name}"))?;
         }

@@ -55,7 +55,7 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let array = self.native_with_realm(Native::Array, global, global);
+        let array = self.native_in(Native::Array, global, Some(global));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -74,7 +74,7 @@ impl Vm {
             self.set_realm_builtin_named(program, array, name, native, Some(global))?;
         }
         self.install_species(array, |vm| {
-            vm.native_with_realm(Native::ArraySpecies, global, global)
+            vm.native_in(Native::ArraySpecies, global, Some(global))
         })?;
         self.install_array_unscopables(prototype)?;
         self.set_builtin_value_named(global, "Array", array)

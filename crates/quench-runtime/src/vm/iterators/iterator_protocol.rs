@@ -114,12 +114,6 @@ impl Vm {
         Ok(result)
     }
 
-    pub(super) fn iterator_native(&mut self, native: Native, realm: Option<Value>) -> Value {
-        realm
-            .map(|realm| self.native_with_realm(native, realm, realm))
-            .unwrap_or_else(|| self.native_value(native))
-    }
-
     pub fn get_iterator(&mut self, p: &ResidualProgram, source: Value) -> Result<Value, JsError> {
         // The intrinsic method's iterator, made without looking it up or calling it.
         if self.array_iteration_intact(source) {

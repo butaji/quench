@@ -357,23 +357,29 @@ fn family_inputs(
     linked: &deps::Linked,
     files: &mut cache::Sources,
 ) -> BTreeMap<Family, cache::Inputs> {
-    let mut watched = std::collections::BTreeSet::new();
+    use std::collections::BTreeSet;
+    let mut discovered = BTreeMap::new();
     let mut inputs = BTreeMap::new();
-    let families: std::collections::BTreeSet<_> =
+    let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
-        let sources = Discovery::new(out, family, args)
-            .sources(files)
-            .unwrap_or_else(|| sources::watched(manifest_dir()));
+        let components = family.components();
+        for &part in &components {
+            discovered.entry(part).or_insert_with(|| {
+                Discovery::new(out, part, args)
+                    .sources(files)
+                    .unwrap_or_else(|| sources::watched(manifest_dir()))
+            });
+        }
+        let sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
         let mut digest = cache::Inputs::new();
-        for source in sources.iter().chain(dependencies) {
+        for source in sources.into_iter().chain(dependencies) {
             files.add(&mut digest, source);
         }
         inputs.insert(family, digest);
-        watched.extend(sources);
     }
-    watch(&watched);
+    watch(&discovered.into_values().flatten().collect());
     inputs
 }
 

@@ -189,7 +189,7 @@ impl Vm {
         constructor: Value,
         original_rejected: bool,
     ) -> Value {
-        let function = self.native_with_env(Native::PromiseFinallyHandler, Value::UNDEFINED);
+        let function = self.native_in(Native::PromiseFinallyHandler, Value::UNDEFINED, Some(self.realm.globals));
         self.realm.promise.finally_handler_callbacks.insert(
             function,
             FinallyHandlerCallback {
@@ -203,7 +203,7 @@ impl Vm {
 
     fn finally_continuation_function(&mut self, original_rejected: bool, original: Value) -> Value {
         let function =
-            self.native_with_env(Native::PromiseFinallyContinuationHandler, Value::UNDEFINED);
+            self.native_in(Native::PromiseFinallyContinuationHandler, Value::UNDEFINED, Some(self.realm.globals));
         self.realm.promise.finally_continuation_callbacks.insert(
             function,
             FinallyContinuationCallback {

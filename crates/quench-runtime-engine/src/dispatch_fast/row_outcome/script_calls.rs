@@ -279,7 +279,7 @@ fn settling_promise_root(
     }
     let promise = vm.promise_object().ok()?;
     note_allocation(vm);
-    Some(Some(vm.hold_root(promise)))
+    Some(Some(vm.root(promise)))
 }
 
 /// The activation of a settling target past its checks. Where the call's result is not awaited, its
@@ -306,7 +306,7 @@ fn settling_activation(
             Err(next) => {
                 // A refused activation releases the promise's root before any effect.
                 if let Some(root) = root {
-                    vm.drop_root(root);
+                    vm.release_root(root);
                 }
                 return RowOutcome::Frame(next);
             }

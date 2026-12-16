@@ -39,6 +39,9 @@ def samples(binary, source, args, languages):
     for blocks in (2, 32):
         if os.path.basename(source) == "counted_step":
             tail, work = [args[0], str(blocks)], (int(args[0]) - 1) * blocks
+        elif os.path.basename(source) == "kernel":
+            work = max(1, int(args[0]) * blocks // 1024)
+            tail = [str(work), *args[1:]]
         else:
             work = 1024 * blocks
             tail = [str(work), *args[1:]]

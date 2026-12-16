@@ -137,7 +137,7 @@ impl Vm {
             // Distinct words are equal only as strings or BigInts of equal contents.
             return Some(self.strict_equal(left, right));
         }
-        match (nullish(left), nullish(right)) {
+        match (left.is_nullish(), right.is_nullish()) {
             (true, true) => Some(true),
             (true, false) => Some(self.is_html_dda(right)),
             (false, true) => Some(self.is_html_dda(left)),
@@ -181,11 +181,5 @@ impl Vm {
 /// `identity_equality` keep their registers.
 #[inline(never)]
 fn number_loosely_unequal(left: Value, right: Value) -> bool {
-    nullish(left) || nullish(right)
-}
-
-/// Whether `value` is `undefined` or `null`, which loose equality equates only with each other
-/// (and [[IsHTMLDDA]] objects).
-fn nullish(value: Value) -> bool {
-    value.is_null() || value.is_undefined()
+    left.is_nullish() || right.is_nullish()
 }

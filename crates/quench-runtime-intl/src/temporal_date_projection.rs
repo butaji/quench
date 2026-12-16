@@ -121,7 +121,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         for (name, native, from, compare, getters, methods, is_month_day) in CALENDAR_PROJECTIONS {
-            let constructor = self.native_with_realm(native, temporal, self.realm.globals);
+            let constructor = self.native_in(native, temporal, Some(self.realm.globals));
             self.set_builtin_function_name(constructor, name)?;
             let prototype = self.object();
             if is_month_day {

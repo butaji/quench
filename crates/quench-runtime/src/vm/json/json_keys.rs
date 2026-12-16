@@ -16,7 +16,7 @@ impl Vm {
             return Ok(property_list.iter().copied().collect());
         }
         let keys = self.json_enumerable_keys(p.ok_or(JsonStop::Plain)?, object)?;
-        w.after_guest_code(self.json_epoch());
+        w.after_guest_code(self.collection_epoch());
         Ok(keys)
     }
 

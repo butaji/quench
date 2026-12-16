@@ -321,7 +321,7 @@ impl Vm {
             ("next", Native::IteratorHelperNext),
             ("return", Native::IteratorHelperReturn),
         ] {
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
@@ -333,10 +333,10 @@ impl Vm {
         prototype: Value,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let next = self.iterator_native(Native::IteratorProtocolNext, realm);
+        let next = self.native_in(Native::IteratorProtocolNext, realm.unwrap_or(Value::NULL), realm);
         self.set_builtin_function_name(next, "next")?;
         self.set_builtin_value_named(prototype, "next", next)?;
-        let return_method = self.iterator_native(Native::IteratorProtocolReturn, realm);
+        let return_method = self.native_in(Native::IteratorProtocolReturn, realm.unwrap_or(Value::NULL), realm);
         self.set_builtin_function_name(return_method, "return")?;
         self.set_builtin_value_named(prototype, "return", return_method)?;
         Ok(())
@@ -353,14 +353,14 @@ impl Vm {
             .builtin_prototypes
             .insert((global, Native::Iterator), prototype);
         let constructor = realm
-            .map(|realm| self.native_with_realm(Native::Iterator, realm, realm))
+            .map(|realm| self.native_in(Native::Iterator, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::Iterator));
         self.set_builtin_function_name(constructor, "Iterator")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_builtin_fixed_attributes(constructor, PropertyKey::string(prototype_atom));
         let from = realm
-            .map(|realm| self.native_with_realm(Native::IteratorFrom, realm, realm))
+            .map(|realm| self.native_in(Native::IteratorFrom, realm, Some(realm)))
             .unwrap_or_else(|| self.native_value(Native::IteratorFrom));
         self.set_builtin_function_name(from, "from")?;
         self.set_builtin_value_named(constructor, "from", from)?;
@@ -369,7 +369,7 @@ impl Vm {
             ("zip", Native::IteratorZip),
             ("zipKeyed", Native::IteratorZipKeyed),
         ] {
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(constructor, name, method)?;
         }

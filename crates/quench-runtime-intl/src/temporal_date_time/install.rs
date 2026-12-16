@@ -45,7 +45,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalPlainDateTime, temporal, self.realm.globals);
+            self.native_in(Native::TemporalPlainDateTime, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(constructor, "PlainDateTime")?;
         let prototype = self.object();
         self.link_frozen_constructor(constructor, prototype)?;

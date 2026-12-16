@@ -163,7 +163,7 @@ fn internal_promise_then_handlers_survive_species_reentry_and_release_after_jobs
         .heap
         .alloc(quench_runtime::heap::Cell::Error("handler state".into()));
     let weak = vm.heap.weak_handle(held).unwrap();
-    let handler = vm.native_with_env(Native::Print, held);
+    let handler = vm.native_in(Native::Print, held, Some(vm.realm.globals));
     vm.promise_then(&program, promise, handler, Value::UNDEFINED)
         .unwrap();
     assert_eq!(vm.heap.weak_value(weak), Some(held));

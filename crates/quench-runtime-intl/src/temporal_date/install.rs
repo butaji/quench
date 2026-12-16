@@ -8,7 +8,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalPlainDate, temporal, self.realm.globals);
+            self.native_in(Native::TemporalPlainDate, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(constructor, "PlainDate")?;
         let prototype = self.object();
         self.proto.temporal_plain_date = prototype;

@@ -36,7 +36,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::Number, global, global);
+        let constructor = self.native_in(Native::Number, global, Some(global));
         self.set_builtin_function_name(constructor, "Number")?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm

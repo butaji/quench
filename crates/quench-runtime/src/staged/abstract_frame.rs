@@ -129,6 +129,7 @@ pub use super::abstract_arith::text_word;
 #[derive(Clone, Debug)]
 pub struct AbstractFrame {
     pub(super) copies: copies::Copies,
+    pub(super) present: Option<super::abstract_flow::PresentField>,
     pub slots: Registers,
     pub this: Slot,
     /// The types rows proved of registers along the edges of the jump they end in (`Frame::refine`).
@@ -177,6 +178,7 @@ impl AbstractFrame {
     fn with_slots(slots: Registers, this: Slot) -> Self {
         Self {
             copies: copies::Copies::default(),
+            present: None,
             slots,
             this,
             refinements: Vec::new(),
@@ -248,6 +250,10 @@ impl AbstractFrame {
         self.this = this;
         // A binding is stored on every path here only where it is on each joined one.
         grew |= super::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
+        if self.present.is_some() && self.present != other.present {
+            self.present = None;
+            grew = true;
+        }
         grew |= self.copies.intersect(&other.copies);
         grew |= self.slots.join(stage, &other.slots, widen);
         grew

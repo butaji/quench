@@ -9,7 +9,7 @@ impl Vm {
         name: &str,
         initializer: Native,
     ) -> Result<(), JsError> {
-        let initializer = self.native_with_env(initializer, Value::NULL);
+        let initializer = self.native_in(initializer, Value::NULL, Some(self.realm.globals));
         let global = self.realm.globals;
         self.define_lazy_builtin_namespace(program, global, name, initializer)
     }
