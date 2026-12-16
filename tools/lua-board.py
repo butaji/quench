@@ -5,7 +5,7 @@ Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -jof
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
 targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
-import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile
+import argparse, glob, json, os, shutil, statistics, subprocess, sys, tempfile
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -304,7 +304,7 @@ def ratios(suite, res, startup=False):
             yield f"{label} speed {rival['ms'] / q['ms']:.3f}x, RSS {q['mb'] / rival['mb']:.3f}x"
 
 
-def run_benches(a, suite, names, cpp):
+def run_benches(a, suite, names, cpp, exported):
     """Measures each bench; returns (rows, extra rows, score ratios, passes)."""
     rows, extra_rows, speeds, passes = [], [], [], 0
     tail = [str(a.iterations)] if suite.awfy else []
@@ -320,6 +320,7 @@ def run_benches(a, suite, names, cpp):
         engines = main_engines(a, tail, script, expected, native, a.extra)
         res = {label: measure(engine, a.runs) for label, engine in engines.items()}
         cold = primitive_startup(a, name, script, tail) if a.suite == "primitives" else None
+        exported[name] = res, cold
         row, passed, speed = bench_row(suite, name, res, cold)
         rows.append(row)
         passes += passed
@@ -339,7 +340,24 @@ def run_startup(a, suite, hello):
     native = Engine(hello, lambda p: [p], False, exact(STARTUP_EXPECTED)) if CPP in suite.columns else None
     engines = main_engines(a, [], startup, STARTUP_EXPECTED, native)
     res = {label: measure(engine, a.runs * STARTUP_FACTOR, startup=True) for label, engine in engines.items()}
-    return startup_row(suite, res)
+    return startup_row(suite, res), res
+
+
+def export_result(res, cold):
+    """Ratios from the same unrounded samples as the table, including cold correctness."""
+    result = {}
+    for label, key in ((LUA, "Lua"), (JIT_OFF, "LuaJIT")):
+        q, rival = res[QUENCH], res[label]
+        start, baseline = cold[QUENCH], cold[label]
+        ok = q["ok"] and rival["ok"]
+        started = start["ok"] and baseline["ok"]
+        result[key] = {
+            "correct": ok and started,
+            "speed": rival["ms"] / q["ms"] if ok and q["ms"] else None,
+            "rss": q["mb"] / rival["mb"] if ok and rival["mb"] else None,
+            "startup": start["ms"] / baseline["ms"] if started and baseline["ms"] else None,
+        }
+    return result
 
 
 def main():
@@ -359,16 +377,16 @@ def main():
                     help="trace paired JS/Lua primitives with primitive_probe, "
                          "use --benches startup for fixed initialization costs")
     ap.add_argument("--with-wasm", action="store_true",
-                    help="include Wasm in --trace-core --benches counted_step or startup")
+                    help="include Wasm in --trace-core for startup or fixtures with a matching run export")
     ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
     ap.add_argument("--require-shared", metavar="SYMBOL",
-                    help="require one matching runtime symbol with positive cost in both current traces "
-                         "and both runtime costs to fall when --before-probe is provided")
+                    help="require one matching runtime symbol with positive cost in every current trace "
+                         "and every runtime cost to fall when --before-probe is provided")
     a = ap.parse_args()
     if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
         ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
-    if a.with_wasm and (not a.trace_core or a.benches not in ("counted_step", "startup")):
-        ap.error("--with-wasm requires --trace-core and --benches counted_step or startup")
+    if a.with_wasm and not a.trace_core:
+        ap.error("--with-wasm requires --trace-core")
     if a.before_probe and not a.trace_core:
         ap.error("--before-probe requires --trace-core")
     if a.extra and a.quench_mode == "default":
@@ -389,6 +407,11 @@ def main():
         names = a.benches.split(",") if a.benches else list(PRIMITIVES)
         if set(names) - PRIMITIVES.keys():
             ap.error("unknown primitive")
+        if a.with_wasm:
+            for name in names:
+                fixture, args, _ = PRIMITIVES[name]
+                if not os.path.isfile(os.path.join(suite.dir, fixture + ".wat")) or not all(arg.isdecimal() for arg in args):
+                    ap.error(f"{name} needs a matching numeric Wasm run export")
         return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared, a.with_wasm)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
@@ -409,13 +432,20 @@ def main():
     header = (f"Quench `{a.quench}` (checkout {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
     print(header, flush=True)
-    rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp)
-    startup_line, startup_ok = run_startup(a, suite, hello)
+    exported = {}
+    rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp, exported)
+    (startup_line, startup_ok), startup_res = run_startup(a, suite, hello)
     print(startup_line, flush=True)
     table = board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok)
     print("\n".join(table), flush=True)
     with open(os.path.join(WORK, "board.md"), "w") as f:
         f.write("\n".join([header, ""] + table) + "\n")
+    if a.quench_mode == "no-jit":
+        results = {name: export_result(res, cold or startup_res) for name, (res, cold) in exported.items()}
+        with open(os.path.join(WORK, "board.json"), "w") as f:
+            json.dump({"suite": a.suite, "mode": a.quench_mode, "commit": commit, "runs": a.runs,
+                       "binary": a.quench, "results": results}, f, indent=2, allow_nan=False)
+            f.write("\n")
     print(f"written: {os.path.join(WORK, 'board.md')}")
 
 

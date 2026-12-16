@@ -48,7 +48,7 @@ pub(crate) fn constructor(
     let by_position = !c.truthy_rooted(options)? || writable(c, options)?;
     let (stdout, stderr, ignore, indentation) = constructor_streams(c, args, options, by_position)?;
     ensure(writable(c, stdout)?, || writable_stream_error(c, "stdout"))?;
-    ensure(writable(c, stderr)?, || writable_stream_error(c, "stderr"))?;
+    ensure(!writable(c, stderr)?, || writable_stream_error(c, "stderr"))?;
     let indentation = group_indentation(c, indentation)?;
     let ignore_errors = c
         .rooted_value(ignore)

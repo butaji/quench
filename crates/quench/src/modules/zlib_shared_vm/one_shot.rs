@@ -165,7 +165,7 @@ fn crc_seed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         return Err(invalid_type(c, value, "value", "of type number"));
     };
     ensure(!(!number.is_finite() || number.fract() != 0.0), || out_of_range(c, "value", "an integer", value, Decoration::Shown))?;
-    ensure((0.0..=f64::from(u32::MAX)).contains(&number), || out_of_range(
+    ensure(!(0.0..=f64::from(u32::MAX)).contains(&number), || out_of_range(
             c,
             "value",
             &format!(">= 0 && <= {}", u32::MAX),

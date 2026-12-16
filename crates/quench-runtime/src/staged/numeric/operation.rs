@@ -12,8 +12,8 @@ pub enum NumberOperation {
     Arithmetic(ArithmeticOperation),
     Relation(RelationOperation),
     RelationValue(RelationValueOperation),
-    /// An int32 conjunction with the right operand known at specialization time.
-    Mask { destination: Register, source: Register, mask: i32 },
+    /// Mask a proven int32, optionally clipping it to an inclusive ceiling first.
+    Mask { destination: Register, source: Register, ceiling: Option<Register>, mask: i32 },
     Bitwise(BitwiseOperation),
     Remainder(RemainderOperation),
     IncDec(IncDecOperation),

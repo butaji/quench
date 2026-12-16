@@ -63,10 +63,12 @@ impl Engine {
         }))
     }
 
+    #[cfg(any(test, feature = "text"))]
     pub fn compile_wat(&self, source: &str) -> Result<Validated<Module<'static>>, WasmError> {
         self.compile_wat_with_features(source, core_features())
     }
 
+    #[cfg(any(test, feature = "text"))]
     pub fn compile_wat_with_features(
         &self,
         source: &str,
