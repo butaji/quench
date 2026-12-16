@@ -100,3 +100,87 @@ fn rules_retire_like_any_dependent() {
       (list a (rewrite '(f 1) 10))";
     assert_eq!(eval_str(src), "((g 1) (f 1))");
 }
+
+mod sites {
+    use crate::eval::run;
+    use crate::kernel::Machine;
+    use crate::read::{print, read};
+    use crate::sig::{declare, fits};
+    use crate::site::Sites;
+
+    fn machine(src: &str) -> Machine {
+        let mut m = Machine::default();
+        declare(&mut m);
+        run(&mut m, src).unwrap_or_else(|f| panic!("{src}: {f:?}"));
+        m
+    }
+
+    const PRELUDE: &str = "
+      (lattice! 'type 'int 'num) (lattice! 'type 'f64 'num) (lattice! 'type 'num 'any)
+      (rule! '(rule int-double (+ ?x ?x) (shl ?x 1) (guard (?x type int))))
+      (assert! 'n 'type 'int)";
+
+    #[test]
+    fn a_site_rewrites_once_on_first_demand() {
+        let mut m = machine(PRELUDE);
+        let mut sites = Sites::default();
+        let term = read(&mut m.store, "(+ n n)").unwrap();
+        let site = sites.site(&mut m, term, None);
+        assert_eq!(sites.resolve(site), term);
+        let (residual, reads) = sites.demand_with(&mut m, site);
+        assert_eq!(print(&m.store, residual), "(shl n 1)");
+        assert_eq!(reads.map(|r| r.len()), Some(1));
+        assert_eq!(sites.demand_with(&mut m, site), (residual, None));
+    }
+
+    #[test]
+    fn a_rising_fact_retires_the_smallest_site() {
+        let mut m = machine(PRELUDE);
+        let mut sites = Sites::default();
+        // The parent's own rewrite read no fact: only a change in the child's signature
+        // reaches it.
+        let (outer, inner) = (read(&mut m.store, "(g x)").unwrap(), read(&mut m.store, "(+ n n)").unwrap());
+        let parent = sites.site(&mut m, outer, None);
+        let child = sites.site(&mut m, inner, Some(parent));
+        sites.demand(&mut m, parent);
+        sites.demand(&mut m, child);
+        run(&mut m, "(assert! 'n 'type 'f64)").unwrap();
+        assert_eq!(sites.apply_retirements(&mut m), [child]);
+        assert_eq!(sites.resolve(child), inner);
+        let again = sites.demand(&mut m, child);
+        assert_eq!(print(&m.store, again), "(+ n n)");
+    }
+
+    #[test]
+    fn a_changed_signature_retires_the_parent_too() {
+        let mut m = machine(PRELUDE);
+        let mut sites = Sites::default();
+        let (outer, inner) = (read(&mut m.store, "(g x)").unwrap(), read(&mut m.store, "(+ n n)").unwrap());
+        let parent = sites.site(&mut m, outer, None);
+        let child = sites.site(&mut m, inner, Some(parent));
+        sites.demand(&mut m, parent);
+        sites.demand(&mut m, child);
+        run(&mut m, "(assert! '(shl n 1) 'type 'int)").unwrap();
+        run(&mut m, "(assert! 'n 'type 'f64)").unwrap();
+        assert_eq!(sites.apply_retirements(&mut m), [child, parent]);
+    }
+
+    #[test]
+    fn the_polyvariance_cap_is_a_fact() {
+        let mut m = machine("(assert! 'core 'variants 1)");
+        let mut sites = Sites::default();
+        let term = read(&mut m.store, "(f x)").unwrap();
+        let first = sites.site(&mut m, term, None);
+        assert_eq!(sites.site(&mut m, term, None), first);
+    }
+
+    #[test]
+    fn arguments_fit_parameters_by_signature() {
+        let mut m = machine(&format!(
+            "{PRELUDE} (assert! 'p 'type 'num) (assert! 'p 'effect 'read) (assert! 'n 'effect 'pure)"
+        ));
+        let (n, p) = (read(&mut m.store, "n").unwrap(), read(&mut m.store, "p").unwrap());
+        assert!(fits(&mut m, n, p));
+        assert!(!fits(&mut m, p, n));
+    }
+}

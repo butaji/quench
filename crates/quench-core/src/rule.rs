@@ -8,7 +8,7 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::fact::Facts;
+use crate::fact::{Facts, Key};
 use crate::term::{Node, Store, Sym, T};
 
 pub type Bindings = FxHashMap<Sym, T>;
@@ -44,6 +44,12 @@ impl Rule {
 
     /// The bindings under which this rule rewrites `t`.
     pub fn matches(&self, store: &mut Store, facts: &Facts, t: T) -> Option<Bindings> {
+        self.matches_reading(store, facts, t, &mut Vec::new())
+    }
+
+    /// `matches`, recording in `reads` the facts the guard relied on: whoever keeps the
+    /// rewrite subscribes to them, so it retires when one of them rises.
+    pub fn matches_reading(&self, store: &mut Store, facts: &Facts, t: T, reads: &mut Vec<Key>) -> Option<Bindings> {
         let mut binds = Bindings::default();
         if !pattern_match(store, self.pattern, t, &mut binds) {
             return None;
@@ -51,6 +57,10 @@ impl Rule {
         let holds = self.guard.iter().all(|&(var, kind, bound)| {
             binds.get(&var).is_some_and(|&v| fact_under(store, facts, v, kind, bound))
         });
+        if holds {
+            let bound = self.guard.iter().filter_map(|&(var, kind, _)| Some((*binds.get(&var)?, kind)));
+            reads.extend(bound.filter(|&(v, _)| !matches!(store.node(v), Node::Int(_) | Node::F64(_))));
+        }
         holds.then_some(binds)
     }
 }
@@ -123,8 +133,12 @@ impl Rules {
 
     /// One rewrite at the root of `t` by the first live rule that matches.
     pub fn step(&self, store: &mut Store, facts: &Facts, t: T) -> Option<T> {
+        self.step_reading(store, facts, t, &mut Vec::new())
+    }
+
+    fn step_reading(&self, store: &mut Store, facts: &Facts, t: T, reads: &mut Vec<Key>) -> Option<T> {
         self.rules.iter().filter(|r| !facts.is_retired(r.term)).find_map(|r| {
-            let binds = r.matches(store, facts, t)?;
+            let binds = r.matches_reading(store, facts, t, reads)?;
             Some(substitute(store, r.replacement, &binds))
         })
     }
@@ -132,20 +146,25 @@ impl Rules {
     /// Rewrites `t` bottom-up to a normal form, spending at most `budget` rewrites. The
     /// budget is the termination fact: when it runs out the term is left as it is.
     pub fn rewrite(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize) -> T {
-        let mut at = self.rewrite_children(store, facts, t, budget);
+        self.rewrite_reading(store, facts, t, budget, &mut Vec::new())
+    }
+
+    /// `rewrite`, recording in `reads` every fact a guard relied on.
+    pub fn rewrite_reading(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize, reads: &mut Vec<Key>) -> T {
+        let mut at = self.rewrite_children(store, facts, t, budget, reads);
         while *budget > 0 {
-            let Some(next) = self.step(store, facts, at) else { break };
+            let Some(next) = self.step_reading(store, facts, at, reads) else { break };
             *budget -= 1;
-            at = self.rewrite_children(store, facts, next, budget);
+            at = self.rewrite_children(store, facts, next, budget, reads);
         }
         at
     }
 
-    fn rewrite_children(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize) -> T {
+    fn rewrite_children(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize, reads: &mut Vec<Key>) -> T {
         let Some(items) = store.items(t).map(<[T]>::to_vec) else {
             return t;
         };
-        let out: Vec<T> = items.into_iter().map(|i| self.rewrite(store, facts, i, budget)).collect();
+        let out: Vec<T> = items.into_iter().map(|i| self.rewrite_reading(store, facts, i, budget, reads)).collect();
         store.list(&out)
     }
 }

@@ -26,6 +26,8 @@ pub mod fact;
 pub mod rule;
 pub mod kernel;
 pub mod eval;
+pub mod sig;
+pub mod site;
 pub mod repr;
 pub mod lifetime;
 
