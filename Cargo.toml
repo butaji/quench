@@ -56,11 +56,7 @@ members = [
     "crates/quench-analysis-test",
     "crates/quench-repr",
     "crates/quench-lifetime",
-    "crates/quench-machine",
-    "crates/quench-cranelift",
-    "crates/quench-project",
-    "crates/quench-lattice",
-    "crates/quench-block",
+    "crates/quench-core",
 ]
 
 

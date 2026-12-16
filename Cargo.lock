@@ -2153,16 +2153,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "quench-cranelift"
+name = "quench-core"
 version = "0.1.0"
 dependencies = [
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-module",
- "cranelift-native",
- "cranelift-object",
- "libc",
- "quench-machine",
+ "rustc-hash",
 ]
 
 [[package]]
