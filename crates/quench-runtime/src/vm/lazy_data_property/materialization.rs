@@ -173,6 +173,13 @@ impl Vm {
     ) -> Result<(), JsError> {
         // Entering the startup intrinsics put back any member script had replaced.
         let keys = self.lazy_group_keys(group)?;
+        // The initializer is called with the holder and the group's first key, so one
+        // initializer serves many one-member groups, each building only the member it names
+        // (`NativeContext::define_lazy_members_each_rooted`).
+        let first = match keys.first() {
+            Some(&key) => self.property_key_value(key),
+            None => Value::UNDEFINED,
+        };
         // Last defined first: each removal of a redefined member then returns the
         // holder to the shape it had before adding it, where removing them front
         // first vacates slot after slot until the holder turns dictionary
@@ -191,8 +198,10 @@ impl Vm {
                 self.replace_lazy_data_property(holder, key, Value::UNDEFINED)?;
             }
         }
-        self.call_value(p, initializer, Value::UNDEFINED, &[])
-            .map(|_| ())
+        self.with_call_roots([first], |vm| {
+            vm.call_value(p, initializer, Value::UNDEFINED, &[holder, first])
+        })
+        .map(|_| ())
     }
 
     /// Gives each binding standing for a pending member of a materialized group the member's

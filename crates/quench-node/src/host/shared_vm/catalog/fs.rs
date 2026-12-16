@@ -52,6 +52,7 @@ macro_rules! fs {
         method "fsPromisesGlob" (2) => glob::promise_glob,
         method "fsAbortGuard" (0) => api::abort_guard,
         method "fsPromisesGet" (0) => promises_get,
+        method "fsMemberInitialize" (2) => member_initialize,
         method "fsStreamClassGet" (0) => stream_class_get,
         method "fsStreamClassSet" (1) => stream_class_set,
         method "fsCreateStream" (2) => create_stream,

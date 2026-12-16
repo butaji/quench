@@ -34,6 +34,26 @@ impl Element {
         Some(Self { producer: read.producer, definition: Definition::Entry, parent: read.site, field: read.atom, store })
     }
 
+    /// A call is an allocation edge only when its exact result supplies the
+    /// private field. A site can name multiple invocations of the builder.
+    #[cold]
+    pub(super) fn assigned(&self, stage: &Abstract, program: &ResidualProgram, body: &Solved,
+        quiet: &super::quiet::Quiet<'_>) -> Option<()> {
+        let Position::Allocation(owner, _) = stage.sites[self.store.site as usize].0 else { return None };
+        if owner == body.source { return self.owned(stage, program, body) }
+        let f = program.function(body.source as usize);
+        let store = body.before[..self.store.pc].iter().rposition(|row| {
+            matches!(row.as_ref().and_then(|r| r.effect),
+                Some(Effect::Field { atom, access: Access::Store(_), .. }) if atom == self.field)
+        })?;
+        let pc = store.checked_sub(1)?;
+        let Some(Effect::Direct(id)) = body.before[pc].as_ref()?.effect else { return None };
+        let call = f.instruction_at(pc);
+        if call.op() != Op::Call || body.leaders.contains(store) || !quiet.builds(id as usize) { return None }
+        let child = call.defined_register()?;
+        self.initial_store(stage, body, store, child)
+    }
+
     #[cold]
     pub(super) fn owned(&self, stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<()> {
         let Position::Allocation(owner, at) = stage.sites[self.store.site as usize].0 else { return None };
