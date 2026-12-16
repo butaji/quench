@@ -14,10 +14,11 @@ pub(super) enum Fresh {
 
 impl Calls {
     #[cold]
-    pub(super) fn initial(&mut self, stage: &Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
+    pub(super) fn initial(&mut self, stage: &mut Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
         let next = Fresh::prove(stage, set, body);
         if self.fresh[id] != next {
             self.fresh[id] = next;
+            stage.changed(super::readers::Location::InitialFields(id as u32));
             self.wake_callers(id);
         }
     }

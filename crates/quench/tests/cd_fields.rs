@@ -556,6 +556,9 @@ fn assigned_capacity_across_depths() {
         ("vector_init", include_str!("../../../quench-bench/primitives/cd/vector_init.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_init.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_init.wat")),
+        ("vector_method", include_str!("../../../quench-bench/primitives/cd/vector_method.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_method.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_method.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -613,5 +616,29 @@ fn guarded_assignment_needs_a_definite_initial_value() {
         let capacity = entry.before.iter().flatten()
             .any(|r| matches!(r.effect, Some(Effect::Constant(n)) if n.as_int() == Some(20)));
         assert_eq!(capacity, folded, "{source}");
+    }
+}
+
+#[test]
+fn method_write_requires_a_private_receiver_and_no_other_effects() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_method.js");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("v.init();", "v.init(); v.init();", false),
+        ("v.init();", "v.init(); console.log(v.storage);", false),
+        ("v.init();", "v.init(); v.storage.n = 7;", false),
+        ("this.storage = undefined", "this.storage = {n:7}", false),
+        ("if (this.storage", "console.log(1); if (this.storage", false),
+        ("if (this.storage", "throw 3; if (this.storage", false),
+    ] {
+        let source = js.replace("(10)", "(20)").replace(needle, replacement);
+        let program = Engine::specialize_module(&source, "method.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let entry = bodies[0].as_ref().unwrap();
+        let effects = || entry.before.iter().flatten().filter_map(|r| r.effect);
+        assert_eq!(effects().any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
+        assert_eq!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
     }
 }

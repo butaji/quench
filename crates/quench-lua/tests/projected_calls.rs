@@ -588,3 +588,23 @@ fn guarded_assignment_respects_inherited_storage_and_control_flow() {
         assert_eq!(capacity, folded, "{source}");
     }
 }
+
+#[test]
+fn receiver_entry_facts_expire_on_aliases_and_repeat_calls() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_method.lua");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("v:init()", "v:init() v:init()", false),
+        ("v:init()", "v:init() print(v.storage)", false),
+        ("v:init()", "v:init() v.storage.n = 7", false),
+        ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
+        ("if self.storage", "print(1) if self.storage", false),
+        ("if self.storage", "error(3) if self.storage", false),
+    ] {
+        let source = lua.replace("(10)", "(20)").replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(effects(root).any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
+        assert_eq!(effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
+    }
+}

@@ -46,6 +46,22 @@ impl Store {
         Some(())
     }
 
+    pub(super) fn returned(pc: usize, site: Site, atom: Atom, receiver: Register, child: Slot) -> Self {
+        Self { pc, site, atom, receiver, child }
+    }
+
+    pub(super) fn consumer(&self, stage: &Abstract, source: &super::Body<'_>, body: &super::Solved) -> Option<usize> {
+        for pc in self.pc + 1..source.code.len() {
+            if body.leaders.contains(pc) { return None }
+            let row = body.before[pc].as_ref()?;
+            let ins = source.code[pc];
+            if self.matches(stage, ins, row).is_some() { return Some(pc) }
+            // A copy may keep the receiver live after the read.
+            if ins.op() == Op::Move || !self.preserved(stage, ins, row) { return None }
+        }
+        None
+    }
+
     fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let FieldLookup::Atom { base: field, .. } = ins.field_lookup()? else { return None };

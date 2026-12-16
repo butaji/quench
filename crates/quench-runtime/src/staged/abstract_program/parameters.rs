@@ -48,6 +48,7 @@ impl Solution {
             if stage.bare.is_none() && stage.closed() && !stage.escaped()
                 && self.solved[self.entry].as_ref().is_some_and(|b| b.returned.ty == super::Type::UNDEFINED)
             {
+                super::method::fold(stage, program, set.context(entry), &mut self);
                 super::nested::fold(stage, program, &mut self);
                 super::observers::discard_private(stage, program, set.context(entry), &mut self);
                 super::receivers::unread_defaults(stage, program, &mut self);

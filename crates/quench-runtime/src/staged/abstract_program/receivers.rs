@@ -63,6 +63,12 @@ impl Initializer {
         Some(Self { site, parent, fields: Vec::new() })
     }
 
+    #[cold]
+    pub(super) fn field(&self, site: Site, atom: Atom) -> Option<Slot> {
+        if self.site != site { return None }
+        self.fields.iter().rev().find(|(key, _)| *key == atom).map(|(_, value)| *value)
+    }
+
     pub(super) fn owns(&self, stage: &Abstract, source: u32, pc: usize) -> bool {
         matches!(stage.sites[self.site as usize].0, Position::Construction(owner, at)
             if (owner, at as usize) == (source, pc))
@@ -78,8 +84,7 @@ impl Initializer {
         {
             return None;
         }
-        let (_, value) = self.fields.iter().rev().find(|(key, _)| *key == atom)?;
-        Some((*value, self.parent, atom))
+        Some((self.field(self.site, atom)?, self.parent, atom))
     }
 }
 
@@ -128,7 +133,7 @@ fn private_load(
             super::closure(stage, base)?;
             return (ins.op() == Op::GetField && atom == stage.objects.prototype).then_some((at, reg));
         }
-        if ins.op() != Op::LoadConst { return None }
+        if !matches!(ins.op(), Op::LoadConst | Op::MakeClosure) { return None }
     }
     None
 }

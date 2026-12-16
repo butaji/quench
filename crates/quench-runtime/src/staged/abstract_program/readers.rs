@@ -11,6 +11,7 @@ pub(in crate::staged) enum Location {
     ViewPrototype,
     ArrayIteration,
     Activation(u32),
+    InitialFields(u32),
     Object(Site),
     Structure(Site),
     Field(Site, Atom),

@@ -253,7 +253,8 @@ const CALL_AND_READ: usize = 2;
 pub(super) fn discard_private(
     stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solution: &mut Solution,
 ) {
-    let results = PrivateResult::summaries(stage, program, context, &solution.solved);
+    let quiet = quiet::Quiet::new(stage, program, context, &solution.solved);
+    let results = PrivateResult::summaries(stage, program, context, &solution.solved, &quiet);
     if results.iter().all(Option::is_none) { return }
     let mut changed = false;
     for (index, body) in solution.solved.iter_mut().enumerate() {
@@ -274,13 +275,13 @@ pub(super) fn discard_private(
 
 impl PrivateResult {
     #[cold]
-    fn summaries(
+    pub(super) fn summaries(
         stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solved: &[Option<Solved>],
+        quiet: &quiet::Quiet<'_>,
     ) -> Vec<Option<Self>> {
-        let quiet = quiet::Quiet::new(stage, program, context, solved);
         solved.iter().enumerate().map(|(id, body)| {
             if quiet.builds(id) { return Some(Self::Builder) }
-            Self::prove(stage, program, context, body.as_ref()?, &quiet)
+            Self::prove(stage, program, context, body.as_ref()?, quiet)
         }).collect()
     }
 
