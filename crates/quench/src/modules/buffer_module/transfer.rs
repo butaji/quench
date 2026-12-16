@@ -81,11 +81,7 @@ fn fill_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<&'static str, 
     match encoding_of(c, encoding)? {
         Some(name) => Ok(name),
         None => {
-            if c.string_text(encoding)?.is_none() {
-                return Err(crate::modules::util_shared_vm::argument_type_error(
-                    c, encoding, "encoding", "string",
-                )?);
-            }
+            crate::modules::util_shared_vm::validate_string(c, encoding, "encoding")?;
             Err(unknown_encoding(c, encoding)?)
         }
     }

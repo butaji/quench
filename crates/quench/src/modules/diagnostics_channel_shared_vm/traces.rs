@@ -206,11 +206,7 @@ pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[Root
         Some(index) => rest[index],
         None => c.undefined(),
     };
-    if !c.is_callable_rooted(callback)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, callback, "callback", "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, callback, "callback")?;
     let index = index.expect("a callable callback is an argument");
     let context = arg(c, args, CALLBACK_CONTEXT_ARGUMENT);
     let mut rest = rest.to_vec();

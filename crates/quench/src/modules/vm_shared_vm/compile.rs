@@ -7,7 +7,7 @@ use super::args::{
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{arg, get, Context};
 use crate::modules::util_shared_vm::{
-    argument_type_error, validate_boolean, validate_int32, validate_string,
+    argument_type_error, validate_array, validate_boolean, validate_int32, validate_string,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -67,9 +67,7 @@ fn function_params(c: &mut Context<'_>, params: RootId) -> Result<RootId, Rooted
     } else {
         params
     };
-    if !c.is_array_rooted(params)? {
-        return Err(argument_type_error(c, params, "params", "Array")?);
-    }
+    validate_array(c, params, "params")?;
     for (index, param) in c.array_like_values_rooted(params)?.into_iter().enumerate() {
         validate_string(c, param, &format!("params[{index}]"))?;
     }
@@ -136,14 +134,7 @@ fn validate_parsing_context(c: &mut Context<'_>, context: RootId) -> Result<(), 
 
 /// `contextExtensions`: an array of objects or nulls.
 fn validate_context_extensions(c: &mut Context<'_>, extensions: RootId) -> Result<(), RootedError> {
-    if !c.is_array_rooted(extensions)? {
-        return Err(argument_type_error(
-            c,
-            extensions,
-            "options.contextExtensions",
-            "Array",
-        )?);
-    }
+    validate_array(c, extensions, "options.contextExtensions")?;
     for (index, extension) in c
         .array_like_values_rooted(extensions)?
         .into_iter()

@@ -83,11 +83,7 @@ pub(crate) fn set_flags_from_string(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let flags = arg(c, args, 0);
-    if c.string_text(flags)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, flags, "flags", "string",
-        )?);
-    }
+    super::util_shared_vm::validate_string(c, flags, "flags")?;
     Ok(c.undefined())
 }
 

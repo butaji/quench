@@ -97,14 +97,7 @@ pub(crate) fn set_multicast_interface(
 ) -> Outcome {
     let handle = running_handle(c, this)?;
     let address = arg(c, args, 0);
-    if c.string_text(address)?.is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            address,
-            "interfaceAddress",
-            "string",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_string(c, address, "interfaceAddress")?;
     let status = call_method(c, handle, "setMulticastInterface", &[address])?;
     check(c, status, "setMulticastInterface")?;
     Ok(c.undefined())
@@ -144,11 +137,7 @@ fn source_membership(
     let handle = running_handle(c, socket)?;
     let [source, group, interface] = args_of(c, args);
     for (value, name) in [(source, "sourceAddress"), (group, "groupAddress")] {
-        if c.string_text(value)?.is_none() {
-            return Err(crate::modules::util_shared_vm::argument_type_error(
-                c, value, name, "string",
-            )?);
-        }
+        crate::modules::util_shared_vm::validate_string(c, value, name)?;
     }
     let status = call_method(c, handle, method, &[source, group, interface])?;
     check(c, status, method)?;
