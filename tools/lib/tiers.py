@@ -30,13 +30,19 @@ def interpreter_flag(binary):
     return dict(modes(binary))["no-jit"]
 
 
-def interpreted(binary, source, export=None):
-    """One executable and one mode for source scripts and Wasm exports."""
-    cli = quench_path(binary)
-    command = [cli, interpreter_flag(cli)]
+def guest_command(binary, flag, source, export=None):
+    """Build a single-CLI invocation for any tier and guest."""
+    command = [quench_path(binary)]
+    if flag:
+        command.append(flag)
     if export is not None:
         command.append("--invoke=" + export)
     return [*command, str(source)]
+
+
+def interpreted(binary, source, export=None):
+    cli = quench_path(binary)
+    return guest_command(cli, interpreter_flag(cli), source, export)
 
 
 def main(argv):

@@ -90,6 +90,16 @@ impl Flow<'_> {
         let path = self.guarded.at(pc, self.code, self.context)?;
         let (set, _, calls) = self.program.as_ref()?;
         let stage = self.stage.get_mut();
+        if (1..=2).contains(&pc)
+            && let Some(entry) = self.before.first()?.as_ref()
+            && let Some(proof) = calls.guarded_store(stage, self.code, entry, &frame.stored, set, self.entry.at.0)
+            && let Some((at, value)) = proof.bound
+            && at == pc
+        {
+            let constant = super::super::abstract_host::numbers::exact_number(value)?;
+            self.before[pc].as_mut()?.effect = Some(Effect::Constant(constant));
+            return Some((self.code[pc].register_a(), value))
+        }
         if matches!(
             self.code[pc].field_lookup(),
             Some(crate::bytecode::FieldLookup::Site(_))

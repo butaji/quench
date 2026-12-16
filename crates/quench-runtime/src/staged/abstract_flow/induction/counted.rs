@@ -313,10 +313,10 @@ impl super::super::Flow<'_> {
             self.stage.get_mut(), self.context, &self.before, self.code.iter().copied(),
         )? };
         let offset = pc.checked_sub(start)?;
-        let guard = pc == 0 && self.code.get(1)?.op() == Op::JumpBinaryFalse;
+        let guard = pc == 0 && self.code.iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse);
         let at = if guard {
-            let (_, _, calls) = self.program.as_ref()?;
-            calls.guarded_store(self.stage.get_mut(), self.code, self.before[pc].as_ref()?, &frame.stored, self.context)?
+            let (set, _, calls) = self.program.as_ref()?;
+            calls.guarded_store(self.stage.get_mut(), self.code, self.before[pc].as_ref()?, &frame.stored, set, self.entry.at.0)?.update
         } else if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
             && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
             start + 4

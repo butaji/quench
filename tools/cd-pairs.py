@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools/lib"))
 import board
 import aot_metrics
 import proc
+import tiers
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
@@ -24,7 +25,7 @@ INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
 LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, **SIZE_READS}
-INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard")
+INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard")
 OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
@@ -326,16 +327,6 @@ def verify_vector(q, work, images, stem):
                 checked([image, *args], f"{seed + own * int(count)}\n")
 
 
-# A bare Wasm module import does not call its export. Invoke the same
-# scalar export through the CLI for untimed runtime parity checks only.
-WASM_ORACLE = """
-const bytes = require("fs").readFileSync(process.argv[1]);
-const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
-const [run] = Object.values(instance.exports);
-console.log(run(Number(process.argv[2])));
-"""
-
-
 def verify(q, stem, images, work, full, modes):
     cpp = work / f"{stem}-short"
     if not full:
@@ -353,7 +344,7 @@ def verify(q, stem, images, work, full, modes):
         checked([images["cpp"], *args], expected)
         if module.exists():
             for mode in modes:
-                checked([q, mode, "-e", WASM_ORACLE, module, *scalar_args(args)], expected)
+                checked([*tiers.guest_command(q, mode, module, "reduce"), *scalar_args(args)], expected)
         if "wasm" in images:
             checked([images["wasm"], *scalar_args(args)], expected)
         if not full:
@@ -362,7 +353,7 @@ def verify(q, stem, images, work, full, modes):
             source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
             for mode in modes:
                 try:
-                    checked([q, mode, source, *args], oracle)
+                    checked([*tiers.guest_command(q, mode, source), *args], oracle)
                 except RuntimeError as error:
                     failures.append(str(error))
                     print("runtime failed", error, file=sys.stderr)
@@ -395,7 +386,7 @@ def verify_control(q, work, stem, expected_pair, modes):
             expected = f"{score}\n"
             if lang != "cpp":
                 for mode in modes:
-                    checked([q, mode, source, *args], expected)
+                    checked([*tiers.guest_command(q, mode, source), *args], expected)
             if seconds is not None:
                 checked([image, *args], expected)
         if seconds is None:
@@ -518,7 +509,7 @@ def main():
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     image = board.BenchmarkImage(args.quench)
-    image.require_combined_cli()
+    image.require_combined_cli(no_jit=True)
     q = Path(image.path)
     cli = {"path": image.path, "sha256": image.sha256}
     args.work.mkdir(parents=True)

@@ -509,15 +509,26 @@ pub(super) fn isolated<'a>(
         let (write, ceiling) = match callee {
             [LocalGet { local_index }, I32Const { value }, I32GtU,
                 If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..]
-                if local_index == elem && *initial == 1 => (rest, Some(*value)),
-            // The private index equals the argument until the first
-            // failed guard. Thereafter the index stays above the ceiling.
-            [LocalGet { local_index }, I32Load { memarg: tested }, I32Const { value }, I32GtU,
-                If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End,
-                rest @ ..] if *initial == 1 && matches!(rest,
-                    [LocalGet { local_index: base }, I32Load { memarg: key }, ..]
-                        if local_index == base && tested.memory == key.memory && tested.offset == key.offset
-                ) => (rest, Some(*value)),
+                if local_index == elem && *initial == 1 => (rest, Some(I32Const { value: *value })),
+            // Once the index exceeds its invariant bound, the early
+            // return prevents all further increments.
+            [LocalGet { local_index }, I32Load { memarg: tested }, rhs @ ..]
+                if *initial == 1 && matches!(rhs,
+                    [I32Const { .. }, I32GtU, ..] | [LocalGet { .. }, I32Load { .. }, I32GtU, ..]) =>
+            {
+                let (limit, rest) = match rhs {
+                    [limit @ I32Const { .. }, rest @ ..] => (limit, rest),
+                    [LocalGet { local_index: owner }, limit @ I32Load { .. }, rest @ ..]
+                        if owner == param => (limit, rest),
+                    _ => return Ok(false),
+                };
+                let [I32GtU, If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, write @ ..] = rest
+                    else { return Ok(false) };
+                if !matches!(write, [LocalGet { local_index: base }, I32Load { memarg: key }, ..]
+                    if local_index == base && tested.memory == key.memory && tested.offset == key.offset)
+                { return Ok(false) }
+                (write, Some(limit.clone()))
+            }
             _ => (callee, None),
         };
         let [LocalGet { .. }, I32Load { .. }, LocalGet { .. }, I32Add,
@@ -616,6 +627,14 @@ pub(super) fn isolated<'a>(
     else {
         return Ok(false);
     };
+    // Hoisting a word load across the zero-trip edge requires both
+    // in-bounds access and independence from every possible loop store.
+    if let Some(I32Load { memarg }) = &ceiling
+        && (memarg.memory != load.memory || memarg.offset.abs_diff(load.offset) < 4
+            || memarg.offset.checked_add(u64::from(base) + 4).is_none_or(|end| end > byte.offset))
+    {
+        return Ok(false);
+    }
     let saved = (addresses.locals.get(&update.counter) == Some(&Address::Count)).then_some(run);
     addresses.locals.remove(&update.counter);
     addresses.locals.remove(param);
@@ -650,11 +669,17 @@ pub(super) fn isolated<'a>(
         // Only the private countdown changes. The saved input still
         // addresses the original observation, including a possible trap.
         let local_index = update.counter;
+        let bound = |sink: &mut Sink<'_, 'a>| {
+            if matches!(value, I32Load { .. }) {
+                sink(I32Const { value: base as i32 })?;
+            }
+            sink(value.clone())
+        };
         sink(LocalGet { local_index })?;
-        sink(I32Const { value })?;
+        bound(sink)?;
         sink(I32GtU)?;
         sink(If { blockty: BlockType::Empty })?;
-        sink(I32Const { value })?;
+        bound(sink)?;
         sink(LocalSet { local_index })?;
         sink(End)?;
     }

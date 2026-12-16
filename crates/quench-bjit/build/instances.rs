@@ -107,6 +107,11 @@ fn int_source(place: u8) -> bool {
     library::holds_int(place) || place == library::IMM
 }
 
+fn number_source(place: u8) -> bool {
+    use library::{PINF, PLACE_CODE_COUNT};
+    int_source(place) || (PINF..PLACE_CODE_COUNT).contains(&place)
+}
+
 /// Pinned Numbers have no operand holes or coercion effects. Reversing
 /// a floating comparison preserves unordered results. Keep the instruction
 /// order for distinct integer registers, where the native compare differs.
@@ -115,12 +120,29 @@ fn reversible_pins(a: u8, b: u8) -> bool {
     a >= PIN && b >= PIN && (a == b || a >= PINF || b >= PINF)
 }
 
-/// The Int32 arm ignores arithmetic mode and exits on overflow and negative
-/// zero in both modes. With two int sources the guard always succeeds, and
-/// exact arithmetic on plain places cannot widen after an Int32 miss.
+/// Bind the operand representations before emitting a numeric row.
 fn number_residual(code: library::Code) -> library::Code {
     use library::*;
     let (kind, dst, a, b, spec) = code;
+    // Move and copy use the same frame transfer. Each Int32 is exactly
+    // representable in binary64 and is fixed by all three rounding modes.
+    match kind {
+        COPY => return (MOVE, dst, a, b, spec),
+        CEIL | TRUNC if int_source(a) => return (FLOOR, dst, a, b, spec),
+        _ => {}
+    }
+    // A Number is never nullish or a Boolean, and even zero and NaN are
+    // truthy under NullishOrFalse. Use one hole-free Number per test.
+    if matches!(kind, NULLISH_EQ..=BOOL_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | NOT_NF)
+        && number_source(a)
+    {
+        return (kind, dst, PIN, b, spec);
+    }
+    // A mixed pinned AND test has one fallible conversion. Its integer
+    // operand needs no guard, so either order has the same miss edge.
+    if kind == BIT_TEST && a >= PINF && (PIN..PINF).contains(&b) {
+        return (kind, dst, b, a, spec);
+    }
     // Bitwise dispatch consumes no speculation flag.
     if is_bitwise(kind) {
         return (kind, dst, a, b, true);
@@ -128,6 +150,8 @@ fn number_residual(code: library::Code) -> library::Code {
     if matches!(kind, GT | GE) && reversible_pins(a, b) {
         return (if kind == GT { LT } else { LE }, dst, b, a, spec);
     }
+    // Both modes exit on Int32 overflow and negative zero. Two int
+    // sources always pass the guard, and exact arithmetic never widens.
     let base = arithmetic_base(kind);
     if base != kind && !any_double(dst, a, b) && (spec || (int_source(a) && int_source(b))) {
         (base, dst, a, b, true)
@@ -169,13 +193,12 @@ fn heap_residual(code: library::HeapCode) -> library::HeapCode {
         let less = if kind == STAGED_RELVAL_GT { STAGED_RELVAL_LT } else { STAGED_RELVAL_LE };
         return (less, entry, dst, b, a);
     }
-    let number = |p| int_source(p) || (PINF..PLACE_CODE_COUNT).contains(&p);
     let relation = match kind {
         STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
         STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
         _ => return code,
     };
-    if number(a) && number(b) {
+    if number_source(a) && number_source(b) {
         (relation, entry, dst, a, b)
     } else {
         code
@@ -431,7 +454,15 @@ fn number_residuals_are_closed_and_idempotent() {
         let target = number_residual(code);
         assert!(catalog.contains(&target));
         assert_eq!(number_residual(target), target);
-        if is_bitwise(kind) {
+        if kind == COPY {
+            assert_eq!(target, (MOVE, dst, a, b, spec));
+        } else if matches!(kind, CEIL | TRUNC) && matches!(a, MEMINT | IMM | PIN..=LAST_INT_PIN) {
+            assert_eq!(target, (FLOOR, dst, a, b, spec));
+        } else if matches!(kind, NULLISH_EQ..=NOT_NF) && a != MEM {
+            assert_eq!(target, (kind, dst, PIN, b, spec));
+        } else if kind == BIT_TEST && a >= PINF && matches!(b, PIN..=LAST_INT_PIN) {
+            assert_eq!(target, (kind, dst, b, a, spec));
+        } else if is_bitwise(kind) {
             assert_eq!(target, (kind, dst, a, b, true));
         } else if matches!(kind, GT | GE) {
             let less = if kind == GT { LT } else { LE };
