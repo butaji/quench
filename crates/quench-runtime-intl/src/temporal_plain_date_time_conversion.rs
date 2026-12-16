@@ -296,27 +296,19 @@ fn has_excess_fraction_digits(time: &str) -> bool {
     })
 }
 
-fn is_ascii_digits(value: &str) -> bool {
-    value.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 fn is_month_number(digits: &str) -> bool {
     (1..=MAX_MONTH).contains(&digits.parse::<u32>().unwrap_or_default())
 }
 
 fn is_year_month_ambiguous(year: &str, month: &str) -> bool {
-    year.len() == ISO_YEAR_DIGITS
-        && month.len() == ISO_MONTH_DIGITS
-        && is_ascii_digits(year)
-        && is_ascii_digits(month)
+    quench_temporal::fixed_digits(year, ISO_YEAR_DIGITS)
+        && quench_temporal::fixed_digits(month, ISO_MONTH_DIGITS)
         && is_month_number(month)
 }
 
 fn is_month_day_ambiguous(month: &str, day: &str) -> bool {
-    month.len() == ISO_MONTH_DIGITS
-        && day.len() == ISO_DAY_DIGITS
-        && is_ascii_digits(month)
-        && is_ascii_digits(day)
+    quench_temporal::fixed_digits(month, ISO_MONTH_DIGITS)
+        && quench_temporal::fixed_digits(day, ISO_DAY_DIGITS)
         && is_month_number(month)
 }
 
@@ -326,12 +318,12 @@ fn is_ambiguous_time(text: &str) -> bool {
         return is_year_month_ambiguous(left, right) || is_month_day_ambiguous(left, right);
     }
     match text.len() {
-        COMPACT_MONTH_DAY_LEN if is_ascii_digits(text) => {
+        COMPACT_MONTH_DAY_LEN if quench_temporal::all_digits(text) => {
             let (month, day) = text.split_at(ISO_MONTH_DIGITS);
             is_month_number(month)
                 && (1..=MAX_DAY).contains(&day.parse::<u32>().unwrap_or_default())
         }
-        COMPACT_YEAR_MONTH_LEN if is_ascii_digits(text) => {
+        COMPACT_YEAR_MONTH_LEN if quench_temporal::all_digits(text) => {
             is_month_number(&text[ISO_YEAR_DIGITS..])
         }
         _ => false,
@@ -377,7 +369,7 @@ fn time_offset_is_valid(time: &str) -> bool {
 fn normalize_compact_time(time: &str) -> String {
     let fraction_index = time.find(['.', ',']).unwrap_or(time.len());
     let digits = &time[..fraction_index];
-    if !digits.bytes().all(|byte| byte.is_ascii_digit()) || digits.len() < HOUR_MINUTE_DIGITS {
+    if !quench_temporal::all_digits(digits) || digits.len() < HOUR_MINUTE_DIGITS {
         return String::new();
     }
     let seconds = if digits.len() >= HOUR_MINUTE_SECOND_DIGITS {

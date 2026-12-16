@@ -117,10 +117,10 @@ pub(super) fn normalize_iso_offset(offset: &str) -> Option<String> {
     }
     let (sign, digits) = offset.split_at(1);
     match digits.len() {
-        BASIC_ISO_TIME_MINUTES_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+        BASIC_ISO_TIME_MINUTES_LENGTH if quench_temporal::all_digits(digits) => {
             Some(format!("{sign}{}:{}", &digits[..2], &digits[2..]))
         }
-        BASIC_ISO_TIME_SECONDS_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => Some(
+        BASIC_ISO_TIME_SECONDS_LENGTH if quench_temporal::all_digits(digits) => Some(
             format!("{sign}{}:{}:{}", &digits[..2], &digits[2..4], &digits[4..]),
         ),
         _ => Some(offset.to_owned()),
@@ -128,10 +128,10 @@ pub(super) fn normalize_iso_offset(offset: &str) -> Option<String> {
 }
 
 pub(super) fn year_month_components(date: &str) -> Option<(&str, &str)> {
-    if date.bytes().all(|byte| byte.is_ascii_digit()) {
+    if quench_temporal::all_digits(date) {
         return compact_year_month_components(date, BASIC_ISO_YEAR_LENGTH);
     }
-    if date.starts_with(['+', '-']) && date[1..].bytes().all(|byte| byte.is_ascii_digit()) {
+    if date.starts_with(['+', '-']) && quench_temporal::all_digits(&date[1..]) {
         return compact_year_month_components(date, EXTENDED_ISO_YEAR_LENGTH);
     }
     let fields = date.split('-').collect::<Vec<_>>();
@@ -147,7 +147,7 @@ pub(super) fn year_month_components(date: &str) -> Option<(&str, &str)> {
 }
 
 pub(super) fn valid_iso_month(value: &str) -> bool {
-    value.len() == ISO_MONTH_CODE_DIGITS && value.bytes().all(|byte| byte.is_ascii_digit())
+    quench_temporal::fixed_digits(value, ISO_MONTH_CODE_DIGITS)
 }
 
 pub(super) fn valid_iso_day(value: &str) -> bool {

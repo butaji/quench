@@ -1,6 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values};
 use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
+use crate::temporal_date_arithmetic::{DURATION_DAYS_FIELD, balance_time};
 
 const DEFAULT_SMALLEST_UNIT: &str = "nanosecond";
 const DEFAULT_LARGEST_UNIT: &str = "second";
@@ -87,19 +88,18 @@ fn validate_units(
 }
 
 fn decompose(
-    mut delta: i128,
+    delta: i128,
     smallest: (TemporalUnit, i128, i128),
     largest: (TemporalUnit, i128, i128),
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
     let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-    for (unit, scale) in TemporalUnit::VARIANTS
-        .iter()
-        .copied()
-        .filter_map(|unit| Some((unit, unit.nanoseconds()?)))
-        .filter(|(unit, _)| (largest.0..=smallest.0).contains(unit))
-    {
-        fields[unit as usize] = (delta / scale) as f64;
-        delta %= scale;
+    let balanced = balance_time(
+        delta,
+        largest.0 as usize - DURATION_DAYS_FIELD,
+        smallest.0 as usize - DURATION_DAYS_FIELD,
+    );
+    for (slot, value) in fields[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+        *slot = value as f64;
     }
     fields
 }

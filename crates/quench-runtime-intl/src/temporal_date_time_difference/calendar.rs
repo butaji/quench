@@ -74,8 +74,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         let span = Span::new(left, right, receiver_is_end);
         let mut parts = borrow_day_for_negative_time(CalendarParts {
-            days: temporal_date::days_from_iso_date(span.end.0)
-                - temporal_date::days_from_iso_date(span.start.0),
+            days: quench_temporal::days_from_civil(span.end.0)
+                - quench_temporal::days_from_civil(span.start.0),
             time: span.time_gap(),
             ..CalendarParts::default()
         });
@@ -239,8 +239,8 @@ impl Vm {
         let anchor = shift_months_clamped(span.start.0, parts.years * MONTHS_PER_YEAR)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
         let year_days = i128::from(temporal_date::iso_days_in_year(anchor.year));
-        let residual_days = temporal_date::days_from_iso_date(span.end.0)
-            - temporal_date::days_from_iso_date(anchor);
+        let residual_days = quench_temporal::days_from_civil(span.end.0)
+            - quench_temporal::days_from_civil(anchor);
         let residual = i128::from(residual_days) * NANOS_PER_DAY + subday;
         let quantum = unit_nanos(options.smallest) * options.increment;
         let rounded_residual = quench_temporal::round_temporal_nanoseconds(
@@ -367,8 +367,8 @@ fn write_calendar_fields(
 /// The days from the anchor to the target, counted toward the receiver's side.
 fn days_from_anchor_to_target(span: Span, anchor: IsoDate) -> i64 {
     if span.receiver_is_end {
-        temporal_date::days_from_iso_date(anchor) - temporal_date::days_from_iso_date(span.target.0)
+        quench_temporal::days_from_civil(anchor) - quench_temporal::days_from_civil(span.target.0)
     } else {
-        temporal_date::days_from_iso_date(span.target.0) - temporal_date::days_from_iso_date(anchor)
+        quench_temporal::days_from_civil(span.target.0) - quench_temporal::days_from_civil(anchor)
     }
 }
