@@ -141,7 +141,8 @@ where
 
 /// The same loop accepts owned replacements and in-place updates. Its state
 /// can be a borrowed slice; the driver never allocates or copies the facts.
-#[inline]
+// Inline before loop optimization so nested closures reduce like direct loops.
+#[inline(always)]
 fn converge<T, E>(mut state: T, mut step: impl FnMut(T) -> Result<(T, bool), E>) -> Result<T, E> {
     loop {
         let (next, changed) = step(state)?;
