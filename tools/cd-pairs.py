@@ -15,7 +15,17 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-CASES = [((), "0\n"), (("run",), "1000003\n"), (("run", "alt"), "1\n")]
+TIMED = ("xor", "direct", "constant", "captured")
+
+
+def cases(stem, full=True):
+    if stem == "xor":
+        scores = (0, 2000000, 999999) if full else (0, 2000, 999)
+    else:
+        scores = (0, 1000003, 1) if full else (0, 1003, 1)
+    return [(args, f"{score}\n") for args, score in zip(((), ("run",), ("run", "alt")), scores, strict=True)]
+
+
 FORBIDDEN = ("engine_linked", "jit", "bytecode_interpreter", "source_compilation")
 
 
@@ -96,22 +106,27 @@ def verify(q, stem, images, work, full):
                 seconds, reason = build(q, stem, lang, image, work)
                 if seconds is None:
                     raise RuntimeError((image, "short image refused", reason))
-    for args, expected in CASES:
+    failures = []
+    for (args, expected), (_, oracle) in zip(cases(stem), cases(stem, full), strict=True):
         checked([images["cpp"], *args], expected)
-        oracle = expected if full else expected.replace("1000003", "1003")
         if not full:
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
             source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
             for mode in MODES:
-                checked([q, mode, source, *args], oracle)
+                try:
+                    checked([q, mode, source, *args], oracle)
+                except RuntimeError as error:
+                    failures.append(str(error))
+                    print("runtime failed", error, file=sys.stderr)
             if lang in images:
                 checked([images[lang], *args], expected)
                 if not full:
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
+    return failures
 
 
-CONTROLS = {"nested": (36, 270), "optional": (33, 37)}
+CONTROLS = {"nested": (36, 270), "optional": (33, 37), "choice": (1, 0)}
 
 
 def verify_control(q, work, stem, expected_pair):
@@ -163,9 +178,9 @@ def measure(q, stem, work, full):
     sources = {lang: hashlib.sha256((FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
                for lang in samples}
     images, refused = compile_all(q, stem, work, samples)
-    verify(q, stem, images, work, full)
+    failures = verify(q, stem, images, work, full)
     for metric, count in (("startup", 31), ("rss", 9), ("runtime", 15)):
-        args, expected = CASES[int(metric != "startup")]
+        args, expected = cases(stem)[int(metric != "startup")]
         for i in range(count):
             for lang in rotate(list(images), i):
                 fresh = board.fresh_copy(str(images[lang]), work)
@@ -187,7 +202,7 @@ def measure(q, stem, work, full):
         metrics[lang] = dict(ratios, code_bytes=size, reachable_edges=edges)
         print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B",
               f"reachable_edges={edges}", flush=True)
-    return {"sources": sources, "full_runtime": full, "refused": refused,
+    return {"runtime_failures": failures, "sources": sources, "full_runtime": full, "refused": refused,
             "metrics": metrics, "seconds_and_KiB": samples}
 
 
@@ -213,7 +228,7 @@ def compare(stem, old, new):
 
 
 def passes(result):
-    return not result["refused"] and all(
+    return not result["runtime_failures"] and not result["refused"] and all(
         m["compile"] <= 1 and m["startup"] <= .75 and m["rss"] <= .25 and m["speed"] >= 2
         for m in result["metrics"].values()
     )
@@ -225,17 +240,18 @@ def main():
     parser.add_argument("work", type=Path, help="new directory for images, reports and samples")
     parser.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
     parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
+    parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
     args = parser.parse_args()
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
     proc.launcher(args.work)
     results = {}
-    for stem in ("direct", "constant", "captured"):
+    for stem in ((args.primitive,) if args.primitive else TIMED):
         results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime)
-        if baseline:
+        if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
-    controls = [verify_control(args.quench.resolve(), args.work, stem, scores)
+    controls = [] if args.primitive else [verify_control(args.quench.resolve(), args.work, stem, scores)
                 for stem, scores in CONTROLS.items()]
     return int(not all(controls) or not all(map(passes, results.values())))
 
