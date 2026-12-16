@@ -89,7 +89,8 @@ impl<W, P> Operation<W, P> {
                 constant: Constant::text(index),
             },
             (
-                Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
+                Self::LoadConst { destination, .. }
+                | Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
                 | Self::Call(CallOperation::Site(Invocation { result: destination, .. })),
                 Some(Effect::Constant(value)),
             ) => Self::LoadConst { destination, constant: Constant::untyped(value) },

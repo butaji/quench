@@ -90,7 +90,7 @@ pub struct Objects {
     /// The functions of released closures, which code the solve does not see may call with any
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
-    callbacks: crate::bitset::BitSet,
+    pub(super) callbacks: crate::bitset::BitSet,
     /// The one-instance cells initialized at every creation of a function's closures.
     initialized: Vec<Option<Vec<super::abstract_bindings::Stored>>>,
     captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,

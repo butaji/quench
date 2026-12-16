@@ -391,9 +391,27 @@ fn nested_field<S: ArenaStage, F: PropertyFrame<S>, P: PlanSource>(
     nested_hop(stage, frame, middle, second, miss)
 }
 
+#[path = "read/direct.rs"]
+mod direct;
+pub use direct::DirectRead;
+
 impl ReadPlan for FieldPlan<'_> {
     #[inline(always)]
     fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        self.read_at::<true, _, _>(stage, frame, owner, object, miss)
+    }
+}
+
+impl FieldPlan<'_> {
+    #[inline(always)]
+    fn read_at<const COMPOUND: bool, S: ArenaStage, F: PropertyFrame<S>>(
         self,
         stage: &mut S,
         frame: &mut F,
@@ -417,7 +435,8 @@ impl ReadPlan for FieldPlan<'_> {
             | FieldPlan::Length
             | FieldPlan::Private { .. }
             | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, self, miss),
-            _ => compound_plan_read(stage, frame, owner, object, self, miss),
+            _ if COMPOUND => compound_plan_read(stage, frame, owner, object, self, miss),
+            _ => None,
         }
     }
 }

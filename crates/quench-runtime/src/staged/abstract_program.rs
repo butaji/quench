@@ -15,6 +15,7 @@ mod limits;
 mod scalarize;
 mod forward;
 mod payload;
+mod predicates;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
@@ -373,6 +374,7 @@ pub fn project_with<R: Reduction>(
     };
     scalarize::unobserved(stage, program, context, &mut solution);
     payload::replace(stage, &set, &mut solution);
+    predicates::reduce(stage, program, context, &mut solution);
     let Solution {
         mut solved, bodies, ..
     } = solution;
