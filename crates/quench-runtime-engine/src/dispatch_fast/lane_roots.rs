@@ -44,17 +44,6 @@ fn enter_lane_tls(cx: *mut LaneContext) -> (*mut (), *mut u32, LaneTlsGuard) {
     (outer_context, outer_fuel, guard)
 }
 
-/// Retires the outer lane's binding when a collection this run made left it stale. A collection
-/// ran under this run's own context, not the outer one, which resumes now: it drops what it
-/// resolved before (`retire_lane_binding`).
-fn retire_outer_binding(outer: *mut (), collected: bool) {
-    if outer.is_null() || !collected {
-        return;
-    }
-    // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
-    unsafe { ((*outer.cast::<LaneContext>()).binding.retire)(outer) };
-}
-
 #[quench_macros::ext(LaneRootOps1)]
 impl LaneRoot {
     /// The VM frame the run continues, if it has one: a job's has none until its activations
@@ -312,7 +301,9 @@ impl Vm {
         unsafe { self.materialize_lane_exit(cx) };
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
-        retire_outer_binding(outer, !uncollected.is_valid());
+        // A collection this run made under its own context, not the outer one, which resumes
+        // now: the outer binding drops what it resolved before.
+        retire_binding(outer, !uncollected.is_valid());
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_host_condition(outer_conditions);
         ip
