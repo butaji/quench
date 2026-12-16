@@ -56,6 +56,7 @@ fn initial(stage: &mut Abstract, calls: &super::Calls, id: u32, parent: super::S
     init.child(views::single(stage, child)?, key)
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Definition {
     Entry,
     Assigned(Slot),
@@ -85,7 +86,7 @@ impl super::InitialRead {
         let mut result = Definition::Entry;
         for (pc, ins) in path.prior(rows) {
             if nested && ins.op() == Op::SetIndex { return None }
-            if !matches!(ins.op(), Op::SetField | Op::SetThisFieldStrict) {
+            if !super::Update::is_store(ins.op()) {
                 self.preserves(stage, pc, ins, rows, stored)?;
                 continue;
             }

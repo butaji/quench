@@ -1,7 +1,7 @@
 use super::{Abstract, Body, Register, Access, Effect, Element, InitialRead, Op, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, clobbers_receiver, quiet, views};
 
 /// Private cell effects on a normal exit. An element belongs to a distinct
-/// allocation reached through an unmodified field of the same receiver.
+/// allocation reached through a proven definition on that receiver.
 #[derive(Clone, PartialEq)]
 pub(in crate::staged::abstract_program) struct Update {
     pub(super) site: Site,
@@ -21,10 +21,10 @@ impl Update {
             let row = body.before[pc].as_ref()?;
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
-                (Op::Return, None) => return update,
+                (Op::Return, None) => return Self::finish(stage, program, body, update?, element),
                 (Op::SetField | Op::SetThisFieldStrict, _) =>
                     update = Some(Self::store(stage, ins, row, element, update)?),
-                (Op::SetIndex, _) if element.is_none() && update.is_none() =>
+                (Op::SetIndex, _) if element.is_none() =>
                     element = Some(Element::prove(stage, program, body, pc, ins, row)?),
                 (Op::GetField, _) => entry_check(stage, pc, ins, row, body, update.as_ref())?,
                 _ if silent(stage, body, quiet, pc, ins, row) => {}
@@ -33,6 +33,20 @@ impl Update {
             if clobbers_receiver(stage, ins) { return None }
         }
         None
+    }
+
+    /// Constructor ownership is checked against the producer at retirement.
+    /// A method-local allocation must already be private on this exit.
+    fn finish(stage: &Abstract, program: &ResidualProgram, body: &Solved, mut update: Self, element: Option<Element>) -> Option<Self> {
+        let Some(mut child) = element else { return Some(update) };
+        if child.parent != update.site { return None }
+        if let Some(object) = update.fields.get(child.field) {
+            if views::single(stage, object)? != child.store.site { return None }
+            child.owned(stage, program, body)?;
+            child.definition = super::leaf::Definition::Assigned(object);
+        }
+        update.element = Some(child);
+        Some(update)
     }
 
     fn plain(program: &ResidualProgram, body: &Solved) -> Option<()> {
@@ -48,9 +62,11 @@ impl Update {
             if previous.is_some() || child.parent != site || child.field == atom { return None }
             super::super::fresh::exact_int(value)?;
         }
-        let result = previous.unwrap_or_else(|| Self { site, fields: Default::default(), element });
+        let result = previous.unwrap_or_else(|| Self { site, fields: Default::default(), element: None });
         (result.site == site).then_some(result)
     }
+
+    pub(super) fn is_store(op: Op) -> bool { matches!(op, Op::SetField | Op::SetThisFieldStrict) }
 
     pub(super) fn receiver_store(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, Slot)> {
         let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
@@ -103,6 +119,8 @@ impl Update {
             let atom = Store::first_field(stage, source, body, pc, receiver)?;
             Some((atom, self.fields.get(atom)?))
         })?;
+        // The parent load belongs to the indexed projection if its child is read.
+        if self.element.is_some_and(|e| e.field == atom) { return None }
         Some(Store::returned(pc, self.site, atom, receiver, value))
     }
 }

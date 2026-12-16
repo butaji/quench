@@ -792,6 +792,20 @@ fn guarded_method_reads_require_a_silent_path() {
     check_push(&src.replace(bound, &format!("print(1) {bound}")), false);
 }
 
+#[test]
+fn assigned_element_requires_the_same_private_child_and_key() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_write.lua");
+    let write = "self.storage[1] = 7";
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace(write, &format!("print(1) {write}")), false);
+    check_push(&src.replace(write, &format!("{write} self.storage = {{n = 10}}")), false);
+    check_push(&src.replace("v:init()", "v:init() v.storage[1] = 9;"), false);
+    let shared = src.replace("{n = 10}", "shared");
+    check_push(&format!("local shared = {{n = 10}}\n{shared}"), false);
+}
+
 fn check_push(source: &str, folded: bool) {
     let rows = checked_index_rows(source, folded);
     assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
