@@ -1,5 +1,6 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
+use super::string_arena::StringArenas;
 use super::collection_entries::CollectionArenas;
 use super::element_arena::ElementArena;
 use super::environment_arena::EnvironmentRuns;

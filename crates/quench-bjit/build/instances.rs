@@ -76,9 +76,8 @@ impl Row {
 
     pub(super) fn emit(&self, out: &mut impl Write, aliases: &mut Aliases) {
         match self {
-            Self::Step(Node::Heap(code)) if aliases.bind(*code) => {}
-            Self::Step(node) => stencil(out, std::slice::from_ref(node)),
-            Self::Sequence(nodes) => stencil(out, nodes),
+            Self::Step(node) => aliases.stencil(out, &[*node]),
+            Self::Sequence(nodes) => aliases.stencil(out, nodes),
             Self::Wasm(c) => writeln!(
                 out,
                 "wasm_row!({}, {}, {}, {}, {});",
@@ -103,9 +102,8 @@ impl Row {
     }
 }
 
-/// Both equality modes on proven Numbers reduce to the same relation. A fused
-/// step inlines that relation, a standalone step shares its checked object row.
-fn residual(code: library::HeapCode) -> library::HeapCode {
+/// Both equality modes on proven Numbers reduce to the same relation.
+fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
     let number = |p| holds_int(p) || p == IMM || (PINF..PLACE_CODE_COUNT).contains(&p);
@@ -126,13 +124,24 @@ fn residual(code: library::HeapCode) -> library::HeapCode {
 pub(super) struct Aliases(rustc_hash::FxHashMap<String, Vec<String>>);
 
 impl Aliases {
-    fn bind(&mut self, code: library::HeapCode) -> bool {
-        let target = residual(code);
-        if target == code {
-            return false;
+    /// Project each step once. A fused row keeps its own symbol and inlines
+    /// its residual steps. A single step can share the target's object code.
+    fn stencil<const N: usize>(&mut self, out: &mut impl Write, nodes: &[Node; N]) {
+        let steps = nodes.map(Node::residual);
+        if N == 1 && *nodes != steps {
+            self.0
+                .entry(supernode_rules::name(&steps))
+                .or_default()
+                .push(supernode_rules::name(nodes));
+            return;
         }
-        self.0.entry(library::heap_name(target)).or_default().push(library::heap_name(code));
-        true
+        out.write_str("stencil_row!(").unwrap();
+        supernode_rules::write_name(out, nodes);
+        out.write_str(", s").unwrap();
+        for step in steps {
+            step.emit(out);
+        }
+        out.write_str(");\n").unwrap();
     }
 
     /// Share the checked code and relocations before the usual unique-name merge.
@@ -187,6 +196,18 @@ impl Needs {
 }
 
 impl Node {
+    /// Project away facts the operation cannot observe. Bitwise dispatch
+    /// takes only the operation and destination, even for unsigned shifts.
+    fn residual(self) -> Self {
+        match self {
+            Self::Number((kind, dst, a, b, false)) if library::is_bitwise(kind) => {
+                Self::Number((kind, dst, a, b, true))
+            }
+            Self::Heap(code) => Self::Heap(heap_residual(code)),
+            _ => self,
+        }
+    }
+
     fn needs(self) -> Needs {
         match self {
             Self::Number((kind, ..)) => Needs {
@@ -219,19 +240,6 @@ impl Node {
         }
         .unwrap();
     }
-}
-
-fn stencil(out: &mut impl Write, nodes: &[Node]) {
-    out.write_str("stencil_row!(").unwrap();
-    supernode_rules::write_name(out, nodes);
-    out.write_str(", s").unwrap();
-    for node in nodes {
-        match *node {
-            Node::Heap(code) if nodes.len() > 1 => Node::Heap(residual(code)).emit(out),
-            step => step.emit(out),
-        }
-    }
-    out.write_str(");\n").unwrap();
 }
 
 /// Preserve library order so sharding and patch identities stay stable.
@@ -300,9 +308,9 @@ fn equality_residuals_are_closed_and_require_two_numbers() {
     use library::*;
     let catalog: std::collections::BTreeSet<_> = heap_library().into_iter().collect();
     for &code @ (kind, entry, dst, a, b) in &catalog {
-        let target = residual(code);
+        let target = heap_residual(code);
         assert!(catalog.contains(&target));
-        assert_eq!(residual(target), target);
+        assert_eq!(heap_residual(target), target);
         let relation = match kind {
             STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
             STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
@@ -313,5 +321,18 @@ fn equality_residuals_are_closed_and_require_two_numbers() {
         } else {
             assert_eq!(target, (relation, entry, dst, a, b));
         }
+    }
+}
+
+#[test]
+fn bitwise_dispatch_has_one_residual_per_operand_tuple() {
+    use library::*;
+    let catalog: std::collections::BTreeSet<_> = library().into_iter().collect();
+    for &code @ (kind, dst, a, b, spec) in &catalog {
+        let expected = (kind, dst, a, b, spec || is_bitwise(kind));
+        assert!(catalog.contains(&expected));
+        let target = Node::Number(code).residual();
+        assert_eq!(target, Node::Number(expected));
+        assert_eq!(target.residual(), target);
     }
 }

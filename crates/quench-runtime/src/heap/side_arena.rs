@@ -10,13 +10,13 @@
 //! trait is unsafe to implement, so a pointer-holding type cannot slip in.
 
 use super::Heap;
-use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::image_pages::ImagePages;
 use crate::value_vec::{ValueArena, capacity_class};
 use quench_edge::{Id, IdFamily};
 use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
-use std::ptr::NonNull;
+mod backing;
+use backing::Backing;
 
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
@@ -55,11 +55,6 @@ unsafe impl Relocatable for crate::value::Value {}
 
 /// The id that stands for "no part": arenas never hand it out.
 pub(crate) const NO_PART: u32 = 0;
-/// The elements an arena reserves up front, as address space only (`MAP_NORESERVE`).
-const ARENA_WANTED_ELEMENTS: usize = 1 << 32;
-/// The fewest elements an arena accepts from a refused reservation.
-const ARENA_FLOOR_ELEMENTS: usize = 1 << 16;
-
 /// The id of a run of `T`s in a `SideArena<T>`: its first element's index. `NO_PART` is none.
 #[derive(Debug)]
 pub(crate) struct ArenaId<T> {
@@ -99,9 +94,7 @@ impl<T> ArenaId<T> {
 /// and release take `&self`: the growing state sits in cells, and a run's address is fixed by the
 /// reservation, so a reader's borrowed run is never invalidated by a later allocation.
 pub(crate) struct SideArena<T: Relocatable> {
-    /// The range's first element, fixed for the arena's life (`range` never moves).
-    base: NonNull<T>,
-    range: RefCell<Reserved<T>>,
+    backing: Backing<T>,
     /// The elements handed out so far, the first unused index.
     top: Cell<u32>,
     /// Free lists indexed by run class, grown on the first release in a larger class.
@@ -261,24 +254,16 @@ impl<H: HeaderLayout> RunRead<H> for ArenaReader<u64> {
 impl<T: Relocatable> SideArena<T> {
     /// A read-only snapshot of the arena for a round's workers (`ArenaReader`).
     pub(crate) fn reader(&self) -> ArenaReader<T> {
-        ArenaReader { base: self.base.as_ptr().cast_const(), top: self.top.get(), _of: PhantomData }
+        ArenaReader { base: self.backing.ptr().cast_const(), top: self.top.get(), _of: PhantomData }
     }
 
-    /// A new arena, or `None` where the system refuses even the floor reservation.
-    pub(crate) fn new() -> Option<Self> {
-        let range = MetadataBudget::reserve(TableKind::SideArena, ARENA_WANTED_ELEMENTS, ARENA_FLOOR_ELEMENTS)?;
-        Some(Self {
-            base: range.base(),
-            range: RefCell::new(range),
-            top: Cell::new(1),
-            free: RefCell::default(),
-        })
-    }
+    #[inline]
+    pub(super) fn live_base(&self) -> *const T { self.backing.ptr() }
 
     /// The address of the arena's first element, which a native reader adds a run's index to.
     #[inline]
     pub(crate) fn base_addr(&self) -> usize {
-        self.base.as_ptr() as usize
+        self.base_ptr() as usize
     }
 
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
@@ -292,7 +277,7 @@ impl<T: Relocatable> SideArena<T> {
         }
         let index = self.top.get();
         let end = index.checked_add(class.extent)?;
-        self.range.borrow_mut().grow_to(end as usize)?;
+        self.backing.grow(end as usize)?;
         self.top.set(end);
         ArenaId::from_raw(index)
     }
@@ -323,7 +308,7 @@ impl<T: Relocatable> SideArena<T> {
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn base_ptr(&self) -> *const T {
-        self.base.as_ptr()
+        self.backing.reserve().expect("side arena reservation").base().as_ptr()
     }
 
     /// The run `raw` names, `len` elements; empty where no run is held (`NO_PART`).
@@ -348,21 +333,21 @@ impl<T: Relocatable> SideArena<T> {
         debug_assert!(id.index as usize + len <= self.top.get() as usize);
         // SAFETY: the run lies in the reserved range (`alloc` grew it), and it is fresh: no borrow
         // of it exists, so the copy overlaps no live slice; `src` is not inside a fresh run.
-        unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), self.base.as_ptr().add(id.index as usize), len) };
+        unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), self.backing.ptr().add(id.index as usize), len) };
     }
 
     /// The run of `len` elements at `id`.
     pub(crate) fn run(&self, id: ArenaId<T>, len: u32) -> &[T] {
         debug_assert!(id.index + len <= self.top.get());
         // SAFETY: `alloc` grew the range past `id + len`; `T: Relocatable` makes any bytes valid.
-        unsafe { std::slice::from_raw_parts(self.base.as_ptr().add(id.index as usize), len as usize) }
+        unsafe { std::slice::from_raw_parts(self.backing.ptr().add(id.index as usize), len as usize) }
     }
 
     /// The run of `len` elements at `id`, writable.
     pub(crate) fn run_mut(&mut self, id: ArenaId<T>, len: u32) -> &mut [T] {
         debug_assert!(id.index + len <= self.top.get());
         // SAFETY: as `run`; `&mut self` makes the borrow unique.
-        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr().add(id.index as usize), len as usize) }
+        unsafe { std::slice::from_raw_parts_mut(self.backing.ptr().add(id.index as usize), len as usize) }
     }
 
     /// The arena's used bytes, which a startup image keeps verbatim, and its free lists.
@@ -370,7 +355,7 @@ impl<T: Relocatable> SideArena<T> {
         const { assert!(!std::mem::needs_drop::<T>()) };
         let bytes = self.top.get() as usize * size_of::<T>();
         // SAFETY: the first `top` elements are grown; `T: Relocatable` has no padding-borne address.
-        let used = unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast::<u8>(), bytes) };
+        let used = unsafe { std::slice::from_raw_parts(self.base_ptr().cast::<u8>(), bytes) };
         (used, self.free.borrow())
     }
 
@@ -385,28 +370,19 @@ impl<T: Relocatable> SideArena<T> {
         if !whole || !free_lists_fit(&free, count) {
             return None;
         }
-        self.range.get_mut().grow_to(count)?;
-        pages.map_over(self.base.as_ptr().cast::<u8>())?;
+        let base = self.backing.grow(count)?;
+        pages.map_over(base.cast::<u8>())?;
         self.top.set(u32::try_from(count).ok()?);
         *self.free.get_mut() = free;
         Some(())
     }
 }
 
-/// `Default` for an arena built by `new() -> Option<Self>`: the default panics with its message
-/// where the system refuses the arena's range.
-macro_rules! default_from_new {
-    ($($arena:ty => $message:literal),* $(,)?) => {
-        $(
-            impl Default for $arena {
-                fn default() -> Self {
-                    Self::new().expect($message)
-                }
-            }
-        )*
-    };
+impl<T: Relocatable> Default for SideArena<T> {
+    fn default() -> Self {
+        Self { backing: Backing::new(), top: Cell::new(1), free: RefCell::default() }
+    }
 }
-pub(crate) use default_from_new;
 
 /// A restored run must have space for the largest request its class admits.
 fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {

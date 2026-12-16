@@ -19,7 +19,7 @@
 //! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
 //! run is in this arena beside every other.
 
-use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new};
+use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena};
 use crate::staged::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
@@ -202,7 +202,7 @@ unsafe impl Sync for ElementArena {}
 impl ElementArena {
     /// A new arena holding the two empty runs, or `None` where the system refuses its range.
     pub(crate) fn new() -> Option<Self> {
-        let words = SideArena::new()?;
+        let words = SideArena::default();
         let empty = words.alloc(ELEMENT_RUN_HEADER_WORDS as u32)?;
         let one_based = words.alloc(ELEMENT_RUN_HEADER_WORDS as u32)?;
         debug_assert!(empty == EMPTY_RUN.id() && one_based == EMPTY_ONE_BASED_RUN.id());
@@ -393,6 +393,8 @@ impl ElementArena {
     }
 }
 
-default_from_new! {
-    ElementArena => "the system refused the element arena's address range",
+impl Default for ElementArena {
+    fn default() -> Self {
+        Self::new().expect("the system refused the element arena's address range")
+    }
 }

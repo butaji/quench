@@ -58,7 +58,8 @@ impl Flow<'_> {
                 self.code,
                 &self.before,
             )
-            .or_else(|| self.fresh_field(pc, frame));
+            .or_else(|| self.fresh_field(pc, frame))
+            .or_else(|| self.counted_field(pc, frame));
         if let Some((dst, value)) = value {
             frame.slots[dst.index()] = value;
             frame.present = None;
@@ -109,7 +110,7 @@ impl Flow<'_> {
             self.entry.at.0,
             pc - 1,
             [self.code[pc - 1], self.code[pc]],
-            rows,
+            [&rows[0], &rows[1]],
         )
     }
 }

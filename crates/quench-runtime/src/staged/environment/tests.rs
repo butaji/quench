@@ -1,6 +1,6 @@
 use super::*;
 use crate::Value;
-use crate::heap::{ElementArena, EnvironmentRead, EnvironmentRun, EnvironmentRuns};
+use crate::heap::{EnvironmentRead, EnvironmentRun, EnvironmentRuns};
 
 #[test]
 fn a_dense_capture_reads_ordinary_values_and_leaves_past_the_run_or_at_a_marker() {
@@ -37,15 +37,8 @@ fn capture_slot_is_a_hole_not_part_of_the_trace() {
     assert_eq!((first.holes, second.holes), (vec![2, 16], vec![9, 72]));
 }
 
-/// A stage over the environment runs of `runs` alone. The other bases are of arenas this stage
-/// never reads: an environment read touches the environment base only.
 fn environment_stage(runs: &EnvironmentRuns) -> Concrete<Arenas> {
-    let (values, extras, elements) = (
-        crate::value_vec::ValueArena::default(),
-        crate::heap::extras_arena::ExtrasArena::default(),
-        ElementArena::default(),
-    );
-    Concrete::over(Arenas::of(&values, 0, 0, &extras, &elements, runs, 0, (0, 0, 0), (0, 0)))
+    Concrete::over(Arenas::environment(runs))
 }
 
 fn runs_of(values: impl ExactSizeIterator<Item = Value>) -> (EnvironmentRuns, EnvironmentRun) {
