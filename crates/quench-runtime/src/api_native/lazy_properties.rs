@@ -47,6 +47,25 @@ impl<'a> NativeContext<'a> {
             .map_err(|error| self.error(error))
     }
 
+    /// Defines each of `names` on `holder` as a lazy data property of its own group, all sharing
+    /// `initializer`: the first observation of one runs `initializer(holder, name)`, which builds
+    /// that member alone. For a holder of many independent members (a module's functions), so a
+    /// program pays only for the members it touches.
+    pub fn define_lazy_members_each_rooted(
+        &mut self,
+        holder: RootId,
+        names: &[&str],
+        enumerable: bool,
+        initializer: RootId,
+    ) -> Result<(), RootedError> {
+        for &name in names {
+            self.vm
+                .define_lazy_group_rooted(holder, std::iter::once((name, enumerable)), false, initializer)
+                .map_err(|error| self.error(error))?;
+        }
+        Ok(())
+    }
+
     /// Defines `names` on `holder` as one group of writable, configurable lazy data
     /// properties: the first time script observes any of them, `initializer` runs once, with
     /// the startup intrinsics in place, and defines them all.

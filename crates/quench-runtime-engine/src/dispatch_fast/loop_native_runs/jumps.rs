@@ -32,7 +32,7 @@ pub(in crate::dispatch_fast) fn take_jump(
     // (`script_fuel_out`): a decrement of `LaneContext::fuel` and a branch, with no
     // thread-local load of the counter's address (`fuel_out`).
     if backward && script_fuel_out(cx) {
-        return Resumed::Exit(safepoint_at(effect.resume(ip, target), target, view.acc));
+        return Resumed::Exit(safepoint_at(ip, view.acc, target, effect));
     }
     Resumed::At(r, target, view)
 }
