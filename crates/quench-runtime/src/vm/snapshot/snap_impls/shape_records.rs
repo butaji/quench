@@ -5,7 +5,7 @@ use super::property_key_tag;
 use crate::bytecode::Atom;
 use std::ops::Range;
 
-/// `ShapeTransition` tags, in declaration order.
+/// Stable wire tags for shape transitions.
 mod transition_tag {
     pub(super) const ROOT: u8 = 0;
     pub(super) const FUNCTION_NAME: u8 = 1;
@@ -17,6 +17,8 @@ mod transition_tag {
     pub(super) const VACANT: u8 = 7;
     pub(super) const DESCRIPTOR: u8 = 8;
     pub(super) const DICTIONARY: u8 = 9;
+    // Older readers must reject a slot accessor instead of decoding it as data.
+    pub(super) const ADD_ACCESSOR: u8 = 10;
 }
 
 /// The bytes of one shape's record in a snapshot (`shape_record`): fixed-width, so the table
@@ -50,7 +52,7 @@ fn key_of_words(kind: u8, atom: u32, value: u64) -> SnapshotResult<property_key:
     })
 }
 
-/// The attribute flags of a shape record's flag byte (`data_bits`, `shape_record`).
+/// The attribute flags of a shape record's flag byte (`shape_record`).
 const WRITABLE_FLAG: u8 = 1;
 const ENUMERABLE_FLAG: u8 = 2;
 const CONFIGURABLE_FLAG: u8 = 4;
@@ -72,20 +74,6 @@ const RECORD_EXTRA: Range<usize> = 32..36;
 /// The dictionary trigger codes a record's flag byte holds (`DictionaryTrigger`'s order).
 const DICTIONARY_PROTOTYPE_USE: u8 = DictionaryTrigger::PrototypeUse as u8;
 const DICTIONARY_MODULE_NAMESPACE: u8 = DictionaryTrigger::ModuleNamespace as u8;
-
-fn data_bits(attributes: DataAttributes) -> u8 {
-    u8::from(attributes.writable)
-        | (u8::from(attributes.enumerable) * ENUMERABLE_FLAG)
-        | (u8::from(attributes.configurable) * CONFIGURABLE_FLAG)
-}
-
-fn data_of_bits(bits: u8) -> DataAttributes {
-    DataAttributes {
-        writable: bits & WRITABLE_FLAG != 0,
-        enumerable: bits & ENUMERABLE_FLAG != 0,
-        configurable: bits & CONFIGURABLE_FLAG != 0,
-    }
-}
 
 /// The `N` bytes of `record` from `at`, for a field's integer.
 fn field_bytes<const N: usize>(record: &[u8; SHAPE_RECORD], at: usize) -> [u8; N] {
@@ -138,16 +126,20 @@ fn constructed_fields(constructor: Value, new_target_is_base: bool) -> Transitio
     )
 }
 
-/// The fields of an added property: its key, slot and data attributes.
+/// The key, slot and shared attributes of an added property.
 fn add_fields(
     key: property_key::PropertyKey,
     slot: u32,
-    attributes: DataAttributes,
+    attributes: crate::vm::AddAttributes,
 ) -> TransitionFields {
     let (kind, atom, value) = key_words(key);
     (
-        transition_tag::ADD,
-        data_bits(attributes) | kind << KEY_SHIFT,
+        if attributes.shape().accessor {
+            transition_tag::ADD_ACCESSOR
+        } else {
+            transition_tag::ADD
+        },
+        attributes.bits() | kind << KEY_SHIFT,
         atom,
         slot,
         value,
@@ -259,10 +251,16 @@ fn transition_of_slot_fields(
     extra: u32,
 ) -> SnapshotResult<ShapeTransition> {
     Ok(match tag {
-        transition_tag::ADD => ShapeTransition::Add {
+        transition_tag::ADD | transition_tag::ADD_ACCESSOR => ShapeTransition::Add {
             key: key_of_words(flags >> KEY_SHIFT, atom, value)?,
             slot,
-            attributes: data_of_bits(flags),
+            attributes: {
+                let add = crate::vm::AddAttributes::from_bits(flags);
+                if add.shape().accessor != (tag == transition_tag::ADD_ACCESSOR) {
+                    return Err(SnapshotError("invalid add attributes".into()));
+                }
+                add
+            },
         },
         transition_tag::DELETE => ShapeTransition::Delete {
             key: key_of_words(flags >> KEY_SHIFT, atom, value)?,

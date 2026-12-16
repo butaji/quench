@@ -199,10 +199,13 @@ impl Vm {
         key: PropertyKey,
         attributes: PropertyAttributes,
     ) -> (ShapeId, ShapeAttributes) {
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
+        if let Some(add) = AddAttributes::of(recorded) {
+            return (self.transition_slot_shape(shape, key, add), recorded);
+        }
         let slot = u32::try_from(self.shapes[shape.index()].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
-        let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next_shape = self.append_cached_shape_transition(
             added,
             ShapeTransition::Descriptor {

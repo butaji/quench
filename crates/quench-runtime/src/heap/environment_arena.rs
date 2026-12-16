@@ -76,11 +76,13 @@ pub struct EnvironmentRun(u32);
 
 impl EnvironmentRun {
     /// The id a record word holds.
+    #[inline]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
     /// The run a record word holds (`raw`).
+    #[inline]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }

@@ -197,8 +197,8 @@ fn append_compacted_slots(
     parent
 }
 
-/// Appends one of an old shape's slots: its add, or a vacancy, then for an accessor a
-/// descriptor after it. A data slot's attributes ride on the add.
+/// Append a vacancy or one slot with its attributes. Only accessors whose
+/// attributes cannot live on the add need a separate descriptor.
 fn append_compacted_slot(
     shapes: &mut Vec<Shape>,
     transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
@@ -209,19 +209,19 @@ fn append_compacted_slot(
 ) -> ShapeId {
     let slot = u32::try_from(slot).expect("object property index exceeds u32");
     let storage_len = slot as usize + 1;
-    let data = entry.and_then(|(_, attributes)| attributes.data());
+    let add = entry.and_then(|(_, attributes)| AddAttributes::of(attributes));
     let transition = match entry {
         Some((key, _)) => ShapeTransition::Add {
             key,
             slot,
-            attributes: data.unwrap_or(DEFAULT_DATA_ATTRIBUTES),
+            attributes: add.unwrap_or_else(|| AddAttributes::data(DEFAULT_DATA_ATTRIBUTES)),
         },
         None => ShapeTransition::Vacant,
     };
     let mut parent =
         append_compacted_shape(shapes, transitions, parent, transition, storage_len);
     if let Some((_, attributes)) = entry
-        && data.is_none()
+        && add.is_none()
     {
         let attributes = attributes.rehomed(old_accessors, accessors);
         parent = append_compacted_shape(

@@ -36,7 +36,7 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
     let mut end = NAME_ORDER.len();
     while start < end {
         let mid = start + (end - start) / 2;
-        if name_before(NAME_ORDER[mid], name) {
+        if name_before(NAME_ORDER[mid], name, 0) {
             start = mid + 1;
         } else {
             end = mid;
@@ -54,16 +54,44 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
 /// The single name index for literal and dynamic lookups. Equal names retain catalog order.
 pub(in crate::host::shared_vm) static NAME_ORDER: [u32; OPERATION_DESCRIPTORS.len()] = name_order();
 
+/// Temporary sort keys. Big-endian words preserve byte order, with ties
+/// resolved from the original names. Only the sorted IDs survive evaluation.
+struct NamePrefixes([u128; OPERATION_DESCRIPTORS.len()]);
+
+impl NamePrefixes {
+    const WIDTH: usize = size_of::<u128>();
+
+    const fn key(name: &str) -> u128 {
+        let bytes = name.as_bytes();
+        if let Some(word) = bytes.first_chunk() {
+            return u128::from_be_bytes(*word);
+        }
+        let mut key = [0; Self::WIDTH];
+        key.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
+        u128::from_be_bytes(key)
+    }
+
+    const fn before(&self, a: u32, b: u32) -> bool {
+        let left = self.0[a as usize];
+        let right = self.0[b as usize];
+        left < right
+            || (left == right
+                && name_before(a, OPERATION_DESCRIPTORS[b as usize].name, Self::WIDTH))
+    }
+}
+
 /// The runs one merge joins.
 const MERGED_RUNS: usize = 2;
 
 /// `NAME_ORDER`: a stable bottom-up merge of runs that double in length, between two buffers.
 const fn name_order() -> [u32; OPERATION_DESCRIPTORS.len()] {
     let count = OPERATION_DESCRIPTORS.len();
+    let mut keys = NamePrefixes([0; OPERATION_DESCRIPTORS.len()]);
     let mut from = [0u32; OPERATION_DESCRIPTORS.len()];
     let mut into = [0u32; OPERATION_DESCRIPTORS.len()];
     let mut index = 0;
     while index < count {
+        keys.0[index] = NamePrefixes::key(OPERATION_DESCRIPTORS[index].name);
         from[index] = index as u32;
         index += 1;
     }
@@ -72,7 +100,12 @@ const fn name_order() -> [u32; OPERATION_DESCRIPTORS.len()] {
         let mut start = 0;
         while start < count {
             let middle = min(start + run, count);
-            merge(&from, &mut into, (start, middle, min(middle + run, count)));
+            merge(
+                &keys,
+                &from,
+                &mut into,
+                (start, middle, min(middle + run, count)),
+            );
             start += MERGED_RUNS * run;
         }
         (from, into) = (into, from);
@@ -84,14 +117,14 @@ const fn name_order() -> [u32; OPERATION_DESCRIPTORS.len()] {
 /// Merges `from[start..middle]` and `from[middle..end]` into `into[start..end]`, the left run's
 /// identity first among equal names.
 const fn merge(
+    keys: &NamePrefixes,
     from: &[u32; OPERATION_DESCRIPTORS.len()],
     into: &mut [u32; OPERATION_DESCRIPTORS.len()],
     (start, middle, end): (usize, usize, usize),
 ) {
     let (mut left, mut right, mut out) = (start, middle, start);
     while out < end {
-        let take_right = left == middle
-            || (right < end && name_before(from[right], OPERATION_DESCRIPTORS[from[left] as usize].name));
+        let take_right = left == middle || (right < end && keys.before(from[right], from[left]));
         into[out] = if take_right { from[right] } else { from[left] };
         if take_right {
             right += 1;
@@ -102,11 +135,10 @@ const fn merge(
     }
 }
 
-/// Whether operation `a`'s name sorts strictly before `name`, bytewise as `str`'s order.
-const fn name_before(a: u32, name: &str) -> bool {
+/// Compare from the first byte not already covered by a matching prefix.
+const fn name_before(a: u32, name: &str, mut byte: usize) -> bool {
     let a = OPERATION_DESCRIPTORS[a as usize].name.as_bytes();
     let b = name.as_bytes();
-    let mut byte = 0;
     while byte < a.len() && byte < b.len() {
         if a[byte] != b[byte] {
             return a[byte] < b[byte];
@@ -133,4 +165,11 @@ pub(super) mod host_rows {
             plain: super::static_operation(plain).0,
         }
     }
+}
+
+#[test]
+fn projected_order_matches_stable_name_sort() {
+    let mut ids: Vec<_> = (0..OPERATION_DESCRIPTORS.len() as u32).collect();
+    ids.sort_by_key(|&id| OPERATION_DESCRIPTORS[id as usize].name);
+    assert_eq!(NAME_ORDER.as_slice(), ids);
 }

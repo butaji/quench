@@ -287,7 +287,7 @@ pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody,
     let constants = image_constants(program);
     let spec = image_spec(program, function, body.registers, &constants);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
-    let built = unsafe { build_body(&region, &spec, &callees, LaneHelpers::Ahead) }?;
+    let (built, ()) = unsafe { build_body(&region, &spec, &callees, LaneHelpers::Ahead, |_| Ok(())) }?;
     let calls = image_calls(&built)?;
     Ok(ImageBody {
         scratch: built.scratch,
