@@ -59,20 +59,20 @@ fn field_controls_agree_across_depths() {
             cap,
             include_str!("../../../quench-bench/primitives/cd/choice.wat"),
             "capacity",
-            &[(0, 1), (1, 0)],
+            &[([0], 1), ([1], 0)],
         );
         check_wasm(
             cap,
             include_str!("../../../quench-bench/primitives/cd/xor.wat"),
             "reduce",
             &[
-                (0, 0),
-                (1, 1),
-                (2, 3),
-                (3, 0),
-                (4, 4),
-                (998, 999),
-                (2000, 2000),
+                ([0], 0),
+                ([1], 1),
+                ([2], 3),
+                ([3], 0),
+                ([4], 4),
+                ([998], 999),
+                ([2000], 2000),
             ],
         );
         check("choice.js", choice, [1, 0], cap);
@@ -81,7 +81,24 @@ fn field_controls_agree_across_depths() {
     });
 }
 
-fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -> (u64, u64) {
+#[test]
+fn wasm_predicate_calls_across_depths() {
+    let limits = [([0, 7], 0), ([9, 7], 7), ([9, 10], 1)];
+    across_depths(|cap| {
+        for source in [
+            include_str!("../../../quench-bench/primitives/cd/guard.wat"),
+            include_str!("../../../quench-bench/primitives/cd/field.wat"),
+            include_str!("../../../quench-bench/primitives/cd/direct.wat"),
+            include_str!("../../../quench-bench/primitives/cd/captured.wat"),
+        ] {
+            check_wasm(cap, source, "reduce", &limits);
+        }
+        let offsets = limits.map(|([n, limit], result)| ([n, 1000003 - limit], result));
+        check_wasm(cap, include_str!("../../../quench-bench/primitives/cd/constant.wat"), "reduce", &offsets);
+    });
+}
+
+fn check_wasm<const N: usize>(cap: DepthCap, source: &str, export: &str, cases: &[([i32; N], i32)]) -> u64 {
     let mode = jit_mode::install(cap);
     let buffer = wast::parser::ParseBuffer::new(source).unwrap();
     let mut wat: wast::Wat<'_> = wast::parser::parse(&buffer).unwrap();
@@ -97,17 +114,24 @@ fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -
         .index;
     let mut runtime = Runtime::new(SystemHost);
     runtime.set_execution_mode(mode);
+    // A short fixture must enter compiled code on the very first call.
+    let native = mode == quench_runtime::ExecutionMode::Compiled;
+    if native { runtime.compile_wasm_eagerly(); }
     let instance = runtime.instantiate_wasm_module(&module).unwrap();
+    let before = runtime.tier_events().count(TierEvent::WasmReturned);
     for &(input, expected) in cases {
         assert_eq!(
             runtime
-                .invoke_wasm(&instance, index, &[I32(input)])
+                .invoke_wasm(&instance, index, &input.map(I32))
                 .unwrap(),
             Some(I32(expected))
         );
     }
     assert!(runtime.release_wasm(instance));
-    lane_counts(runtime.tier_events())
+    let returned = runtime.tier_events().count(TierEvent::WasmReturned) - before;
+    let expected = if native { cases.len() as u64 } else { 0 };
+    assert_eq!(returned, expected, "{export} {} native returns", jit_mode::name(cap));
+    returned
 }
 
 fn lane_counts(events: &quench_runtime::TierEvents) -> (u64, u64) {
@@ -166,9 +190,9 @@ fn check_reduction(
         runtime.set_execution_mode(mode);
         runtime.execute_bare(std::rc::Rc::new(program)).unwrap();
         let lua_counts = lane_counts(runtime.tier_events());
-        let wasm_counts = check_wasm(cap, wasm, "reduce", &[(bound, expected)]);
+        let wasm_returns = check_wasm(cap, wasm, "reduce", &[([bound], expected)]);
         eprintln!(
-            "{name} {} JS/Lua/Wasm n={bound} result={expected} (entries, OSR) JS={js_counts:?} Lua={lua_counts:?} Wasm={wasm_counts:?}",
+            "{name} {} JS/Lua/Wasm n={bound} result={expected} (entries, OSR) JS={js_counts:?} Lua={lua_counts:?} Wasm native returns={wasm_returns}",
             jit_mode::name(cap)
         );
     }
@@ -776,6 +800,60 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
+/// All three observations use the same receiver and input relation.
+fn check_lookup(name: &str, js: &str, lua: &str, wasm: &str, field: i32) {
+    let cases = [("", 0), ("'run'", 18000), ("'run','alt'", 9)]
+        .map(|(args, n)| (args, n, n + field));
+    across_depths(|cap| check_reduction(cap, name, js, lua, wasm, &cases));
+}
+
+macro_rules! lookup {
+    ($name:literal, $field:expr) => {
+        check_lookup(
+            $name,
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".js")),
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".lua")),
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".wat")),
+            $field,
+        )
+    };
+}
+
+#[test]
+fn vector_lookup_across_depths() {
+    lookup!("vector_lookup", 2);
+}
+
+#[test]
+fn vector_lookup_index_across_depths() {
+    lookup!("vector_lookup_index", 7);
+}
+
+#[test]
+fn vector_untouched_across_depths() {
+    lookup!("vector_untouched", 1);
+    // Distinguish the initializer from the prototype, increment and stored element.
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_untouched.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_untouched.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_untouched.wat");
+    check_lookup(
+        "shifted_first",
+        &js.replace("first_idx = 1", "first_idx = -8"),
+        &lua.replace("first_idx = 1", "first_idx = -8"),
+        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
+        -8,
+    );
+}
+
+#[test]
+fn private_method_preserves_only_untouched_initial_fields() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_untouched.js");
+    let changed = src.replace("first_idx = 1", "first_idx = 6");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.first_idx", "v.missing"), true);
+    check_increment_source(src.replace("this.last_idx = this.last_idx + 1", "this.first_idx = 6"), false);
+}
+
 #[test]
 fn independent_callee_lookup_preserves_the_indexed_read() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.js");
@@ -786,30 +864,12 @@ fn independent_callee_lookup_preserves_the_indexed_read() {
 }
 
 #[test]
-fn vector_lookup_index_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.wat");
-    let cases = [("", 0, 7), ("'run'", 18000, 18007), ("'run','alt'", 9, 16)];
-    across_depths(|cap| check_reduction(cap, "vector_lookup_index", js, lua, wasm, &cases));
-}
-
-#[test]
 fn independent_callee_lookup_preserves_the_receiver_read() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
     let changed = src.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.clone(), false);
     check_increment_source(format!("console.log = console.log;\n{changed}"), true);
     check_increment_source(changed.replace("console.log(v.last_idx", "v.last_idx = 9; console.log(v.last_idx"), true);
-}
-
-#[test]
-fn vector_lookup_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup.wat");
-    let cases = [("", 0, 2), ("'run'", 18000, 18002), ("'run','alt'", 9, 11)];
-    across_depths(|cap| check_reduction(cap, "vector_lookup", js, lua, wasm, &cases));
 }
 
 #[test]

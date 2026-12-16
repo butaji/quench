@@ -126,9 +126,13 @@ impl Vm {
         let args = self.encode_wasm_entry_arguments(args);
         let previous = self.replace_active_program(id);
         let compiled = defined.and_then(|index| self.run_compiled(id, environment, index, &args));
-        let result = match (defined, imported) {
-            _ if compiled.is_some() => compiled.expect("checked"),
-            (Some(index), _) => self.call_user(
+        let result = match (compiled, defined, imported) {
+            (Some(Ok(value)), _, _) => {
+                self.tier_events().record(crate::TierEvent::WasmReturned);
+                Ok(value)
+            }
+            (Some(Err(error)), _, _) => Err(error),
+            (None, Some(index), _) => self.call_user(
                 program,
                 index,
                 environment,
@@ -136,7 +140,7 @@ impl Vm {
                 &args,
                 CallOrigin::Internal,
             ),
-            (_, Some(callee)) => self.call_value(program, callee, Value::UNDEFINED, &args),
+            (None, _, Some(callee)) => self.call_value(program, callee, Value::UNDEFINED, &args),
             _ => unreachable!("validated Wasm function target"),
         };
         self.set_active_program(previous);

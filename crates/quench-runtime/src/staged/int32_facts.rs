@@ -41,6 +41,9 @@ pub enum Demand<'live> {
     /// Operand proofs with whole-function liveness for this same instruction stream.
     /// Only block inputs whose old value can reach a read contribute to the fixpoint.
     LiveOperands(&'live crate::compile::liveness::RegisterMasks),
+    /// All operand readers retire together. They need no independent static
+    /// basis when the body has no placement consumers.
+    ReactiveOperands(&'live crate::compile::liveness::RegisterMasks),
     /// A handler can enter between rows, and native exits can expose intermediate values.
     Frame,
 }
@@ -88,14 +91,14 @@ impl Int32Facts {
                     record(register, slot);
                 }
             }
-            Demand::Operands | Demand::LiveOperands(_) if reads_operator_operands(instruction) => {
+            _ if reads_operator_operands(instruction) => {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
                     if let Some(register) = operand.register_index().map(Register::index) {
                         record(register, &frame.slots[register]);
                     }
                 }
             }
-            Demand::Operands | Demand::LiveOperands(_) => {}
+            _ => {}
         }
     }
 

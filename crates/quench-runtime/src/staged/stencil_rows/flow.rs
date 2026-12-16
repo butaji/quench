@@ -1,10 +1,10 @@
-//! The flow rows: moves, jumps, comparison jumps, safepoints and back edges, `!` of a stencil, run as each row's own step.
+//! The flow rows: moves, jumps, safepoints and back edges, `!` of a stencil, run as each row's own step.
 
 use crate::staged::op_kind::KindGroup;
 pub(crate) use super::super::steps::step_back_edge_of;
-use super::super::steps::{step_arith_of, step_flow_of, step_generic_of, register_step_of};
-use super::super::{Comparison, NumericFrame, NumericStage, Operation, Step};
-use crate::bytecode::{Operand, Register};
+use super::super::steps::{step_arith_of, step_flow_of, register_step_of};
+use super::super::{NumericFrame, NumericStage, Operation, Step};
+use crate::bytecode::Register;
 
 /// `Move` of register `source` into `destination`, run as its flow step.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -49,28 +49,6 @@ pub(crate) fn step_jump_if_of<KIND: KindGroup, S: NumericStage + crate::staged::
             register,
             taken,
             truth,
-        },
-    )
-}
-
-/// `CompareJump` of `comparison` over registers `left` and `right`, negated: it branches where the comparison fails,
-/// run as its generic step.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) fn step_compare_jump_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    comparison: Comparison,
-    left: Register,
-    right: Register,
-) -> Step<S::Word, F::Control> {
-    step_generic_of::<KIND, _, _>(
-        stage,
-        frame,
-        Operation::CompareJump {
-            comparison,
-            left: Operand::register(left),
-            right: Operand::register(right),
-            negate: true,
         },
     )
 }

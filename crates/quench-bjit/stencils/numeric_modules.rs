@@ -5,12 +5,14 @@ macro_rules! numeric_modules {
             arith "arith" "numeric/arith.rs" {
                 ADD..=DIV | EXACT_ADD..=EXACT_MUL => arith::arith_row::<K, DOUBLE, SPEC>,
                 ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>,
-                LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>,
-                BIT_TEST => arith::bit_test_row,
-                NULLISH_EQ => arith::nullish_row::<false>,
-                NULLISH_NE => arith::nullish_row::<true>,
-                BOOL_TRUE => arith::boolean_row::<true>,
-                BOOL_FALSE => arith::boolean_row::<false>,
+            }
+            relation "relation" "numeric/relation.rs" {
+                LT..=NE => relation::compare_row::<K, DOUBLE, SPEC>,
+                BIT_TEST => relation::bit_test_row,
+                NULLISH_EQ => relation::nullish_row::<false>,
+                NULLISH_NE => relation::nullish_row::<true>,
+                BOOL_TRUE => relation::boolean_row::<true>,
+                BOOL_FALSE => relation::boolean_row::<false>,
             }
             bitwise "bitwise" "numeric/bitwise.rs" {
                 AND..=USHR => bitwise::bitwise_row::<K, D>,

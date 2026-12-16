@@ -177,25 +177,33 @@ pub(super) use update::Update;
 
 mod projections;
 
+struct Summaries<'a> {
+    updates: &'a [Option<Update>],
+    results: &'a [Option<observers::PrivateResult>],
+    fresh: &'a [Option<super::fresh::Fresh>],
+}
+
 struct Chain<'a> {
     origin: Origin,
     method: Atom,
     pc: usize,
     update: &'a Update,
+    initial: Option<&'a super::fresh::Fresh>,
 }
 
 impl<'a> Chain<'a> {
     fn prove(stage: &Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
-        pc: usize, updates: &'a [Option<Update>], results: &[Option<observers::PrivateResult>]) -> Option<Self> {
+        pc: usize, facts: &Summaries<'a>) -> Option<Self> {
         let Effect::Direct(id) = body.before[pc].as_ref()?.effect? else { return None };
-        let update = updates[id as usize].as_ref()?;
+        let update = facts.updates[id as usize].as_ref()?;
         let call = Invocation::of(source.code[pc], ctx)?;
         let origin = Origin::bind(stage, &source.code, &body.before, &body.leaders, pc, call)?;
         if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
-        let result = results[origin.producer as usize].as_ref()?;
+        let result = facts.results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
         let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
-        Some(Self { origin, method, pc, update })
+        let initial = facts.fresh[origin.producer as usize].as_ref();
+        Some(Self { origin, method, pc, update, initial })
     }
 
     fn private_uses(&self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize) -> Option<()> {
@@ -250,12 +258,13 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
     let updates = summaries(stage, program, solution, &quiet);
     if updates.iter().all(Option::is_none) { return }
     let results = observers::PrivateResult::summaries(stage, program, ctx, &solution.solved, &quiet);
+    let facts = Summaries { updates: &updates, results: &results, fresh: &solution.fresh };
     let mut changed = false;
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for pc in SETUP..source.code.len() {
-            let Some(chain) = Chain::prove(stage, ctx, body, source, pc, &updates, &results) else { continue };
+            let Some(chain) = Chain::prove(stage, ctx, body, source, pc, &facts) else { continue };
             changed |= chain.apply(stage, program, source, body, &mut solution.readers, index).is_some();
         }
     }
