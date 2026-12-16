@@ -214,6 +214,31 @@ impl ChildWrite {
 #[cold]
 pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::ELEMENTS;
+    // Release proven constant readers before testing writes in any body.
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for pc in 2..source.code.len() {
+            let read = source.code[pc];
+            if read.op() != Op::GetIndex || !matches!(body.before[pc].as_ref().and_then(|r| r.effect), Some(Effect::Constant(_))) { continue }
+            let row = body.before[pc].as_ref().unwrap();
+            let Some(child) = views::single(stage, row.slots[read.register_b().index()]) else { continue };
+            solution.readers.retire_read(child, ELEMENTS, (index, pc));
+            let load = pc - 2;
+            let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
+                body.before[load].as_ref().and_then(|r| r.effect) else { continue };
+            let Some(parent) = views::single(stage, base) else { continue };
+            if dst == read.register_b() && source.code[load].op() == Op::GetField
+                && Store::own_literal(stage, parent, atom).is_some()
+                && source.code[pc - 1].op() == Op::LoadConst && source.code[pc - 1].defined_register() != Some(dst)
+                && !body.leaders.contains(pc - 1) && !body.leaders.contains(pc)
+                && source.dead_at(program, body.source, pc + 1, dst)
+            {
+                body.before[load].as_mut().unwrap().effect = Some(Effect::Virtual);
+                solution.readers.retire_read(parent, atom, (index, load));
+            }
+        }
+    }
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
@@ -302,5 +327,75 @@ impl Readback {
         let value = rows[at-1].as_ref()?.slots[read.value.register_a().index()];
         super::super::fresh::exact_int(value)?;
         Some((read.destination, value))
+    }
+}
+
+/// Every normal return has written the same scalar through this own
+/// field. A later visit may repeat the key, but cannot change the value.
+#[derive(Clone, PartialEq)]
+pub(super) struct FirstWrite {
+    parent: Site,
+    field: Atom,
+    key: Atom,
+    child: Site,
+    value: Slot,
+}
+
+impl FirstWrite {
+    pub(super) fn prove(stage: &Abstract, set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<Self> {
+        use crate::bytecode::{FieldBase, FieldLookup};
+        use super::Stored;
+        let entry = body.entries.first()?.as_ref()?;
+        if !entry.stored.iter().any(|s| matches!(s, Stored::CountedReceiver { .. })) { return None }
+        let (program, local) = set.function(body.source);
+        let f = program.function(local as usize);
+        if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
+            || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
+        let prefix = [0, 1, 2, 3].map(|at| f.instruction_at(at));
+        let path = ChildWrite::prove(stage, &prefix, &body.before[..4])?;
+        let key = path.key_field()?;
+        for ins in &prefix[..2] {
+            let FieldLookup::Atom { base, .. } = ins.field_lookup()? else { return None };
+            if stage.bare.is_some() {
+                if base.register_index()?.index() != 0 { return None }
+            } else if base != FieldBase::THIS { return None }
+        }
+        let Effect::Element { write: Some(value), .. } = body.before[3].as_ref()?.effect? else { return None };
+        for pc in 4..body.before.len() {
+            let ins = f.instruction_at(pc);
+            let row = body.before[pc].as_ref()?;
+            if body.leaders.contains(pc) { return None }
+            match (ins.op(), row.effect) {
+                (Op::Return, _) if pc + 1 == body.before.len() =>
+                    return Some(Self { parent: path.parent, field: path.atom, key, child: path.child, value }),
+                (Op::Binary | Op::LoadConst, None) => {}
+                (Op::GetField | Op::SetField | Op::SetThisFieldStrict, Some(Effect::Field { base, atom, .. }))
+                    if atom == key && views::single(stage, base)? == path.parent => {}
+                _ => return None,
+            }
+        }
+        None
+    }
+}
+
+impl super::Calls {
+    pub(in crate::staged) fn first_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
+        receiver: Register, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, crate::Value)> {
+        let super::Stored::CountedReceiver { producer, site, .. } = origin else { return None };
+        let fact = self.updates[id as usize].first.as_ref()?;
+        if fact.parent != site || stage.escaped() { return None }
+        stage.watch(super::super::readers::Location::InitialFields(producer));
+        let initial = self.fresh[producer as usize].as_ref()?;
+        if views::single(stage, initial.field(stage, site, fact.field)?)? != fact.child { return None }
+        let seed = super::super::fresh::exact_int(initial.field(stage, site, fact.key)?)?;
+        let &[load, key, read] = code else { return None };
+        let (atom, child) = Store::receiver_read(stage, load, rows[0].as_ref()?, receiver, site)?;
+        if atom != fact.field || key.op() != Op::LoadConst || key.defined_register()? == child
+            || read.register_b() != child || read.operand_c().register_index()? != key.defined_register()? { return None }
+        let row = rows[2].as_ref()?;
+        let Effect::Element { base, write: None, .. } = row.effect? else { return None };
+        if views::single(stage, base)? != fact.child
+            || super::super::fresh::exact_int(row.slots[key.register_a().index()])? != seed { return None }
+        Some((fact.value, super::super::fresh::exact_int(fact.value)?))
     }
 }
