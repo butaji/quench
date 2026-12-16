@@ -28,6 +28,7 @@ pub(super) mod coverage;
 mod induction;
 mod propagation;
 mod discriminant;
+pub(super) use discriminant::PresentField;
 use propagation::refined;
 mod escape;
 use escape::escape_tables;
@@ -285,6 +286,9 @@ impl<'a> Flow<'a> {
                 self.context,
                 owner,
             );
+            if let Some(proof) = frame.present.take() {
+                frame.present = self.follow_read(pc, frame, proof);
+            }
             self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
             self.settle_misses(frame, pc);
@@ -403,6 +407,7 @@ impl<'a> Flow<'a> {
             if condition != taken.not() {
                 let mut send = refined(out, edge);
                 self.narrow_receiver(block, edge, &mut send);
+                send.present = self.present_field(block, out, &send);
                 push(to, send);
             }
         }
