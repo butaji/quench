@@ -854,3 +854,11 @@ fn forward_jump_preserves_only_the_selected_arm() {
         "while self.last_idx < 3 do self.last_idx = self.last_idx + 1 end"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }
+
+#[test]
+fn scalar_helper_requires_a_silent_body() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_call.lua");
+    check_push(src, true);
+    check_push(&src.replace("return 7", "print(1) return 7"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}

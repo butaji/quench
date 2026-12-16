@@ -11,7 +11,7 @@ pub(in crate::staged::abstract_program) struct Update {
 
 impl Update {
     #[cold]
-    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>) -> Option<Self> {
+    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, scalars: &quiet::Scalars) -> Option<Self> {
         Self::plain(program, body)?;
         let f = program.function(body.source as usize);
         let mut update = None;
@@ -26,7 +26,7 @@ impl Update {
                 (Op::SetIndex, _) if element.is_none() =>
                     element = Some(Element::prove(stage, program, body, pc, ins, row)?),
                 (Op::GetField, _) => entry_check(stage, pc, ins, row, body, update.as_ref())?,
-                _ if silent(stage, body, quiet, pc, ins, row) => {}
+                _ if scalars.admits(ins, row) || silent(stage, body, quiet, pc, ins, row) => {}
                 _ => return None,
             }
             if clobbers_receiver(stage, ins) { return None }

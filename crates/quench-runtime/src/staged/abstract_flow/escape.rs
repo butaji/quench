@@ -26,6 +26,12 @@ impl Flow<'_> {
         {
             return;
         }
+        // An undecided assert may raise its message: it stays a may-raise row although its result is normal.
+        if let Some(Effect::Assert { message, .. }) = effect {
+            let kinds = self.assert_kinds(pc, message);
+            self.escape_kinds(block, Slot::ANY, kinds);
+            return;
+        }
         if let Some(declared) = effect.and_then(crate::staged::thrown::host_throws) {
             if !declared.is_empty() {
                 self.escape_kinds(block, Slot::ANY, declared);
@@ -43,6 +49,15 @@ impl Flow<'_> {
         };
         self.escape_kinds(block, thrown, kinds);
         self.escape_edge_test(block, pc);
+    }
+
+    /// The kinds an undecided assert at `pc` may raise: the message's kind where one is passed, else the assertion text's.
+    fn assert_kinds(&self, pc: usize, message: Option<crate::bytecode::Register>) -> Caught {
+        let Some(register) = message else {
+            return Caught::of(Thrown::Text);
+        };
+        let slot = self.before.get(pc).and_then(Option::as_ref).map(|row| row.slots[register.index()]);
+        slot.map_or(Caught::ALL, |slot| crate::staged::thrown::raised(&self.stage.borrow(), slot))
     }
 
     /// Joins the TypeError a failed edge test of the call at `pc` raises into this block: the type-error edge throws an
