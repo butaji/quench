@@ -41,7 +41,7 @@ impl<'a> DirectRead<'a> {
 }
 
 impl ReadPlan for DirectRead<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read<S: ArenaStage, F: PropertyFrame<S>>(
         self,
         stage: &mut S,

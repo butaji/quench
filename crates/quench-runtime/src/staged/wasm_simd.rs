@@ -167,7 +167,7 @@ pub mod operation {
     /// Run `operation` on `frame`: its vector, or `Unresolved` where the frame leaves it. A scalar
     /// result (an extract, a bitmask) and an operand of another representation are left to the
     /// general step, which computes or raises them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn step<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -192,7 +192,7 @@ pub mod operation {
 
     /// A SIMD operator on its operands: the kernel's operands are read at its static types, then
     /// the operator's vector is defined in `destination`. A scalar result is left to the general step.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operator_step<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,
@@ -223,7 +223,7 @@ pub mod operation {
     }
 
     /// A byte shuffle of two vectors by the lane indices of the constant `indices`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shuffle_step<F: WasmFrame<Concrete<Arenas>>>(
         stage: &mut Concrete<Arenas>,
         frame: &mut F,

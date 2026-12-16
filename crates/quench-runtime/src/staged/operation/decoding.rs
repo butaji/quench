@@ -75,7 +75,7 @@ impl<W, P> Operation<W, P> {
 
     /// The Wasm operations of `decode`, by their catalog decoder `decoder` (one of the Wasm decoders): each reads
     /// its record's wide fields, and the state, memory and vector decoders the table of `context` too.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_wasm(
         decoder: Decoder,
         instruction: WideInstruction,
@@ -126,7 +126,7 @@ impl<W, P> Operation<W, P> {
 
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_wasm_jump(instruction: WideInstruction) -> Option<Self> {
         WasmJump::decode(instruction)
             .map(Self::WasmJump)
@@ -134,7 +134,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The Wasm integer operations of `decode` (`Decoder::WasmInt`), from a record's wide fields.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_wasm_int(instruction: WideInstruction) -> Option<Self> {
         wasm_int::decode(instruction).map(Self::WasmInt)
     }
@@ -143,7 +143,7 @@ impl<W, P> Operation<W, P> {
     /// (its result flags: a return, a `this` write), and those flags. A tier that completes a
     /// record's result itself asks this instead of naming the opcode; `decode` alone stays the
     /// operation with no completion.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_completed(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
@@ -166,7 +166,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The record `instruction` is without its completion flags, and those flags: a return, or a `this` write.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn completion_split(
         instruction: WideInstruction,
     ) -> Option<(WideInstruction, crate::bytecode::RowCompletion)> {
@@ -183,7 +183,7 @@ impl<W, P> Operation<W, P> {
 
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a
     /// record's wide fields (`Fields::wide`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_names(instruction: WideInstruction) -> Option<Self> {
         names::decode(instruction)
     }
@@ -196,7 +196,7 @@ impl<W, P> Operation<W, P> {
     /// allocation: the allocation a literal, closure or constant array record makes
     /// (`Allocation::decode`, which an array literal's element definitions do not change: the
     /// array is a hole array and each definition is `DefineElement`), and an element definition.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_literal<F: FnMut() -> P>(instruction: WideInstruction, proofs: F) -> Option<Self> {
         Self::decode_literal_with(instruction, None, proofs)
     }
@@ -205,7 +205,7 @@ impl<W, P> Operation<W, P> {
     /// `SuperConstArrayObject2` record names (the program's table entry); `None` for any other record,
     /// and for a pair whose `parts` are none. `proofs` supplies one proof per allocation the record
     /// makes (a single allocation asks once, a pair asks once per allocation), since a proof is linear.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_literal_with<F: FnMut() -> P>(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
@@ -238,7 +238,7 @@ impl<W, P> Operation<W, P> {
 
     /// The register moves and control transfers of `decode`, from any record a tier holds
     /// (`Fields`): the one flow decoder, the bytecode's and the lane's alike.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         // General returns must settle the count in Vm::settle_return_count.
         if instruction.op() == Op::Return && instruction.wide().returns_no_values() {
@@ -247,7 +247,7 @@ impl<W, P> Operation<W, P> {
         Self::flow(instruction, context)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
             Op::Await | Op::Yield | Op::YieldStar => {
@@ -275,7 +275,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// A conditional jump on register A, of the polarity `taken` and the truth rule of field B.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_conditional_jump<F: Fields>(instruction: F, taken: bool) -> Self {
         Self::JumpIf {
             register: instruction.register_a(),
@@ -291,7 +291,7 @@ impl<W, P> Operation<W, P> {
     /// The destination and constant index of an instruction `decode_flow` reads as `LoadConst`,
     /// for a tier that holds its constants in a table of its own (the b-jit's Numbers): the
     /// same decode, with the constant left for the tier to look up.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_constant_load(instruction: WideInstruction) -> Option<(Register, usize)> {
         super::loads_constant(instruction.op())
             .then(|| (instruction.result_register(), instruction.constant_index()))
@@ -299,7 +299,7 @@ impl<W, P> Operation<W, P> {
 
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
     /// tier prologue and body entry records.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::StringCaseIndex => Self::StringCaseIndex {
@@ -322,7 +322,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the `Op::Move` arm of `decode_flow` reads as `Move { destination: a, source: b }`:
     /// that arm's inverse, which a tier's rewrite writes a copy with.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_move(a: Register, b: Register) -> WideInstruction {
         let record = WideInstruction::new(Op::Move, a.raw(), b.raw(), ZERO, 0);
         debug_assert!(Operation::<u64, ()>::of(record)
@@ -333,7 +333,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the `Op::Jump` arm of `decode_flow` reads as `Jump`, to the PC `target` (the field
     /// the decode leaves to the dispatcher).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_jump(target: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Jump, ZERO, ZERO, ZERO, target);
         debug_assert!(
@@ -345,7 +345,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the `Op::Nop` arm of `decode_flow` reads as `Nop`: a marker a rewrite leaves or a
     /// slot a residual clears.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_nop() -> WideInstruction {
         let record = WideInstruction::new(Op::Nop, ZERO, ZERO, ZERO, 0);
         debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_nop).is_some());
@@ -355,7 +355,7 @@ impl<W, P> Operation<W, P> {
     /// The call operations of `decode`: a call or construction through its forms (`Invocation`),
     /// except `super(...)`, whose arguments the VM gathers (`spread`). Inlined: a call row decodes
     /// its record on every run, which its constant opcode folds only once the decode is in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_call(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         if super::constructs(instruction.op()) && instruction.is_super_construct() {
             return spread::decode(instruction);
@@ -368,7 +368,7 @@ impl<W, P> Operation<W, P> {
 
     /// The plain call record `decode_call` reads as a call site: callee in `b`, result in `a`,
     /// receiver and arguments from `c` as `imm` lays them out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_call(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Call, a.raw(), b.raw(), c, imm);
         debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_call).is_some());
@@ -376,7 +376,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The construction record `decode_call` reads, over the operands of an original construction.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_construct(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Construct, a.raw(), b.raw(), c, imm);
         debug_assert!(Operation::<u64, ()>::of(record)
@@ -394,7 +394,7 @@ impl<W, P> Operation<W, P> {
     /// The record `decode_get_field` reads as `GetField`: a named read into `a` through the base in
     /// `b`, the lookup in `c` and the atom in `imm`. A record whose `a` carries result flags is one
     /// the decode leaves to the frame, as it leaves any such read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_get_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::GetField, a.raw(), b.raw(), c, imm);
         debug_assert!(
@@ -409,7 +409,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the field-store arm of `decode_property` reads as `SetField` of `a` into the
     /// object in `b`, through the lookup in `c` and atom `imm`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_set_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::SetField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
@@ -418,7 +418,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the field-store arm of `decode_property` reads as the `SetField` of `a` into the
     /// `this` field named by the site in `c` and atom `imm`: the sink of a fused read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_set_this_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::SetThisField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
@@ -436,7 +436,7 @@ impl<W, P> Operation<W, P> {
 
     /// The record the `Op::LoadCapture` arm of `decode_value` reads as `LoadCapture` into `a` at the
     /// depth and slot `imm` names; a record whose `a` carries result flags the decode leaves to the frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode_load_capture(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::LoadCapture, a.raw(), b, c, imm);
         debug_assert!(

@@ -8,7 +8,7 @@ use op_kind::{split_admitted, admitted};
 /// The array and typed-array operations over a frame's heap: each answer is the frame's
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
 /// the row to the VM.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -33,7 +33,7 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// The direct array check: the frame's answer is the constant zero word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn direct_array_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -47,7 +47,7 @@ fn direct_array_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// An array length: the frame's length word is written to the destination.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -68,7 +68,7 @@ fn array_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// A typed array's length: the frame's length word is written to the destination.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -89,7 +89,7 @@ fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// An array append: the appended word is the value the append defines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_append_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

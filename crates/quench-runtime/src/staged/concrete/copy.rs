@@ -7,7 +7,7 @@ use super::{CONCRETE_U64_BYTES, SHORT_COPY_MAX};
 const CONCRETE_U32_BYTES: usize = 4;
 
 /// A run of 2 to `SHORT_COPY_MAX` bytes: the widest overlapping word pair of the run's width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn copy_overlapping_run(from: *const u8, to: *mut u8, bytes: usize) {
     // SAFETY: the caller's run of `bytes` is live and disjoint from the target, as `copy_span` requires.
     unsafe {
@@ -22,7 +22,7 @@ pub(super) unsafe fn copy_overlapping_run(from: *const u8, to: *mut u8, bytes: u
 }
 
 /// Two words of `T`, one at each end of the run, read before either is written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn copy_overlapping_words<T: Copy>(from: *const u8, to: *mut u8, bytes: usize) {
     let tail = bytes - size_of::<T>();
     // SAFETY: both words lie inside the live run and the target span, as `copy_span` requires.

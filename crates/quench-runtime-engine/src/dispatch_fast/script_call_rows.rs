@@ -14,7 +14,7 @@ const COPY_COUNT_ASSERTED: u16 = 4;
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn hosts_script_calls_in_lane(cx: *mut LaneContext) -> bool {
     unsafe { vm(cx).lane_stack.hosts_script_calls_allowed() }
 }
@@ -24,7 +24,7 @@ pub(super) unsafe fn hosts_script_calls_in_lane(cx: *mut LaneContext) -> bool {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn set_hosts_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
     unsafe {
         (*cx).returns_script_frame = allowed && !(*cx).inline_calls;
@@ -56,7 +56,7 @@ pub(super) struct DirectForm<const ARGC: u16>;
 impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
     const PLAIN: bool = true;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn values(self, r: Registers, i: &LaneInstruction) -> (*const Value, u16) {
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe {
@@ -66,12 +66,12 @@ impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
         (passed, call_argument_count::<ARGC>(i))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this(self, vm: &Vm, target: &ScriptCallTarget, r: Registers, i: &LaneInstruction) -> Option<Value> {
         direct_call_this_in_lane(vm, target, r.get(Register::from_raw(i.c)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn admits(self, cx: *mut LaneContext, _r: Registers, _i: &LaneInstruction, target: &ScriptCallTarget, argc: u16) -> bool {
         argc <= FIXED_ARGUMENT_COPIES && activation_room_in_lane(unsafe { vm(cx) }, target)
     }
@@ -88,17 +88,17 @@ pub(super) struct ForwardedForm<'a> {
 impl CallForm for ForwardedForm<'_> {
     const PLAIN: bool = false;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn values(self, _r: Registers, _i: &LaneInstruction) -> (*const Value, u16) {
         (self.args.as_ptr(), u16::try_from(self.args.len()).unwrap_or(u16::MAX))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this(self, _vm: &Vm, _target: &ScriptCallTarget, _r: Registers, _i: &LaneInstruction) -> Option<Value> {
         Some(self.this)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn admits(self, cx: *mut LaneContext, _r: Registers, i: &LaneInstruction, target: &ScriptCallTarget, _argc: u16) -> bool {
         self.args.len() <= usize::from(target.params)
             && target.entry == CallEntry::Activates
@@ -144,7 +144,7 @@ pub(super) fn enter_resolved<FORM: CallForm>(
 }
 
 /// Counts the entry the lane makes of `target`'s function, once it has entered (`ProgramStore::count_lane_entry`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn count_lane_entry(vm: &Vm, target: &ScriptCallTarget) {
     vm.programs
         .count_lane_entry(target.admission.program(), target.function);
@@ -184,7 +184,7 @@ pub(super) use leaf::materialize_leaf_in_lane;
 
 
 /// The argument count of the call record `i`: `ARGC`, unless that is `ANY_ARGC`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_argument_count<const ARGC: u16>(i: &LaneInstruction) -> u16 {
     if ARGC == ANY_ARGC {
         ImmediateLayout::argument_count(i.imm())
@@ -265,7 +265,7 @@ fn adopt_returning_consumer_mode(record: &mut RecordDraft, decoded: &[WideInstru
 /// The `this` a plain call of `target` binds for `receiver`: an arrow's lexical one
 /// (`ScriptCallTarget::lexical_this`), else `call_this_value`'s without its boxing of
 /// primitives, which allocates, so `None` for a sloppy callee's primitive.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_this_in_lane(
     vm: &Vm,
     target: &ScriptCallTarget,
@@ -280,7 +280,7 @@ pub(super) fn call_this_in_lane(
 /// `call_this_in_lane` where the receiver's own bits decide it: a strict callee, an object in
 /// the direct record table, or `null`/`undefined`. `None` for any other receiver, whose
 /// object test reads the heap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_call_this_in_lane(
     vm: &Vm,
     target: &ScriptCallTarget,
@@ -294,7 +294,7 @@ pub(super) fn direct_call_this_in_lane(
 
 /// `direct_call_this_in_lane` of a binding other than an arrow's own `this`, which the
 /// receiver alone decides; `None` for `ThisBinding::Lexical`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn receiver_this_in_lane(
     vm: &Vm,
     binding: ThisBinding,
@@ -398,7 +398,7 @@ fn names_are_global_in_lane(cx: *mut LaneContext, atom: Atom, internal: bool) ->
 }
 
 /// The function the lane runs: its innermost activation's, or else its frame's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
     let vm = unsafe { vm(cx) };
     vm.lane_stack

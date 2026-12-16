@@ -21,23 +21,23 @@ pub(crate) use quench_layout::fdlibm_exponential::{log, power};
 /// runtime, `core`'s float math in the stencil build, which has no standard library.
 #[cfg(all(not(stencil_build), not(target_arch = "x86_64")))]
 mod machine {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn floor(value: f64) -> f64 {
         value.floor()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ceil(value: f64) -> f64 {
         value.ceil()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn trunc(value: f64) -> f64 {
         value.trunc()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn sqrt(value: f64) -> f64 {
         value.sqrt()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
@@ -55,7 +55,7 @@ mod machine {
 mod machine {
     const INTEGRAL: f64 = 4_503_599_627_370_496.0;
     /// `value` truncated toward zero, without the sign; `value` below 2^52 in magnitude.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truncated(value: f64) -> f64 {
         use std::arch::x86_64::{_mm_cvttsd_si64, _mm_set_sd};
         // SAFETY: SSE2 is part of the x86-64 baseline.
@@ -63,7 +63,7 @@ mod machine {
         let integer = unsafe { _mm_cvttsd_si64(_mm_set_sd(value)) };
         integer as f64
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn floor(value: f64) -> f64 {
         if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
@@ -76,7 +76,7 @@ mod machine {
         })
         .copysign(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ceil(value: f64) -> f64 {
         if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
@@ -89,18 +89,18 @@ mod machine {
         })
         .copysign(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn trunc(value: f64) -> f64 {
         if value.abs().partial_cmp(&INTEGRAL) != Some(core::cmp::Ordering::Less) {
             return value;
         }
         truncated(value).copysign(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn sqrt(value: f64) -> f64 {
         value.sqrt()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
@@ -112,34 +112,34 @@ mod machine {
 #[cfg(stencil_build)]
 mod machine {
     use crate::float_layout::BINARY64;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn floor(value: f64) -> f64 {
         core::f64::math::floor(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ceil(value: f64) -> f64 {
         core::f64::math::ceil(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn trunc(value: f64) -> f64 {
         core::f64::math::trunc(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn sqrt(value: f64) -> f64 {
         core::f64::math::sqrt(value)
     }
     /// The magnitude: the sign bit cleared through a mask in a register, which LLVM would otherwise load
     /// from a constant pool a stencil cannot reach.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn abs(value: f64) -> f64 {
         f64::from_bits(value.to_bits() & constant_bits(BINARY64.magnitude_mask()))
     }
     /// `value` materialized as an immediate (`movabs`): a stencil holds no constant pool.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn constant(value: f64) -> f64 {
         f64::from_bits(constant_bits(value.to_bits()))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant_bits(mut bits: u64) -> u64 {
         // SAFETY: an empty template: the value passes through a register unchanged, opaque to constant folding.
         unsafe {
@@ -167,7 +167,7 @@ pub enum FloatUnary {
 
 /// The value of `operation` on `value`: the machine rows (`float_primitive`), and `Math.round` and
 /// `Math.sign` as their generic bodies run on `Concrete`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn float_unary(operation: FloatUnary, value: f64) -> f64 {
     match operation {
         FloatUnary::Round => f64::from_bits(round(
@@ -183,7 +183,7 @@ pub fn float_unary(operation: FloatUnary, value: f64) -> f64 {
 
 /// The value of the machine primitive `operation` on `value`; a composite (`Round`, `Sign`) is not
 /// one, and passes `value` through (`NumericStage::float_primitive` never asks for it).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn float_primitive(operation: FloatUnary, value: f64) -> f64 {
     match operation {
         FloatUnary::Floor => machine::floor(value),
@@ -198,7 +198,7 @@ pub(crate) fn float_primitive(operation: FloatUnary, value: f64) -> f64 {
 
 /// `Math.sign` of the binary64 word `number`: NaN and either zero as they are, else -1 below zero
 /// and 1 above. The one body every stage runs; `float_unary` and the u-jit's Emit both instantiate it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn sign<S: NumericStage>(stage: &mut S, number: S::Word) -> S::Word {
     let ordered = stage.relation(NumberRelation::Equal, Domain::Float64, number, number);
     let unordered = stage.not(ordered);
@@ -221,7 +221,7 @@ const ROUNDING_BIAS: f64 =
 /// above give `u8::MAX`, and the rest round to the nearest integer, ties to even. Where `number` lies in
 /// `(0, u8::MAX)`, `number + 2^52` is `2^52` plus that integer, so the integer is the low byte of the sum's bits.
 /// The constants are immediates (`machine::constant`), so the stencil build holds no constant pool.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) fn clamp_u8(number: f64) -> u8 {
     if number.partial_cmp(&machine::constant(0.0)) != Some(core::cmp::Ordering::Greater) {
@@ -240,7 +240,7 @@ pub(crate) const ROUND_HALF: f64 = 0.5;
 /// `Math.round` of the binary64 word `value`, on `stage`: the floor, one more where the excess over
 /// it reaches `ROUND_HALF`, so halves go toward `+Infinity`. A negative that rounds to zero is `-0`,
 /// and a zero, NaN or infinity is its own value (`-0` stays `-0`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn round<S: NumericStage>(stage: &mut S, value: S::Word) -> S::Word {
     let floor = stage.float_primitive(FloatUnary::Floor, value);
     let excess = stage.float_arithmetic(NumberArithmetic::Subtract, value, floor);
@@ -260,21 +260,21 @@ pub fn round<S: NumericStage>(stage: &mut S, value: S::Word) -> S::Word {
 
 /// Lua's `math.fmod` on two binary64 values (C `fmod`): the remainder of truncated division, with the
 /// dividend's sign.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn float_remainder_truncated(dividend: f64, divisor: f64) -> f64 {
     dividend % divisor
 }
 
 /// Lua's `math.fmod` on two exact integers: the remainder of truncated division, or `None` for a zero
 /// divisor, which Lua raises.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn exact_remainder_truncated(dividend: i64, divisor: i64) -> Option<i64> {
     (divisor != 0).then(|| dividend.wrapping_rem(divisor))
 }
 
 /// Lua's `math.modf` on a binary64: the integral part, rounded toward zero, and the fraction, which is
 /// zero where the value is integral (infinities included).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn float_split(value: f64) -> (f64, f64) {
     let integral = machine::trunc(value);
     let fraction = if integral == value { 0.0 } else { value - integral };
@@ -283,7 +283,7 @@ pub fn float_split(value: f64) -> (f64, f64) {
 
 /// `Math.max` (`maximum`) or `Math.min` of two Numbers: NaN if either is, and `-0` below `+0`
 /// (the minimum of zeros is `-0` when either is, the maximum only when both are).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn float_extreme(maximum: bool, left: f64, right: f64) -> f64 {
     if left.is_nan() || right.is_nan() {
         return machine::constant(f64::NAN);
@@ -339,19 +339,19 @@ pub(crate) fn hypot(values: &[f64]) -> f64 {
 
 /// `Math.clz32`: the leading zero bits of a ToUint32, given as that ToUint32. Every caller takes it from
 /// `value::number_to_u32` (or, in a stencil row, `value::exact_uint32`, which leaves the rest to it).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn leading_zeros(uint32: u32) -> u32 {
     uint32.leading_zeros()
 }
 
 /// `Math.clz32` of the int32 word `value`, on `stage`: its unsigned low 32 bits' leading zeros.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn count_leading_zeros<S: NumericStage>(stage: &mut S, value: S::Word) -> S::Word {
     stage.int_leading_zeros(value)
 }
 
 /// `operation` of the binary64 word `value`, on `stage`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn unary<S: NumericStage>(stage: &mut S, operation: FloatUnary, value: S::Word) -> S::Word {
     use super::{Float64, numeric::Floating, steps::Row};
     let row = Floating::Unary(operation, Float64::of_row(value));
@@ -359,13 +359,13 @@ pub fn unary<S: NumericStage>(stage: &mut S, operation: FloatUnary, value: S::Wo
 }
 
 /// The wrapping product of two int32 words, on `stage`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn multiply<S: NumericStage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Word {
     stage.int_multiply(left, right)
 }
 
 /// The extreme of two already narrowed int32 words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn int_extreme<S: NumericStage>(stage: &mut S, maximum: bool, x: S::Word, y: S::Word) -> S::Word {
     let greater = stage.relation(NumberRelation::GreaterThan, Domain::Int32, x, y);
     let (yes, no) = if maximum { (x, y) } else { (y, x) };
@@ -373,7 +373,7 @@ pub(crate) fn int_extreme<S: NumericStage>(stage: &mut S, maximum: bool, x: S::W
 }
 
 /// `Math.max` (`maximum`) or `Math.min` of two binary64 words, on `stage`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn extreme<S: NumericStage>(
     stage: &mut S,
     maximum: bool,

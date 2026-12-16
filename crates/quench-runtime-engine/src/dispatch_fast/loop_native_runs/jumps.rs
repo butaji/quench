@@ -2,7 +2,7 @@
 use super::*;
 
 /// The edge a decided comparison takes: the jump is taken where it fails.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::dispatch_fast) const fn holds_edge(holds: bool) -> quench_runtime::staged::Edge {
     if holds {
         quench_runtime::staged::Edge::Following
@@ -16,7 +16,7 @@ pub(in crate::dispatch_fast) const fn holds_edge(holds: bool) -> quench_runtime:
 /// dispatch directly. A row that has committed register writes must resume
 /// at the target even when the poll leaves the lane. Replaying that row
 /// would advance its state twice.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::dispatch_fast) fn take_jump(
     cx: *mut LaneContext,
     r: Registers,

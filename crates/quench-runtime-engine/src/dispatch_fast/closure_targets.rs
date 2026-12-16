@@ -64,7 +64,7 @@ impl Vm {
 
     /// An arrow's `this` binding and value, read from its closure's environment `env`: `None`
     /// where the captured `this` was deleted.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn arrow_this(&self, env: Value) -> Option<(ThisBinding, Value)> {
         Some(match self.captured_lexical_this(env) {
             Some(this) if this.is_deleted() => return None,
@@ -161,7 +161,7 @@ impl Vm {
     /// alone where the closures' environments are activations of one function in one
     /// program: their capture facts then match (`target_capture`); an arrow's lexical `this`
     /// is read from its own environment. Anything else resolves in `closure_target`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sibling_closure_target(
         &mut self,
         entry: &ScriptCallTarget,
@@ -187,7 +187,7 @@ impl Vm {
     }
 
     /// `sibling_closure_target`'s entry for `callee` over `env`, its captures read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sibling_capture_target(
         &mut self,
         entry: &ScriptCallTarget,

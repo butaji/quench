@@ -28,7 +28,7 @@ pub(super) fn is_value_operand(operand: Operand) -> bool {
 
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
 /// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -40,7 +40,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
 
 /// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
 /// the operator callouts, over the operator rows' frame capability alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -54,7 +54,7 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
 }
 
 /// The string conversion has its own primitive path before general unary dispatch.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unary_step<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -74,7 +74,7 @@ fn unary_step<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// First try equality in the stored representation, then the frame's general operator.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn binary_row<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -100,7 +100,7 @@ pub(super) fn binary_row<S: NumericStage, F: ArithFrame<S>>(
 /// `UNARY_ADD_OPERAND_STRING` of a string chain: a Number, a string or a primitive that is not a heap
 /// value is the operand itself; an object or symbol takes the VM's conversion.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -133,7 +133,7 @@ fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
 /// The runtime test of a string chain's operand: a string, or a primitive other than a heap value,
 /// passes; the frame's miss edge takes the rest.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -149,7 +149,7 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `undefined` into `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn void<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -161,7 +161,7 @@ fn void<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// A direct string `source` is its own key; any other value is the VM's conversion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -174,7 +174,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     let key = stage.choose_leaving(
         string,
         #[inline(always)] |_| Some(bits),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (key, fact) = frame.property_key(stage, source)?;
             converted = Some(fact);
@@ -185,7 +185,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
         return Step::Unresolved;
     };
     let fact = converted.unwrap_or_else(
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         || frame.fact(source),
     );
     frame.write(stage, destination, key, fact);
@@ -193,7 +193,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
 }
 
 /// Whether `bits` is `null` or `undefined`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let null = stage.eq_imm(bits, Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, Value::UNDEFINED.to_bits());

@@ -42,7 +42,7 @@ pub struct Backing<W, Permission = Plain> {
 
 /// The backing of the direct array `base` among the array records: `None` (leaving at `miss`) for
 /// any other value, or for a narrow or double backing (`ENCODED_LEN`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_backing<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -57,7 +57,7 @@ pub fn array_backing<S: ArenaStage>(
     Some(backing)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn guarded_array_record<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -72,7 +72,7 @@ pub(super) fn guarded_array_record<S: ArenaStage>(
 /// backing's Number (`Stage::box_number`, canonical) or a narrow backing's/inline element's value
 /// decoded (`object::decode_narrow`); `None` (leaving at `miss`) for any other base, past the
 /// elements or at a hole.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn any_backing_element<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -82,9 +82,9 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
     let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| array_element(stage, base, index, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let header = object_header(stage, base, miss)?;
             let (values, length) = header_backing(stage, header);
@@ -94,7 +94,7 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
 }
 
 /// `any_backing_element` of the direct array `base`: its inline element or its backing's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_element<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -107,9 +107,9 @@ fn array_element<S: ArenaStage>(
     let inline = super::super::object::inline_storage(stage, object);
     stage.choose_leaving(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| inline_backing::inline_array_element(stage, object, index, None, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let Backing { values, length, .. } = record_backing(stage, record, miss)?;
             backed_element(stage, values, length, index, miss)
@@ -120,7 +120,7 @@ fn array_element<S: ArenaStage>(
 /// Element `index` of the backing whose first value is `values` and whose flagged length word
 /// is `length` (`ENCODED_LEN`, `Origin`): an encoded backing's decoded, a wide one's
 /// at its slot past the origin.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn backed_element<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -133,9 +133,9 @@ fn backed_element<S: Stage>(
     let encoded = stage.ne_imm(flags, 0u32);
     stage.choose_leaving(
         encoded,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| inline_backing::encoded_element(stage, values, length, index, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (count, origin) = length_and_origin(stage, length);
             let slot = stage.sub(index, origin);
@@ -146,7 +146,7 @@ fn backed_element<S: Stage>(
 
 /// `array_backing` up to the length load: the backing with its length word's flags
 /// (`ENCODED_LEN`) left in. Declines inline element arrays (`OBJECT_INLINE_STORAGE`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn flagged_backing<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -162,7 +162,7 @@ pub(super) fn flagged_backing<S: ArenaStage>(
 /// (`array_header`), or a direct object's, which its extras hold. Every object keeps its index keys there (`Object::elements`),
 /// so one read serves both families; an object without extras holds no element and leaves at
 /// `miss`, as does any other value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn indexed_header<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -172,16 +172,16 @@ pub(crate) fn indexed_header<S: ArenaStage>(
     let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| Some(flagged_backing(stage, base, miss)?.header),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| object_header(stage, base, miss),
     )
 }
 
 /// The header of the direct object `base`'s indexed store, in its extras (`ExtrasRecord::elements`,
 /// as an element run); `None` (leaving at `miss`) for any other value or an object without extras.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn object_header<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -203,7 +203,7 @@ fn object_header<S: ArenaStage>(
 
 /// The first value and the flagged length word (`ENCODED_LEN`) of `base`'s indexed store
 /// (`indexed_header`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn indexed_backing<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -214,7 +214,7 @@ pub(crate) fn indexed_backing<S: ArenaStage>(
 }
 
 /// The first value and the flagged length word of the backing whose header is `header`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
     let length = stage.load_u32(
         Region::Elements.mutable(),
@@ -227,7 +227,7 @@ pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Wo
 /// Proves `base` a direct array (among the array records) of no named property (the
 /// empty shape, as `Heap::alloc_array` makes one) whose prototype's link is `link`, else leaves at
 /// `miss`: a member read by name of it is its prototype's (`GlobalRead::NativeMember`'s `array_link`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn plain_array_of<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -256,14 +256,14 @@ pub struct CollectionLayout {
 
 /// The record of the direct array `base`, which the caller proved one, among the array records: the
 /// record's address is its id, `base`'s low half, resolved through the array records' family.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_record<S: ArenaStage>(stage: &mut S, base: S::Word) -> S::Word {
     id_of_bits::<S, ArrayRecords>(stage, base).resolve(stage)
 }
 
 /// The backing of the array record `record`: its header is one load (`array_header`), its
 /// length word another, a narrow or double backing's flags (`ENCODED_LEN`) left in.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn record_backing<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -273,7 +273,7 @@ pub fn record_backing<S: ArenaStage>(
     Some(from_header(stage, record, header))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn from_header<S: Stage>(stage: &mut S, record: S::Word, header: S::Word) -> Backing<S::Word> {
     let (values, length) = header_backing(stage, header);
     Backing {
@@ -288,7 +288,7 @@ fn from_header<S: Stage>(stage: &mut S, record: S::Word, header: S::Word) -> Bac
 /// The header of the array record at `record`'s element run: its object's payload word names it,
 /// where the word is plain. An array with extras (named properties, a prototype, sparse or arguments
 /// facts) leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     let word = plain_run(stage, record, miss)?;
     let run = id_of_bits::<_, ElementRuns>(stage, word);
@@ -296,7 +296,7 @@ pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: 
 }
 
 /// A span already holds the resolved values. Only the payload tag remains live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn plain_run<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let word = stage.load_u64(
@@ -312,7 +312,7 @@ pub(super) fn plain_run<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss)
 /// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
 /// extras) first, so it is the backing's header with no choice between the two words
 /// (`array_header`), and the plain test is made once. The length word keeps its form's flags.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn writable_array_backing<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -327,7 +327,7 @@ pub(super) fn writable_array_backing<S: ArenaStage>(
 /// count, of any form, which an array without extras (an arguments object, sparse elements) has
 /// as its length. `None` (leaving at `miss`) for any other value, an array with extras, or a
 /// length past int32.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_length<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,

@@ -19,7 +19,7 @@ pub fn nullish_of(value: Value) -> Option<ValueType> {
 }
 
 /// The value of the nullish language type `kind`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nullish_value(kind: ValueType) -> Value {
     match kind {
         ValueType::Null => Value::NULL,
@@ -30,7 +30,7 @@ fn nullish_value(kind: ValueType) -> Value {
 
 /// The nullish comparison `(expected, strict, negated)` of the tested operand, as a comparison jump that
 /// `negate`s its outcome sees it: the equal edge is the one the jump's taken edge names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -46,7 +46,7 @@ pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -66,7 +66,7 @@ pub(super) fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const 
 /// Whether the tested operand is `expected` (or, loosely, either nullish value): a type that
 /// already decides it folds the test, else the word's tag does, and the equal edge refines the
 /// register. A heap cell an IsHTMLDDA object may be leaves at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -100,7 +100,7 @@ fn nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 /// Refines the register an equality (`p != null`, `x === undefined`) compares with a nullish constant, as a nullish
 /// test refines it, on the edges of a comparison jump that `negate`s its outcome. Only a frame that keeps types
 /// (`register_type`) reads the operands: in one that keeps none this folds away.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -116,7 +116,7 @@ pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -150,7 +150,7 @@ pub(super) fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const 
 
 /// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
 /// object (`nullable_object`) on the other edge to the direct object family: that edge's reads of it test no tag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn refine_nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     frame: &mut F,
     register: Register,
@@ -180,7 +180,7 @@ fn refine_nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 
 /// Whether the tagged `word` is nullish: one compare where it is strictly `expected` (or `null`, where it is a
 /// direct object, which no IsHTMLDDA cell is), else loosely, which may leave at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -202,7 +202,7 @@ fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 
 /// Whether a value of type `ty` is `expected` (loosely, either nullish value) by its type
 /// alone: the nullish types are, and objects, Numbers and Booleans are not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool> {
     if ty.is_subtype(Type::language(ValueType::Null)) {
         Some(!STRICT || matches!(expected, ValueType::Null))
@@ -223,7 +223,7 @@ fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool
 /// Whether `word` is `null` or `undefined`, as `==` with either holds. Where an IsHTMLDDA object
 /// can exist, a legacy heap cell outside the object and array records may be it (equal to both),
 /// which no word decides: it leaves at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn loosely_nullish<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -235,14 +235,14 @@ fn loosely_nullish<S: NumericStage, F: ArithFrame<S>>(
         let heap = is_kind(stage, word, Kind::Heap);
         let cell_word = stage.choose(
             heap,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
                 let (object, array) = (is_kind(stage, word, Kind::DirectObject), is_kind(stage, word, Kind::DirectArray));
                 let record = stage.either(object, array);
                 let (one, zero) = (stage.constant(1), stage.constant(0));
                 stage.select(record, zero, one)
             },
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| stage.constant(0),
         );
         let cell = stage.ne_imm(cell_word, 0u64);

@@ -11,7 +11,7 @@ use super::*;
 /// # Safety
 /// `cx` is the running lane's context, with no leaf running; `target` passed the frame's plain
 /// admission (running program, no `with` scope, room by `plain_room`); `this` is its binding.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn leaf_getter(
     cx: *mut LaneContext,
     r: Registers,

@@ -12,7 +12,7 @@ struct ScriptFrames<I>(I);
 impl<I: Iterator<Item = ActivationView>> Iterator for ScriptFrames<I> {
     type Item = Option<ActivationView>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn next(&mut self) -> Option<Option<ActivationView>> {
         self.0.next().map(|frame| frame.completion().map(|_| frame))
     }
@@ -27,13 +27,13 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
     type Value = Value;
     type Resume = Resumed;
     type Frame = ActivationView;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frames(&mut self) -> impl Iterator<Item = Option<ActivationView>> {
         // The run walked where its frames are, headers with their side records, then records: no
         // spill and no record built (one-frame-one-call.md F4).
         ScriptFrames(unsafe { vm(self.cx) }.lane_stack.frames_innermost())
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn completion(frame: &ActivationView) -> ChainCompletion {
         match frame.completion() {
             Some(Completion::Plain) => ChainCompletion::Plain,
@@ -42,11 +42,11 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         }
     }
     // SAFETY: the call record belongs to the caller's live view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_result(frame: &ActivationView) -> u64 {
         u64::from(unsafe { (*frame.call()).a })
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn discard(&mut self, above: usize, outermost: ActivationView) {
         // The inner ones go where they are: script activations hold no Wasm storage
         // (`LaneStack::pop_activation`), and their windows lie above the outermost's, which its
@@ -63,16 +63,16 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
             unsafe { (*self.cx).registers = Registers(outermost.window_ptr()) };
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn reenter_caller(&mut self, outermost: ActivationView) {
         enter_program_in_lane(self.cx, outermost.caller_program());
         unsafe { (*self.cx).memory = MemoryView::script(self.cx) };
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn complete_plain(&mut self, value: Value) -> Option<Resumed> {
         complete_plain_activation_in_lane::<NOT_LEAF>(self.cx, value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plain_header_crosses(&mut self) -> Option<bool> {
         let stack = &unsafe { vm(self.cx) }.lane_stack;
         (stack.plain.depth.get() != 0).then(|| {
@@ -83,7 +83,7 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
             .crosses
         })
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn return_crossing(&mut self, value: Value) -> Option<Resumed> {
         let (registers, next) = return_from_in_lane::<true, false, false, false>(self.cx, value)?;
         Some(Resumed::At(registers, next, Carried::script(self.cx)))

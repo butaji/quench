@@ -15,7 +15,7 @@ kind_group!(FlowRegisterKinds_ = super::op_kind::kind_types::Move_, super::op_ki
 kind_group!(ValueRowKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::RequireIteratorResult_);
 
 /// `step` of a flow row (`RowStep::Flow`); any other operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -43,7 +43,7 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 }
 
 /// `step` of a value row (`RowStep::Value`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_value_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -65,7 +65,7 @@ pub(crate) fn step_value_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// The callee and iterator-result arms of `step_value_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_value_rest_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -87,7 +87,7 @@ fn step_value_rest_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// `step` of a local row (`RowStep::Local`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_local_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -97,7 +97,7 @@ pub(crate) fn step_local_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// `step` of a numeric row (`RowStep::Number`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_number_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -114,7 +114,7 @@ pub fn step_number_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `step` of a names row (`RowStep::Names`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_names_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -124,7 +124,7 @@ pub(crate) fn step_names_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// `step` of a property row (`RowStep::Property`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_property_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -134,7 +134,7 @@ pub fn step_property_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeri
 }
 
 /// `step` of a keyed row (`RowStep::Keyed`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_keyed_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -144,7 +144,7 @@ pub(crate) fn step_keyed_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// `step` of a generic row (`RowStep::Generic`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_generic_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

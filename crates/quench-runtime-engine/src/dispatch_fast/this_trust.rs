@@ -7,19 +7,19 @@ use crate::dispatch_fast::rewrite;
 const NOTED_SLOT_MIX: usize = 0x9E37;
 
 /// Whether a leaf of `form` runs with its receiver bound (`THIS_LEAF`, `CONTEXT_LEAF`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn leaf_binds_this(form: LeafForm) -> bool {
     quench_runtime::staged::call_leaf::binds_this(form)
 }
 
 /// The `LaneStack::noted` entry of a link address and callee function.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn noted_slot(address: usize, function: u32) -> usize {
     ((address >> 1) ^ (function as usize).wrapping_mul(NOTED_SLOT_MIX)) & (NOTED_SITE_CALLEES - 1)
 }
 
 /// The script target index a call link names, with or without `PLAIN_LINK`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn link_index(link: u16) -> usize {
     usize::from(link & !PLAIN_LINK)
 }
@@ -41,7 +41,7 @@ pub(super) const fn fill_room<const BLOCK: usize>(count: usize) -> usize {
 /// `registers` has writable storage for `fill_room::<SCRIPT_FILL_BLOCK>(count)` values, none
 /// of them live, and `fill` covers every register the activation's function reads before
 /// writing (`ResidualProgram::entry_fill`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn fill_admitted_window(registers: *mut Value, fill: usize, count: usize) {
     const _: () = assert!(WINDOW_FILL_BLOCK <= SCRIPT_FILL_BLOCK);
     if fill > WINDOW_FILL_BLOCK {
@@ -74,7 +74,7 @@ pub(super) fn entry_fill_known(function: &Function) -> u16 {
 ///
 /// # Safety
 /// `cx` is the running lane's context and `ip` a record of its view.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn record_pc(cx: *const LaneContext, ip: Ip) -> usize {
     // SAFETY: the function's contract: the view's records start at the context's base.
     unsafe { pc_in_view((*cx).base, ip) }
@@ -85,7 +85,7 @@ pub(crate) unsafe fn record_pc(cx: *const LaneContext, ip: Ip) -> usize {
 ///
 /// # Safety
 /// `ip` is a record of the view whose records start at `base`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn pc_in_view(base: Ip, ip: Ip) -> usize {
     // A record of an inlined view (N7) is at its origin's PC, whichever records `base` starts.
     if inlined_views::may_be_inlined(ip)
@@ -118,7 +118,7 @@ pub(super) fn trusted_rows() -> &'static [(LaneRow, LaneRow)] {
 /// object retires the trust for good, and every trusted row takes its checked form
 /// (`retire_this_trust`). Every lane binding of an activation's `this` makes it.
 /// `this_rows` is whether the activation's view has `this` sites (`LaneView::this_rows`), `true` where it is not known.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn note_lane_this(vm: &Vm, this: Value, this_rows: impl FnOnce() -> bool) {
     if this.direct_object_index().is_none()
         && vm.lane.this_trust.get() != THIS_RETIRED
@@ -169,7 +169,7 @@ pub(super) fn script_call_targets(policy: quench_runtime::MemoryPolicy) -> usize
 /// Drops the entries of `held` that activations from index `depth` on own. Activations push
 /// their entries innermost last, so the owners ascend and those entries are a suffix: the
 /// common case, none, is one comparison.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn drop_owned_entries<T>(held: &mut Vec<(usize, T)>, depth: usize) {
     if held.last().is_some_and(|(owner, _)| *owner >= depth) {
         let first = held.partition_point(|(owner, _)| *owner < depth);

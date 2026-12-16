@@ -44,7 +44,7 @@ pub use plain_frames::{PlainCaller, PlainHeader, pop_plain, push_plain_at};
 /// the plain activations' words at `plain` (`frame::PLAIN_*_AT`) count it and name its window
 /// and program. One row for the interpreter, the b-jit's direct calls and the u-jit's. The
 /// tier moves the values' top past the window itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn push_plain<S: Stage>(
     stage: &mut S,
     plain: S::Word,
@@ -103,7 +103,7 @@ pub enum CallOperation<W> {
 }
 
 /// Run the call-protocol `operation`; its word, or `Unresolved` where it has no row of its own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<S: Stage, C>(
     stage: &mut S,
     miss: S::Miss,
@@ -136,7 +136,7 @@ pub(crate) fn step<S: Stage, C>(
 }
 
 /// Continues where the callee register holds the identity the site was bound to.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn guard_callee<S: Stage>(
     stage: &mut S,
     held: S::Word,
@@ -149,7 +149,7 @@ pub(crate) fn guard_callee<S: Stage>(
 
 /// Continues where a construction's receiver was allocated: the plan answers the deleted marker
 /// where it declines (a due collection, a plan that does not hold).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn guard_received<S: Stage>(stage: &mut S, receiver: S::Word, miss: S::Miss) -> Option<()> {
     let built = stage.ne_imm(receiver, Value::DELETED.to_bits());
     stage.guard(built, miss)
@@ -158,7 +158,7 @@ pub fn guard_received<S: Stage>(stage: &mut S, receiver: S::Word, miss: S::Miss)
 /// Whether `bits` names an object of any direct family (`Value::is_direct_object_family`): an
 /// ordinary object, array, function, promise, iterator or collection. `object` is the test of the
 /// first, which the caller made.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn is_object_family<S: Stage>(stage: &mut S, bits: S::Word, object: S::Cond) -> S::Cond {
     let array = is_kind(stage, bits, Kind::DirectArray);
     let function = is_kind(stage, bits, Kind::DirectFunction);
@@ -176,7 +176,7 @@ fn is_object_family<S: Stage>(stage: &mut S, bits: S::Word, object: S::Cond) -> 
 /// The `this` a call binds for `receiver`. A strict callee takes any receiver as it is. A sloppy
 /// callee binds an object receiver itself and `undefined` or `null` to `global`; any other
 /// receiver (a primitive to box) leaves at `miss`, the host's to bind.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn bind_this<S: Stage>(
     stage: &mut S,
     receiver: S::Word,
@@ -193,7 +193,7 @@ pub(crate) fn bind_this<S: Stage>(
 
 /// `bind_this` with the global a sloppy callee binds made by `global` where the binding needs it: a
 /// constant, or a word the frame reads (`CallFrame::call_global`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
     stage: &mut S,
     receiver: S::Word,
@@ -221,13 +221,13 @@ pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
 concrete_projection!(
     /// `bind_this` on machine words for the interpreter's own binding of a sloppy callee's `this`:
     /// the same row the native tiers emit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_bind_this(receiver: u64, global: u64 as Some(global)) -> Option<u64> => bind_this, with ((),)
 );
 
 /// The callee's window at `top`: parameter `k` lives in register `k` of a plain activation, so
 /// the `argc` arguments at `source` fill its first registers and the rest start undefined.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn fill_window<S: Stage>(
     stage: &mut S,
     top: S::Word,
@@ -250,7 +250,7 @@ pub(crate) fn fill_window<S: Stage>(
 /// The callee's window at `top` of any call form: the `prefix` words a bound function binds
 /// (constants of the plan), then the `passed` arguments, the rest undefined. One row for the
 /// register window, the register list and the bound prefix.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_call<S: Stage>(
     stage: &mut S,
     top: S::Word,
@@ -272,7 +272,7 @@ pub struct WindowContext<W> {
 }
 
 /// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn context_at(word: usize) -> i32 {
     -((word * frame::VALUE_WORD_BYTES) as i32)
 }
@@ -281,7 +281,7 @@ pub(crate) const fn context_at(word: usize) -> i32 {
 /// `frame::CONTEXT_THIS`, `CONTEXT_ENV` and `CONTEXT_CAPTURE` below its register 0. Writes those
 /// three `Region::Frame` words. Every entered window's context is this row (a keeping, callback,
 /// environment or construct window).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write_context<S: Stage>(stage: &mut S, window: S::Word, context: WindowContext<S::Word>) {
     let at = Region::Frame.mutable();
     stage.store_u64(at, window, context_at(frame::CONTEXT_THIS), context.this);
@@ -293,7 +293,7 @@ pub fn write_context<S: Stage>(stage: &mut S, window: S::Word, context: WindowCo
 /// there is one (a forwarding constructor yields its receiver whatever the initializer
 /// returned), else the callee's `value`. Any status but `returned` leaves at `miss`, where the
 /// tier tells a callee that never entered from one that left.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_call<S: Stage>(
     stage: &mut S,
     status: S::Word,
@@ -319,7 +319,7 @@ pub struct LaneTops<W> {
 }
 
 /// The lane's state addresses, from the dispatch payload.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word> {
     let values_at = stage.load_u64(
         Region::Dispatch.mutable(),
@@ -340,7 +340,7 @@ pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word>
 }
 
 /// Moves the plain frames to `depth`, with the innermost window at `registers` (`PlainFrames`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn set_plain<S: Stage>(stage: &mut S, plain_at: S::Word, depth: S::Word, registers: S::Word) {
     stage.store_u64(
         Region::Payload.mutable(),
@@ -368,7 +368,7 @@ pub struct BodyHeader<W> {
 
 /// Writes a body frame's header at `window`: each word at its `frame::CONTEXT_*` index counted down from
 /// register 0. The receiver and captures words are the caller's to write (`CONTEXT_THIS`, `CONTEXT_BODY`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHeader<S::Word>) {
     use super::frame::{
         CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS, CONTEXT_PACKED,
@@ -409,7 +409,7 @@ pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHe
 /// Records `pc`, the record a raised exception unwinds from or a retired caller resumes after its call, in the
 /// dispatch payload (`JS_STEP_RETURNED_PC`) for the lane to read: the two statuses never leave together.
 #[cfg(stencil_build)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
     stage.store_u64(
         Region::Dispatch.mutable(),
@@ -422,7 +422,7 @@ fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
 /// The (status, word) a call row leaves the lane with by `leave` at the call `pc`
 /// (`crate::layout::call_record::Leave`): a raise or a retirement records `pc` first.
 #[cfg(stencil_build)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_leave_of<S: Stage>(
     stage: &mut S,
     leave: crate::layout::call_record::Leave,

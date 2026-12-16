@@ -78,7 +78,7 @@ impl LaneStack {
 
     /// The iterators a resumed generator's loops left open, now the loops of the activation at
     /// `depth` (`LaneStack::iterators`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn restore_iterators(
         &mut self,
         depth: usize,
@@ -92,7 +92,7 @@ impl LaneStack {
 }
 
 /// Whether the running activation is a generator over its record's register file.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn running_generator(vm: &Vm) -> bool {
     vm.lane_stack
         .top_frame()
@@ -217,7 +217,7 @@ fn admit_resume_depth(vm: &mut Vm) -> Option<usize> {
 /// effect, where the lane has no room or no view for it. Inlined into each caller, a for-of
 /// step's above all (the general step), so a step makes one call. `entering` says whether the
 /// frame resumes (its resume stub runs) or raises at its suspension (`Entering::Raises`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn resume_generator_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -311,7 +311,7 @@ fn generator_entry(plan: WindowPlan, frame: &FrameRecord) -> PreparedEntry {
 /// `Vm::generator_record_mut` keeps for the next lookups (`LaneStack::last_generator`).
 /// SAFETY of the result: the generator's cell keeps its record, and the record its frame, boxed:
 /// nothing moves or frees either before the resume.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn resumable_generator_frame(
     vm: &mut Vm,
     generator: Value,
@@ -354,7 +354,7 @@ struct GeneratorWindow {
 
 /// Pushes `window`'s activation as the lane's innermost, at `depth` below the call record at `ip` of
 /// the running function with registers `r`, and resumes the frame's loops and scope chain as its own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn push_generator_window(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -385,7 +385,7 @@ fn push_generator_window(
 
 /// The activation of `window`'s generator for the call record at `ip`, made by the running
 /// function with registers `r`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn generator_activation(
     cx: *mut LaneContext,
     r: Registers,

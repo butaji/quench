@@ -9,7 +9,7 @@ use quench_runtime::staged::call::{EntryRoom, room_fits};
 
 /// Whether the lane stack takes `target`'s activation: its window's values and one activation
 /// past the count (capacity, the guest-call budget and a due collection, `LaneStack::activation_limit`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
     room_fits(
         &mut Concrete::new(),
@@ -22,7 +22,7 @@ pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> boo
 /// past them are unobservable. A leaf reads no `arguments` (`call_body_forms::keeps_frame_state`),
 /// so only a sloppy function's legacy `f.arguments` reflects them, as `() => {}` called with a
 /// logger's arguments shows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) -> Option<u16> {
     let copied =
         if quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
@@ -37,7 +37,7 @@ pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) ->
 
 /// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)):
 /// at the activation's first record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn tier_prologue_resumed(
     cx: *mut LaneContext,
     r: Registers,
@@ -134,7 +134,7 @@ pub(super) const fn body_entry_row() -> LaneRow {
 
 /// The receiver word a body is entered with: the activation's `this` (bound by `direct_call_this_in_lane`)
 /// where the body reads it (`LaneView::binds_this`), else `DELETED`, at which its `LoadThis` leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn entry_receiver_in_lane(cx: *mut LaneContext, binds_this: bool) -> Value {
     // SAFETY: the context is the running activation's, or the leaf's callee.
     if binds_this {
@@ -149,7 +149,7 @@ pub(super) fn entry_receiver_in_lane(cx: *mut LaneContext, binds_this: bool) -> 
 /// the activation (no leave to resolve, no frame to materialize), any other leave resumes
 /// where it names (`body_left_in_lane`); `started` is the audit's clock for this entry, read once
 /// the run's leave is resolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn body_concluded_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -179,13 +179,13 @@ pub(super) fn body_concluded_in_lane(
 }
 
 /// Where the lane continues after a lane body's resolved leave `resumed`, which left at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn body_resumed_in_lane(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> Resumed {
     Executor::at(cx, ip).resume(resumed, returned_in_lane)
 }
 
 /// `lane_return_value!` as the resumption it continues at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn returned_in_lane(cx: *mut LaneContext, record: Ip, value: Value) -> Resumed {
     complete_plain_activation_in_lane::<NOT_LEAF>(cx, value)
         .unwrap_or_else(|| return_value_general_in_lane(cx, record, value))
@@ -224,7 +224,7 @@ fn js_tier_enter_in_lane(cx: *mut LaneContext, own: Option<&LaneView>, function:
 }
 
 /// The room `room` names past `pending` activations, as the lane stack's words (`room_admits_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn lane_room_in_lane(
     cx: *mut LaneContext,
     room: LaneRecoverySpace,
@@ -239,7 +239,7 @@ pub(super) fn lane_room_in_lane(
 
 /// The words of the entry of `target`'s published body `method` over the lane stack's top, passed the
 /// `argc` values at `passed` and called from `ip` in the caller's registers `r` with receiver `this`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn body_entry_words(
     cx: *mut LaneContext,
     r: Registers,
@@ -298,7 +298,7 @@ fn callee_context_words(target: &ScriptCallTarget, this: Value) -> LeafContext<u
 /// staged row `body_entry` on the lane's words: the window's registers and arguments, the leaf call's
 /// words, and the stack's top past the window. Returns the window and the receiver's bits, as the row
 /// computes them; `None`, changing nothing, where the stack's room does not admit the body.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_body_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -326,7 +326,7 @@ pub(super) fn enter_body_in_lane(
 /// The receiver a body entered with the row's `receiver` bits runs with: the row's `body_this`, except
 /// that a marked receiver a body binding `this` reads from the frame (`this_in_lane`), as
 /// `entry_receiver_in_lane` reads it. Requires the context to run in the window (`cx.registers`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn entered_receiver_in_lane(cx: *mut LaneContext, binds_this: bool, receiver: u64) -> Value {
     let receiver = Value::from_bits(receiver);
     if binds_this && receiver.is_deleted() {

@@ -34,7 +34,7 @@ script_handler! {
 /// `cx` is the running lane's context; `target` is the running program's leaf of form `LEAF`,
 /// cached, whose parameters take the `argc` values its window copies and whose activation's room
 /// the stack holds; `this` is the receiver its form binds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -118,7 +118,7 @@ pub(super) fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
 /// binding but a sloppy function's, and its of an object in the direct record table, `null`
 /// or `undefined`, the commonest receiver of a plain call, tested first.
 /// The staged row (`call_leaf::guard_receiver_binds`) on machine words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn binds_directly_in_lane(target: &ScriptCallTarget, receiver: Value) -> bool {
     quench_runtime::staged::call_leaf::guard_receiver_binds(
         &mut quench_runtime::staged::Concrete::new(),
@@ -139,7 +139,7 @@ pub(crate) struct AdmittedWindow {
 }
 
 impl AdmittedWindow {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of(target: &ScriptCallTarget, passed: *const Value, argc: u16) -> Self {
         Self {
             fill: usize::from(target.fill),
@@ -151,7 +151,7 @@ impl AdmittedWindow {
 }
 
 impl LeafWindow<Concrete<Arenas>> for AdmittedWindow {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fill(&mut self, _: &mut Concrete<Arenas>, window: u64) {
         let registers = std::ptr::with_exposed_provenance_mut(window as usize);
         // SAFETY: `lane_enter_leaf`'s contract: the window holds the target's admitted room.
@@ -184,7 +184,7 @@ pub(crate) struct LeafEntryArgs<'a> {
 /// # Safety
 /// `cx` is the running lane's context; `window` is the callee's window, with its context words below
 /// it and the target's admitted room past it, and the program store keeps the target's view alive.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     mut window_fill: F,
@@ -288,7 +288,7 @@ fn leaf_context_of(
 /// The return of the running leaf with `value` (`LaneContext::leaf`): the caller's registers,
 /// records and context again, and the call's result in its register, as the plain
 /// activation's return makes them (`call_return::step_activation_return_of`). `None` while no leaf runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_leaf_in_lane(
     cx: *mut LaneContext,
     value: Value,
@@ -307,7 +307,7 @@ pub(crate) fn complete_leaf_in_lane(
 /// as one op: it makes no call, so a returning handler keeps no frame. `None`, which changes
 /// nothing, where no leaf runs or the leaf crosses programs (`caller_program`), which
 /// `complete_leaf_in_lane` completes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lane_return_leaf_header(
     cx: *mut LaneContext,
     value: Value,
@@ -324,7 +324,7 @@ pub(crate) fn lane_return_leaf_header(
 /// leaf's caller, its call word cleared and `value` in the call's result register; the
 /// context's registers and records the caller's again, and where it continues past the call.
 /// `None`, which changes nothing, while no leaf runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Option<(Registers, Ip)> {
     // SAFETY: the running lane's context.
     let leaf = unsafe { std::ptr::addr_of_mut!((*cx).leaf) };
@@ -357,7 +357,7 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
 /// what observes activations or frames (the lane's exit, a getter's activation, an operation
 /// made in place), a leaf is the activation its call would have pushed. Its records reach
 /// nothing else that does (`leaf_body`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn materialize_running_leaf_in_lane(cx: *mut LaneContext) {
     if !unsafe { (*cx).leaf.call }.is_null() {
         super::script_call_rows::materialize_leaf_in_lane(cx);

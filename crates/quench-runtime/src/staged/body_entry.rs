@@ -43,7 +43,7 @@ pub struct BodyEntered<W> {
 /// window's registers are filled and its arguments copied, the leaf is made the running call, and the
 /// receiver is the body's `this` (`body_this`). The stack's top moves past the window's registers and
 /// context words, which the caller sets.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn body_entry<S: Stage>(
     stage: &mut S,
     entry: BodyEntry<S::Word, S::Cond>,

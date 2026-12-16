@@ -77,7 +77,7 @@ fn keeps_absent_kinds(left: Held, right: Held, absent_equal: bool) -> bool {
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), for the flags of its row: the
 /// instance those flags name (`statically_equal`).
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -96,7 +96,7 @@ pub(super) fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`. A pair of numbers is
 /// decided here; the other facts go out of line (`statically_equal_otherwise`).
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,

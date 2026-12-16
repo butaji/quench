@@ -106,13 +106,13 @@ pub trait WasmInstance: WasmStage {
 
 /// `global.get`: the word of the global bound at `slot`, as its storage holds it. Every tier's
 /// global read is this rule over its own stage.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn global_get<S: WasmInstance>(stage: &mut S, slot: u32, storage: Storage) -> S::Word {
     stage.global_load(slot, storage)
 }
 
 /// `global.set`: `value` into the global bound at `slot`, narrowed by its storage.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn global_set<S: WasmInstance>(stage: &mut S, slot: u32, storage: Storage, value: S::Word) {
     stage.global_store(slot, storage, value);
 }
@@ -128,7 +128,7 @@ pub(crate) trait WasmBindings: WasmStage {
 /// `binding`: the word of the instance field at environment slot `slot`. A slot with no field
 /// is `None`, which the caller leaves for the general path to raise.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn binding_get<S: WasmBindings>(stage: &mut S, slot: u32) -> Option<S::Word> {
     stage.binding_word(slot)
 }

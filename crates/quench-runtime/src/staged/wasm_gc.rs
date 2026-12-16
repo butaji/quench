@@ -325,7 +325,7 @@ const fn read_signed(access: GcFieldAccess) -> Option<bool> {
 /// (`GcStep::of`), or an instance read, which names a function of the running instance (an
 /// indirect call's target, `ref.func`).
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn gc_value_op(op: Op) -> bool {
     GcStep::of(op).is_some()
         || matches!(
@@ -336,7 +336,7 @@ pub const fn gc_value_op(op: Op) -> bool {
 
 impl GcStep {
     /// The step of `op`, `None` for an opcode that is no GC value operation (a call target is none).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of(op: Op) -> Option<Self> {
         wasm_gc_table!(wasm_gc_step_of op)
     }
@@ -390,7 +390,7 @@ impl GcStep {
 
     /// The aggregate and the access of a field step (`struct.get`/`set`, `array.get`/`set`), `None`
     /// for any other step. Inlined, so a row of one opcode folds its step to the one arm.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn field(self) -> Option<(Aggregate, GcFieldAccess)> {
         Some(match self {
             Self::StructGet { signed } => (Aggregate::Struct, read_access(signed)),

@@ -114,7 +114,7 @@ pub(crate) trait WasmException: MachineStage {
 }
 
 /// The flag of the negation of `flag`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn negated<S: MachineStage>(stage: &mut S, flag: S::Word) -> S::Word {
     stage.operate_unary(Unary::EqualZero, Width::I32, flag)
 }

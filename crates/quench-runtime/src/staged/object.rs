@@ -83,7 +83,7 @@ pub enum Form {
 impl Form {
     /// The form a site's observed storage and its shape's length leave possible: only a shape
     /// that fits the payload word can be packed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn of(storage: Option<PlainPropertyStorage>, storage_len: usize) -> Self {
         match storage {
             Some(PlainPropertyStorage::PackedInline) => Self::Packed,
@@ -136,7 +136,7 @@ pub struct Layout<W, C> {
 
 /// The address of the table entry of the record's layout (`heap::layouts`), which holds its
 /// header words: the layout id is the one word of them the record keeps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn layout_entry<S: ArenaStage>(
     stage: &mut S,
     at: super::region::Access,
@@ -147,7 +147,7 @@ pub(crate) fn layout_entry<S: ArenaStage>(
 
 /// The record's header word at `offset` in its layout's entry (`OBJECT.meta_offset`,
 /// `OBJECT.auxiliary_offset`), its layout id read as `at`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn header_u32<S: ArenaStage>(
     stage: &mut S,
     at: super::region::Access,
@@ -159,7 +159,7 @@ pub(crate) fn header_u32<S: ArenaStage>(
 }
 
 /// The record's inline-storage flag (`Object::meta`), true where its values are inline.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn inline_storage<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Cond {
     let meta = header_u32(
         stage,
@@ -172,14 +172,14 @@ pub fn inline_storage<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Cond 
 }
 
 /// Whether an object's payload word points at its extras (`Object::payload`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn has_extras<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
     let tag = stage.and_imm(payload, OBJECT.extras_tag_mask);
     stage.eq_imm(tag, OBJECT.extras_tag)
 }
 
 /// Whether an object's payload word holds plain storage, no extras: `has_extras` negated.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn plain_payload<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
     let tag = stage.and_imm(payload, OBJECT.extras_tag_mask);
     stage.ne_imm(tag, OBJECT.extras_tag)
@@ -187,21 +187,21 @@ pub fn plain_payload<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
 
 /// The extras record an object's payload word names, once `has_extras` holds: the extras arena's
 /// base plus the record id's low half times the record size (`staged::object_extras`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn extras_record<S: ArenaStage>(stage: &mut S, payload: S::Word) -> S::Word {
     id_of_bits::<_, ExtrasRecords>(stage, payload).resolve(stage)
 }
 
 /// The record's exact shape as every cache records it (`Object::exact_shape`): its auxiliary
 /// word without the storage-form bits (`storage_form`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn exact_shape<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     let word = aux_word(stage, record);
     recorded_shape(stage, word)
 }
 
 /// The record's whole auxiliary word: its shape and storage-form bits (`recorded_shape`, `storage_form`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn aux_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     header_u32(
         stage,
@@ -212,7 +212,7 @@ pub(crate) fn aux_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word
 }
 
 /// `exact_shape` of an auxiliary word already loaded.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
     stage.and_imm(word, u64::from(!super::ic_read::UNSHAPED_BITS))
 }
@@ -221,14 +221,14 @@ pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word 
 /// the auxiliary word `word` loaded from a record. Every writer of the header's inline flag or
 /// the payload's extras tag keeps these bits current (`Object::storage_form`), so a record's
 /// word answers `inline_storage` and `has_extras` without loading the header or the payload.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn storage_form<S: Stage>(stage: &mut S, word: S::Word, bit: u32) -> S::Cond {
     let set = stage.and_imm(word, u64::from(bit));
     stage.ne_imm(set, 0u32)
 }
 
 /// The walk's answer for `value`: a direct object's chain, `fails` for a primitive, else undecided.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn instance_answer<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -237,7 +237,7 @@ fn instance_answer<S: ArenaStage>(
     let direct = super::value::is_kind(stage, value, super::value::Kind::DirectObject);
     stage.choose(
         direct,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let id = super::value::direct_object_id(stage, value);
             let record = object_record_at(stage, id);
@@ -251,7 +251,7 @@ fn instance_answer<S: ArenaStage>(
             let answer = stage.select(holds, holding, fails);
             stage.select(decided, answer, undecided)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
             let immediate = stage.not(heap);
@@ -264,7 +264,7 @@ fn instance_answer<S: ArenaStage>(
 }
 
 /// The address of object record `id`, resolved through the object arena's family.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn object_record_at<S: ArenaStage>(stage: &mut S, id: S::Word) -> S::Word {
     id_of_index::<_, ObjectRecords>(id).resolve(stage)
 }
@@ -272,7 +272,7 @@ pub fn object_record_at<S: ArenaStage>(stage: &mut S, id: S::Word) -> S::Word {
 /// The id and address of the object record the direct object reference `bits` names; `miss` for
 /// any other word, or where the VM has no table (zero).
 /// The Cranelift projection of the same read is `ObjectRecord::prove`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn direct_object_record<S: ArenaStage>(
     stage: &mut S,
     bits: S::Word,
@@ -288,7 +288,7 @@ pub(crate) fn direct_object_record<S: ArenaStage>(
 }
 
 /// The address of the first arena value of the run starting at `start`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn arena_run<S: ArenaStage>(stage: &mut S, start: S::Word) -> S::Word {
     let masked = stage.and_imm(start, u64::from(OBJECT.storage_start_mask));
     id_of_index::<_, PropertyValues>(masked).resolve(stage)
@@ -296,7 +296,7 @@ pub(crate) fn arena_run<S: ArenaStage>(stage: &mut S, start: S::Word) -> S::Word
 
 /// The slots of a plain object in `form`: packed in its payload or a run in the arena, the
 /// inline flag decided by the stage, guarded, or left to the read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_slots<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
@@ -337,20 +337,20 @@ fn plain_slots<S: ArenaStage>(
 
 /// The flat address of an `Either` object's slots: the arena run where `inline` is false, `0` (unused)
 /// where the values are inline.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn either_flat<S: ArenaStage>(stage: &mut S, payload: S::Word, inline: S::Cond) -> S::Word {
     stage.choose(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| arena_run(stage, payload),
     )
 }
 
 /// The slots of a plain object whose inline flag left it `flat`, or packed. A flat object's run may be
 /// narrow (`NARROW_RUN_TAG` beside its start): the interpreter reads it, a specializer leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn flat_slots<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
@@ -373,7 +373,7 @@ fn flat_slots<S: ArenaStage>(
 /// Whether no reader in the dependency registry holds the values of the record at `record`,
 /// whose payload a guard proved an extras word: its extras' element facts lack
 /// `OBSERVED_VALUES_FACT` (`Object::observes_value_writes`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn values_unobserved<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Cond {
     let payload = payload_word(stage, record);
     let extras = extras_record(stage, payload);
@@ -387,7 +387,7 @@ pub(crate) fn values_unobserved<S: ArenaStage>(stage: &mut S, record: S::Word) -
 }
 
 /// The payload word of the record at `record` (`Object::payload`), read where a layout needs it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn payload_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     stage.load_u64(
         Region::Payload.mutable(),
@@ -398,7 +398,7 @@ fn payload_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 
 /// The address of value zero of the wide run a plain object's `payload` word names outside
 /// inline storage: `None` (leaving at `miss`) for a narrow run, whose words are halves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn flat_run<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
@@ -411,7 +411,7 @@ pub(crate) fn flat_run<S: ArenaStage>(
 }
 
 /// Whether a plain object's payload word, outside inline storage, names a narrow run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn narrow_run<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
     let tag = stage.and_imm(payload, OBJECT.narrow_run_tag);
     stage.ne_imm(tag, 0u32)

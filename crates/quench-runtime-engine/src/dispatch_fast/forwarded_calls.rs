@@ -190,7 +190,7 @@ pub(super) fn forwarded_binding_in_lane<'a>(
 /// memo slot links the callee's cache entry, as an array callback method's call links its
 /// callback's (`callback_target_in_lane`): the link, tested first, skips the set's hash and the
 /// cross-program and environment lookups for a callee the running program activates.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn forwarded_target_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -270,7 +270,7 @@ fn cross_or_own_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<Sc
 /// window (a forwarded or applied call's, a getter's none): a callee that keeps no passed
 /// values (`ScriptCallTarget::forwards`) and is passed at most its parameters, or drops the
 /// rest, takes the plain call's push (`activate_in_lane`); any other, a keeping activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
     cx: *mut LaneContext,
     r: Registers,
@@ -390,7 +390,7 @@ fn returning_native_in_place(
 
 /// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which
 /// its caller completes (`native_complete_in_lane`); `Err` where the call went on otherwise.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn native_call_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,

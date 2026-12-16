@@ -10,7 +10,7 @@ use super::*;
 /// `cx` is the running lane's context and `r` its register file. Called directly by a literal row's frame
 /// (`LaneFrame` in `MODE_LITERAL`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
 /// row builds, so the call inlines and each handler keeps only its allocation's arm.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn allocation_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -34,7 +34,7 @@ pub(crate) unsafe fn allocation_in_lane(
 }
 
 /// The object, closure, template and concatenation allocations of `allocation_in_lane`'s other arms.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn lane_object_allocation(
     cx: *mut LaneContext,
     r: Registers,
@@ -58,7 +58,7 @@ unsafe fn lane_object_allocation(
 
 /// A regexp literal of `site`: its fresh object, or, with a `callee` register, the argument form that
 /// `regexp_argument_value_in_lane` reads from the callee's value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn regexp_allocation(
     cx: *mut LaneContext,
     r: Registers,
@@ -76,7 +76,7 @@ fn regexp_allocation(
 ///
 /// # Safety
 /// `cx` is the running lane's context (`LaneFrame::define_element`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn define_element_in_lane(
     cx: *mut LaneContext,
     array: u64,
@@ -97,7 +97,7 @@ pub(super) unsafe fn define_element_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context. The values stay put for the row's step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn kept_values(cx: *mut LaneContext) -> Option<(u16, *const Value)> {
     // A running leaf's registers are neither its caller's frame's nor the innermost
     // activation's, which is its caller's.
@@ -130,7 +130,7 @@ pub(super) unsafe fn kept_values(cx: *mut LaneContext) -> Option<(u16, *const Va
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn constant_fields_value(
     cx: *mut LaneContext,
     receiver: Value,
@@ -145,7 +145,7 @@ pub(super) unsafe fn constant_fields_value(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn name_value_in_lane(
     cx: *mut LaneContext,
     read: NameRead,

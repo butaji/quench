@@ -82,17 +82,17 @@ scalar_stage!(Concrete =>
 );
 
 impl WasmTable for ConcreteTable<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
         range_past(self.elements.len(), index, extent)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn element_signature(&mut self, index: u64) -> u64 {
         self.targets[index as usize].signature.word()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_element(&mut self, index: u64) -> u64 {
         self.elements[index as usize].to_bits()
     }
@@ -105,12 +105,12 @@ impl WasmTable for ConcreteTable<'_> {
     }
 
     /// Equal ids are equivalent types; the closure knows the expected type, which it closes over.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn signature_accepts(&mut self, reference: u64, signature: u64, expected: u64) -> u64 {
         u64::from(signature == expected || (self.related)(Value::from_bits(reference)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn unless_equal(
         &mut self,
         signature: u64,
@@ -128,12 +128,12 @@ impl WasmTable for ConcreteTable<'_> {
 impl WasmTableBulk for ConcreteTableBulk<'_> {
     type Row = TableTarget;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
         range_past(self.table.values.len(), index, extent)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn source_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
         let length = match &self.source {
             TableSource::Own => self.table.values.len(),
@@ -143,23 +143,23 @@ impl WasmTableBulk for ConcreteTableBulk<'_> {
         range_past(length, index, extent)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_length(&mut self) -> u64 {
         self.table.values.len() as u64
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_limit(&mut self) -> u64 {
         self.table.maximum.unwrap_or(self.index_limit)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_fill(&mut self, output: u64, value: u64, row: TableTarget, length: u64) {
         let range = output as usize..(output + length) as usize;
         self.table.fill(range, Value::from_bits(value), row);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_transfer(&mut self, output: u64, input: u64, length: u64) {
         let output = output as usize;
         let input = input as usize..(input + length) as usize;
@@ -176,7 +176,7 @@ impl WasmTableBulk for ConcreteTableBulk<'_> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table_resize(&mut self, allowed: u64, length: u64, value: u64, row: TableTarget) -> u64 {
         if allowed == 0 {
             return 0;
@@ -189,19 +189,19 @@ impl WasmTableBulk for ConcreteTableBulk<'_> {
 }
 
 impl WasmInstance for ConcreteInstance<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_load(&mut self, slot: u32, storage: Storage) -> u64 {
         storage.narrow(self.globals[slot as usize])
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn global_store(&mut self, slot: u32, storage: Storage, value: u64) {
         self.globals[slot as usize] = storage.narrow(value);
     }
 }
 
 /// The bytes of the checked `access` at `index + offset`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn access_bytes(access: Access, index: u64, offset: u32) -> std::ops::Range<usize> {
     let start = (index + u64::from(offset)) as usize;
     start..start + access.bytes
@@ -209,7 +209,7 @@ fn access_bytes(access: Access, index: u64, offset: u32) -> std::ops::Range<usiz
 
 /// The word of the checked `access` at `index + offset`: the bytes little-endian, sign-extended
 /// where a narrow load asks, in the width of the access's type.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_word(memory: &[u8], access: Access, index: u64, offset: u32) -> u64 {
     let mut word = [0u8; size_of::<u64>()];
     word[..access.bytes].copy_from_slice(&memory[access_bytes(access, index, offset)]);
@@ -217,14 +217,14 @@ fn load_word(memory: &[u8], access: Access, index: u64, offset: u32) -> u64 {
 }
 
 /// Writes the low bytes of `value` as the checked `access` at `index + offset`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_word(memory: &mut [u8], access: Access, index: u64, offset: u32, value: u64) {
     let bytes = &value.to_le_bytes()[..access.bytes];
     memory[access_bytes(access, index, offset)].copy_from_slice(bytes);
 }
 
 /// The v128 at the checked `index + offset`, little-endian.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_vector_word(memory: &[u8], index: u64, offset: u32) -> u128 {
     let mut word = [0u8; V128_BYTES];
     word.copy_from_slice(&memory[access_bytes(Access::VECTOR, index, offset)]);
@@ -232,14 +232,14 @@ fn load_vector_word(memory: &[u8], index: u64, offset: u32) -> u128 {
 }
 
 /// Writes the v128 `value` at the checked `index + offset`, little-endian.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_vector_word(memory: &mut [u8], index: u64, offset: u32, value: u128) {
     memory[access_bytes(Access::VECTOR, index, offset)].copy_from_slice(&value.to_le_bytes());
 }
 
 /// The flag that `extent` units from `index` pass the end of `length` units: the shared range
 /// check of memories, tables and bulk operations.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn range_past(length: usize, index: u64, extent: u64) -> u64 {
     let inside =
         usize::try_from(extent).is_ok_and(|extent| checked_range(index, extent, length).is_ok());
@@ -256,7 +256,7 @@ macro_rules! readable_memory {
                 false
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn memory_length(&mut self) -> u64 {
                 self.memory.len() as u64
             }
@@ -267,17 +267,17 @@ macro_rules! readable_memory {
                 address
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn memory_load(&mut self, access: Access, index: u64, offset: u32) -> u64 {
                 load_word(self.memory, access, index, offset)
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn memory_load_vector(&mut self, index: u64, offset: u32) -> u128 {
                 load_vector_word(self.memory, index, offset)
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
                 range_past(self.memory.len(), index, extent)
             }
@@ -289,12 +289,12 @@ macro_rules! readable_memory {
 macro_rules! writable_memory {
     ($($stage:ty),+) => {$(
         impl WasmMemoryWrite for $stage {
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn memory_store(&mut self, access: Access, index: u64, offset: u32, value: u64) {
                 store_word(self.memory, access, index, offset, value);
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn memory_store_vector(&mut self, index: u64, offset: u32, value: u128) {
                 store_vector_word(self.memory, index, offset, value);
             }
@@ -321,17 +321,17 @@ scalar_stage!(Concrete => ConcretePair<'_>);
 
 #[cfg(not(stencil_build))]
 impl WasmMemoryPair for ConcretePair<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn source_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
         range_past(self.source.len(), index, extent)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn destination_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
         range_past(self.destination.len(), index, extent)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn memory_transfer(&mut self, destination: u64, source: u64, length: u64) {
         if length == 0 {
             return;

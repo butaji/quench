@@ -150,7 +150,7 @@ pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
 
 /// The first local of an environment window's run: the window record's base, past its environment and slot
 /// words (`WINDOW_LOCALS`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn window_locals(r: Registers, i: &LaneInstruction) -> *mut Value {
     let base = usize::from(quench_runtime::staged::window_base(i.imm()))
         + usize::from(crate::dispatch_fast::WINDOW_LOCALS);
@@ -159,7 +159,7 @@ fn window_locals(r: Registers, i: &LaneInstruction) -> *mut Value {
 
 /// The first local of a Wasm activation the lane runs in its window, which holds its locals after its
 /// registers (`fill_callee_window`). `None` in any other program, or where no lane activation runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn wasm_window_locals(cx: *mut LaneContext, r: Registers) -> Option<*mut Value> {
     // SAFETY: the context's program outlives the lane run.
     if unsafe { (*(*cx).code).kind } != quench_runtime::bytecode::ProgramKind::Wasm {
@@ -174,7 +174,7 @@ fn wasm_window_locals(cx: *mut LaneContext, r: Registers) -> Option<*mut Value> 
 }
 
 /// The frame's live locals of an env-free activation, which a root body's frame does not hold.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn frame_local_slots<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -192,7 +192,7 @@ fn frame_local_slots<const ACC: u8>(
 /// A keeping activation's `arguments` binding is answered by the Vm (`kept_arguments_binding`) whatever the
 /// frame's locals hold, so the row needs no locals or window of its own: where the Vm declines it, the row
 /// leaves to its miss, as the slot's read would.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn kept_arguments_frame<const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,

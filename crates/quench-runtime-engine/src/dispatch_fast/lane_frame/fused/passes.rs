@@ -79,7 +79,7 @@ fn install(
 /// First byte above the raw link mask. Zero requests dynamic feedback.
 const STORE_SHIFT: u32 = quench_runtime::staged::RAW_SHIFT + u8::BITS;
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn stored_kind(mode: u64) -> Option<OperandKinds> {
     let kind = OperandKinds((mode >> STORE_SHIFT) as u8);
     (kind != OperandKinds::NONE).then_some(kind)

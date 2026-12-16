@@ -11,7 +11,7 @@ pub const WIDE_UNIT_BYTES: u64 = 2;
 
 /// The code unit at `index` of the flat string whose units start at `units`: two bytes a unit where `wide`, else one
 /// byte (a narrow string's unit, zero-extended). The caller proves `index` inside the string.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn code_unit<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -29,7 +29,7 @@ pub(crate) fn code_unit<S: Stage>(
 
 /// The wide code unit at the int32 `index` (non-negative and inside by its fact) of the units at `units`, as an
 /// int32: a borrowed line's unit, whose units are wide (`quench::aot`'s standard input lines).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn wide_unit<S: Stage + MachineScalar>(
     stage: &mut S,
     units: <S as Machine>::Word,
@@ -43,7 +43,7 @@ pub fn wide_unit<S: Stage + MachineScalar>(
 /// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN where `index` lies outside
 /// them (`String.prototype.charCodeAt` where no fact proves the index inside): the read takes unit 0 there, so it stays
 /// inside the units.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn unit_or_nan<S: Stage + MachineScalar>(
     stage: &mut S,
     units: <S as Machine>::Word,
@@ -61,7 +61,7 @@ pub fn unit_or_nan<S: Stage + MachineScalar>(
 
 /// The bytes of the ASCII string of `length` bytes at `bytes` past its first `start`: none where `start` lies past them
 /// (`String.prototype.substr(start)`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn suffix<S: Stage + MachineScalar>(
     stage: &mut S,
     (bytes, length): (<S as Machine>::Word, <S as Machine>::Word),
@@ -76,7 +76,7 @@ pub fn suffix<S: Stage + MachineScalar>(
 
 /// The address of record `index` of the `count` records of `1 << shift` bytes from `records`, `outside` where the int32
 /// `index` lies outside them (`String.prototype.charAt` of a text the build holds: each record a one-unit string).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn record_or<S: Stage + MachineScalar>(
     stage: &mut S,
     records: <S as Machine>::Word,

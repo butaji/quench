@@ -62,7 +62,7 @@ impl<W: Copy> Int32<W> {
         Proved::new_proved(word)
     }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn guard<S: NumericStage<Word = W>>(
         stage: &mut S,
         tagged: W,
@@ -74,12 +74,12 @@ impl<W: Copy> Int32<W> {
         Some(Proved::new_proved(stage.narrow(tagged)))
     }
     /// The int32 constant `value`, folded into `stage`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: i32) -> Self {
         Proved::new_proved(stage.i32_constant(value))
     }
     /// ToInt32 of a proved binary64 by the stage's own conversion (`NumericStage::to_int32`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn truncating<S: NumericStage<Word = W>>(
         stage: &mut S,
         number: Float64<W>,
@@ -102,7 +102,7 @@ impl<W: Copy> Float64<W> {
         Proved::new_proved(word)
     }
     /// The binary64's word, moved out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn into_word(self) -> W {
         self.0
     }
@@ -110,7 +110,7 @@ impl<W: Copy> Float64<W> {
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
     /// by the shifted tag field, or (`NumericStage::ORDERED_FIRST`) by the word read as a binary64
     /// being ordered, which only a double's bits are, the NaN space's words then sorted by tag.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn guard<S: NumericStage<Word = W>>(
         stage: &mut S,
         tagged: W,
@@ -124,9 +124,9 @@ impl<W: Copy> Float64<W> {
         stage
             .choose_leaving(
                 double,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| Some(stage.f64_from_bits(tagged)),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     stage.guard(int, miss)?;
                     let low = stage.narrow(tagged);
@@ -136,7 +136,7 @@ impl<W: Copy> Float64<W> {
             .map(Proved::new_proved)
     }
     /// The binary64 constant `value`, folded into `stage`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: f64) -> Self {
         Proved::new_proved(stage.f64_constant(value))
     }
@@ -146,7 +146,7 @@ impl<W: Copy> Proved<W, tag::Int32> {
     /// ToInt32 of a tagged word, as a bitwise operator reads it: an int-tagged word is its int32,
     /// a Boolean its 0 or 1 (`(a < b) | 0`: `true`'s word is `false`'s with the low bit set), `undefined` and
     /// `null` 0, a Number truncates (`NumericStage::to_int32`), and any other word leaves at `miss`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn guard_truncating<S: NumericStage<Word = W>>(
         stage: &mut S,
         tagged: W,
@@ -160,16 +160,16 @@ impl<W: Copy> Proved<W, tag::Int32> {
         stage
             .choose_leaving(
                 int,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| Some(stage.narrow(tagged)),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     let boolean = super::value::is_kind(stage, tagged, super::value::Kind::Boolean);
                     stage.choose_leaving(
                         boolean,
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         |stage| Self::truncating_bit(stage, tagged),
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         |stage| {
                             let (undefined, null) = (
                                 super::value::is_kind(stage, tagged, super::value::Kind::Undefined),
@@ -189,7 +189,7 @@ impl<W: Copy> Float64<W> {
     /// The binary64 of the word a held Number token proved (a pinned double a spill wrote canonical): an
     /// int-tagged word widens, any other is its own double. The decode reads the representation only; the
     /// proof is the token's, so no word leaves, unlike `guard`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn of_number<S: NumericStage<Word = W>>(stage: &mut S, fact: edge::Held<edge::Number, W>) -> Self {
         let tagged = fact.into_word();
         let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);

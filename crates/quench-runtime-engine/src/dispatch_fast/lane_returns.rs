@@ -138,7 +138,7 @@ miss_projection! { @return @raw
 }
 
 /// `return_record_in_lane` of a record whose value count is settled (`Vm::settle_return_count`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn return_counted_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     window: Registers,
@@ -223,7 +223,7 @@ pub(super) struct Retired {
 }
 
 impl LaneReturn<Live> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn live(cx: *mut LaneContext) -> Self {
         Self { cx, state: Live }
     }
@@ -236,7 +236,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
     type Value = Value;
     type Export = Option<quench_runtime::WasmType>;
     type Import = ToWasmCall;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn innermost(&mut self) -> Option<(bool, u64)> {
         let top = unsafe { vm(self.cx) }.lane_stack.top_frame()?;
         // SAFETY: the call record belongs to the caller's live view.
@@ -245,7 +245,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
             u64::from(unsafe { (*top.call()).a }),
         ))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn pop(self) -> Self::Popped {
         let frame = unsafe { vm(self.cx) }
             .lane_stack
@@ -257,7 +257,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
     fn export_result(popped: &Self::Popped) -> Option<Self::Export> {
         popped.state.frame.export_result()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter_script_caller(popped: &Self::Popped) {
         enter_program_in_lane(popped.cx, popped.state.frame.caller_program());
         unsafe {
@@ -268,7 +268,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
     fn export_value(popped: &Self::Popped, value: Value, export: Self::Export) -> Value {
         unsafe { vm(popped.cx) }.wasm_export_result(value, export)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn import(&mut self) -> ToWasmCall {
         unsafe { vm(self.cx) }
             .lane_stack
@@ -277,7 +277,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
             .payload()
             .to_wasm()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn import_value(&mut self, call: ToWasmCall, value: Value) -> Option<Value> {
         let vm = unsafe { vm(self.cx) };
         match call.result {
@@ -290,7 +290,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
                 .map(|wasm| vm.encode_wasm_value(wasm)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter_wasm_caller(call: ToWasmCall, popped: &mut Self::Popped) {
         let cx = popped.cx;
         enter_program_in_lane(cx, popped.state.frame.caller_program());
@@ -308,7 +308,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn<Live> {
     fn return_from_frame(self, ip: Ip, value: Value) -> Resumed {
         Resumed::Exit(frame_return(unsafe { vm(self.cx) }, ip, value))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn resume_caller(popped: Self::Popped, value: Value) -> Resumed {
         resume_after_call_in_lane(&popped.state.frame, popped.state.memory, value)
     }

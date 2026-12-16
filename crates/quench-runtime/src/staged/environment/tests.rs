@@ -112,7 +112,7 @@ fn iteration_copy_with_a_shared_slot() -> (EnvironmentRuns, EnvironmentRun) {
             owner,
             &[0, 1],
             crate::bytecode::Resets::listed(&[]),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |_, _| None,
         )
         .expect("a copy");

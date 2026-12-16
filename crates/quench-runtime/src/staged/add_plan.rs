@@ -39,7 +39,7 @@ pub struct AddSite {
 
 impl Transition {
     /// The staged rows' edge: the layouts, and the slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn edge(self) -> Edge<u64> {
         let [before, after] = self.layouts.map(|layout| u64::from(layout.raw()));
         Edge {
@@ -53,7 +53,7 @@ impl Transition {
     /// object has a free half below the inline count, and an arena range of `slot` values has
     /// room for one more where its capacity class says (`range_has_room`). `None` where neither
     /// form fits, so the VM's add, which allocates, is the only one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn form(self) -> Option<Form> {
         let slot = usize::from(self.slot);
         match (slot < OBJECT.inline_property_count, range_has_room(slot)) {
@@ -72,7 +72,7 @@ impl Transition {
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose exact shape's storage length is the
 /// transition's slot where the shape matches (the row proves the shape before any write).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_add_property(
     heap: &mut Heap,
     record_id: u32,
@@ -90,7 +90,7 @@ pub unsafe fn concrete_add_property(
 ///
 /// # Safety
 /// As `concrete_add_property`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_add_property_held(
     heap: &mut Heap,
     record_id: u32,
@@ -106,7 +106,7 @@ pub unsafe fn concrete_add_property_held(
 ///
 /// # Safety
 /// As `concrete_add_property`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn concrete_add<const HELD: bool>(
     heap: &mut Heap,
     record_id: u32,
@@ -138,7 +138,7 @@ unsafe fn concrete_add<const HELD: bool>(
 ///
 /// # Safety
 /// `record_id` names a live function record of `heap`, whose exact shape the row proves before any write.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_set_function_name(
     heap: &mut Heap,
     record_id: u32,

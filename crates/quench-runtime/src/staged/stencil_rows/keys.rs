@@ -6,7 +6,7 @@ use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
 /// `RequireIteratorResult` of `register`: continues where it holds an object or array record, run as its value step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_iterator_result_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -16,7 +16,7 @@ pub(crate) fn step_iterator_result_of<KIND: KindGroup, S: NumericStage + crate::
 }
 
 /// `PropertyKey` of the string in `source` into `destination`, run as its generic step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_property_key_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -34,7 +34,7 @@ pub(crate) fn step_property_key_of<KIND: KindGroup, S: NumericStage + crate::sta
 }
 
 /// `TypeofIndex` of `source` into `destination`, run as its step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_typeof_index_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -52,7 +52,7 @@ pub(crate) fn step_typeof_index_of<KIND: KindGroup, S: NumericStage + crate::sta
 }
 
 /// `TypeofString` of `source` into `destination`, run as its step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_typeof_string_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -70,7 +70,7 @@ pub(crate) fn step_typeof_string_of<KIND: KindGroup, S: NumericStage + crate::st
 }
 
 /// `TypeofTest` of `source` against the name at `index` (negated where `NEGATED`) into `destination`, run as its row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_typeof_test_of<
     KIND: KindGroup,
     const NEGATED: bool,
@@ -91,7 +91,7 @@ pub(crate) fn step_typeof_test_of<
 }
 
 /// `ForInNext` of the for-in state in `state` into `destination`, run as its names step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_for_in_next_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -104,7 +104,7 @@ pub(crate) fn step_for_in_next_of<KIND: KindGroup, S: NumericStage + crate::stag
 /// `instanceof` of a held constructor, run as the walk its row runs on the operands' words: where the
 /// constructor word `constructor` is the held identity `held`, the value word `value`'s prototype chain over
 /// `records` is walked for the link `link` and its boolean written to `destination`; `None` leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_held_instanceof_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

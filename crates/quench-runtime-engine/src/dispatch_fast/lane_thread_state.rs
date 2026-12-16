@@ -102,7 +102,7 @@ pub(crate) type Handler = extern "rust-preserve-none" fn(
 pub(super) struct TlsCell<T: Copy>(std::cell::Cell<T>);
 
 impl<T: Copy> TlsCell<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn with<R>(&self, f: impl FnOnce(&std::cell::Cell<T>) -> R) -> R {
         f(&self.0)
     }
@@ -156,7 +156,7 @@ const _: () = assert!(std::mem::align_of::<LaneInstruction>() > EXIT_TAG);
 #[quench_macros::ext(LaneRowDispatch)]
 impl quench_runtime::vm::engine_types::LaneRow {
     /// The row's handler as the lane calls it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn dispatch(self) -> Handler {
         // SAFETY: every `LaneRow` the engine builds holds a `Handler` (`lane_row!`).
         unsafe { std::mem::transmute::<*const (), Handler>(self.handler()) }

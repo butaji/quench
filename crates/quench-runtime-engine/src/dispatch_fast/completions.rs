@@ -22,7 +22,7 @@ pub(crate) use script_return::LaneScriptReturn;
 /// (`call_return::step_cross_return_of`), and any other completion, or any of these past its
 /// common form, completes as `complete_activation_in_lane` completes it. `None` when no
 /// activation runs: the running function is a VM frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_returning_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -104,7 +104,7 @@ fn common_completion_in_lane(
 /// caller's program, which a trap of another program's library leaves for. A result the
 /// target's invariants may refuse returns from the trap's frame, whose pending call checks
 /// it; a read that returns its value (`RETURN_REGISTER`) takes `complete_activation_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     // The trap's frame read where it is (no spill, one-frame-one-call.md F4).
@@ -131,7 +131,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 /// How many plain activations, innermost first from the one on `window`, return their callee's
 /// completion before one whose header returns plainly into a call that keeps it; `None` where
 /// the run ends any other way. Reads headers only.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<usize> {
     let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get();
     let stage = &mut read_stage(cx);
@@ -158,7 +158,7 @@ fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<us
 }
 
 /// The result word of the call record `call` a plain frame's header names, for the staged returns.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_destination(_: &mut Concrete<Arenas>, call: u64) -> u64 {
     // SAFETY: a plain frame's call record belongs to the caller's live view (a trampoline's header
     // names the trampoline's record, which keeps its result).
@@ -170,7 +170,7 @@ fn plain_destination(_: &mut Concrete<Arenas>, call: u64) -> u64 {
 /// where `INTO_BODY`) pops, its caller's result register takes `value`, and its window is released.
 /// `None`, which changes nothing, for any other frame: a side record's completion (`return_from_in_lane`),
 /// a returning call's chain (`return_chain_in_lane`), or a record. It makes no call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     cx: *mut LaneContext,
     window: Registers,
@@ -227,7 +227,7 @@ const PROPER_TAIL_LANE_ACTIVATIONS: usize = 64;
 /// completes with the value (`frame_return`). A host permitting proper tail calls sends
 /// a strict caller's terminal calls to the general dispatch path once the lane holds
 /// `PROPER_TAIL_LANE_ACTIVATIONS`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
     let proper = vm.profile.proper_tail_calls;
@@ -239,7 +239,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 
 /// The frame's own call record at `call` returns `value`, its callee's completion: the
 /// general loop returns it from the frame at that instruction (`Vm::returned_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
     vm.lane.completion.set(LaneCompletion::Returned(value));
     exit(context_in_lane(), LaneExit::At((call) as usize))
@@ -311,7 +311,7 @@ pub(crate) const fn select_complete_past_op(
 
 /// The completion of a `Return` record of leaf form `LEAF` in the lane: its one op from the record's
 /// `window` (`step_return_one_op_of`), else past it (`complete_past_op_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn return_record_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     window: Registers,
@@ -323,7 +323,7 @@ pub(crate) fn return_record_in_lane<const LEAF: u8>(
 }
 
 /// Where a script return continues: its caller's registers and next record, in script memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn resumed_script(cx: *mut LaneContext, (registers, next): (Registers, Ip)) -> Resumed {
     Resumed::At(
         registers,
@@ -341,7 +341,7 @@ pub(crate) fn resumed_script(cx: *mut LaneContext, (registers, next): (Registers
 /// callback's record reaches it: one that keeps its values, a gathering one, or a plain header a
 /// spill made a record (`LaneStack::spill_plain`). A callback still a plain header returns
 /// through its trampoline instead (`callback_trampoline_returned`), which ends the run the same way.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_native_callback_in_lane(
     cx: *mut LaneContext,
     value: Value,
@@ -365,7 +365,7 @@ pub(crate) fn complete_native_callback_in_lane(
 /// and memory, and a JavaScript caller's context words stay below its registers. Returns the
 /// caller's memory and the returning frame's receiver (`staged::call_complete::returning_this`),
 /// which the context held while it ran.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn restore_caller_in_lane(
     cx: *mut LaneContext,
     frame: &ActivationView,
@@ -386,7 +386,7 @@ pub(crate) fn restore_caller_in_lane(
 
 /// The caller of the returned `frame`, restored with `memory` (`restore_caller_in_lane`), resumes
 /// after its call with `value` in the call's result register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn resume_after_call_in_lane(
     frame: &ActivationView,
     memory: MemoryView,
@@ -405,7 +405,7 @@ pub(crate) fn resume_after_call_in_lane(
 /// The caller of the returned `frame`, restored with `memory`, resumes at the record `at` of
 /// its view, its register `written.0` taking `written.1` first where one is named: the call's
 /// result register (`staged::call_complete::write_call_result`), or a delegate's state register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn resume_at_in_lane(
     frame: &ActivationView,
     memory: MemoryView,
@@ -431,7 +431,7 @@ pub(crate) fn resume_at_in_lane(
 /// in the general loop instead: the frame itself, an activation whose promise's settlement
 /// the general path makes (`settled_then_in_lane` reads the `then` it resolves with into
 /// `then`), or a trap whose result the target's invariants refuse (`proxy_traps::trap_result_needs_general_path`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn caller_returns_in_frame(vm: &mut Vm, value: Value, then: &mut Value) -> bool {
     // The caller read where it is (no spill, one-frame-one-call.md F4).
     match vm.lane_stack.top_frame() {
@@ -454,7 +454,7 @@ pub(crate) fn caller_returns_in_frame(vm: &mut Vm, value: Value, then: &mut Valu
 /// instead: its resolution would read the value's `then` impurely or run a lifecycle hook,
 /// either of which may run guest code. The frame's pending call resolves the promise as
 /// `Vm::promise_resolve_value` does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn settled_then_in_lane(vm: &mut Vm, value: Value) -> Option<Value> {
     if !concrete_settles_in_lane(vm.host.observes_promise_lifecycle()) {
         return None;

@@ -3,7 +3,7 @@ use super::super::Stage;
 use super::{FALSY, Kind, TRUTHY, is_kind};
 
 /// The truth state `TRUTHY` where `cond` holds, else `otherwise` (`UNDECIDED` or `FALSY`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn truth_state<S: Stage>(stage: &mut S, cond: S::Cond, otherwise: u64) -> S::Word {
     let (truthy, other) = (stage.constant(TRUTHY), stage.constant(otherwise));
     stage.select(cond, truthy, other)
@@ -11,7 +11,7 @@ pub(super) fn truth_state<S: Stage>(stage: &mut S, cond: S::Cond, otherwise: u64
 
 /// The truth state of an int32 word, which its payload alone decides: truthy where the payload is nonzero.
 /// Its arm runs no immediate or Number test.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn int32_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let payload = stage.and_imm(bits, u64::from(u32::MAX));
     let integer_truthy = stage.ne_imm(payload, 0u32);
@@ -20,7 +20,7 @@ pub(super) fn int32_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 
 /// The truth of a word no record or int32 decides: its immediate test where it is `tagged` (no Number
 /// tag), else its Number test.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn unheaped_truth<S: Stage>(
     stage: &mut S,
     bits: S::Word,
@@ -33,7 +33,7 @@ pub(super) fn unheaped_truth<S: Stage>(
 }
 
 /// The tests of the immediates a tag leaves to compare: `null`, `undefined`, the deleted marker and `false`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn immediate_absence<S: Stage>(
     stage: &mut S,
     bits: S::Word,
@@ -47,7 +47,7 @@ pub(super) fn immediate_absence<S: Stage>(
 
 /// The truth state of a word that is neither a record nor an int32: its immediate tests, and its
 /// Number test where the word carries no tag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn immediate_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let past = is_kind(stage, bits, Kind::Double);
     let tagged = stage.not(past);
@@ -72,7 +72,7 @@ pub enum TruthRule {
 
 impl TruthRule {
     /// Converts a bytecode `BooleanFlag` payload (`0` or `1`) to a `TruthRule`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_flag(flag: u16) -> Self {
         if flag != 0 {
             Self::NullishOrFalse
@@ -84,7 +84,7 @@ impl TruthRule {
 
 /// Truthiness under `TruthRule::NullishOrFalse`: true iff `bits` is none of `null`, `undefined`,
 /// deleted marker, or `false`. Never reads the heap and never declines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn nullish_or_false_truthy<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let (null, undefined, deleted, false_word) = immediate_absence(stage, bits);
     let nullish = stage.any(null, undefined);

@@ -53,7 +53,7 @@ pub enum CalleeKind {
 impl CalleeKind {
     /// Whether the call allocates the callee's receiver (a construction) instead of binding the
     /// `this` of a receiver.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn allocates_receiver(self) -> bool {
         matches!(self, Self::Class)
     }
@@ -72,7 +72,7 @@ pub enum Identity {
 
 impl Identity {
     /// The callee's identity word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn word(self) -> u64 {
         match self {
             Self::Guarded(word) | Self::Folded(word) => word,

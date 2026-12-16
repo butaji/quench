@@ -19,7 +19,7 @@ pub(super) const UPPER_WORD: u64 = !(u32::MAX as u64);
 pub(super) const NOT_NARROW: u64 = u64::MAX;
 
 /// Whether the int32 `value`'s biased low word is below the narrow integer span: it has a narrow form.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integer_fits<S: Stage>(stage: &mut S, value: S::Word) -> S::Cond {
     let lower = stage.and_imm(value, LOWER_WORD);
     let span = 1_u64 << NarrowLayout::INTEGER_BITS;
@@ -30,7 +30,7 @@ pub fn integer_fits<S: Stage>(stage: &mut S, value: S::Word) -> S::Cond {
 }
 
 /// The narrow word of the int32 `value` that `integer_fits` holds for: its code under the integer flag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integer_code<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
     let lower = stage.and_imm(value, LOWER_WORD);
     let shifted = stage.mul_imm(lower, 1_u64 << NarrowLayout::CODE_SHIFT);
@@ -39,7 +39,7 @@ pub fn integer_code<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
 }
 
 /// `narrow_form` of an int32 `value`: its code where `integer_fits`, else `NOT_NARROW`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn integer_form<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
     let fits = integer_fits(stage, value);
     let integer = integer_code(stage, value);
@@ -52,7 +52,7 @@ fn integer_form<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
 /// reference whose index fits, or a constant; `NOT_NARROW` for any other value, which the
 /// store leaves to the general path. A `fact` that proves an int32 selects the integer arm
 /// alone: the tag test and the reference arm are not emitted. Each form computes only its own arm.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn narrow_form<S: Stage>(stage: &mut S, value: S::Word, fact: Type) -> S::Word {
     if fact.is_subtype(Type::INT32) {
         return integer_form(stage, value);
@@ -70,15 +70,15 @@ pub(crate) fn narrow_form<S: Stage>(stage: &mut S, value: S::Word, fact: Type) -
     #[cfg(not(stencil_build))]
     stage.choose(
         is_int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| integer_form(stage, value),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| reference_form(stage, value, upper),
     )
 }
 
 /// `narrow` where it is a narrow form; `None` (leaving at `miss`) where it is `NOT_NARROW`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn storable_form<S: Stage>(
     stage: &mut S,
     narrow: S::Word,
@@ -92,7 +92,7 @@ pub(crate) fn storable_form<S: Stage>(
 /// The word a store of `value` writes into a slot of a record whose values are packed
 /// (`inline`): its narrow form, or `None` (leaving at `miss`) where it has none. A flat slot takes
 /// the value whole, and its word here is zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn packed_form<S: Stage>(
     stage: &mut S,
     inline: S::Cond,
@@ -111,9 +111,9 @@ pub(crate) fn packed_form<S: Stage>(
     #[cfg(not(stencil_build))]
     let narrow = stage.choose(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| narrow_form(stage, value, fact),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
     storable_form(stage, narrow, miss)
@@ -121,7 +121,7 @@ pub(crate) fn packed_form<S: Stage>(
 
 /// `narrow_form` of a value that is no integer: its code is its family bits, a constant's
 /// follows them, and the lower word is the index.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn reference_form<S: Stage>(stage: &mut S, value: S::Word, upper: S::Word) -> S::Word {
     let lower = stage.and_imm(value, LOWER_WORD);
     let family = stage.and_imm(upper, HEAP_FAMILY_BITS);

@@ -62,7 +62,7 @@ pub(crate) enum Answer {
 
 /// Whether the kind visits its elements from the end: `findLast`, `findLastIndex` and
 /// `reduceRight`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn visits_backwards(kind: Kind) -> bool {
     matches!(
         kind,
@@ -72,7 +72,7 @@ pub(crate) fn visits_backwards(kind: Kind) -> bool {
 
 /// Whether the kind reads every index by [[Get]], holes included, with no HasProperty first: the
 /// finds (`find`, `findIndex`, `findLast`, `findLastIndex`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn visits_holes(kind: Kind) -> bool {
     matches!(
         kind,
@@ -81,7 +81,7 @@ pub(crate) fn visits_holes(kind: Kind) -> bool {
 }
 
 /// Whether the kind's callback passes a reducer's accumulator first.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn takes_accumulator(kind: Kind) -> bool {
     matches!(kind, Kind::Reduce | Kind::ReduceRight)
 }
@@ -95,7 +95,7 @@ pub fn applies_results(kind: Kind) -> bool {
 
 /// The next element an iteration visits, given `visited` elements visited of `length`: its
 /// index and the visited count after it; `None` past the last element.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn next_index(kind: Kind, visited: usize, length: usize) -> Option<(usize, usize)> {
     if exhausted(visited, length) {
         return None;
@@ -117,7 +117,7 @@ pub fn exhausted(visited: usize, length: usize) -> bool {
 
 /// The element of a dense storage slot that HasProperty finds and Get reads, an own data
 /// property observing nothing. `None` for a hole, which leaves the element to the generic loop.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn present(slot: Value) -> Option<Value> {
     (!slot.is_deleted()).then_some(slot)
 }
@@ -125,7 +125,7 @@ pub fn present(slot: Value) -> Option<Value> {
 /// The effect of a callback's `mapped` result for `element` at `index` (`truthy` is its
 /// ToBoolean, asked only where the kind reads it). `kept` is a filter's count of kept elements,
 /// advanced when it keeps one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn apply(
     kind: Kind,
     index: usize,
@@ -152,7 +152,7 @@ pub(crate) fn apply(
 }
 
 /// The step of `filter`: a truthy result keeps `element` at the count kept before it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn keep_step(element: Value, kept: &mut usize, truthy: bool) -> Effect {
     if !truthy {
         return Effect::Nothing;
@@ -166,7 +166,7 @@ fn keep_step(element: Value, kept: &mut usize, truthy: bool) -> Effect {
 }
 
 /// The step of a search method (`some`, `every` and the finds): the result that ends it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn search_step(kind: Kind, index: usize, element: Value, truthy: bool) -> Effect {
     match kind {
         Kind::Some if truthy => Effect::End(Value::TRUE),
@@ -189,7 +189,7 @@ fn search_step(kind: Kind, index: usize, element: Value, truthy: bool) -> Effect
 
 /// The method's value once every element was visited without a step ending it: the result for
 /// the methods that make one, else the answer the method gives when no element ended it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn completion(kind: Kind, result: Value) -> Answer {
     match kind {
         Kind::Map | Kind::Filter | Kind::Reduce | Kind::ReduceRight => Answer::Value(result),

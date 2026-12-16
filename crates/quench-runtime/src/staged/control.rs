@@ -11,7 +11,7 @@ use super::value::{
 /// word decides it: a Number, a Boolean, `null`, `undefined` or the deleted marker. A heap
 /// value's name is the kind the frame proves of its cell (`Frame::type_of`); a frame that proves
 /// no kind leaves at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -23,12 +23,12 @@ pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     // A heap value's name is its cell's kind; every other value's word decides it.
     let name = stage.choose_leaving(
         heap,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let kind = frame.type_of(stage, bits)?;
             Some(stage.i32_constant(kind.index() as i32))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| Some(immediate_name(stage, bits)),
     );
     let Some(name) = name else {
@@ -42,7 +42,7 @@ pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
 
 /// `typeof source` tested against the name at `index` in `TYPEOF_NAMES`, negated where `negated`
 /// (`typeof x === "name"`): the boolean where the value's name is known (`name_word`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn typeof_test<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -59,7 +59,7 @@ pub(super) fn typeof_test<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `typeof_test` of the instance `NEGATED` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn typeof_test_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -80,7 +80,7 @@ pub(super) fn typeof_test_instance<S: NumericStage, F: ArithFrame<S>, const NEGA
 
 /// `typeof source` as its result string, into `destination`: the frame's interned string of the
 /// name `name_word` gives (`Frame::typeof_string`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn typeof_string<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -102,7 +102,7 @@ pub(super) fn typeof_string<S: NumericStage, F: ArithFrame<S>>(
 /// The `typeof` name index of the word `bits` as a word of the form `immediate_typeof_index`
 /// yields: where the tag class decides it, that index; a heap value's is the kind the frame proves
 /// of its cell (`Frame::type_of`). `None` where neither decides, which leaves at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn name_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -112,19 +112,19 @@ fn name_word<S: NumericStage, F: ArithFrame<S>>(
     let heap = super::value::is_kind(stage, bits, super::value::Kind::Heap);
     stage.choose_leaving(
         heap,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let kind = frame.type_of(stage, bits)?;
             Some(stage.constant(kind.index()))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| super::value::immediate_typeof_index(stage, bits, miss),
     )
 }
 
 /// The name index of the immediate `bits`: every immediate that is no Number,
 /// Boolean or `null` is `undefined` or the deleted marker, whose name it is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn immediate_name<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
     let (number, boolean, null) = typeof_classes(stage, bits);
     let mut name = stage.i32_constant(TYPEOF_UNDEFINED as i32);

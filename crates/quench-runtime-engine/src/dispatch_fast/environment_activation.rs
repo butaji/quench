@@ -146,7 +146,7 @@ impl EntersCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
 
 /// The values an environment activation binds and their count, or the decline `activate_environment_in_lane`
 /// takes where the general path must run the call (a `return` the lane cannot finish, a scope entered).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn environment_arguments<'a>(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -175,7 +175,7 @@ fn environment_arguments<'a>(
 /// The `arguments` local's binding (`EnvironmentWindow::arguments`): the unmade marker where the window answers from
 /// its kept values, else the object made from every value passed (cold, and only for a function that has an
 /// `arguments` local). The decline where the object cannot be made leaves the call to the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn arguments_local(
     vm: &mut Vm,
     ip: Ip,
@@ -218,7 +218,7 @@ fn arguments_object_local(
 /// Whether a call passing more values than the parameters keeps them past those parameters. A body reading its
 /// `arguments` does; elsewhere nothing observes them, and the window keeps only those its parameters bind. Only a
 /// call passing more values than the parameters reads the body's plan.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn extra_arguments_kept(
     vm: &mut Vm,
     ip: Ip,
@@ -241,7 +241,7 @@ fn extra_arguments_kept(
 
 /// The room the window needs: the target's reserved room and, for a rest body, every value kept past its
 /// parameters (the rest array's values).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn environment_room(target: &ScriptCallTarget, argc: u16) -> usize {
     let extra = usize::from(argc.saturating_sub(target.params));
     usize::from(target.room) + extra
@@ -249,7 +249,7 @@ fn environment_room(target: &ScriptCallTarget, argc: u16) -> usize {
 
 /// The rest parameter's array, gathered from the values past the other parameters. A plain branch: `bool::then`
 /// with this closure stayed an out-of-line call on every activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn rest_array(
     vm: &mut Vm,
     target: &ScriptCallTarget,
@@ -266,7 +266,7 @@ fn rest_array(
 
 /// The shape of the window (`EnvironmentWindow` over the target's registers and live entries). Its layout
 /// constants are checked against the row's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn environment_shape(
     target: &ScriptCallTarget,
     layout: EnvironmentWindow,
@@ -290,7 +290,7 @@ fn environment_shape(
 
 /// The values the window binds: the passed values (the first `in_registers` to registers), the rest array at its
 /// parameter's local and the callee at a named function expression's own local.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn window_arguments(
     target: &ScriptCallTarget,
     layout: EnvironmentWindow,
@@ -314,7 +314,7 @@ fn window_arguments(
 
 /// The activation record of the environment call at `ip`, over its window: the caller's base and registers `r`
 /// return to, and the completion the callee's return makes (across to another program when `cross`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn environment_activation(
     cx: *mut LaneContext,
     r: Registers,
@@ -342,7 +342,7 @@ fn environment_activation(
 
 /// Pushes the environment activation over its window at `callee_registers`, keeping the caller's registers and
 /// base for its return, and enters the callee's program when it crosses into another. Returns the callee's base.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn push_environment_activation(
     cx: *mut LaneContext,
     vm: &mut Vm,

@@ -14,7 +14,7 @@ mod global_frame;
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
@@ -58,7 +58,7 @@ unsafe fn frame_environment_of(
 ///
 /// # Safety
 /// `window` addresses the running environment activation's registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn window_environment(
     registers: Registers,
     window: Register,
@@ -76,7 +76,7 @@ unsafe fn window_environment(
 /// Whether a parameter's binding may live in the function's `arguments` object
 /// (`mapped_arguments_slot`): a mapped object the function binds. A sloppy function that rebinds a
 /// parameter (`var l1`) but never names `arguments` has none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -> bool {
     function.arguments_slot.is_some() && function.arguments_alias_parameters()
 }
@@ -88,7 +88,7 @@ pub(crate) fn aliases_arguments(function: &quench_runtime::bytecode::Function) -
 ///
 /// # Safety
 /// `cx` is the running lane's context, whose registers are the innermost activation's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn window_storage<'a>(
     cx: *mut LaneContext,
 ) -> Option<(
@@ -145,7 +145,7 @@ pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> O
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn runs_window(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
     !unsafe { (*cx).registers }.env().is_deleted()

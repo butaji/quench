@@ -79,7 +79,7 @@ fn encode_registers(registers: [Register; 3], strict: bool, subtract: bool) -> O
     Some(u64::from_le_bytes([flags, 0, 0, a?, b?, c?, 0, 0]))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn decode(mode: u64) -> Option<([Register; 3], Operand, bool, bool)> {
     let [flags, _, _, a, b, c, lo, hi] = mode.to_le_bytes();
     let registers = [a, b, c].map(|r| Register::from_raw(u16::from(r)));

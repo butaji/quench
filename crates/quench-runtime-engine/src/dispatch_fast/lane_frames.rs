@@ -15,7 +15,7 @@ pub(crate) use quench_runtime::vm::engine_types::ActivationView;
 #[quench_macros::ext(ActivationViewOps1)]
 impl ActivationView {
     /// The record it becomes (a spill's, a materialization's): a record's own again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record(&self) -> Activation {
         Activation {
             callee: self.callee,
@@ -47,13 +47,13 @@ impl ActivationView {
     }
 
     /// What its return yields to its call; `None` for Wasm and an unlinked native frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn completion(&self) -> Option<Completion> {
         self.script().map(|script| script.completion)
     }
 
     /// A script frame's callee (a generator's, `generator_returned_in_lane`); `undefined` for any other.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn callee(&self) -> Value {
         self.script()
             .map_or(Value::UNDEFINED, |script| script.callee)
@@ -61,7 +61,7 @@ impl ActivationView {
 
     /// The memory view its caller runs with: a Wasm callee's caller's memory, else the script
     /// view (`ActivationKind::Wasm`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn caller_memory(&self, cx: *mut LaneContext) -> MemoryView {
         match self.kind {
             ActivationKind::Wasm { memory, .. } => memory,
@@ -73,7 +73,7 @@ impl ActivationView {
 
     /// An export's frame's result type, which its JavaScript caller takes
     /// (`ActivationKind::WasmEntry`); `None` for any other frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn export_result(&self) -> Option<Option<quench_runtime::WasmType>> {
         match self.kind {
             ActivationKind::WasmEntry { result, .. } => Some(result),
@@ -121,7 +121,7 @@ impl SidePayload {
 impl Side {
     /// The side record of a script activation pushed as a header with `flags`, `None` where the
     /// header is all of it. Its payload comes after the push (`LaneStack::attach_payload`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of(
         script: &ScriptActivation,
         caller_program: ProgramId,
@@ -141,7 +141,7 @@ impl Side {
 
     /// The side record of a header that had none: it completes as `completion` and keeps,
     /// carries and owns nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain(completion: Completion, caller_program: ProgramId) -> Self {
         Self {
             native: NO_NATIVE,
@@ -156,7 +156,7 @@ impl Side {
     }
 
     /// The side-record flags its header carries (`flags_of` of the activation it describes).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn flags(&self) -> u64 {
         Self::flags_for(
             self.forwards || self.kept != 0,
@@ -168,7 +168,7 @@ impl Side {
 
     /// The side-record flags a script activation's header carries (`frame::SIDE_FLAGS`): 0 for
     /// one that completes plainly and keeps, forwards and owns nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn flags_of(script: &ScriptActivation) -> u64 {
         Self::flags_for(
             script.forwards || script.kept != 0,
@@ -179,7 +179,7 @@ impl Side {
     }
 
     /// The side flags row (`staged::call_complete::side_flags`) of a frame's words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn flags_for(
         keeps: bool,
         environment: bool,
@@ -201,7 +201,7 @@ pub(crate) use quench_runtime::vm::engine_types::header_sided;
 #[quench_macros::ext(LaneStackOps3)]
 impl LaneStack {
     /// The innermost frame, read where it is: no spill and no record built for a plain one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn top_frame(&self) -> Option<ActivationView> {
         if self.plain.depth.get() != 0 {
             return Some(self.plain_frame(
@@ -219,7 +219,7 @@ impl LaneStack {
     }
 
     /// What the side record of `record`, the innermost record and frame, carries, where it has one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn innermost_record_payload(&self, record: &Activation) -> SidePayload {
         if !Self::record_sided(record) {
             return SidePayload::None;
@@ -235,7 +235,7 @@ impl LaneStack {
 
     /// The side record of the innermost activation, where it is a plain one whose header
     /// carries one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn innermost_side(&self) -> Option<Side> {
         if self.plain.depth.get() == 0 || !header_sided(Registers(self.plain.registers.get())) {
             return None;
@@ -264,7 +264,7 @@ impl LaneStack {
     /// # Safety
     /// A plain activation runs (`plain.depth > 0`). Inlined: a caller that discards the view
     /// (`discard_top_frame`) or reads a few of its words builds none of the rest.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn pop_plain_frame(&mut self) -> ActivationView {
         debug_assert!(self.plain.depth.get() != 0, "a plain activation runs");
         let window = Registers(self.plain.registers.get());
@@ -380,7 +380,7 @@ impl LaneStack {
     ///
     /// # Safety
     /// An activation runs, and it holds no Wasm storage (`Activation::frame_storage_bytes`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn discard_top_frame(&mut self) {
         if self.plain.depth.get() != 0 {
             // SAFETY: a plain activation runs, tested above.
@@ -398,7 +398,7 @@ impl LaneStack {
 
     /// The records alone, for writing where they are: no spill. The proved calls' bound
     /// (`PlainFrames::bound`) names neither the records' count nor the values' place any more.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn records_mut(&mut self) -> &mut LaneActivations {
         self.plain.bound.set(0);
         self.frames_changed();
@@ -407,7 +407,7 @@ impl LaneStack {
 
     /// How many records there are (native, Wasm and heap-window frames, and prepared ones
     /// emitted code's entry spilled): a record's index bound.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_count(&self) -> usize {
         // SAFETY: reads the length alone.
         unsafe { self.records_unspilled() }.len()
@@ -415,7 +415,7 @@ impl LaneStack {
 
     /// How many activations the records' allocation holds, plain ones counted against it
     /// (`spill_plain` writes them there).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn frame_capacity(&self) -> usize {
         // SAFETY: reads the capacity alone.
         unsafe { self.records_unspilled() }.capacity()
@@ -423,7 +423,7 @@ impl LaneStack {
 
     /// Whether the innermost activation is a native frame the lane has not linked
     /// (`LaneActivations::top_is_native`); a plain header never is one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn top_is_native(&self) -> bool {
         if self.plain.depth.get() != 0 {
             return super::native_frames::header_packed(Registers(self.plain.registers.get()))
@@ -454,7 +454,7 @@ impl LaneStack {
 
     /// The innermost frame while a native body runs in it (`top_native`): a linked native
     /// header or a record whose callee still runs its body; none for a plain header.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn top_native(&self) -> Option<ActivationView> {
         self.top_frame()
             .filter(|frame| !frame.callee.is_null() && frame.body != 0)

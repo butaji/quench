@@ -10,7 +10,7 @@ use quench_edge::class_of;
 ///
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose shape's slot the hint covers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
@@ -41,7 +41,7 @@ pub(crate) unsafe fn concrete_own_store(
 }
 
 /// `concrete_own_store` of a record whose shape is not proved: the staged `own_store`, unhinted.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn staged_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
@@ -72,7 +72,7 @@ fn staged_own_store(
 ///
 /// # Safety
 /// `record` is the live object record of `record_id` (`unlogged_object_record`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn hinted_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
@@ -155,7 +155,7 @@ unsafe fn hinted_form_store(
 
 /// `hinted_own_store` of a packed record: the value's narrow form into its half of the payload
 /// word, behind the store gate. The value's fact is the slot's recorded type where its class is within it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
@@ -185,7 +185,7 @@ fn packed_own_store(
 ///
 /// # Safety
 /// `start` is the run start of a layout that holds `slot`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn arena_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
@@ -214,7 +214,7 @@ unsafe fn arena_own_store(
 ///
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose shape's slot the hint covers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_narrow_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,

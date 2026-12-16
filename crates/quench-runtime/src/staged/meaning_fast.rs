@@ -8,7 +8,7 @@ use super::{Comparison, Operation, Protocol};
 use crate::bytecode::{Atom, FieldBase, FieldLookup, Operand, Register, WideInstruction};
 
 /// The register an iterator result check reads (`RequireIteratorResult`, its second operand).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn require_iterator_result_operand(instruction: WideInstruction) -> Option<Register> {
     match decoded(instruction)? {
         // The record decodes to its own row; its protocol form names the register as its second operand.

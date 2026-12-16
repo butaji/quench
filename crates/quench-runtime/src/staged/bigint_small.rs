@@ -13,13 +13,13 @@ use oxc_ast::ast::BinaryOperator;
 use crate::bigint::{Error, JsBigInt};
 
 /// Whether `value` is below zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn is_negative(value: &JsBigInt) -> bool {
     value.cmp(&JsBigInt::ZERO) == Ordering::Less
 }
 
 /// The value as an `i128`, when its magnitude is two digits at most and below 2^127.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn as_i128(value: &JsBigInt) -> Option<i128> {
     let magnitude = match value.digits() {
         [] => 0,
@@ -35,7 +35,7 @@ fn as_i128(value: &JsBigInt) -> Option<i128> {
 }
 
 /// The BigInt of `value`: two digits at most.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn from_i128(value: i128) -> JsBigInt {
     let magnitude = value.unsigned_abs();
     JsBigInt::from_digits(
@@ -45,7 +45,7 @@ fn from_i128(value: i128) -> JsBigInt {
 }
 
 /// The BigInt of `value`, whose magnitude is one digit at most.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn from_i64(value: i64) -> JsBigInt {
     JsBigInt::from_digits(value < 0, &[value.unsigned_abs()])
 }
@@ -53,7 +53,7 @@ fn from_i64(value: i64) -> JsBigInt {
 /// `a << count` (`left`) or `a >> count`, in `i64`. A negative count shifts the other way.
 /// A left shift is taken only when no bit leaves the word; a right shift is arithmetic, so
 /// it rounds toward negative infinity as BigInt's does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn shift(a: i64, count: i64, left: bool) -> Option<i64> {
     let left = left != (count < 0);
     let distance = count.unsigned_abs();
@@ -70,7 +70,7 @@ fn shift(a: i64, count: i64, left: bool) -> Option<i64> {
 /// `left op right` for a BigInt operator when both operands are two-digit integers (`as_i128`)
 /// and the result is one too; `None` otherwise, and the general path computes it. Only addition,
 /// subtraction, multiplication and the shifts have small forms; a shift keeps to one word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn small_operation(
     operator: BinaryOperator,
     left: &JsBigInt,

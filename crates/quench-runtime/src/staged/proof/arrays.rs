@@ -12,7 +12,7 @@ pub type ArrayRecord<W> = Proved<W, tag::ArrayRecord>;
 impl<W: Copy> Proved<W, tag::ArrayRecord> {
     /// The single direct-array proof: `base` is a direct array among the array records (whose
     /// family table is present), else leave at `miss`; its record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn guard<S: ArenaStage<Word = W>>(
         stage: &mut S,
         base: W,
@@ -32,7 +32,7 @@ impl<W: Copy> Proved<W, tag::ArrayRecord> {
         self.word()
     }
     /// The embedded object is addressable only after proving the array and its table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn object<S: Stage<Word = W>>(self, stage: &mut S) -> W {
         stage.add_imm(self.word(), crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64)
     }
@@ -40,7 +40,7 @@ impl<W: Copy> Proved<W, tag::ArrayRecord> {
     /// The backing's header of the proved array where its record holds no extras (the plain
     /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
     /// gives the plain test and the header.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_header<S: ArenaStage<Word = W>>(
         self,
         stage: &mut S,

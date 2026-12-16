@@ -7,7 +7,7 @@ use op_kind::{split_admitted, admitted};
 
 /// The property-add site over the frame's miss edge: a hit defines the written word, a decline leaves
 /// the record to the VM (`add::site_add`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -24,7 +24,7 @@ pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 }
 
 /// A property-add site: the written value is the word the add defines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn add_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -43,7 +43,7 @@ fn add_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn instance_of_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

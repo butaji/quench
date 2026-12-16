@@ -34,7 +34,7 @@ impl Constant {
     };
 
     /// A constant whose type the stage does not keep.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn untyped(value: crate::Value) -> Self {
         Self {
             value,
@@ -44,7 +44,7 @@ impl Constant {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::staged) fn argument_index(self) -> Option<u32> {
         match self.binding {
             #[cfg(not(stencil_build))]

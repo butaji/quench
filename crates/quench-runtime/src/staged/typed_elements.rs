@@ -200,7 +200,7 @@ pub const fn native_kind_at(index: u32) -> NativeKind {
 }
 
 /// The int32 word of the `integer` element at `address`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_integer<S: Stage>(stage: &mut S, integer: Integer, address: S::Word) -> S::Word {
     match integer {
         Integer::Unsigned8 | Integer::Clamped8 => {
@@ -215,7 +215,7 @@ fn load_integer<S: Stage>(stage: &mut S, integer: Integer, address: S::Word) -> 
 }
 
 /// The Number (an `f64` word) of the `element` at `address`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_number<S: NumericStage>(stage: &mut S, element: Element, address: S::Word) -> S::Word {
     match element {
         Element::Float64 => stage.load_f64(Region::Elements.mutable(), address, 0),
@@ -235,7 +235,7 @@ fn load_number<S: NumericStage>(stage: &mut S, element: Element, address: S::Wor
 }
 
 /// Stores the low bytes of the int32 word `word` as the `integer` element at `address`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_integer<S: Stage>(stage: &mut S, integer: Integer, address: S::Word, word: S::Word) {
     match integer {
         Integer::Unsigned8 | Integer::Clamped8 | Integer::Signed8 => {
@@ -254,7 +254,7 @@ fn store_integer<S: Stage>(stage: &mut S, integer: Integer, address: S::Word, wo
 /// Stores the Number `number` as the `element` at `address`: a float as it is (binary32
 /// rounded), a clamped byte by its clamp, any other integer by ToInt32 modulo its width; a
 /// ToInt32 the stage cannot make leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_number<S: NumericStage>(
     stage: &mut S,
     element: Element,
@@ -310,7 +310,7 @@ mod runtime {
     /// The search value is converted to the kind once, outside the scan, and a value the kind cannot
     /// hold exactly matches nothing. The scan is one loop per kind over fixed-width fields read with
     /// `from_ne_bytes`, with no per-element conversion and no copy of the bytes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn find_number_element(
         elements: &[u8],
         kind: TypedArrayKind,
@@ -323,13 +323,13 @@ mod runtime {
     }
 
     /// The bytes of `elements` from element `from` of `kind` on; `None` past its end.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fields_from(elements: &[u8], kind: TypedArrayKind, from: usize) -> Option<&[u8]> {
         elements.get(from.checked_mul(kind.width())?..)
     }
 
     /// The index, within `rest` (whole fields of `kind`), of the first element matching `search`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn scan_kind(
         rest: &[u8],
         kind: TypedArrayKind,
@@ -359,7 +359,7 @@ mod runtime {
     }
 
     /// `scan_kind` for binary32 elements: a Number no binary32 holds exactly matches no element.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn find_binary32(rest: &[u8], search: f64, nan_matches: bool) -> Option<usize> {
         if !search.is_nan() && f64::from(search as f32) != search {
             return None;
@@ -370,7 +370,7 @@ mod runtime {
     }
 
     /// The index, within `rest` (whole fields of `W` bytes), of the first field whose `matches` holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn scan_fields<const W: usize>(
         rest: &[u8],
         matches: impl Fn([u8; W]) -> bool,
@@ -383,7 +383,7 @@ mod runtime {
 
     /// `find_number_element` for a float kind of `W`-byte fields, decoded to a Number by `decode`. A NaN
     /// search matches only a NaN element, and only under SameValueZero; zeros of either sign compare equal.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn find_float<const W: usize>(
         rest: &[u8],
         search: f64,
@@ -402,7 +402,7 @@ mod runtime {
 
     /// `find_number_element` for an integer kind of `W`-byte fields, read by `decode`. The search is
     /// converted once: a NaN, an infinity, a fraction or a value outside the kind matches nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn find_integer<T: TryFrom<i64> + PartialEq, const W: usize>(
         rest: &[u8],
         search: f64,

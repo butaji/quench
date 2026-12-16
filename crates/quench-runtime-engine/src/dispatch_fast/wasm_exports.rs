@@ -31,14 +31,14 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     type Export = LaneExport;
     type Pending = CallRecord;
     type Value = Value;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn admits(&mut self) -> bool {
         // SAFETY: a call's primitives run with its record.
         let (cx, i) = (self.cx, unsafe { &*self.i });
         let returns = i.returns_from_frame();
         (unsafe { hosts_script_calls_in_lane(cx) }) && (!returns || returning_call_admitted(cx))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn export(&mut self) -> Option<LaneExport> {
         // SAFETY: a call's primitives run with its record.
         let (cx, r, i) = (self.cx, self.r, unsafe { &*self.i });
@@ -75,7 +75,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     /// window. The run goes on as a Wasm run (`LaneContext::inline_calls`) until the activation returns.
     /// `None` where the callee has no activation shape, a tier prologue takes the call, or the guest stack
     /// or the Wasm activation limit refuses it: the export's frame is pushed instead (`export_frame`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn export_activation(&mut self, export: &LaneExport) -> Option<Resumed> {
         let (cx, ip) = (self.cx, self.ip);
         let (shape, base) = export.activation?;
@@ -120,7 +120,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         vm.lane_stack.refresh_activation_limit();
         enter_frame_in_lane(cx, caller + 1, 0)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn retire_frame(&mut self) -> CallRecord {
         let (cx, vm) = (self.cx, unsafe { vm(self.cx) });
         // SAFETY: the general loop's pending calls outlive the lane run.
@@ -145,7 +145,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
         call
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn export_value(&mut self, call: &CallRecord, value: Value) -> Value {
         let CallCompletion::WasmExport(result) = call.completion else {
             unreachable!("the caller tested the completion")
@@ -156,14 +156,14 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     fn caller_returns(call: &CallRecord) -> bool {
         call.returns
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn complete_caller(&mut self, call: CallRecord, value: Value) -> Resumed {
         // The caller completes too, at its call record, as a returning frame call's does
         // (`return_script_frame_in_lane`).
         let (_, call_ip, _) = frame_state_in_lane(self.cx, call.caller, call.call_pc as usize);
         Resumed::Exit(return_script_frame_in_lane(self.cx, call_ip, value))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn resume_caller(&mut self, call: CallRecord, value: Value) -> Resumed {
         unsafe { vm(self.cx) }.write(call.caller, call.destination, value);
         enter_script_frame_in_lane(self.cx, call.caller)

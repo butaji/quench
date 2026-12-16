@@ -258,7 +258,7 @@ pub(super) unsafe fn region_run_in_lane(
 /// has the room to make the activations of the calls it inlines should it leave inside one
 /// (`room_admits_in_lane`), and the activation keeps its locals apart from the window past its
 /// registers, which the registers of those callees occupy (`CompiledOsrRegion::run_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn region_admits_in_lane(
     cx: *mut LaneContext,
     code: &crate::compiled::CompiledOsrRegion,
@@ -274,7 +274,7 @@ pub(super) fn region_admits_in_lane(
 /// activation's value stack has the room `room_admits_in_lane` proved (`CallCode::recovery_space` covers
 /// the reach); a VM frame's register file, sized to its own words, needs that much capacity past its
 /// registers (`INLINED_WINDOW_ROOM`, which an environment window reserves).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_holds_window_in_lane(
     cx: *mut LaneContext,
     calls: &crate::compiled::CallCode,
@@ -289,7 +289,7 @@ pub(super) fn frame_holds_window_in_lane(
 /// Whether the running VM frame's register file holds `reach` words past its `registers`, where code
 /// writes past them (`base_region::function::inline_base`); a lane activation's storage, at the top of
 /// the value stack, is proved by its room instead (`room_admits_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_reaches_in_lane(cx: *mut LaneContext, registers: u16, reach: usize) -> bool {
     let vm = unsafe { vm(cx) };
     reach == 0

@@ -9,7 +9,7 @@ use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 /// which a collection makes first) holds them live at the call's pc, where the collector scans
 /// a parked frame (`Frame::source_instruction_pc`). Values a call made of others (an `apply`'s
 /// array elements, a bound prefix) lie elsewhere. Only addresses are compared.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn arguments_in_window(cx: *mut LaneContext, args: &[Value]) -> bool {
     if args.is_empty() {
         return true;
@@ -22,7 +22,7 @@ pub(super) fn arguments_in_window(cx: *mut LaneContext, args: &[Value]) -> bool 
 
 /// Whether the lane's registers are its frame's register file, which stays where it is while
 /// the frame is parked at a call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn registers_are_frames(vm: &Vm, cx: *mut LaneContext) -> bool {
     // SAFETY: the lane runs, so its context lives.
     unsafe {
@@ -35,7 +35,7 @@ pub(super) fn registers_are_frames(vm: &Vm, cx: *mut LaneContext) -> bool {
 /// that frame, and its guest call-outs make the lane's activations frames on demand
 /// (`call_beside_lane_deferred`), as the general path would have made them before the call.
 /// `None` leaves the error it raised in `Vm::lane_raised`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn call_from_frame_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -228,7 +228,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
 
 /// The values a forwarding `super(...)` passes on from the constructor's call record `i`: every
 /// value passed to the constructor, or its parameters with the missing ones `undefined`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn forwarded_arguments_in_lane(
     r: Registers,
     i: &LaneInstruction,
@@ -263,7 +263,7 @@ pub(super) enum ForwardingCall<'a> {
 /// `script_call_environment_miss` reads it, unless its activation allocates (a rest array): then,
 /// as for a target the general lookup resolves, `slot` holds a copy. Inline in its one handler, which
 /// is itself out of line.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn keeping_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -284,7 +284,7 @@ pub(super) fn keeping_binding_in_lane<'a>(
 
 /// The staged activation of a forwarding `target` (`keeping_binding_in_lane`) with receiver `this`:
 /// its gathering or keeping window, else a keeping activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn forwarding_call<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -321,7 +321,7 @@ fn forwarding_call<'a>(
 
 /// The target of `callee` a forwarding call activates (`keeping_binding_in_lane`): the site's linked
 /// entry in place, or a copy in `slot` of it or of the general lookup's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn forwarding_target_in_lane<'a>(
     cx: *mut LaneContext,
     callee: Value,

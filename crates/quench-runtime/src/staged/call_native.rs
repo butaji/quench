@@ -24,7 +24,7 @@ use number_natives::{number_predicate_of, same_value_of};
 
 concrete_projection!(
     /// `guard::same_word` on machine words, for the interpreter's native call handlers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool => super::guard::same_word, admitted
 );
 
@@ -59,7 +59,7 @@ pub trait InPlaceBody<S: Stage> {
 /// The one step of an in-place native call: the interpreter's in-place handlers
 /// (`lane_call_in_place`) and the b-jit's builtin rows run it. `None` (leaving at `miss`, before any
 /// write) where the callee is another or the body declines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_in_place_call_of<S: Stage, B: InPlaceBody<S>>(
     stage: &mut S,
     body: &mut B,
@@ -91,7 +91,7 @@ pub(super) const MATH_BINARY_ARITY: u16 = 2;
 
 /// The binary64 word of the Number value word `bits`: an int32 widened, a double as it is. `None`
 /// (leaving at `miss`) for any other value, which the native converts.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_word<S: NumericStage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> Option<S::Word> {
     let int = is_kind(stage, bits, Kind::Int32);
     let double = is_kind(stage, bits, Kind::Double);
@@ -99,18 +99,18 @@ fn number_word<S: NumericStage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> 
     stage.guard(number, miss)?;
     Some(stage.choose(
         int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let payload = stage.narrow(bits);
             stage.i32_to_f64(payload)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.f64_from_bits(bits),
     ))
 }
 
 /// The value word of the int32 word `payload` (`Value::integer`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_value<S: NumericStage>(stage: &mut S, payload: S::Word) -> S::Word {
     let payload = stage.uextend32(payload);
     int_word(stage, payload)
@@ -124,7 +124,7 @@ fn int_value<S: NumericStage>(stage: &mut S, payload: S::Word) -> S::Word {
 /// An int32 result is the int32 the double path would box to (`Value::number` stores an integral
 /// double in int32 range other than -0 as that int32), so the int32 fast paths of `Math.abs`,
 /// `Math.max`, `Math.min` and `Math.imul` change no result: they skip the conversions.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn math_call<S: NumericStage>(
     stage: &mut S,
     call: MathCall,
@@ -175,7 +175,7 @@ fn math_call_of_none<S: NumericStage>(stage: &mut S, call: MathCall) -> Option<S
 }
 
 /// `math_call` of one argument, the value word `only`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn math_call_of_one<S: NumericStage>(
     stage: &mut S,
     call: MathCall,
@@ -202,7 +202,7 @@ fn math_call_of_one<S: NumericStage>(
 
 /// The domain a Math row reads its operands in: int32 words for `Math.imul` and `Math.clz32`
 /// (after ToInt32), binary64 words for the rest.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn math_operands(call: MathCall) -> Domain {
     match call {
         MathCall::Imul | MathCall::LeadingZeros => Domain::Int32,
@@ -217,7 +217,7 @@ pub const fn math_operands(call: MathCall) -> Domain {
 /// the result's domain (an int32 for `Math.imul` and `Math.clz32`, else a binary64). The one
 /// definition of each row's operation, which the value-word step (`math_call`) and the u-jit's
 /// unboxed lowering both run. `None` for a call with no row, or another operand count.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn math_of_operands<S: NumericStage>(
     stage: &mut S,
     call: MathCall,
@@ -252,7 +252,7 @@ fn math_of_two<S: NumericStage>(
 
 /// `math_of_operands` of one operand word: the unary rows, and `Math.max` or `Math.min` folded from
 /// their start.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn math_of_one<S: NumericStage>(
     stage: &mut S,
     call: MathCall,
@@ -306,7 +306,7 @@ pub fn math_from_frame<S: NumericStage, F: super::ArithFrame<S>>(
 }
 
 /// `math_of_operands` as a value word: an int32 result tagged, a binary64 boxed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn math_value<S: NumericStage>(
     stage: &mut S,
     call: MathCall,
@@ -320,14 +320,14 @@ fn math_value<S: NumericStage>(
 
 /// `Math.abs` of the value word `only`: an int32 other than `i32::MIN` by negation, whose result
 /// is an int32 again; any other Number by the double's magnitude.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn absolute<S: NumericStage>(stage: &mut S, only: S::Word, miss: S::Miss) -> Option<S::Word> {
     let int = is_kind(stage, only, Kind::Int32);
     let not_minimum = stage.ne_imm(only, Value::integer(i32::MIN).to_bits());
     let negatable = stage.all(int, not_minimum);
     stage.choose_leaving(
         negatable,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let payload = stage.narrow(only);
             let negative = stage.i32_is_negative(payload);
@@ -336,7 +336,7 @@ fn absolute<S: NumericStage>(stage: &mut S, only: S::Word, miss: S::Miss) -> Opt
             let magnitude = stage.select(negative, negated, payload);
             Some(int_value(stage, magnitude))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let number = number_word(stage, only, miss)?;
             let result = stage.float_unary(FloatUnary::Abs, number);
@@ -348,7 +348,7 @@ fn absolute<S: NumericStage>(stage: &mut S, only: S::Word, miss: S::Miss) -> Opt
 /// `Math.max` (`maximum`) or `Math.min` of two value words: two int32s by their int32 order, any
 /// other two Numbers by `float_extreme`. The native folds from `MathCall::extreme_start`, which
 /// `float_extreme` of any Number returns unchanged (a NaN as a NaN), so the pair alone decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn extreme_pair<S: NumericStage>(
     stage: &mut S,
     maximum: bool,
@@ -359,13 +359,13 @@ fn extreme_pair<S: NumericStage>(
     let ints = stage.all(left_int, right_int);
     stage.choose_leaving(
         ints,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (x, y) = (stage.narrow(left), stage.narrow(right));
             let chosen = super::math::int_extreme(stage, maximum, x, y);
             Some(int_value(stage, chosen))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let x = number_word(stage, left, miss)?;
             let y = number_word(stage, right, miss)?;
@@ -376,7 +376,7 @@ fn extreme_pair<S: NumericStage>(
 
 /// `Math.imul` of two value words: the wrapping product of two int32s as they are (ToInt32 of an
 /// int32 is itself), of any other two Numbers after their ToInt32.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn imul_pair<S: NumericStage>(
     stage: &mut S,
     (left, right): (S::Word, S::Word),
@@ -386,12 +386,12 @@ fn imul_pair<S: NumericStage>(
     let ints = stage.all(left_int, right_int);
     stage.choose_leaving(
         ints,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (x, y) = (stage.narrow(left), stage.narrow(right));
             math_value(stage, MathCall::Imul, &[x, y])
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let x = number_word(stage, left, miss)?;
             let y = number_word(stage, right, miss)?;
@@ -405,7 +405,7 @@ fn imul_pair<S: NumericStage>(
 /// The value word `native` answers for the value words `args`: the one step of a native of
 /// Numbers, on any numeric stage. `None` (leaving at `miss`) for any case the native's own steps
 /// decide (`math_call`; for `Number.isInteger`, an argument that is no Number).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_number_native_of<S: NumericStage>(
     stage: &mut S,
     native: NumberNative,
@@ -426,7 +426,7 @@ pub fn step_number_native_of<S: NumericStage>(
 const MAX_SAFE_INTEGER: f64 = 9007199254740991.0;
 
 /// The boolean value word of `cond`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn boolean_word<S: Stage>(stage: &mut S, cond: S::Cond) -> S::Word {
     let (yes, no) = (
         stage.constant(Value::boolean(true).to_bits()),

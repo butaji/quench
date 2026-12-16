@@ -16,7 +16,7 @@ use super::ArenaStage;
 
 /// The arguments the native is passed: a word and a count, the caller's own window where the call
 /// passes one, else the call's arguments gathered into a window of the callee's room.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn native_arguments<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -35,7 +35,7 @@ fn native_arguments<S: Stage, F: CallFrame<S>>(
 
 /// The direct call of `site` to `native` through `plan`: identity, `this`, arguments, link, entry and
 /// completion, each a row. A construction is the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_native<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

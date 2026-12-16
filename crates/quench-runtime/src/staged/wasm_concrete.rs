@@ -29,7 +29,7 @@ macro_rules! integer_width {
     ($binary:ident, $unary:ident, $signed:ty, $unsigned:ty, $wide:ty, $wide_unsigned:ty) => {
         // Always inlined: a handler whose operator is a constant keeps only its arm (the match
         // left out of line cost about 10 Ir per i32 operator in the interpreter).
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $binary(operator: Binary, left: $signed, right: $signed) -> $signed {
             let (unsigned_left, unsigned_right) = (left as $unsigned, right as $unsigned);
             let amount = right as u32;
@@ -70,7 +70,7 @@ macro_rules! integer_width {
             }
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $unary(operator: Unary, value: $signed) -> $signed {
             match operator {
                 Unary::EqualZero => <$signed>::from(value == 0),
@@ -108,7 +108,7 @@ macro_rules! float_math {
 macro_rules! float_width {
     ($binary:ident, $unary:ident, $float:ident, $bits:ty) => {
         // Inlined: a stencil row's operator is a constant, so its one arm stays and nothing is called.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $binary(operator: FloatBinary, left: $float, right: $float) -> u64 {
             let value: Result<$float, bool> = match operator {
                 FloatBinary::Add => Ok(left + right),
@@ -137,7 +137,7 @@ macro_rules! float_width {
             }
         }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $unary(operator: FloatUnary, value: $float) -> u64 {
             const SIGN: $bits = sign_mask(<$bits>::BITS) as $bits;
             const INFINITY: $bits = <$float>::INFINITY.to_bits();
@@ -171,7 +171,7 @@ float_width!(operate_f64, operate_unary_f64, f64, u64);
 impl Machine for ConcreteWasm {
     type Word = u64;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operate(&mut self, operator: Binary, width: Width, left: u64, right: u64) -> u64 {
         match width {
             Width::I32 => u64::from(operate_i32(operator, left as i32, right as i32) as u32),
@@ -179,7 +179,7 @@ impl Machine for ConcreteWasm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
         // A trapping truncation's operand is in range, where it truncates as it saturates.
         if let Some((truncation, _)) = operator.float_to_integer() {
@@ -217,7 +217,7 @@ crate::projection!(ConcreteWasm => Concrete);
 impl MachineStage for ConcreteWasm {
     type Exit = WasmTrap;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(&mut self, width: Width, value: i64) -> u64 {
         match width {
             Width::I32 => u64::from(value as u32),
@@ -225,7 +225,7 @@ impl MachineStage for ConcreteWasm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operate_unary(&mut self, operator: Unary, width: Width, value: u64) -> u64 {
         match width {
             Width::I32 => u64::from(operate_unary_i32(operator, value as i32) as u32),
@@ -233,12 +233,12 @@ impl MachineStage for ConcreteWasm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn trap_when(&mut self, flag: u64, trap: WasmTrap) -> Result<(), WasmTrap> {
         if flag == 0 { Ok(()) } else { Err(trap) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operate_float(&mut self, operator: FloatBinary, float: Float, left: u64, right: u64) -> u64 {
         match (operator, float) {
             (FloatBinary::CopySign, _) => copysign_bits(float, left, right),
@@ -251,7 +251,7 @@ impl MachineStage for ConcreteWasm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operate_float_unary(&mut self, operator: FloatUnary, float: Float, value: u64) -> u64 {
         match float {
             Float::F32 => operate_unary_f32(operator, f32::from_bits(value as u32)),
@@ -259,7 +259,7 @@ impl MachineStage for ConcreteWasm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn float_unordered(&mut self, float: Float, left: u64, right: u64) -> u64 {
         u64::from(widen(float, left).is_nan() || widen(float, right).is_nan())
     }
@@ -274,7 +274,7 @@ impl MachineStage for ConcreteWasm {
         if flag == 0 { other } else { taken }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truncation_overflows(&mut self, truncation: Truncation, value: u64) -> u64 {
         let truncated = float_math!(f64, trunc, widen(truncation.float, value));
         let (lower, limit) = truncation_limits(truncation.width.bits(), truncation.signed);
@@ -328,7 +328,7 @@ fn int_to_f64_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> 
 #[doc(hidden)]
 macro_rules! delegated {
     ($($name:ident($($argument:ident: $ty:ty),*) -> $result:ty;)+) => {$(
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $name(&mut self, $($argument: $ty),*) -> $result {
             $crate::staged::wasm_concrete::ConcreteWasm.$name($($argument),*)
         }
@@ -396,7 +396,7 @@ pub(crate) use js_exit_operators;
 #[doc(hidden)]
 macro_rules! js_reject_when {
     () => {
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn reject_when(
             &mut self,
             flag: u64,

@@ -66,7 +66,7 @@ impl LaneCall<'_> {
     /// register and reference unchanged, and the row names a function of the running instance (one
     /// instance record per environment and program, so its address decides). Otherwise `None`, and
     /// the reference is resolved from the heap. The slot is consumed either way.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn indirect_callee(&mut self) -> Option<u32> {
         // SAFETY: the context outlives the lane run.
         let slot = unsafe { (*self.cx).wasm_table.indirect };
@@ -131,13 +131,13 @@ impl MachineStage for LaneCall<'_> {
 
 impl WasmNativeEntry for LaneCall<'_> {
     type Resume = Resumed;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn returns_to_register(&self) -> bool {
         self.i.returns_from_frame()
     }
 
     /// The lane makes no compile: one an entry makes due leaves for the general loop (`HandoffTiers`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn offer(&mut self, function: u32) -> EntryOffer<()> {
         let (vm, program) = (unsafe { vm(self.cx) }, unsafe { (*self.cx).program });
         offer_entry(
@@ -150,7 +150,7 @@ impl WasmNativeEntry for LaneCall<'_> {
         .keep(&mut self.offered)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter_compiled(&mut self, function: u32) -> NativeCall {
         // SAFETY: the window is the caller's registers, read into raw words before native code
         // runs, so before guest code could make the activations frames.
@@ -171,12 +171,12 @@ impl WasmNativeEntry for LaneCall<'_> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn left(&mut self) -> Resumed {
         Resumed::Exit(exit(self.cx, LaneExit::At((self.ip) as usize)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn complete_call(&mut self, word: u64) -> Resumed {
         let vm = unsafe { vm(self.cx) };
         // The caller's view is of the run's resolved binding, which its return reads again: the

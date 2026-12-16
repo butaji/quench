@@ -37,7 +37,7 @@ pub enum GlobalBinding {
 
 /// The word of the global lexical binding at `address` (`GlobalBinding::Lexical`), read live; `None`, leaving at `miss`, where it holds
 /// the deleted marker, a binding in its temporal dead zone, whose read the host raises.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn lexical_read<S: Stage>(stage: &mut S, address: S::Word, miss: S::Miss) -> Option<S::Word> {
     let word = stage.load_u64(Region::Cells.mutable(), address, 0);
     let initialized = stage.ne_imm(word, Value::DELETED.to_bits());

@@ -87,7 +87,7 @@ impl Decisions {
     }
 
     /// The encoded `prototype` link of a constructor the VM proved Stable (`Vm::instanceof_fact`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn prototype(self, constructor: Value) -> Option<u32> {
         // SAFETY: as `decide`.
         unsafe { vm(self.0) }
@@ -98,7 +98,7 @@ impl Decisions {
     /// `value instanceof constructor` by the VM's published proof of the constructor's chain
     /// (`Vm::record_instanceof`), recorded here as well as read (`proved_instanceof`) since the lane decides every
     /// steady `instanceof`, else the ordinary walk (`Vm::ordinary_instanceof`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn instance(self, value: Value, constructor: Value) -> Option<bool> {
         // SAFETY: as `decide`.
         let machine = unsafe { vm(self.0) };
@@ -220,7 +220,7 @@ pub(super) fn field_primary_store(
 
 /// The VM's store through the record's hint (`FieldStores`), in the row: the narrow and tracked
 /// stores are a few loads and tests, which a call doubled (save, restore and the hint spilled).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn field_hinted_store(
     cx: *mut LaneContext,
     object: Value,

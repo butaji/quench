@@ -284,7 +284,7 @@ fn run_body_method(
 /// What a loop site's attempt leaves the lane to do after native code of its loop left, and the lane
 /// recovered `resumed` (`body_left_in_lane`, `body_inlined_activation_in_lane`): `ip` is the record the run
 /// was reached at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn loop_attempt(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> LoopAttempt {
     LoopAttempt::Resumed(Executor::at(cx, ip).resume(resumed, return_value_general_in_lane))
 }

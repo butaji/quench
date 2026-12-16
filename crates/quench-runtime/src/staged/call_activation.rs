@@ -23,7 +23,7 @@ pub struct PlainWindow<W> {
 }
 
 impl<S: Stage> EntersWindow<S> for PlainWindow<S::Word> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter(self, stage: &mut S, registers: S::Word) {
         let passed = Passed::Window {
             arguments: self.arguments,
@@ -84,7 +84,7 @@ pub type Activated<S, A> = Result<
 /// tier grows the stack in a frame (`lane_script_call_frame`).
 ///
 /// Reads nothing; the tier loaded the four words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_activation<S: Stage>(
     stage: &mut S,
     room: [(S::Word, S::Word); 2],
@@ -98,13 +98,13 @@ pub(crate) fn admit_activation<S: Stage>(
 
 concrete_projection!(
     /// `admit_activation` on machine words, for the interpreter's own admission.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admits_activation(room: [(u64, u64); 2]) -> bool => admit_activation, admitted
 );
 
 /// An admitted window's entry: the window is laid out (`EntersWindow`), then the host pushes the
 /// activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_entry_of<S: Stage, E: EntersCall<S>>(
     stage: &mut S,
     call: &mut E,
@@ -118,7 +118,7 @@ pub fn step_entry_of<S: Stage, E: EntersCall<S>>(
 /// A callee's activation: the host binds its values, the stacks admit the window
 /// (`admit_activation`, leaving at `miss` to `ActivationCall::no_room`), and the window is entered
 /// (`step_entry_of`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_activation_of<S: Stage, A: ActivationCall<S>>(
     stage: &mut S,
     call: &mut A,

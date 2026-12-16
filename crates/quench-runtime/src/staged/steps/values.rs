@@ -11,7 +11,7 @@ kind_group!(ValueNamesKinds_ = super::op_kind::kind_types::LoadEnvLocal_, super:
 kind_group!(HeapOutsideKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::StringCaseIndex_, super::op_kind::kind_types::RequireIteratorResult_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_, super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_);
 
 /// The value-level operations, then the heap's (`step`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn value_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -38,7 +38,7 @@ pub(super) fn value_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 }
 
 /// The case-index and iterator-result arms of `value_step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_case_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -65,7 +65,7 @@ fn value_case_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// The `typeof` index and test arms of `value_step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_typeof_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -95,7 +95,7 @@ fn value_typeof_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeri
 }
 
 /// The `typeof` string arm of `value_step_of`, then the name and heap arms.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_string_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -115,7 +115,7 @@ fn value_string_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numeri
 }
 
 /// The name arm of `value_step_of`, then the heap's catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -147,7 +147,7 @@ fn value_heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 
 /// `StringCaseIndex`: the frame's case-table index of `source` among the constants `start..start + count`,
 /// defined into `destination`; a frame with no case table leaves it to the general step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_case_index<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -167,7 +167,7 @@ fn string_case_index<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// LoadCallee of `destination`: the frame's function word and fact; where the frame does not hold
 /// it, leave at the miss edge, where the VM reads it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn load_callee<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -182,7 +182,7 @@ pub(super) fn load_callee<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// RequireObjectCoercible of `register`: its tagged word where it is neither `null` nor
 /// `undefined`; those leave at the frame's miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn require_object_coercible<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

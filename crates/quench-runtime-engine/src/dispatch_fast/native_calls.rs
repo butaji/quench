@@ -235,7 +235,7 @@ struct ProvedLane<'a, const ROW: u8> {
 impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for ProvedLane<'_, ROW>
 {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -336,7 +336,7 @@ miss_projection! { @script
 /// run (`call_native::step_in_place_call_of`): the callee admitted against the identity the lane proved,
 /// `body` over the window where it lies, the result stored. A callee the slot does not hold yet is proved
 /// once (`prove_native_identity`) first. `None`, having written nothing, for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     r: Registers,
@@ -384,7 +384,7 @@ pub(crate) fn in_place_site(
 ///
 /// # Safety
 /// `arguments` is a window of registers of the running function, which no in-place body moves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn window_at<'a>(arguments: u64, count: usize) -> &'a [Value] {
     unsafe {
         std::slice::from_raw_parts(
@@ -406,7 +406,7 @@ struct InPlaceLane<'a, const ROW: u8> {
 impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for InPlaceLane<'_, ROW>
 {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,

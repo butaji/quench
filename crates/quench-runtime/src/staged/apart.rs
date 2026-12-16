@@ -15,7 +15,7 @@ macro_rules! shard_table {
 }
 
 /// `step` for any operation, as the out-of-line `step_of` instance of its kind.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_apart<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

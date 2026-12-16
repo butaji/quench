@@ -20,7 +20,7 @@ use quench_runtime::typed_ir::Type;
 /// Binds the stage to the lane's heap, whose arenas (the array, object and extras records among them)
 /// the stage's ids resolve against. Bound only when the frame requests records, so a proven span needs
 /// no lookup.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bind_arenas(stage: &mut Concrete<Arenas>, machine: &Vm) {
     *stage = Concrete::storing_in(machine);
 }
@@ -116,7 +116,7 @@ use compare_flags::*;
 pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
 /// Run a dense store at its own record, including its observation and miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn span_store<const OP: u16>(
     cx: *mut LaneContext,
     r: Registers,
@@ -151,7 +151,7 @@ fn span_store<const OP: u16>(
 
 /// Whether the store record `i` runs its ordinary-elements row (`quicken_ordinary_store`, either key rule): the
 /// record's own row is the fact, retired by its stamps, so a fused link that runs the record stores through it too.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
     const ORDINARY: [LaneRow; 2] = [
         lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, false),

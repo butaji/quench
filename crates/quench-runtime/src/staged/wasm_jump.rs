@@ -35,7 +35,7 @@ pub(crate) enum WasmRelation {
 impl WasmRelation {
     /// The relation `operator` names, where it is a comparison.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of(operator: I32BinaryOperator) -> Option<Self> {
         Some(match operator {
             I32BinaryOperator::Equal => Self::Equal,
@@ -50,7 +50,7 @@ impl WasmRelation {
 
     /// The `of` relations that include equality: the `<=` and `>=` comparisons.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of_inclusive(operator: I32BinaryOperator) -> Option<Self> {
         Some(match operator {
             I32BinaryOperator::LessEqualSigned => Self::LessEqual { signed: true },
@@ -92,7 +92,7 @@ impl WasmJump {
     /// right operand is `b` (a register, or a signed constant for an immediate form), and an add's
     /// addend is `c`.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
         Some(match op.wasm_jump_route() {
@@ -126,14 +126,14 @@ impl WasmJump {
 
 /// The unsigned order of `word` with its sign bit flipped: the signed order of the int32 words.
 /// `word` is zero-extended, so the flip and the 32-bit mask are one add and one and.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn signed_key<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
     let flipped = stage.add_imm(word, SIGN_FLIP_WORD);
     stage.and_imm(flipped, WORD32_MASK)
 }
 
 /// The two words an order compares: as they are, or with their sign bits flipped where `signed`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn order_keys<S: Stage>(
     stage: &mut S,
     signed: bool,
@@ -150,7 +150,7 @@ fn order_keys<S: Stage>(
 }
 
 /// Whether two zero-extended int32 words are equal.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn equal<S: Stage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Cond {
     let below = stage.ult(left, right);
     let above = stage.ult(right, left);
@@ -159,7 +159,7 @@ fn equal<S: Stage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Cond {
 }
 
 /// `left relation right` on zero-extended int32 words, as a condition.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn relate<S: ArenaStage>(
     stage: &mut S,
     relation: WasmRelation,
@@ -195,7 +195,7 @@ fn relate<S: ArenaStage>(
 
 /// `jump` on `frame`: its operands read as int32s, its result written where it defines one, and
 /// its edge taken from the condition. An operand the frame cannot read as an int32 leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -218,7 +218,7 @@ pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// The int32 word `register` holds on `frame`, read at its `miss` edge; `None` where the frame
 /// cannot read it as an int32.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -231,7 +231,7 @@ fn int_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `Compare`: the relation of the two int32 operands, the edge taken where it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn compare_jump<S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -257,7 +257,7 @@ fn compare_jump<S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// `Test`: the edge taken where the register's word is nonzero (or zero, when not `nonzero`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn test_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -275,7 +275,7 @@ fn test_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `AddNonZero`: the sum of `source` and `addend` defines `destination`, the edge taken where the
 /// sum is nonzero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn add_jump<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -312,7 +312,7 @@ impl BranchTable {
     /// The table `instruction` is: its selector is `a`, and its immediate counts the cases before
     /// the default (`branch_table_entries`), so the entries are that count plus one.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         if !super::wasm_branch_table(instruction.op()) {
             return None;
@@ -326,7 +326,7 @@ impl BranchTable {
 
 /// `table` on `frame`: its selector read as an int32, and the entry it picks (`Frame::branch_table`,
 /// which clamps it to the default). A selector the frame cannot read as an int32 leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn branch_table<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

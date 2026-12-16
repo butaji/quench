@@ -53,7 +53,7 @@ impl AffineStore {
 
     /// # Safety
     /// The mode must belong to the installed literal pair in the active frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn installed(mode: u64) -> Option<Self> {
         let ([counter, bound, stride], offset, strict_bound, subtract) = induction::decode(mode)?;
         Some(Self { counter, bound, stride, offset, strict_bound, subtract })

@@ -44,7 +44,7 @@ unsafe fn body_construct_in_lane(cx: *mut LaneContext, call_pc: u64, moved: &mut
 }
 
 /// `body_construct_helper` of the decoded `call`, inlined into its one caller so the decoded form is not copied.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn body_construct(cx: *mut LaneContext, call: &BodyCall, moved: &mut bool) -> u64 {
     let vm = unsafe { vm(cx) };
     // A construction's callee is a register: no receiver loads it.

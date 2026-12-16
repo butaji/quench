@@ -50,13 +50,13 @@ const _: () = assert!(CAPTURE_STORES as u64 == quench_bjit::shared_words::CAPTUR
 
 #[quench_macros::ext(RegistersOps1)]
 impl Registers {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set_this(self, this: Value) {
         // SAFETY: as for `this`.
         unsafe { *self.0.sub(CONTEXT_THIS) = this }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set_env(self, env: Value) {
         // SAFETY: as for `this`.
         unsafe { *self.0.sub(CONTEXT_ENV) = env }
@@ -64,13 +64,13 @@ impl Registers {
 
     /// The frame's captures (`ScriptCallTarget::capture`), the context word below its
     /// environment: null where none are read yet (a VM frame's, until first found).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn capture(self) -> *const usize {
         // SAFETY: as for `this`; the word holds a pointer's bits.
         unsafe { *self.0.sub(CONTEXT_CAPTURE).cast::<*const usize>() }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set_capture(self, capture: *const usize) {
         // SAFETY: as for `capture`.
         unsafe { *self.0.sub(CONTEXT_CAPTURE).cast::<*const usize>() = capture }
@@ -79,7 +79,7 @@ impl Registers {
     /// Write the plain header's call record, caller registers and caller records: a trampoline's
     /// header taking its trampoline's words as its own (`LaneStack::edit_top_side`), a moved
     /// caller window (`LaneStack::relocate_plain`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set_plain_caller(self, call: Ip, registers: Registers, base: Ip) {
         // SAFETY: as for `plain_caller`; the words are the header's own.
         unsafe {
@@ -90,7 +90,7 @@ impl Registers {
     }
 
     /// The plain header's function, argc and callee.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plain_callee(self) -> (u32, u16, Value) {
         // SAFETY: as for `plain_caller`.
         unsafe {
@@ -110,7 +110,7 @@ impl Registers {
     /// The register's int32, read as two dwords: the tag half compared in memory
     /// (`cmp dword [..+4], imm; jne`) and the value half loaded as it is, where a whole-word
     /// read pays a copy, a shift and a compare for the tag (V8-v7 Crypto's integer records).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn int(
         self,
         register: Register,
@@ -125,7 +125,7 @@ impl Registers {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn i32(self, register: Register) -> i32 {
         self.get(register).wasm_bits32() as i32
     }
@@ -133,13 +133,13 @@ impl Registers {
 
 #[quench_macros::ext(SlotOps1)]
 impl<T: Copy> Slot<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn unset() -> Self {
         Self(std::mem::MaybeUninit::uninit())
     }
 
     /// SAFETY: the slot was set (`Slot::of`) on the way here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn get(self) -> T {
         unsafe { self.0.assume_init() }
     }
@@ -153,7 +153,7 @@ impl MemoryView {
     /// register a Wasm view's bytes take carries the run's context instead, which
     /// `script_handler!` handlers read without the thread-local load. Its reach is unset: no
     /// JavaScript record accesses memory.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script(cx: *mut LaneContext) -> Self {
         Self {
             bytes: cx.cast(),
@@ -166,7 +166,7 @@ impl MemoryView {
     /// reach plus that width, and `NONE` is empty.
     ///
     /// SAFETY: the view must have been resolved during the current lane run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn extent(self) -> (*mut u8, usize) {
         let length = unsafe { self.reach.get() } + WIDEST_DIRECT_ACCESS as isize;
         (self.bytes, length.max(0) as usize)
@@ -197,7 +197,7 @@ pub(super) const RESULT_A_OPS: [u64; quench_runtime::bytecode::Op::COUNT
 };
 
 /// Whether the opcode at catalog index `op` answers its result in field A.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn result_in_field_a(op: usize) -> bool {
     RESULT_A_OPS[op / u64::BITS as usize] >> (op % u64::BITS as usize) & 1 != 0
 }
@@ -218,7 +218,7 @@ impl Carried {
     /// (`MemoryView::script`), tagged integers, and no accumulator, which only the record
     /// after a producer reads. Passing this instead of the incoming state frees the
     /// registers the rest of that state would occupy across the record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn script(cx: *mut LaneContext) -> Self {
         Self {
             memory: MemoryView::script(cx),
@@ -230,7 +230,7 @@ impl Carried {
     /// `script` with the integer encoding `incoming` carried in: the same constant
     /// (`IntegerEncoding::TAG`), passed on in the register it arrived in, so a record makes no
     /// copy of it for the next.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn script_in(cx: *mut LaneContext, incoming: Carried) -> Self {
         Self {
             integers: incoming.integers,
@@ -241,7 +241,7 @@ impl Carried {
     /// What a record that writes its result register carries on: `incoming` with no accumulator, since
     /// no earlier producer's accumulator holds past the write. The memory view stays: a Wasm record
     /// (`WasmI32AddImmediateJumpNonZero`) runs where later records address linear memory through it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn past_result(incoming: Carried) -> Self {
         Self {
             acc: Slot::unset(),
@@ -252,7 +252,7 @@ impl Carried {
     /// What the general step of `instruction` carries on: `script_in`, with the accumulator its
     /// result register now holds, since the record was selected as an accumulator producer
     /// (`LaneHandler::produces`) and the next record may read the accumulator for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn stepped(
         cx: *mut LaneContext,
         incoming: Carried,

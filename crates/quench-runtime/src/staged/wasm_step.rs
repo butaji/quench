@@ -323,7 +323,7 @@ pub trait WasmTier {
 }
 
 /// The tier's answer for `step`, the step of `instruction` at `pc`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn dispatch<T: WasmTier>(
     tier: &mut T,
     pc: usize,

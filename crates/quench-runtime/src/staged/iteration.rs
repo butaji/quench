@@ -16,7 +16,7 @@ use quench_facts::for_in::OFFSET_MASK;
 /// direct object or array record by its own word, else any other object kind the frame's
 /// `object_like` answers (the VM's `is_object_like`). Any other value, a primitive, leaves at `miss`
 /// and the general step throws.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -31,9 +31,9 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     stage.heap_read();
     match stage.choose_leaving(
         record,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| Some(word),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| frame.object_like(stage, word).map(|()| word),
     ) {
         Some(word) => Step::Value(word),
@@ -59,7 +59,7 @@ pub(crate) const FOR_IN_STATE_LEN: usize = 5;
 pub(crate) const FOR_IN_NO_MEMO: u64 = 0;
 
 /// The word of element `index` of a for-in state whose first value `values` addresses.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word {
     stage.load_u64(
         Region::Elements.mutable(),
@@ -72,7 +72,7 @@ fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word
 /// `current_state` proved the memo, its slots, `FOR_IN_SLOTS`): only `Vm::for_in_state` stores
 /// those words, always a direct array no script reaches, so only the record's encoding is
 /// still a question (`elements::array_backing` without its value test).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn private_backing<S: ArenaStage>(
     stage: &mut S,
     word: S::Word,
@@ -90,7 +90,7 @@ fn private_backing<S: ArenaStage>(
 /// shape it listed and no collection has finished since (`vm::for_in_valid`), each cleared by the write that breaks
 /// it. A step that writes the cursor (`WRITE`) also proves the state's backing its own (`writable_backing`); a read
 /// of the state needs no such proof.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn current_state<S: ArenaStage, const WRITE: bool>(
     stage: &mut S,
     state: S::Word,
@@ -120,7 +120,7 @@ fn current_state<S: ArenaStage, const WRITE: bool>(
 
 /// Proves the state's memo current: the word at its memo's offset (`FOR_IN_VALID`) in the flags table at `flags` is
 /// the memo itself, so the owner has not retired the slot since it opened it (`vm::for_in_valid`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S::Miss) -> Option<()> {
     let memo = state_word(stage, values, FOR_IN_VALID);
     let offset = stage.and_imm(memo, OFFSET_MASK);
@@ -136,7 +136,7 @@ fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S:
 /// the cursor moves past it (an int in place, `elements::replace_element`); `None` (leaving at `miss`,
 /// before any write) otherwise, where the full step decides: any other object, a deleted or
 /// non-enumerable key, and an exhausted snapshot, which jumps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn for_in_next<S: ArenaStage>(
     stage: &mut S,
     state: S::Word,
@@ -168,7 +168,7 @@ pub(crate) fn for_in_next<S: ArenaStage>(
 /// property with an enumerated key. Any other `base` or `key`, a key without a slot, and an
 /// object whose values extras displaced or a narrow run on a specializer's residual leave at
 /// `miss`, where the general element read decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn for_in_keyed_get<S: ArenaStage>(
     stage: &mut S,
     state: S::Word,
@@ -187,7 +187,7 @@ pub(crate) fn for_in_keyed_get<S: ArenaStage>(
 
 /// The index of the listed key the cursor names: the cursor already names the key after the one the last
 /// step yielded, and an index past the `u32` range leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Option<S::Word> {
     let cursor = state_word(stage, values, FOR_IN_CURSOR);
     let index = value::int_cursor_index(stage, cursor);
@@ -199,7 +199,7 @@ fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Opti
 
 /// The narrow slot of the listed key `key` at `index`: the key table (`FOR_IN_KEYS`) must list `key` there, and
 /// the slot table (`FOR_IN_SLOTS`) gives its run-time slot, which a narrow run leaves at `miss` past its range.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn listed_slot<S: ArenaStage>(
     stage: &mut S,
     values: S::Word,
@@ -222,7 +222,7 @@ fn listed_slot<S: ArenaStage>(
 }
 
 /// The value at the narrow `slot` of the record `base` names among the object records, read through its own layout.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn for_in_own_read<S: ArenaStage>(
     stage: &mut S,
     base: S::Word,
@@ -251,7 +251,7 @@ fn for_in_own_read<S: ArenaStage>(
 /// The interpreter's reading of `for_in_next`: the key the step over `state` yields, among the array
 /// records and object records, with its flags at `flags`; `None` leaves the
 /// step to the VM's full one, which also advances nothing the row did not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub(crate) fn concrete_for_in_next(
     heap: &crate::heap::Heap,

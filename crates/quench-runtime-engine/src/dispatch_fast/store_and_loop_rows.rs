@@ -217,7 +217,7 @@ pub(super) enum LoopAttempt {
 
 impl LoopAttempt {
     /// An exit or a safepoint returns the handler's result directly.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn leave(next: Ip) -> Self {
         Self::Resumed(Resumed::Exit(next))
     }

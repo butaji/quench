@@ -12,7 +12,7 @@ pub(super) use lane_bodies::{serve_keyed_demands, specialize_in_lane};
 
 /// `loop_native_in_lane`'s entry and run of `region` into `entry`: how it continues, or `None`
 /// where its code is awaited or its entry record cannot be built (the site notes the decline).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn loop_run_native_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -72,7 +72,7 @@ fn note_run_continuation(site: &LoopSite, region: &crate::compiled::LoopRegion, 
 /// where control leaves the region or leaves to the general path. Once the region has code,
 /// the site holds its header record, so a loop entered from outside runs natively from its
 /// first iteration.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn loop_native_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -169,7 +169,7 @@ fn exit_attempt_of(
 /// exit and no activation becomes a frame (a lane exit materializes only the frames the general
 /// driver runs next). Its return pops to the caller's post-call record in the lane. A resume
 /// record anywhere else (a nested run that left for the general path) leaves the lane there.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
     // SAFETY: the running lane's context, which the call's push made the callee's.
     let (resume, base, registers, acc) = unsafe {
