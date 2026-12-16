@@ -37,8 +37,17 @@ struct Printer<'a> {
     store: &'a Store,
     heap: &'a mut Heap,
     defs: FxHashMap<Sym, u32>,
+    /// Definitions small enough to print inline at each call: `(params body)`.
+    leaves: FxHashMap<Sym, (T, T)>,
+    /// The leaves being printed inline, innermost last: a leaf already here is called instead.
+    inlining: Vec<Sym>,
     funcs: Vec<Option<Func>>,
 }
+
+/// The most term nodes a leaf definition's body may have to be printed inline.
+const LEAF_SIZE: usize = 160;
+/// The deepest nest of leaves printed inline into one another.
+const INLINE_DEPTH: usize = 6;
 
 type Printed = Result<Node, String>;
 
@@ -49,7 +58,7 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T) -> Result<Program, 
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
-    let mut p = Printer { store, heap, defs: FxHashMap::default(), funcs: Vec::new() };
+    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new() };
     p.definitions(defs)?;
     let main_index = p.reserve();
     let mut scope = Scope::default();
@@ -68,7 +77,11 @@ fn slot(i: usize) -> Node {
 }
 
 fn run_args(prog: &Program, st: &mut State, base: usize, args: &[Node]) -> Result<Args, Flow> {
-    args.iter().map(|a| a(prog, st, base)).collect()
+    let mut values = Args::new();
+    for a in args {
+        values.push(a(prog, st, base)?);
+    }
+    Ok(values)
 }
 
 impl Printer<'_> {
@@ -84,13 +97,62 @@ impl Printer<'_> {
             let name = store.as_sym(name).ok_or("definition name")?;
             let index = self.reserve();
             self.defs.insert(name, index);
-            bodies.push((index, f));
+            bodies.push((name, f));
         }
-        for (index, f) in bodies {
+        for &(name, f) in &bodies {
+            self.note_leaf(name, f);
+        }
+        for (name, f) in bodies {
+            let index = self.defs[&name];
             let func = self.definition(f)?;
             self.funcs[index as usize] = Some(func);
         }
         Ok(())
+    }
+
+    /// Records `(define name (fn params body))` as a leaf when its body is small and makes no
+    /// closure or continuation: such a call is printed inline.
+    fn note_leaf(&mut self, name: Sym, f: T) {
+        let Some(&[_, params, body]) = self.store.items(f) else { return };
+        let mut size = 0;
+        if self.is_leaf_body(body, &mut size) {
+            self.leaves.insert(name, (params, body));
+        }
+    }
+
+    fn is_leaf_body(&self, t: T, size: &mut usize) -> bool {
+        *size += 1;
+        if *size > LEAF_SIZE {
+            return false;
+        }
+        match self.store.node(t) {
+            TermNode::List(items) => match items.first().and_then(|&h| self.name(h)) {
+                Some("quote") => true,
+                Some("fn" | "reset" | "shift" | "define") => false,
+                _ => items.iter().all(|&i| self.is_leaf_body(i, size)),
+            },
+            _ => true,
+        }
+    }
+
+    /// A leaf call printed inline: the arguments go to fresh slots of this frame.
+    fn inline(&mut self, sc: &mut Scope, params: T, body: T, args: Vec<Node>, tail: bool) -> Printed {
+        let params = self.store.items(params).ok_or("fn params")?.to_vec();
+        if params.len() != args.len() {
+            return Err("leaf arity".into());
+        }
+        let depth = sc.vars.len();
+        let slots: Vec<usize> = params.iter().map(|&p| self.store.as_sym(p).map(|s| sc.bind(s))).collect::<Option<_>>().ok_or("fn param")?;
+        let body = self.expr(sc, body, tail)?;
+        sc.vars.truncate(depth);
+        let steps: Vec<(usize, Node)> = slots.into_iter().zip(args).collect();
+        Ok(Box::new(move |prog, st, base| {
+            for (i, node) in &steps {
+                let v = node(prog, st, base)?;
+                st.stack[base + i] = v;
+            }
+            body(prog, st, base)
+        }))
     }
 
     fn reserve(&mut self) -> u32 {
@@ -262,6 +324,12 @@ impl Printer<'_> {
         let args = args.iter().map(|&a| self.expr(sc, a, false)).collect::<Result<Vec<_>, _>>()?;
         let named = self.store.as_sym(head).filter(|&s| sc.slot(s).is_none());
         if let Some(s) = named {
+            if let Some(&(params, body)) = self.leaves.get(&s).filter(|_| self.inlining.len() < INLINE_DEPTH && !self.inlining.contains(&s)) {
+                self.inlining.push(s);
+                let inlined = self.inline(sc, params, body, args, tail);
+                self.inlining.pop();
+                return inlined;
+            }
             if let Some(&f) = self.defs.get(&s) {
                 return Ok(call(Target::Func(f), args, tail));
             }
@@ -278,11 +346,30 @@ impl Printer<'_> {
     }
 }
 
+/// A kernel row call; one, two and three arguments are read straight into an array.
 fn row_node(word: WordFn, args: Vec<Node>) -> Node {
-    Box::new(move |prog, st, base| {
-        let values = run_args(prog, st, base, &args)?;
-        word(&mut st.heap, &values).map_err(Flow::Fault)
-    })
+    let mut it = args.into_iter();
+    match (it.next(), it.next(), it.next(), it.next()) {
+        (Some(a), None, ..) => Box::new(move |prog, st, base| {
+            let x = a(prog, st, base)?;
+            word(&mut st.heap, &[x]).map_err(Flow::Fault)
+        }),
+        (Some(a), Some(b), None, _) => Box::new(move |prog, st, base| {
+            let (x, y) = (a(prog, st, base)?, b(prog, st, base)?);
+            word(&mut st.heap, &[x, y]).map_err(Flow::Fault)
+        }),
+        (Some(a), Some(b), Some(c), None) => Box::new(move |prog, st, base| {
+            let (x, y, z) = (a(prog, st, base)?, b(prog, st, base)?, c(prog, st, base)?);
+            word(&mut st.heap, &[x, y, z]).map_err(Flow::Fault)
+        }),
+        (first, second, third, fourth) => {
+            let args: Vec<Node> = [first, second, third, fourth].into_iter().flatten().chain(it).collect();
+            Box::new(move |prog, st, base| {
+                let values = run_args(prog, st, base, &args)?;
+                word(&mut st.heap, &values).map_err(Flow::Fault)
+            })
+        }
+    }
 }
 
 /// What a call calls: a residual function, or the value an expression evaluates to.
