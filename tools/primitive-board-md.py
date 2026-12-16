@@ -6,7 +6,7 @@
 Ir is per iteration, rounded to an integer. Ratios are Quench / rival, so below 1.00 Quench wins. The Lua and JS
 ratios compare the no-jit or default Quench row with the best rival of its column. RSS and startup ratios use the
 default Quench row against the best JIT-on rival (lua5.4 or luajit for Lua, qjs or node for JS). A report from the
-probe alone has only q.lua, q.js and q.wasm rows, which are read as no-jit. "-" marks a missing or failed row.
+no-JIT quench CLI has only q.lua, q.js and q.wasm rows, which are read as no-jit. "-" marks a missing or failed row.
 """
 import argparse
 import csv

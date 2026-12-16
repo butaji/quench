@@ -1,5 +1,5 @@
 //! One shard compile's job (`Shard`, `shard_job`): its rustc arguments (`base_args`, `unoptimized_args`),
-//! the key of its object from its unoptimized IR (`Shard::key`), and the command its rustc runs under
+//! the key of its object from its unoptimized IR (`Shard::resolve`), and the command its rustc runs under
 //! (`shard_command`).
 
 use super::*;
@@ -26,11 +26,26 @@ pub(super) struct Shard<'a> {
     pub(super) stem: PathBuf,
 }
 
+/// The exact object selected by one worker and the local rollback it displaced.
+pub(super) struct Resolved<'a> {
+    pub(super) index: usize,
+    inputs: &'a str,
+    pub(super) key: String,
+    previous: Option<&'a str>,
+}
+
+impl Resolved<'_> {
+    pub(super) fn retain(self, keep: &mut Retained) {
+        keep.insert(self.key);
+        keep.extend(self.previous.map(str::to_owned));
+    }
+}
+
 impl Shard<'_> {
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
-    pub(super) fn key(&self, shard: usize) -> String {
+    pub(super) fn resolve(&self, shard: usize) -> Resolved<'_> {
         let key = self
             .history
             .lookup(&self.fingerprint)
@@ -38,10 +53,12 @@ impl Shard<'_> {
         let previous = self.history.record(&self.fingerprint, &key, |text| {
             let _ = fs::write(self.stem.with_extension("key"), text);
         });
-        let mut keep = BUILT_KEYS.lock().unwrap();
-        keep.insert(key.clone());
-        keep.extend(previous.map(str::to_owned));
-        key
+        Resolved {
+            index: shard,
+            inputs: &self.fingerprint,
+            key,
+            previous,
+        }
     }
 
     fn discover(&self, shard: usize) -> String {
@@ -252,7 +269,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
 }
 
 /// The exact plan survives branch changes. A recent plan for this checkout
-/// and CPU can supply individual matching stamps after a clean and edit.
+/// and CPU can supply individual matching stamps after a clean or a partial edit.
 pub(super) struct SharedPlan {
     exact: PathBuf,
     recent: PathBuf,
@@ -266,7 +283,10 @@ impl SharedPlan {
         {
             return None;
         }
-        let dir = shared_cache()?;
+        Self::restore_in(jobs, shared_cache()?)
+    }
+
+    fn restore_in(jobs: &mut [Shard], dir: &Path) -> Option<Self> {
         let mut hash = fnv::Fnv128::new();
         for job in &*jobs {
             hash.field(job.fingerprint.as_bytes());
@@ -282,9 +302,9 @@ impl SharedPlan {
         scope.field(env::var("TARGET").unwrap_or_default().as_bytes());
         scope.field(jobs.first()?.stem.file_name()?.as_encoded_bytes());
         let recent = dir.join(format!("{}.recent", cache::digest(scope)));
-        if jobs.iter().any(|job| job.history.is_empty())
-            && let Ok(text) = fs::read_to_string(&recent)
-        {
+        // A different output directory may have built some of these inputs
+        // since our last build. Only an exact fingerprint can seed a job.
+        if let Ok(text) = fs::read_to_string(&recent) {
             Self::seed(jobs, &text);
         }
         Some(Self {
@@ -321,22 +341,19 @@ impl SharedPlan {
         cache::digest(hash)
     }
 
-    pub(super) fn publish(self, jobs: &[Shard]) {
-        let Some(out) = jobs.first().and_then(|job| job.stem.parent()) else {
-            return;
-        };
+    /// Workers finish out of order. Restore the positional order consumed by seed.
+    fn body(resolved: &mut [Resolved]) -> String {
+        resolved.sort_unstable_by_key(|stamp| stamp.index);
         let mut body = String::new();
-        for job in jobs {
-            let Ok(text) = fs::read_to_string(job.stem.with_extension("key")) else {
-                return;
-            };
-            let history = cache::History::read(&text);
-            let Some(key) = history.lookup(&job.fingerprint) else {
-                return;
-            };
+        for stamp in resolved {
             use std::fmt::Write;
-            writeln!(body, "{} {key}", job.fingerprint).unwrap();
+            writeln!(body, "{} {}", stamp.inputs, stamp.key).unwrap();
         }
+        body
+    }
+
+    pub(super) fn publish(self, out: &Path, resolved: &mut [Resolved]) {
+        let body = Self::body(resolved);
         let check = Self::checksum(&body);
         publish(out, &[&self.exact, &self.recent], |path| {
             fs::write(path, format!("{check}\n{body}"))
@@ -397,4 +414,52 @@ fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
         jobs[1].history.lookup(&jobs[1].fingerprint),
         Some(key.as_str())
     );
+}
+
+#[test]
+fn recent_plan_fills_a_miss_and_preserves_local_rollback() {
+    let dir = env::temp_dir().join(format!("quench-recent-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let plan = ShardPlan {
+        body: cache::Inputs::new(),
+        needs: Needs::FIXED,
+    };
+    let base = deps::Inputs::standalone(Vec::new());
+    let mut jobs = [shard_job(&dir, FIXED_ROWS_SHARD, &plan, None, &base)];
+    let input = jobs[0].fingerprint.clone();
+    let old = cache::digest(fnv::Fnv128::new());
+    jobs[0].history = cache::History::read(&format!("{old} {old}"));
+    let pending = SharedPlan::restore_in(&mut jobs, &dir).unwrap();
+    let key = SharedPlan::checksum(&input);
+    let body = format!("{input} {key}\n");
+    let text = format!("{}\n{body}", SharedPlan::checksum(&body));
+    fs::write(&pending.recent, text).unwrap();
+    assert!(SharedPlan::restore_in(&mut jobs, &dir).is_some());
+    let history = &jobs[0].history;
+    assert_eq!(history.lookup(&input), Some(key.as_str()));
+    let mut local = String::new();
+    history.record(&input, &key, |text| local = text);
+    assert_eq!(local, format!("{input} {key}\n{old} {old}"));
+    fs::remove_file(pending.recent).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn workers_publish_in_plan_order_and_retain_only_live_keys() {
+    let stamp = |index, inputs, key: &str, previous| Resolved {
+        index,
+        inputs,
+        key: key.to_owned(),
+        previous,
+    };
+    let mut results = [
+        stamp(1, "second", "shared", Some("prior")),
+        stamp(0, "first", "shared", None),
+    ];
+    assert_eq!(SharedPlan::body(&mut results), "first shared\nsecond shared\n");
+    let mut keep = Retained::new();
+    for result in results {
+        result.retain(&mut keep);
+    }
+    assert_eq!(keep, Retained::from(["shared".into(), "prior".into()]));
 }

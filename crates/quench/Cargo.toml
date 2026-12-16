@@ -36,7 +36,7 @@ bundled-sources = ["quench-node/bundled-sources"]
 native-execution = ["quench-node/native-execution", "quench-runtime/native-execution", "quench-layers/native-execution", "quench-lua/native-execution"]
 intl = ["quench-node/intl", "quench-runtime/intl", "quench-layers/intl"]
 tzdb = ["quench-node/tzdb", "quench-runtime/tzdb", "quench-layers/tzdb"]
-wasm = ["quench-node/wasm", "quench-runtime/wasm", "quench-layers/wasm"]
+wasm = ["quench-wasm/text", "quench-node/wasm", "quench-runtime/wasm", "quench-layers/wasm"]
 tier-stress = ["quench-node/tier-stress", "quench-runtime/tier-stress", "quench-layers/tier-stress"]
 
 [dependencies]

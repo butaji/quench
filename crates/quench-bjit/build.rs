@@ -138,7 +138,7 @@ const PROFILE_ANCESTOR: usize = 3;
 const OOM_SCORE_FIRST: usize = 1000;
 const OOM_SCORE_STEP: usize = 40;
 const OOM_SCORE_FLOOR: usize = 850;
-/// The arguments of a flag with a value take two places (`Shard::key`).
+/// The arguments of a flag with a value take two places (`Shard::resolve`).
 const FLAG_VALUE_STRIDE: usize = 2;
 
 /// The prefix of an exit hole (`HOLE_EXIT<k>`) that precedes its index.
@@ -222,6 +222,7 @@ pub(crate) fn main() {
 fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
     let (linked, plans, aliases) = plan_shards(out, arch);
     let variants = variants_for(arch, out);
+    let mut keep = Retained::new();
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -230,12 +231,12 @@ fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
                 .enumerate()
                 .map(|(index, plan)| shard_job(out, index, plan, cpu, linked.for_family(plan.needs.family)))
                 .collect();
-            (name, compile_shards(&mut jobs, (arch, read), &aliases))
+            (name, compile_shards(&mut jobs, (arch, read), &aliases, &mut keep))
         })
         .collect();
     check_wasm_routines(&built);
     build_write::write_if_changed(table, tables_source(out, &built)).unwrap();
-    prune_objects(out, &built_keys());
+    prune_objects(out, &keep);
 }
 
 fn watch_inputs(manifest: &Path) {
