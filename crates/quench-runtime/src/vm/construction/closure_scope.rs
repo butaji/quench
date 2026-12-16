@@ -441,15 +441,27 @@ impl Vm {
             .unwrap_or_else(|| self.derive_function_info_shape())
     }
 
-    /// Derive the layout from the two property additions once per shape table.
-    #[cold]
-    fn derive_function_info_shape(&mut self) -> ShapeId {
+    /// The length-only prefix is also a complete layout for a native
+    /// that has no own name yet. Only shared shapes survive for reuse.
+    pub(in crate::vm) fn function_length_shape(&mut self) -> ShapeId {
+        if let Some(shape) = self.shape.closure.length {
+            return shape;
+        }
         let empty = Self::empty_object(Value::NULL).shape();
         let length = self.transition_data_property_shape(
             empty,
             PropertyKey::string(self.atom.length),
             FUNCTION_INFO_ATTRIBUTES,
         );
+        if !self.shape_is_dictionary(length) {
+            self.shape.closure.length = Some(length);
+        }
+        length
+    }
+
+    #[cold]
+    fn derive_function_info_shape(&mut self) -> ShapeId {
+        let length = self.function_length_shape();
         let name = self.transition_data_property_shape(
             length,
             PropertyKey::string(self.atom.runtime.name),
