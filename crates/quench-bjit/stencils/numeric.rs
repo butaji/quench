@@ -32,6 +32,11 @@ use crate::words::*;
 #[path = "numeric_modules.rs"]
 mod numeric_modules;
 
+/// The arithmetic mode of kind `K` (`is_exact`).
+const fn mode_of(kind: u8) -> ArithmeticMode {
+    if is_exact(kind) { ArithmeticMode::Exact } else { ArithmeticMode::Canonical }
+}
+
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
 #[inline(always)]

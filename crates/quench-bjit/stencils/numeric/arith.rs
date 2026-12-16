@@ -14,11 +14,6 @@ const fn arithmetic_of(kind: u8) -> NumberArithmetic {
     }
 }
 
-/// The arithmetic mode of kind `K` (`is_exact`).
-pub(super) const fn mode_of(kind: u8) -> ArithmeticMode {
-    if is_exact(kind) { ArithmeticMode::Exact } else { ArithmeticMode::Canonical }
-}
-
 pub(crate) const fn relation_of(kind: u8) -> NumberRelation {
     match kind {
         LT => NumberRelation::LessThan,
