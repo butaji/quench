@@ -20,14 +20,14 @@ test-support = []
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-macros = { path = "../quench-macros" }
-smallvec = { version = "1.15.2", features = ["const_generics"] }
-cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
+smallvec = { workspace = true }
+cranelift-codegen = { workspace = true }
 # The one crate that may build instructions: a `FunctionBuilder` is private to it (`Builder`).
-cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
+cranelift-frontend = { workspace = true }
 # Keep Cranelift's `log` feature aligned with `quench-node` (`tracing-log` -> `log/std`) so switching targets does not rebuild Cranelift.
 log = { version = "0.4", features = ["std"] }
 # The host ISA of the code generator (`jit_backend::isa`): the CPU the live JIT compiles for.
-cranelift-native = { version = "=0.137.1", default-features = false }
+cranelift-native = { workspace = true }
 
 [lints]
 workspace = true
