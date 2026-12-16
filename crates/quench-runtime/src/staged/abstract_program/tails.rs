@@ -82,7 +82,7 @@ impl Scope<'_> {
             return None;
         }
         let mut input = edge.arguments.registers(&self.program.method_arguments).next()?;
-        if !row.slots[input.index()].ty.is_int32() {
+        if row.slots[input.index()].integer_range().is_none() {
             return None;
         }
         for pc in (0..end).rev() {
@@ -120,7 +120,7 @@ impl Scope<'_> {
 impl Forward {
     fn apply(self, program: &ResidualProgram, edge: Edge, row: &mut Snapshot) -> Option<()> {
         let first = edge.arguments.registers(&program.method_arguments).nth(self.parameter as usize)?;
-        if !row.slots[first.index()].ty.is_int32() {
+        if row.slots[first.index()].integer_range().is_none() {
             return None;
         }
         row.arguments = Some(Arguments::Window { first, count: 1 });
