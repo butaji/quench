@@ -107,6 +107,14 @@ fn int_source(place: u8) -> bool {
     library::holds_int(place) || place == library::IMM
 }
 
+/// Pinned Numbers have no operand holes or coercion effects. Reversing
+/// a floating comparison preserves unordered results. Keep the instruction
+/// order for distinct integer registers, where the native compare differs.
+fn reversible_pins(a: u8, b: u8) -> bool {
+    use library::{PIN, PINF};
+    a >= PIN && b >= PIN && (a == b || a >= PINF || b >= PINF)
+}
+
 /// The Int32 arm ignores arithmetic mode and exits on overflow and negative
 /// zero in both modes. With two int sources the guard always succeeds, and
 /// exact arithmetic on plain places cannot widen after an Int32 miss.
@@ -116,6 +124,9 @@ fn number_residual(code: library::Code) -> library::Code {
     // Bitwise dispatch consumes no speculation flag.
     if is_bitwise(kind) {
         return (kind, dst, a, b, true);
+    }
+    if matches!(kind, GT | GE) && reversible_pins(a, b) {
+        return (if kind == GT { LT } else { LE }, dst, b, a, spec);
     }
     let base = arithmetic_base(kind);
     if base != kind && !any_double(dst, a, b) && (spec || (int_source(a) && int_source(b))) {
@@ -147,12 +158,16 @@ fn entry_element(kind: u8) -> u8 {
     TYPED_STORE_ROW + stored as u8
 }
 
-/// Both equality modes on proven Numbers reduce to the same relation.
+/// Value comparisons share the same pinned ordering proof as jumps.
 fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
     if entry {
         return (entry_element(kind), entry, dst, a, b);
+    }
+    if matches!(kind, STAGED_RELVAL_GT | STAGED_RELVAL_GE) && reversible_pins(a, b) {
+        let less = if kind == STAGED_RELVAL_GT { STAGED_RELVAL_LT } else { STAGED_RELVAL_LE };
+        return (less, entry, dst, b, a);
     }
     let number = |p| int_source(p) || (PINF..PLACE_CODE_COUNT).contains(&p);
     let relation = match kind {
@@ -352,6 +367,32 @@ fn fusion_and_packing_require_the_same_sources() {
     }
 }
 
+#[cfg(test)]
+fn expected_order<T>(original: T, flipped: T, a: u8, b: u8) -> T {
+    use library::*;
+    match (a, b) {
+        (PIN..=LAST_INT_PIN, PIN..=LAST_INT_PIN) if a != b => original,
+        (PIN.., PIN..) => flipped,
+        _ => original,
+    }
+}
+
+#[cfg(test)]
+fn expected_heap_value(code: library::HeapCode) -> library::HeapCode {
+    use library::*;
+    let (kind, entry, dst, a, b) = code;
+    if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
+        return code;
+    }
+    match kind {
+        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => (STAGED_RELVAL_EQ, entry, dst, a, b),
+        STAGED_LOOSE_NE | STAGED_STRICT_NE => (STAGED_RELVAL_NE, entry, dst, a, b),
+        STAGED_RELVAL_GT => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
+        STAGED_RELVAL_GE => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
+        _ => code,
+    }
+}
+
 #[test]
 fn heap_residuals_are_closed_and_idempotent() {
     use library::*;
@@ -370,16 +411,7 @@ fn heap_residuals_are_closed_and_idempotent() {
             }
             continue;
         }
-        let relation = match kind {
-            STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
-            STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
-            _ => kind,
-        };
-        if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
-            assert_eq!(target, code);
-        } else {
-            assert_eq!(target, (relation, entry, dst, a, b));
-        }
+        assert_eq!(target, expected_heap_value(code));
     }
     let load = |k: K| TYPED_INDEX_ROW + k as u8;
     let store = |k: K| TYPED_STORE_ROW + k as u8;
@@ -401,6 +433,9 @@ fn number_residuals_are_closed_and_idempotent() {
         assert_eq!(number_residual(target), target);
         if is_bitwise(kind) {
             assert_eq!(target, (kind, dst, a, b, true));
+        } else if matches!(kind, GT | GE) {
+            let less = if kind == GT { LT } else { LE };
+            assert_eq!(target, expected_order(code, (less, dst, b, a, spec), a, b));
         } else if !matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL)
             || (!spec && (matches!(a, MEM | CONST) || matches!(b, MEM | CONST)))
         {
