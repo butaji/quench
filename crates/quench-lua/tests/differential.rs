@@ -53,7 +53,7 @@ macro_rules! lua_cases {
 
 lua_cases! {
     ints_floats, bitwise_coercions, truthiness_logic, string_bytes, tables_raw,
-    meta_access_call, meta_arith, meta_cmp_pairs, closures_loops, local_fn_upvalues,
+    meta_access_call, meta_arith, meta_cmp_pairs, closures_loops, local_fn_upvalues, parameter_cells,
     varargs_multiret, ptc_100k, co_basic, co_pcall_ipairs, control_flow, const_and_close,
     library_members, record_storage, receiver_window, hot_return_arity, call_inputs,
     packed_close, nested_logical_tests, negated_comparison, loop_test_edges, repeat_close_order,
@@ -68,7 +68,7 @@ lua_cases! {
     numeric_for, counter_domains, bounded_expressions, guarded_counter_limits,
     numeric_for_control_types, counted_edges, counted_add, constant_store_edges, counted_store_prefix,
     strided_edges, indexed_conditions, fallback_join, version_relations, assert_load_literal, library_exports,
-    holder_to_polymorphic, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
+    holder_to_polymorphic, own_to_inherited, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
     raw_replace_lazy_slot, delete_iteration_cursor, recursive_host_escape, store_protocol,
 }
 

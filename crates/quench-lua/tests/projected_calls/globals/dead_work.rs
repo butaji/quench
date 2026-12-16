@@ -123,3 +123,26 @@ fn numeric_host_leaves_do_not_keep_unreachable_protected_calls_alive() {
         assert!(bodies.iter().flatten().all(|body| body.source <= 2), "{op}");
     }
 }
+
+#[test]
+fn constant_parameter_requires_agreement_across_calls_and_writes() {
+    use super::super::{Effect, effects};
+    for (mutation, argument, folded) in [
+        ("", "7", true),
+        ("x=8", "7", false),
+        ("", "arg[1] and 7 or 8", false),
+        ("", "-0.0", false),
+    ] {
+        let source = format!("local function make(x)
+            local function read() return x end
+            {mutation}
+            return read
+        end
+        local f=make({argument})
+        print((f()))");
+        let bodies = project(&source);
+        let read = bodies.iter().flatten().find(|body| body.source == 2).unwrap();
+        let fixed = effects(read).any(|e| matches!(e, Effect::Constant(v) if v.as_int() == Some(7)));
+        assert_eq!(fixed, folded, "{source}");
+    }
+}

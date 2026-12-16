@@ -211,24 +211,24 @@ pub(super) enum LoopAttempt {
     Declined,
     /// Continue at this record.
     At(Ip),
-    /// Return this from the handler: an exit, or a safepoint's continuation.
-    Leave(Ip),
     /// Continue in the activation this completion resumes.
     Resumed(Resumed),
-    /// Continue at this record of these registers with this carried state.
-    Carry(Registers, Ip, Carried),
 }
 
 impl LoopAttempt {
+    /// An exit or a safepoint returns the handler's result directly.
+    #[inline(always)]
+    pub(super) fn leave(next: Ip) -> Self {
+        Self::Resumed(Resumed::Exit(next))
+    }
+
     /// The resumption this attempt makes of the lane at registers `r`, where it continues or leaves. `None`
     /// where nothing ran natively: the header record runs as the interpreter's.
     pub(super) fn resumed(self, cx: *mut LaneContext, r: Registers) -> Option<Resumed> {
         match self {
             LoopAttempt::Declined => None,
             LoopAttempt::At(next) => Some(Resumed::At(r, next, Carried::script(cx))),
-            LoopAttempt::Leave(next) => Some(Resumed::Exit(next)),
             LoopAttempt::Resumed(resumed) => Some(resumed),
-            LoopAttempt::Carry(registers, next, carried) => Some(Resumed::At(registers, next, carried)),
         }
     }
 }

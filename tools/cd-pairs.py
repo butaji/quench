@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Compare matched CD primitives in JS and Lua with one C++ oracle per primitive."""
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/lib"))
+import board
+import proc
+
+FIXTURES = ROOT / "quench-bench/primitives/cd"
+MODES = ("--no-jit", "--b-jit", "--u-jit")
+CASES = [((), "0\n"), (("run",), "1000003\n"), (("run", "alt"), "1\n")]
+FORBIDDEN = ("engine_linked", "jit", "bytecode_interpreter", "source_compilation")
+
+
+def checked(cmd, expected="", peak=False):
+    result = proc.run(cmd, env=board.CLEAN_ENV, peak=peak, timeout=600)
+    if result.status or result.out != expected or result.err:
+        raise RuntimeError((cmd, expected, result))
+    return result
+
+
+def build(q, stem, lang, image):
+    source = FIXTURES / f"{stem}.{lang}"
+    if lang == "cpp":
+        return checked(["c++", "-O2", "-std=c++17", "-ffp-contract=off",
+                        source, "-o", image]).seconds, None
+    ok, seconds, _, reason = board.compile_image(q, source, str(image), board.CLEAN_ENV)
+    report = json.loads(Path(str(image) + ".report.json").read_text())
+    if report.get("status") == "refused" and not ok and not image.exists():
+        return None, reason
+    if reason or not ok or any(report.get(key) is not False for key in FORBIDDEN):
+        raise RuntimeError((source, reason, "failed pure image check"))
+    return seconds, None
+
+
+def short_source(work, stem, lang):
+    # Scale iterations and both thresholds together for the interpreter and JIT smoke tests.
+    source = FIXTURES / f"{stem}.{lang}"
+    path = work / source.name
+    path.write_text(source.read_text().replace("2000000", "2000")
+                    .replace("1000003", "1003").replace("999998", "998"))
+    return path
+
+
+def verify(q, stem, images, work, full):
+    cpp = work / f"{stem}-short"
+    if not full:
+        checked(["c++", "-O2", "-std=c++17", short_source(work, stem, "cpp"), "-o", cpp])
+    for args, expected in CASES:
+        checked([images["cpp"], *args], expected)
+        oracle = expected if full else expected.replace("1000003", "1003")
+        if not full:
+            checked([cpp, *args], oracle)
+        for lang in ("js", "lua"):
+            source = FIXTURES / f"{stem}.{lang}" if full else short_source(work, stem, lang)
+            for mode in MODES:
+                checked([q, mode, source, *args], oracle)
+            if lang in images:
+                checked([images[lang], *args], expected)
+
+
+def compile_all(q, stem, work, samples):
+    images, refused = {}, {}
+    for i in range(7):
+        for lang in rotate(list(samples), i):
+            image = work / f"{stem}-{lang}-{i}"
+            seconds, reason = build(q, stem, lang, image)
+            if i and (lang in refused) != (seconds is None):
+                raise RuntimeError(f"inconsistent compile status for {stem}.{lang}")
+            if seconds is None:
+                refused[lang] = reason
+            else:
+                images[lang] = image
+                samples[lang]["compile"].append(seconds)
+    return images, refused
+
+
+def rotate(items, i):
+    at = i % len(items)
+    return items[at:] + items[:at]
+
+
+def measure(q, stem, work, full):
+    samples = {lang: {k: [] for k in ("compile", "startup", "rss", "runtime")}
+               for lang in ("cpp", "js", "lua")}
+    sources = {lang: hashlib.sha256((FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
+               for lang in samples}
+    images, refused = compile_all(q, stem, work, samples)
+    verify(q, stem, images, work, full)
+    for metric, count in (("startup", 31), ("rss", 9), ("runtime", 15)):
+        args, expected = CASES[int(metric != "startup")]
+        for i in range(count):
+            for lang in rotate(list(images), i):
+                fresh = board.fresh_copy(str(images[lang]), work)
+                run = checked([fresh, *args], expected, peak=metric == "rss")
+                value = run.peak if metric == "rss" else run.seconds
+                if not value or value <= 0:
+                    raise RuntimeError(f"missing {metric} for {lang}")
+                samples[lang][metric].append(value)
+    metrics = {}
+    for lang in ("js", "lua"):
+        if lang in refused:
+            print(stem, lang, "refused", refused[lang], flush=True)
+            continue
+        ratios = {k: median(v) / median(samples["cpp"][k]) for k, v in samples[lang].items()}
+        ratios["speed"] = 1 / ratios.pop("runtime")
+        report = json.loads(Path(str(images[lang]) + ".report.json").read_text())
+        size = report["residual"]["compiled"]["code_bytes"]
+        metrics[lang] = dict(ratios, code_bytes=size)
+        print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B", flush=True)
+    return {"sources": sources, "full_runtime": full, "refused": refused,
+            "metrics": metrics, "seconds_and_KiB": samples}
+
+
+def compare(stem, old, new):
+    if old["sources"] != new["sources"] or old["full_runtime"] != new["full_runtime"]:
+        raise ValueError(f"{stem} baseline used different sources or runtime checks")
+    before, after = set(old["refused"]), set(new["refused"])
+    if after - before:
+        return f"{stem} regression: {sorted(after - before)}"
+    if before - after == {"js", "lua"}:
+        return f"{stem} both languages gained standalone coverage"
+    if before - after:
+        return f"{stem} one language gained standalone coverage: {sorted(before - after)}"
+    return f"{stem} standalone coverage unchanged"
+
+
+def passes(result):
+    return not result["refused"] and all(
+        m["compile"] <= 1 and m["startup"] <= .75 and m["rss"] <= .25 and m["speed"] >= 2
+        for m in result["metrics"].values()
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("quench", type=Path)
+    parser.add_argument("work", type=Path, help="new directory for images, reports and samples")
+    parser.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
+    parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
+    args = parser.parse_args()
+    baseline = json.loads(args.baseline.read_text()) if args.baseline else None
+    args.work.mkdir(parents=True)
+    proc.launcher(args.work)
+    results = {}
+    for stem in ("direct", "constant", "captured"):
+        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime)
+        if baseline:
+            print(compare(stem, baseline[stem], results[stem]))
+        (args.work / "samples.json").write_text(json.dumps(results, indent=2))
+    return int(not all(map(passes, results.values())))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
