@@ -58,22 +58,24 @@ impl FieldCache {
     }
 
     /// The entry of a data field at `slot` that `holder`, the immediate prototype of receivers of
-    /// exact shape `receiver`, holds (`holder_id` its layout). `None` for the empty shape: every
-    /// object without properties starts there whatever its prototype, so the shape does not fix
-    /// the link the entry reads `holder` through. Every holder entry is made here.
+    /// exact shape `receiver`, holds (`holder_id` its layout). The receiver's shape does not fix its
+    /// prototype (every object without properties shares the empty shape, whatever its prototype):
+    /// each hit reads `holder` through the receiver's live link and tests the holder's exact shape
+    /// (`staged::entry::bound::holder_entry_value`, `Vm::ordinary_holder_entry_value`), and a hint
+    /// formed from the entry keys by layout ids, which carry the link. Every holder entry is made here.
     #[inline(always)]
     pub(in crate::vm) fn holder_entry(
         receiver: ShapeId,
         holder: ShapeId,
         slot: SlotIndex,
         holder_id: LayoutId,
-    ) -> Option<Self> {
-        (receiver.raw() != object::EMPTY_SHAPE.raw()).then_some(Self {
+    ) -> Self {
+        Self {
             receiver: receiver.raw(),
             holder: holder.raw(),
             slot,
             holder_id: holder_id.raw(),
-        })
+        }
     }
 
     /// `self`, a holder entry, as a lane record's hint: its receiver and holder named by their

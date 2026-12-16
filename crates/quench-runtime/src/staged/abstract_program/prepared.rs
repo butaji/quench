@@ -1,5 +1,7 @@
 //! Retain each source body and its liveness cache for all its summaries.
 use super::*;
+use crate::staged::abstract_host::HostObject;
+use crate::staged::host_rows::HostRow;
 use crate::staged::{Operation, abstract_stage::AbstractValue};
 
 pub(super) struct Solution {
@@ -73,7 +75,7 @@ impl Solution {
     /// A recursive group may now have only internal callers. An indirect
     /// call or an exposed callee requires keeping the original summaries.
     #[cold]
-    pub(super) fn retain_called(&mut self) {
+    pub(super) fn retain_called(&mut self, stage: &Abstract) {
         let mut live = BitSet::new(self.solved.len());
         let mut work = vec![self.entry];
         while let Some(index) = work.pop() {
@@ -86,6 +88,10 @@ impl Solution {
             for row in body.before.iter().flatten() {
                 match row.effect {
                     Some(Effect::Direct(target) | Effect::Super(target)) => work.push(target as usize),
+                    // A known numeric leaf has no guest targets. Keep the actual call.
+                    Some(Effect::Callee(slot)) if matches!(
+                        stage.host_value(slot), Some(HostObject::Operation(_, HostRow::ExactUnary(_)))
+                    ) => {}
                     Some(Effect::Call(..) | Effect::Callee(_) | Effect::SuperCall(_)) => return,
                     _ => {}
                 }
