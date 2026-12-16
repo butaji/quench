@@ -415,3 +415,9 @@ fn property_plans_follow_receiver_and_descriptor_changes() {
         assert_eq!(output, "380000 11 16 2 1\n", "{flag:?}");
     }
 }
+
+#[test]
+fn read_call_replaces_the_previous_return_count() {
+    let (actual, _) = fixture_events(None, "read_return_count.lua");
+    assert_eq!(actual, b"1\t42\n1\t43\n");
+}

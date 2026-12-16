@@ -36,6 +36,8 @@ tier-stress = ["quench-runtime/tier-stress", "quench-runtime-engine/tier-stress"
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-runtime-intl = { path = "../quench-runtime-intl", optional = true }
 quench-runtime-engine = { path = "../quench-runtime-engine", default-features = false }
+
+[target.'cfg(not(quench_metadata))'.dependencies]
 # The BaseJIT stencil tables the engine reads (`quench_bjit::rustc`), built apart from the runtime crates.
 quench-stencils = { path = "../quench-stencils", optional = true }
 

@@ -134,10 +134,21 @@ pub(super) unsafe fn read_answer_in_lane(
     arguments: ReadArguments,
     this: Value,
 ) -> Option<Value> {
-    if target.entry == CallEntry::AppendsCapture {
-        return unsafe { capture_append::run(cx, target, arguments) };
-    }
-    unsafe { call_read_in_lane(cx, target, arguments, this) }
+    let value = if target.entry == CallEntry::AppendsCapture {
+        unsafe { capture_append::run(cx, target, arguments) }
+    } else {
+        unsafe { call_read_in_lane(cx, target, arguments, this) }
+    }?;
+    Some(complete_read_call(cx, value))
+}
+
+/// A call answered by a read skips its callee's `Return` row. Settle its one
+/// result on a hit, before the caller can forward an earlier call's arity.
+#[inline]
+pub(super) fn complete_read_call(cx: *mut LaneContext, value: Value) -> Value {
+    // SAFETY: the read completed in the running lane.
+    unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
+    value
 }
 
 /// Every bound own-field read (`own_formed_handler`), of `this` and of a register. The handlers of one site come in

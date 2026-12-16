@@ -32,14 +32,15 @@ qcheck = [
     "--config", "env.QUENCH_NO_STENCILS='check'",
     # Metadata has no executable layout. Leave trained orders to the linker.
     "--config", "env.QUENCH_LINK_ORDER='off'",
-    # Metadata checks skip the parallel monomorphization walk that benefits native builds.
-    "--config", 'build.rustflags=["-Zthreads=2"]',
+    # Check the stencil generator as Rust library code, including its native dependencies.
+    "--config", 'build.rustflags=["-Zthreads=2", "--cfg=quench_metadata"]',
     # Cache workspace edits only. Vendored dependencies still reuse their checked metadata.
     "--config", 'profile.dev.package."*".incremental=false',
     # Restoring the engine's large dependency graph costs more than checking its shared bodies.
     "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
     # Type-check the freestanding image support independently of the host.
-    "--lib", "-p", "quench-replay",
+    # The stencil tables are linked by symbol. Check them independently so edits stay local.
+    "--lib", "-p", "quench-replay", "-p", "quench-stencils",
     "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
 ]
 # After a stencil edit, run this before the CLI build so Cargo can reuse the
