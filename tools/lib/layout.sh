@@ -103,3 +103,19 @@ layout_capture_pair() {
         -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}"
     layout_capture "$dir/primitive_probe" examples/primitive_probe "${LAYOUT_HOST[@]}"
 }
+
+# A visitor streams its profile to stdout or a file and writes the guest's
+# output to the supplied path. Compare only the guest output across modes.
+layout_modes() {
+    local dir=$1 visit=$2 mode flags
+    shift 2
+    for mode in no-jit default; do
+        flags=()
+        if [[ $mode == no-jit ]]; then flags=(--no-jit); fi
+        "$visit" "$mode" "$dir/$mode.stdout" "${flags[@]}" "$@"
+    done
+    cmp "$dir/no-jit.stdout" "$dir/default.stdout" >&2 || {
+        echo "layout training modes disagree on $1" >&2
+        return 1
+    }
+}
