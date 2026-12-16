@@ -146,7 +146,7 @@ impl<'p, F: Copy, A: Copy> GlobalFrame<Concrete<A>> for TestFrame<'p, F> {
 }
 
 impl<'p, F: Copy, A: Copy> EnvironmentFrame<Concrete<A>> for TestFrame<'p, F> {
-    fn environment(&mut self, _stage: &mut Concrete<A>) -> Option<(u64, F)> {
+    fn environment(&mut self, _stage: &mut Concrete<A>, _slot: u16) -> Option<(u64, F)> {
         if !self.hooks.names {
             return None;
         }

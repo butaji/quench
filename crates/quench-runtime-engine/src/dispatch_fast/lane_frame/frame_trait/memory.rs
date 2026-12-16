@@ -102,10 +102,10 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete<Arenas>, slot: u16) -> Option<(u64, Boxing)> {
         let EnvironmentReads { context, window } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
-        let (storage, _) = unsafe { environment_of(context, None, window) }?;
+        let (storage, _) = unsafe { environment_of(context, slot, false, window) }?;
         Some((storage as u64, Boxing::Value))
     }
 
