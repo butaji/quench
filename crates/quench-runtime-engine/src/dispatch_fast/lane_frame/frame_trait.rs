@@ -360,8 +360,8 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
 
 impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
-        self.frame_environment(_stage)
+    fn environment(&mut self, _stage: &mut Concrete<Arenas>, slot: u16) -> Option<(u64, Boxing)> {
+        self.frame_environment(_stage, slot)
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]

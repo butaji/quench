@@ -2,6 +2,7 @@
 
 use crate::heap::mutation::Integrity;
 use super::*;
+use crate::vm::native_rows::Holder;
 
 impl Vm {
     pub(super) fn install_prototypes(&mut self) {
@@ -136,9 +137,7 @@ impl Vm {
         let math = self.object();
         self.install_builtin_to_string_tag(math, "Math")?;
         // Functions, then value properties: the order Node's `Math` lists them in.
-        for (name, native) in MATH_FUNCTIONS {
-            self.set_builtin_named(program, math, name, *native)?;
-        }
+        self.install_native_rows(program, math, Holder::Math)?;
         for (name, value) in crate::vm::native_rows::MATH_CONSTANTS {
             self.set_named_constant(program, math, name, Value::number(value))?;
         }
@@ -219,50 +218,45 @@ impl Vm {
         Ok(thrower)
     }
 
-    /// Installs `holder`'s rows on `target` as the shared builtin functions, in row order.
-    pub(in crate::vm) fn install_native_rows(
+    /// Shared methods, private methods and methods capturing their realm
+    /// use the same ordered rows. Only their binding differs.
+    pub(in crate::vm) fn install_method_rows(
         &mut self,
-        program: &ResidualProgram,
         target: Value,
-        holder: super::super::native_rows::Holder,
+        holder: Holder,
+        binding: Option<(Value, Value)>,
     ) -> Result<(), JsError> {
-        for row in super::super::native_rows::NATIVE_ROWS
-            .iter()
-            .filter(|row| row.holder == holder)
-        {
-            self.set_builtin_named(program, target, row.name, row.native)?;
+        for row in holder.rows() {
+            self.install_native_method(target, row.name, row.native, binding)?;
         }
         Ok(())
     }
 
-    /// Installs `holder`'s rows on `target` as functions of `global`'s realm, in row order.
+    pub(in crate::vm) fn install_native_rows(
+        &mut self,
+        _program: &ResidualProgram,
+        target: Value,
+        holder: Holder,
+    ) -> Result<(), JsError> {
+        self.install_method_rows(target, holder, None)
+    }
+
     pub(in crate::vm) fn install_realm_native_rows(
         &mut self,
         target: Value,
-        holder: super::super::native_rows::Holder,
+        holder: Holder,
         global: Value,
     ) -> Result<(), JsError> {
-        for row in super::super::native_rows::NATIVE_ROWS
-            .iter()
-            .filter(|row| row.holder == holder)
-        {
-            self.install_native_method(target, row.name, row.native, Some((Value::NULL, global)))?;
-        }
-        Ok(())
+        self.install_method_rows(target, holder, Some((Value::NULL, global)))
     }
 
-    /// Installs `holder`'s rows on `target`: as the shared builtin functions when `realm` is `None`,
-    /// else as functions of `realm`.
     pub(in crate::vm) fn install_rows_in_realm(
         &mut self,
-        program: &ResidualProgram,
+        _program: &ResidualProgram,
         target: Value,
-        holder: super::super::native_rows::Holder,
+        holder: Holder,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        match realm {
-            None => self.install_native_rows(program, target, holder),
-            Some(global) => self.install_realm_native_rows(target, holder, global),
-        }
+        self.install_method_rows(target, holder, realm.map(|global| (Value::NULL, global)))
     }
 }

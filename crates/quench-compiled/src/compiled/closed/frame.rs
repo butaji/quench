@@ -9,13 +9,13 @@ use quench_runtime::bytecode::Atom;
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
 /// binary64 its place keeps; an absent word a binary64 place takes is its Number-or-undefined; any other word is as it is.
 fn enter(stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep, held: staged::sealed::Held, write: CellWrite) -> ir::Value {
-    use staged::proofs::ClosedRep::{Byte, Float64, Int32, MaybeNumber, Optional, Static, Word};
+    use staged::proofs::ClosedRep::{Byte, Float64, Int32, MaybeByte, MaybeNumber, Optional, Static, Word};
     match (held, from, write.rep) {
         (staged::sealed::Held::Float64, _, Some(Int32)) => widened(stage, value, held),
         (staged::sealed::Held::Float64, Rep::Word | Rep::Optional | Rep::Static, _) => {
             closed_code::maybe_of_absent(stage.builder, value)
         }
-        (staged::sealed::Held::Float64, _, Some(Float64 | Optional | MaybeNumber | Word | Byte | Static) | None)
+        (staged::sealed::Held::Float64, _, Some(Float64 | Optional | MaybeNumber | Word | Byte | MaybeByte | Static) | None)
         | (staged::sealed::Held::Int32 | staged::sealed::Held::Word | staged::sealed::Held::Optional | staged::sealed::Held::Byte, _, _) => {
             value
         }

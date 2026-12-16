@@ -169,6 +169,57 @@ impl Fill {
     }
 }
 
+/// The indexed stores a table constructor makes into its fresh zero-length one-based array, one
+/// per index from one on (`set_int_key` after `MakeArray`): the straight-line prefix of `following`
+/// in which each row stores the next index, and no other row reads or writes the array. Each item's
+/// code runs between two stores, and no row has yet given the array to anything, so the prefix
+/// holds its elements from its making on.
+fn literal_stored(
+    make: WideInstruction,
+    following: &[WideInstruction],
+    context: DecodeContext<'_>,
+) -> Option<u32> {
+    let (array, Allocation::Array { one_based: true, length: 0, .. }) =
+        Allocation::decode(make, &[])?
+    else {
+        return None;
+    };
+    let mut keys: Vec<(Register, i32)> = Vec::new();
+    let mut stored = 0u32;
+    for &instruction in following {
+        let write = Decoded::decode(instruction, context);
+        if let Some(Decoded::ElementWrite { base, key, value, .. }) = write {
+            let next = i32::try_from(stored + 1).ok()?;
+            if base == array && value != array && keys.contains(&(key, next)) {
+                stored += 1;
+                continue;
+            }
+        }
+        if crate::bytecode::used_registers(instruction).contains(&array)
+            || instruction.written_registers().any(|written| written == array)
+        {
+            break;
+        }
+        track_key(&mut keys, instruction, context);
+    }
+    (stored > 0).then_some(stored)
+}
+
+/// Records the integer `instruction` loads into a register, and forgets each register it overwrites.
+fn track_key(keys: &mut Vec<(Register, i32)>, instruction: WideInstruction, context: DecodeContext<'_>) {
+    let loaded = if let Some(Decoded::LoadConst { destination, constant }) =
+        Decoded::decode(instruction, context)
+    {
+        constant.value.as_int().map(|n| (destination, n))
+    } else {
+        None
+    };
+    for register in instruction.written_registers() {
+        keys.retain(|(held, _)| *held != register);
+    }
+    keys.extend(loaded);
+}
+
 impl super::Flow<'_> {
     /// An array literal its block's definitions fill below its length holds every element below it
     /// (`Abstract::made_dense`): its records are made with them, before code may read one.
@@ -178,12 +229,12 @@ impl super::Flow<'_> {
             return;
         }
         let definitions = &self.code[pc + 1..end];
-        let length = if make.array_length() <= definitions.len() {
-            crate::staged::allocation::literal_defined(make, definitions)
-        } else {
-            None
-        };
-        let length = length.or_else(|| counted(self.code, pc, self.context));
+        let defined = (make.array_length() <= definitions.len())
+            .then(|| crate::staged::allocation::literal_defined(make, definitions))
+            .flatten();
+        let length = literal_stored(make, definitions, self.context)
+            .or(defined)
+            .or_else(|| counted(self.code, pc, self.context));
         if let Some(length) = length {
             self.stage
                 .get_mut()
@@ -247,5 +298,37 @@ mod tests {
             partial[pc] = replacement;
             assert_eq!(counted(&partial, 0, context), None);
         }
+    }
+
+    #[test]
+    fn stores_in_index_order_fill_a_table_constructor() {
+        use WideInstruction as I;
+        let constants = [1, 2].map(|n| Constant::untyped(Value::integer(n)));
+        let context = DecodeContext {
+            constants: &constants,
+            ..DecodeContext::EMPTY
+        };
+        let make = I::new(Op::MakeArray, 0, 0, 1, 0);
+        let code = [
+            make,
+            I::new(Op::LoadConst, 1, 0, 0, 0),
+            I::new(Op::LoadConst, 2, 0, 0, 1),
+            I::new(Op::SetIndex, 2, 0, 1, 0),
+            I::new(Op::LoadConst, 1, 0, 0, 1),
+            I::new(Op::LoadConst, 3, 0, 0, 1),
+            I::new(Op::SetIndex, 3, 0, 1, 0),
+        ];
+        assert_eq!(literal_stored(make, &code[1..], context), Some(2));
+        let repeated = [
+            make,
+            code[1],
+            code[2],
+            code[3],
+            I::new(Op::LoadConst, 1, 0, 0, 0),
+            I::new(Op::SetIndex, 3, 0, 1, 0),
+        ];
+        assert_eq!(literal_stored(make, &repeated[1..], context), Some(1));
+        let read_first = [make, I::new(Op::Move, 4, 0, 0, 0), code[1], code[2], code[3]];
+        assert_eq!(literal_stored(make, &read_first[1..], context), None);
     }
 }

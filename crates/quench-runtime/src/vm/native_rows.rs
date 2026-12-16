@@ -1,10 +1,8 @@
 //! One row per builtin function that a method table installs: the native, the object that
 //! holds it, its property name, its `length` and its flags. The rows are written in the
 //! child modules (`base`, `collections`, `objects`, `typed`, `promises`), one table per domain,
-//! and concatenated into `NATIVE_ROWS`. The installation tables (`ARRAY_PROTOTYPE_METHODS`,
-//! `STRING_METHODS`, `MATH_FUNCTIONS`, ...) and the lengths of these natives
-//! (`native_lengths::ROW_LENGTHS`) are derived from the rows, so each fact about one of these
-//! builtins is stated once.
+//! and concatenated into `NATIVE_ROWS`. Each holder borrows its own contiguous slice. The
+//! lengths (`native_lengths::ROW_LENGTHS`) and flags are projections of the same rows.
 //!
 //! The `Native` enum is declared by `natives!` in `heap/cell.rs`, whose order fixes the discriminants
 //! that tables index and snapshots serialize; the rows name its variants and change none of them.
@@ -244,9 +242,8 @@ const fn fixed_length(native: Native) -> Option<u8> {
 
 /// The name `holder` installs `native` under, if it has a row for it.
 pub(super) fn method_name(holder: Holder, native: Native) -> Option<&'static str> {
-    NATIVE_ROWS
-        .iter()
-        .find(|row| row.holder == holder && row.native == native)
+    holder.rows().iter()
+        .find(|row| row.native == native)
         .map(|row| row.name)
 }
 
@@ -269,9 +266,7 @@ pub(super) fn shared_array_native(native: Native) -> Option<Native> {
 /// Whether `Object.prototype` holds a property `name`: one of its rows, its `__proto__` accessor or `constructor`.
 pub fn object_prototype_has(name: &str) -> bool {
     matches!(name, "__proto__" | "constructor")
-        || NATIVE_ROWS
-            .iter()
-            .any(|row| row.holder == Holder::ObjectPrototype && row.name == name)
+        || Holder::ObjectPrototype.rows().iter().any(|row| row.name == name)
 }
 
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
@@ -298,78 +293,35 @@ pub fn in_place_method(name: &str) -> Option<NativeRow> {
     })
 }
 
-/// The number of rows `holder` holds.
-const fn holder_rows(holder: Holder) -> usize {
-    let mut count = 0;
-    let mut index = 0;
-    while index < NATIVE_ROWS.len() {
-        if NATIVE_ROWS[index].holder as u8 == holder as u8 {
-            count += 1;
-        }
-        index += 1;
+impl Holder {
+    /// Partition the immutable catalog at compile time. A split group fails
+    /// compilation instead of dropping methods or changing own-key order.
+    pub(super) const fn rows(self) -> &'static [NativeRow] {
+        const COUNT: usize = Holder::PromiseConstructor as usize + 1;
+        const GROUPS: [&[NativeRow]; COUNT] = {
+            let mut groups: [&[NativeRow]; COUNT] = [&[]; COUNT];
+            let mut tail: &[NativeRow] = &NATIVE_ROWS;
+            while !tail.is_empty() {
+                let key = tail[0].holder as usize;
+                assert!(groups[key].is_empty(), "native holder has disjoint rows");
+                let mut len = 1;
+                while len < tail.len() && tail[len].holder as usize == key {
+                    len += 1;
+                }
+                let (rows, rest) = tail.split_at(len);
+                groups[key] = rows;
+                tail = rest;
+            }
+            groups
+        };
+        GROUPS[self as usize]
     }
-    count
 }
-
-/// `holder`'s `(name, native)` pairs, in row order; `N` is `holder_rows(holder)`.
-const fn named<const N: usize>(holder: Holder) -> [(&'static str, Native); N] {
-    let mut pairs = [("", Native::Print); N];
-    let mut filled = 0;
-    let mut index = 0;
-    while index < NATIVE_ROWS.len() {
-        let row = NATIVE_ROWS[index];
-        if row.holder as u8 == holder as u8 {
-            pairs[filled] = (row.name, row.native);
-            filled += 1;
-        }
-        index += 1;
-    }
-    assert!(filled == N, "named: N is not the holder's row count");
-    pairs
-}
-
-/// `holder`'s `(name, native, length)` triples, in row order; `N` is `holder_rows(holder)`.
-const fn named_with_lengths<const N: usize>(holder: Holder) -> [(&'static str, Native, f64); N] {
-    let mut triples = [("", Native::Print, 0.0); N];
-    let mut filled = 0;
-    let mut index = 0;
-    while index < NATIVE_ROWS.len() {
-        let row = NATIVE_ROWS[index];
-        if row.holder as u8 == holder as u8 {
-            triples[filled] = (row.name, row.native, resolved_length(row) as f64);
-            filled += 1;
-        }
-        index += 1;
-    }
-    assert!(
-        filled == N,
-        "named_with_lengths: N is not the holder's row count"
-    );
-    triples
-}
-
-const ARRAY_PROTOTYPE_ROWS: [(&str, Native); holder_rows(Holder::ArrayPrototype)] =
-    named(Holder::ArrayPrototype);
-const ARRAY_CONSTRUCTOR_ROWS: [(&str, Native); holder_rows(Holder::ArrayConstructor)] =
-    named(Holder::ArrayConstructor);
-const STRING_PROTOTYPE_ROWS: [(&str, Native, f64); holder_rows(Holder::StringPrototype)] =
-    named_with_lengths(Holder::StringPrototype);
-const MATH_ROWS: [(&str, Native); holder_rows(Holder::Math)] = named(Holder::Math);
-
-/// `Array.prototype`'s methods, in installation order.
-pub(super) const ARRAY_PROTOTYPE_METHODS: &[(&str, Native)] = &ARRAY_PROTOTYPE_ROWS;
-/// `Array`'s static methods, in installation order.
-pub(super) const ARRAY_STATIC_METHODS: &[(&str, Native)] = &ARRAY_CONSTRUCTOR_ROWS;
-/// `String.prototype`'s methods with their lengths, in installation order.
-pub(super) const STRING_METHODS: &[(&str, Native, f64)] = &STRING_PROTOTYPE_ROWS;
-/// `Math`'s functions, in installation order.
-pub(super) const MATH_FUNCTIONS: &[(&str, Native)] = &MATH_ROWS;
 
 /// The native of the row that installs `name` on `holder`, if one does.
 pub fn holder_native(holder: Holder, name: &str) -> Option<Native> {
-    NATIVE_ROWS
-        .into_iter()
-        .find(|row| row.holder == holder && row.name == name)
+    holder.rows().iter()
+        .find(|row| row.name == name)
         .map(|row| row.native)
 }
 
@@ -431,7 +383,7 @@ impl Native {
         NATIVE_FLAGS[self as usize] & TIME_VALUE_OUT != 0
     }
 
-    /// The functions of the `Math` object: the natives of `Math`'s rows (`MATH_FUNCTIONS`).
+    /// The functions of the `Math` object: the natives of `Math`'s rows (`Holder::Math`).
     #[inline]
     pub const fn is_math_function(self) -> bool {
         NATIVE_FLAGS[self as usize] & MATH != 0

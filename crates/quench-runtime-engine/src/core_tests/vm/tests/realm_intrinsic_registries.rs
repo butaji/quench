@@ -327,3 +327,29 @@ print(JSON.stringify(out));
         r#"[true,true,true,true]"#,
     )
 }
+
+#[test]
+fn builtin_rows_preserve_realm_identity_order_and_descriptors() {
+    let source = r#"
+        const realm = new ShadowRealm();
+        const check = `(() => {
+            const array = Array.prototype;
+            const names = Object.getOwnPropertyNames(String)
+                .filter(n => n === 'fromCharCode' || n === 'fromCodePoint' || n === 'raw');
+            const pi = Object.getOwnPropertyDescriptor(Math, 'PI');
+            return names.join() === 'fromCharCode,fromCodePoint,raw' &&
+                String.fromCharCode(65) + String.fromCodePoint(66) + String.raw({raw:['C']}) === 'ABC' &&
+                array.values === array[Symbol.iterator] && array.map.length === 1 &&
+                !pi.enumerable && !pi.configurable && !pi.writable && pi.value === Math.PI;
+        })()`;
+        if (!eval(check) || !realm.evaluate(check)) throw Error('builtin rows');
+        realm.evaluate('Array.prototype.values.marker = 1; String.raw.marker = 2');
+        if (Array.prototype.values.marker || String.raw.marker) throw Error('shared realm method');
+        if (!realm.evaluate('Array.prototype[Symbol.iterator].marker === 1 && String.raw.marker === 2'))
+            throw Error('lost private method');
+    "#;
+    let program = Engine::specialize(source, "builtin-rows.js").unwrap();
+    quench_runtime::Runtime::new(quench_runtime::SystemHost)
+        .execute(&program)
+        .unwrap();
+}

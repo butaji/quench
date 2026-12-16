@@ -277,7 +277,7 @@ mod delegation;
 mod allocation;
 pub mod plan_fields;
 pub mod property;
-mod property_write;
+pub mod property_write;
 mod apart;
 pub mod bump;
 mod guard;

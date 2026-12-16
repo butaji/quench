@@ -1,6 +1,6 @@
-//! Stitch-inlining: at a direct-cell call whose callee is monomorphic and small
-//! (`tier_policy::Stitch`), the stitcher splices the callee's rows into the caller in place of the
-//! call chain (`function::cover`, `stitch::stitch`).
+//! Stitch-inlining: at a direct-cell call whose callees are small (`tier_policy::Stitch`), the
+//! stitcher splices each callee's rows into the caller in place of the call chain, behind the
+//! identity guard that dispatches to it (`function::cover`, `calls::dispatch`, `stitch::stitch`).
 //!
 //! * The callee's registers are a fresh window `base ..` above the registers of the activation
 //!   that makes the call (`Context`), in the frame slots past the caller's, which the body's
@@ -41,7 +41,7 @@ use super::{CallShape, Choice, DirectFacts, choose};
 use quench_bjit::numeric::Kind;
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
-    Class, FieldBase, FieldLookup, REGISTER_MASK, Register, WideInstruction,
+    Class, FieldBase, FieldLookup, FieldSite, REGISTER_MASK, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
@@ -72,6 +72,9 @@ pub struct Callee<'f> {
     /// The loads the callee's field cache sites prove (`Known::reads`): the callee is the caller program's, so its
     /// sites are the program's, which its read and store rows take their inline-cache rows from.
     pub reads: Reads<'f>,
+    /// The program's nested field lookups by index (`FieldLookup::Site`), which the callee's nested reads name: its
+    /// sites are the program's, as `reads` says.
+    pub field_site: &'f dyn Fn(usize) -> Option<FieldSite>,
 }
 
 /// The activations around a call being planned, and what is left of the stitch's budget.
@@ -96,6 +99,12 @@ pub mod emit;
 use emit::Emitter;
 
 impl Context {
+    /// The first register of a callee's window: the first above the registers of the innermost activation.
+    fn window_base(&self) -> Result<Register, Refused> {
+        let top = u16::try_from(self.top).map_err(|_| Refused::Unfold(unfold::Refused::Registers))?;
+        Ok(Register::from_raw(top))
+    }
+
     /// The context of `caller`, which has `registers` registers.
     pub fn root(caller: u32, registers: u16, policy: &'static Stitch) -> Self {
         let limit =
@@ -264,17 +273,33 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
             Refused::Unfold(unfold::Refused::Uninitialized),
         ),
         (
-            (facts.lexical || facts.global_this.is_some())
-                && callee
-                    .code
-                    .iter()
-                    .any(|instruction| reads_receiver(*instruction)),
+            (facts.lexical || facts.global_this.is_some()) && reads_this(callee),
             Refused::Receiver,
         ),
     ]
     .into_iter()
     .find(|(refused, _)| *refused)
     .map(|(_, why)| why)
+}
+
+/// Whether `callee` reads its `this`: an instruction that does (`reads_receiver`), or a nested field lookup whose site's
+/// base is `this` (`nested_site`).
+fn reads_this(callee: &Callee) -> bool {
+    callee.code.iter().any(|instruction| {
+        reads_receiver(*instruction)
+            || nested_site(callee, *instruction).is_some_and(|site| site.base == FieldBase::THIS)
+    })
+}
+
+/// The program's field site a nested field lookup `instruction` of `callee` reads through (`FieldLookup::Site`), whose
+/// read sinks into no store; none for any other instruction.
+fn nested_site(callee: &Callee, instruction: WideInstruction) -> Option<FieldSite> {
+    match quench_runtime::staged::meaning_facts::read_field_lookup(
+        crate::compiled::decoded(instruction).as_ref(),
+    )? {
+        FieldLookup::Site(index) => (callee.field_site)(index).filter(|site| site.sink.is_none()),
+        FieldLookup::Atom { .. } => None,
+    }
 }
 
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
@@ -299,16 +324,15 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
         && instruction.operand_b().register_index().is_some()
 }
 
-/// Whether `instruction` is a plain named field read of a register (`next.link`), not returning: the emitter makes it the
-/// site read with no facts (`Emitter::field_row`), which leaves where the cache entry does not answer.
+/// Whether `instruction` is a plain named field read of a register (`next.link`) or a nested lookup through its site
+/// (`this.output.mark`), not returning: the emitter makes it the site read with no facts (`Emitter::field_row`), which
+/// leaves where the cache entry does not answer.
 fn reads_plain_field(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
-        && matches!(
-            quench_runtime::staged::meaning_facts::read_field_lookup(
-                crate::compiled::decoded(instruction).as_ref()
-            ),
-            Some(FieldLookup::Atom { .. })
+        && quench_runtime::staged::meaning_facts::read_field_lookup(
+            crate::compiled::decoded(instruction).as_ref(),
         )
+        .is_some()
 }
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
@@ -373,12 +397,11 @@ impl InlineSite {
         context: &mut Context,
     ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
-        let base = Register::from_raw(
-            u16::try_from(context.top).map_err(|_| Refused::Unfold(unfold::Refused::Registers))?,
-        );
+        let base = context.window_base()?;
         let unfolded = unfold_at(callee, shape, base)?;
         let mut emitter = Emitter {
             callee,
+            this: shape.this,
             base,
             aliases: unfolded.aliases.clone(),
             rows: Vec::new(),

@@ -1,4 +1,5 @@
 use super::*;
+use super::native_rows::Holder;
 
 /// The names `Array.prototype[@@unscopables]` hides from `with` statements.
 const UNSCOPABLE_NAMES: [&str; 16] = [
@@ -21,10 +22,6 @@ const UNSCOPABLE_NAMES: [&str; 16] = [
 ];
 
 const ARRAY_CONSTRUCTOR_LENGTH: f64 = 1.0;
-/// `Array.prototype`'s methods and `Array`'s static methods, in installation order: derived
-/// from the rows of `native_rows`.
-const ARRAY_PROTOTYPE_METHODS: &[(&str, Native)] = super::native_rows::ARRAY_PROTOTYPE_METHODS;
-const ARRAY_STATIC_METHODS: &[(&str, Native)] = super::native_rows::ARRAY_STATIC_METHODS;
 
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
@@ -35,17 +32,13 @@ impl Vm {
             .builtin_prototypes
             .insert((self.realm.globals, Native::Array), self.proto.array);
         self.set_builtin_function_name(array, "Array")?;
-        for &(name, native) in ARRAY_PROTOTYPE_METHODS {
-            self.set_builtin_named(program, self.proto.array, name, native)?;
-        }
+        self.install_native_rows(program, self.proto.array, Holder::ArrayPrototype)?;
         self.set_builtin_named(program, self.proto.array, "constructor", Native::Array)?;
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
         self.set_builtin_value_named(array, "prototype", self.proto.array)?;
         self.set_array_prototype_attributes(array);
-        for &(name, native) in ARRAY_STATIC_METHODS {
-            self.set_builtin_named(program, array, name, native)?;
-        }
+        self.install_native_rows(program, array, Holder::ArrayConstructor)?;
         self.global(program, crate::vm::native_rows::Holder::ArrayConstructor.global_name(), array)
     }
 
@@ -66,13 +59,9 @@ impl Vm {
         self.set_builtin_value_named(array, "length", Value::number(ARRAY_CONSTRUCTOR_LENGTH))?;
         self.set_array_length_attributes(array);
         self.set_array_prototype_attributes(array);
-        for &(name, native) in ARRAY_PROTOTYPE_METHODS {
-            self.set_realm_builtin_named(program, prototype, name, native, Some(global))?;
-        }
+        self.install_realm_native_rows(prototype, Holder::ArrayPrototype, global)?;
         self.install_array_iterator_alias(program, prototype)?;
-        for &(name, native) in ARRAY_STATIC_METHODS {
-            self.set_realm_builtin_named(program, array, name, native, Some(global))?;
-        }
+        self.install_realm_native_rows(array, Holder::ArrayConstructor, global)?;
         self.install_species(array, |vm| {
             vm.native_in(Native::ArraySpecies, global, Some(global))
         })?;

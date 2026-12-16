@@ -1,13 +1,13 @@
 //! The callees a whole function's body calls by their entries, and which of its call sites the
 //! stitcher inlines (`call_plan::inline`) instead of chaining a call.
 //!
-//! A call whose callee is small and monomorphic is planned as the callee's rows over registers of
-//! the caller and its window (`InlineSite`), which the stitch splices in place of the call
-//! (`stitch::stitch`) behind a row that proves the callee register holds the function the site
-//! recorded. The callee's body is not named by the code, but its identity is: the site's
-//! descriptor stays among the method's direct callees, so a collection that frees the callee
-//! retires the body (`ProgramStore::retire_dead_native_calls`), and the identity a word names is
-//! never a reused one.
+//! A call whose callees are small is planned as each callee's rows over registers of the caller and
+//! its window (`InlineSite`), which the stitch splices in place of the call (`stitch::stitch`), each
+//! behind a row that proves the callee register holds that function (`calls::dispatch`); a call
+//! that reached one callee is the dispatch over it. A callee's body is not named by the code, but
+//! its identity is: the site's descriptor stays among the method's direct callees, so a collection
+//! that frees the callee retires the body (`ProgramStore::retire_dead_native_calls`), and the
+//! identity a word names is never a reused one.
 
 use super::super::{DirectCallee, DirectCandidates};
 use super::call_plan::builtin::{self, BuiltinCall};
@@ -383,21 +383,44 @@ impl Callees {
             })
     }
 
-    /// The call `shape` planned as its callee's rows (`targets`: what each site recorded, `reads`: what its
-    /// field sites prove), in `context`, which it spends from; none where the callee stays a call.
-    pub fn inlined_call(
+    /// The call `shape` planned as its callees' rows, one site per callee it reached (`targets`: what each site recorded),
+    /// over the program's field sites (`known`), in `context`, which it spends where every callee inlines; none where the
+    /// call stays a call. A callee its register holds by a Stable fact (`Proof::Held`) is the only one.
+    pub fn inlined_calls(
         &self,
-        reads: super::Reads<'_>,
-        targets: &[Vec<DirectFacts>],
+        (known, targets): (Known<'_>, &[Vec<DirectFacts>]),
         region: &LoopRegion,
         context: &mut Context,
         shape: &CallShape,
+    ) -> Option<Vec<InlineSite>> {
+        let pc = shape.call_pc as usize;
+        let reached = self.at.get(pc)?.as_ref()?.clone();
+        let stable = self.stable[pc].and_then(Held::global);
+        let count = if stable.is_some() { 1 } else { reached.len() };
+        let mut trial = context.clone();
+        let sites = targets[pc]
+            .iter()
+            .zip(reached)
+            .take(count)
+            .map(|(target, at)| {
+                self.inlined_callee(at, (target, shape), (known, stable), region, &mut trial)
+            })
+            .collect::<Option<Vec<_>>>()
+            .filter(|sites| !sites.is_empty())?;
+        *context = trial;
+        Some(sites)
+    }
+
+    /// The owned callee `at` inlined at `shape`'s call to `target` in `context` (`plan_inline`), its sites the program's
+    /// in `known` and its register held by `stable`.
+    fn inlined_callee(
+        &self,
+        at: usize,
+        (target, shape): (&DirectFacts, &CallShape),
+        (known, stable): (Known<'_>, Option<GlobalFact>),
+        region: &LoopRegion,
+        context: &mut Context,
     ) -> Option<InlineSite> {
-        // A method call's callee is the scratch register its site read writes first (`calls::method_call_inlined`).
-        // A site that reached more than one callee calls each by its direct row (`call_plan::plan_call`): an inlined
-        // callee stands behind its identity guard, which any other callee would fail, leaving the body at the call.
-        (!shares_site(targets, shape.call_pc)).then_some(())?;
-        let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| {
             body.numbers
@@ -406,6 +429,7 @@ impl Callees {
                 .flatten()
                 .or_else(|| region.number_constant(index))
         };
+        let field_site = |index: usize| known.program.field_sites.get(index).copied();
         let inlinable = Callee {
             feedback: body.feedback.clone(),
             function: callee.target.function,
@@ -416,11 +440,11 @@ impl Callees {
             numbers: &numbers,
             values: &body.values,
             live: &body.live,
-            stable: self.stable[shape.call_pc as usize].and_then(Held::global),
+            stable,
             captures: (callee.capture_values.addr(), callee.capture_len),
-            reads,
+            reads: known.reads,
+            field_site: &field_site,
         };
-        let target = targets[shape.call_pc as usize].first()?;
         plan_inline(shape, target, &inlinable, context)
     }
 }
@@ -440,13 +464,6 @@ fn plan_inline(
     *context = trial;
     note_inlined();
     Some(site)
-}
-
-/// Whether the site at `call_pc` reached more than one callee, which a direct row cannot inline.
-fn shares_site(targets: &[Vec<DirectFacts>], call_pc: u32) -> bool {
-    targets
-        .get(call_pc as usize)
-        .is_some_and(|reached| reached.len() > 1)
 }
 
 /// Notes a refused inline in the trace's rejections, by why it was refused.

@@ -4,10 +4,13 @@
 use super::*;
 
 /// The callee unfolded at the site (`quench_runtime::bytecode::unfold`), its instructions laid out as the site's rows:
-/// one row per unfolded instruction, so the unfolding's local jump targets are the rows'.
+/// one row per unfolded instruction, or a nested lookup's two (`nested_rows`), with the unfolding's local jump targets
+/// made the rows' (`retarget`).
 #[quench_macros::test_visible]
 pub(super) struct Emitter<'a> {
     pub(super) callee: &'a Callee<'a>,
+    /// The call's receiver register, the callee's `this` (`CallShape::this`).
+    pub(super) this: Register,
     pub(super) base: Register,
     /// Each parameter register the callee never writes, with the argument register it reads.
     pub(super) aliases: Vec<(Register, Register)>,
@@ -113,8 +116,7 @@ impl Emitter<'_> {
     }
 
     /// A plain named field read through a register (a `this` base the unfolding made the receiver register): the site
-    /// read with what the callee's cache site proves (`Callee::reads`). A nested field lookup names the program's sites,
-    /// which an inlined callee does not carry.
+    /// read with what the callee's cache site proves (`Callee::reads`). A nested lookup is two such reads (`nested_rows`).
     fn field_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         if instruction.result_flags() != 0 {
             return None;
@@ -131,6 +133,33 @@ impl Emitter<'_> {
                 instruction.result_register(),
             )),
             FieldLookup::Site(_) => None,
+        }
+    }
+
+    /// A nested field lookup (`this.output.mark`, kept by the unfolding with its program site) as a site read per part,
+    /// each with what its cache site proves (a polymorphic first site's arms among them): the first from the site's
+    /// base, renamed as the unfolding renames a register or the receiver register for `this`, into the result register,
+    /// the second through it. A leave at either resumes the lookup at its instruction, which reads its base again, so a
+    /// result register that is the base makes none; nor does any other instruction.
+    fn nested_rows(&self, instruction: WideInstruction) -> Option<Vec<Decoded>> {
+        let site = nested_site(self.callee, instruction).filter(|_| instruction.result_flags() == 0)?;
+        let object = match site.base {
+            FieldBase::THIS => self.this,
+            base => self.register(base.register_index()?),
+        };
+        let dst = instruction.result_register();
+        let first = site_read_row(self.callee.reads, object, site.first.1, dst);
+        let Some((_, second)) = site.second else {
+            return Some(vec![first]);
+        };
+        (dst != object).then(|| vec![first, site_read_row(self.callee.reads, dst, second, dst)])
+    }
+
+    /// The rows of the unfolded `instruction` from callee `pc`: a nested lookup's (`nested_rows`), else its one row.
+    fn rows(&self, pc: u32, instruction: WideInstruction) -> Result<Vec<Decoded>, Refused> {
+        match self.nested_rows(instruction) {
+            Some(rows) => Ok(rows),
+            None => self.row(pc, instruction).map(|row| vec![row]),
         }
     }
 
@@ -174,8 +203,10 @@ impl Emitter<'_> {
     /// reads the value its instruction defined, live with the rest.
     pub(super) fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {
         let mut copied = Vec::new();
+        let mut starts = Vec::with_capacity(unfolded.code.len() + 1);
         for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate()
         {
+            starts.push(self.rows.len() as u32);
             let Some(pc) = *origin else {
                 self.push_copy(instruction, &mut copied)?;
                 continue;
@@ -184,22 +215,40 @@ impl Emitter<'_> {
             let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
             let returning = unfold::returns_result(source);
             let completes = source.op().is_return() || (returning && !first);
-            let decoded = self.row(pc, *instruction)?;
+            let rows = self.rows(pc, *instruction)?;
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.
-            if returning && first && rereads(&decoded) {
+            if returning && first && rereads(&rows[0]) {
                 return Err(Refused::Unfold(unfold::Refused::Row(pc)));
             }
-            let value = (completes && decoded.kind == Kind::Move)
-                .then(|| decoded.a.and_then(register_of))
-                .flatten();
-            let live = self.live_at(pc, value);
-            self.rows.push(SiteRow {
-                decoded,
-                pc: Some(pc),
-                live,
-            });
+            for decoded in rows {
+                self.push_row(pc, decoded, completes);
+            }
         }
+        starts.push(self.rows.len() as u32);
+        self.retarget(&starts);
         Ok(())
+    }
+
+    /// Pushes `decoded`, a row of callee `pc`, live with what is live before it, and with the value it moves where it
+    /// `completes` the call.
+    fn push_row(&mut self, pc: u32, decoded: Decoded, completes: bool) {
+        let value = (completes && decoded.kind == Kind::Move)
+            .then(|| decoded.a.and_then(register_of))
+            .flatten();
+        let live = self.live_at(pc, value);
+        self.rows.push(SiteRow {
+            decoded,
+            pc: Some(pc),
+            live,
+        });
+    }
+
+    /// Makes each row's jump target, an unfolded instruction's index, the row that instruction starts at (`starts`, by
+    /// index, the continuation last).
+    fn retarget(&mut self, starts: &[u32]) {
+        for row in &mut self.rows {
+            row.decoded.target = row.decoded.target.map(|target| starts[target as usize]);
+        }
     }
 }
