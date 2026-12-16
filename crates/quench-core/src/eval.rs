@@ -1,17 +1,21 @@
 //! Eval/apply over terms: the kernel's reference evaluator (spec rule W1: the oracle and the
 //! bootstrap, never the shipped interpreter).
 //!
-//! The machine's continuation is a stack of frames, and every frame is a term, so control is
-//! data (decision 17): `(shift k body)` captures the frames up to the nearest `(reset ...)`
-//! as the term `(cont frame ...)`, and applying it pushes them back. Exceptions, generators,
-//! async and deopt are written in the DSL on these two forms.
+//! The machine's continuation is a stack of frames, so control is data (decision 17):
+//! `(shift k body)` captures the frames up to the nearest `(reset ...)` as the term
+//! `(cont frame ...)`, and applying it pushes them back. While the machine runs, a frame is a
+//! Rust value (`Frame`); it becomes its term (`(k-if ...)`, `(k-args ...)`, ...) only when a
+//! continuation captures it, which is the only place DSL code can see one. Exceptions,
+//! generators, async and deopt are written in the DSL on these two forms.
 //!
 //! Forms: `quote`, `if`, `fn`, `let`, `do`, `define`, `reset`, `shift`; anything else is an
 //! application. Values are terms: closures are `(closure params body env)`, primitives
 //! `(prim name)`, environments association lists `((name value) ...)`.
 
+use std::rc::Rc;
+
 use crate::kernel::{self, Fault, Machine};
-use crate::term::T;
+use crate::term::{Store, T};
 
 enum Control {
     Eval(T, T),
@@ -19,6 +23,18 @@ enum Control {
 }
 
 type Step = Result<Control, Fault>;
+
+/// A continuation frame: what the machine does with the value it returns to.
+enum Frame {
+    If { then: T, els: T, env: T },
+    /// Awaiting the value of `forms[at]`; `forms[at + 1..]` run after it.
+    Seq { forms: Rc<[T]>, at: usize, env: T },
+    Let { name: T, inner: T, env: T },
+    Define { name: T },
+    Reset,
+    /// Awaiting the value of `exprs[at]`; `done` holds the values of `exprs[..at]`.
+    Args { done: Vec<T>, exprs: Rc<[T]>, at: usize, env: T },
+}
 
 /// Evaluates `expr` in the global environment.
 pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
@@ -51,47 +67,57 @@ pub fn run(m: &mut Machine, src: &str) -> Result<T, Fault> {
     Ok(last)
 }
 
-fn eval_step(m: &mut Machine, stack: &mut Vec<T>, e: T, env: T) -> Step {
+/// The names of the special forms.
+const FORMS: &[&str] = &["quote", "if", "fn", "let", "do", "define", "reset", "shift"];
+/// The names of the callable heads of a value.
+const CALLEES: &[&str] = &["prim", "closure", "cont"];
+
+/// The name among `names` that the head symbol of list `t` is, if any.
+fn head_among(store: &Store, t: T, names: &[&'static str]) -> Option<&'static str> {
+    let head = store.head(t).map(|s| store.name(s))?;
+    names.iter().copied().find(|&n| n == head)
+}
+
+fn eval_step(m: &mut Machine, stack: &mut Vec<Frame>, e: T, env: T) -> Step {
     if m.store.as_sym(e).is_some() {
         return lookup(m, e, env).map(Control::Return);
     }
-    let Some(items) = m.store.items(e).map(<[T]>::to_vec) else {
+    let Some(exprs) = m.store.items_rc(e) else {
         return Ok(Control::Return(e));
     };
-    let Some(&head) = items.first() else {
+    let Some(&head) = exprs.first() else {
         return Ok(Control::Return(e));
     };
-    let name = m.store.as_sym(head).map(|s| m.store.name(s).to_owned()).unwrap_or_default();
-    if let Some(step) = special(m, stack, &name, &items, env) {
+    if let Some(step) = head_among(&m.store, e, FORMS).and_then(|form| special(m, stack, form, &exprs, env)) {
         return step.map_err(|f| if f == Fault::Syntax(m.store.nil) { Fault::Syntax(e) } else { f });
     }
-    let (done, rest) = (m.store.nil, m.store.list(&items[1..]));
-    stack.push(m.store.app("k-args", &[done, rest, env]));
+    stack.push(Frame::Args { done: Vec::with_capacity(exprs.len()), exprs: Rc::clone(&exprs), at: 0, env });
     Ok(Control::Eval(head, env))
 }
 
 /// The special forms; `None` for an application.
-fn special(m: &mut Machine, stack: &mut Vec<T>, name: &str, items: &[T], env: T) -> Option<Step> {
+fn special(m: &mut Machine, stack: &mut Vec<Frame>, form: &str, exprs: &Rc<[T]>, env: T) -> Option<Step> {
+    let items = &exprs[..];
     let bad = Err(Fault::Syntax(m.store.nil));
-    Some(match (name, items) {
+    Some(match (form, items) {
         ("quote", &[_, x]) => Ok(Control::Return(x)),
         ("if", &[_, c, then, ref els @ ..]) if els.len() <= 1 => {
             let els = els.first().copied().unwrap_or(m.store.nil);
-            Ok(branch(m, stack, c, then, els, env))
+            Ok(branch(stack, c, then, els, env))
         }
         ("fn", &[_, params, ref forms @ ..]) => {
             let body = body(m, forms);
             Ok(Control::Return(m.store.app("closure", &[params, body, env])))
         }
-        ("do", &[_, ref forms @ ..]) => Ok(seq(m, stack, forms, env)),
+        ("do", _) => Ok(seq_from(m, stack, exprs, 1, env)),
         ("let", &[_, bindings, ref forms @ ..]) => let_form(m, stack, bindings, forms, env),
         ("define", &[_, name, value]) => {
-            stack.push(m.store.app("k-define", &[name]));
+            stack.push(Frame::Define { name });
             Ok(Control::Eval(value, env))
         }
-        ("reset", &[_, ref forms @ ..]) => {
-            stack.push(m.store.app("k-reset", &[]));
-            Ok(seq(m, stack, forms, env))
+        ("reset", _) => {
+            stack.push(Frame::Reset);
+            Ok(seq_from(m, stack, exprs, 1, env))
         }
         ("shift", &[_, k, ref forms @ ..]) => shift(m, stack, k, forms, env),
         ("quote" | "if" | "fn" | "let" | "define" | "shift", _) => bad,
@@ -99,8 +125,8 @@ fn special(m: &mut Machine, stack: &mut Vec<T>, name: &str, items: &[T], env: T)
     })
 }
 
-fn branch(m: &mut Machine, stack: &mut Vec<T>, c: T, then: T, els: T, env: T) -> Control {
-    stack.push(m.store.app("k-if", &[then, els, env]));
+fn branch(stack: &mut Vec<Frame>, c: T, then: T, els: T, env: T) -> Control {
+    stack.push(Frame::If { then, els, env });
     Control::Eval(c, env)
 }
 
@@ -109,20 +135,20 @@ fn body(m: &mut Machine, forms: &[T]) -> T {
     if let [one] = forms { *one } else { m.store.app("do", forms) }
 }
 
-fn seq(m: &mut Machine, stack: &mut Vec<T>, forms: &[T], env: T) -> Control {
-    match forms {
-        [] => Control::Return(m.store.nil),
-        [last] => Control::Eval(*last, env),
-        [first, rest @ ..] => {
-            let rest = m.store.list(rest);
-            stack.push(m.store.app("k-seq", &[rest, env]));
-            Control::Eval(*first, env)
+/// Evaluates `forms[at..]` in order; the value of the last one is the value of the sequence.
+fn seq_from(m: &Machine, stack: &mut Vec<Frame>, forms: &Rc<[T]>, at: usize, env: T) -> Control {
+    match forms.get(at..) {
+        None | Some([]) => Control::Return(m.store.nil),
+        Some([last]) => Control::Eval(*last, env),
+        Some(_) => {
+            stack.push(Frame::Seq { forms: Rc::clone(forms), at, env });
+            Control::Eval(forms[at], env)
         }
     }
 }
 
 /// `(let ((x e) ...) body ...)`: binds in order, each binding seeing the ones before it.
-fn let_form(m: &mut Machine, stack: &mut Vec<T>, bindings: T, forms: &[T], env: T) -> Step {
+fn let_form(m: &mut Machine, stack: &mut Vec<Frame>, bindings: T, forms: &[T], env: T) -> Step {
     let body = body(m, forms);
     let syntax = Fault::Syntax(bindings);
     let Some(&[first, ref rest @ ..]) = m.store.items(bindings) else {
@@ -132,25 +158,76 @@ fn let_form(m: &mut Machine, stack: &mut Vec<T>, bindings: T, forms: &[T], env: 
     let Some(&[name, init]) = m.store.items(first) else { return Err(syntax) };
     let rest = m.store.list(&rest);
     let inner = m.store.app("let", &[rest, body]);
-    stack.push(m.store.app("k-let", &[name, inner, env]));
+    stack.push(Frame::Let { name, inner, env });
     Ok(Control::Eval(init, env))
 }
 
 /// `(shift k body ...)`: the frames above the nearest reset become `(cont ...)`, bound to `k`.
-fn shift(m: &mut Machine, stack: &mut Vec<T>, k: T, forms: &[T], env: T) -> Step {
-    let reset = stack.iter().rposition(|&f| m.store.head(f).is_some_and(|s| m.store.name(s) == "k-reset"));
+fn shift(m: &mut Machine, stack: &mut Vec<Frame>, k: T, forms: &[T], env: T) -> Step {
+    let reset = stack.iter().rposition(|f| matches!(f, Frame::Reset));
     let reset = reset.ok_or(Fault::NoReset)?;
     let mut captured = vec![m.store.atom("cont")];
-    captured.extend(stack.drain(reset + 1..));
+    captured.extend(stack.drain(reset + 1..).map(|f| frame_term(&mut m.store, f)));
     let cont = m.store.list(&captured);
     let env = bind(m, env, k, cont);
     let body = body(m, forms);
     Ok(Control::Eval(body, env))
 }
 
+/// The term of a frame, as DSL code sees it inside a captured continuation.
+fn frame_term(store: &mut Store, frame: Frame) -> T {
+    match frame {
+        Frame::If { then, els, env } => store.app("k-if", &[then, els, env]),
+        Frame::Seq { forms, at, env } => {
+            let rest = store.list(&forms[at + 1..]);
+            store.app("k-seq", &[rest, env])
+        }
+        Frame::Let { name, inner, env } => store.app("k-let", &[name, inner, env]),
+        Frame::Define { name } => store.app("k-define", &[name]),
+        Frame::Reset => store.app("k-reset", &[]),
+        Frame::Args { done, exprs, at, env } => {
+            let (done, rest) = (store.list(&done), store.list(&exprs[at + 1..]));
+            store.app("k-args", &[done, rest, env])
+        }
+    }
+}
+
+/// A frame from its term, as `frame_term` made it. The awaited value of an `Args` or `Seq`
+/// frame read back is the placeholder `()` at position 0.
+fn term_frame(m: &Machine, t: T) -> Result<Frame, Fault> {
+    let bad = Fault::Syntax(t);
+    let parts = m.store.items(t).ok_or(Fault::Syntax(t))?;
+    let tag = m.store.head(t).map(|s| m.store.name(s)).unwrap_or_default();
+    let items = |t: T| m.store.items(t).unwrap_or(&[]).to_vec();
+    Ok(match (tag, parts) {
+        ("k-if", &[_, then, els, env]) => Frame::If { then, els, env },
+        ("k-seq", &[_, rest, env]) => {
+            let forms: Vec<T> = std::iter::once(m.store.nil).chain(items(rest)).collect();
+            Frame::Seq { forms: forms.into(), at: 0, env }
+        }
+        ("k-let", &[_, name, inner, env]) => Frame::Let { name, inner, env },
+        ("k-define", &[_, name]) => Frame::Define { name },
+        ("k-reset", _) => Frame::Reset,
+        ("k-args", &[_, done, rest, env]) => {
+            let exprs: Vec<T> = std::iter::once(m.store.nil).chain(items(rest)).collect();
+            Frame::Args { done: items(done), exprs: exprs.into(), at: 0, env }
+        }
+        _ => return Err(bad),
+    })
+}
+
 fn bind(m: &mut Machine, env: T, name: T, value: T) -> T {
     let pair = m.store.list(&[name, value]);
     let mut all = vec![pair];
+    all.extend_from_slice(m.store.items(env).unwrap_or(&[]));
+    m.store.list(&all)
+}
+
+/// `env` extended with each `names[i]` bound to `values[i]`: the last one is innermost, as
+/// binding them one by one would make it.
+fn bind_all(m: &mut Machine, env: T, names: &[T], values: &[T]) -> T {
+    let mut all: Vec<T> = names.iter().zip(values).map(|(&n, &v)| m.store.list(&[n, v])).collect();
+    all.reverse();
     all.extend_from_slice(m.store.items(env).unwrap_or(&[]));
     m.store.list(&all)
 }
@@ -179,58 +256,51 @@ fn truthy(m: &Machine, v: T) -> bool {
     v != m.store.nil && !m.store.is(v, "false")
 }
 
-fn resume(m: &mut Machine, stack: &mut Vec<T>, frame: T, v: T) -> Step {
-    let parts = m.store.items(frame).ok_or(Fault::Syntax(frame))?.to_vec();
-    let tag = m.store.head(frame).map(|s| m.store.name(s).to_owned()).unwrap_or_default();
-    match (tag.as_str(), parts.as_slice()) {
-        ("k-if", &[_, then, els, env]) => Ok(Control::Eval(if truthy(m, v) { then } else { els }, env)),
-        ("k-seq", &[_, rest, env]) => {
-            let rest = m.store.items(rest).unwrap_or(&[]).to_vec();
-            Ok(seq(m, stack, &rest, env))
-        }
-        ("k-let", &[_, name, inner, env]) => {
+fn resume(m: &mut Machine, stack: &mut Vec<Frame>, frame: Frame, v: T) -> Step {
+    match frame {
+        Frame::If { then, els, env } => Ok(Control::Eval(if truthy(m, v) { then } else { els }, env)),
+        Frame::Seq { forms, at, env } => Ok(seq_from(m, stack, &forms, at + 1, env)),
+        Frame::Let { name, inner, env } => {
             let env = bind(m, env, name, v);
             Ok(Control::Eval(inner, env))
         }
-        ("k-define", &[_, name]) => {
-            let s = m.store.as_sym(name).ok_or(Fault::Syntax(frame))?;
+        Frame::Define { name } => {
+            let Some(s) = m.store.as_sym(name) else {
+                return Err(Fault::Syntax(m.store.app("k-define", &[name])));
+            };
             m.globals.insert(s, v);
             Ok(Control::Return(v))
         }
-        ("k-reset", _) => Ok(Control::Return(v)),
-        ("k-args", &[_, done, rest, env]) => next_arg(m, stack, done, rest, env, v),
-        _ => Err(Fault::Syntax(frame)),
+        Frame::Reset => Ok(Control::Return(v)),
+        Frame::Args { mut done, exprs, at, env } => {
+            done.push(v);
+            let next = at + 1;
+            if next == exprs.len() {
+                return apply(m, stack, done[0], &done[1..]);
+            }
+            let expr = exprs[next];
+            stack.push(Frame::Args { done, exprs, at: next, env });
+            Ok(Control::Eval(expr, env))
+        }
     }
 }
 
-fn next_arg(m: &mut Machine, stack: &mut Vec<T>, done: T, rest: T, env: T, v: T) -> Step {
-    let mut done = m.store.items(done).unwrap_or(&[]).to_vec();
-    done.push(v);
-    let rest = m.store.items(rest).unwrap_or(&[]).to_vec();
-    let Some((&next, rest)) = rest.split_first() else {
-        return apply(m, stack, done[0], &done[1..]);
-    };
-    let (done, rest) = (m.store.list(&done), m.store.list(rest));
-    stack.push(m.store.app("k-args", &[done, rest, env]));
-    Ok(Control::Eval(next, env))
-}
-
-fn apply(m: &mut Machine, stack: &mut Vec<T>, f: T, args: &[T]) -> Step {
-    let parts = m.store.items(f).ok_or(Fault::NotCallable(f))?.to_vec();
-    let tag = m.store.head(f).map(|s| m.store.name(s).to_owned()).unwrap_or_default();
-    match (tag.as_str(), parts.as_slice()) {
-        ("prim", &[_, name]) => call_prim(m, f, name, args),
-        ("closure", &[_, params, body, env]) => {
-            let params = m.store.items(params).ok_or(Fault::NotCallable(f))?.to_vec();
-            if params.len() != args.len() {
+fn apply(m: &mut Machine, stack: &mut Vec<Frame>, f: T, args: &[T]) -> Step {
+    let parts = m.store.items_rc(f).ok_or(Fault::NotCallable(f))?;
+    match (head_among(&m.store, f, CALLEES), &parts[..]) {
+        (Some("prim"), &[_, name]) => call_prim(m, f, name, args),
+        (Some("closure"), &[_, params, body, env]) => {
+            let names = m.store.items_rc(params).ok_or(Fault::NotCallable(f))?;
+            if names.len() != args.len() {
                 return Err(Fault::Arity("closure"));
             }
-            let env = params.iter().zip(args).fold(env, |env, (&p, &a)| bind(m, env, p, a));
+            let env = bind_all(m, env, &names, args);
             Ok(Control::Eval(body, env))
         }
-        ("cont", &[_, ref frames @ ..]) => {
-            stack.push(m.store.app("k-reset", &[]));
-            stack.extend_from_slice(frames);
+        (Some("cont"), &[_, ref frames @ ..]) => {
+            let frames = frames.iter().map(|&t| term_frame(m, t)).collect::<Result<Vec<_>, _>>()?;
+            stack.push(Frame::Reset);
+            stack.extend(frames);
             Ok(Control::Return(args.first().copied().unwrap_or(m.store.nil)))
         }
         _ => Err(Fault::NotCallable(f)),

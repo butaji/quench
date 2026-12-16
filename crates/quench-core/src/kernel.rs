@@ -210,7 +210,15 @@ pub static PRIMS: &[Prim] = &[
 /// The primitive named `s`.
 #[must_use]
 pub fn lookup(store: &Store, s: Sym) -> Option<&'static Prim> {
-    PRIMS.iter().find(|p| p.name == store.name(s))
+    static INDEX: std::sync::OnceLock<rustc_hash::FxHashMap<&'static str, &'static Prim>> = std::sync::OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        let mut index = rustc_hash::FxHashMap::default();
+        for p in PRIMS {
+            index.entry(p.name).or_insert(p);
+        }
+        index
+    });
+    index.get(store.name(s)).copied()
 }
 
 /// Calls `p` on terms after checking its arity.

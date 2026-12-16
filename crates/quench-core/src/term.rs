@@ -4,6 +4,8 @@
 //! as in Lisp). Terms are hash-consed in a `Store`: structurally equal terms are the same `T`,
 //! so equality is O(1), sharing is free, and a term is directly usable as a memo key.
 
+use std::rc::Rc;
+
 use rustc_hash::FxHashMap;
 
 /// A term: an index into its `Store`.
@@ -22,8 +24,10 @@ pub enum Node {
     F64(u64),
     Sym(Sym),
     /// A byte string: source text, Lua strings, JS string storage before a layout fact.
-    Bytes(Box<[u8]>),
-    List(Box<[T]>),
+    Bytes(Rc<[u8]>),
+    /// Shared, so the index and the node list hold one copy and a list's items can be read
+    /// without copying them out of the store.
+    List(Rc<[T]>),
 }
 
 /// The hash-consing store for terms and symbols.
@@ -52,7 +56,7 @@ impl Store {
             syms: FxHashMap::default(),
             nil: T(0),
         };
-        store.nil = store.intern(Node::List(Box::new([])));
+        store.nil = store.intern(Node::List(Rc::from(Vec::new())));
         store
     }
 
@@ -111,7 +115,7 @@ impl Store {
     #[must_use]
     pub fn as_bytes(&self, t: T) -> Option<&[u8]> {
         match self.node(t) {
-            Node::Bytes(b) => Some(b),
+            Node::Bytes(b) => Some(&b[..]),
             _ => None,
         }
     }
@@ -155,7 +159,16 @@ impl Store {
     #[must_use]
     pub fn items(&self, t: T) -> Option<&[T]> {
         match self.node(t) {
-            Node::List(items) => Some(items),
+            Node::List(items) => Some(&items[..]),
+            _ => None,
+        }
+    }
+
+    /// The items of a list term, shared with the store (no copy).
+    #[must_use]
+    pub fn items_rc(&self, t: T) -> Option<Rc<[T]>> {
+        match self.node(t) {
+            Node::List(items) => Some(Rc::clone(items)),
             _ => None,
         }
     }
