@@ -153,12 +153,15 @@ fn marker_calls_retain_the_receivers_key_method() {
 }
 
 #[test]
-fn optional_boolean_requires_every_observer_to_branch() {
+fn optional_boolean_allows_only_branches_and_dead_results() {
     use super::{Type, ValueType};
     let boolean = Type::language(ValueType::Boolean);
     for (observer, reduced) in [
         ("if get(p) then print(7) else print(3) end", true),
         ("if not get(p) then print(3) end", true),
+        ("get(p) print(7)", true),
+        ("get(p) if get(p) then print(7) end", true),
+        ("get(p) print(get(p)==nil)", false),
         ("if get(p)==nil then print(3) end", false),
         ("local r=get(p) if r then print(7) else print(r==nil) end", false),
         ("if get(p) then print(7) end print((get(p)))", false),
@@ -171,5 +174,33 @@ fn optional_boolean_requires_every_observer_to_branch() {
         ));
         let get = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
         assert_eq!(get.returned.ty == boolean, reduced, "{observer}");
+    }
+}
+
+#[test]
+fn a_boolean_field_selects_only_compatible_receivers() {
+    use super::{Type, ValueType};
+    let boolean = Type::language(ValueType::Boolean);
+    for (mutation, narrowed) in [
+        ("", true),
+        ("local alias=r alias.fresh=false", false),
+        ("r.fresh=arg[2] ~= nil", false),
+        ("r.old=nil", false),
+    ] {
+        let bodies = project(&format!(
+            "local function choose(p)
+                 if p then return {{fresh=true,old=nil}} end
+                 return {{fresh=false,old=false}}
+             end
+             local function read(p)
+                 local r=choose(p)
+                 {mutation}
+                 if not r.fresh then return r.old end
+                 return true
+             end
+             print((read(arg[1] ~= nil)))"
+        ));
+        let read = bodies.iter().flatten().find(|body| body.source == 2).unwrap();
+        assert_eq!(read.returned.ty == boolean, narrowed, "{mutation}");
     }
 }

@@ -56,7 +56,7 @@ impl Vm {
         if slot.index() >= FIELD_CACHE_SLOT_CAPACITY {
             return None;
         }
-        let entry = FieldCache::holder_entry(receiver.shape(), holder_shape, slot, holder_id)?;
+        let entry = FieldCache::holder_entry(receiver.shape(), holder_shape, slot, holder_id);
         Some((entry, slot, value))
     }
 

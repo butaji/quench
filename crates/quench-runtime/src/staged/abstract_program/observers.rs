@@ -151,5 +151,5 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
             store.slots[(temp).index()] = Slot::UNSET;
         }
     }
-    solution.retain_called();
+    solution.retain_called(stage);
 }
