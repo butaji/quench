@@ -298,72 +298,77 @@ fn read_roles(kind: u8) -> u8 {
     }
 }
 
-/// Every combination of one place from each set.
-fn product(sets: &[&[u8]]) -> Vec<Vec<u8>> {
-    sets.iter().fold(vec![Vec::new()], |rows, set| {
-        rows.iter()
-            .flat_map(|row| {
-                set.iter()
-                    .map(move |&place| [row.as_slice(), &[place]].concat())
-            })
-            .collect()
-    })
+/// Places available to operands other than the pin joining the rows.
+fn available(places: &[u8], pin: u8) -> impl Iterator<Item = u8> {
+    places.iter().copied().filter(move |&place| place != pin)
 }
 
-/// The two rows of one choice (value between, first operands, the second row's other operand
-/// and destination), or `None` where the choice has no use: the value between the rows shares a
-/// place with another operand, or the rows read the same hole role.
-fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[Node; NODES]> {
-    let &[between, a, b, other, dst] = choice else {
-        return None;
-    };
-    let (Key::Number(kind), false) = (shape[NODES - 1], [a, b, other, dst].contains(&between))
-    else {
-        return None;
-    };
-    let first = match shape[0] {
-        Key::Number(kind) => Node::Number(canonical((kind, between, a, b, true))),
-        Key::Heap(heap) => Node::Heap(heap_canonical((heap, entry, between, a, b))),
-    };
-    let (x, y) = if feed == Operand::A {
-        (between, other)
-    } else {
-        (other, between)
-    };
-    let second = Node::Number(canonical((kind, dst, x, y, true)));
-    (roles(&first) & roles(&second) == 0).then_some([first, second])
+/// Canonicalize each producer once for all consumers of its result.
+fn producers(head: Key, first: NodePlaces, pin: u8, rows: &mut Vec<(Node, u8)>) {
+    rows.clear();
+    for entry in [false, true] {
+        if first.entry & entry_bit(entry) == 0 {
+            continue;
+        }
+        for a in available(first.a, pin) {
+            for b in available(first.b, pin) {
+                let row = match head {
+                    Key::Number(op) => Node::Number(canonical((op, pin, a, b, true))),
+                    Key::Heap(op) => Node::Heap(heap_canonical((op, entry, pin, a, b))),
+                };
+                rows.push((row, roles(&row)));
+            }
+        }
+    }
+}
+
+/// Bind the shared pin before choosing places. The two rows can then
+/// compose exactly when their hole roles are disjoint.
+fn compose(
+    found: &mut BTreeSet<[Node; NODES]>,
+    node: &Supernode<'_, impl AsRef<[Operand]>>,
+    [head, tail]: Shape,
+) {
+    let Key::Number(kind) = tail else { return };
+    let [first, second] = node.places;
+    let mut rows = Vec::new();
+    for &pin in first.dst {
+        producers(head, first, pin, &mut rows);
+        for &feed in node.feeds.as_ref() {
+            let others = if feed == Operand::A { second.b } else { second.a };
+            for other in available(others, pin) {
+                let (a, b) = match feed {
+                    Operand::A => (pin, other),
+                    Operand::B => (other, pin),
+                };
+                for dst in available(second.dst, pin) {
+                    let consumer = Node::Number(canonical((kind, dst, a, b, true)));
+                    let used = roles(&consumer);
+                    for &(producer, occupied) in &rows {
+                        if occupied & used == 0 {
+                            found.insert([producer, consumer]);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Every row pair a supernode instantiates.
 pub fn variants(supernode: &Supernode<'_, impl AsRef<[Operand]>>, shape: &Shape) -> BTreeSet<[Node; NODES]> {
-    let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
-    for &feed in supernode.feeds.as_ref() {
-        let other = if feed == Operand::A {
-            second.b
-        } else {
-            second.a
-        };
-        for entry in [false, true]
-            .into_iter()
-            .filter(|&entry| first.entry & entry_bit(entry) != 0)
-        {
-            for choice in product(&[first.dst, first.a, first.b, other, second.dst]) {
-                found.extend(rows_of(shape, feed, entry, &choice));
-            }
-        }
-    }
+    compose(&mut found, supernode, *shape);
     found
 }
 
 /// Every supernode stencil the list holds, once.
 pub fn instances(entries: &[(Supernode<'_, impl AsRef<[Operand]>>, Shape)]) -> Vec<[Node; NODES]> {
-    entries
-        .iter()
-        .flat_map(|(supernode, shape)| variants(supernode, shape))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    let mut found = BTreeSet::new();
+    for (node, shape) in entries {
+        compose(&mut found, node, *shape);
+    }
+    found.into_iter().collect()
 }
 
 /// Single rows keep their library symbol. Compositions name the ordered rows.

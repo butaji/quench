@@ -281,3 +281,17 @@ fn an_opaque_call_releases_pre_write_aliases_on_both_edges() {
     assert_eq!(open_regions(source), 1);
     assert_eq!(open_regions(&source.replace("call(0, passed)", "call(local, passed)")), 0);
 }
+
+#[test]
+fn saturated_heap_effects_still_release_fresh_arguments() {
+    let source = r#"
+        function run(call) {
+            call({first: 1});
+            const next = {value: 2};
+            call(next);
+            return next.value;
+        }
+    "#;
+    assert_eq!(open_regions(source), 0);
+    assert_eq!(open_regions(&source.replace("call(next)", "call()")), 1);
+}
