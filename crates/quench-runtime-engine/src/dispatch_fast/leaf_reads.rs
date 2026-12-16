@@ -128,13 +128,6 @@ impl LeafRead {
         // SAFETY: the program store keeps a derived view alive with its program.
         let records = unsafe { (*target.view).records() };
         let entry = unsafe { &*records };
-        if let Some(kind) = returning_kind(class) {
-            return Some(Self::Field {
-                base: FieldBase(entry.b),
-                kind,
-                cache_site: entry.c,
-            });
-        }
         match class {
             LeafReadClass::FieldNested => Some(Self::Nested { site: entry.imm() }),
             LeafReadClass::FieldPrivate => Some(Self::Private {
@@ -149,7 +142,11 @@ impl LeafRead {
                 let index = unsafe { (*records.add(1)).c };
                 Some(Self::element(entry, class, index))
             }
-            _ => None,
+            _ => returning_kind(class).map(|kind| Self::Field {
+                base: FieldBase(entry.b),
+                kind,
+                cache_site: entry.c,
+            }),
         }
     }
 
@@ -207,15 +204,41 @@ impl LeafRead {
     }
 }
 
+/// The returning field read row kinds (`CallEntry::Reads`) and the leaf class each answers as,
+/// read both ways (`returning_kind`, `classify_returning_record`).
+macro_rules! returning_field_classes {
+    ($($class:ident => $variant:ident,)*) => {
+        const RETURNING_FIELD_CLASSES: [(LeafReadClass, u8); 6] =
+            [$((LeafReadClass::$class, $variant),)*];
+
+        /// The leaf class of a returning field read row `kind`, by its row's kind.
+        fn returning_class_of(kind: RowKind) -> LeafReadClass {
+            $(
+                if kind == returning_row_of!(quench_runtime::bytecode::FIELD_READ, $variant, NOT_LEAF).kind() {
+                    return LeafReadClass::$class;
+                }
+            )*
+            LeafReadClass::None
+        }
+    };
+}
+
+returning_field_classes! {
+    FieldNested => RETURNING_FIELD_NESTED,
+    FieldPrivate => RETURNING_FIELD_PRIVATE,
+    FieldPolymorphic => RETURNING_FIELD_POLYMORPHIC,
+    FieldOwn => RETURNING_FIELD_OWN,
+    FieldHolder => RETURNING_FIELD_HOLDER,
+    FieldInherited => RETURNING_FIELD_INHERITED,
+}
+
+/// The returning row kind of a field read class, if it returns from the frame.
 #[inline]
-const fn returning_kind(class: LeafReadClass) -> Option<u8> {
-    match class {
-        LeafReadClass::FieldOwn => Some(RETURNING_FIELD_OWN),
-        LeafReadClass::FieldPolymorphic => Some(RETURNING_FIELD_POLYMORPHIC),
-        LeafReadClass::FieldHolder => Some(RETURNING_FIELD_HOLDER),
-        LeafReadClass::FieldInherited => Some(RETURNING_FIELD_INHERITED),
-        _ => None,
-    }
+fn returning_kind(class: LeafReadClass) -> Option<u8> {
+    RETURNING_FIELD_CLASSES
+        .iter()
+        .find(|(known, _)| *known == class)
+        .map(|&(_, kind)| kind)
 }
 
 /// Classifies a returning field read row kind (`CallEntry::Reads`) into its `LeafReadClass`.
@@ -223,20 +246,7 @@ fn classify_returning_record(kind: RowKind) -> LeafReadClass {
     if returning_own_row(kind) {
         return LeafReadClass::FieldOwn;
     }
-    macro_rules! returning_kind {
-        ($variant:expr) => {
-            returning_row_of!(quench_runtime::bytecode::FIELD_READ, $variant, NOT_LEAF).kind()
-        };
-    }
-    match kind {
-        k if k == returning_kind!(RETURNING_FIELD_NESTED) => LeafReadClass::FieldNested,
-        k if k == returning_kind!(RETURNING_FIELD_PRIVATE) => LeafReadClass::FieldPrivate,
-        k if k == returning_kind!(RETURNING_FIELD_POLYMORPHIC) => LeafReadClass::FieldPolymorphic,
-        k if k == returning_kind!(RETURNING_FIELD_OWN) => LeafReadClass::FieldOwn,
-        k if k == returning_kind!(RETURNING_FIELD_HOLDER) => LeafReadClass::FieldHolder,
-        k if k == returning_kind!(RETURNING_FIELD_INHERITED) => LeafReadClass::FieldInherited,
-        _ => LeafReadClass::None,
-    }
+    returning_class_of(kind)
 }
 
 /// The dense element a parameter `index` names, of the array `field` reads from `object`.

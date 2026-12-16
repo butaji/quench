@@ -173,7 +173,6 @@ pub mod suspension;
 pub(crate) use engine_types::{copy_arguments, fill_window as fill_registers};
 pub mod dispatch_frame;
 pub mod dispatch_wasm;
-pub mod dynamic_strings;
 pub mod embedding;
 mod embedding_values;
 mod tier0_promotion;

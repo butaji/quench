@@ -63,7 +63,7 @@ impl LaneExit {
     ) -> Option<usize> {
         if let Self::Returned { pc, value } = self {
             registers[usize::from(
-                instructions[pc].register_a() & quench_runtime::bytecode::REGISTER_MASK,
+                instructions[pc].register_a().raw() & quench_runtime::bytecode::REGISTER_MASK,
             )] = value;
         }
         self.caller_pc()

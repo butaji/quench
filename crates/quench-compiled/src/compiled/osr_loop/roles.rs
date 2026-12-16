@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::dense_map::find_or_push;
 
 /// The state of the roles pass over a region's instructions (`admit_register_roles`): the field reads and stores the region
 /// makes, and the roles its registers take.
@@ -239,14 +240,11 @@ impl<'a, 'c> RolesPass<'a, 'c> {
             atom,
             cache_site,
         };
-        let index = self
-            .field_store_sites
-            .iter()
-            .position(|existing| *existing == site)
-            .unwrap_or_else(|| {
-                self.field_store_sites.push(site);
-                self.field_store_sites.len() - 1
-            });
+        let index = find_or_push(
+            &mut self.field_store_sites,
+            |existing| *existing == site,
+            || site,
+        );
         self.field_stores[offset] = Some(index);
         Ok(())
     }

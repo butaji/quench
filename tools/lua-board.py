@@ -57,6 +57,11 @@ PRIMITIVES = {
     "strided_store": ("strided_store", ["15000000"], 276),
 }
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
+with open(os.path.join(SUITES["primitives"].dir, "list", "cases.tsv")) as cases:
+    next(cases)
+    for line in cases:
+        primitive, rounds, scale = line.split()
+        PRIMITIVES["list_" + primitive] = ("list/kernel", [rounds, primitive], int(rounds) * int(scale))
 SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
 RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
 
@@ -244,22 +249,44 @@ def table_head(suite, quench_label):
     return ["| " + " | ".join(head) + " |", "|" + "|".join(align) + "|"]
 
 
-def bench_row(suite, name, res):
+def primitive_startup(a, name, script, tail):
+    """Keep the actual fixture and setup, but execute zero rounds of its measured loop."""
+    args = [tail[0], "0"] if name == "counted_step" else ["0", *tail[1:]]
+    expected = subprocess.check_output(["lua5.4", script, *args], text=True)
+    engines = main_engines(a, args, script, expected, None)
+    return {label: measure(engine, a.runs * STARTUP_FACTOR, startup=True)
+            for label, engine in engines.items()}
+
+
+def startup_score(suite, res):
+    q = res[QUENCH]
+    rival_ms, _, _ = compare(suite, res)
+    ratio = q["ms"] / rival_ms if q["ok"] and rival_ms is not None else None
+    return ratio_cell(ratio, suite.startup_target, False)
+
+
+def bench_row(suite, name, res, cold=None):
     q = res[QUENCH]
     rival_ms, rival_mb, memory = compare(suite, res)
     speed = rival_ms / q["ms"] if q["ok"] and rival_ms is not None else None
     score_cell, score_ok = ratio_cell(speed, suite.score_target, True)
     rss_cell, rss_ok = ratio_cell(memory, suite.rss_target, False)
-    cells = [name, *ms_cells(res, suite), score_cell, shown(q, "mb"), rival_mb_cell(rival_mb), rss_cell, "<br>".join(ratios(suite, res)),
-             verdict(score_ok and rss_ok)]
-    return "| " + " | ".join(cells) + " |", score_ok and rss_ok, speed
+    checks = list(ratios(suite, res))
+    passed = score_ok and rss_ok
+    if cold is not None:
+        startup_cell, startup_ok = startup_score(suite, cold)
+        checks.append(f"zero-work startup {startup_cell}")
+        checks.extend(ratios(suite, cold, startup=True))
+        passed &= startup_ok
+    cells = [name, *ms_cells(res, suite), score_cell, shown(q, "mb"), rival_mb_cell(rival_mb),
+             rss_cell, "<br>".join(checks), verdict(passed)]
+    return "| " + " | ".join(cells) + " |", passed, speed
 
 
 def startup_row(suite, res):
     q = res[QUENCH]
-    rival_ms, rival_mb, memory = compare(suite, res)
-    ratio = q["ms"] / rival_ms if q["ok"] and rival_ms is not None else None
-    startup_cell, passed = ratio_cell(ratio, suite.startup_target, False)
+    _, rival_mb, memory = compare(suite, res)
+    startup_cell, passed = startup_score(suite, res)
     cells = ["startup (print hi)", *ms_cells(res, suite), startup_cell, shown(q, "mb"), rival_mb_cell(rival_mb),
              "-" if memory is None else f"{memory:.2f}x (no target)", "<br>".join(ratios(suite, res, startup=True)), verdict(passed)]
     return "| " + " | ".join(cells) + " |", passed
@@ -292,7 +319,8 @@ def run_benches(a, suite, names, cpp):
         native = cpp_engine(name, cpp, a.iterations) if CPP in suite.columns else None
         engines = main_engines(a, tail, script, expected, native, a.extra)
         res = {label: measure(engine, a.runs) for label, engine in engines.items()}
-        row, passed, speed = bench_row(suite, name, res)
+        cold = primitive_startup(a, name, script, tail) if a.suite == "primitives" else None
+        row, passed, speed = bench_row(suite, name, res, cold)
         rows.append(row)
         passes += passed
         if speed is not None:
@@ -328,14 +356,19 @@ def main():
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     ap.add_argument("--trace-core", action="store_true",
-                    help="trace paired JS/Lua primitives with the primitive_probe example instead of scoring")
+                    help="trace paired JS/Lua primitives with primitive_probe, "
+                         "use --benches startup for fixed initialization costs")
+    ap.add_argument("--with-wasm", action="store_true",
+                    help="include Wasm in --trace-core --benches counted_step or startup")
     ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
     ap.add_argument("--require-shared", metavar="SYMBOL",
-                    help="require one matching runtime symbol to scale in both current traces "
+                    help="require one matching runtime symbol with positive cost in both current traces "
                          "and both runtime costs to fall when --before-probe is provided")
     a = ap.parse_args()
     if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
         ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
+    if a.with_wasm and (not a.trace_core or a.benches not in ("counted_step", "startup")):
+        ap.error("--with-wasm requires --trace-core and --benches counted_step or startup")
     if a.before_probe and not a.trace_core:
         ap.error("--before-probe requires --trace-core")
     if a.extra and a.quench_mode == "default":
@@ -350,10 +383,13 @@ def main():
         if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
             ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
         import primitive_trace
+        if a.benches == "startup":
+            return primitive_trace.trace_startup(a.quench, STARTUP_SOURCE, STARTUP_EXPECTED,
+                                                 a.before_probe, a.require_shared, a.with_wasm)
         names = a.benches.split(",") if a.benches else list(PRIMITIVES)
         if set(names) - PRIMITIVES.keys():
             ap.error("unknown primitive")
-        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared)
+        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared, a.with_wasm)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
@@ -387,7 +423,8 @@ def board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startu
     total = len(rows)
     geo = f"{statistics.geometric_mean(speeds):.2f}x" if len(speeds) == total and speeds else "-"
     table = table_head(suite, QUENCH_MODES[a.quench_mode]) + rows
-    table += [startup_line, "", f"**{verdict(startup_ok and passes == total)}** {passes}/{total} speed and RSS checks pass, startup {verdict(startup_ok)}, geomean score ratio {geo}"]
+    gates = "speed, RSS and zero-work startup" if a.suite == "primitives" else "speed and RSS"
+    table += [startup_line, "", f"**{verdict(startup_ok and passes == total)}** {passes}/{total} {gates} checks pass, startup {verdict(startup_ok)}, geomean score ratio {geo}"]
     if a.extra:
         table += ["", "Informational (--extra):", "| bench | luajit (JIT) ms | quench default ms |", "|---|---:|---:|"] + extra_rows
     return table

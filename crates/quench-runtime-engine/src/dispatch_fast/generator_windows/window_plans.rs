@@ -73,6 +73,17 @@ impl WindowPlan {
     }
 }
 
+/// The key a window plan of `frame` holds under.
+#[inline(always)]
+fn plan_key(vm: &Vm, frame: &FrameRecord) -> PlanKey {
+    (
+        vm.heap_reads().collection_epoch(),
+        vm.programs.context_epoch(),
+        frame.env,
+        frame.captured,
+    )
+}
+
 /// `window_plan` of a suspended `frame`, of the active program: its record's own while it
 /// holds, else the last one derived for its function under the same environment
 /// (`LaneStack::last_window_plan`), else laid out as its function's plan says
@@ -84,12 +95,7 @@ pub(crate) fn cached_window_plan(
     code: &ResidualProgram,
     frame: &FrameRecord,
 ) -> Option<(WindowPlan, bool)> {
-    let key = (
-        vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
-        frame.env,
-        frame.captured,
-    );
+    let key = plan_key(vm, frame);
     if let Some(plan) = frame.window_plan.filter(|plan| plan.holds(key)) {
         return Some((plan, false));
     }
@@ -111,12 +117,7 @@ pub(crate) unsafe fn record_window_plan<'a>(
 ) -> Option<&'a WindowPlan> {
     // SAFETY: as the caller guarantees.
     let record = unsafe { &mut *frame };
-    let key = (
-        vm.heap_reads().collection_epoch(),
-        vm.programs.context_epoch(),
-        record.env,
-        record.captured,
-    );
+    let key = plan_key(vm, record);
     if !matches!(&record.window_plan, Some(plan) if plan.holds(key)) {
         record.window_plan = Some(shared_window_plan(vm, code, record, key)?);
     }

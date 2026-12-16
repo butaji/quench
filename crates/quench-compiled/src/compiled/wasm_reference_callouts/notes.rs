@@ -2,6 +2,7 @@
 //! compiled call records where its target is the same artifact's or its own instance's.
 
 use super::*;
+use quench_runtime::dense_map::find_or_push;
 
 pub(super) fn note_reference_call_site(context: &CallContext, site: u64, state: &CalloutState) {
     let Ok(site) = usize::try_from(site) else {
@@ -38,16 +39,14 @@ pub(super) fn note_reference_target(
     hits: &TargetHits,
 ) {
     let mut targets = targets.borrow_mut();
-    let target_index = targets
-        .iter()
-        .position(|target| target.function == function)
-        .unwrap_or_else(|| {
-            targets.push(ReferenceCallTargetCounts {
-                function,
-                ..ReferenceCallTargetCounts::default()
-            });
-            targets.len() - 1
-        });
+    let target_index = find_or_push(
+        &mut targets,
+        |target| target.function == function,
+        || ReferenceCallTargetCounts {
+            function,
+            ..ReferenceCallTargetCounts::default()
+        },
+    );
     let target = &mut targets[target_index];
     target.total = target.total.saturating_add(1);
     if hits.native {

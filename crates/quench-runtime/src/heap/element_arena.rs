@@ -19,9 +19,7 @@
 //! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
 //! run is in this arena beside every other.
 
-use super::side_arena::{
-    ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new,
-};
+use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new};
 use crate::staged::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
@@ -30,6 +28,8 @@ use crate::staged::element_run_layout::{
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 use crate::staged::object_encoding::{BIASED, HEADER_CAPACITY_MASK, KEEP_WIDE};
 use crate::value_vec::NARROW_VALUES_PER_WORD;
+use quench_edge::Id;
+use quench_edge::id::ElementRun as ElementRunFamily;
 use std::mem::{align_of, size_of};
 
 /// A run's header, at its first word. Its fields are read and written by offset, so the consts
@@ -110,32 +110,12 @@ pub(crate) struct ElementKind {
 
 /// The id of a backing's run: the index of its header's first word in the arena. Its allocation
 /// starts `front` words before it. `NO_PART` (zero) names none.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ElementRun(u32);
+pub(crate) type ElementRun = Id<ElementRunFamily>;
 
 /// The shared empty backing of a 0-based array: no elements, no owner, never freed.
-pub(crate) const EMPTY_RUN: ElementRun = ElementRun(1);
+pub(crate) const EMPTY_RUN: ElementRun = ElementRun::from_raw(1);
 /// The shared empty backing of a 1-based array (`Origin::One` in its length word).
-pub(crate) const EMPTY_ONE_BASED_RUN: ElementRun = ElementRun(1 + ELEMENT_RUN_HEADER_WORDS as u32);
-
-impl ElementRun {
-    /// The id a record word holds.
-    pub(crate) const fn raw(self) -> u32 {
-        self.0
-    }
-
-    /// The run a record word holds (`raw`).
-    pub(crate) const fn from_raw(raw: u32) -> Self {
-        Self(raw)
-    }
-}
-
-impl RunId for ElementRun {
-    fn index(self) -> u32 {
-        self.0
-    }
-}
+pub(crate) const EMPTY_ONE_BASED_RUN: ElementRun = ElementRun::from_raw(1 + ELEMENT_RUN_HEADER_WORDS as u32);
 
 /// A copy of a run's header, as `RunRead::header` reads it.
 #[derive(Clone, Copy, Debug)]
@@ -247,7 +227,7 @@ impl ElementArena {
         let words = front as usize + ELEMENT_RUN_HEADER_WORDS + values;
         let words = u32::try_from(words).expect("array backing overflow");
         let start = self.words.alloc(words).expect("element arena is full");
-        let run = ElementRun(start.raw() + front);
+        let run = ElementRun::from_raw(start.raw() + front);
         let len = kind.encoding.len_bits() | kind.origin.header_bits();
         *self.header_mut(run) = RunHeader { owners: 1, len, capacity, others: 0, front };
         run
@@ -320,7 +300,7 @@ impl ElementArena {
         match view.owners() {
             0 if view.capacity() == 0 => {}
             0 | 1 => {
-                let start = ElementRun(run.0 - view.front() as u32);
+                let start = ElementRun::from_raw(run.raw() - view.front() as u32);
                 self.words.release(start.id(), view.allocation_words() as u32);
             }
             owners => self.header_mut(run).owners = owners - 1,

@@ -20,6 +20,7 @@ test-support = []
 quench-bjit = { path = "../quench-bjit" }
 
 [build-dependencies]
+rustc-hash = "2.1"
 # The runtime's operation_kinds expander runs once for all JS shards.
 proc-macro2 = "1"
 quote = "1"

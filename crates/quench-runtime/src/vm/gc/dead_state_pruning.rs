@@ -103,10 +103,8 @@ impl Vm {
             .for_each(|spare| spare.forget_dead_callees(|value| heap.is_live(value)));
     }
 
-    /// Prunes the promise tables and the dynamic string table, each entry dropped when the cell
-    /// it names was swept. Called after the abandoned contexts are released, as the inline
-    /// pruning was.
-    pub(super) fn prune_dead_promise_and_string_tables(&mut self) {
+    /// Drop entries whose promise or callback was swept.
+    pub(super) fn prune_dead_promise_tables(&mut self) {
         self.realm
             .promise
             .finally_handler_callbacks
@@ -127,8 +125,5 @@ impl Vm {
             .promise
             .reaction_capabilities
             .retain(|promise, _| self.heap.is_live(*promise));
-        if let Some(strings) = &mut self.atom.dynamic_strings {
-            strings.retain(|_, value| self.heap.is_live(*value));
-        }
     }
 }

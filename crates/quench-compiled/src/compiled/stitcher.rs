@@ -18,9 +18,29 @@ pub enum ResolvedExit {
     Row(usize),
 }
 
+/// A row a family plans: its library stencil's name, its holes and the target its taken successor is.
+pub struct Planned<S, T> {
+    pub stencil: S,
+    pub holes: [u64; HOLES],
+    pub taken: Option<T>,
+}
+
+/// A family's target for a taken successor, resolved against the family's context to a row index.
+pub trait Resolve<C: ?Sized> {
+    fn resolve(self, context: &C) -> usize;
+}
+
 /// A library stencil by name (a row or a routine), where this target's library has it.
 pub fn library(name: &str) -> Option<Stencil> {
     quench_bjit::rustc::stencil(name)
+}
+
+/// The library stencil of each planned row, in order, or `None` where the library lacks one.
+pub fn stencils<S: AsRef<str>, T>(planned: &[Planned<S, T>]) -> Option<Vec<Stencil>> {
+    planned
+        .iter()
+        .map(|row| library(row.stencil.as_ref()))
+        .collect()
 }
 
 /// A routine by name, kept for the process's life: the routines are few and every stitch asks.
@@ -56,6 +76,25 @@ pub fn place_routine(
         }
     }
     Ok(())
+}
+
+/// The placement rows of `planned`, each with its stencil (`stencils`, the same order) and its taken
+/// target resolved against `context`.
+pub fn planned_rows<'a, S, T: Resolve<C> + Copy, C: ?Sized>(
+    planned: &'a [Planned<S, T>],
+    stencils: &'a [Stencil],
+    context: &C,
+) -> Vec<Row<'a>> {
+    planned
+        .iter()
+        .zip(stencils)
+        .map(|(row, stencil)| Row {
+            stencil,
+            hole: &row.holes,
+            taken: row.taken.map(|target| target.resolve(context)),
+            cold: false,
+        })
+        .collect()
 }
 
 /// The bytes `rows` take placed (`place_rows`), and each row's start from the first.

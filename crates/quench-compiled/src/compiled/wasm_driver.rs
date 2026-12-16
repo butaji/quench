@@ -120,7 +120,7 @@ impl Vm {
         env: Value,
     ) -> bool {
         let Some(compiled) = jit_root_override()
-            .and_then(|root| self.wasm_module_unit(program, root, false))
+            .and_then(|root| self.wasm_module_unit(program, Some(root), false))
             .and_then(|unit| {
                 self.compile_program_with_diagnostics(program, env, Diagnostics::On, unit)
             })

@@ -5,161 +5,12 @@
 //! generation overlaps with a newly recycled slot generation.
 
 use super::{pack, unpack};
+use smallvec::SmallVec;
 
-#[derive(Clone, Debug, Default)]
-enum Slot<T> {
-    #[default]
-    Empty,
-    One((u32, T)),
-    /// Rare overlap when a secondary map still holds a draining older generation of `index`
-    /// after the primary `HandleTable` recycled `index` for a newer generation.
-    Many(Vec<(u32, T)>),
-}
-
-impl<T> Slot<T> {
-    fn from_entries(mut entries: Vec<(u32, T)>) -> Self {
-        match entries.len() {
-            0 => Self::Empty,
-            1 => Self::One(entries.pop().expect("single entry")),
-            _ => Self::Many(entries),
-        }
-    }
-
-    fn as_slice(&self) -> &[(u32, T)] {
-        match self {
-            Self::Empty => &[],
-            Self::One(entry) => std::slice::from_ref(entry),
-            Self::Many(entries) => entries.as_slice(),
-        }
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [(u32, T)] {
-        match self {
-            Self::Empty => &mut [],
-            Self::One(entry) => std::slice::from_mut(entry),
-            Self::Many(entries) => entries.as_mut_slice(),
-        }
-    }
-
-    fn insert(&mut self, generation: u32, value: T) -> (Option<T>, bool) {
-        match std::mem::take(self) {
-            Self::Empty => {
-                *self = Self::One((generation, value));
-                (None, true)
-            }
-            Self::One((stored, previous)) if stored == generation => {
-                *self = Self::One((generation, value));
-                (Some(previous), false)
-            }
-            Self::One(existing) => {
-                *self = Self::Many(vec![existing, (generation, value)]);
-                (None, true)
-            }
-            Self::Many(mut entries) => {
-                let previous = replace_or_push(&mut entries, generation, value);
-                let added = previous.is_none();
-                *self = Self::Many(entries);
-                (previous, added)
-            }
-        }
-    }
-
-    fn remove(&mut self, generation: u32) -> Option<T> {
-        match std::mem::take(self) {
-            Self::Empty => None,
-            Self::One((stored, value)) if stored == generation => Some(value),
-            other @ Self::One(_) => {
-                *self = other;
-                None
-            }
-            Self::Many(mut entries) => {
-                let removed = entries
-                    .iter()
-                    .position(|(stored, _)| *stored == generation)
-                    .map(|position| entries.swap_remove(position).1);
-                *self = Self::from_entries(entries);
-                removed
-            }
-        }
-    }
-}
-
-fn replace_or_push<T>(entries: &mut Vec<(u32, T)>, generation: u32, value: T) -> Option<T> {
-    if let Some((_, existing)) = entries.iter_mut().find(|(stored, _)| *stored == generation) {
-        return Some(std::mem::replace(existing, value));
-    }
-    entries.push((generation, value));
-    None
-}
-
-enum SlotEntries<T> {
-    One(std::option::IntoIter<(u32, T)>),
-    Many(std::vec::IntoIter<(u32, T)>),
-}
-
-impl<T> Iterator for SlotEntries<T> {
-    type Item = (u32, T);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::One(iter) => iter.next(),
-            Self::Many(iter) => iter.next(),
-        }
-    }
-}
-
-impl<T> IntoIterator for Slot<T> {
-    type Item = (u32, T);
-    type IntoIter = SlotEntries<T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        match self {
-            Self::Empty => SlotEntries::One(None.into_iter()),
-            Self::One(entry) => SlotEntries::One(Some(entry).into_iter()),
-            Self::Many(entries) => SlotEntries::Many(entries.into_iter()),
-        }
-    }
-}
-
-struct IndexedSlotEntries<T> {
-    index: u32,
-    entries: SlotEntries<T>,
-}
-
-impl<T> Iterator for IndexedSlotEntries<T> {
-    type Item = (u64, T);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (generation, value) = self.entries.next()?;
-        Some((pack(self.index, generation), value))
-    }
-}
-
-fn slot_entries<T>((index, slot): (usize, Slot<T>)) -> IndexedSlotEntries<T> {
-    IndexedSlotEntries {
-        index: index as u32,
-        entries: slot.into_iter(),
-    }
-}
-
-/// Owned entry iterator for [`HandleMap`].
-pub(crate) struct HandleMapIntoIter<T> {
-    slots: std::iter::Enumerate<std::vec::IntoIter<Slot<T>>>,
-    current: Option<IndexedSlotEntries<T>>,
-}
-
-impl<T> Iterator for HandleMapIntoIter<T> {
-    type Item = (u64, T);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let Some(entry) = self.current.as_mut().and_then(Iterator::next) {
-                return Some(entry);
-            }
-            self.current = Some(slot_entries(self.slots.next()?));
-        }
-    }
-}
+/// Entries for one index. A draining older generation can share an index with a newer one, so a
+/// slot holds several `(generation, T)` pairs; the inline capacity keeps the common single entry
+/// allocation-free.
+type Slot<T> = SmallVec<[(u32, T); 1]>;
 
 /// Dense generational side-table indexed by external 52-bit handles from a `HandleTable`.
 #[derive(Clone, Debug)]
@@ -202,10 +53,18 @@ impl<T> HandleMap<T> {
             return None;
         };
         if index >= self.slots.len() {
-            self.slots.resize_with(index + 1, Slot::default);
+            self.slots.resize_with(index + 1, SmallVec::new);
         }
-        let (previous, added) = self.slots[index].insert(generation, value);
-        if added {
+        let slot = &mut self.slots[index];
+        let previous = if let Some((_, existing)) =
+            slot.iter_mut().find(|(stored, _)| *stored == generation)
+        {
+            Some(std::mem::replace(existing, value))
+        } else {
+            slot.push((generation, value));
+            None
+        };
+        if previous.is_none() {
             self.len += 1;
         }
         previous
@@ -213,16 +72,16 @@ impl<T> HandleMap<T> {
 
     pub(crate) fn get(&self, handle: u64) -> Option<&T> {
         let (index, generation) = unpack(handle)?;
-        let slot = self.slots.get(index)?;
-        slot.as_slice()
+        self.slots
+            .get(index)?
             .iter()
             .find_map(|(stored, value)| (*stored == generation).then_some(value))
     }
 
     pub(crate) fn get_mut(&mut self, handle: u64) -> Option<&mut T> {
         let (index, generation) = unpack(handle)?;
-        let slot = self.slots.get_mut(index)?;
-        slot.as_mut_slice()
+        self.slots
+            .get_mut(index)?
             .iter_mut()
             .find_map(|(stored, value)| (*stored == generation).then_some(value))
     }
@@ -233,7 +92,9 @@ impl<T> HandleMap<T> {
 
     pub(crate) fn remove(&mut self, handle: u64) -> Option<T> {
         let (index, generation) = unpack(handle)?;
-        let removed = self.slots.get_mut(index)?.remove(generation)?;
+        let slot = self.slots.get_mut(index)?;
+        let position = slot.iter().position(|(stored, _)| *stored == generation)?;
+        let (_, removed) = slot.swap_remove(position);
         self.len -= 1;
         Some(removed)
     }
@@ -245,46 +106,44 @@ impl<T> HandleMap<T> {
     pub(crate) fn values(&self) -> impl Iterator<Item = &T> + '_ {
         self.slots
             .iter()
-            .flat_map(|slot| slot.as_slice().iter().map(|(_, value)| value))
+            .flat_map(|slot| slot.iter().map(|(_, value)| value))
     }
 
     pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> + '_ {
         self.slots
             .iter_mut()
-            .flat_map(|slot| slot.as_mut_slice().iter_mut().map(|(_, value)| value))
+            .flat_map(|slot| slot.iter_mut().map(|(_, value)| value))
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (u64, &T)> + '_ {
         self.slots.iter().enumerate().flat_map(|(index, slot)| {
-            slot.as_slice()
-                .iter()
+            slot.iter()
                 .map(move |(generation, value)| (pack(index as u32, *generation), value))
         })
     }
 
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut T)> + '_ {
         self.slots.iter_mut().enumerate().flat_map(|(index, slot)| {
-            slot.as_mut_slice()
-                .iter_mut()
+            slot.iter_mut()
                 .map(move |(generation, value)| (pack(index as u32, *generation), value))
         })
     }
 
     pub(crate) fn drain(&mut self) -> impl Iterator<Item = (u64, T)> + '_ {
         self.len = 0;
-        self.slots.drain(..).enumerate().flat_map(slot_entries)
+        self.slots.drain(..).enumerate().flat_map(|(index, slot)| {
+            slot.into_iter()
+                .map(move |(generation, value)| (pack(index as u32, generation), value))
+        })
     }
 }
 
 impl<T> IntoIterator for HandleMap<T> {
     type Item = (u64, T);
-    type IntoIter = HandleMapIntoIter<T>;
+    type IntoIter = std::vec::IntoIter<(u64, T)>;
 
-    fn into_iter(self) -> Self::IntoIter {
-        HandleMapIntoIter {
-            slots: self.slots.into_iter().enumerate(),
-            current: None,
-        }
+    fn into_iter(mut self) -> Self::IntoIter {
+        self.drain().collect::<Vec<_>>().into_iter()
     }
 }
 

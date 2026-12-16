@@ -14,6 +14,7 @@
 use super::{LaneExit, LoopRegion};
 use quench_rows::session::Outcome;
 use quench_rows::session::{CalleeRuns, Session};
+use quench_runtime::dense_map::find_or_push;
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
 
@@ -221,20 +222,6 @@ fn leaf_facts(leaves: &[(u32, FrameFacts)], pc: u32) -> FrameFacts {
         .map_or_else(|_| FrameFacts::default(), |index| leaves[index].1.clone())
 }
 
-/// The index of the signature holding `facts`, interning a new `At` signature when none does.
-fn intern_sig(sigs: &mut Vec<ExitSig>, facts: FrameFacts) -> usize {
-    sigs.iter()
-        .position(|sig| sig.facts == facts)
-        .unwrap_or_else(|| {
-            sigs.push(ExitSig {
-                kind: ExitKind::At,
-                live: FrameMap::default(),
-                facts,
-            });
-            sigs.len() - 1
-        })
-}
-
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
@@ -257,7 +244,16 @@ impl ExitTable {
             .map(|(pc, instruction)| {
                 let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
                 let facts = leaf_facts(leaves, id);
-                let sig = intern_sig(&mut sigs, facts);
+                // The index of the signature holding `facts`, interning a new `At` signature when none does.
+                let sig = find_or_push(
+                    &mut sigs,
+                    |existing| existing.facts == facts,
+                    || ExitSig {
+                        kind: ExitKind::At,
+                        live: FrameMap::default(),
+                        facts: facts.clone(),
+                    },
+                );
                 ExitSite {
                     word: LaneExit::At(pc).word(),
                     sig: sig as u32,

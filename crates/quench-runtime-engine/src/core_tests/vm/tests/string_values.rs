@@ -22,8 +22,10 @@ fn string_indices_are_canonical_and_iterator_results_define_data_properties() {
 #[test]
 fn dynamic_primitive_strings_are_canonicalized() {
     let mut vm = Vm::new(TestHost::default());
-    let first = vm.intern_dynamic_value("same text".into());
-    let second = vm.intern_dynamic_value("same text".into());
+    let atom = vm.intern_atom("same text");
+    let first = vm.atom_string(atom);
+    let decoded = vm.intern_js_atom(&"same text".into());
+    let second = vm.atom_string(decoded);
     assert_eq!(first, second);
 }
 
@@ -48,8 +50,8 @@ fn primitive_strings_keep_the_intrinsic_prototype_after_global_reassignment() {
 #[test]
 fn repeated_string_concatenations_preserve_values_across_collection() {
     let mut vm = Vm::new(TestHost::default());
-    let left = vm.intern_dynamic_value("left".into());
-    let right = vm.intern_dynamic_value("right".into());
+    let left = vm.heap.alloc_string("left".into());
+    let right = vm.heap.alloc_string("right".into());
     let first = vm.intern_dynamic_concat(left, right).unwrap();
     let second = vm.intern_dynamic_concat(left, right).unwrap();
     assert_eq!(vm.heap.string(first), vm.heap.string(second));

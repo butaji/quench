@@ -71,10 +71,11 @@ pub(in crate::compile) fn parameters_reach_no_scope(
 /// Whether evaluating `expression` makes a function or class, whose closure captures the
 /// activation that runs it.
 pub(in crate::compile) fn expression_makes_function(expression: &Expression<'_>) -> bool {
-    struct Makes(bool);
-    impl<'a> Visit<'a> for Makes {
-        stop_at_nested_scopes!(0 = true);
-    }
+    probe_visitor!(Makes<'a> {
+        visit_function(function: &oxc_ast::ast::Function<'a>, flags: oxc_syntax::scope::ScopeFlags) => walk::walk_function, true;
+        visit_arrow_function_expression(arrow: &oxc_ast::ast::ArrowFunctionExpression<'a>) => walk::walk_arrow_function_expression, true;
+        visit_class(class: &oxc_ast::ast::Class<'a>) => walk::walk_class, true;
+    });
     let mut makes = Makes(false);
     makes.visit_expression(expression);
     makes.0

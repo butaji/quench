@@ -112,11 +112,24 @@ impl Vm {
         Ok(())
     }
 
-    /// Reads the heap, then the typeof names and learned receivers it leaves to derive again.
+    /// Snapshots preserve record indices. Verify the permanent name roots before use.
     fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
         self.forget_heap_slots();
-        self.atom.intern_typeof_names(&mut self.heap);
+        for (value, name) in self
+            .atom
+            .typeof_names
+            .into_iter()
+            .zip(crate::bytecode::TYPEOF_NAMES)
+        {
+            if !self.heap.is_live(value)
+                || !self.heap.string(value).is_some_and(|text| {
+                    matches!(text.units(), wtf16::Units::Ascii(bytes) if bytes == name.as_bytes())
+                })
+            {
+                return Err(SnapshotError("invalid snapshot typeof name".into()));
+            }
+        }
         Ok(())
     }
 

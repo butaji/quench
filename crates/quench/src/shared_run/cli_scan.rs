@@ -142,8 +142,7 @@ impl CliScan {
         match args[index].as_str() {
             "--env-file" | "--env-file-if-exists" => {
                 let Some(path) = args.get(index + 1) else {
-                    let message = format!("{} requires an argument", args[index]);
-                    return Ok(Some(Scanned::Exit(cli_usage_error(&message))));
+                    return Ok(Some(missing_argument(&args[index])));
                 };
                 self.exec_argv.extend([args[index].clone(), path.clone()]);
                 Ok(Some(Scanned::Next(OPTION_AND_VALUE)))
@@ -196,9 +195,7 @@ impl CliScan {
             }
             "--input-type" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Ok(Some(Scanned::Exit(cli_usage_error(
-                        "--input-type requires an argument",
-                    ))));
+                    return Ok(Some(missing_argument(&args[index])));
                 };
                 if !matches!(value.as_str(), "module" | "commonjs") {
                     eprintln!("--input-type must be either \"commonjs\" or \"module\"");
@@ -291,7 +288,7 @@ impl CliScan {
         option: &str,
     ) -> Result<Scanned, String> {
         let Some(source) = args.get(index + 1).cloned() else {
-            return Ok(missing_source(if option == "-pe" {
+            return Ok(missing_argument(if option == "-pe" {
                 "--eval"
             } else {
                 option
@@ -303,7 +300,7 @@ impl CliScan {
             } else {
                 option
             };
-            return Ok(missing_source(option));
+            return Ok(missing_argument(option));
         }
         self.exec_argv.push(source.clone());
         self.eval_source = Some(unescape_eval_option_source(source));
@@ -419,8 +416,8 @@ fn option_with_value(args: &[String], index: usize) -> Result<[String; 2], Strin
     Ok([option, value])
 }
 
-/// The usage error of an inline-source option that lacks its source.
-fn missing_source(option: &str) -> Scanned {
+/// The usage error of an option that lacks its argument.
+fn missing_argument(option: &str) -> Scanned {
     Scanned::Exit(cli_usage_error(&format!("{option} requires an argument")))
 }
 

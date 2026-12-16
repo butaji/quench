@@ -221,32 +221,17 @@ pub fn reachable_from(
     reached
 }
 
-/// Pushes the targets of a branch table's entries of `pc` onto `work`, when each entry is an
-/// unconditional jump; false, with the entries after the failing one not pushed, when one is not.
-fn push_branch_table_entries(
-    function: &Function,
-    pc: usize,
-    instruction: WideInstruction,
-    work: &mut Vec<usize>,
-) -> bool {
-    for entry in branch_table_entries(pc, instruction) {
-        let Some(entry_instruction) = function
+/// Whether each entry of the branch table at `pc` is a decodable unconditional jump.
+fn branch_table_entries_jump(function: &Function, pc: usize, instruction: WideInstruction) -> bool {
+    branch_table_entries(pc, instruction).all(|entry| {
+        function
             .code
             .get(entry)
             .and_then(|packed| instruction_at(function, *packed))
-        else {
-            return false;
-        };
-        if !entry_instruction
-            .op()
-            .traits()
-            .has(super::Traits::UNCONDITIONAL_JUMP)
-        {
-            return false;
-        }
-        work.push(entry);
-    }
-    true
+            .is_some_and(|entry_instruction| {
+                entry_instruction.op().traits().has(super::Traits::UNCONDITIONAL_JUMP)
+            })
+    })
 }
 
 pub(super) fn is_bounded(function: &Function) -> bool {
@@ -268,22 +253,12 @@ pub(super) fn is_bounded(function: &Function) -> bool {
         let Some(instruction) = instruction_at(function, code[pc]) else {
             return false;
         };
-        match instruction.op().control_flow_layout() {
-            ControlFlowLayout::Jump => work.push(instruction.jump_target() as usize),
-            ControlFlowLayout::ConditionalJump => {
-                work.push(instruction.jump_target() as usize);
-                work.push(pc + 1);
-            }
-            ControlFlowLayout::BranchTable => {
-                if !push_branch_table_entries(function, pc, instruction, &mut work) {
-                    return false;
-                }
-            }
-            ControlFlowLayout::Terminal => {}
-            ControlFlowLayout::Call | ControlFlowLayout::Fallthrough
-                if instruction.returns_from_frame() => {}
-            ControlFlowLayout::Call | ControlFlowLayout::Fallthrough => work.push(pc + 1),
+        if instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable
+            && !branch_table_entries_jump(function, pc, instruction)
+        {
+            return false;
         }
+        for_each_instruction_successor(pc, instruction, |next| work.push(next));
     }
     true
 }
