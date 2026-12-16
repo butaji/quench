@@ -1,6 +1,6 @@
 use super::{DependencyGraph, ModuleAssets, PreparedModuleSource};
 use crate::NodeHost;
-use quench_layers::engine::{emit_native_module_for, lower_native_js_module_for};
+use quench_layers::engine::{emit_native_module, lower_native_js_module};
 use quench_runtime::native_link::{CATALOG_FILENAME, NativeImageInputs, REQUIRED_EXPORTS_FILENAME};
 use quench_runtime::{
     Engine, NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, NativeTarget,
@@ -88,7 +88,7 @@ pub struct CompiledSources {
 impl CompiledSources {
     /// The intrinsic families the programs reach (a core image's realm table).
     pub fn builtin_families(&self) -> quench_runtime::BuiltinFamilies {
-        super::builtin_families::of(
+        quench_runtime::BuiltinFamilies::of(
             std::iter::once(&self.entry).chain(self.units.iter().map(|unit| &unit.program)),
         )
     }

@@ -47,7 +47,7 @@ pub(crate) use prototype::{
     process_chunk_method, reset, set_bytes_read, transform,
 };
 
-const MODULE_CACHE: &str = "\0builtin:zlib";
+const MODULE_CACHE: &str = "zlib";
 
 /// The module's fixed roots, each kept in the builtin cache under its own key.
 #[derive(Clone, Copy)]

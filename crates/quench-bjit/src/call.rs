@@ -85,10 +85,7 @@ impl CallRow {
 /// The stencil of `row`, built at compile time by rustc and shared for the life of the process.
 pub fn stencil(row: CallRow) -> Result<&'static Stencil, String> {
     static TABLE: crate::rustc::Memo<CallRow> = SharedLazy::new(());
-    crate::rustc::memoized(&TABLE, row, || {
-        let name = row.name()?;
-        crate::rustc::stencil(&name).ok_or_else(|| format!("no stencil row {name}"))
-    })
+    crate::rustc::memoized(&TABLE, row, |row| row.name())
 }
 
 #[cfg(test)]

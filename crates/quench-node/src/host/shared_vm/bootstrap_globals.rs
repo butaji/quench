@@ -12,9 +12,6 @@ pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(
         .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
-    let shape_key = crate::modules::js::get(context, event_data, "shapeKey")?;
-    let capture_key = crate::modules::js::get(context, event_data, "captureKey")?;
-    let _ = (shape_key, capture_key);
     crate::modules::event_emitter_shared_vm::install_class(context, event_data)?;
     crate::modules::event_constructor_shared_vm::install(context)?;
     crate::modules::event_emitter_shared_vm::initialize(context)?;

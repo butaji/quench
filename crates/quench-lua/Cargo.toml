@@ -23,13 +23,13 @@ jit = ["lane", "quench-runtime/jit", "quench-layers?/jit"]
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-layers = { path = "../quench-layers", default-features = false, optional = true }
-rustc-hash = "2.1"
+rustc-hash = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 quench-alloc = { path = "../quench-alloc" }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
 quench-wasm = { path = "../quench-wasm", default-features = false, features = ["text"] }

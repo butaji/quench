@@ -95,8 +95,9 @@ impl Vm {
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         let date = checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
+        let prototype = self.temporal_prototype(p, TemporalPrototype::PlainDate)?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
-            object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
+            object: Box::new(Self::empty_object(prototype)),
             year: date.year,
             month: date.month,
             day: date.day,
@@ -154,8 +155,9 @@ impl Vm {
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.validate_plain_year_month_range(p, result.0, result.1 as i32, result.2)?;
+        let prototype = self.temporal_prototype(p, TemporalPrototype::PlainYearMonth)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
-            object: Box::new(Self::empty_object(self.proto.temporal_plain_year_month)),
+            object: Box::new(Self::empty_object(prototype)),
             year: result.0,
             month: result.1,
             calendar,

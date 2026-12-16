@@ -11,7 +11,7 @@ use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, 
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use crate::host::shared_vm::{marked_operation, operation};
 
-const MODULE_CACHE: &str = "\0builtin:tty";
+const MODULE_CACHE: &str = "tty";
 
 use super::color_depth::{Environment, color_depth};
 

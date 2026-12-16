@@ -73,6 +73,19 @@ impl Vm {
         self.define_lazy_names(&program, holder, members, completes_keys, initializer)
     }
 
+    /// Defines `members` (a name and whether it is enumerable while pending) on `holder` as one
+    /// lazy group that `initializer` defines, as the layer's lazy namespace groups are. This is the
+    /// one definer a layer calls, with the holder and initializer as values.
+    pub fn define_lazy_members(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        members: &[(&str, bool)],
+        initializer: Value,
+    ) -> Result<(), JsError> {
+        self.define_lazy_names(p, holder, members.iter().copied(), false, initializer)
+    }
+
     /// Defines `members` (a rooted string or symbol key, whether it is enumerable while
     /// pending, and whether `initializer` defines it itself) on `holder` as one lazy group
     /// (`LazyMember`).

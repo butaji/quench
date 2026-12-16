@@ -59,12 +59,21 @@ unsafe extern "Rust" {
         private: &dyn Fn(quench_runtime::bytecode::Atom) -> bool,
     ) -> Option<quench_runtime::vm::engine_types::LeafForm>;
     #[link_name = "quench_lane_in_innermost_frame_of"]
-    pub safe fn in_innermost_frame_of(cx: *mut LaneContext, helper: &mut dyn FnMut() -> u64) -> u64;
+    pub safe fn in_innermost_frame_of(
+        cx: *mut LaneContext,
+        helper: unsafe fn(*mut ()) -> u64,
+        data: *mut (),
+    ) -> u64;
     #[link_name = "quench_lane_in_place_value_in_lane"]
     pub safe fn in_place_value_in_lane(
         cx: *mut LaneContext,
         ip: Ip,
-        operation: &mut dyn FnMut(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
+        operation: unsafe fn(
+            *mut (),
+            &mut Vm,
+            &quench_runtime::bytecode::ResidualProgram,
+        ) -> Result<Value, quench_runtime::vm::error::JsError>,
+        data: *mut (),
     ) -> Option<Value>;
     #[link_name = "quench_lane_raised_step_status"]
     pub safe fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64;
@@ -88,6 +97,8 @@ unsafe extern "Rust" {
     pub safe fn retire_this_trust(vm: &Vm);
     #[link_name = "quench_lane_site_targets_in_lane"]
     pub safe fn site_targets_in_lane(vm: &Vm, view: &LaneView, pc: u32) -> Vec<crate::compiled::CallTarget>;
+    #[link_name = "quench_lane_site_has_targets_in_lane"]
+    pub safe fn site_has_targets_in_lane(vm: &Vm, view: &LaneView, pc: u32) -> bool;
     #[link_name = "quench_lane_typed_element_kind"]
     pub safe fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArrayKind>;
     #[link_name = "quench_lane_in_place_in_loop"]
@@ -160,24 +171,39 @@ pub use quench_runtime::vm::engine_types::{
 };
 
 
-/// The lane's `in_innermost_frame` for a one-shot helper (`in_innermost_frame_of`).
+/// The lane's `in_innermost_frame` for a one-shot helper (`in_innermost_frame_of`): the helper is
+/// monomorphic, its closure state passed as a pointer, so no trait object crosses the lane boundary.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
+pub fn in_innermost_frame<F: FnOnce() -> u64>(cx: *mut LaneContext, helper: F) -> u64 {
+    unsafe fn run<F: FnOnce() -> u64>(state: *mut ()) -> u64 {
+        // SAFETY: `state` is the `Option<F>` below, taken once by `in_innermost_frame_of`.
+        let helper = unsafe { &mut *state.cast::<Option<F>>() };
+        helper.take().map_or(0, |helper| helper())
+    }
     let mut helper = Some(helper);
-    in_innermost_frame_of(cx, &mut || helper.take().map_or(0, |helper| helper()))
+    in_innermost_frame_of(cx, run::<F>, (&raw mut helper).cast())
 }
 
 /// The lane's `in_place_in_lane` for a one-shot operation making a value (`in_place_value_in_lane`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn in_place_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    operation: impl FnOnce(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
-) -> Option<Value> {
-    let mut operation = Some(operation);
-    in_place_value_in_lane(cx, ip, &mut |vm, code| {
+pub fn in_place_in_lane<F>(cx: *mut LaneContext, ip: Ip, operation: F) -> Option<Value>
+where
+    F: FnOnce(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
+{
+    unsafe fn run<F>(
+        state: *mut (),
+        vm: &mut Vm,
+        code: &quench_runtime::bytecode::ResidualProgram,
+    ) -> Result<Value, quench_runtime::vm::error::JsError>
+    where
+        F: FnOnce(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
+    {
+        // SAFETY: `state` is the `Option<F>` below, taken once by `in_place_value_in_lane`.
+        let operation = unsafe { &mut *state.cast::<Option<F>>() };
         operation.take().map_or(Ok(Value::UNDEFINED), |operation| operation(vm, code))
-    })
+    }
+    let mut operation = Some(operation);
+    in_place_value_in_lane(cx, ip, run::<F>, (&raw mut operation).cast())
 }
 
 /// Every callee the call at `pc` of `view` reached (`site_targets_in_lane`), by its target, the

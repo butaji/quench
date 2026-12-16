@@ -14,7 +14,7 @@ impl Vm {
         fields: &DateTimeFields,
     ) -> DateTimePartOptions {
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let mut options = self.base_part_options(formatter, resolved, fields);
         if let Some(style) = self.date_time_text(resolved, "dateStyle") {
@@ -103,7 +103,7 @@ impl Vm {
         options: &mut DateTimePartOptions,
     ) {
         let temporal_defaults = self
-            .date_time_option(resolved, DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT)
+            .date_time_option(resolved, HiddenSlot::DateTimeFormatTemporalDefaults)
             .is_some_and(|value| value == Value::TRUE);
         if temporal_defaults
             && matches!(
@@ -143,7 +143,7 @@ impl Vm {
         parts: Vec<(String, String)>,
     ) -> Vec<(String, String)> {
         let resolved = self
-            .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(formatter, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let numbering = self
             .date_time_option(resolved, "numberingSystem")

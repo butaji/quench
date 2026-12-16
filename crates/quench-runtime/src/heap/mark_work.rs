@@ -113,6 +113,19 @@ impl Heap {
         }
     }
 
+    /// Brings in the record of `value` when it is a direct object, array or function, the record
+    /// its visit reads first. `drain_work` calls it on the next value of the stack.
+    #[inline(always)]
+    fn prefetch_visit(&self, value: Value) {
+        if let Some(id) = value.direct_object_index() {
+            self.object_records.prefetch_record(id);
+        } else if let Some(id) = value.direct_array_index() {
+            self.array_records.prefetch_record(id);
+        } else if let Some(id) = value.direct_function_index() {
+            self.function_records.prefetch_record(id);
+        }
+    }
+
     /// Marks `work` value by value until no work and no environment edge is left (`false`)
     /// or, with `ROUNDS`, until more than `round_minimum` values wait (`true`): a parallel
     /// round then takes them. Without `ROUNDS` the loop tests nothing per value but the
@@ -137,6 +150,9 @@ impl Heap {
                 self.trace_environment_edges(ctx.environments, ctx.work);
                 continue;
             };
+            if let Some(&next) = ctx.work.last() {
+                self.prefetch_visit(next);
+            }
             self.mark_value(value, ctx);
         }
     }

@@ -289,6 +289,9 @@ pub(super) enum SourceEncoding {
 
 pub(super) fn read_program(path: &std::path::Path) -> Result<super::ResidualProgram, String> {
     let image = crate::snapshot::MappedImage::open(path).map_err(|error| error.to_string())?;
+    // The decoder reads the encoding's head before its region of deferred records, which it
+    // reads only as records are first decoded.
+    image.will_need(0..region_start(image.as_ref())?);
     read_program_bytes(std::rc::Rc::new(image))
 }
 

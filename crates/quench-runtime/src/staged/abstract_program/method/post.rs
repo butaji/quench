@@ -20,7 +20,7 @@ impl Calls {
         if !entry.stored.iter().any(|s| matches!(s, super::Stored::Receiver(..))) { return None }
         let (program, _) = set.function(body.source);
         let quiet = quiet::Quiet::new(stage, program, set.context(body.source), &[]);
-        Update::prove(stage, program, body, &quiet, &self.scalars).filter(|u| u.element.is_some() || u.fields.single().is_none())
+        Update::prove(stage, program, body, &quiet, &self.proofs).filter(|u| u.element.is_some() || u.fields.single().is_none())
     }
 
     pub(in crate::staged) fn post(&self, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],

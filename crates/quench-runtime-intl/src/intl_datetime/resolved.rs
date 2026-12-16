@@ -12,7 +12,7 @@ impl Vm {
             .date_time_locale(this)
             .ok_or_else(|| self.type_error(p, "incompatible DateTimeFormat receiver".into()))?;
         let resolved = self
-            .date_time_slot(this, DATE_TIME_FORMAT_RESOLVED_SLOT)
+            .date_time_slot(this, HiddenSlot::DateTimeFormatResolved)
             .unwrap_or(Value::UNDEFINED);
         let rows = self.date_time_resolved_rows(locale, resolved);
         self.plain_object_from_rows(&rows)

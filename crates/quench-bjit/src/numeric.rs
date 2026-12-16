@@ -260,9 +260,7 @@ impl Row {
 pub fn stencil(row: Row) -> Result<&'static Stencil, String> {
     static TABLE: crate::rustc::Memo<library::Code> = SharedLazy::new(());
     let code = library::canonical(row.code());
-    crate::rustc::memoized(&TABLE, code, || {
-        crate::rustc::stencil(&library::name(code)).ok_or_else(|| format!("no stencil row {row:?}"))
-    })
+    crate::rustc::memoized(&TABLE, code, |code| Ok(library::name(code)))
 }
 
 /// The stencil of the supernode row computing `nodes` (`supernodes.rs`), built at compile time by

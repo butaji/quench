@@ -64,8 +64,17 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     type Number: NumberProof<S>;
     /// Continue where `register` holds a Number; `None` where it does not, so nothing runs
     /// past it. A specializer may prove a narrower representation its facts favor (an
-    /// untyped register taken for an int32), leaving at `miss` for the rest.
-    fn prove_number(&mut self, stage: &mut S, register: Register, miss: S::Miss) -> Option<Self::Number>;
+    /// untyped register taken for an int32), leaving at `miss` for the rest. A frame that proves
+    /// no Number declines, as this default does.
+    #[cfg_attr(stencil_build, inline(always))]
+    fn prove_number(
+        &mut self,
+        _stage: &mut S,
+        _register: Register,
+        _miss: S::Miss,
+    ) -> Option<Self::Number> {
+        None
+    }
     fn miss(&self) -> S::Miss;
 
     /// The tagged word of `operand`: a register's, or a constant the frame holds; `None` for any
