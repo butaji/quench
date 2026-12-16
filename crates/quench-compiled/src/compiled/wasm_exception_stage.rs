@@ -21,6 +21,7 @@ use super::wasm_gc_allocate::operand_value;
 use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
+    vm_of, write_result,
 };
 use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
@@ -106,7 +107,7 @@ pub(super) unsafe extern "C" fn exception_new_callout(
 ) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
     let (env, count) = unsafe { ((*context).head.env, count as usize) };
-    let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
+    let vm = unsafe { vm_of(context) };
     // SAFETY: the emitted code spilled `count` kinds and words after the `count` registers.
     let payload: Vec<Value> = (0..count)
         .map(|index| unsafe {
@@ -121,15 +122,8 @@ pub(super) unsafe extern "C" fn exception_new_callout(
         Some(tag) => vm.wasm_exception_new(tag, payload),
         None => Err(JsError::validation("invalid Wasm instance binding".into())),
     };
-    match result {
-        Ok(value) => {
-            // SAFETY: the emitted code gives `out` a word of its own for this call.
-            unsafe { *out = value.to_bits() };
-            0
-        }
-        // SAFETY: compiled code passes the context of its call.
-        Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
-    }
+    // SAFETY: compiled code passes the context of its call.
+    unsafe { write_result(&mut *context, out, result.map(|value| value.to_bits())) }
 }
 
 /// The catch's test of `exception` against `tag`: the flag in `out`.
@@ -140,16 +134,10 @@ pub(super) unsafe extern "C" fn exception_match_callout(
     out: *mut u64,
 ) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
-    let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
-    match vm.wasm_exception_matches(exception, tag) {
-        Ok(matches) => {
-            // SAFETY: the emitted code gives `out` a word of its own for this call.
-            unsafe { *out = u64::from(matches) };
-            0
-        }
-        // SAFETY: compiled code passes the context of its call.
-        Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
-    }
+    let vm = unsafe { vm_of(context) };
+    let result = vm.wasm_exception_matches(exception, tag).map(u64::from);
+    // SAFETY: compiled code passes the context of its call.
+    unsafe { write_result(&mut *context, out, result) }
 }
 
 /// The kind a payload of type `ty` holds in a register: a 32-bit or a 64-bit word, or a reference.
@@ -189,16 +177,10 @@ pub(super) unsafe extern "C" fn exception_payload_callout(
     out: *mut u64,
 ) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
-    let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
-    match payload_word(vm, exception, index, code) {
-        Ok(word) => {
-            // SAFETY: the emitted code gives `out` a word of its own for this call.
-            unsafe { *out = word };
-            0
-        }
-        // SAFETY: compiled code passes the context of its call.
-        Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
-    }
+    let vm = unsafe { vm_of(context) };
+    let result = payload_word(vm, exception, index, code);
+    // SAFETY: compiled code passes the context of its call.
+    unsafe { write_result(&mut *context, out, result) }
 }
 
 /// `throw_ref` of `exception`: the error it raises is left in the context, and the status is the
@@ -208,7 +190,7 @@ pub(super) unsafe extern "C" fn exception_throw_callout(
     exception: Value,
 ) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
-    let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
+    let vm = unsafe { vm_of(context) };
     let error = vm.wasm_throw_ref(exception);
     // SAFETY: compiled code passes the context of its call.
     finish_callout(unsafe { &mut *context }, Ok(Err(error)))
