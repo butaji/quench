@@ -3,7 +3,11 @@
 //! deeper depth or retiring one is a store into that cell, so callers never change.
 //! Dependencies are facts a built code relied on; retiring a fact points every block that
 //! depended on it back at its base code.
+//!
+//! The recovery path reads only the base table and the recovery counters, both plain cells, so
+//! a deeper code that leaves into the base never borrows the slots.
 
+use core::mem::offset_of;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -16,20 +20,40 @@ use crate::ledger::Ledger;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Dep(pub u32);
 
-/// The word callers load. `repr(C)` so native code reads it at fixed offsets.
+/// The word callers load. `repr(C)`: native code reads the fields at the offsets below, which
+/// are the layout's authority (`code`, `runs`, `weigh_at`, `tail`, in this order).
 #[repr(C)]
 pub struct EntryCell {
-    /// The code entered at the block's start.
+    /// The code entered at the block's start (the SystemV entry every caller can use).
     pub code: Cell<Code>,
     /// Runs of the block since it was materialized.
     pub runs: Cell<u64>,
     /// The run count at which the next entry weighs (copied from the block's ledger).
     pub weigh_at: Cell<u64>,
+    /// The block's entry in the `tail` calling convention, or null when the block has no
+    /// native code. Native code tail-calls it with the same frame, run and next as `code`.
+    pub tail: Cell<*const u8>,
 }
+
+/// Byte offset of [`EntryCell::code`].
+pub const CODE_OFFSET: usize = offset_of!(EntryCell, code);
+/// Byte offset of [`EntryCell::runs`].
+pub const RUNS_OFFSET: usize = offset_of!(EntryCell, runs);
+/// Byte offset of [`EntryCell::weigh_at`].
+pub const WEIGH_AT_OFFSET: usize = offset_of!(EntryCell, weigh_at);
+/// Byte offset of [`EntryCell::tail`].
+pub const TAIL_OFFSET: usize = offset_of!(EntryCell, tail);
+/// Bytes per entry cell: the stride native code uses to index the table.
+pub const CELL_SIZE: usize = size_of::<EntryCell>();
 
 impl EntryCell {
     fn cold(materialize: Code) -> Self {
-        Self { code: Cell::new(materialize), runs: Cell::new(0), weigh_at: Cell::new(u64::MAX) }
+        Self {
+            code: Cell::new(materialize),
+            runs: Cell::new(0),
+            weigh_at: Cell::new(u64::MAX),
+            tail: Cell::new(core::ptr::null()),
+        }
     }
 
     /// Counts one run; true when this run is due to be weighed.
@@ -41,10 +65,10 @@ impl EntryCell {
     }
 }
 
-/// What the executor keeps per block besides its cell.
+/// What the executor keeps per block besides its cell and base code.
 struct Slot {
-    /// Depth-0 code and cost, once materialized.
-    base: Option<(Code, Cost)>,
+    /// Cost of the base code, once materialized.
+    base_cost: Option<Cost>,
     /// Depth of the code in the cell (0 = base) and its cost.
     depth: u8,
     now: Option<Cost>,
@@ -54,6 +78,10 @@ struct Slot {
 /// The entry table and slots of one program.
 pub struct Memo {
     cells: Box<[EntryCell]>,
+    /// Base code per block, once materialized: the target of recovery.
+    bases: Box<[Cell<Option<Code>>]>,
+    /// Recoveries into each block's base code since its last weighing.
+    recoveries: Box<[Cell<u32>]>,
     slots: RefCell<Vec<Slot>>,
     dependents: RefCell<HashMap<Dep, Vec<BlockId>>>,
 }
@@ -62,10 +90,23 @@ impl Memo {
     /// A memo for `blocks` blocks, every cell pointing at `materialize`.
     pub fn new(blocks: u32, materialize: Code) -> Self {
         let cells = (0..blocks).map(|_| EntryCell::cold(materialize)).collect();
+        let bases = (0..blocks).map(|_| Cell::new(None)).collect();
+        let recoveries = (0..blocks).map(|_| Cell::new(0)).collect();
         let slots = (0..blocks)
-            .map(|_| Slot { base: None, depth: 0, now: None, ledger: Ledger::default() })
+            .map(|_| Slot {
+                base_cost: None,
+                depth: 0,
+                now: None,
+                ledger: Ledger::default(),
+            })
             .collect();
-        Self { cells, slots: RefCell::new(slots), dependents: RefCell::default() }
+        Self {
+            cells,
+            bases,
+            recoveries,
+            slots: RefCell::new(slots),
+            dependents: RefCell::default(),
+        }
     }
 
     #[inline(always)]
@@ -91,18 +132,45 @@ impl Memo {
 
     /// The base code of `block`, if materialized.
     pub fn base(&self, block: BlockId) -> Option<Code> {
-        self.slots.borrow()[block.0 as usize].base.map(|(code, _)| code)
+        self.bases[block.0 as usize].get()
+    }
+
+    /// Counts a recovery into `block`'s base code and returns that code.
+    ///
+    /// # Safety
+    /// `block` is a block of this program, and it has been materialized (only a materialized
+    /// block can be the target of a recovery).
+    #[inline(always)]
+    pub unsafe fn recover(&self, block: BlockId) -> Code {
+        let index = block.0 as usize;
+        debug_assert!(index < self.bases.len());
+        // SAFETY: per the contract.
+        unsafe {
+            let count = self.recoveries.get_unchecked(index);
+            count.set(count.get() + 1);
+            self.bases
+                .get_unchecked(index)
+                .get()
+                .expect("only a materialized block can recover")
+        }
+    }
+
+    /// Reads and resets the recoveries into `block`'s base code since its last weighing.
+    pub fn take_recoveries(&self, block: BlockId) -> u32 {
+        self.recoveries[block.0 as usize].replace(0)
     }
 
     /// Installs `block`'s base code and arms its first weighing.
     pub fn install_base(&self, block: BlockId, built: Built) {
         let mut slots = self.slots.borrow_mut();
         let slot = &mut slots[block.0 as usize];
-        slot.base = Some((built.code, built.cost));
+        slot.base_cost = Some(built.cost);
         slot.now = Some(built.cost);
         slot.depth = 0;
+        self.bases[block.0 as usize].set(Some(built.code));
         let cell = self.cell(block);
         cell.code.set(built.code);
+        cell.tail.set(core::ptr::null());
         cell.weigh_at.set(slot.ledger.weigh_at());
     }
 
@@ -116,14 +184,19 @@ impl Memo {
         let slot = &mut slots[block.0 as usize];
         slot.depth = depth;
         slot.now = Some(built.cost);
-        self.cell(block).code.set(built.code);
+        let cell = self.cell(block);
+        cell.code.set(built.code);
+        cell.tail.set(built.tail.unwrap_or(core::ptr::null()));
     }
 
     /// The depth and cost of the code `block` runs now.
     pub fn current(&self, block: BlockId) -> (u8, Cost) {
         let slots = self.slots.borrow();
         let slot = &slots[block.0 as usize];
-        (slot.depth, slot.now.expect("a weighed block is materialized"))
+        (
+            slot.depth,
+            slot.now.expect("a weighed block is materialized"),
+        )
     }
 
     /// Runs `f` on `block`'s ledger and copies its next weighing into the cell.
@@ -137,7 +210,9 @@ impl Memo {
 
     /// The fact `dep` no longer holds: every block built on it runs its base code again.
     pub fn retire(&self, dep: Dep) {
-        let Some(blocks) = self.dependents.borrow_mut().remove(&dep) else { return };
+        let Some(blocks) = self.dependents.borrow_mut().remove(&dep) else {
+            return;
+        };
         for block in blocks {
             self.rebase(block);
         }
@@ -146,12 +221,15 @@ impl Memo {
     fn rebase(&self, block: BlockId) {
         let mut slots = self.slots.borrow_mut();
         let slot = &mut slots[block.0 as usize];
-        let Some((code, cost)) = slot.base else { return };
+        let (Some(code), Some(cost)) = (self.base(block), slot.base_cost) else {
+            return;
+        };
         slot.depth = 0;
         slot.now = Some(cost);
         let cell = self.cell(block);
         slot.ledger.rearm(cell.runs.get());
         cell.code.set(code);
+        cell.tail.set(core::ptr::null());
         cell.weigh_at.set(slot.ledger.weigh_at());
     }
 }

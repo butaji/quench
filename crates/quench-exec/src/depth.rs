@@ -16,12 +16,15 @@ pub struct Cost {
     pub bytes: u64,
 }
 
-/// A block built at one depth: its code, the facts it depends on, and its cost.
+/// A block built at one depth: its code, the facts it depends on, its cost, and its tail entry
+/// (the same block in the `tail` calling convention, for native code that jumps straight to it;
+/// `None` when the depth has none). Base code never has a tail entry.
 #[derive(Debug)]
 pub struct Built {
     pub code: Code,
     pub deps: Vec<Dep>,
     pub cost: Cost,
+    pub tail: Option<*const u8>,
 }
 
 /// Depth 0. It never refuses a block, so every block always has a code to recover into.
