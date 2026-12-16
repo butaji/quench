@@ -90,6 +90,8 @@ impl<W, P> Operation<W, P> {
             },
             (
                 Self::LoadConst { destination, .. }
+                | Self::LoadCapture { destination, .. }
+                | Self::LoadEnvLocal { destination, .. }
                 | Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
                 | Self::Call(CallOperation::Site(Invocation { result: destination, .. })),
                 Some(Effect::Constant(value)),
