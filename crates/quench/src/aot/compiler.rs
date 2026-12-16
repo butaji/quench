@@ -1,6 +1,6 @@
 use super::{DependencyGraph, ModuleAssets, PreparedModuleSource};
 use crate::NodeHost;
-use quench_layers::engine::{emit_native_module_for, lower_native_js_module_for};
+use quench_layers::engine::{emit_native_module, lower_native_js_module};
 use quench_runtime::native_link::{CATALOG_FILENAME, NativeImageInputs, REQUIRED_EXPORTS_FILENAME};
 use quench_runtime::{
     Engine, NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, NativeTarget,

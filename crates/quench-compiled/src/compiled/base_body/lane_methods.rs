@@ -306,8 +306,7 @@ impl Vm {
         entry: EntryFacts,
     ) -> LaneBodyOutcome {
         let closed = callees.closed(code, |pc| {
-            crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32)
-                .is_empty()
+            !crate::compiled::lane_interface::site_has_targets_in_lane(self, caller, pc as u32)
         });
         let realm_bound = self.owned_callees_share_realm(&callees);
         let keyed = std::mem::take(&mut callees.keyed);

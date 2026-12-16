@@ -39,9 +39,9 @@ pub(super) fn compile_native_unit(
     output: Option<&Path>,
 ) -> Result<quench_runtime::NativeJsProgram, String> {
     let name = format!("test262_unit_{}", compilation.units.len());
-    let module = quench_layers::engine::lower_native_js_module(&program, &name)
+    let module = quench_layers::engine::lower_native_js_module(&program, &name, &quench_runtime::vm::native_code::NativeTarget::default())
         .map_err(|error| format!("quench AOT lowering: {error}"))?;
-    let object = quench_layers::engine::emit_native_module(&name, module.functions, module.data)
+    let object = quench_layers::engine::emit_native_module(&name, module.functions, module.data, &quench_runtime::vm::native_code::NativeTarget::default(), None)
         .map_err(|error| format!("quench AOT object: {error}"))?;
     let object_bytes = object.len();
     let path = output.map(|directory| directory.join(format!("{name}.o")));
