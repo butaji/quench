@@ -18,7 +18,7 @@ mod store;
 pub use scalar::{Kernel, Reduction};
 
 type Row = Operation<AbstractValue, ()>;
-const CALL_DEPTH: usize = 24;
+pub(super) const CALL_DEPTH: usize = 24;
 const ROW_BUDGET: usize = 1 << 19;
 
 struct Local {

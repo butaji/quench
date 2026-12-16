@@ -53,7 +53,7 @@ impl Heap {
     /// the materialized text is charged, and the array storage proofs the sweep may invalidate go.
     fn release_shared_state(&mut self) {
         // One the sweep frees must not be handed out.
-        if let Some(strings) = &mut self.ascii_unit_strings {
+        if let Some(strings) = self.ascii_unit_strings.peek_mut() {
             strings.fill(Value::UNDEFINED);
         }
         self.charge_materialized_text();

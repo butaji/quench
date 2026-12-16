@@ -12,7 +12,8 @@
 //! pointer at the context offset in hole 0.
 use crate::Stencil;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use quench_stack::lazy::{Fresh, SharedLazy};
+use std::sync::Mutex;
 
 /// The holes of the destination and of the operands: the destination's frame offset is hole 0, then the first and
 /// the second operand's frame offset or value.
@@ -257,7 +258,7 @@ impl Row {
 /// The stencil of `row`, built at compile time by rustc and shared for the life of the process;
 /// a row the library does not hold is an error, which declines the region that needs it.
 pub fn stencil(row: Row) -> Result<&'static Stencil, String> {
-    static TABLE: crate::rustc::Memo<library::Code> = OnceLock::new();
+    static TABLE: crate::rustc::Memo<library::Code> = SharedLazy::new(());
     let code = library::canonical(row.code());
     crate::rustc::memoized(&TABLE, code, || {
         crate::rustc::stencil(&library::name(code)).ok_or_else(|| format!("no stencil row {row:?}"))
@@ -271,8 +272,8 @@ pub fn supernode_stencil(nodes: [supernodes::Node; supernodes::NODES]) -> Option
     // Kept per library, as `rustc::Memo` keeps stencils.
     type Table =
         Mutex<HashMap<(bool, [supernodes::Node; supernodes::NODES]), Option<&'static Stencil>>>;
-    static TABLE: OnceLock<Table> = OnceLock::new();
-    let mut table = TABLE.get_or_init(Default::default).lock().ok()?;
+    static TABLE: SharedLazy<Fresh<Table>> = SharedLazy::new(());
+    let mut table = TABLE.get(()).lock().ok()?;
     *table
         .entry((crate::rustc::uses_v3(), nodes))
         .or_insert_with(|| {

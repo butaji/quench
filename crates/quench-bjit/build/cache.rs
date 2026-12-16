@@ -4,6 +4,7 @@
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use crate::fnv::Fnv128;
+use quench_stack::lazy::{Derive, SharedLazy};
 use quench_stencil_key::tokens;
 
 #[path = "leaf.rs"]
@@ -397,17 +398,17 @@ impl History {
 }
 
 /// `rustc -vV`, read once.
+fn rustc_version(rustc: &Path) -> Vec<u8> {
+    Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .map(|output| output.stdout)
+        .unwrap_or_default()
+}
+
 fn toolchain(rustc: &Path) -> &'static [u8] {
-    static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    VERSION
-        .get_or_init(|| {
-            Command::new(rustc)
-                .arg("-vV")
-                .output()
-                .map(|output| output.stdout)
-                .unwrap_or_default()
-        })
-        .as_slice()
+    static VERSION: SharedLazy<Derive<Path, Vec<u8>>> = SharedLazy::derived(rustc_version);
+    VERSION.get(rustc).as_slice()
 }
 
 #[cfg(test)]

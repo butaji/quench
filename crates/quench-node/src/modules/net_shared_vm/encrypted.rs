@@ -137,7 +137,7 @@ impl Encrypted for EncryptedStream {
             |announcements| {
                 announcements
                     .keylog
-                    .as_mut()
+                    .peek_mut()
                     .map(std::mem::take)
                     .unwrap_or_default()
             },

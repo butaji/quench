@@ -1,5 +1,8 @@
 //! Source text of a program: retained bodies, rope and kept text, and record hooks.
 
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
 use super::*;
 
 /// The source text a program retains for diagnostics and `Function.prototype.toString`: its
@@ -31,7 +34,7 @@ pub(crate) enum SourceText {
 #[derive(Clone)]
 pub(crate) struct RopeText {
     pub(super) string: crate::vm::wtf16::JsString,
-    pub(super) flat: std::rc::Rc<std::cell::OnceCell<std::rc::Rc<str>>>,
+    pub(super) flat: std::rc::Rc<Lazy<FlatRope>>,
 }
 
 impl RopeText {
@@ -55,14 +58,27 @@ impl std::ops::Deref for RopeText {
     type Target = str;
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &str {
-        self.flat.get_or_init(|| {
-            let units = self.string.flat_unkept();
-            std::rc::Rc::from(
-                units
-                    .ascii_str()
-                    .expect("an ASCII rope flattens to ASCII text"),
-            )
-        })
+        let flat = self.flat.get(&self.string);
+        flat
+    }
+}
+
+/// A rope's flat ASCII text, made by its first read (`RopeText`).
+pub(super) struct FlatRope;
+
+impl Block for FlatRope {
+    type Source = ();
+    type Ready = std::rc::Rc<str>;
+    type Ctx<'c> = &'c crate::vm::wtf16::JsString;
+    type Error = Infallible;
+
+    fn materialize((): &(), string: &crate::vm::wtf16::JsString) -> Result<Self::Ready, Infallible> {
+        let units = string.flat_unkept();
+        Ok(std::rc::Rc::from(
+            units
+                .ascii_str()
+                .expect("an ASCII rope flattens to ASCII text"),
+        ))
     }
 }
 
@@ -71,7 +87,7 @@ impl std::fmt::Debug for RopeText {
         formatter
             .debug_struct("RopeText")
             .field("len", &self.string.len())
-            .field("flat", &self.flat.get().is_some())
+            .field("flat", &self.flat.peek().is_some())
             .finish()
     }
 }

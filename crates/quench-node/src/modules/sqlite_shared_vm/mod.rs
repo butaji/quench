@@ -130,19 +130,17 @@ fn key(c: &mut Context<'_>, kind: Kind) -> Result<RootId, RootedError> {
         .borrow()
         .modules
         .sqlite
-        .get::<State>()
+        .peek()
         .and_then(|state| state.keys[slot])
     {
         return Ok(key);
     }
     let symbol = c.private_symbol_rooted(Some("sqlite"));
     let key = c.retain(symbol)?;
-    node_state(c)
-        .borrow_mut()
-        .modules
-        .sqlite
-        .get_or_default::<State>()
-        .keys[slot] = Some(key);
+    let shared = node_state(c);
+    let mut guard = shared.borrow_mut();
+    let Ok(state) = guard.modules.sqlite.demand_mut(());
+    state.keys[slot] = Some(key);
     Ok(key)
 }
 
@@ -185,7 +183,8 @@ pub(crate) fn iterator_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError
 pub(crate) fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     let shared = node_state(c);
     let mut guard = shared.borrow_mut();
-    f(guard.modules.sqlite.get_or_default())
+    let Ok(state) = guard.modules.sqlite.demand_mut(());
+    f(state)
 }
 
 /// A new object whose prototype is `prototype`, tagged as `kind` number `index`.

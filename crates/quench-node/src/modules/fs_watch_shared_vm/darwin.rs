@@ -3,6 +3,7 @@
 use super::{EventKind, KernelEvent, WatchDescriptor};
 #[path = "darwin_ffi.rs"]
 mod ffi;
+use quench_stack::lazy::{Fresh, Lazy};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString, c_void};
@@ -57,7 +58,7 @@ pub(crate) struct Kernel {
     descriptor: Option<OwnedFd>,
     subscriptions: HashMap<WatchDescriptor, Subscription>,
     next_id: i32,
-    pending: Option<Queue>,
+    pending: Lazy<Fresh<Queue>>,
 }
 impl Kernel {
     fn descriptor(&mut self) -> io::Result<&OwnedFd> {
@@ -87,12 +88,9 @@ impl Kernel {
             .ok_or_else(|| io::Error::from_raw_os_error(libc::EMFILE))?;
         let descriptor = WatchDescriptor(id);
         let subscription = if file.metadata()?.is_dir() {
+            let Ok(pending) = self.pending.demand_mut(());
             Subscription::Directory {
-                _stream: Directory::start(
-                    path,
-                    descriptor,
-                    self.pending.get_or_insert_with(Queue::default).clone(),
-                )?,
+                _stream: Directory::start(path, descriptor, pending.clone())?,
             }
         } else {
             let queue = self.descriptor()?.as_raw_fd();
@@ -106,14 +104,14 @@ impl Kernel {
     pub(crate) fn unsubscribe(&mut self, descriptor: WatchDescriptor) {
         // Closing a file removes its kevent; Directory::drop invalidates its stream.
         self.subscriptions.remove(&descriptor);
-        if let Some(pending) = &self.pending {
+        if let Some(pending) = self.pending.peek() {
             pending
                 .borrow_mut()
                 .retain(|event| event.descriptor != descriptor);
             // Only directory callback contexts share the queue with this kernel.
             // Once the final context is released there is no producer to retain.
             if Rc::strong_count(pending) == 1 {
-                self.pending = None;
+                self.pending.release(());
             }
         }
     }
@@ -155,7 +153,7 @@ impl Kernel {
     }
     fn take_pending(&self) -> Option<KernelEvent> {
         self.pending
-            .as_ref()
+            .peek()
             .and_then(|pending| pending.borrow_mut().pop_front())
     }
     fn directory_api(&self) -> Option<&'static ffi::FsEvents> {
@@ -166,7 +164,7 @@ impl Kernel {
     }
     pub(crate) fn reset(&mut self) {
         self.subscriptions.clear();
-        self.pending = None;
+        self.pending.release(());
         self.descriptor = None;
     }
     pub(crate) fn snapshot_quiescent(&self) -> bool {
@@ -174,7 +172,7 @@ impl Kernel {
             && self.descriptor.is_none()
             && self
                 .pending
-                .as_ref()
+                .peek()
                 .is_none_or(|pending| pending.borrow().is_empty())
     }
 }

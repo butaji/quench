@@ -117,26 +117,6 @@ fn channel(state: &mut SharedNodeState, owner: u64) -> Option<&mut IpcChannel> {
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let global = context.global_root()?;
-    let key = context.string_rooted("JSON");
-    let json = context.get_property_rooted(global, key)?;
-    let key = context.string_rooted("parse");
-    let parse = context.get_property_rooted(json, key)?;
-    let parse = context.retain(parse)?;
-    let key = context.string_rooted("stringify");
-    let stringify = context.get_property_rooted(json, key)?;
-    let stringify = context.retain(stringify)?;
-    let state = node_state(context);
-    let previous = {
-        let mut state = state.borrow_mut();
-        [
-            state.process.ipc.parse.replace(parse),
-            state.process.ipc.stringify.replace(stringify),
-        ]
-    };
-    for root in previous.into_iter().flatten() {
-        context.release_root(root);
-    }
     #[cfg(unix)]
     if let Some(fd) = std::env::var("NODE_CHANNEL_FD")
         .ok()
@@ -150,6 +130,51 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         open_process_channel(context, fd, serialization)?;
     }
     Ok(())
+}
+
+/// Which of the realm's startup `JSON` functions an IPC channel's `json` serialization calls.
+#[derive(Clone, Copy)]
+pub(crate) enum JsonFunction {
+    Parse,
+    Stringify,
+}
+
+/// The startup `JSON.parse` or `JSON.stringify`, captured on a channel's first JSON message:
+/// script's later replacements never reach a channel, as Node's captured primordials do not,
+/// and a run without IPC never builds the `JSON` namespace for it.
+pub(crate) fn json_function(
+    context: &mut NativeContext<'_>,
+    function: JsonFunction,
+) -> Result<RootId, RootedError> {
+    let state = node_state(context);
+    let held = {
+        let state = state.borrow();
+        match function {
+            JsonFunction::Parse => state.process.ipc.parse,
+            JsonFunction::Stringify => state.process.ipc.stringify,
+        }
+    };
+    if let Some(held) = held {
+        return Ok(held);
+    }
+    let name = match function {
+        JsonFunction::Parse => "parse",
+        JsonFunction::Stringify => "stringify",
+    };
+    let captured = context.with_startup_intrinsics(|context| {
+        let global = context.global_root()?;
+        let key = context.string_rooted("JSON");
+        let json = context.get_property_rooted(global, key)?;
+        let key = context.string_rooted(name);
+        context.get_property_rooted(json, key)
+    })?;
+    let captured = context.retain(captured)?;
+    let mut state = state.borrow_mut();
+    match function {
+        JsonFunction::Parse => state.process.ipc.parse = Some(captured),
+        JsonFunction::Stringify => state.process.ipc.stringify = Some(captured),
+    }
+    Ok(captured)
 }
 
 /// Makes the socket at `fd` the process's IPC channel. Only a socket is claimed: a

@@ -15,6 +15,17 @@ pub trait Algebra {
     type Code;
     /// The image of one staged row.
     fn row(&mut self, row: RowRef) -> Self::Code;
+    /// Fold a straight block directly from its producer. An implementation may
+    /// fuse this fold if it preserves the image of each prefix.
+    fn run(&mut self, rows: impl Iterator<Item = RowRef>) -> Self::Code
+    where
+        Self: Sized,
+    {
+        rows.fold(self.id(), |code, row| {
+            let next = self.row(row);
+            self.seq(code, next)
+        })
+    }
     /// The image of `Id`, the unit of `seq`.
     fn id(&mut self) -> Self::Code;
     /// The image of `first`, then `then`.
@@ -32,13 +43,7 @@ pub fn map<A: Algebra>(algebra: &mut A, term: &Combinator) -> A::Code {
     match term {
         Combinator::Id => algebra.id(),
         Combinator::Leaf(row) => algebra.row(*row),
-        Combinator::Run(rows) => {
-            let unit = algebra.id();
-            rows.iter().fold(unit, |code, row| {
-                let next = algebra.row(*row);
-                algebra.seq(code, next)
-            })
-        }
+        Combinator::Run(rows) => algebra.run(rows.iter().copied()),
         Combinator::Seq(first, then) => {
             let first = map(algebra, first);
             let then = map(algebra, then);

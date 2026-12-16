@@ -13,7 +13,10 @@ fn the_library_is_built() {
         assert!(rustc::stencil(&library::name(code)).is_some(), "{code:?}");
     }
     for name in ROUTINES {
-        assert!(rustc::stencil(name).is_some(), "{name}");
+        let stencil = rustc::stencil(name).expect("library routine");
+        assert!(matches!(stencil.code, std::borrow::Cow::Borrowed(_)), "{name}");
+        let again = rustc::stencil(name).expect("same library routine");
+        assert!(std::ptr::eq(stencil.code.as_ref(), again.code.as_ref()));
     }
     #[cfg(target_arch = "x86_64")]
     for code in library::heap_library() {
@@ -142,7 +145,7 @@ fn two_word_holes_stencil() -> super::Stencil {
     use super::{Reloc, Stencil, class};
 
     Stencil {
-        code: vec![0; 16],
+        code: vec![0; 16].into(),
         hot_len: 8,
         tail: None,
         imm32: vec![],
