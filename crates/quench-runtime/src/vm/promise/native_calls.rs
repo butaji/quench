@@ -170,19 +170,19 @@ impl Vm {
                 return self.native_with_info(kind, env, realm, length, None);
             }
         }
-        let function_prototype = self.realm_function_prototype(realm);
-        let function = self.alloc_function_in(
-            FunctionRecord::new(
-                Self::empty_object(function_prototype),
-                FunctionKind::Native(kind),
-                env,
-            ),
-            realm,
-        );
-        if let Some(length) = native_length(kind) {
-            self.define_native_length(function, length);
-        }
-        function
+        let prototype = self.realm_function_prototype(realm);
+        // A native with length alone shares the first transition of a
+        // named closure. Publish its record only after the slot is filled.
+        let object = match native_length(kind) {
+            None => Self::empty_object(prototype),
+            Some(length) => {
+                let shape = self.function_length_shape();
+                let (storage, inline) =
+                    self.heap.initial_object_storage(shape, &[Value::number(length)], true);
+                self.heap.object_with_storage(prototype, storage, inline)
+            }
+        };
+        self.alloc_function_in(FunctionRecord::new(object, FunctionKind::Native(kind), env), realm)
     }
 
     /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
