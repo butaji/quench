@@ -386,7 +386,7 @@ pub(crate) use suspends::*;
 pub(crate) mod fused;
 pub(crate) use fused::fused_row;
 #[cfg(feature = "lane")]
-pub(crate) use fused::{fuse_chains, fuse_rows};
+pub(crate) use fused::{chain_closes_at, fuse_chains, fuse_rows};
 
 // `generated_row`'s body, once per shard (`row_shard`).
 /// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,

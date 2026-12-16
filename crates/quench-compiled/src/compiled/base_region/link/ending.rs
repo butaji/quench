@@ -23,6 +23,15 @@ impl Ending {
         }
     }
 
+    /// The row a conditional branch back runs first (`function::preludes`): the poll alone, which a loop region's
+    /// also counts the edge with in its entry record (`PollCount`), as its `poll` jump does.
+    pub fn watch(self) -> Kind {
+        match self {
+            Self::Region => Kind::PollCount,
+            Self::Body => Kind::Poll,
+        }
+    }
+
     /// The helper a call row runs: a body's call is made on the activation its native frame runs
     /// (`LaneHelper::Call`), a loop region's on the lane's own (`LaneHelper::RegionCall`).
     pub fn call_helper(self) -> LaneHelper {

@@ -41,7 +41,7 @@ fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
     match kind {
         _ if is_copy(kind) => (dst, a, MEM),
         _ if is_compare(kind) => (MEM, a, b),
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL | TAG_INIT => (MEM, MEM, MEM),
+        JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT => (MEM, MEM, MEM),
         GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, MEM),
         JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (MEM, a, MEM),
         BIT_TEST => (MEM, a, b),
@@ -245,7 +245,7 @@ fn exact_arithmetic(places: &Places, rows: &mut BTreeSet<Code>) {
 /// Jumps, entry tagging, guards and spills (of a pinned double to a canonical word, of a pinned
 /// int32 back to a tagged int word).
 fn control(places: &Places, rows: &mut BTreeSet<Code>) {
-    for kind in [JUMP, JUMP_POLL, JUMP_WATCH, POLL, TAG_INIT] {
+    for kind in [JUMP, JUMP_POLL, JUMP_WATCH, POLL, POLL_COUNT, TAG_INIT] {
         rows.insert(canonical((kind, MEM, MEM, MEM, true)));
     }
     for &dst in places.floats_dst.iter().chain(&places.ints_dst) {

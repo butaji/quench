@@ -128,6 +128,18 @@ fn matching_chain<'a>(
 /// that record's own row. A link keeps its double result raw (its `mode` raw mask, `raw_bit`) where
 /// `chain_raw_links` allows it and `chain_link_raw` holds for the record; `raw_results` (no
 /// handler in the function) gates it, as for `fuse_rows`. Returns each fused record's head and its last record.
+/// Whether a chain `fuse_chains` would fuse ends at the record at `pc`, which then runs as the chain's last link.
+pub(crate) fn chain_closes_at(
+    records: &[RecordDraft],
+    decoded: &[quench_runtime::bytecode::WideInstruction],
+    pc: usize,
+) -> bool {
+    (pc.saturating_sub(quench_rows::image::CHAIN_LINKS - 1)..pc).any(|start| {
+        matching_chain(&PLAIN_CHAIN_TABLE, &WINDOW_CHAIN_TABLE, records, decoded, start)
+            .is_some_and(|chain| start + chain_links(chain.0).1 == pc + 1)
+    })
+}
+
 pub(crate) fn fuse_chains(
     records: &mut [RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],

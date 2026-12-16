@@ -100,6 +100,8 @@ row_kinds! {
     /// Poll the interrupt flag, then continue at the next row: a conditional branch back is
     /// preceded by it, as an unconditional one is by its own poll.
     Poll = POLL,
+    /// `Poll` that also counts the edge in the loop entry record (`JumpPoll`'s count without its jump).
+    PollCount = POLL_COUNT,
     /// Go to `taken` when the operand is truthy (`JumpTrue`) or falsy (`JumpFalse`); a heap value
     /// whose cell decides its truthiness leaves.
     JumpTrue = JUMP_TRUE,

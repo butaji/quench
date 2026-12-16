@@ -98,10 +98,6 @@ pub(super) const HOLDER_HINT: u32 = HintCode::Holder.shape();
 pub(super) const OWN_CONSTANT_HINT: u32 = HintCode::OwnConstant.shape();
 pub(super) const GETTER_HINT: u32 = HintCode::Getter.shape();
 
-pub(super) use quench_runtime::vm::engine_types::{LOOP_SITE_B_SHIFT, LOOP_SITE_C_SHIFT};
-
-
-pub(super) const LOOP_SITE_HIGH_SHIFT: u32 = 48;
 
 #[quench_macros::ext(LaneInstructionOps1)]
 impl LaneInstruction {
@@ -146,17 +142,9 @@ impl LaneInstruction {
         unsafe { self.operand.constant }
     }
 
-    /// Records `site` as this jump record's loop site; false where its address needs more than 48
-    /// bits, which the install then keeps from having sites.
-    fn set_loop_site(&mut self, site: &LoopSite) -> bool {
-        let address = site as *const LoopSite as usize as u64;
-        if address >> LOOP_SITE_HIGH_SHIFT != 0 {
-            return false;
-        }
-        self.a = address as u16;
-        self.b = (address >> LOOP_SITE_B_SHIFT) as u16;
-        self.c = (address >> LOOP_SITE_C_SHIFT) as u16;
-        true
+    /// Records `site` as this jump record's loop site (`LaneInstruction::loop_site`).
+    fn set_loop_site(&mut self, site: &LoopSite) {
+        self.mode = site as *const LoopSite as usize as u64;
     }
 
     #[inline(always)]

@@ -121,7 +121,9 @@ fn continuation_attempt(
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
-        LoopContinuation::Safepoint => LoopAttempt::leave(safepoint_at(record, header, Slot::unset())),
+        LoopContinuation::Safepoint => {
+            LoopAttempt::leave(safepoint_at(site.rows.effect.resume(record, header), header, Slot::unset()))
+        }
         LoopContinuation::Exit(exit) => {
             exit_attempt_of(cx, r, (record, header), (site, region, entry), exit)
         }
@@ -267,7 +269,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     unsafe {
         (*ip.cast_mut()).operand = LaneOperand { jump: site.jump };
     }
-    requicken(cx, ip, jump_row::<JUMP>(true), rewrite::Why::RETIRE);
+    requicken(cx, ip, site.rows.plain, rewrite::Why::RETIRE);
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now.
     if site.backedge > site.header {
@@ -309,15 +311,17 @@ fn refuse_jump_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite, own: &Lane
     // SAFETY: `ip` is the site's backward jump record of the running view; its operand is the jump's distance.
     unsafe { (*ip.cast_mut()).operand = LaneOperand { jump: site.jump } };
     // SAFETY: as `requicken_at`: `base` starts the view that holds `ip`.
-    unsafe { requicken_at(base, ip, jump_row::<JUMP>(true), rewrite::Why::RETIRE) };
+    unsafe { requicken_at(base, ip, site.rows.plain, rewrite::Why::RETIRE) };
 }
 
 /// Relinks each refused back edge of a view, whose body state moved, to its loop row, so its site asks the compile
 /// again (`refuse_jump_in_lane`). Called where the view's epoch moves (`LaneView::bump_body_epoch`).
 pub(crate) fn relink_refused_jumps(jumps: Vec<(Ip, Ip)>) {
     for (base, ip) in jumps {
-        // SAFETY: each pair is a back edge of the view whose first record is `base`, which holds the site's records.
-        unsafe { requicken_at(base, ip, loop_jump_row(), crate::dispatch_fast::rewrite::Why::INSTALL) };
+        // SAFETY: each pair is a back edge of the view whose first record is `base`, which holds the site's records;
+        // the record's `mode` still names its site, which the plain row leaves unread.
+        let site = unsafe { (*ip).loop_site() };
+        unsafe { requicken_at(base, ip, site.rows.site, crate::dispatch_fast::rewrite::Why::INSTALL) };
     }
 }
 

@@ -45,14 +45,6 @@ pub(super) fn number_holes(
     polls: bool,
     [dst_hole, a_hole, b_hole]: [u64; 3],
 ) -> [u64; HOLES] {
-    let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
-    // A poll row also names where the run's backward-edge counter lives (`jump_row`).
-    let counter = [
-        std::mem::offset_of!(super::super::super::CallContext, head.adapter_payload) as u64,
-        std::mem::offset_of!(super::super::super::JsStepDispatch, head.loop_entry) as u64,
-    ];
-    // A poll reads the process-wide attention byte first (hole 3), so its common case is one byte load.
-    let attention = quench_runtime::execution_interrupt::attention_address();
     // A case slot's maximum rides in hole 3 (`Decoded::hole`); no other numeric row names a fourth hole.
     let bound = if decoded.kind == Kind::IntCase {
         decoded.hole
@@ -60,10 +52,21 @@ pub(super) fn number_holes(
         0
     };
     padded_holes(if polls {
-        [interrupt, counter[0], counter[1], attention]
+        poll_holes()
     } else {
         [dst_hole, a_hole, b_hole, bound]
     })
+}
+
+/// The holes of a poll row: the interrupt word, where the run's backward-edge counter lives (`jump_row`), and the
+/// process-wide attention byte, which a poll reads first (hole 3), so its common case is one byte load.
+pub(in crate::compiled::base_region) fn poll_holes() -> [u64; 4] {
+    let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
+    let counter = [
+        std::mem::offset_of!(super::super::super::CallContext, head.adapter_payload) as u64,
+        std::mem::offset_of!(super::super::super::JsStepDispatch, head.loop_entry) as u64,
+    ];
+    [interrupt, counter[0], counter[1], quench_runtime::execution_interrupt::attention_address()]
 }
 
 /// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number
