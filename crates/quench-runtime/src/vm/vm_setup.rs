@@ -244,7 +244,9 @@ impl Vm {
             self.proto.main_realm = self.realm.globals;
         }
         self.materialize_program_constants(ProgramId::MAIN, program);
+        let start = self.heap.begin_builtins();
         self.install_builtins(program, scope)?;
+        self.heap.finish_builtins(start);
         self.initialize_host()?;
         Ok(())
     }
