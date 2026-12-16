@@ -52,7 +52,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     ) -> Self {
         let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls, typed);
         // One function-wide fact, consulted per local load; it scans the whole body.
-        let kept_arguments = std::cell::OnceCell::new();
+        let kept_arguments = quench_stack::lazy::Lazy::new(());
         let scanned = scan_records(facts.scan(&kept_arguments));
         Self {
             facts,
@@ -408,7 +408,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             record_hints: Default::default(),
             baked_hints: Default::default(),
             baked_arms: Default::default(),
-            tier: std::cell::OnceCell::new(),
+            tier: Default::default(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),

@@ -86,7 +86,7 @@ pub struct LaneView {
     /// The lane-body tier's state of this function (`LaneTier`), made when the tier first
     /// looks at it: a view the tier never touches (every view under `--no-jit`, most views
     /// otherwise) keeps one word instead of about 540 bytes.
-    pub tier: std::cell::OnceCell<Box<LaneTier>>,
+    pub tier: quench_stack::lazy::Lazy<quench_stack::lazy::Fresh<Box<LaneTier>>>,
     /// What native callers read to enter its body (`EntryCell`); the one entry word
     /// of the function, published and withdrawn with its body.
     pub entry: EntryCell,
@@ -196,7 +196,8 @@ impl LaneView {
     /// Its lane-body tier state, made on first use.
     #[inline]
     pub fn tier(&self) -> &LaneTier {
-        self.tier.get_or_init(Box::default)
+        let Ok(tier) = self.tier.demand(());
+        tier
     }
 
     /// The installed residual of its body, if one is installed: the published body and its runs. The view holds it
