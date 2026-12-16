@@ -33,7 +33,6 @@ impl<S: Sink> Clif<'_, S> {
     /// already filled, so nothing is emitted for it. `FunctionBuilder` asserts the filled state.
     pub(crate) fn emit_enter(&mut self, label: Block) -> Vec<Value> {
         self.builder.switch_to_block(label);
-        self.current = Some(label);
         self.builder.block_params(label).to_vec()
     }
 
@@ -41,7 +40,6 @@ impl<S: Sink> Clif<'_, S> {
     pub(crate) fn emit_jump(&mut self, label: Block, args: &[Value]) {
         let args = block_args(args);
         self.builder.ins().jump(label, &args);
-        self.current = None;
     }
 
     /// Transfer to `then` if `cond` is non-zero, otherwise to `otherwise`, each with its arguments.
@@ -58,7 +56,6 @@ impl<S: Sink> Clif<'_, S> {
         self.builder
             .ins()
             .brif(cond, then_label, &then_args, else_label, &else_args);
-        self.current = None;
     }
 
     /// Dense multiway branch: case `i` is taken when `index` equals `i`, anything else goes to
@@ -69,12 +66,10 @@ impl<S: Sink> Clif<'_, S> {
             switch.set_entry(entry as u128, case);
         }
         switch.emit(&mut self.builder, index, otherwise);
-        self.current = None;
     }
 
     /// Return `values` from the function.
     pub(crate) fn emit_return(&mut self, values: &[Value]) {
         self.builder.ins().return_(values);
-        self.current = None;
     }
 }

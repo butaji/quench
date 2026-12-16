@@ -1,6 +1,6 @@
 //! Calls and raises: direct, edge, cell and indirect calls, and the two raise forms.
 
-use cranelift_codegen::ir::{self, AbiParam, FuncRef, InstBuilder, MemFlags, TrapCode, Value};
+use cranelift_codegen::ir::{self, FuncRef, InstBuilder, MemFlags, TrapCode, Value};
 use quench_machine::{Callee, Raise, Signature};
 
 use crate::{Clif, Sink};
@@ -9,25 +9,6 @@ use crate::{Clif, Sink};
 const UNREACHABLE_TRAP_CODE: u8 = 1;
 
 impl<S: Sink> Clif<'_, S> {
-    /// Cranelift signature of a machine signature: one ABI parameter or return per slot,
-    /// with the calling convention of the function being built.
-    pub(crate) fn ir_signature(&self, signature: &Signature) -> ir::Signature {
-        let mut sig = ir::Signature::new(self.builder.func.signature.call_conv);
-        sig.params.extend(
-            signature
-                .params
-                .iter()
-                .map(|&slot| AbiParam::new(self.ty(slot))),
-        );
-        sig.returns.extend(
-            signature
-                .results
-                .iter()
-                .map(|&slot| AbiParam::new(self.ty(slot))),
-        );
-        sig
-    }
-
     /// Emit a call to `callee` with `args` and return its results. The callee form is a fact
     /// proven before lowering; no check is emitted for it.
     pub(crate) fn emit_call(
@@ -36,7 +17,11 @@ impl<S: Sink> Clif<'_, S> {
         signature: &Signature,
         args: &[Value],
     ) -> Vec<Value> {
-        let sig = self.ir_signature(signature);
+        let sig = crate::slots::ir_signature(
+            signature,
+            self.builder.func.signature.call_conv,
+            self.pointer,
+        );
         match callee {
             Callee::Direct(id) => {
                 let f = self.sink.direct(&mut self.builder.func, id, &sig);
@@ -73,7 +58,6 @@ impl<S: Sink> Clif<'_, S> {
                 // end of the block for Cranelift; it is not a check.
                 let code = TrapCode::unwrap_user(UNREACHABLE_TRAP_CODE);
                 self.builder.ins().trap(code);
-                self.current = None;
             }
         }
     }

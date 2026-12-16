@@ -43,3 +43,16 @@ impl<S: Sink> Clif<'_, S> {
         ir_type(slot, self.pointer)
     }
 }
+
+/// Cranelift signature of a machine signature under `call_conv`: one ABI parameter or return per slot.
+pub(crate) fn ir_signature(
+    signature: &quench_machine::Signature,
+    call_conv: cranelift_codegen::isa::CallConv,
+    pointer: ir::Type,
+) -> ir::Signature {
+    let param = |&slot: &Slot| ir::AbiParam::new(ir_type(slot, pointer));
+    let mut sig = ir::Signature::new(call_conv);
+    sig.params.extend(signature.params.iter().map(param));
+    sig.returns.extend(signature.results.iter().map(param));
+    sig
+}

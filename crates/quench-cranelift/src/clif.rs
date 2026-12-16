@@ -1,6 +1,6 @@
 //! The emitting state: one function being built.
 
-use cranelift_codegen::ir::{self, Block};
+use cranelift_codegen::ir;
 use cranelift_frontend::FunctionBuilder;
 
 use crate::Sink;
@@ -26,13 +26,11 @@ pub struct Clif<'f, S: Sink> {
     pub(crate) edges: Edges,
     /// Pointer type of the target ISA.
     pub(crate) pointer: ir::Type,
-    /// Block of the current emission point, `None` after a terminator.
-    pub(crate) current: Option<Block>,
 }
 
 impl<'f, S: Sink> Clif<'f, S> {
-    /// Start lowering into `builder`, whose entry block is already created and sealed by the caller.
-    pub fn new(
+    /// Lower into `builder`, whose entry block the caller already created, entered and sealed.
+    pub(crate) fn new(
         builder: FunctionBuilder<'f>,
         sink: &'f mut S,
         edges: Edges,
@@ -43,13 +41,6 @@ impl<'f, S: Sink> Clif<'f, S> {
             sink,
             edges,
             pointer,
-            current: None,
         }
-    }
-
-    /// Seal every block and finish the function.
-    pub fn finish(mut self) {
-        self.builder.seal_all_blocks();
-        self.builder.finalize();
     }
 }
