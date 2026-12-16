@@ -192,16 +192,11 @@ fn second_layout(vm: &Vm, i: &LaneInstruction, object: Value) -> bool {
 }
 
 /// Moves the held record at `ip`, which met a second receiver layout, to the polymorphic row (`POLYMORPHIC_SITE`),
-/// whose arms hold one baked answer per layout (`bake_arm`): the record's hint is cleared first, so no own read
-/// takes the held layout for an own entry, and `value`, the prototype's answer for `object`, is its first arm.
+/// whose arms hold one baked answer per layout (`bake_arm`): its baked answer is dropped first (`FieldSite::unbake`), and `value`, the prototype's answer for `object`, is its first arm.
 #[cold]
 #[inline(never)]
 fn widen_to_arms(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value, rests: Rests) {
-    // SAFETY: as `requicken`; the hint is cleared before the polymorphic row that reads it is installed.
-    unsafe {
-        (*ip.cast_mut()).operand.field.shape = ShapeId::from_raw(quench_runtime::vm::NO_FIELD_RECEIVER);
-        (*ip).call_link.set(NO_CALL_LINK);
-    }
+    crate::dispatch_fast::quickening::field_site_at(cx, ip).unbake();
     requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false), crate::dispatch_fast::rewrite::Why::WIDEN);
     bake_arm(cx, vm, ip, object, value, rests);
 }
