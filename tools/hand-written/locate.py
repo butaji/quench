@@ -78,7 +78,7 @@ def scan_file(f, toks):
         if not any(path.endswith(x) or x in path for x in TIER_OK) and re.search(r'\b(Tier::(Base|Ahead|Quick|Ultra)|CompileLevel::\w+)', body): groups.setdefault((path, nm, s), []).append('fn dispatch_tier')
 for f in files: scan_file(f, by_file[f])
 done = {os.path.normpath(os.path.join(src, f)) for f in files}
-for base in ['crates/quench-runtime/src', 'crates/quench-runtime-engine/src', 'crates/quench-compiled/src', 'crates/quench/src', 'crates/quench-bjit/stencils']:
+for base in ['crates/quench-runtime/src', 'crates/quench-runtime-engine/src', 'crates/quench-compiled/src', 'crates/quench-node/src', 'crates/quench/src', 'crates/quench-bjit/stencils']:
     for dp, dn, fn_ in os.walk(os.path.join(root, base)):
         rel = os.path.relpath(dp, src)
         if any(rel.startswith(x) for x in ('staged', 'bytecode', 'compile')): continue

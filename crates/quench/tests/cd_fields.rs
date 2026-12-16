@@ -83,7 +83,10 @@ fn field_controls_agree_across_depths() {
 
 fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -> (u64, u64) {
     let mode = jit_mode::install(cap);
-    let module = quench_wasm::Engine::new().compile_wat(source).unwrap();
+    let buffer = wast::parser::ParseBuffer::new(source).unwrap();
+    let mut wat: wast::Wat<'_> = wast::parser::parse(&buffer).unwrap();
+    let bytes = wat.encode().unwrap();
+    let module = quench_wasm::Engine::new().compile(&bytes).unwrap();
     use quench_runtime::WasmValue::I32;
     let module = module.lower_shared_module_for(mode).unwrap();
     let index = module
