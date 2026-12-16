@@ -1,7 +1,6 @@
 //! The literal, template, closure and object-construction opcodes as staged call-out rows (`Operation::Protocol`): each is one
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::literal_step`).
-use super::Protocol;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ProtocolLiteralRoute as Route, WideInstruction};
 use crate::bytecode::{PropertyDefinitionMode, Register};
@@ -57,15 +56,14 @@ type Row = (LiteralStep, Option<Register>, [Option<Register>; 2]);
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
-) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
-    let (step, destination, operands) = allocation_step(instruction)
+) -> Option<Row> {
+    allocation_step(instruction)
         .or_else(|| closure_step(instruction))
         .or_else(|| object_literal_step(instruction))
         .or_else(|| template_step(instruction))
         .or_else(|| template_object_step(instruction))
         .or_else(|| element_step(instruction))
-        .or_else(|| property_record_step(instruction))?;
-    Some((Protocol::Literal(step), destination, operands))
+        .or_else(|| property_record_step(instruction))
 }
 
 #[cfg(not(stencil_build))]
