@@ -36,20 +36,4 @@ impl Vm {
         let atom = self.intern_atom(name);
         self.materialize_lazy_data_property(program, global, PropertyKey::string(atom))
     }
-
-    /// Defines `holder.name` as a lazy namespace that the `initializer` function builds when
-    /// first observed. A realm's own initializer is a native of that realm, so it builds the
-    /// namespace in the realm owning `holder`.
-    pub(in crate::vm) fn define_lazy_builtin_namespace(
-        &mut self,
-        program: &ResidualProgram,
-        holder: Value,
-        name: &str,
-        initializer: Value,
-    ) -> Result<(), JsError> {
-        self.define_lazy_names(program, holder, [(name, false)].into_iter(), false, initializer)?;
-        let atom = self.intern_atom(name);
-        self.keep_lazy_intrinsics(holder, PropertyKey::string(atom));
-        Ok(())
-    }
 }
