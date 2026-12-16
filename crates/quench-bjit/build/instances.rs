@@ -124,6 +124,13 @@ fn reversible_pins(a: u8, b: u8) -> bool {
 fn number_residual(code: library::Code) -> library::Code {
     use library::*;
     let (kind, dst, a, b, spec) = code;
+    // Move and copy use the same frame transfer. Each Int32 is exactly
+    // representable in binary64 and is fixed by all three rounding modes.
+    match kind {
+        COPY => return (MOVE, dst, a, b, spec),
+        CEIL | TRUNC if int_source(a) => return (FLOOR, dst, a, b, spec),
+        _ => {}
+    }
     // A Number is never nullish or a Boolean, and even zero and NaN are
     // truthy under NullishOrFalse. Use one hole-free Number per test.
     if matches!(kind, NULLISH_EQ..=BOOL_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | NOT_NF)
@@ -447,7 +454,11 @@ fn number_residuals_are_closed_and_idempotent() {
         let target = number_residual(code);
         assert!(catalog.contains(&target));
         assert_eq!(number_residual(target), target);
-        if matches!(kind, NULLISH_EQ..=NOT_NF) && a != MEM {
+        if kind == COPY {
+            assert_eq!(target, (MOVE, dst, a, b, spec));
+        } else if matches!(kind, CEIL | TRUNC) && matches!(a, MEMINT | IMM | PIN..=LAST_INT_PIN) {
+            assert_eq!(target, (FLOOR, dst, a, b, spec));
+        } else if matches!(kind, NULLISH_EQ..=NOT_NF) && a != MEM {
             assert_eq!(target, (kind, dst, PIN, b, spec));
         } else if kind == BIT_TEST && a >= PINF && matches!(b, PIN..=LAST_INT_PIN) {
             assert_eq!(target, (kind, dst, b, a, spec));
