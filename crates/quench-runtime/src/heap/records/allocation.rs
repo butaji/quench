@@ -81,7 +81,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             .map(|id| id as RecordId)
     }
 
-    /// Claims the rest of the block the high water mark is in as the cursor's run, occupying
+    /// Claims a run within the high water mark's block as the cursor's run, occupying
     /// it, and returns the run's length (the allocation charge it carries). `None` where the
     /// run cannot be fresh: a hole or loaded free word is still to reuse (the free scan takes
     /// those first), the space is a hole space, or the range is not reserved or full.
@@ -100,7 +100,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             return None;
         }
         let (block_index, first) = Self::split_id(self.next_id);
-        let end = ((block_index + 1) * RECORDS_PER_BLOCK).min(self.capacity());
+        // Each space prepays its run. Charging a whole block for the first
+        // record in each space can exhaust a young interval on unused slots.
+        // Start with one occupancy word and double the covered prefix until
+        // the space is dense enough to claim whole blocks.
+        let block_end = (block_index + 1) * RECORDS_PER_BLOCK;
+        let prefix = (start + 1).next_power_of_two().max(OCCUPANCY_WORD_BITS);
+        let end = prefix.min(block_end).min(self.capacity());
         self.add_blocks_through(block_index);
         let run = end - start;
         self.blocks[block_index].set_occupancy_range(first, first + run, true);
