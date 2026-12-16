@@ -361,18 +361,20 @@ fn family_inputs(
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
         let group = Discovery::of(family);
-        let all = discovered.entry(group).or_insert_with(|| {
-            group.sources(out, args, files)
-                .unwrap_or_else(|| sources::watched(manifest_dir()))
+        let (prefix, tail) = discovered.entry(group).or_insert_with(|| {
+            let all = group.sources(out, args, files)
+                .unwrap_or_else(|| sources::watched(manifest_dir()));
+            let (common, tail) = selection.split(all);
+            (files.prefix(common), tail)
         });
-        let sources = selection.project(family, all);
-        let mut digest = cache::Inputs::new();
-        for source in sources.into_iter().chain(dependencies) {
-            files.add(&mut digest, source);
-        }
-        inputs.insert(family, digest);
+        let sources = selection.project(family, tail);
+        let paths = sources.iter().copied().chain(dependencies);
+        inputs.insert(family, files.family(prefix, paths));
     }
-    watch(&discovered.into_values().flatten().collect());
+    let watched = discovered.into_values()
+        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail))
+        .collect();
+    watch(&watched);
     inputs
 }
 
