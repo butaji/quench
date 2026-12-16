@@ -138,10 +138,9 @@ pub fn crossing_cost(crossing: quench_runtime::vm::engine_types::Crossing) -> Co
 
 /// The savings must cover the published entry and the field probes left on each trip.
 pub fn trip_repays_entry(tiers: &Tiers, unit: Unit, probes: u64) -> bool {
-    use quench_rows::cost::entry_saving;
-    let costs = &tiers.priors.costs;
-    entry_saving(costs, unit, Depth::Zero, REGION_DEPTH)
-        .is_some_and(|net| net > costs.ir(CostKind::ProbeRead) * unit.trips.scaled(probes))
+    quench_rows::cost::repays_with_probes(
+        &tiers.priors.costs, unit, Depth::Zero, REGION_DEPTH, unit.trips.scaled(probes),
+    )
 }
 
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region

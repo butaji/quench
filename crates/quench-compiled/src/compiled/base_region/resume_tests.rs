@@ -92,6 +92,7 @@ fn spec_of(program: &ResidualProgram, id: usize) -> function::BodySpec<'_> {
         shapes: &[],
     };
     function::BodySpec {
+        loops: None,
         function: id as u32,
         registers: program.function(id).registers,
         known,

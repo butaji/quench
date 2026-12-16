@@ -148,6 +148,7 @@ impl Vm {
         let observations = self.specializations().borrow();
         let observed = observations.observed_calls(function, pcs.clone());
         let spec = BodySpec {
+            loops: Some(&caller.loops),
             function,
             registers,
             known,
@@ -160,8 +161,7 @@ impl Vm {
             observed_args: &observed,
             param_registers: &inputs.param_registers,
         };
-        let admit = |mut work: crate::compiled::lane_facts::EntryWork| {
-            work.loop_work = work.loop_work.measured_at(caller);
+        let admit = |work: crate::compiled::lane_facts::EntryWork| {
             let local = work.amortizes(self.programs.tiers(), crate::compiled::admission::Tier::Base);
             PaidEntry::for_residual(caller.called_by_bodies(), local).ok_or(Refusal::NotAmortized)
         };

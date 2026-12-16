@@ -115,7 +115,13 @@ pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> Op
 
 /// Whether one entry of `unit` repays its entry going from `from` to `to`: the Ir it saves exceed its entry's cost.
 pub fn repays_entry(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> bool {
-    entry_saving(table, unit, from, to).is_some()
+    repays_with_probes(table, unit, from, to, Runs::ZERO)
+}
+
+/// An entry must also pay for all cache probes left in its residual, including repeats.
+pub fn repays_with_probes(table: &CostTable, unit: Unit, from: Depth, to: Depth, probes: Runs) -> bool {
+    entry_saving(table, unit, from, to)
+        .is_some_and(|net| net > table.ir(CostKind::ProbeRead) * probes)
 }
 
 /// The entries after which promoting `unit` from `from` to `to` pays (deterministic ski rental, 2-competitive):
