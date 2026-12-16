@@ -9,7 +9,7 @@
 use quench_bjit::{HOLES, Row, Stencil};
 
 mod algebra;
-pub use algebra::{Fragment, Piece, straight};
+pub use algebra::{Fragment, Piece, place_term, straight};
 
 /// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]

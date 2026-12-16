@@ -4,7 +4,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use crate::compiled::Refusal;
-use crate::compiled::stitcher::{Piece, straight};
+use crate::compiled::stitcher::{Fragment, Piece};
 use quench_bjit::{HOLES, call, padded_holes};
 
 pub mod entry;
