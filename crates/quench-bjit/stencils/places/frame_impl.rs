@@ -97,11 +97,13 @@ impl<V: View> Frame<Concrete> for Places<V> {
     }
 
     // The array operations' answers (`places_heap`).
+    #[cfg(stencil_family = "element")]
     #[inline(always)]
     fn direct_array(&mut self, stage: &mut Concrete, source: Register) -> Option<()> {
         self.heap_direct_array(stage, source)
     }
 
+    #[cfg(stencil_family = "element")]
     #[inline(always)]
     fn array_length(
         &mut self,
@@ -111,6 +113,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.heap_array_length(stage, source)
     }
 
+    #[cfg(stencil_family = "element")]
     #[inline(always)]
     fn typed_length(
         &mut self,
@@ -120,17 +123,20 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.heap_typed_length(stage, source)
     }
 
+    #[cfg(stencil_family = "element")]
     #[inline(always)]
     fn array_append(&mut self, stage: &mut Concrete, array: Register, value: u64) -> Option<()> {
         self.heap_array_append(stage, array, value)
     }
 
     /// The typeof string table at hole 2 (`places_names`).
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Rep)> {
         self.typeof_entry(stage, name)
     }
 
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn capture_slot(
         &mut self,
@@ -142,6 +148,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.capture_read(stage, depth, slot, root)
     }
 
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn store_capture(
         &mut self,
@@ -193,6 +200,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
     }
 
     /// The for-in valid-flag table the dispatch payload holds (the lane frame's `for_in_valid_flags`).
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn for_in_valid_flags(&mut self, stage: &mut Concrete) -> Option<u64> {
         let payload = payload(&self.s);
@@ -219,6 +227,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
 
 impl<V: View> crate::staged::HostStepFrame<Concrete> for Places<V> {
     /// ForInNext's fast arm (`places_names`).
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn for_in_next(&mut self, stage: &mut Concrete, state: Register) -> Option<(u64, Rep)> {
         self.listed_next_key(stage, state)

@@ -276,12 +276,13 @@ fn stencil_bindings_follow_their_family() {
     let heap = [
         rows.join("heap.rs"), rows.join("environment.rs"), rows.join("keys.rs"),
         rows.join("property.rs"), root.with_file_name("places_property.rs"),
+        root.with_file_name("places_environment.rs"), root.with_file_name("places_names.rs"),
     ];
     let numeric = [rows.join("flow.rs"), root.with_file_name("numeric/window.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
-        root.with_file_name("places_view.rs"),
+        root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
     ];
     let families = [
         (Family::number(ADD), numeric.as_slice()),

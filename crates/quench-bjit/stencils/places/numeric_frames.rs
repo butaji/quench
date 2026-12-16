@@ -130,3 +130,12 @@ impl<V: StepView> crate::staged::CallFrame<Concrete> for Places<V> {
 }
 
 impl<V: StepView> crate::staged::NumericFrame<Concrete> for Places<V> {}
+
+// NumericFrame also covers mixed rows. A family absent from this shard
+// needs only the staged trait's default answers.
+#[cfg(not(stencil_family = "heap"))]
+impl<V: StepView> crate::staged::EnvironmentFrame<Concrete> for Places<V> {}
+#[cfg(not(stencil_family = "heap"))]
+impl<V: StepView> GlobalFrame<Concrete> for Places<V> {}
+#[cfg(not(stencil_family = "element"))]
+impl<V: StepView> crate::staged::ElementFrame<Concrete> for Places<V> {}
