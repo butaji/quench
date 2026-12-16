@@ -94,10 +94,16 @@ const fn lane_count(indexed: &[&str], width: u32) -> u32 {
 macro_rules! simd_kernels {
     ($($name:ident $([$lane:ident])? : $width:expr, $left:ident, $right:expr, $result:ident, $family:ident => |$a:ident, $b:ident, $l:ident| $body:expr;)*) => {
         impl SimdOperator {
+            // Stencils must fold the selector without a relocation to the host catalog.
+            #[cfg(stencil_build)]
+            pub(crate) const KERNELS: &'static [SimdKernel] = &KERNEL_DATA;
+            #[cfg(not(stencil_build))]
             pub(crate) const KERNELS: &'static [SimdKernel] = &SIMD_KERNELS;
         }
 
-        static SIMD_KERNELS: [SimdKernel; SimdOperator::ALL.len()] = [$(SimdKernel {
+        #[cfg(not(stencil_build))]
+        static SIMD_KERNELS: [SimdKernel; SimdOperator::ALL.len()] = KERNEL_DATA;
+        const KERNEL_DATA: [SimdKernel; SimdOperator::ALL.len()] = [$(SimdKernel {
             left: WasmType::$left,
             right: $right,
             lanes: lane_count(&[$(stringify!($lane))?], $width),
