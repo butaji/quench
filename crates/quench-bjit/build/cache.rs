@@ -26,11 +26,11 @@ pub(super) fn digest(hash: Fnv128) -> String {
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
-/// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
+/// Bind the invocation to a source fingerprint or a reachable IR digest.
 pub fn object_key<'a>(
     rustc: &Path,
     args: impl IntoIterator<Item = &'a String>,
-    closure: &[&str],
+    input: &[u8],
 ) -> String {
     let mut hash = Fnv128::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
@@ -39,7 +39,7 @@ pub fn object_key<'a>(
     for arg in args {
         hash.field(arg.as_bytes());
     }
-    hash.fragments(closure);
+    hash.field(input);
     digest(hash)
 }
 
@@ -312,7 +312,7 @@ impl Inputs {
         rustc: &Path,
         args: impl IntoIterator<Item = &'a String>,
     ) -> String {
-        object_key(rustc, args, &[&digest(self.0)])
+        object_key(rustc, args, digest(self.0).as_bytes())
     }
 }
 

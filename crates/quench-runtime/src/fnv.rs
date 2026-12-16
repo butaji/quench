@@ -48,7 +48,7 @@ pub const fn fnv128_bytes(mut hash: u128, mut bytes: &[u8]) -> u128 {
     hash
 }
 
-/// A 128-bit FNV-1a state that hashes fields: each `field` or `fragments` sequence is framed by its
+/// A 128-bit FNV-1a state that hashes fields: each field is framed by its
 /// length, so the concatenation of two fields is not ambiguous.
 #[allow(dead_code)] // The engine's build script hashes 64 bits only.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,15 +72,7 @@ impl Fnv128 {
 
     /// `bytes` with its length first, so the concatenation of two fields is not ambiguous.
     pub fn field(&mut self, bytes: &[u8]) {
-        self.fragments(&[bytes]);
-    }
-
-    /// The entire sequence is one field, independent of how it was split.
-    pub fn fragments(&mut self, parts: &[impl AsRef<[u8]>]) {
-        let length: usize = parts.iter().map(|part| part.as_ref().len()).sum();
-        self.bytes(&(length as u64).to_le_bytes());
-        for part in parts {
-            self.bytes(part.as_ref());
-        }
+        self.bytes(&(bytes.len() as u64).to_le_bytes());
+        self.bytes(bytes);
     }
 }
