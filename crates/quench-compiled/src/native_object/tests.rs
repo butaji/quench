@@ -10,7 +10,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
-    NativeFunctionAddress, Temperature, emit_native_module, emit_native_object,
+    NativeFunctionAddress, Temperature, emit_native_module,
 };
 use quench_emit::codegen::ir::AbiParam;
 use quench_compiled::compiled::closed_code;
@@ -65,10 +65,7 @@ fn call_target_result(builder: &mut Builder, target: u32) -> ir::Value {
 
 #[test]
 fn object_links_and_runs_a_forward_symbolic_call() {
-    let object = emit_native_object(
-        "native-call",
-        vec![function("main", Some(1)), function("answer", None)],
-    )
+    let object = emit_native_module("native-call", vec![function("main", Some(1)), function("answer", None)], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap();
     assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
 }
@@ -90,14 +87,11 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
         colocated: false,
         patchable: false,
     });
-    let object = emit_native_object(
-        "inlined-import",
-        vec![NativeFunction::Definition {
+    let object = emit_native_module("inlined-import", vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
             temperature: Temperature::Hot,
-        }],
-    )
+        }], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap();
     assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
 }
@@ -106,22 +100,18 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
 fn object_links_and_loads_relocated_program_data() {
     let isa = quench_emit::jit_backend::target_isa().unwrap();
     let main = program_loading_function(&*isa, 0);
-    let object = emit_native_module(
-        "native-data",
-        vec![NativeFunction::Definition {
+    let object = emit_native_module("native-data", vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
             temperature: Temperature::Hot,
-        }],
-        vec![NativeData {
+        }], vec![NativeData {
             name: "answer".into(),
             bytes: (PROGRAM_EXIT_STATUS as u32).to_ne_bytes().to_vec(),
             alignment: std::mem::align_of::<u32>() as u64,
             writable: false,
             function_addresses: Vec::new(),
             data_addresses: Vec::new(),
-        }],
-    )
+        }], &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap();
     assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
 }
@@ -160,33 +150,25 @@ fn invalid_data_layout_and_symbol_kind_are_diagnostics() {
 /// A data alignment that is not a power of two, and a data symbol that shares a function's name, are diagnostics.
 fn invalid_alignments_and_duplicate_symbols_are_diagnostics() {
     for alignment in [0, 3] {
-        let error = emit_native_module(
-            "alignment",
-            Vec::new(),
-            vec![NativeData {
+        let error = emit_native_module("alignment", Vec::new(), vec![NativeData {
                 name: "data".into(),
                 bytes: vec![0],
                 alignment,
                 writable: false,
                 function_addresses: Vec::new(),
                 data_addresses: Vec::new(),
-            }],
-        )
+            }], &quench_runtime::vm::native_code::NativeTarget::default(), None)
         .unwrap_err();
         assert!(error.contains("alignment"), "{error}");
     }
-    let error = emit_native_module(
-        "duplicate",
-        vec![function("main", None)],
-        vec![NativeData {
+    let error = emit_native_module("duplicate", vec![function("main", None)], vec![NativeData {
             name: "main".into(),
             bytes: vec![0],
             alignment: 1,
             writable: false,
             function_addresses: Vec::new(),
             data_addresses: Vec::new(),
-        }],
-    )
+        }], &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap_err();
     assert!(error.contains("duplicate native symbol"), "{error}");
 }
@@ -204,22 +186,18 @@ fn data_called_as_a_function_is_a_diagnostic() {
         reference,
         ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, 0),
     );
-    let error = emit_native_module(
-        "data-call",
-        vec![NativeFunction::Definition {
+    let error = emit_native_module("data-call", vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
             temperature: Temperature::Hot,
-        }],
-        vec![NativeData {
+        }], vec![NativeData {
             name: "data".into(),
             bytes: vec![0],
             alignment: 1,
             writable: false,
             function_addresses: Vec::new(),
             data_addresses: Vec::new(),
-        }],
-    )
+        }], &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap_err();
     assert!(error.contains("cannot be called as a function"), "{error}");
 }
@@ -255,12 +233,9 @@ fn link_and_run(object: Vec<u8>) -> Option<i32> {
 
 #[test]
 fn undeclared_and_duplicate_symbols_are_diagnostics() {
-    let error = emit_native_object("missing", vec![function("main", Some(1))]).unwrap_err();
+    let error = emit_native_module("missing", vec![function("main", Some(1))], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None).unwrap_err();
     assert!(error.contains("undeclared native function"), "{error}");
-    let error = emit_native_object(
-        "duplicate",
-        vec![function("main", None), function("main", None)],
-    )
+    let error = emit_native_module("duplicate", vec![function("main", None), function("main", None)], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap_err();
     assert!(error.contains("duplicate native symbol"), "{error}");
 }
@@ -269,18 +244,14 @@ fn undeclared_and_duplicate_symbols_are_diagnostics() {
 fn invalid_function_address_relocations_are_diagnostics() {
     let pointer_bytes = std::mem::size_of::<usize>();
     for (addresses, diagnostic) in invalid_function_addresses(pointer_bytes) {
-        let error = emit_native_module(
-            "bad-address",
-            vec![function("main", None)],
-            vec![NativeData {
+        let error = emit_native_module("bad-address", vec![function("main", None)], vec![NativeData {
                 name: "table".into(),
                 bytes: vec![0; pointer_bytes],
                 alignment: pointer_bytes as u64,
                 writable: false,
                 function_addresses: addresses,
                 data_addresses: Vec::new(),
-            }],
-        )
+            }], &quench_runtime::vm::native_code::NativeTarget::default(), None)
         .unwrap_err();
         assert!(error.contains(diagnostic), "{error}");
     }
@@ -323,16 +294,13 @@ fn invalid_function_addresses(
 
 #[test]
 fn imported_symbol_can_precede_its_caller() {
-    let object = emit_native_object(
-        "external-call",
-        vec![
+    let object = emit_native_module("external-call", vec![
             NativeFunction::Import {
                 name: "getpagesize".into(),
                 signature: signature(),
             },
             function("main", Some(0)),
-        ],
-    )
+        ], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap();
     // POSIX exposes only the low eight bits of a normal process exit.
     const EXIT_STATUS_MASK: i32 = u8::MAX as i32;
@@ -361,7 +329,7 @@ fn identical_definitions_fold_up_to_their_callees() {
     };
     assert_eq!(crate::native_object::fold::fold(&mut chain()), [0, 1, 1, 3, 3]);
     assert_eq!(
-        link_and_run(emit_native_object("folded", chain()).unwrap()),
+        link_and_run(emit_native_module("folded", chain(), Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None).unwrap()),
         Some(PROGRAM_EXIT_STATUS as i32)
     );
     let mutual = vec![
@@ -383,15 +351,7 @@ fn identical_definitions_fold_up_to_their_callees() {
 #[test]
 fn publishing_with_an_existing_isa_inlines_a_forward_leaf_call() {
     use object::{Object, ObjectSection, SectionKind};
-    let isa = quench_emit::jit_backend::relocatable_isa(&Default::default()).unwrap();
-    let bytes = crate::native_object::emit_native_module_with_sites(
-        "forward-leaf",
-        vec![function("main", Some(1)), function("answer", None)],
-        Vec::new(),
-        isa.clone(),
-        isa,
-        None,
-    )
+    let bytes = crate::native_object::emit_native_module("forward-leaf", vec![function("main", Some(1)), function("answer", None)], Vec::new(), &Default::default(), None)
     .unwrap();
     let file = object::File::parse(bytes.as_slice()).unwrap();
     for section in file.sections().filter(|section| section.kind() == SectionKind::Text) {
@@ -421,14 +381,11 @@ fn bodies_that_loop_are_laid_out_before_bodies_that_run_once() {
         }
         _ => unreachable!("`function` builds a definition"),
     };
-    let bytes = emit_native_object(
-        "layout",
-        vec![
+    let bytes = emit_native_module("layout", vec![
             tempered("once", Temperature::Once),
             coded("hot_code", Temperature::Hot),
             tempered("hot", Temperature::Hot),
-        ],
-    )
+        ], Vec::new(), &quench_runtime::vm::native_code::NativeTarget::default(), None)
     .unwrap();
     let file = object::File::parse(bytes.as_slice()).unwrap();
     let address = |name: &str| {

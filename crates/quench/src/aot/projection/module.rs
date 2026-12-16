@@ -8,12 +8,11 @@ use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use super::statics::{Data, RootedData};
 use super::temperature;
 use quench_emit::call_signature::typed_signature;
-use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::{Global, Storage};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, types};
-use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
+use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module};
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_facts::host_edges::Wire;
@@ -215,7 +214,6 @@ fn program_set(closed: &Closed) -> Result<ProgramSet<'_>, Rule> {
 /// The object of the image of `closed` for `target`, or why the projection refuses it.
 pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
-    let quick = quench_emit::jit_backend::relocatable_isa_level(target, CompileLevel::Quick).map_err(Rule::Isa)?;
     let entry = closed.entry();
     let image = Image {
         call_conv: isa.default_call_conv(),
@@ -241,7 +239,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     let mut functions = edge_imports(&image);
     functions.extend(lower(unit)?);
     let data = image.data.into_inner().finish();
-    emit_native_module_with_sites("quench_image", functions, data, isa, quick, None)
+    emit_native_module("quench_image", functions, data, target, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 

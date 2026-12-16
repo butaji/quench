@@ -30,7 +30,7 @@ pub fn stitch_naming(
     }
     let stencils = stitcher::stencils(&flat)?;
     let placed = stitcher::planned_rows(&flat, &stencils, first.as_slice());
-    let trap = stitcher::library("leave_wasm_trap")?;
+    let trap = quench_bjit::rustc::stencil("leave_wasm_trap")?;
     let (entry, entry_holes) = entry_frame(function, params, &instructions, world)?;
     // Every row's exit is the trap leave, the routine behind the entry.
     let (code, routines, _) = stitcher::stitch_behind(

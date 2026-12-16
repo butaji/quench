@@ -190,8 +190,7 @@ pub mod api {
     pub use crate::native_object::{
         LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        Temperature, emit_native_module, emit_native_module_for, emit_native_module_with_sites,
-        emit_native_object, lower_native_js_module, lower_native_js_module_for,
+        Temperature, emit_native_module, lower_native_js_module,
     };
     pub use crate::native_program::NativeJsProgramOps1;
 }

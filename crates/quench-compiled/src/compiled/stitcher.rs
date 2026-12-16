@@ -30,25 +30,18 @@ pub trait Resolve<C: ?Sized> {
     fn resolve(self, context: &C) -> usize;
 }
 
-/// A library stencil by name (a row or a routine), where this target's library has it.
-pub fn library(name: &str) -> Option<Stencil> {
-    quench_bjit::rustc::stencil(name)
-}
-
 /// The library stencil of each planned row, in order, or `None` where the library lacks one.
 pub fn stencils<S: AsRef<str>, T>(planned: &[Planned<S, T>]) -> Option<Vec<Stencil>> {
     planned
         .iter()
-        .map(|row| library(row.stencil.as_ref()))
+        .map(|row| quench_bjit::rustc::stencil(row.stencil.as_ref()))
         .collect()
 }
 
 /// A routine by name, kept for the process's life: the routines are few and every stitch asks.
 pub fn routine(name: &'static str) -> Result<&'static Stencil, String> {
     static ROUTINES: quench_bjit::rustc::Memo<&'static str> = std::sync::OnceLock::new();
-    quench_bjit::rustc::memoized(&ROUTINES, name, || {
-        library(name).ok_or_else(|| format!("no stencil routine {name}"))
-    })
+    quench_bjit::rustc::memoized(&ROUTINES, name, |name| Ok(name.to_owned()))
 }
 
 /// Copies `routine` into `code` at `start`: its value holes from `holes`, each of its successors
