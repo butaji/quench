@@ -59,6 +59,7 @@ impl ModuleTables {
 
     fn into_module(self, program: ResidualProgram) -> WasmModule {
         WasmModule {
+            replay: None,
             program: Rc::new(program),
             signatures: self.signatures,
             globals: self.globals,

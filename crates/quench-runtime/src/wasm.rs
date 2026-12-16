@@ -153,6 +153,7 @@ pub enum WasmReferenceInitializer {
 /// Shared immutable module facts; a module need not contain any function.
 #[derive(Clone)]
 pub struct WasmModule {
+    pub(super) replay: Option<Rc<WasmLazyCode>>,
     pub(crate) program: Rc<ResidualProgram>,
     pub(crate) signatures: Rc<WasmSignatures>,
     pub(crate) globals: Rc<[WasmGlobal]>,

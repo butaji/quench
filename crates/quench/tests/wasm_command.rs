@@ -81,6 +81,14 @@ fn check(image: &Path, input: i32, expected: Option<i32>) {
     assert_eq!(command.run(&mut oracle).is_ok(), expected.is_some());
     assert_eq!(oracle.output, expected);
     assert!(vm.release_wasm(instance));
+    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
+        vm.set_execution_mode(mode);
+        match (command.invoke(&mut vm, input), expected) {
+            (Ok(Some(I32(value))), Some(want)) => assert_eq!(value, want),
+            (Err(_), None) => {}
+            _ => panic!("isolated invocation disagrees for {input}"),
+        }
+    }
 
     let run = Command::new(image).arg(input.to_string()).output().unwrap();
     assert_eq!(
@@ -225,6 +233,30 @@ fn countdown_preserves_ordered_writes_disjoint_from_the_sum() {
         ("partial-overlap", source.replace("offset=4", "offset=3")),
         ("varying-value", source.replace("(i32.const 7)", "(local.get $n)")),
         ("varying-base", source.replace("offset=4 (local.get $p)", "offset=4 (local.get $n)")),
+    ] {
+        compile(name, &variant, false);
+    }
+}
+
+#[test]
+fn isolated_byte_range_preserves_bounds_and_observers() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_index.wat");
+    let image = compile("isolated-index", source, true);
+    for n in [0, 1, 9, 18000, 65515] {
+        check(&image, n, Some(n));
+    }
+    for n in [65516, -1, i32::MIN] {
+        check(&image, n, None);
+    }
+    let bad = source.replace("const 12) (i32.const 1)", "const 12) (i32.const 65516)");
+    let trap = compile("isolated-first", &bad, true);
+    check(&trap, 0, Some(65515));
+    check(&trap, 1, None);
+    for (name, variant) in [
+        ("index-read", source.replace("(call $size (local.get $v))", "(i32.load8_u (i32.const 21))")),
+        ("index-overlap", source.replace("store8 offset=16", "store8 offset=11")),
+        ("index-stride", source.replace("offset=8 (local.get $this)) (i32.const 1)", "offset=8 (local.get $this)) (i32.const 2)")),
+        ("index-export", source.replace("(memory 1)", "(memory (export \"bytes\") 1)")),
     ] {
         compile(name, &variant, false);
     }

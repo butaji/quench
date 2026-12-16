@@ -53,7 +53,7 @@ impl<'a> Stream<'a> {
                     } else if matches!(op, End)
                         && let Some(update) = Countdown::prove(&self.pending, memories)
                     {
-                        update.emit(sink)?;
+                        update.emit(sink, None)?;
                         self.pending.clear();
                     }
                 } else if self.pending.len() < WINDOW {
@@ -266,7 +266,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         })
     }
 
-    fn emit(self, sink: &mut Sink<'_, 'a>) -> Result<(), Diagnostic> {
+    fn emit(self, sink: &mut Sink<'_, 'a>, span: Option<Span<'_, 'a>>) -> Result<(), Diagnostic> {
         use Operator::*;
         let count = LocalGet {
             local_index: self.counter,
@@ -276,7 +276,13 @@ impl<'s, 'a> Countdown<'s, 'a> {
         sink(count.clone())?;
         sink(I32Eqz)?;
         sink(BrIf { relative_depth: 0 })?;
-        for row in self.binding.iter().chain(self.operands) {
+        for row in self.binding {
+            sink(row.clone())?;
+        }
+        if let Some(span) = span {
+            span.check(sink, count.clone())?;
+        }
+        for row in self.operands {
             sink(row.clone())?;
         }
         sink(count)?;
@@ -289,4 +295,198 @@ impl<'s, 'a> Countdown<'s, 'a> {
             local_index: self.counter,
         })
     }
+}
+
+/// A unit-stride byte write into a region with no reads for the rest of
+/// this invocation. Only constructed when the instance dies at return.
+struct Span<'s, 'a> {
+    write: &'s [Operator<'a>],
+    limit: i32,
+}
+
+impl<'s, 'a> Span<'s, 'a> {
+    fn check(self, sink: &mut Sink<'_, 'a>, count: Operator<'a>) -> Result<(), Diagnostic> {
+        use Operator::*;
+        // Replay the first access, including the original trap. Its address
+        // is now below limit. The remaining run fits iff count <= limit-start.
+        // A nonzero static offset guarantees a trap before address wrap.
+        for op in self.write {
+            sink(op.clone())?;
+        }
+        sink(count)?;
+        sink(I32Const { value: self.limit })?;
+        for op in &self.write[..4] {
+            sink(op.clone())?;
+        }
+        sink(I32Sub)?;
+        sink(I32GtU)?;
+        sink(If {
+            blockty: BlockType::Empty,
+        })?;
+        let I32Store8 { memarg } = self.write[5] else {
+            unreachable!()
+        };
+        sink(I32Const { value: self.limit })?;
+        sink(I32Load8U { memarg })?;
+        sink(Drop)?;
+        sink(End)
+    }
+}
+
+/// Resolve only straight-line scalar addresses. Unknown loads, escapes,
+/// calls, growth or alternative control flow invalidate the whole proof.
+#[derive(Default)]
+struct Addresses {
+    locals: std::collections::BTreeMap<u32, u32>,
+    stack: Vec<Option<u32>>,
+}
+
+impl Addresses {
+    fn scan(&mut self, rows: &[Operator<'_>], limit: u64) -> Option<()> {
+        use Operator::*;
+        for op in rows {
+            match *op {
+                Block { .. } | End => {}
+                I32Const { value } => self.stack.push(Some(value as u32)),
+                LocalGet { local_index } => self.stack.push(self.locals.get(&local_index).copied()),
+                LocalSet { local_index } => {
+                    self.locals.remove(&local_index);
+                    if let Some(n) = self.stack.pop()? {
+                        self.locals.insert(local_index, n);
+                    }
+                }
+                I32Store { .. } => {
+                    self.stack.pop()?;
+                    self.stack.pop()?;
+                }
+                I32Load { memarg } => {
+                    let start = u64::from(self.stack.pop()??);
+                    if start.checked_add(memarg.offset)?.checked_add(4)? > limit {
+                        return None;
+                    }
+                    self.stack.push(None);
+                }
+                I32Sub | I32Add => {
+                    self.stack.pop()?;
+                    self.stack.pop()?;
+                    self.stack.push(None);
+                }
+                _ => return None,
+            }
+        }
+        Some(())
+    }
+}
+
+pub(super) fn isolated<'a>(
+    rows: &[Operator<'a>],
+    memories: &[super::WasmMemory],
+    sink: &mut Sink<'_, 'a>,
+) -> Result<bool, Diagnostic> {
+    use Operator::*;
+    let Some(start) = rows.iter().position(|op| matches!(op, Loop { .. })) else {
+        return Ok(false);
+    };
+    let Some(len) = rows[start..]
+        .windows(3)
+        .position(|ops| matches!(ops, [Br { relative_depth: 0 }, End, End]))
+    else {
+        return Ok(false);
+    };
+    let (prefix, rest) = rows.split_at(start);
+    let (body, suffix) = rest.split_at(len + 2);
+    let [
+        ..,
+        Block {
+            blockty: BlockType::Empty,
+        },
+    ] = prefix
+    else {
+        return Ok(false);
+    };
+    let [
+        Loop {
+            blockty: BlockType::Empty,
+        },
+        _,
+        _,
+        _,
+        LocalGet { local_index: arg },
+        LocalSet { local_index: param },
+        Block {
+            blockty: BlockType::Empty,
+        },
+        LocalGet { local_index: a },
+        I32Load { memarg: index },
+        LocalGet { local_index: b },
+        I32Add,
+        I32Const { .. },
+        I32Store8 { memarg: byte },
+        LocalGet { local_index: dst },
+        _,
+        I32Load { memarg: load },
+        I32Const { value: 1 },
+        I32Add,
+        _,
+        End,
+        ..,
+    ] = body
+    else {
+        return Ok(false);
+    };
+    let [memory] = memories else { return Ok(false) };
+    if memory.import.is_some()
+        || memory.ty.shared
+        || memory.ty.memory64
+        || byte.offset == 0
+        || [a, b, dst] != [param; 3]
+        || index.offset != load.offset
+        || body.len() != 26
+    {
+        return Ok(false);
+    }
+    let mut addresses = Addresses::default();
+    if addresses.scan(prefix, u64::MAX).is_none() || !addresses.stack.is_empty() {
+        return Ok(false);
+    }
+    let Some(&base) = addresses.locals.get(arg) else {
+        return Ok(false);
+    };
+    if load
+        .offset
+        .checked_add(u64::from(base) + 4)
+        .is_none_or(|end| end > byte.offset)
+    {
+        return Ok(false);
+    }
+    let Some(limit) = memory
+        .byte_length()
+        .and_then(|n| (n as u64).checked_sub(byte.offset))
+        .and_then(|n| i32::try_from(n).ok())
+    else {
+        return Ok(false);
+    };
+    let reduced: Vec<_> = body[..7].iter().chain(&body[13..]).cloned().collect();
+    let Some(update) = Countdown::prove(&reduced, memories) else {
+        return Ok(false);
+    };
+    addresses.locals.remove(&update.counter);
+    addresses.locals.remove(param);
+    if addresses.scan(suffix, byte.offset).is_none() {
+        return Ok(false);
+    }
+    for op in prefix {
+        sink(op.clone())?;
+    }
+    update.emit(
+        sink,
+        Some(Span {
+            write: &body[7..13],
+            limit,
+        }),
+    )?;
+    for op in suffix {
+        sink(op.clone())?;
+    }
+    Ok(true)
 }
