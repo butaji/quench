@@ -126,9 +126,9 @@ macro_rules! handler_modules {
     ($vis:vis [$first:ident $($rest:ident)*] $body:tt) => {
         $vis mod $first $body
         $(
-            #[cfg(not(quench_check))]
+            #[cfg(not(any(quench_check, quench_unoptimized)))]
             $vis mod $rest $body
-            #[cfg(quench_check)]
+            #[cfg(any(quench_check, quench_unoptimized))]
             $vis use self::$first as $rest;
         )*
     };
