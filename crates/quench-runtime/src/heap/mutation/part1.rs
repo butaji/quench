@@ -49,23 +49,29 @@ impl Mutation<'_> {
         self.object.global_values_table(self.extras, self.elements)
     }
 
-    /// Overwrites the present dense element `index` with `value`, copying a shared backing first.
+    /// Replaces a present element and returns the parameter binding the write must update.
+    /// An arguments object can use either backing, including an array record.
+    #[must_use]
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub fn replace_dense_element<const ARRAY: bool>(&mut self, index: usize, value: Value) {
-        if self.object.replace_element_in_place_where(
+    pub fn replace_dense_element<const ARRAY: bool>(
+        &mut self,
+        index: usize,
+        value: Value,
+    ) -> Option<usize> {
+        if !self.object.replace_element_in_place_where(
             ARRAY,
             index,
             value,
             self.extras,
             self.elements,
         ) {
-            return;
+            self.object.announce_shrinking(self.extras);
+            let elements = self
+                .object
+                .elements_raw_mut_where(ARRAY, self.extras, self.elements);
+            elements.make_mut(self.elements).set(self.elements, index, value);
         }
-        self.object.announce_shrinking(self.extras);
-        let elements = self
-            .object
-            .elements_raw_mut_where(ARRAY, self.extras, self.elements);
-        elements.make_mut(self.elements).set(self.elements, index, value);
+        self.object.mapped_argument_slot(self.extras, index)
     }
 
     /// The backing slot and stored value of an element store at `index`: a one-based array
