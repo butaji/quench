@@ -1,5 +1,5 @@
 //! One shard compile's job (`Shard`, `shard_job`): its rustc arguments (`base_args`, `unoptimized_args`),
-//! the key of its object from its unoptimized IR (`Shard::key`), and the command its rustc runs under
+//! the key of its object from its unoptimized IR (`Shard::resolve`), and the command its rustc runs under
 //! (`shard_command`).
 
 use super::*;
@@ -26,11 +26,26 @@ pub(super) struct Shard<'a> {
     pub(super) stem: PathBuf,
 }
 
+/// The exact object selected by one worker and the local rollback it displaced.
+pub(super) struct Resolved<'a> {
+    pub(super) index: usize,
+    inputs: &'a str,
+    pub(super) key: String,
+    previous: Option<&'a str>,
+}
+
+impl Resolved<'_> {
+    pub(super) fn retain(self, keep: &mut Retained) {
+        keep.insert(self.key);
+        keep.extend(self.previous.map(str::to_owned));
+    }
+}
+
 impl Shard<'_> {
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
-    pub(super) fn key(&self, shard: usize) -> String {
+    pub(super) fn resolve(&self, shard: usize) -> Resolved<'_> {
         let key = self
             .history
             .lookup(&self.fingerprint)
@@ -38,10 +53,12 @@ impl Shard<'_> {
         let previous = self.history.record(&self.fingerprint, &key, |text| {
             let _ = fs::write(self.stem.with_extension("key"), text);
         });
-        let mut keep = BUILT_KEYS.lock().unwrap();
-        keep.insert(key.clone());
-        keep.extend(previous.map(str::to_owned));
-        key
+        Resolved {
+            index: shard,
+            inputs: &self.fingerprint,
+            key,
+            previous,
+        }
     }
 
     fn discover(&self, shard: usize) -> String {
@@ -324,22 +341,19 @@ impl SharedPlan {
         cache::digest(hash)
     }
 
-    pub(super) fn publish(self, jobs: &[Shard]) {
-        let Some(out) = jobs.first().and_then(|job| job.stem.parent()) else {
-            return;
-        };
+    /// Workers finish out of order. Restore the positional order consumed by seed.
+    fn body(resolved: &mut [Resolved]) -> String {
+        resolved.sort_unstable_by_key(|stamp| stamp.index);
         let mut body = String::new();
-        for job in jobs {
-            let Ok(text) = fs::read_to_string(job.stem.with_extension("key")) else {
-                return;
-            };
-            let history = cache::History::read(&text);
-            let Some(key) = history.lookup(&job.fingerprint) else {
-                return;
-            };
+        for stamp in resolved {
             use std::fmt::Write;
-            writeln!(body, "{} {key}", job.fingerprint).unwrap();
+            writeln!(body, "{} {}", stamp.inputs, stamp.key).unwrap();
         }
+        body
+    }
+
+    pub(super) fn publish(self, out: &Path, resolved: &mut [Resolved]) {
+        let body = Self::body(resolved);
         let check = Self::checksum(&body);
         publish(out, &[&self.exact, &self.recent], |path| {
             fs::write(path, format!("{check}\n{body}"))
@@ -428,4 +442,24 @@ fn recent_plan_fills_a_miss_and_preserves_local_rollback() {
     assert_eq!(local, format!("{input} {key}\n{old} {old}"));
     fs::remove_file(pending.recent).unwrap();
     fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn workers_publish_in_plan_order_and_retain_only_live_keys() {
+    let stamp = |index, inputs, key: &str, previous| Resolved {
+        index,
+        inputs,
+        key: key.to_owned(),
+        previous,
+    };
+    let mut results = [
+        stamp(1, "second", "shared", Some("prior")),
+        stamp(0, "first", "shared", None),
+    ];
+    assert_eq!(SharedPlan::body(&mut results), "first shared\nsecond shared\n");
+    let mut keep = Retained::new();
+    for result in results {
+        result.retain(&mut keep);
+    }
+    assert_eq!(keep, Retained::from(["shared".into(), "prior".into()]));
 }
