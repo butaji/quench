@@ -37,11 +37,19 @@ SUITES = {
 }
 # Diagnostic workloads run separately from the scored suite. Each entry
 # supplies the arguments and an independent expected result for all engines.
+SIEVE_SIZE, SIEVE_ROUNDS = 5000, 3000
+SCAN_N = (SIEVE_SIZE - 1) * SIEVE_ROUNDS
+# One false flag per complete triple, restarting at each block.
+SCAN_TRUE = SCAN_N - (SCAN_N // 1024) * (1024 // 3) - (SCAN_N % 1024) // 3
 PRIMITIVES = {
-    "counted_step": (["5000", "3000"], 14_997_000),
-    "boolean_fill": (["15000000"], 15_000_000),
-    "boolean_scan": (["14997000"], 10_002_882),
-    "strided_store": (["15000000"], 276),
+    "counted_step": ("counted_step", [str(SIEVE_SIZE), str(SIEVE_ROUNDS)], SCAN_N),
+    "boolean_fill": ("boolean_fill", ["15000000"], 15_000_000),
+    "scan_count": ("scan/control", [str(SCAN_N), "count"], SCAN_N),
+    "scan_all": ("scan/control", [str(SCAN_N), "all"], SCAN_N),
+    "scan_short": ("scan/control", [str(SCAN_N), "short"], SCAN_N),
+    "scan_direct": ("scan/control", [str(SCAN_N), "direct"], SCAN_TRUE),
+    "boolean_scan": ("boolean_scan", [str(SCAN_N)], SCAN_TRUE),
+    "strided_store": ("strided_store", ["15000000"], 276),
 }
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
 SPEED_GOAL, RSS_GOAL, STARTUP_GOAL = 2.0, 0.75, 0.75
@@ -268,11 +276,12 @@ def run_benches(a, suite, names, cpp):
     rows, extra_rows, speeds, passes = [], [], [], 0
     tail = [str(a.iterations)] if suite.awfy else []
     for name in names:
-        script = os.path.join(suite.dir, name + ".lua")
         if a.suite == "primitives":
-            tail, result = PRIMITIVES[name]
+            fixture, tail, result = PRIMITIVES[name]
+            script = os.path.join(suite.dir, fixture + ".lua")
             expected = f"{result}\n"
         else:
+            script = os.path.join(suite.dir, name + ".lua")
             expected = expected_for(suite, script, a.iterations)
         native = cpp_engine(name, cpp, a.iterations) if CPP in suite.columns else None
         engines = main_engines(a, tail, script, expected, native, a.extra)

@@ -18,19 +18,44 @@ pub struct EntryRuntime<H: Host> {
 }
 
 impl<H: Host> EntryRuntime<H> {
+    /// Construct and run the entry in the same scope. Pass the constructor so the
+    /// caller passes only its captures across the call boundary, even without inlining.
+    pub fn with<R>(
+        make: impl FnOnce() -> Runtime<H>,
+        mode: ExecutionMode,
+        memory: MemoryPolicy,
+        teardown: Teardown,
+        run: impl FnOnce(&mut Runtime<H>) -> R,
+    ) -> R {
+        let mut entry = Self::owned(make());
+        entry.configure(mode, memory, teardown);
+        run(&mut entry)
+    }
+
     /// Apply the execution and heap policies before any program can run.
     pub fn new(
-        mut runtime: Runtime<H>,
+        runtime: Runtime<H>,
         mode: ExecutionMode,
         memory: MemoryPolicy,
         teardown: Teardown,
     ) -> Self {
-        runtime.set_execution_mode(mode);
-        runtime.set_memory_policy(memory);
+        let mut entry = Self::owned(runtime);
+        entry.configure(mode, memory, teardown);
+        entry
+    }
+
+    fn owned(runtime: Runtime<H>) -> Self {
         Self {
             runtime: std::mem::ManuallyDrop::new(runtime),
-            teardown,
+            teardown: Teardown::Free,
         }
+    }
+
+    fn configure(&mut self, mode: ExecutionMode, memory: MemoryPolicy, teardown: Teardown) {
+        self.set_execution_mode(mode);
+        self.set_memory_policy(memory);
+        // Keep ordinary drop semantics until both policies have been applied.
+        self.teardown = teardown;
     }
 }
 

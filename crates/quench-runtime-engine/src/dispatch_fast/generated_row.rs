@@ -415,8 +415,6 @@ view_handler! {
                 let carried = Carried::script_in(cx, view);
                 // Reads keep their result accumulator on the full heap path.
                 if const { FLAG == FLAG_SET } {
-                    // SAFETY: the element row has finished using this span.
-                    unsafe { (*cx).proofs.forget_prefix(i.b) };
                     if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED).dispatch(), r, ip, carried) }
                     sibling!(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch(), r, ip, carried)
                 }
