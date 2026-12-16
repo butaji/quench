@@ -120,8 +120,6 @@ unsafe extern "Rust" {
     pub safe fn lane_view_entry_cell(view: &LaneView) -> usize;
     #[link_name = "quench_lane_lane_view_pinned_callee"]
     pub safe fn lane_view_pinned_callee(view: &LaneView, ownership: Ownership) -> (Option<Rc<PublishedLaneMethod>>, Option<Rc<LaneMethod>>);
-    #[link_name = "quench_lane_lane_view_own_field_hint"]
-    pub safe fn lane_view_own_field_hint(view: &LaneView, pc: usize) -> Option<u32>;
     #[link_name = "quench_lane_loop_site_function"]
     pub safe fn loop_site_function(site: &LoopSite) -> u32;
     #[link_name = "quench_lane_target_context_words"]
