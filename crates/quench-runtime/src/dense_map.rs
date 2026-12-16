@@ -174,3 +174,19 @@ impl<V, K: DenseKey> IntoIterator for DenseMap<V, K> {
 fn occupied_slot<K: DenseKey, V>((id, slot): (usize, Option<V>)) -> Option<(K, V)> {
     Some((K::from_index(id), slot?))
 }
+
+/// The index in `values` of the first value `matches` accepts, pushing `make()` at the end when none does:
+/// a table interned in first-seen order.
+pub fn find_or_push<T>(
+    values: &mut Vec<T>,
+    matches: impl Fn(&T) -> bool,
+    make: impl FnOnce() -> T,
+) -> usize {
+    match values.iter().position(matches) {
+        Some(index) => index,
+        None => {
+            values.push(make());
+            values.len() - 1
+        }
+    }
+}
