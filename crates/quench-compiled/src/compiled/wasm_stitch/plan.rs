@@ -113,11 +113,13 @@ fn goto_row(target: usize) -> Planned {
 
 /// A row name, interned for the life of the process: the names are a fixed, small set.
 pub(super) fn leak(name: String) -> &'static str {
+    use quench_stack::lazy::{Fresh, SharedLazy};
     use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    use std::sync::Mutex;
+    static NAMES: SharedLazy<Fresh<Mutex<HashMap<String, &'static str>>>> = SharedLazy::new(());
     let mut names = NAMES
-        .get_or_init(Default::default)
+        .demand(())
+        .unwrap_or_else(|never| match *never {})
         .lock()
         .expect("the name table");
     if let Some(name) = names.get(&name) {

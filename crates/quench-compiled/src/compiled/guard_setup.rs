@@ -191,31 +191,49 @@ pub(super) unsafe fn forward_guard_fault(
 /// use; `None` where guard faults cannot be resumed.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub(super) fn guard_support() -> Option<&'static GuardSupport> {
-    static SUPPORT: std::sync::OnceLock<Option<GuardSupport>> = std::sync::OnceLock::new();
-    SUPPORT
-        .get_or_init(|| {
+    use quench_stack::lazy::{Block, SharedLazy};
+
+    struct Install;
+
+    impl Block for Install {
+        type Source = ();
+        type Ready = Option<GuardSupport>;
+        type Ctx<'c> = ();
+        type Error = std::convert::Infallible;
+
+        fn materialize((): &(), (): ()) -> Result<Self::Ready, Self::Error> {
             GUARD_OUT_OF_BOUNDS_STATUS.store(
                 trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
                 std::sync::atomic::Ordering::Release,
             );
-            // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
-            let trampoline = unsafe {
-                std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline)
-            };
-            let landing = quench_guard_landing as *const () as usize;
-            let termination = quench_guard_termination as *const () as usize;
-            install_guard_signals(
-                &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
-                guard_fault as *const () as usize,
-                libc::SA_SIGINFO | libc::SA_NODEFER,
-            )?;
-            Some(GuardSupport {
-                _code: None,
-                trampoline,
-                landing,
-                termination,
-            })
+            Ok(install())
+        }
+    }
+
+    fn install() -> Option<GuardSupport> {
+        // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
+        let trampoline = unsafe {
+            std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline)
+        };
+        let landing = quench_guard_landing as *const () as usize;
+        let termination = quench_guard_termination as *const () as usize;
+        install_guard_signals(
+            &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
+            guard_fault as *const () as usize,
+            libc::SA_SIGINFO | libc::SA_NODEFER,
+        )?;
+        Some(GuardSupport {
+            _code: None,
+            trampoline,
+            landing,
+            termination,
         })
+    }
+
+    static SUPPORT: SharedLazy<Install> = SharedLazy::new(());
+    SUPPORT
+        .demand(())
+        .unwrap_or_else(|never| match *never {})
         .as_ref()
 }
 

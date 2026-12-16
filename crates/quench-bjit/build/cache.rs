@@ -4,7 +4,9 @@
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use crate::fnv::Fnv128;
+use quench_stack::lazy::{Block, SharedLazy};
 use quench_stencil_key::tokens;
+use std::convert::Infallible;
 
 #[path = "leaf.rs"]
 mod leaf;
@@ -381,16 +383,28 @@ impl History {
 }
 
 /// `rustc -vV`, read once.
+struct RustcVersion;
+
+impl Block for RustcVersion {
+    type Source = ();
+    type Ready = Vec<u8>;
+    type Ctx<'c> = &'c Path;
+    type Error = Infallible;
+
+    fn materialize((): &(), rustc: &Path) -> Result<Vec<u8>, Infallible> {
+        Ok(Command::new(rustc)
+            .arg("-vV")
+            .output()
+            .map(|output| output.stdout)
+            .unwrap_or_default())
+    }
+}
+
 fn toolchain(rustc: &Path) -> &'static [u8] {
-    static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    static VERSION: SharedLazy<RustcVersion> = SharedLazy::new(());
     VERSION
-        .get_or_init(|| {
-            Command::new(rustc)
-                .arg("-vV")
-                .output()
-                .map(|output| output.stdout)
-                .unwrap_or_default()
-        })
+        .demand(rustc)
+        .unwrap_or_else(|never| match *never {})
         .as_slice()
 }
 
