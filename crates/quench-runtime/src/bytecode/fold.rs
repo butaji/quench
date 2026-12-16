@@ -95,7 +95,7 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
     analysis: &mut A,
 ) -> Vec<L> {
     let count = cfg.count();
-    let mut pairs = Vec::new();
+    let mut pairs = Vec::with_capacity(count);
     for pc in 0..count {
         cfg.successors(pc, &mut |successor, edge| {
             if successor <= count {
@@ -113,15 +113,11 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
         edges,
         lattice: PhantomData,
     };
-    let states = if BACKWARD {
-        dataflow::solve_backward(&mut flow)
-    } else {
-        dataflow::solve(&mut flow)
-    };
-    states
-        .into_iter()
-        .map(|state| state.expect("every node is seeded"))
-        .collect()
+    dataflow::solve_ordered::<_, BACKWARD, L>(
+        &mut flow,
+        |flow, pc| flow.analysis.seed(pc),
+        |state| Some(state),
+    )
 }
 
 /// The driver's view of a fold: a node's state is the join of the outputs its edges carried in.

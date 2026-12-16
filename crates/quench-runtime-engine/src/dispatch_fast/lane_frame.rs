@@ -20,7 +20,7 @@ use quench_runtime::typed_ir::Type;
 /// Binds the stage to the lane's heap, whose arenas (the array, object and extras records among them)
 /// the stage's ids resolve against. Bound only when the frame requests records, so a proven span needs
 /// no lookup.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bind_arenas(stage: &mut Concrete<Arenas>, machine: &Vm) {
     *stage = Concrete::storing_in(machine);
 }
@@ -108,7 +108,7 @@ mod jump_compare;
 pub(crate) use jump_compare::select_compare_step;
 #[path = "lane_frame/property_misses.rs"]
 mod property_misses;
-pub(crate) use property_misses::{property_miss_of, reads_this};
+pub(crate) use property_misses::property_miss_dispatch;
 #[path = "lane_frame/compare_flags.rs"]
 pub(crate) mod compare_flags;
 use compare_flags::*;
@@ -116,7 +116,7 @@ use compare_flags::*;
 pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
 /// Run a dense store at its own record, including its observation and miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn span_store<const OP: u16>(
     cx: *mut LaneContext,
     r: Registers,
@@ -151,7 +151,7 @@ fn span_store<const OP: u16>(
 
 /// Whether the store record `i` runs its ordinary-elements row (`quicken_ordinary_store`, either key rule): the
 /// record's own row is the fact, retired by its stamps, so a fused link that runs the record stores through it too.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
     const ORDINARY: [LaneRow; 2] = [
         lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, false),
@@ -163,6 +163,9 @@ pub(crate) fn rests_on_ordinary(i: &LaneInstruction) -> bool {
 #[path = "generated_row_slow.rs"]
 mod generated_row_slow;
 pub(crate) use generated_row_slow::{field_read_slow_row, typed_key_store_misses, typed_nil_store};
+#[path = "lane_frame/generated_selectors.rs"]
+mod generated_selectors;
+pub(crate) use generated_selectors::*;
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;
@@ -410,8 +413,3 @@ pub(crate) mod fused;
 pub(crate) use fused::fused_row;
 #[cfg(feature = "lane")]
 pub(crate) use fused::{chain_closes_at, fuse_chains, fuse_rows};
-
-// `generated_row`'s body, once per shard (`row_shard`).
-/// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,
-/// `trusted_this_rows` declares its own.
-const TRUSTS_THIS: bool = false;

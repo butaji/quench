@@ -21,7 +21,7 @@ pub(in crate::dispatch_fast) enum PassedValues<'a> {
 impl PassedValues<'_> {
     /// The pointer, argument count and readable prefix. A narrow spread may
     /// only fit part of its elements in the decoding buffer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(self, vm: &Vm) -> Option<(*const Value, u16, u16)> {
         let (list, length, decoded) = match self {
             Self::Window(values) => {
@@ -50,7 +50,7 @@ impl PassedValues<'_> {
 
 /// Link the callee before borrowing array storage. A gathering entry binds
 /// its rest window, while a plain entry may drop unused arguments.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::dispatch_fast) fn passed_linked_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -138,7 +138,7 @@ fn gathering_linked_binding_in_lane<'a>(
 
 /// The room a gathering activation of `target` takes for `argc` values: its own, plus the values
 /// themselves when its rest view keeps them (`TARGET_REST_VIEW`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn gathering_room(target: &ScriptCallTarget, argc: u16) -> usize {
     usize::from(target.room)
         + if target.forms & TARGET_REST_VIEW != 0 {
@@ -175,7 +175,7 @@ fn plain_linked_binding_in_lane<'a>(
 
 /// Whether `target` takes the `argc` values of the linked call `i` as a plain call's push: it keeps
 /// none of them, is passed at most its parameters or drops the rest, and the lane has room for it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_linked_admits_in_lane(
     cx: *mut LaneContext,
     i: &LaneInstruction,

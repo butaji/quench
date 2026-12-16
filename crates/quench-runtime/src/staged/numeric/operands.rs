@@ -6,7 +6,7 @@ use super::*;
 
 /// Both operands in `domain`'s representation, each proved by the frame; `None` where either
 /// is not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn operands<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -31,7 +31,7 @@ pub(super) fn operands<S: NumericStage, F: ArithFrame<S>>(
 /// left operand folds in every tier; any other operand is `int_operand`'s. It is also how an exact
 /// integer operator (`ArithmeticMode::Exact`) reads its operands: `None` for a value that is not an
 /// int32, whose exact integer the VM holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn int32_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -48,7 +48,7 @@ pub(in crate::staged) fn int32_word<S: NumericStage, F: ArithFrame<S>>(
 
 /// `operand`'s ToInt32 word for a bitwise operator: a constant's ToInt32 is the stage's own constant
 /// (`i32_constant`), else `int32_operand`'s.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn bitwise_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -70,7 +70,7 @@ pub(in crate::staged) fn bitwise_word<S: NumericStage, F: ArithFrame<S>>(
 /// `operand`'s binary64 word: a constant Number is the stage's own constant (`f64_constant`), else
 /// `number_operand`'s. Subsumes the constant-left Number handlers (`lane_operator_constant_left`, one per
 /// operator): the operator is the row's, and the constant folds in every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn float_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -90,7 +90,7 @@ fn float_word<S: NumericStage, F: ArithFrame<S>>(
 /// keeps its Numbers unboxed (`tagged_number_fact` is `None`) has no tag to test, and boxing a binary64
 /// register to test it would cost more than the binary64 path, so such a register takes that path.
 /// `None` where the operand is neither, or a constant that is no int32, which keeps the binary64 path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fast_int<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -115,7 +115,7 @@ pub(super) fn fast_int<S: NumericStage, F: ArithFrame<S>>(
 
 /// The conjunction of the int32 tests `fast_int` returned for the register operands, or `None` where
 /// both operands are constants that need none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn both_tests<S: NumericStage>(
     stage: &mut S,
     tests: [Option<S::Cond>; 2],
@@ -129,7 +129,7 @@ pub(super) fn both_tests<S: NumericStage>(
 
 /// Defines `destination` with the int32 `word`, as the frame holds an int (`int_result`, of `int_fact`), and
 /// returns it as the step's value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn define_int<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -143,7 +143,7 @@ pub(super) fn define_int<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// Defines `destination` with the binary64 `word` (of `number_fact`), and returns it as the step's value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn define_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

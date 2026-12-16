@@ -11,7 +11,7 @@ pub(crate) use quench_runtime::vm::engine_types::WithChain;
 impl LaneStack {
     /// The objects of a resumed frame's chain, now the activation at `depth`'s, moved off its
     /// record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn restore_with_objects(
         &mut self,
         depth: usize,
@@ -35,7 +35,7 @@ impl LaneStack {
 
     /// Drops the objects of the activations from index `depth` on, which returned from inside a
     /// `with` statement: the compiler emits no scope exit before a `return`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn drop_with_objects_from(&mut self, depth: usize) {
         if !self.with_objects.is_empty() {
             drop_owned_entries(&mut self.with_objects, depth);

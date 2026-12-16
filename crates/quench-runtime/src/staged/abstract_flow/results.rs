@@ -108,15 +108,22 @@ impl Count {
 
 impl Flow<'_> {
     /// Resolve calls against the program and retain effects only with their input frames.
+    fn origin(&mut self, pc: usize, call: Option<Effect>) -> Option<super::super::abstract_program::Origin> {
+        let Effect::Call(site, None) = call? else { return None };
+        super::super::abstract_program::Origin::bind(
+            self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, site)
+    }
+
     pub(super) fn realize_effect(&mut self, pc: usize, frame: &mut AbstractFrame) {
         let original = frame.effect.take();
         let call = self.arguments(pc, frame, original);
+        let origin = self.origin(pc, call);
         let effect = match (call, self.program.as_mut()) {
             (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(
                 (self.stage.get_mut(), calls),
                 set,
                 (*caller, frame),
-                (site, array),
+                (site, array), origin,
             )),
             // An open world's callee may retain every input before writing.
             (Some(Effect::Call(..) | Effect::SuperCall(_)), None) => {

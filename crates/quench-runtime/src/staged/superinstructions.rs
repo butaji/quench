@@ -91,7 +91,7 @@ impl<P> ConstArrayPair<P> {
 /// Run a pair (`Operation::SuperConstArrayObject2`): each part's row in order, stopping at the first
 /// part the frame does not answer (`Step::Unresolved`), which the record's miss then runs from its start.
 /// Nothing after that part has run, and the constant array is a fresh allocation the miss repeats.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step<S: NumericStage, F: ArithFrame<S> + AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,

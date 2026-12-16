@@ -15,7 +15,7 @@ pub use vocabulary::{GeneralBinary, KeyedStore, NamedStore, NumericUpdate};
 /// The step of a frame's answer to an operation a row's words leave to it (`NumericFrame::general_binary`,
 /// `general_unary`, `general_update`, `field_load`, a host step): its word, written to `destination` with its fact;
 /// unresolved without one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn defining<S: NumericStage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,

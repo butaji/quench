@@ -39,7 +39,7 @@ impl Reads {
     };
 
     /// The reads of a comparison jump of the running lane's `cx`, whose record holds `immediate`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of_jump(cx: *mut LaneContext, immediate: Option<Value>) -> Self {
         Self {
             constants: unsafe { (*cx).constants },
@@ -51,7 +51,7 @@ impl Reads {
 
     /// These reads with every constant operand answered by `immediate`: a record whose one constant
     /// the view folded into the record (`specialize_plain_operators`' int32 form).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn with_immediate(self, immediate: Value) -> Self {
         Self {
             immediate: Some(immediate),
@@ -60,7 +60,7 @@ impl Reads {
     }
 
     /// The reads of a capture access of the running lane's `cx`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of_captures(cx: *mut LaneContext) -> Self {
         Self {
             captures: Some(CaptureReads { context: cx }),
@@ -71,7 +71,7 @@ impl Reads {
     /// The value of a constant or local operand. Inlined, as `capture`: a call here would take the
     /// address of the frame that holds these reads, which keeps the whole frame in memory and
     /// every handler that builds one would initialize it in full before its fast path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn word(&self, operand: Operand) -> Option<Value> {
         match operand.decode()? {
             // SAFETY: the run's program keeps its constants (`LaneContext::constants`).
@@ -91,7 +91,7 @@ impl Reads {
     /// The capture `slot`, `depth` scopes out, or the root's projected binding where `root`:
     /// an environment's linked chain answers inline (`linked_capture`), so the common outer read
     /// makes no call; anything else is the lane's walk (`capture_slot_read`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn capture(&self, depth: u16, slot: u16, root: bool) -> Option<Value> {
         let CaptureReads { context } = self.captures?;
         // The function's own scope is the walk handler's (`capture_slot_read`): no call, so a row
@@ -158,7 +158,7 @@ fn read_outer_slot(cx: *mut LaneContext, env: Value, depth: u16, slots: *const u
 /// The environment the running lane activation's captures start at, depth 0 of its capture
 /// records: a frame run's from its frame (`Vm::owner_capture_env`), as the general step finds it,
 /// an activation's its own environment register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn capture_origin(cx: *mut LaneContext) -> Option<Value> {
     let env = unsafe { (*cx).registers }.env();
     if env.is_deleted() {
@@ -265,7 +265,7 @@ fn direct_capture_store(cx: *mut LaneContext, target: Value, slot: u16, value: V
 /// hops and an index, as the environment chain itself is laid out. `None` where a hop has no link of
 /// this collection (a root environment, a sparse storage, a chain not yet linked) or the slot is not an
 /// ordinary value: the walk decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
     let heap = vm.heap_reads();
     let base = heap.environment_run_base();

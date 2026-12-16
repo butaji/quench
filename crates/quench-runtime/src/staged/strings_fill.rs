@@ -6,7 +6,7 @@ use super::*;
 /// `count` units of a pattern already at the start of the `length` units at `out` (`count`
 /// at most `length`, above zero) doubled through the rest: each copy takes the units written so
 /// far, or the cut still left, so a run of n units takes about log2(n / count) copies.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn double_through<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -18,11 +18,11 @@ fn double_through<S: Stage>(
     let more = stage.ult(count, length);
     stage.choose(
         more,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let [_] = stage.loop_words(
                 [count],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [written]| {
                     let left = stage.sub(length, written);
                     let short = stage.ult(left, written);
@@ -36,7 +36,7 @@ fn double_through<S: Stage>(
             );
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
 }
@@ -46,7 +46,7 @@ fn double_through<S: Stage>(
 /// `text_length`), the filler at the end when `at_end`, else at the start. All are of one width.
 /// A one-unit filler is a fill; a longer one is copied once, or its cut, then doubled. The one
 /// body of both builtins for every tier, over the span primitives.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn pad_into_row<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -68,7 +68,7 @@ pub fn pad_into_row<S: Stage>(
 
 /// The words the text and the padding start at: the text first and the padding after it when
 /// `at_end`, else the padding first.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn pad_placement<S: Stage>(
     stage: &mut S,
     out: S::Word,
@@ -88,7 +88,7 @@ fn pad_placement<S: Stage>(
 
 /// The `pad_length` units at `pad_out`: a one-unit filler fills them, a longer one is copied once
 /// (or its cut) and doubled.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn write_filler<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -100,14 +100,14 @@ fn write_filler<S: Stage>(
     let single = stage.eq_imm(fill_length, 1u64);
     stage.choose(
         single,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let unit = code_unit(stage, wide, fill, zero);
             stage.fill_span(wide, pad_out, unit, pad_length);
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let short = stage.ult(pad_length, fill_length);
             let first = stage.select(short, pad_length, fill_length);
@@ -120,7 +120,7 @@ fn write_filler<S: Stage>(
 
 /// `repeat`: the `unit_length` (non-empty) bytes at `unit` copied through the `length` bytes at
 /// `out`, a whole multiple of them: one copy, then doubled. The one body of the builtin for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn repeat_into_row<S: Stage>(
     stage: &mut S,
     out: S::Word,
@@ -131,13 +131,13 @@ pub fn repeat_into_row<S: Stage>(
     let some = stage.ne_imm(length, 0u64);
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             stage.copy_span(false, out, unit, unit_length);
             double_through(stage, false, out, length, unit_length);
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
 }

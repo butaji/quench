@@ -241,12 +241,12 @@ fn main() {
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
-            let jobs: Vec<_> = plans
+            let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
                 .map(|(index, plan)| shard_job(&out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
                 .collect();
-            (name, compile_shards(&jobs, (arch, read)))
+            (name, compile_shards(&mut jobs, (arch, read)))
         })
         .collect();
     check_wasm_routines(&built);

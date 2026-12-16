@@ -21,7 +21,7 @@ pub use typeof_kind::{TypeofKind, language_typeof_index};
 
 /// Whether `word` is of `kind`: the kind's row of `KINDS` shifts the word, subtracts `lo` and
 /// compares the result with `span`, negated where the row is `outside`. One emitter for every kind test.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn is_kind<S: Stage>(stage: &mut S, word: S::Word, kind: Kind) -> S::Cond {
     let row = kind.test();
     let field = stage.shr_imm(word, u64::from(row.shift));
@@ -31,7 +31,7 @@ pub fn is_kind<S: Stage>(stage: &mut S, word: S::Word, kind: Kind) -> S::Cond {
 }
 
 /// The id of the object record a direct object reference names, its low half (`Value::direct_object_index`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     stage.and_imm(bits, u64::from(u32::MAX))
 }
@@ -39,7 +39,7 @@ pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// The upper dword of the value word `value`: its bits 32..63, which hold the tag field and the family
 /// bits with the low word cleared. A narrow form tests and decodes this dword (`upper_is_int`,
 /// `narrow::reference_form`), so every caller derives it here.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn upper_word<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
     stage.and_imm(value, UPPER_WORD)
 }
@@ -47,7 +47,7 @@ pub fn upper_word<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
 /// Whether the masked upper dword `upper` (`upper_word`) is the int32 tag. It is not `is_int`: that
 /// tests only the 16-bit tag field (`TAG_MASK`), while this dword test also requires bits 32..47 to be
 /// zero, so the two agree on every word a value holds but not on an arbitrary one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn upper_is_int<S: Stage>(stage: &mut S, upper: S::Word) -> S::Cond {
     stage.eq_imm(upper, ValueLayout::INT_TAG)
 }
@@ -72,7 +72,7 @@ pub mod language {
 /// direct array (`ARRAY`, with the `OBJECT` bit, as the family test the object family makes), a direct
 /// function (`FUNCTION`), a direct string (`STRING`, the exact family test `Kind::DirectString` makes). A heap value
 /// no tag decides (a rope or heap string, a symbol, a BigInt) sets none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let plain = is_kind(stage, bits, Kind::DirectObject);
     let array = is_kind(stage, bits, Kind::DirectArray);
@@ -103,7 +103,7 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 }
 
 /// The Boolean, `null` and `undefined` tests of `bits`: the immediates whose tag alone names their language.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
     let boolean = is_kind(stage, bits, Kind::Boolean);
     let null = is_kind(stage, bits, Kind::Null);
@@ -113,7 +113,7 @@ fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Con
 
 /// The OR of the language bits of the `classes` whose test holds: each class contributes its bit where
 /// its condition holds, and none elsewhere.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn class_language_bits<S: Stage, const N: usize>(
     stage: &mut S,
     classes: [(S::Cond, u16); N],
@@ -129,7 +129,7 @@ fn class_language_bits<S: Stage, const N: usize>(
 }
 
 /// The value word of an int32 whose 64-bit `payload` is its zero-extended bits (`Value::int`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn int_word<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
     stage.or_imm(payload, ValueLayout::INT_TAG)
 }
@@ -137,13 +137,13 @@ pub fn int_word<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
 /// The payload of an int32 value word `bits`, the inverse of `int_word`: the word less the int tag,
 /// which for an int word is its zero-extended payload. A caller that has not tested the tag reads the
 /// result as the offset past it (an element frame's `index_offset`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn int_payload<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     stage.add_imm(bits, ValueLayout::INT_TAG.wrapping_neg())
 }
 
 /// The index an int32 cursor word names: the cursor is the int tag plus that index plus one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn int_cursor_index<S: Stage>(stage: &mut S, cursor: S::Word) -> S::Word {
     let past = stage.constant(ValueLayout::INT_TAG + 1);
     stage.sub(cursor, past)
@@ -154,7 +154,7 @@ pub(crate) const INT_TAG_WORD: u64 = ValueLayout::INT_TAG;
 
 /// The int32 value word of a `length`: `None` (leaving at `miss`) past int32, which
 /// `Value::length` holds as a double.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn length_value<S: Stage>(stage: &mut S, length: S::Word, miss: S::Miss) -> Option<S::Word> {
     let beyond = stage.ugt_imm(length, i32::MAX as u64);
     let within = stage.not(beyond);
@@ -165,7 +165,7 @@ pub fn length_value<S: Stage>(stage: &mut S, length: S::Word, miss: S::Miss) -> 
 /// Whether `bits` lies past the first `fields` tag fields (from `FIRST_TAG_FIELD`): past all of
 /// them, a binary64 Number (`is_double`); past fewer, also the tags a narrower test admits (a
 /// tested store's `site_bits::STORE_ADMITS_*`). `fields` is at least one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn past_tag_fields<S: Stage>(stage: &mut S, bits: S::Word, fields: u64) -> S::Cond {
     let field = stage.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
     let offset = stage.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
@@ -173,7 +173,7 @@ pub fn past_tag_fields<S: Stage>(stage: &mut S, bits: S::Word, fields: u64) -> S
 }
 
 /// Both Number classes of `bits`, as `Value::as_number` reads them: `(double, int)`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
     (is_kind(stage, bits, Kind::Double), is_kind(stage, bits, Kind::Int32))
 }
@@ -188,14 +188,14 @@ const TRUTHY: u64 = 2;
 /// BigInt, the IsHTMLDDA object); `truthy` holds for any other truthy value: a record, a nonzero
 /// int32 or Number, or an immediate but `null`, `undefined`, `false` and the deleted marker.
 /// `Value::truthiness` is this at `Concrete`, so every stage decides the same cases.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
     // A heap word is decided by its record's test alone; the immediate ladder runs only in its own arm.
     let state = stage.choose(
         heap,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (object, array) = (
                 is_kind(stage, bits, Kind::DirectObject),
@@ -204,14 +204,14 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
             let record = stage.any(object, array);
             truth_state(stage, record, UNDECIDED)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
             stage.choose(
                 integer,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| int32_truth(stage, bits),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| immediate_truth(stage, bits),
             )
         },
@@ -245,7 +245,7 @@ pub(crate) const TYPEOF_NUMBER: u64 = typeof_name_index("number");
 
 /// The tag classes `typeof` reads from a value's own word: a Number (int32 or double), a boolean,
 /// and `null`. Every `typeof` row selects its name from these.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn typeof_classes<S: Stage>(
     stage: &mut S,
     bits: S::Word,
@@ -263,7 +263,7 @@ pub(crate) fn typeof_classes<S: Stage>(
 /// it (`undefined` and the deleted marker, `null`, a boolean, an int32 or a double): a heap value,
 /// whose cell decides (a string, BigInt, symbol, object or function), or an internal marker leaves
 /// at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn immediate_typeof_index<S: Stage>(
     stage: &mut S,
     bits: S::Word,
@@ -277,9 +277,9 @@ pub(crate) fn immediate_typeof_index<S: Stage>(
     let number = stage.any(integer, double);
     stage.choose_leaving(
         number,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| Some(stage.constant(TYPEOF_NUMBER)),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
             let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
@@ -302,7 +302,7 @@ pub(crate) fn immediate_typeof_index<S: Stage>(
 /// The `typeof` result string of the value `bits` where its tag alone decides it: the entry of `names`,
 /// the address of the table of the eight result strings (`Vm::typeof_names`, interned when the heap is
 /// made and indexed as `bytecode::TYPEOF_NAMES`), at the value's index; a heap value leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn immediate_typeof_string<S: Stage>(
     stage: &mut S,
     bits: S::Word,
@@ -318,7 +318,7 @@ pub(crate) fn immediate_typeof_string<S: Stage>(
 /// The exact int32 projection of the binary64 `number` (`Value::number`'s integer test): its
 /// saturating truncation, and whether that truncation round-trips to the same bits, which rejects
 /// fractions, nonfinite values, saturation and -0. Returns `(integer, exact)`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn exact_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
     let integer = machine.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I32), number);
     let round_trip = machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), integer);
@@ -330,7 +330,7 @@ pub fn exact_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Wo
 
 /// The tagged word of the binary64 `number` under `Value::number`'s encoding, without a branch: an
 /// exact int32 takes the int tag, a NaN the canonical NaN, and anything else its own bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_word<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
     let (integer, is_integer) = exact_int32(machine, number);
     let bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number);
@@ -345,7 +345,7 @@ pub fn number_word<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Wor
 
 /// The double bits of `number` and whether they are its cold encoding: a whole, signed-zero or NaN
 /// result takes `number_word` (`truncated == number`, or unordered). Returns `(cold, bits)`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_bits_unless_whole<M: MachineScalar>(
     machine: &mut M,
     number: M::Word,

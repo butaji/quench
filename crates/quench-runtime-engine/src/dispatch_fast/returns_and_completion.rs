@@ -37,7 +37,7 @@ pub(super) const fn select_return_one_op(
 }
 
 /// The completion `return_from_in_lane` expects of the activation it returns from.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn returning_completion(
     crosses: bool,
     constructs: bool,
@@ -57,7 +57,7 @@ pub(super) const fn returning_completion(
 /// Whether `top` is a derived class constructor's activation of a construction (`new`, or a parent a
 /// `super(...)` of the lane runs). Its return applies the derived rules (`Vm::derived_construct_value`) in the
 /// lane (`derived_return_completes`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn is_derived_construct(cx: *mut LaneContext, top: &ActivationView) -> bool {
     let constructs = top
         .completion()
@@ -73,7 +73,7 @@ pub(super) fn is_derived_construct(cx: *mut LaneContext, top: &ActivationView) -
 /// Whether the derived rules (`Vm::derived_construct_value`) complete a derived constructor's return of `value`
 /// in the lane: an object, or `undefined` over the `this` its `super(...)` bound. Any other return, which throws,
 /// takes the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn derived_return_completes(cx: *mut LaneContext, vm: &Vm, value: Value) -> bool {
     // The returning window's `this` context word.
     let this = unsafe { (*cx).registers }.this();
@@ -84,7 +84,7 @@ pub(super) fn derived_return_completes(cx: *mut LaneContext, vm: &Vm, value: Val
 /// result: of the caller's program (`Plain`), or, where `CROSSES`, of another (`Cross`), or, where `CONSTRUCTS`, a
 /// `new` (`Constructs`), or, where `SETTLES`, a settling async call (`SettlesPromise`). `INTO_BODY` admits a
 /// returning call too.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn return_from_in_lane<
     const CROSSES: bool,
     const INTO_BODY: bool,
@@ -241,7 +241,7 @@ fn pop_returning_frame<const CROSSES: bool>(
 /// `value`: that activation's caller resumes with it, as the run's completion one activation
 /// at a time (`call_return::step_returning_chain_of`) makes it. `None`, which changes nothing, for a run
 /// another completion ends; the general completions take it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option<(Registers, Ip)> {
     let vm = unsafe { vm(cx) };
     let stack: &mut LaneStack = &mut vm.lane_stack;
@@ -292,7 +292,7 @@ fn chain_outer_frame(stack: &LaneStack) -> Option<(ActivationView, u16, usize)> 
 
 /// Completes the innermost lane activation with `value`, which its record at `ip` returns: its caller resumes after
 /// the call, or completes in turn for a returning call. `None` when no activation runs: the running function is a VM frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn complete_activation_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -309,7 +309,7 @@ pub(super) fn complete_activation_in_lane(
 
 /// `complete_activation_in_lane` of an innermost activation no returning chain completes: one whose completion is
 /// flagged (`call_return::ChainCompletion::Flagged`), which the chain's walk declines at its first frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn complete_unchained_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -373,7 +373,7 @@ pub(super) fn lane_complete_to_wasm(cx: *mut LaneContext, ip: Ip, value: Value) 
 }
 
 /// The return of a Wasm activation whose call keeps its result (`step_wasm_return_of`), else `None`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn lane_complete_wasm_activation(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     quench_runtime::staged::wasm_activation::step_wasm_return_of(
         LaneReturn::live(cx),
@@ -383,7 +383,7 @@ pub(super) fn lane_complete_wasm_activation(cx: *mut LaneContext, value: Value) 
 
 /// The cached read of a single-base returning `GetField` of `KIND` (`RETURNING_FIELD_OWN`,
 /// `_POLYMORPHIC`, `_HOLDER`, `_INHERITED`) at `cache`: a hit, which runs no guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn returning_field_hit<const KIND: u8>(
     vm: &mut Vm,
     code: &ResidualProgram,

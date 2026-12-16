@@ -29,7 +29,7 @@ pub(crate) use published_entry::{
 /// caller's state restored: a native's callback's (`Completion::ReturnsToNative`), whose
 /// native takes the value, or a job's (`Completion::ResumesJob`), whose run ends with it for the
 /// job to deliver. `None` for any other completion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn ends_run(
     cx: *mut LaneContext,
     frame: &ActivationView,
@@ -49,7 +49,7 @@ pub(crate) fn ends_run(
 
 /// Whether `resume`, the record a body's callee left at, is where the lane left for the
 /// general path (`finish`), not a record the lane continues at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn left_lane(resume: Ip) -> bool {
     resume.addr() & EXIT_TAG != 0
 }

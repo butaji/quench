@@ -67,7 +67,7 @@ impl<F> GuidedFrame<'_, F> {
 pub struct GuidedNumber<N>(N, AbstractValue);
 
 impl<S: Stage, N: NumberProof<S>> NumberProof<Guided<S>> for GuidedNumber<N> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn word(self, stage: &mut Guided<S>) -> GuidedWord<S> {
         (self.0.word(stage.inner()), self.1)
     }

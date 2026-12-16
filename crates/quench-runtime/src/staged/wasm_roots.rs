@@ -33,7 +33,7 @@ pub trait WasmRoots: WasmStage {
 
 /// Holds `values` in the roots after the live ones; returns the depth they found, for `restore`.
 /// Where the roots have no room for them, the push traps and writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn push<S: WasmRoots>(stage: &mut S, values: &[S::Word]) -> Result<S::Word, S::Exit> {
     let roots = stage.native_roots();
     let depth = stage.root_depth(roots);
@@ -50,7 +50,7 @@ pub fn push<S: WasmRoots>(stage: &mut S, values: &[S::Word]) -> Result<S::Word, 
 }
 
 /// Makes `depth` the live count again: the restore of a `push` that returned it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(not(stencil_build))]
 pub fn restore<S: WasmRoots>(stage: &mut S, depth: S::Word) {
     let roots = stage.native_roots();
@@ -58,7 +58,7 @@ pub fn restore<S: WasmRoots>(stage: &mut S, depth: S::Word) {
 }
 
 /// Releases the `count` roots a stencil's push held: the depth goes back down by it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn pop<S: WasmRoots>(stage: &mut S, count: usize) {
     let roots = stage.native_roots();

@@ -4,7 +4,7 @@
 use super::*;
 
 /// The flag of the negation of `flag`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn negated<S: MachineStage>(stage: &mut S, flag: S::Word) -> S::Word {
     stage.operate_unary(Unary::EqualZero, Width::I32, flag)
 }
@@ -13,7 +13,7 @@ fn negated<S: MachineStage>(stage: &mut S, flag: S::Word) -> S::Word {
 /// reference traps as its aggregate's null trap, then a struct's missing field is rejected or an
 /// array's element past the end traps. A struct read a stage proves (`PROVEN_STRUCT_READS`) has no
 /// missing-field test. The field's address, which the access then uses.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn locate<S: WasmGc>(
     stage: &mut S,
     aggregate: Aggregate,
@@ -46,7 +46,7 @@ fn locate<S: WasmGc>(
 /// The field `index` of `reference` as a `struct.get` or `array.get` reads it: a signed packed read
 /// sign-extends the packed bits (shifted to the top and back down arithmetically); the others return
 /// the stored word. `offset` is a struct field's static payload offset where the lowering carried it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn field_read<S: WasmGc>(
     stage: &mut S,
     aggregate: Aggregate,
@@ -68,7 +68,7 @@ pub fn field_read<S: WasmGc>(
 }
 
 /// The field `index` of `reference` as a `struct.set` or `array.set` writes it (`offset` as `field_read`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn field_write<S: WasmGc>(
     stage: &mut S,
     aggregate: Aggregate,
@@ -85,7 +85,7 @@ pub fn field_write<S: WasmGc>(
 
 /// The length of the array `reference`: a null traps, and a reference that is no array traps
 /// past the end, like an element access does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_length<S: WasmGc>(stage: &mut S, reference: S::Word) -> Result<S::Word, S::Exit> {
     let null = stage.is_null(reference);
     stage.trap_when(null, WasmTrap::NullArrayReference)?;
@@ -107,7 +107,7 @@ fn array_operand<S: WasmGc>(stage: &mut S, reference: S::Word) -> Result<(), S::
 
 /// `array.fill`: `extent` elements of `destination` from `output` become `value`. The destination
 /// must be mutable, then its range must lie within it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_fill<S: WasmGc>(
     stage: &mut S,
     destination: S::Word,
@@ -128,7 +128,7 @@ pub fn array_fill<S: WasmGc>(
 /// `array.copy`: `extent` elements of `source` from `input` go to `destination` from `output`. Both
 /// arrays are checked for null and kind, then the destination's mutability and the storage
 /// compatibility; both complete ranges, including empty ones, are checked before any write.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_copy<S: WasmGc>(
     stage: &mut S,
     destination: S::Word,
@@ -153,7 +153,7 @@ pub fn array_copy<S: WasmGc>(
 }
 
 /// `ref.as_non_null`: the reference, or `trap` where it is null.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn non_null<S: WasmGc>(
     stage: &mut S,
     reference: S::Word,
@@ -165,7 +165,7 @@ pub fn non_null<S: WasmGc>(
 }
 
 /// `ref.cast`: the reference, or a cast failure where `target` does not admit it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn reference_cast<S: WasmGc>(
     stage: &mut S,
     reference: S::Word,

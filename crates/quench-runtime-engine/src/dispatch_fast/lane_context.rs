@@ -6,7 +6,7 @@ use super::*;
 
 /// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,
 /// extras or environment id reads its bases through.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
     // SAFETY: `cx` is the running lane's context, and its VM is live for the lane's run.
     unsafe { vm(cx) }.heap_reads().reading_stage()
@@ -84,7 +84,7 @@ pub(crate) fn retire_running_lane_context() {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn frame_binds_slot(
     cx: *mut LaneContext,
     function: u32,
@@ -100,7 +100,7 @@ pub(super) unsafe fn frame_binds_slot(
 ///
 /// # Safety
 /// Callers receive a raw pointer so no `&'static mut` aliases `vm(cx)`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
     slot: Option<u16>,
@@ -164,7 +164,7 @@ pub(super) unsafe fn frame_locals(cx: *mut ()) -> (*mut Value, usize) {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Option<*mut Value> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
         return None;
@@ -187,7 +187,7 @@ pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Opt
 macro_rules! tls_slot {
     ($name:ident, $slot:ident, $ty:ty) => {
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub(super) fn $name() -> $ty {
             let value: $ty;
             // SAFETY: the executable's own TLS block; local-exec offset fixed at link time.
@@ -198,7 +198,7 @@ macro_rules! tls_slot {
         }
 
         #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub(super) fn $name() -> $ty {
             $slot.with(std::cell::Cell::get)
         }
@@ -211,7 +211,7 @@ tls_slot!(tls_lane_floor, LANE_FLOOR, *const std::sync::atomic::AtomicUsize);
 
 /// Spend one unit of the running lane's fuel; true when it was out, so a backward jump
 /// takes `safepoint_at`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn script_fuel_out(cx: *mut LaneContext) -> bool {
     // SAFETY: the run's context, which only this thread touches.
     unsafe {
@@ -222,7 +222,7 @@ pub(super) fn script_fuel_out(cx: *mut LaneContext) -> bool {
 }
 
 /// The running lane's floor.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn floor_in_lane() -> &'static std::sync::atomic::AtomicUsize {
     // SAFETY: set for the whole of a lane run to its VM's interrupt state, which the VM
     // holds; only read while a lane runs.
@@ -231,7 +231,7 @@ pub(super) fn floor_in_lane() -> &'static std::sync::atomic::AtomicUsize {
 
 /// The current stack address.
 #[cfg(quench_lane_tail_calls)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn stack_pointer() -> usize {
     let sp: usize;
     // SAFETY: reads the stack pointer register; no memory, stack or flags.
@@ -258,7 +258,7 @@ pub(super) fn stack_pointer() -> usize {
 
 /// `below_floor` of a JavaScript record, whose context register carries the run's floor
 /// (`LaneContext::floor`) without the thread-local load.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn script_below_floor(cx: *mut LaneContext) -> bool {
     // SAFETY: the run's floor cell, which its VM holds for the whole run.
     stack_pointer() < unsafe { &*(*cx).floor }.load(std::sync::atomic::Ordering::Relaxed)
@@ -266,7 +266,7 @@ pub(super) fn script_below_floor(cx: *mut LaneContext) -> bool {
 
 /// After a lane allocation, a due collection raises the floor of the running lane, where
 /// one runs: a linked region's general frame polls the heap's own counters instead.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn note_allocation(vm: &Vm) {
     if vm.collection_due() {
         raise_collection_floor(vm);
@@ -297,7 +297,7 @@ fn raise_collection_floor(vm: &Vm) {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn this_in_lane(cx: *mut LaneContext, r: Registers) -> Option<Value> {
     let this = r.this();
     if !this.is_deleted() {
@@ -307,7 +307,7 @@ pub(super) unsafe fn this_in_lane(cx: *mut LaneContext, r: Registers) -> Option<
 }
 
 /// The running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn context_in_lane() -> *mut LaneContext {
     tls_lane_context().cast()
 }
@@ -315,7 +315,7 @@ pub(super) fn context_in_lane() -> *mut LaneContext {
 /// The handler's result that leaves the lane by `at` (`LaneExit::At`): the exit is stored in the running
 /// lane's context, which `exited` reads, and the result is the marker `EXIT_TAG` tags. The general path
 /// executes the record `at` names. A marker is consumed before another exit is made.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn exit(cx: *mut LaneContext, at: crate::compiled::LaneExit) -> Ip {
     // SAFETY: the running lane's context.
     unsafe { (*cx).exit = at };
@@ -323,7 +323,7 @@ pub(super) fn exit(cx: *mut LaneContext, at: crate::compiled::LaneExit) -> Ip {
 }
 
 /// The record a handler's result names, and whether the result leaves the lane there (`exit`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn exited(cx: *mut LaneContext, next: Ip) -> (Ip, bool) {
     if next.addr() & EXIT_TAG == 0 {
         return (next, false);
@@ -337,7 +337,7 @@ pub(super) fn exited(cx: *mut LaneContext, next: Ip) -> (Ip, bool) {
 
 
 /// The handler of the record at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn handler(ip: Ip) -> Handler {
     // SAFETY: a view is only run by the VM type whose handlers built it, and
     // every reachable record is initialized.
@@ -349,7 +349,7 @@ pub(super) fn handler(ip: Ip) -> Handler {
 /// bytes are its linear memory and carry no context: a Wasm op (`Traits::WASM_OPCODE`) or a
 /// JavaScript op Wasm lowering also emits (`Traits::WASM_LOWERED`, such as `br`'s `Jump`). A
 /// JavaScript view's bytes are the assertion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn row_context<const OP: u16>(view: *mut LaneContext) -> *mut LaneContext {
     use quench_runtime::bytecode::Traits;
     if const {
@@ -448,7 +448,7 @@ pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> RowShard {
 
 /// The value of register field `FIELD` of a record whose accumulator field
 /// is `ACC`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read<const ACC: u8, const FIELD: u8>(
     r: Registers,
     register: u16,
@@ -464,7 +464,7 @@ pub(super) fn read<const ACC: u8, const FIELD: u8>(
 }
 
 /// The record after `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn following(ip: Ip) -> Ip {
     // SAFETY: validation ends every function in a terminator, so a lane
     // instruction that falls through has a successor.

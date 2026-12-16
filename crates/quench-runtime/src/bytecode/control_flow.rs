@@ -66,18 +66,28 @@ pub(crate) struct Csr<K> {
     pub(crate) kinds: Vec<K>,
 }
 
-impl<K> Csr<K> {
-    /// The graph of `nodes` nodes whose edges are `(from, to, kind)`, grouped by `from`.
-    pub(crate) fn from_edges(nodes: usize, mut edges: Vec<(usize, usize, K)>) -> Self {
-        edges.sort_by_key(|&(from, _, _)| from);
+impl<K: Copy> Csr<K> {
+    /// Count each row, prefix-sum to its end, then fill backwards. This keeps
+    /// parallel edges in source order and leaves the row starts in place.
+    pub(crate) fn from_edges(nodes: usize, edges: Vec<(usize, usize, K)>) -> Self {
         let mut starts = vec![0; nodes + 1];
         for &(from, _, _) in &edges {
-            starts[from + 1] += 1;
+            starts[from] += 1;
         }
         for node in 0..nodes {
             starts[node + 1] += starts[node];
         }
-        let (targets, kinds) = edges.into_iter().map(|(_, to, kind)| (to, kind)).unzip();
+        let mut targets = vec![0; edges.len()];
+        let mut kinds = Vec::new();
+        if let Some(&(_, _, first)) = edges.first() {
+            kinds.resize(edges.len(), first);
+        }
+        for (from, to, kind) in edges.into_iter().rev() {
+            starts[from] -= 1;
+            let at = starts[from];
+            targets[at] = to;
+            kinds[at] = kind;
+        }
         Self {
             starts,
             targets,

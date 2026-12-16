@@ -6,7 +6,7 @@ use super::*;
 /// The case slot of `source` in a `switch` over the dense int labels `minimum..=maximum` (`count` slots). A value
 /// is its own label's slot where it is an int32 or an integral double in the run; every other value (a string,
 /// an object, a fraction) takes `count`, the default.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn int_case<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -30,7 +30,7 @@ pub(super) fn int_case<S: NumericStage, F: ArithFrame<S>>(
 /// The case slot of a `tagged` word the frame holds no int for: an int32's own value is its label's slot, and
 /// any other word is read as the double it holds (`int_case_double`). An int32 is its own value: the int32 tag
 /// alone decides, and no float work runs for it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn tagged_case_slot<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &F,
@@ -41,7 +41,7 @@ fn tagged_case_slot<S: NumericStage, F: ArithFrame<S>>(
     let miss = frame.miss();
     stage.choose_leaving(
         int_tag,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let value = stage.narrow(tagged);
             Some(int_slot(
@@ -52,14 +52,14 @@ fn tagged_case_slot<S: NumericStage, F: ArithFrame<S>>(
                 None,
             ))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| int_case_double(stage, tagged, (op.minimum, op.maximum), op.count, miss),
     )
 }
 
 /// The case slot of a tagged word read as a double: its own label's slot where it is integral and in the label run,
 /// else `count`. `None` where ToInt32 leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_case_double<S: NumericStage>(
     stage: &mut S,
     tagged: S::Word,
@@ -100,7 +100,7 @@ fn int_case_double<S: NumericStage>(
 
 /// The case slot of the int32 `value` among the labels from `minimum` to `maximum`: its offset
 /// from `minimum` inside them (and where `integral` holds, the operand being that int), else `count`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_slot<S: NumericStage>(
     stage: &mut S,
     value: S::Word,

@@ -73,7 +73,7 @@ pub struct DataViewWords<W> {
 
 /// The address of the element at `index` (an int32 word) of `view`, leaving at `miss` where the index is negative or the
 /// element of `width` bytes does not lie inside the view.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_address<S: Stage>(
     stage: &mut S,
     view: DataViewWords<S::Word>,
@@ -94,7 +94,7 @@ fn element_address<S: Stage>(
 }
 
 /// The unsigned word of the `width`-byte integer at `address`, in its stored byte order.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_unsigned<S: Stage>(stage: &mut S, address: S::Word, width: usize) -> S::Word {
     match width {
         1 => stage.load_u8(Region::Elements.mutable(), address, 0),
@@ -104,7 +104,7 @@ fn load_unsigned<S: Stage>(stage: &mut S, address: S::Word, width: usize) -> S::
 }
 
 /// `word`'s low `width` bytes reversed (a 2- or 4-byte word; a byte is its own order), by shifts and masks.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
     match width {
         HALF_WORD_BYTES => {
@@ -130,7 +130,7 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
 }
 
 /// The int32 word of `unsigned`, a `width`-byte value zero-extended, sign-extended from its top bit where the element is signed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::Word {
     let shift = INT32_BITS - u8::BITS * width as u32;
     let up = stage.mul_imm(unsigned, 1u64 << shift);
@@ -139,7 +139,7 @@ fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::W
 
 /// The Number at byte offset `index` of `view` for `element`, the bytes read in the order `little` names. A big-endian
 /// float leaves at `miss`; an offset the element does not fit inside leaves too.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn data_view_read<S: NumericStage>(
     stage: &mut S,
     view: DataViewWords<S::Word>,
@@ -168,7 +168,7 @@ pub fn data_view_read<S: NumericStage>(
 }
 
 /// The Number of the integer `element` at `address`, its bytes in the order `little` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn read_integer<S: NumericStage>(
     stage: &mut S,
     address: S::Word,
@@ -207,7 +207,7 @@ fn read_integer<S: NumericStage>(
 /// Stores the Number `number` at byte offset `index` of `view` as `element`, the bytes written in the order `little` names.
 /// A big-endian float, an offset the element does not fit inside, or a ToInt32 the stage cannot make leaves at `miss`, before
 /// any byte is written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn data_view_write<S: NumericStage>(
     stage: &mut S,
     view: DataViewWords<S::Word>,
@@ -239,7 +239,7 @@ pub fn data_view_write<S: NumericStage>(
 }
 
 /// Stores the ToInt32 of `number` as the `width`-byte integer at `address`, its bytes in the order `little` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn write_integer<S: NumericStage>(
     stage: &mut S,
     address: S::Word,

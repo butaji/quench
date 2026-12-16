@@ -40,7 +40,7 @@ pub(crate) const EMPTY: FieldCacheWords = FieldCacheWords {
 
 impl FieldCacheWords {
     /// The stored words of an entry with the values `receiver`, `holder`, `slot` and `holder_id`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn encode(receiver: u32, holder: u32, slot: u32, holder_id: u32) -> Self {
         Self {
             receiver: receiver ^ EMPTY.receiver,
@@ -51,7 +51,7 @@ impl FieldCacheWords {
     }
 
     /// The values a stored entry holds (`receiver`, `holder`, `slot`, `holder_id`), the inverse of `encode`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn decode(self) -> (u32, u32, u32, u32) {
         (
             self.receiver ^ EMPTY.receiver,
@@ -80,7 +80,7 @@ pub(crate) const LEAVES_MASK: u32 = u8::MAX as u32;
 pub(crate) const SLOT_MASK: u32 = u16::MAX as u32;
 
 /// The key of a receiver and holder pair: the receiver in the high word, the holder in the low.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn pair_key(receiver: u32, holder: u32) -> u64 {
     (u64::from(receiver) << u32::BITS) | u64::from(holder)
 }

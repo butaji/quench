@@ -4,12 +4,12 @@
 use crate::staged::op_kind::kind_types::{ElementReadFields, ElementWriteFields};
 use super::super::element_rows::{read_step, write_step};
 use crate::staged::op_kind::KindGroup;
-use super::super::steps::step_of;
+use super::super::heap::heap_step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 
 /// The dense element read `base[key]` into `destination` (`ElementRead`), run as its step: its word, `None` where it leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_element_read_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -29,7 +29,7 @@ pub(crate) fn step_element_read_of<S: NumericStage + crate::staged::ArenaStage, 
 }
 
 /// The dense element write `base[key] = value` (`ElementWrite`, not strict), run as its step: `None` where it leaves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_element_write_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -50,7 +50,7 @@ pub(crate) fn step_element_write_of<S: NumericStage + crate::staged::ArenaStage,
 }
 
 /// Whether the register `source` holds a direct array (`DirectArray`), run as its step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_direct_array_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -58,13 +58,13 @@ pub(crate) fn step_direct_array_of<KIND: KindGroup, S: NumericStage + crate::sta
 ) -> bool {
     let operation = Operation::DirectArray { source };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
 
 /// The length of the array `source` into `destination` (`ArrayLength`), run as its step: whether it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_array_length_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -76,13 +76,13 @@ pub(crate) fn step_array_length_of<KIND: KindGroup, S: NumericStage + crate::sta
         source,
     };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
 
 /// The length of the typed array `source` into `destination` (`TypedLength`), run as its step: whether it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_typed_length_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -94,13 +94,13 @@ pub(crate) fn step_typed_length_of<KIND: KindGroup, S: NumericStage + crate::sta
         source,
     };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
 
 /// Appends the word of `value` to the array `array` (`ArrayAppend`), run as its step: whether it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_array_append_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -109,7 +109,7 @@ pub(crate) fn step_array_append_of<KIND: KindGroup, S: NumericStage + crate::sta
 ) -> bool {
     let operation = Operation::ArrayAppend { array, value };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }

@@ -42,7 +42,7 @@ impl Activation {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frame_storage_bytes(&self) -> usize {
         match self.kind {
             ActivationKind::Native | ActivationKind::Script(_) => 0,
@@ -65,7 +65,7 @@ impl Activation {
 #[quench_macros::ext(ActivationOps2)]
 impl Activation {
     /// An activation of `kind` with no frame prefix: no callee, receiver or body, and no window yet.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of_parts(
         function: u32,
         call: Ip,
@@ -108,7 +108,7 @@ impl Activation {
     /// The address of this activation's first register: its prefix's WINDOW word without its
     /// mark (`HEAP_WINDOW`), which names the lane stack's values by default and any other
     /// register file (a generator's) alike.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn window_ptr(&self) -> *mut Value {
         (self.window & !HEAP_WINDOW) as *mut Value
     }
@@ -125,7 +125,7 @@ impl Activation {
     ///
     /// # Safety
     /// The window holds `len` initialized values, which nothing else writes while the slice lives.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn window(&self, len: usize) -> &[Value] {
         unsafe { std::slice::from_raw_parts(self.window_ptr(), len) }
     }
@@ -175,7 +175,7 @@ impl Completion {
     /// The completion of an activation a `new` made or not, of the caller's program or not,
     /// of a target whose return settles its call's promise or not. Only a plain call of the
     /// caller's program settles one (`script_call_settles_miss`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of(constructs: bool, cross: bool, settles: bool) -> Self {
         debug_assert!(
             !settles || !constructs && !cross,
@@ -192,7 +192,7 @@ impl Completion {
 
     /// Whether a `new` (or a `super(...)` the lane runs as one) made the activation, whose completion
     /// substitutes its receiver for a non-object result.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constructs(self) -> bool {
         matches!(
             self,
@@ -201,7 +201,7 @@ impl Completion {
     }
 
     /// Whether the activation runs a generator over its record's register file.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn is_generator(self) -> bool {
         matches!(
             self,
@@ -211,20 +211,20 @@ impl Completion {
 
     /// Whether a generator's step yields this realm's reused iterator result, which only the
     /// step's own reads observe: a delegate's step makes it fresh, as `Steps` returns it fresh.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn reuses_result(self) -> bool {
         matches!(self, Self::Generates | Self::StepReads(_))
     }
 
     /// Whether the activation runs over the register file of a heap record's frame, a
     /// generator's or a job's, which names its owner as its callee.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn is_windowed(self) -> bool {
         self.is_generator() || matches!(self, Self::ResumesJob | Self::AsyncRequest)
     }
 
     /// Whether the activation's return makes the caller's program the lane's again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn crosses(self) -> bool {
         matches!(self, Self::Cross | Self::CrossConstructs)
     }
@@ -232,7 +232,7 @@ impl Completion {
     /// Whether a header of this completion carries the completion side flag
     /// (`frame::COMPLETION_FLAG`): every completion past `Plain` and `Cross`, which a return
     /// completes by the header's side record rather than the plain pop.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn needs_completion_flag(self) -> bool {
         !matches!(self, Self::Plain | Self::Cross)
     }

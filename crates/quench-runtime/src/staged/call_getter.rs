@@ -87,7 +87,7 @@ pub type Val<S, G> = <<G as GetterCall<S>>::Answer as GetterAnswer<S>>::Value;
 
 /// The getter call of a read of `base` that met `getter`; `writes` where the read writes its
 /// register (a returning read completes only through the getter's activation).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(
     stage: &mut S,
     call: &mut G,
@@ -118,7 +118,7 @@ pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(
 /// What `getter` returns for a read of `base` where its call runs no guest code: a native's pure
 /// value, or a script getter's frameless read answer (memoized as `step_getter_call_of` does);
 /// `None` where only its call answers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(
     stage: &mut S,
     call: &mut G,
@@ -136,7 +136,7 @@ pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(
 
 /// A script getter's frameless read answer for `base` (`read_answer`), memoized for the receivers of
 /// its layout (`memoize`) once it answers; `None` where only its call answers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn memoized_read_answer<S: Stage, A: GetterAnswer<S>>(
     stage: &mut S,
     answers: &mut A,
@@ -152,7 +152,7 @@ fn memoized_read_answer<S: Stage, A: GetterAnswer<S>>(
 /// A script getter's call through the one call row (`invoke`): the getter is the callee, a function
 /// of the running program (`function`) whose identity the frame's plan holds, called on the base the
 /// read met (`Receiver::Base`) with no arguments, its value the read's register `result`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_getter_invoke_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

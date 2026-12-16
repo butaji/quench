@@ -243,7 +243,7 @@ unsafe fn nested_field_value_in_lane(
 ///
 /// # Safety
 /// As for `field_value_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn field_base_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -262,7 +262,7 @@ pub(super) unsafe fn field_base_in_lane(
 /// a nested read's step (`lane_field_value`), which no other record's site can be. A site
 /// whose name belongs to a class evaluated once (`PrivateClasses::unique_name`) answers from
 /// the receiver's shape alone, before the running function's scope is found.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn private_field_slot_at_in_lane(
     cx: *mut LaneContext,
     site: usize,
@@ -287,7 +287,7 @@ pub(super) fn private_field_slot_at_in_lane(
 
 /// One `GetField` step of `lane_field_value`: a private name's at its site, any other name's
 /// through the field caches (`lane_cached_field`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn field_step_in_lane(
     cx: *mut LaneContext,
     site: usize,

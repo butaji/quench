@@ -9,7 +9,7 @@ use quench_edge::ShapeId;
 
 /// A prototype-held read (`FieldPlan::Inherited`) of `owner`'s `object`: the receiver's exact
 /// shape and the holder its proof names, then the constant the holder held.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -38,7 +38,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The constant of a `Linked` inherited read: the receiver's prototype link must still be
 /// `expected_link` (checked on each read), and `constants` holds one value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn linked_constant<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,

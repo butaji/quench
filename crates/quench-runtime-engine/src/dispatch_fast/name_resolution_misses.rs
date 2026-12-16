@@ -45,7 +45,7 @@ pub(super) enum NameResolution {
 }
 
 /// The by-name load `kind` runs for (`LOAD_NAME`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn name_load_of(kind: u8) -> quench_runtime::staged::NameLoad {
     match kind {
         LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
@@ -56,7 +56,7 @@ fn name_load_of(kind: u8) -> quench_runtime::staged::NameLoad {
 
 /// The row a name resolved to one of the table cases runs from; `None` for a general name, which
 /// takes `load_name_general_miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn name_table_row(
     resolution: NameResolution,
     load: quench_runtime::staged::NameLoad,

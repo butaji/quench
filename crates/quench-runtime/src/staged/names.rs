@@ -104,7 +104,7 @@ use super::captures::CaptureKinds_;
 kind_group!(SpreadKinds_ = op_kind::kind_types::SpreadCall_, op_kind::kind_types::SuperCall_);
 
 /// Define `destination` with a callout's word and fact.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn defined<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -36,13 +36,13 @@ impl Why {
     pub(crate) const INSTALL: Self = Self(Rule::Install);
 
     /// The record quickens to the row fact `F` admits, which `proof` shows holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn quicken<F: quench_edge::Fact>(_proof: Proven<F>) -> Self {
         Self(Rule::Quicken)
     }
 
     /// The runtime's rule this rewrite is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn rule(self) -> Rule {
         self.0
     }

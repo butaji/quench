@@ -16,7 +16,7 @@ use crate::staged::{ArenaStage};
 /// whose store gate (`Stage::store_gate`) admitted the write: a packed slot takes the value's
 /// narrow form, a flat one the value (`store_slot`); `None` (leaving at `miss`) where its values are
 /// not plain or a packed slot cannot hold the value, nothing written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plain_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -47,7 +47,7 @@ fn plain_store<S: ArenaStage>(
 
 /// Whether a store may write without the barrier's gate: an ungated store needs only the
 /// immediate gate, a gated one the store barrier's (`Stage::store_gate`) for the object `id`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_open<S: Stage>(stage: &mut S, gated: bool, (id, value): (S::Word, S::Word)) -> S::Cond {
     if gated {
         stage.store_gate(StagedRecordSpace::Object, id, value)
@@ -57,7 +57,7 @@ fn store_open<S: Stage>(stage: &mut S, gated: bool, (id, value): (S::Word, S::Wo
 }
 
 /// Guards that the record at `record` has the `shape` a store's proof named.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn proven_shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -80,7 +80,7 @@ fn proven_shape_matches<S: ArenaStage>(
 /// shape: a slot of another shape may not admit the value, and an ungated write there would leave
 /// its slot type unjoined (`ValueArena::note_slot_class`) under code that trusts it. A gated store
 /// passes `None`: the gate is the barrier's alone (`Stage::store_gate`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
     entries: S::Word,
@@ -92,7 +92,7 @@ pub(crate) fn site_store<S: ArenaStage>(
     BoundSites::bind_own(stage, entries, miss)?.own_store(
         object,
         offset,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, id, record, slot| {
             if let Some(shape) = proven {
                 proven_shape_matches(stage, record, shape, miss)?;
@@ -111,7 +111,7 @@ pub(crate) fn site_store<S: ArenaStage>(
 /// either table is absent or the word is no direct object, nothing written. Whether the program
 /// may store in place at all (a specialized run, no method cache naming the field) is the
 /// caller's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn entry_backing<S: Stage>(
     stage: &mut S,

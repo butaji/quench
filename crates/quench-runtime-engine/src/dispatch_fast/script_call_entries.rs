@@ -83,7 +83,7 @@ impl Vm {
     /// the entry it names when that holds `callee`'s target, which skips the set's hash, else
     /// the set's, which the hint names from then on. A cache that grew or another callee only
     /// costs the hash again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn linked_script_call_entry(
         &mut self,
         callee: Value,
@@ -138,7 +138,7 @@ impl Vm {
     /// The site record of `link` notes entry `index`'s callee (`Vm::note_site_callee`) in every mode.
     /// A polymorphic site's steady state re-notes the callees it alternates between: one compare of
     /// `LaneStack::linked` finds them noted, as the interpreter's own link test costs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_linked_callee(&self, link: &std::cell::Cell<u16>, index: usize) {
         let address = std::ptr::from_ref(link).addr();
         // SAFETY: the caller resolved `index` within the cache.
@@ -171,7 +171,7 @@ impl Vm {
 
     /// `script_call_entry` of a callee of another program than the running one, whose
     /// targets `LaneStack::resolved.cross_targets` holds (`script_call_cross_miss`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cross_call_index(&self, callee: Value) -> Option<usize> {
         let set = self.lane_stack.resolved.cross_targets.set(callee)?;
         // The set's two ways, tested in turn, as `script_call_index` does.
@@ -184,7 +184,7 @@ impl Vm {
 
     /// Whether `LaneStack::resolved.cross_targets` entry `index` holds `callee`'s target for this
     /// generation, for a caller in another program than the callee's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cross_call_holds(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
             .resolved
@@ -199,7 +199,7 @@ impl Vm {
     /// `cross_call_entry` for the call record whose hint is `link` (`LaneInstruction::call_link`),
     /// as `linked_script_call_entry` is for the running program's targets: the entry the hint
     /// names when it holds `callee`'s target, else the set's, which the hint names from then on.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn linked_cross_call_entry(
         &self,
         callee: Value,
@@ -225,7 +225,7 @@ impl Vm {
     }
 
     /// `cross_call_index`'s entry, in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.cross_call_index(callee)
             .map(|index| &self.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget)

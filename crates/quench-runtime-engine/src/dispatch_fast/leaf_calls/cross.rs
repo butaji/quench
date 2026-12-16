@@ -8,7 +8,7 @@ use super::*;
 /// (`Completion::Cross`). `None`, which changes nothing, for a call the leaf form does not
 /// make (more values than `FIXED_ARGUMENT_COPIES` or past the parameters, a receiver whose
 /// binding reads the heap, no room, a call returning its completion, refused cached calls).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn cross_leaf_call_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -41,7 +41,7 @@ pub(crate) fn cross_leaf_call_in_lane(
 /// lane stack's top, its leaf record entered as a crossing activation, then the target's program
 /// entered.
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_cross_leaf_in_lane(
     cx: *mut LaneContext,
     r: Registers,

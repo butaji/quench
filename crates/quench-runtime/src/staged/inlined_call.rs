@@ -30,7 +30,7 @@ pub struct InlinedFrame {
 /// binds itself (a direct object), the passed values move to the window's first registers and
 /// the rest of its entry fill starts `undefined`. Any other call leaves at `miss` before any
 /// effect.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_inlined_call_of<S: Stage>(
     stage: &mut S,
     words: InlinedCallWords<S::Word>,

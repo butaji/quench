@@ -6,7 +6,7 @@ use super::*;
 /// the arguments the plan's parameters name. A plan holds while its callee's layout and
 /// `prototype` do: the receiver's template is derived from those alone, and the epoch keeps
 /// the adds it planned free of setters. Apart from the planning, whose frame is larger.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn planned_construction_in_lane(
     vm: &mut Vm,
     callee: Value,
@@ -19,7 +19,7 @@ pub(crate) fn planned_construction_in_lane(
 /// `planned_construction_in_lane` of a plan of passed fields that fit the inline slots, where it
 /// calls nothing out of line (`Heap::alloc_planned_inline_quick`); `None`, before any effect,
 /// for anything else, which `planned_construction_in_lane` makes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn planned_inline_quick_in_lane(
     vm: &mut Vm,
     callee: Value,
@@ -31,7 +31,7 @@ pub(crate) fn planned_inline_quick_in_lane(
 
 /// `planned_inline_quick_in_lane` from the parameters' values `argument` gives: any construction
 /// site's quick case, a lane record's or a lane body's (`body_calls::constructed_in_place`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn planned_inline_quick(
     vm: &mut Vm,
     callee: Value,
@@ -59,7 +59,7 @@ pub(crate) fn planned_inline_quick(
 }
 
 /// `planned_construction_in_lane` from the parameters' values `argument` gives.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn planned_construction(
     vm: &mut Vm,
     callee: Value,
@@ -130,7 +130,7 @@ fn defaulted_construction_in_lane(
 
 /// A construction's parameter `k` as a plain activation sees it: argument `k`, or undefined
 /// when not passed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn construct_argument_in_lane(
     r: Registers,
     i: &LaneInstruction,

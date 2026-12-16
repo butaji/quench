@@ -30,7 +30,7 @@ pub enum ConcreteString<'a> {
 #[cfg(not(stencil_build))]
 impl ConcreteString<'_> {
     /// This string's units as the words a row reads, or `None` where a record read leaves.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn flat(self) -> Option<FlatString<u64>> {
         match self {
             Self::Record { mut stage, value } => flat_string(&mut stage, value.to_bits(), ()),
@@ -56,12 +56,12 @@ concrete_projection!(
     /// The interpreter's `string_char_code_at` of `string` at `index`; `None` where the row leaves,
     /// which the caller answers through the native.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option<Value> => char_code_at_of, direct
 );
 
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn char_code_at_of(string: ConcreteString<'_>, index: Value) -> Option<Value> {
     let string = string.flat()?;
     let mut stage = Concrete::new();
@@ -80,7 +80,7 @@ concrete_projection!(
     /// The interpreter's `string_char_at` of `string` at `index`, from the table of one-unit strings
     /// at `table`; `None` where the row leaves.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_char_at(
         string: ConcreteString<'_>,
         table: *const Value,
@@ -89,7 +89,7 @@ concrete_projection!(
 );
 
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn char_at_of(string: ConcreteString<'_>, table: *const Value, index: Value) -> Option<Value> {
     let string = string.flat()?;
     let mut stage = Concrete::new();
@@ -107,7 +107,7 @@ fn char_at_of(string: ConcreteString<'_>, table: *const Value, index: Value) -> 
 
 /// `relative_index_row` on `Concrete`: the position `index` names in a run of `length`, or `None`.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn relative_index(index: i64, length: usize, from_end: bool) -> Option<usize> {
     let mut stage = Concrete::new();
     let (inside, position) = relative_index_row(&mut stage, index as u64, length as u64, from_end);
@@ -116,7 +116,7 @@ pub(crate) fn relative_index(index: i64, length: usize, from_end: bool) -> Optio
 
 /// `code_point_units_row` on `Concrete`: `point`'s units pushed to `units`.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn push_code_point_units(units: &mut Vec<u16>, point: u32) {
     let mut stage = Concrete::new();
     let packed = code_point_units_row(&mut stage, u64::from(point));
@@ -146,7 +146,7 @@ pub(crate) fn code_point_at(units: Units<'_>, index: usize) -> Option<u32> {
 /// The code unit `String.fromCharCode` stores for an argument whose ToNumber is `number`: its
 /// ToUint16, the low sixteen bits of the number's integer part (`value::number_to_u32`).
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn from_char_code_unit(number: f64) -> u16 {
     crate::value::number_to_u32(number) as u16
 }

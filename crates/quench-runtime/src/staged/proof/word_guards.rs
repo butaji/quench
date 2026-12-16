@@ -6,7 +6,7 @@ use super::*;
 #[cfg(not(stencil_build))]
 impl Proved<u64, tag::Int32> {
     /// `guard` at the interpreter's stage: a tagged value's int32; `None` where it holds none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
             &mut super::super::Concrete::new(),
@@ -37,7 +37,7 @@ impl Proved<u64, tag::Int32> {
     /// `guard` of two tagged words in one test: their high dwords are both exactly the int tag's
     /// (an int word's payload is 32 bits), tested as `(x ^ tag) | (y ^ tag)` shifted, for a row
     /// that takes both operands as int32s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn guard_pair(x: u64, y: u64, _edge: &FactEdge<'_>) -> Option<(Self, Self)> {
         let tag = super::super::value::INT_TAG_WORD;
         (((x ^ tag) | (y ^ tag)) >> u32::BITS == 0).then(|| {
@@ -50,7 +50,7 @@ impl Proved<u64, tag::Int32> {
     /// The int32 a proved binary64 is exactly, by the projection's own truncation `truncate` (a
     /// stencil's `cvttsd2si`): its value converted back has the same bits (no fraction, no -0, in
     /// range). The round trip is the test, so any `truncate` gives a sound answer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn exact_by(
         number: Float64<u64>,
         truncate: impl FnOnce(f64) -> i32,
@@ -61,7 +61,7 @@ impl Proved<u64, tag::Int32> {
             .then_some(Proved::new_proved(u64::from(int as u32)))
     }
     /// ToInt32 of a proved binary64 whose truncation is exact (`value::exact_uint32`), else `None`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn exact_truncation(number: Float64<u64>, _edge: &FactEdge<'_>) -> Option<Self> {
         crate::value::exact_uint32(f64::from_bits(number.word()))
             .map(|uint32| Proved::new_proved(u64::from(uint32)))
@@ -71,7 +71,7 @@ impl Proved<u64, tag::Int32> {
 #[cfg(not(stencil_build))]
 impl Proved<u64, tag::Float64> {
     /// `guard` at the interpreter's stage: a tagged value's Number; `None` where it is none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
             &mut super::super::Concrete::new(),

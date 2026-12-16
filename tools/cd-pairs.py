@@ -16,13 +16,15 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_assign", "vector_init")
+CAPACITY = ("vector_assign", "vector_init", "vector_method")
+VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_increment", *CAPACITY)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in ("vector_assign", "vector_init"):
-        return [(args, f"{10 * int(count)}\n") for args, count in cases("vector_storage", full)]
+    if stem in CAPACITY or stem == "vector_increment":
+        scale = 2 if stem == "vector_increment" else 10
+        return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
     if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
@@ -197,8 +199,10 @@ def verify_vector(q, work, images, stem):
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]
-        if stem in ("vector_assign", "vector_init"):
+        if stem in CAPACITY:
             values = [("shift", 1, 13), ("double", 2, 31)]
+        if stem == "vector_increment":
+            values = [("shift", 1, 13), ("step", 5, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
         if stem == "vector_own":
@@ -207,8 +211,14 @@ def verify_vector(q, work, images, stem):
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem in ("vector_assign", "vector_init"):
+            if stem in CAPACITY:
                 text = source.replace("(10)", f"({10 * own})")
+            elif stem == "vector_increment":
+                # cases() already counts two per iteration. Keep the mean
+                # equal to own while exercising distinct initial and step values.
+                delta = 2 if case == "step" else 0
+                text = source.replace("last_idx = 1", f"last_idx = {own + delta}")
+                text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"
                 text = source.replace(f"storage = {missing}", "storage = 7") if not own else source

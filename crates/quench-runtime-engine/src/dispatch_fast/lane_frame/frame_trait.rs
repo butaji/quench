@@ -23,7 +23,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     /// A rest view's read from the values the running function kept (`kept_values`): a keeping
     /// activation's past its registers, or a frame's `original_arguments`, read in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn rest_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -34,43 +34,43 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_rest_view(_stage, get, fixed, key)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.read_value(register).to_bits()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, fact: Self::Fact) {
         self.frame_write(_stage, register, value, fact)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         self.frame_this(_stage)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this_value(&mut self, stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         let this = self.this(stage);
         (this != Value::DELETED.to_bits()).then_some((this, Boxing::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         self.registers.set(destination, Value::from_bits(this));
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, Self::Fact) {
         (constant.value.to_bits(), Boxing::Value)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         self.frame_truthiness(_stage, register)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
         self.frame_branch(_stage, condition)
     }
@@ -80,7 +80,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         LaneControl::Edge(Edge::Target)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn branch_table(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -90,14 +90,14 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_branch_table(_stage, index, entries)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, Boxing) {
         (Value::boolean(condition).to_bits(), Boxing::Value)
     }
 
     /// The local `slot` of the running activation: its window's where the run holds one
     /// (`window`), else the frame's. An uninitialized binding (the deleted marker) is the row's miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -109,7 +109,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     /// The VM's `is_object_like` of `word` (`object_like_in_lane`): any object kind, which a direct
     /// record test does not all prove.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
         let host = self.host?;
         // SAFETY: the test was made for the lane context this frame runs in.
@@ -119,7 +119,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// Writes local `slot` of the running activation, its window's where the run holds one (`window`).
     /// The window's environment is young (`window_environment`) or remembered, so a plain local
     /// needs no barrier: no collection runs in the lane.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_index(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -130,7 +130,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_case_index(_stage, source, start, count)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn iterator_push(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -140,14 +140,14 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_iterator_push(_stage, iterator, done)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn iterator_pop(&mut self, _stage: &mut Concrete<Arenas>) -> Option<()> {
         let cleanups = self.cleanups?;
         // SAFETY: as `iterator_push`.
         unsafe { iterator_pop_in_lane(cleanups.context) }.then_some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -169,13 +169,13 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.edge_count()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.frame_for_in_valid_flags(_stage)
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn type_of(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -187,7 +187,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn typeof_string(&mut self, _stage: &mut Concrete<Arenas>, name: u64) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: as `type_of`.
@@ -195,7 +195,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     /// SetFunctionName of `function` (`set_function_name_in_lane`), for a naming row.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set_function_name(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -211,7 +211,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// A row builds its frame anew, with every capability field set: where a call took its address, every field was
     /// stored before the row's first test (a fused loop step's `i++`, back edge and test ran 190 stores of 220
     /// instructions). The call runs over a copy instead, made and written back on its own cold path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn out_of_line<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
         // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
         // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
@@ -223,12 +223,12 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn instance_of(&mut self, _stage: &mut Concrete<Arenas>, value: u64, constructor: u64) -> Option<bool> {
         self.frame_instance_of(_stage, value, constructor)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn callee_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         let cx = self.callee?;
         // SAFETY: the running lane's context, live for the row's step.
@@ -238,7 +238,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn capture_slot(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -249,7 +249,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_capture_slot(_stage, depth, slot, root)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_capture(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -265,7 +265,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     /// The row of a raw return (`returns_raw_row`) holds the Wasm completion it hands its word to.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn returns_raw(&self) -> bool {
         self.wasm_return.is_some()
     }
@@ -274,7 +274,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// the word is the returned value where no tag claims it. The resumption
     /// is handed to `generated_row` (`LaneControl::Resumed`). A tag-claimed word, or no Wasm activation to
     /// return to, leaves the row to its miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn return_raw(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<LaneControl> {
         self.frame_return_raw(stage, register)
     }
@@ -282,7 +282,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// A `Return` record's value completes its activation in the lane (`return_record_in_lane`) at the
     /// record's leaf form; `None` for a record that is no `Return` of the family (`return_form`), or a
     /// completion the lane's rules decline, which leaves the record to its miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ret(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<LaneControl> {
         self.frame_ret(_stage, register)
     }
@@ -291,7 +291,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
 /// The allocations of a superinstruction pair (`step_out_of_line`); a literal row's are its own frame's
 /// (`LiteralFrame`).
 impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> for LaneFrame<ACC> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn allocate_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -303,7 +303,7 @@ impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> fo
     }
 
     /// The VM's definition into a literal's fresh hole (`define_element_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn define_element(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -319,7 +319,7 @@ impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> fo
 
 impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn protocol(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -330,7 +330,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
     }
     /// An environment slot or clone by the lane's own steps (`frame_local_step`), out of line as every host
     /// step is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn local_step(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -341,7 +341,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
     }
 
     /// The next key of a listed for-in snapshot (`listed_for_in_next`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn for_in_next(&mut self, stage: &mut Concrete<Arenas>, state: Register) -> Option<(u64, Boxing)> {
         let state = Value::from_bits(self.read(stage, state));
         // SAFETY: the running lane's context, live for the row's step.
@@ -349,7 +349,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
             .map(|key| (key.to_bits(), Boxing::Value))
     }
     /// ToPropertyKey of a primitive (`primitive_property_key`); an object's conversion is the general step's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn property_key(&mut self, stage: &mut Concrete<Arenas>, source: Register) -> Option<(u64, Boxing)> {
         let value = Value::from_bits(self.read(stage, source));
         // SAFETY: the running lane's context, live for the row's step.
@@ -359,12 +359,12 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
 }
 
 impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         self.frame_environment(_stage)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn environment_write(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -375,7 +375,7 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         self.frame_environment_write(_stage, slot, value, initialize)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn arguments_length(&mut self, _stage: &mut Concrete<Arenas>, slot: u16) -> Option<(u64, Boxing)> {
         let (cx, flag) = self.arguments?;
         // SAFETY: the running lane's context, live for the row's step.
@@ -385,21 +385,21 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
 
     /// The kept value at `index` of a keeping activation's `arguments` binding in local `slot`: the
     /// value after the running function's registers (`kept`), in range of the activation's count.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn argument(&mut self, _stage: &mut Concrete<Arenas>, slot: u16, index: u64) -> Option<(u64, Boxing)> {
         self.frame_argument(_stage, slot, index)
     }
 
     /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
     /// read passes on, the object it makes at its last read, or a frame's binding as the Vm reads it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn arguments_binding(&mut self, _stage: &mut Concrete<Arenas>, slot: u16) -> Option<(u64, Boxing)> {
         self.frame_arguments_binding(_stage, slot)
     }
 
     /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
     /// receiver are written by the callout, which finds the binding the scope holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn scoped_name(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -411,13 +411,13 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: Atom, value: u64) -> Option<()> {
         self.frame_scoped_store(_stage, atom, value)
     }
 
     /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn scoped_local_store(&mut self, _stage: &mut Concrete<Arenas>, slot: u16, value: u64) -> Option<()> {
         self.frame_scoped_local_store(_stage, slot, value)
     }

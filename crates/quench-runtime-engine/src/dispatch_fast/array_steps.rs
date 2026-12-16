@@ -24,7 +24,7 @@ pub(crate) use quench_runtime::vm::engine_types::LaneArrayStep;
 /// An array callback method's callback and `thisArg` among the values it was passed; a
 /// reducer's second value is its initial accumulator, and its callback's `thisArg` is
 /// `undefined`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_callback_arguments(native: Native, args: &[Value]) -> Option<(Value, Value)> {
     let this_arg = if step_rules::takes_accumulator(Kind::of(native)) {
         None
@@ -38,7 +38,7 @@ fn array_callback_arguments(native: Native, args: &[Value]) -> Option<(Value, Va
 /// from the call record `ip`, passed its values (`array_callback_argument_count`),
 /// completing as `completion` says: its shape and entry (`PreparedShape`). `None` for a
 /// callback no lane call activates.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_callback_activation_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -77,7 +77,7 @@ fn array_callback_activation_in_lane(
 /// first, skips the set's hash. The record's `call_link` stays its own callee's, which a lane
 /// body reads (`site_targets_in_lane`); a read memo the slot named once is another site's or
 /// this one's, as `site_read_memo` tells.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn callback_target_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -111,7 +111,7 @@ fn callback_target_in_lane(
 
 /// Whether a target of the running program activates in the lane from a path besides a
 /// plain call (`script_target_in_in_lane`): not a frame, an environment or a settling one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admits_activation_in_lane(target: &ScriptCallTarget) -> bool {
     !matches!(
         target.entry,
@@ -188,7 +188,7 @@ fn push_first_step_in_lane(
 
 /// `begin_array_iteration_in_lane`'s setup: the iteration, with a reducer's accumulator, and
 /// its callback's activation. `None` where the lane leaves the call to the native.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_iteration_setup_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -242,14 +242,14 @@ fn seed_reducer_result(
 
 /// The present element at `index` of `receiver`'s dense storage: an own data property,
 /// which HasProperty finds and Get reads observing nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn dense_element_in_lane(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
     step_rules::present(vm.heap_reads().array_element_at(receiver, index)?)
 }
 
 /// `apply_array_step_in_lane` of the innermost entry `step` already holds, so the in-place step
 /// does not look the entry up again: the step applied to the callback's `mapped`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn apply_step_value_in_lane(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -> Option<Value> {
     let effect = vm.iteration_effect(&mut step.iteration, step.index, step.element, mapped);
     let applied = vm.apply_fresh_effect(&mut step.iteration, effect);
@@ -261,7 +261,7 @@ fn apply_step_value_in_lane(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value
 /// the call completes with the method's value; else the rest of its loop on the native's
 /// path from the caller's frame (`Vm::array_iteration_run`), which reads holes and anything
 /// else generically.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn resume_array_iteration_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -278,7 +278,7 @@ fn resume_array_iteration_in_lane(
 /// the lane continues at the next record, or, for a lane body's call (`to_body`), the nested
 /// run the body made ends with the value in the call's register, as a body's callee's return
 /// ends it (`body_calls::ends_run`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn array_complete_in_lane(
     cx: *mut LaneContext,
     ip: Ip,

@@ -4,7 +4,7 @@
 //! that stage's rows and stays `#[inline(always)]`.
 
 /// ToBoolean of the Number whose IEEE double bits are `bits`: the one definition of `number_truthy` at f64.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn number_truthy_bits(bits: u64) -> bool {
     crate::vm::operations::number_truthiness(&mut crate::vm::operations::NumberF64Stage, f64::from_bits(bits))
 }
@@ -26,7 +26,7 @@ macro_rules! word_stage_ops {
         fn eq(&mut self, a: u64, b: u64) -> bool {
             a == b
         }
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn sar32_imm(&mut self, a: u64, shift: u32) -> u64 {
             u64::from(((a as u32 as i32) >> shift) as u32)
         }
@@ -38,7 +38,7 @@ macro_rules! word_stage_ops {
         fn select(&mut self, cond: bool, then: u64, otherwise: u64) -> u64 {
             if cond { then } else { otherwise }
         }
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn not(&mut self, cond: bool) -> bool {
             !cond
         }
@@ -50,7 +50,7 @@ macro_rules! word_stage_ops {
         fn pick(&mut self, cond: bool, then: bool, otherwise: bool) -> bool {
             if cond { then } else { otherwise }
         }
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn number_truthy(&mut self, bits: u64) -> bool {
             crate::staged::word_ops::number_truthy_bits(bits)
         }
@@ -58,7 +58,7 @@ macro_rules! word_stage_ops {
         fn constant(&mut self, bits: u64) -> u64 {
             bits
         }
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn load_table(&mut self, at: Access, address: u64) -> u64 {
             self.load_u64(at, address, 0)
         }
@@ -66,7 +66,7 @@ macro_rules! word_stage_ops {
         fn f64_from_bits(&mut self, bits: u64) -> u64 {
             bits
         }
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn choose(
             &mut self,
             cond: bool,
@@ -77,7 +77,7 @@ macro_rules! word_stage_ops {
         }
         /// The branch `cond` takes, its leaving kept as its `None`: a default `Cell` flag and closure
         /// frame would cost each staged `pop()` a call, which a stencil may not make.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn choose_leaving(
             &mut self,
             cond: bool,

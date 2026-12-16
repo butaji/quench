@@ -23,7 +23,7 @@ pub trait ArenaStage: Stage {
     /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
     /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
     /// specializer emits it; a stage that knows its words loops.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn walk_prototypes(
         &mut self,
         object: Self::Word,
@@ -58,7 +58,7 @@ pub struct Id<W, F: Family> {
 impl<W: Copy, F: Family> Id<W, F> {
     /// The address of the record this id names: the family's table base plus the index times the
     /// stride. The one place a staged id becomes an address.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
         let offset = stage.mul_imm(self.index(), F::STRIDE);
         let base = family_base::<S, F>(stage);
@@ -72,7 +72,7 @@ impl<W: Copy, F: Family> Id<W, F> {
 }
 
 /// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
     stage.table(F::TABLE, Resolve(()))
 }
@@ -93,21 +93,21 @@ impl<F: Family> IdField<F> {
 }
 
 /// The id the field `field` of the record at `record` holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn load_id<S: Stage, F: Family>(stage: &mut S, at: Access, record: S::Word, field: IdField<F>) -> Id<S::Word, F> {
     Id { index: stage.load_u32(at, record, field.offset), family: PhantomData }
 }
 
 /// The id a word's low half holds, where an edge has proved the word names one of family `F` (an
 /// untagged payload word, a tagged environment storage once its tag is tested).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn id_of_bits<S: Stage, F: Family>(stage: &mut S, bits: S::Word) -> Id<S::Word, F> {
     Id { index: stage.and_imm(bits, u64::from(u32::MAX)), family: PhantomData }
 }
 
 /// An id made from an index the stage computed (an id read from an image word or a frame
 /// column), where the producer states the family.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn id_of_index<W, F: Family>(index: W) -> Id<W, F> {
     Id { index, family: PhantomData }
 }

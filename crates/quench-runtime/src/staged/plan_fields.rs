@@ -21,7 +21,7 @@ pub enum FieldClass {
 
 /// The value of one field. `class`, `fallback` and `operator` are per-site operands; `argument` fetches the
 /// parameter's value only on the arms that read it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn field_value<S: NumericStage>(
     stage: &mut S,
     class: FieldClass,
@@ -59,7 +59,7 @@ pub fn field_value<S: NumericStage>(
 
 /// The value of a computed field: the Number operator `operator` over the field's argument and its constant
 /// (`numeric::binary64_value`). The stencil build has no Number operators, so it leaves the field to its miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn computed_value<S: NumericStage>(
     stage: &mut S,
     operator: u64,
@@ -90,7 +90,7 @@ mod tests {
             class,
             Value::number(2.5).to_bits(),
             0,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| stage.constant(passed.to_bits()),
             (),
         )

@@ -7,7 +7,7 @@ use super::*;
 ///
 /// # Safety
 /// As for `field_value_in_lane`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn single_field_base_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -31,7 +31,7 @@ pub(super) unsafe fn single_field_base_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn fixed_this_in_lane(cx: *mut LaneContext, r: Registers) -> Option<Value> {
     let this = r.this();
     if !this.is_deleted() {
@@ -48,7 +48,7 @@ pub(super) unsafe fn fixed_this_in_lane(cx: *mut LaneContext, r: Registers) -> O
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn held_this_in_lane(_cx: *mut LaneContext, r: Registers) -> Value {
     r.this()
 }
@@ -58,7 +58,7 @@ pub(super) unsafe fn held_this_in_lane(_cx: *mut LaneContext, r: Registers) -> V
 ///
 /// # Safety
 /// As for `single_field_base_in_lane`; the record's base is `this` exactly when `THIS`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn known_field_base_in_lane<const THIS: bool>(
     cx: *mut LaneContext,
     r: Registers,

@@ -58,14 +58,14 @@ pub trait Frame<S: Stage> {
 
     /// `register` holds a value of type `ty` along `edge` of the jump the running step ends in:
     /// a frame that keeps type facts narrows them for that edge's successor.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn refine(&mut self, _register: Register, _ty: Type, _edge: Edge) {}
 
     /// `register`'s word in the representation its fact names; tagged where it is tagged.
     fn read(&mut self, stage: &mut S, register: Register) -> S::Word;
 
     /// `register`'s tagged word (`Value::to_bits`), boxing an unboxed representation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn tagged(&mut self, stage: &mut S, register: Register) -> S::Word {
         self.read(stage, register)
     }
@@ -75,14 +75,14 @@ pub trait Frame<S: Stage> {
 
     /// The fact a register's *tagged* word carries: a local holds the word `tagged` boxes, not
     /// the source's unboxed view, so a kept store's result is canonical where the stage can say.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn tagged_fact(&self, register: Register) -> Self::Fact {
         self.fact(register)
     }
 
     /// Copy `source` into `destination` with its value and every fact derived from it; the
     /// word copied.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn move_register(&mut self, stage: &mut S, destination: Register, source: Register) -> S::Word {
         let fact = self.fact(source);
         let value = self.read(stage, source);
@@ -168,7 +168,7 @@ pub trait Frame<S: Stage> {
     }
 
     /// Continue where no interrupt is requested; `None` leaves at the frame's miss edge.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn safepoint(&mut self, _stage: &mut S, _proof: S::Proof) -> Option<()> {
         Some(())
     }
@@ -275,7 +275,7 @@ pub trait Frame<S: Stage> {
     /// Runs `call_out`, an out-of-line step a row's words leave to the host, over the frame. A frame a row builds
     /// anew (the lane's) overrides it to run the call over a copy it writes back, so no call takes the frame's
     /// address: its fields stay values, and the optimizer drops the ones the row's own path never reads.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn out_of_line<R>(&mut self, call_out: impl FnOnce(&mut Self) -> R) -> R {
         call_out(self)
     }
@@ -390,7 +390,7 @@ pub trait Frame<S: Stage> {
     fn truthiness(&mut self, stage: &mut S, register: Register) -> Option<S::Cond>;
 
     /// Truthiness of `register` under `rule`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truthiness_under(
         &mut self,
         stage: &mut S,
@@ -453,7 +453,7 @@ pub trait Frame<S: Stage> {
     }
 
     /// Copy `source` into local slot `slot` with every fact it carries (`move_register`'s, into a slot): the word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn copy_to_local(
         &mut self,
         stage: &mut S,

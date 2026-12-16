@@ -43,7 +43,7 @@ impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
     type Target = ScriptCallTarget;
     type Value = Value;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn kind(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> GetterKind {
         match unsafe { vm(self.cx) }.function_record(getter).map(FunctionRecord::kind) {
             Some(FunctionKind::Native(_)) => GetterKind::Native,
@@ -51,18 +51,18 @@ impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn target(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> Option<ScriptCallTarget> {
         script_target_in_lane(self.cx, getter)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn pure_native(&mut self, _: &mut Concrete<Arenas>, getter: Value, base: Value) -> Option<Value> {
         unsafe { vm(self.cx) }.pure_native_getter_value(getter, base)
     }
 
     /// Where a read answers the call (`CallEntry::answered_by_read`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read_answer(
         &mut self,
         _: &mut Concrete<Arenas>,
@@ -94,7 +94,7 @@ impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
     /// Memoizes at the site's accessor entry the forward that proves `base` what the getter
     /// returns for receivers of its layout (`Vm::memoize_getter_answer`, `getter_forward`); a
     /// capture read (`() => binding`) has none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn memoize(&mut self, _: &mut Concrete<Arenas>, target: &ScriptCallTarget, getter: Value, base: Value) {
         let site = match self.memo {
             _ if target.entry == CallEntry::ReadsCapture => return,
@@ -112,7 +112,7 @@ impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
 ///
 /// # Safety
 /// `target` is a cached target of the running program.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn constant_body_value(target: &ScriptCallTarget) -> Option<Value> {
     if !target.entry.activates() {
         return None;
@@ -171,19 +171,19 @@ impl<'a> GetterCall<Concrete<Arenas>> for LaneGetter<'a> {
     }
 
     /// The registers are the context's again: the answer's read may have made the activations frames.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn answer(&mut self, _: &mut Concrete<Arenas>, value: Value) -> Self::Out {
         let r = unsafe { (*self.answer.cx).registers };
         r.set(Register::from_raw(self.i.a), value);
         Ok((r, following(self.ip)))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_native(&mut self, _: &mut Concrete<Arenas>, getter: Value, base: Value) -> Self::Out {
         call_native_getter(self.answer.cx, self.ip, self.i, getter, base)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call(
         &mut self,
         _: &mut Concrete<Arenas>,
@@ -263,7 +263,7 @@ pub(crate) enum GetterStep {
 /// register takes in place (a returning read completes its activation, which only the call
 /// does), or the getter, which a lane allowed script calls reads or calls as
 /// `getter_activation_in_lane` would. A nested read, and any base no entry proves, is `Miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lane_getter_step(
     cx: *mut LaneContext,
     r: Registers,
@@ -296,7 +296,7 @@ pub(crate) fn lane_getter_step(
 /// A script getter's call through the one call row (`step_getter_invoke_of`, getters-as-calls.md) over
 /// the read's frame (`lane_frame::getter_frame`): `target` the read resolved, `base` bound as any call's
 /// receiver. `None`, which changes nothing, for a call that is not plain: the kept activation takes it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn invoke_getter(
     cx: *mut LaneContext,
     r: Registers,
@@ -327,7 +327,7 @@ pub(crate) fn invoke_getter(
 ///
 /// # Safety
 /// As `plain_call_activation`, `record` the read record at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn getter_activation(
     cx: *mut LaneContext,
     r: Registers,

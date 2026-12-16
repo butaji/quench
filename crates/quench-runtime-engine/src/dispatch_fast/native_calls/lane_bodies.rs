@@ -15,7 +15,7 @@ pub(super) struct SteadyLane<'a, const ROW: u8> {
 impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for SteadyLane<'_, ROW>
 {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -84,7 +84,7 @@ impl MathLane {
 }
 
 impl quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>> for MathLane {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,

@@ -58,7 +58,7 @@ macro_rules! other_kinds {
 
 /// One op of `run` over the record `at` reached: `Continue` to the next op, or `Break` with the read
 /// (`None` where a guard left at `miss`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn run_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
@@ -102,7 +102,7 @@ macro_rules! guarded {
 }
 
 /// The guard ops: each proves the record's shape or layout into `at` (`shaped`, `formed`), or leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_guard_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
@@ -134,7 +134,7 @@ fn run_guard_op<S: ArenaStage>(
 }
 
 /// The load ops: the value at a slot of the guarded record, or of its holder, ends the read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_load_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
@@ -162,7 +162,7 @@ fn run_load_op<S: ArenaStage>(
 }
 
 /// The reads a prototype hint or a getter answered for the record `record`: each ends the read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_held_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
@@ -180,7 +180,7 @@ fn run_held_op<S: ArenaStage>(
 }
 
 /// The reads of the record's own constant, array length or string length: each ends the read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_own_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,

@@ -4,7 +4,7 @@ use quench_runtime::staged::Arenas;
 use super::*;
 
 impl<const ACC: u8> LaneFrame<ACC> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_rest_view(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -35,7 +35,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_write(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -47,7 +47,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             .set(register, fact.boxed(value, self.raw_result));
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         if self.this.is_deleted()
             && let Some(cx) = self.frame_this
@@ -63,7 +63,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.this.to_bits()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_truthiness(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -81,12 +81,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
         LaneControl::branch(condition)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_branch_table(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -99,7 +99,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         )))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_load_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -111,7 +111,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         (!value.is_deleted()).then_some((value.to_bits(), Boxing::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_allocate_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -128,7 +128,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(value.to_bits())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_case_index(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -151,7 +151,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((Value::integer(index as i32).to_bits(), Boxing::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_iterator_push(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -166,7 +166,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_store_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -182,7 +182,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         true
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.heap?;
         Some(quench_runtime::tier_surface::for_in_valid_base())
@@ -190,7 +190,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// Reads a function's `arguments.length`: window activations answer their own count (`FLAG_WINDOW`),
     /// proved keeping activations read without lookup (`FLAG_SET`), others resolve from the slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn read_arguments_count(
         cx: *mut LaneContext,
         flag: u8,
@@ -207,7 +207,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_argument(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -229,7 +229,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_arguments_binding(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -247,7 +247,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         Some((value.to_bits(), Boxing::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn frame_instance_of(
         &mut self,
         _stage: &mut Concrete<Arenas>,

@@ -4,7 +4,7 @@ use super::*;
 use crate::staged::Arenas;
 
 /// `destination = load[address + offset]` of the function's direct memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_load<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -43,7 +43,7 @@ pub(super) fn direct_load<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `store[address + offset] = source` of the function's direct memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_store<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -84,7 +84,7 @@ pub(super) fn direct_store<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `destination = load[address]` of the memory in `memory`, the scalar access `operator` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn generic_load<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -123,7 +123,7 @@ pub(super) fn generic_load<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `store[address] = source` of the memory in `memory`, the scalar access `operator` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn generic_store<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -162,7 +162,7 @@ pub(super) fn generic_store<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `destination = index + offset`, the effective address of a generic access.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn effective_address<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -186,7 +186,7 @@ pub(super) fn effective_address<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `destination = memory.size` of the memory in `memory`: its length in pages.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn memory_size<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -214,7 +214,7 @@ pub(super) fn memory_size<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// The index representation of the memory in `memory`; `None` where the frame does not hold it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn memory_index_representation<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -225,7 +225,7 @@ fn memory_index_representation<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `memory.fill` of the memory in `memory`: `length` copies of the byte in `byte` from `output`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn memory_fill<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -264,7 +264,7 @@ pub(super) fn memory_fill<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `memory.copy` within the memory in `destination`: `length` bytes from `input` to `output`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn memory_copy<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,

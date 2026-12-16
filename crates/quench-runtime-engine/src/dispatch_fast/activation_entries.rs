@@ -6,7 +6,7 @@ use super::*;
 /// an environment activation, a settling one (`begin_settling_in_lane`), a plain call's push where
 /// the callee keeps nothing past its parameters, or a keeping one, which keeps them; either may
 /// enter another program (`Completion::Cross`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn activate_passed_in_lane(
     cx: *mut LaneContext,
     r: Registers,

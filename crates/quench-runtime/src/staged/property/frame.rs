@@ -63,7 +63,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// The bound `this` a field access names; a frame whose entry proved it bound answers it
     /// without the test. An unbound `this` leaves at `miss`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_this(&mut self, stage: &mut S, miss: S::Miss) -> Option<S::Word>
     where
         Self: Sized,
@@ -74,7 +74,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     /// The record of `owner`'s `object`, with the words the frame already holds of it (its
     /// shape and inline flag). A direct object, else a leave at `miss`; where `readable`, a
     /// function's record answers too, for a frame that proves one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn receiver_record(
         &mut self,
         stage: &mut S,
@@ -104,7 +104,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// Records that `owner`'s object has `shape`, by the guard's proof that tested it; `direct`
     /// where the plan proves the receiver a direct object, not a function's record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn prove_shape(
         &mut self,
         _stage: &mut S,
@@ -121,7 +121,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     }
 
     /// Records the layout a read proved of `owner`'s object of exact `shape`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn keep_layout(
         &mut self,
         _owner: Owner,
@@ -164,7 +164,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// The VM's read of `atom` of `owner`'s `object` through `site`, which a frame that bound
     /// the site's slot answers inline first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_probe(
         &mut self,
         stage: &mut S,
@@ -179,7 +179,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// What `fast` reads, which leaves at the edge it is given; where it misses, the VM's probe
     /// instead (`field_probe`), and past the join only what both prove holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn probed(
         &mut self,
         stage: &mut S,
@@ -218,7 +218,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     }
     /// What `fast` reads, which leaves at the edge it is given; where it misses, the VM's entry
     /// lookup of `kind` (`field_entry`) instead.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entried(
         &mut self,
         stage: &mut S,
@@ -376,7 +376,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     /// The VM's own-field store hit of `value`, of type `fact`, through the slot the entry bound
     /// for `site`, which a frame that bound one stores into inline first (a value its writes
     /// admit); the plain hit otherwise.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_store_bound(
         &mut self,
         stage: &mut S,
@@ -404,14 +404,14 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// Continues where the run admits a direct store of the atom the access names; a frame whose
     /// run changes that between accesses tests it here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_admitted(&mut self, _stage: &mut S, _miss: S::Miss) -> Option<()> {
         Some(())
     }
 
     /// What `fast` stores, which leaves at the edge it is given; where it misses, `slow` (the
     /// VM's store) instead, and past the join only what both prove holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn stored(
         &mut self,
         stage: &mut S,

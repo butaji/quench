@@ -5,7 +5,7 @@ use super::super::{Float64, Int32, NumberOf};
 use super::*;
 use crate::staged::demand::WrapProof;
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn arithmetic_operation(
     operation: NumberArithmetic,
     mode: ArithmeticMode,
@@ -81,7 +81,7 @@ pub const fn binary_operation(
 }
 
 /// `binary_operation` of a bitwise or a relation operator; `None` for any other operator.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn bitwise_or_relation(
     operator: u32,
     destination: Register,
@@ -110,7 +110,7 @@ const fn bitwise_or_relation(
     }))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn binary64_bitwise_value<S: NumericStage>(
     stage: &mut S,
     operation: NumberBitwise,
@@ -136,7 +136,7 @@ fn binary64_bitwise_value<S: NumericStage>(
 /// proved binary64s, as its binary64 word and whether the row is exact (boxed as `box_float`, not `box_number`).
 /// A relation, or an operator with no Number row (`**`), leaves at `miss`. The unboxed core of `binary64_value`
 /// and `binary64_value`: every binary64 Number value takes its composition here.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn binary64_number<S: NumericStage>(
     stage: &mut S,
     operator: u32,
@@ -186,7 +186,7 @@ fn binary64_miss<S: NumericStage>(stage: &mut S, miss: S::Miss) -> Option<(S::Wo
 /// The Number `operator`'s row (`binary64_number`) boxed as `Value::number` boxes it (or `box_float` where
 /// the row is exact): a construct plan's computed field (`plan_fields`) takes the operator from the Number
 /// step's own decode, not a table of its own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn binary64_value<S: NumericStage>(
     stage: &mut S,
     operator: u32,

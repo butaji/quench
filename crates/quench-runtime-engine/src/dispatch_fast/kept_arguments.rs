@@ -8,7 +8,7 @@ use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<ActivationArguments> {
     let vm = unsafe { vm(cx) };
     if unsafe { (*cx).registers }.env().is_deleted() {
@@ -36,7 +36,7 @@ pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<Acti
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<(u16, u32)> {
     if unsafe { (*cx).registers }.env().is_deleted() {
         return None;
@@ -53,7 +53,7 @@ pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `slot` its function's validated local slot.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn arguments_count<const KEPT: bool>(
     cx: *mut LaneContext,
     slot: u16,
@@ -139,14 +139,14 @@ unsafe fn keeping_activation_arguments_object(
 /// The frameless target of a lane call to `callee`, resolved on first use.
 /// Whether `callee` is the target of a `new` whose `new.target` the general path still
 /// holds (`Vm::construct_target`): a lane activation would not bind it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
     vm.call
         .construct_target
         .is_some_and(|target| target.callee == callee)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn script_target_in_lane(
     cx: *mut LaneContext,
     callee: Value,
@@ -156,7 +156,7 @@ pub(super) fn script_target_in_lane(
 
 /// `script_target_in_lane`'s target, read in place where the cache holds it, else resolved
 /// into `resolved`. The cache's entry holds until the next resolution or collection.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn script_target_in_in_lane(
     cx: *mut LaneContext,
     callee: Value,
@@ -193,7 +193,7 @@ pub(super) fn script_target_in_in_lane(
 
 /// The instance environment the running Wasm function reads its bindings from: the
 /// export's (`LaneContext::instance`) above a JavaScript call of it, else its frame's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn instance_env_in_lane(cx: *mut LaneContext) -> Value {
     // SAFETY: the context outlives the lane run.
     let instance = unsafe { (*cx).instance };
@@ -207,7 +207,7 @@ pub(super) fn instance_env_in_lane(cx: *mut LaneContext) -> Value {
 /// functions makes it the general loop's executing one: the residual, lane views and
 /// constants its records read, and the VM's active program, whose cache layout its sites
 /// index.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_program_in_lane(cx: *mut LaneContext, program: ProgramId) {
     let vm = unsafe { vm(cx) };
     let context = vm.program_context_in_lane(program);

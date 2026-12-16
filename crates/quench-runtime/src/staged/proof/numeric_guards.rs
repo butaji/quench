@@ -6,7 +6,7 @@ use super::*;
 impl<W: Copy> Proved<W, tag::Float64> {
     /// The Number guard of an `ORDERED_FIRST` stage: the word, read as a binary64, is ordered only
     /// when it holds a double's bits, so that test comes first; the int tag and the miss follow.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn guard_ordered_first<S: NumericStage<Word = W>>(
         stage: &mut S,
         tagged: W,
@@ -17,19 +17,19 @@ impl<W: Copy> Proved<W, tag::Float64> {
         stage
             .choose_leaving(
                 ordered,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 move |_| Some(number),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 move |stage| {
                     let (double, int) = super::super::value::number_classes(stage, tagged);
                     stage.choose_leaving(
                         int,
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         move |stage| {
                             let low = stage.narrow(tagged);
                             Some(stage.i32_to_f64(low))
                         },
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         move |stage| {
                             stage.guard(double, miss)?;
                             Some(number)
@@ -43,7 +43,7 @@ impl<W: Copy> Proved<W, tag::Float64> {
 
 impl<W: Copy> Proved<W, tag::Int32> {
     /// ToInt32 of a Boolean word: its low bit, so `true` is 1 and `false` is 0.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn truncating_bit<S: NumericStage<Word = W>>(stage: &mut S, tagged: W) -> Option<W> {
         let bit = stage.and_imm(tagged, 1u64);
         Some(stage.narrow(bit))
@@ -51,7 +51,7 @@ impl<W: Copy> Proved<W, tag::Int32> {
 
     /// ToInt32 of a nullish word, which is 0 (`ToNumber` gives NaN for `undefined` and +0 for
     /// `null`, so `x | 0` of a hole), else of a Number: its guard, then `NumericStage::to_int32`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn truncating_nullish<S: NumericStage<Word = W>>(
         stage: &mut S,
         tagged: W,
@@ -64,12 +64,12 @@ impl<W: Copy> Proved<W, tag::Int32> {
     {
         stage.choose_leaving(
             nullish,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
                 let zero = stage.constant(0);
                 Some(stage.narrow(zero))
             },
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
                 let number = Float64::guard(stage, tagged, miss, edge)?;
                 stage.to_int32(number.word(), miss)

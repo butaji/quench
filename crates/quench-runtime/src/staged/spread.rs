@@ -130,7 +130,7 @@ impl Operands {
 /// The call-out row of a spread call or a super construction; `None` for any other instruction,
 /// and for a direct eval, which the host decides.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
     match instruction.op().spread_route() {
         SpreadRoute::Iterable | SpreadRoute::Rest | SpreadRoute::Array
@@ -200,7 +200,7 @@ fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
 }
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_of<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -21,7 +21,7 @@ impl Family for EnvironmentRuns {
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
 /// the run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn slot_address<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -42,7 +42,7 @@ pub fn slot_address<S: Stage>(
 /// `None` (leaving at `miss`) past the run or where the slot holds an internal marker
 /// (`Value::is_internal_marker`: a shared slot or an uninitialized binding), which the caller
 /// resolves the long way.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn dense_slot<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -57,7 +57,7 @@ fn dense_slot<S: Stage>(
 /// The ordinary value of the environment slot at `address`, or `None` (leaving at `miss`) where it holds
 /// an internal marker: the read every capture access makes once it has its slot's address, which an
 /// inlined callee's capture (its closure fixed, so its slot's address too) makes alone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn capture_at<S: Stage>(
     stage: &mut S,
     address: S::Word,
@@ -71,7 +71,7 @@ pub(crate) fn capture_at<S: Stage>(
 
 /// Value `slot` of the dense run of `len` environment values at `values`: its ordinary
 /// value, or `None` (leaving at `miss`) past the run or at an internal marker.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn dense_capture<S: Stage>(
     stage: &mut S,
     values: S::Word,
@@ -87,7 +87,7 @@ pub fn dense_capture<S: Stage>(
 /// `dispatch_fast::CAPTURE_STORES`), whose barrier its admission took once. `None` (leaving at
 /// `miss`) where it does not, past the run, or at an uninitialized binding, which the caller
 /// resolves the long way, nothing written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn dense_capture_store<S: Stage>(
     stage: &mut S,
     (values, len, admitted): (S::Word, S::Word, S::Word),
@@ -108,7 +108,7 @@ pub(crate) fn dense_capture_store<S: Stage>(
 /// # Safety
 /// As `concrete_environment_slot_store`.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_environment_slot_open(
     stage: &mut Concrete<Arenas>,
     storage: u64,
@@ -122,7 +122,7 @@ pub(crate) unsafe fn concrete_environment_slot_open(
 /// # Safety
 /// As `concrete_environment_slot_store`.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_environment_slot_define(
     stage: &mut Concrete<Arenas>,
     storage: u64,
@@ -136,7 +136,7 @@ pub unsafe fn concrete_environment_slot_define(
 ///
 /// # Safety
 /// `values` addresses `len` live environment values.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_dense_capture(
     values: *const crate::Value,
     len: usize,
@@ -152,7 +152,7 @@ pub(crate) unsafe fn concrete_dense_capture(
 /// # Safety
 /// `values` addresses `len` live environment values, none borrowed, and the environment's
 /// write authorization holds for this store.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_dense_capture_store(
     values: *mut crate::Value,
     len: usize,
@@ -174,7 +174,7 @@ pub(crate) unsafe fn concrete_dense_capture_store(
 /// `ENVIRONMENT_RUN_TAG`, its header at the `Table::EnvironmentRuns` base plus the id times the stride)
 /// or an in-place storage's header, whose address `storage` is (`staged::call_environment`). Both
 /// headers read through `staged::environment_run_layout`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn storage_header<S: ArenaStage>(stage: &mut S, storage: S::Word) -> S::Word {
     let tag = stage.and_imm(storage, ENVIRONMENT_RUN_TAG);
     let tagged = stage.ne_imm(tag, 0u64);
@@ -185,7 +185,7 @@ fn storage_header<S: ArenaStage>(stage: &mut S, storage: S::Word) -> S::Word {
 
 /// The values and length of the dense environment storage `storage` names (`storage_header`): a
 /// sparse run, which the general read takes, leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn storage_run<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
@@ -208,7 +208,7 @@ fn storage_run<S: ArenaStage>(
 
 /// Value `slot` of the dense environment storage whose word `storage` holds (`storage_run`): an ordinary value,
 /// else a leave at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn environment_slot<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
@@ -222,7 +222,7 @@ pub fn environment_slot<S: ArenaStage>(
 /// Stores `value` into the initialized slot `slot` of the dense environment storage whose word `storage` holds
 /// (`storage_run`), a leave at `miss` otherwise with nothing written. The caller owns the write barrier: a storage the
 /// window holds in place has none, and an environment's takes none for a value that is no heap reference.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn environment_slot_store<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
@@ -242,7 +242,7 @@ pub fn environment_slot_store<S: ArenaStage>(
 /// `miss` past the run or at a slot another environment shares (any other internal marker), nothing written. The store
 /// has no barrier of its own, as `environment_slot_store`'s: an activation's environment lives only within a lane run,
 /// which collects nothing, so it is young or remembered (`dispatch_fast::window_records`'s `FLAG_WINDOW` store asserts it).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn environment_slot_define<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
@@ -263,7 +263,7 @@ pub fn environment_slot_define<S: ArenaStage>(
 
 /// Opens the dead zone of slot `slot` of the dense environment storage whose word `storage` holds (`InitializeTdz`):
 /// the hole defined as its value (`environment_slot_define`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn environment_slot_open<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
@@ -310,7 +310,7 @@ pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot
 /// # Safety
 /// `storage` addresses a live environment storage.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn concrete_environment_slot(
     stage: &mut Concrete<Arenas>,
     storage: u64,
@@ -324,7 +324,7 @@ pub(crate) unsafe fn concrete_environment_slot(
 /// # Safety
 /// `storage` addresses a live environment storage no other reference reads, and the caller owns the store's barrier.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_environment_slot_store(
     stage: &mut Concrete<Arenas>,
     storage: u64,

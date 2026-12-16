@@ -39,7 +39,7 @@ impl TypeofKind {
 
 #[cfg(not(stencil_build))]
 /// The interpreter's `immediate_typeof_index` of `value`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn concrete_immediate_typeof_index(value: crate::Value) -> Option<usize> {
     let mut stage = crate::staged::Concrete::new();
     super::immediate_typeof_index(&mut stage, value.to_bits(), ()).map(|index| index as usize)

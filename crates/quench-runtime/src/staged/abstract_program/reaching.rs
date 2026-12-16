@@ -1,7 +1,7 @@
 //! A store establishes a fact about one receiver instance, not every
 //! instance of its allocation site. Keep it only along a straight-line
 //! path through rows known to preserve that receiver and its field.
-use super::{Abstract, Atom, Effect, Slot, views};
+use super::{Abstract, Atom, Body, Effect, ResidualProgram, Slot, Solved, views};
 use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::HostObject;
@@ -17,7 +17,7 @@ pub(in crate::staged) struct Store {
     pub(super) site: Site,
     pub(super) atom: Atom,
     receiver: Register,
-    pub(in crate::staged) child: Slot,
+    pub(in crate::staged) value: Slot,
 }
 
 impl Store {
@@ -26,12 +26,12 @@ impl Store {
             return None;
         }
         let Effect::Field { base, atom, access: Access::Store(source) } = row.effect? else { return None };
-        let child = *row.slots.get(source.index())?;
-        views::single(stage, child)?;
+        let value = *row.slots.get(source.index())?;
+        if super::fresh::exact_int(value).is_none() { views::single(stage, value)?; }
         let receiver = ins.register_b();
         let site = views::single(stage, base)?;
         Self::private_field(stage, site, atom)?;
-        Some(Self { pc, site, atom, receiver, child })
+        Some(Self { pc, site, atom, receiver, value })
     }
 
     pub(super) fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
@@ -44,6 +44,22 @@ impl Store {
             if !stage.private_prototype(link, views::single(stage, link)?) { return None }
         }
         Some(())
+    }
+
+    pub(super) fn returned(pc: usize, site: Site, atom: Atom, receiver: Register, value: Slot) -> Self {
+        Self { pc, site, atom, receiver, value }
+    }
+
+    pub(super) fn consumer(&self, stage: &Abstract, source: &super::Body<'_>, body: &super::Solved) -> Option<usize> {
+        for pc in self.pc + 1..source.code.len() {
+            if body.leaders.contains(pc) { return None }
+            let row = body.before[pc].as_ref()?;
+            let ins = source.code[pc];
+            if self.matches(stage, ins, row).is_some() { return Some(pc) }
+            // A copy may keep the receiver live after the read.
+            if ins.op() == Op::Move || !self.preserved(stage, ins, row) { return None }
+        }
+        None
     }
 
     fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
@@ -83,5 +99,44 @@ impl Reaching {
         }
         self.0 = Store::prove(stage, pc, ins, row);
         None
+    }
+}
+
+#[cold]
+pub(super) fn last_virtual_use(
+    program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize, reg: Register,
+) -> Option<usize> {
+    let mut stored = false;
+    for at in pc + 1..source.code.len() {
+        let ins = source.code[at];
+        if !super::prepared::linear(program, source, body, at) || ins.returns_from_frame() { return None }
+        let row = body.before[at].as_ref()?;
+        stored |= eliminated_use(program, body, ins, row, reg)?;
+        if ins.written_registers().any(|r| r == reg) { return None }
+        if stored && source.dead_at(program, body.source, at + 1, reg) { return Some(at) }
+    }
+    None
+}
+
+fn independent(program: &ResidualProgram, body: &Solved, ins: WideInstruction, reg: Register) -> bool {
+    use crate::compile::liveness::{RegisterSet, transfer};
+    if u32::from(program.function(body.source as usize).registers) > RegisterSet::BITS { return false }
+    let (reads, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+    !reads.contains(reg.index())
+}
+
+fn eliminated_use(
+    program: &ResidualProgram, body: &Solved, ins: WideInstruction, row: &Snapshot, reg: Register,
+) -> Option<bool> {
+    match (ins.op(), row.effect) {
+        (Op::SetField | Op::SetFieldStrict, Some(Effect::Virtual)) =>
+            Some([ins.register_a(), ins.register_b()].contains(&reg)),
+        (Op::GetField, Some(Effect::Constant(_))) =>
+            Some(matches!(ins.field_lookup()?, FieldLookup::Atom { base, .. } if base.register_index() == Some(reg))),
+        (Op::Binary | Op::GetField, _) if independent(program, body, ins, reg) => Some(false),
+        (_, Some(Effect::Virtual)) | (Op::JumpBinaryFalse, Some(Effect::Branch(false))) => Some(false),
+        (Op::LoadConst, None) | (Op::LoadEnvLocal | Op::LoadCapture,
+            Some(Effect::Environment { write: false, .. })) => Some(false),
+        _ => None,
     }
 }

@@ -57,7 +57,7 @@ pub const fn resumes_at_site(result: Register) -> bool {
 /// `limit` (the lane stack's activation limit): `depth + 1` fits within `limit`, the one
 /// compare of `call::admit_room`. Yields `depth`, the new activation's index; leaves at `miss`
 /// where the activations are full. Reads and writes no memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_resume<S: Stage>(
     stage: &mut S,
     depth: S::Word,
@@ -71,7 +71,7 @@ pub(crate) fn admit_resume<S: Stage>(
 
 concrete_projection!(
     /// `admit_resume` on machine words, for the interpreter's own resume of a generator.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admit_resume(
         depth: usize as depth as u64,
         limit: usize as limit as u64,
@@ -81,7 +81,7 @@ concrete_projection!(
 /// Whether the reads after a step, whose operands are the atoms `done` and `value`, read the
 /// step's `done` and `value` (`atoms`): only then may the step skip its result object. A
 /// condition, not a guard: a generator's step resumes whatever its reads are. Reads no memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn reads_step<S: Stage>(
     stage: &mut S,
     done: S::Word,
@@ -95,7 +95,7 @@ pub(crate) fn reads_step<S: Stage>(
 
 concrete_projection!(
     /// `reads_step` on machine words: the reads' atom operands against the realm's atoms.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_reads_step(
         done: u32 as u64::from(done),
         value: u32 as u64::from(value),
@@ -105,7 +105,7 @@ concrete_projection!(
 
 /// Writes the done word `done` to the step's done register and, for a destructuring step, its
 /// flag, in the window at `registers` (`Region::Frame`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn write_done<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, done: S::Word) {
     let at = Region::Frame.mutable();
     stage.store_u64(at, registers, word_offset(reads.done), done);
@@ -117,7 +117,7 @@ fn write_done<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, don
 /// A step that yielded `value`: writes `false` to its done register (and flag) and `value` to
 /// its value register in the window at `registers`. No result object is made: only those reads
 /// would have observed it. The tier continues past the step's last read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_yielded<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -137,7 +137,7 @@ pub(crate) fn step_yielded<S: Stage>(
 /// A finished step: writes `true` to its done register (and flag) in the window at
 /// `registers`; the value register keeps its word. Yields the done word. The tier continues at
 /// the step's exit, the record that tests the `done` just written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_finished<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -150,7 +150,7 @@ pub(crate) fn step_finished<S: Stage>(
 
 concrete_projection!(
     /// `step_yielded` on the interpreter's window `registers` (register 0's address).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_step_yielded(
         registers: *mut Value as registers.expose_provenance() as u64,
         reads: StepReads,
@@ -160,7 +160,7 @@ concrete_projection!(
 
 concrete_projection!(
     /// `step_finished` on the interpreter's window `registers` (register 0's address).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_step_finished(
         registers: *mut Value as registers.expose_provenance() as u64,
         reads: StepReads,
@@ -211,7 +211,7 @@ pub trait IterationFrame<S: Stage> {
 /// (`reads_step`) and the frame steps the iterator in place, the step's delivery into those
 /// registers (`step_yielded`, `step_finished`) with no result object, then its continuation.
 /// Leaves at `miss` (`None`) for any other step, which the full call makes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     stage: &mut S,
     frame: &mut F,

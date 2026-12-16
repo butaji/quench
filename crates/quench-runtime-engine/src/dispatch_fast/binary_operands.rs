@@ -7,7 +7,7 @@ use super::*;
 /// Its register was already written, so reading the other register preserves aliases.
 /// Ordered operations retain both original operands. A non-Number still declines through
 /// the shared Number operation; its original record owns evaluation/coercion order.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read_number_operands<const OP: u32>(
     r: Registers,
     operator: &LaneInstruction,
@@ -26,7 +26,7 @@ pub(super) fn read_number_operands<const OP: u32>(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn binary_values(
     cx: *mut LaneContext,
     operator: u32,
@@ -42,7 +42,7 @@ pub(super) unsafe fn binary_values(
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn binary_values_classified(
     cx: *mut LaneContext,
     operator: u32,
@@ -84,7 +84,7 @@ unsafe fn binary_values_declined(
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn returning_binary_value_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -160,7 +160,7 @@ pub(super) fn return_value_general_in_lane(cx: *mut LaneContext, ip: Ip, value: 
 /// the value. Tested first among the returns past the common one, since neither is a Wasm,
 /// cross-program or chained activation, so a callback loop pays none of their tests. `None`
 /// for any other activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn complete_native_step_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     // Read where it is (a header's side record, a step header or a record), no spill.

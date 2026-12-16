@@ -68,40 +68,40 @@ pub fn set_joined<S: PartialEq>(into: &mut S, joined: S) -> bool {
 /// seed or output reaches the block. The queue is a bitset, so
 /// a block waits in it at most once.
 pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
-    solve_ordered::<D, false>(analysis)
+    solve_ordered::<D, false, _>(analysis, D::entry_state, Option::as_mut)
 }
 
 /// `solve` of a backward problem: the same driver, its queue visiting blocks from the last to the
 /// first, so a straight-line predecessor follows its successor. Block indices are unchanged.
 pub fn solve_backward<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
-    solve_ordered::<D, true>(analysis)
+    solve_ordered::<D, true, _>(analysis, D::entry_state, Option::as_mut)
 }
 
 /// Reverse the queue indices for backward flows. This involution leaves state and edge
 /// indices unchanged and visits straight-line predecessors after their successors.
-fn solve_ordered<D: Dataflow, const BACKWARD: bool>(analysis: &mut D) -> Vec<Option<D::State>> {
+/// A sparse analysis stores optional inputs and admits each first edge. A
+/// fully seeded fold stores the lattice itself, so every edge joins directly.
+/// The same projection reads a queued input and updates a destination.
+pub(crate) fn solve_ordered<D: Dataflow, const BACKWARD: bool, S: From<D::State>>(
+    analysis: &mut D,
+    seed: impl Fn(&D, usize) -> S,
+    project: impl Fn(&mut S) -> Option<&mut D::State>,
+) -> Vec<S> {
     let count = analysis.blocks();
     let index_of = |i: usize| if BACKWARD { count - 1 - i } else { i };
-    let mut states: Vec<Option<D::State>> = (0..count)
-        .map(|block| analysis.entry_state(block))
-        .collect();
-    let mut work = BitSet::new(count);
-    for (block, state) in states.iter().enumerate() {
-        if state.is_some() {
-            work.insert(index_of(block));
-        }
-    }
+    let mut states: Vec<S> = (0..count).map(|block| seed(analysis, block)).collect();
+    let work = BitSet::from_fn(count, |i| project(&mut states[index_of(i)]).is_some());
     propagate(work, |next, work| {
         let block = index_of(next);
-        let Some(state) = states[block].as_ref() else { return };
+        let Some(state) = project(&mut states[block]) else { return };
         let out = analysis.transfer(block, state);
         for index in 0..analysis.edges(block).len() {
             let target = analysis.edges(block)[index];
-            let changed = match &mut states[target] {
+            let changed = match project(&mut states[target]) {
                 Some(known) => analysis.join_edge_at(block, index, &out, known),
-                slot => {
+                None => {
                     let edge = analysis.transfer_edge_at(block, index, &out);
-                    *slot = Some(analysis.admit(target, edge));
+                    states[target] = analysis.admit(target, edge).into();
                     true
                 }
             };

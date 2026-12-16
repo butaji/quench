@@ -164,8 +164,16 @@ fn record_initializer(source: &str) -> (Vec<Value>, bool) {
             _ => None,
         })
         .collect();
-    let empty = super::effects(bodies[1].as_ref().unwrap())
-        .any(|effect| matches!(effect, Effect::EmptyRecord(_)));
+    let empty = match &bodies[1] {
+        Some(builder) => super::effects(builder).any(|effect| matches!(effect, Effect::EmptyRecord(_))),
+        None => {
+            // A removed builder must also have a virtual call at its original site.
+            let program = quench_lua::compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+            let pc = program.function(0).instructions().position(|i| i.op() == quench_runtime::bytecode::Op::Call).unwrap();
+            assert!(matches!(bodies[0].as_ref().unwrap().before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)));
+            true
+        }
+    };
     (constants, empty)
 }
 

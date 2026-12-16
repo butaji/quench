@@ -64,7 +64,7 @@ pub struct CountedLoop {
 
 #[cfg(not(stencil_build))]
 impl CountedLoop {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let (base, phase) = match instruction.op() {
             Op::CountedLoopPrep => (instruction.register_a(), LoopPhase::Prep),
@@ -84,7 +84,7 @@ impl CountedLoop {
 }
 
 /// The frame supplies the branch target for either phase.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -108,7 +108,7 @@ pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// The Number `register` holds, read at the frame's `miss` edge; `None` where it is no Number.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -121,7 +121,7 @@ fn number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// Whether the counter and step of the window are both integers, which Lua runs as a counted loop.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn integer_loop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,7 +136,7 @@ fn integer_loop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// Produce the window in the frame's representation. A tagged integer interpreted
 /// as raw binary64 would become NaN. An unboxed frame needs no conversion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
     stage: &mut S,
     frame: &F,
@@ -158,7 +158,7 @@ fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
 
 /// Leaves the row where the step is zero or an operand's magnitude is not below `I32_BOUND` (a NaN included): those
 /// are the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_operands<S: NumericStage>(
     stage: &mut S,
     miss: S::Miss,
@@ -180,7 +180,7 @@ fn exact_operands<S: NumericStage>(
 
 /// Whether the loop runs no iteration: the counter starts past the limit in the direction of the step. A NaN
 /// operand never skips (the comparisons are false), which is Lua's rule.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn skips<S: NumericStage>(
     stage: &mut S,
     [counter, bound, _step]: [S::Word; 3],
@@ -196,7 +196,7 @@ fn skips<S: NumericStage>(
 
 /// The mode a prepared loop takes: a counted loop, or a NaN operand (one iteration), `MODE_REM`; else the
 /// direction of the step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn mode_word<S: NumericStage>(
     stage: &mut S,
     counted: S::Cond,
@@ -216,7 +216,7 @@ fn mode_word<S: NumericStage>(
 
 /// The count of a counted loop: the floor of the distance to the limit over the step's magnitude, which is the
 /// number of iterations after the first. Zero for any other loop.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn remaining_count<S: NumericStage>(
     stage: &mut S,
     counted: S::Cond,
@@ -234,14 +234,14 @@ fn remaining_count<S: NumericStage>(
 }
 
 /// The integer range the frame's type facts give `register`, where it keeps them.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_range<S: Stage, F: Frame<S>>(frame: &F, register: Register) -> Option<IntRange> {
     frame.register_type(register)?.int_range()
 }
 
 /// Whether the frame's type facts prove the window's counter and limit within `PROVEN_LIMIT` and its step within
 /// `PROVEN_STEP` and nonzero. Then the exact operand check cannot leave the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn proven_bounds<S: Stage, F: Frame<S>>(frame: &F, window: LoopWindow) -> bool {
     let within = |register, bound: i64| {
         int_range::<S, F>(frame, register)
@@ -257,7 +257,7 @@ fn proven_bounds<S: Stage, F: Frame<S>>(frame: &F, window: LoopWindow) -> bool {
 
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
 /// skip target where the loop runs no iteration. Operands the frame proves small skip the operand check.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -293,7 +293,7 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// Whether any operand is NaN: a binary64 word is not equal to itself exactly then.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn any_not_a_number<S: NumericStage>(
     stage: &mut S,
     [counter, bound, step]: [S::Word; 3],
@@ -310,7 +310,7 @@ fn any_not_a_number<S: NumericStage>(
 
 /// `CountedLoopStep`: advances the window's counter by its step and its count by one, defines the visible
 /// register with the new counter, and continues at the head where the loop runs on.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -328,7 +328,7 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// `CountedLoopStep`'s integer arm alone, over a frame that keeps the window tagged (`Frame::tagged_number_fact`):
 /// the step `advance` takes for a counted integer window. `Unresolved` where the window counts no integers (a float
 /// loop, a count past the `i32` range), which the interpreter's own step makes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integer_advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -341,7 +341,7 @@ pub fn integer_advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn advance_effects<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     window: LoopWindow,
     register: Register,
@@ -362,7 +362,7 @@ enum Check {
 }
 
 impl Check {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn holds<S: NumericStage>(self, stage: &mut S, cond: S::Cond, miss: S::Miss) -> Option<()> {
         match self {
             Self::Known => stage.known(cond)?.then_some(()),
@@ -374,7 +374,7 @@ impl Check {
 /// The prepared count already incorporates the bound. When the frame holds
 /// tagged integers, only an addition and a countdown remain. If either result
 /// needs a wider representation, leave the window untouched for number_step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -404,7 +404,7 @@ fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     Some((words, frame.int_fact(), stage.not(done)))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -429,7 +429,7 @@ fn number_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// Whether the loop continues after the step: its count is nonnegative in a counted loop, the counter is within
 /// the limit in the loop's direction otherwise.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], mode: S::Word, is_counted: S::Cond) -> S::Cond {
     let zero = stage.f64_constant(0.0);
     let ascending_constant = stage.f64_constant(MODE_ASC);

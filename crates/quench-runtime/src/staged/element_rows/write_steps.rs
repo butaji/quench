@@ -6,7 +6,7 @@ use crate::staged::AllocKind;
 
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write_typed<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -42,7 +42,7 @@ pub fn write_typed<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 
 /// Replacement and addition have the same owner and value. Prove the barrier
 /// once before branching since neither path can call into the VM between stores.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -84,7 +84,7 @@ fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 
 /// Leaves at `miss` unconditionally: a store that no proof of its array's storage gives takes the general step, which
 /// checks the array's integrity itself. Nothing past it runs, so the result is `None`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
     let zero = stage.constant(0);
     let taken = stage.ne_imm(zero, 0u32);
@@ -96,7 +96,7 @@ fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
 /// the length appended, in place, under the held index-free chain proof and the array's write
 /// barrier; any other store leaves at `miss` for the VM. An addition needs the ordinary-elements
 /// proof the row rests on (`rests_on_ordinary`), which stands for the array's extensibility.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -162,7 +162,7 @@ fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `base[key] = value`: the present dense element replaced in place where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -188,9 +188,9 @@ pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         stage,
         Owner::Register(base),
         miss,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, frame, general| store_present(stage, frame, tagged_key, (object, word), general),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
     )?;
     Some(word)

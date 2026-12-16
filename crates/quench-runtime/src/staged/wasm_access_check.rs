@@ -13,7 +13,7 @@ pub struct ReservationProof(pub(super) ());
 
 /// The check of an access of `access` at `index + offset`. A `proof` covers the access: the
 /// machine faults on it by itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn check_access<S: WasmMemory>(
     stage: &mut S,
     access: Access,

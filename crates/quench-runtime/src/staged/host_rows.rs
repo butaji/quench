@@ -290,7 +290,7 @@ impl HostRow {
 
 /// Admits `HostRow::PlainText`: every argument word is a direct string reference (the one
 /// encoding of a string), else leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn admit_plain_text<S: Stage>(
     stage: &mut S,
     arguments: impl Iterator<Item = S::Word>,

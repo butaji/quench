@@ -9,7 +9,7 @@ use crate::bytecode::Operand;
 /// `base[key]` by the VM's own element step, once the dense arm and the key's int32 left it, where
 /// the frame has one (`PropertyFrame::reads_index_host`): a frame without leaves here, in line, so
 /// the cold step never takes it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn read_host<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,

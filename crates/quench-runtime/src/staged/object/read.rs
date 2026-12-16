@@ -12,7 +12,7 @@ use crate::value::{NarrowLayout, narrow_upper_words};
 /// a `Value`'s bits for `Rep::Tagged` and `Rep::Int32`, the IEEE double for `Rep::Float64`
 /// (`value_word` makes a `Value` of either). Only an arena slot holds a raw double: a packed or
 /// narrow slot holds a narrow value whatever its owner's type, and reads as one, a `Value`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_slot<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
@@ -34,7 +34,7 @@ pub(crate) fn read_slot<S: Stage>(
 
 /// `read_slot` of an object whose slots are packed in `record`'s payload, or flat at `flat`, as `inline`
 /// says. One operand serves both forms (`site_offset`): a stencil numbers its holes as the row runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn either_read<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -46,7 +46,7 @@ fn either_read<S: Stage>(
     let offset = site_offset(stage, slot);
     stage.choose(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let half = stage.shr_imm(offset, HALF_SHIFT);
             let address = stage.add(record, half);
@@ -57,7 +57,7 @@ fn either_read<S: Stage>(
             );
             decode_narrow(stage, narrow)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let address = stage.add(flat, offset);
             match rep {
@@ -74,7 +74,7 @@ fn either_read<S: Stage>(
 
 /// The `Value` bits of the word `read_slot` read at `slot` of `layout` in `rep`: a raw double
 /// of an arena run boxed (`Stage::box_number`), any other word as it is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_slot_value<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
@@ -95,9 +95,9 @@ pub(crate) fn read_slot_value<S: Stage>(
             },
         ) => stage.choose(
             inline,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| packed_read(stage, packed, slot, Rep::Tagged),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
                 let number = flat_read(stage, flat, slot, rep);
                 stage.box_number(super::super::Float64::of_row(number))
@@ -110,7 +110,7 @@ pub(crate) fn read_slot_value<S: Stage>(
 /// `read_slot` at a run-time `index` (a for-in key's listed slot): value `index` of an object
 /// of `layout`, which the caller proved holds it (`index < layout.storage_len`), as the word
 /// its owner's `rep` encodes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn read_slot_at<S: Stage>(
     stage: &mut S,
     layout: Layout<S::Word, S::Cond>,
@@ -126,9 +126,9 @@ pub(crate) fn read_slot_at<S: Stage>(
             flat,
         } => stage.choose(
             inline,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| packed_read_at(stage, packed, index, rep),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| flat_read_at(stage, flat, index, rep),
         ),
         Slots::Narrow(base) => {
@@ -145,7 +145,7 @@ pub(crate) fn read_slot_at<S: Stage>(
 }
 
 /// Flat value `index` of the run at `base`, `index` a run-time word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn flat_read_at<S: Stage>(
     stage: &mut S,
     base: S::Word,
@@ -163,7 +163,7 @@ fn flat_read_at<S: Stage>(
 }
 
 /// Packed value `index` (0 or 1, a run-time word): its half of the payload word, loaded alone, decoded.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_read_at<S: Stage>(
     stage: &mut S,
     packed: Packed<S::Word>,
@@ -190,7 +190,7 @@ fn packed_read_at<S: Stage>(
 }
 
 /// Narrow value `slot` of the run whose word zero is at `base`, decoded.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn narrow_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, _rep: Rep) -> S::Word {
     const _: () = assert!(
         cfg!(target_endian = "little"),
@@ -207,7 +207,7 @@ const HALF_SHIFT: u64 = (OBJECT.property_value_size as u64 / HALF_BYTES).trailin
 
 /// The byte offset of `slot` in a flat run, a per-site operand, as a word: the one operand a read of
 /// either form takes, the packed half's offset being it shifted (`HALF_SHIFT`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn site_offset<S: Stage>(stage: &mut S, slot: u16) -> S::Word {
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     let zero = stage.constant(0);
@@ -215,7 +215,7 @@ fn site_offset<S: Stage>(stage: &mut S, slot: u16) -> S::Word {
 }
 
 /// Flat value `slot`: the slot is a per-site operand, so its byte offset is a hole.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Rep) -> S::Word {
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     match rep {
@@ -230,7 +230,7 @@ fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Rep) -> S::
 }
 
 /// Packed value `slot`: its half of the payload word, decoded.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_read<S: Stage>(
     stage: &mut S,
     packed: Packed<S::Word>,
@@ -258,7 +258,7 @@ fn packed_read<S: Stage>(
 /// The value a narrow word (`Value::to_narrow`), zero-extended, encodes (`Value::from_narrow`):
 /// an integer's code shifted down under the int tag, or a reference's upper word by its code
 /// beside its index.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn decode_narrow<S: Stage>(stage: &mut S, narrow: S::Word) -> S::Word {
     let upper_words = stage.constant(narrow_upper_words() as u64);
     decode_narrow_through(stage, narrow, upper_words)
@@ -266,7 +266,7 @@ pub(crate) fn decode_narrow<S: Stage>(stage: &mut S, narrow: S::Word) -> S::Word
 
 /// `decode_narrow` with the reference codes' upper words at `upper_words`, a copy of
 /// `NarrowLayout::upper_words` (an ahead-of-time image links its own).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn decode_narrow_through<S: Stage>(
     stage: &mut S,
     narrow: S::Word,
@@ -276,12 +276,12 @@ pub fn decode_narrow_through<S: Stage>(
     let integer = stage.ne_imm(flag, 0u32);
     stage.choose(
         integer,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let shifted = stage.sar32_imm(narrow, NarrowLayout::CODE_SHIFT);
             super::super::value::int_word(stage, shifted)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let code = stage.shr_imm(narrow, NarrowLayout::CODE_SHIFT);
             let code = stage.and_imm(code, u64::from(NarrowLayout::CODE_MASK));
@@ -303,7 +303,7 @@ pub fn decode_narrow_through<S: Stage>(
 /// `object` is a live record whose exact shape covers `slot`, and `arenas` are the bases of the
 /// live heap the object belongs to.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,
     mut stage: Concrete<Arenas>,

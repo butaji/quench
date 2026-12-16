@@ -12,7 +12,7 @@ use crate::staged::object::instance_decision;
 /// first where it holds. Else, where the frame holds the constructor's `prototype` as a Stable fact
 /// (`NumericFrame::stable_prototype`) the value's own words decide it by a walk of its prototype links
 /// (`object::instance_decision`), and the VM the pairs they leave; with no such fact it is the VM's decision.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -41,7 +41,7 @@ pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
 
 /// `instanceof` by a Stable prototype: the value's `words` walk its prototype links (`object::instance_decision`),
 /// and the VM decides the pairs they leave, by `call`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn stable_instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -56,7 +56,7 @@ fn stable_instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
             let [yes, no] = [Value::TRUE, Value::FALSE].map(|each| stage.constant(each.to_bits()));
             Some(stage.select(holds, yes, no))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| vm_word(stage, frame, call),
     )?;
     Some(stage.eq_imm(decision, Value::TRUE.to_bits()))

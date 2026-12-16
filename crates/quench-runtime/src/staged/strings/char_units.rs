@@ -8,7 +8,7 @@ use super::*;
 use crate::Value;
 
 /// `builtins::char_code_at` of `string`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn string_char_code_at<S: Stage>(
     stage: &mut S,
     string: FlatString<S::Word>,
@@ -18,7 +18,7 @@ pub fn string_char_code_at<S: Stage>(
     at_width(
         stage,
         string,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, width| char_code_at(stage, width, string.units, string.length, index, miss),
     )
 }
@@ -27,7 +27,7 @@ pub fn string_char_code_at<S: Stage>(
 /// table of those strings at `table` (`Heap::ascii_unit_strings_base`, zero before the first
 /// exists). `None` (leaving at `miss`) where the row leaves, or where the unit has no string
 /// yet, which the native makes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn string_char_at<S: Stage>(
     stage: &mut S,
     string: FlatString<S::Word>,
@@ -40,7 +40,7 @@ pub fn string_char_at<S: Stage>(
     let unit = at_width(
         stage,
         string,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, width| char_at_ascii(stage, width, string.units, string.length, index, miss),
     )?;
     character_of_unit(stage, table, unit, miss)
@@ -48,7 +48,7 @@ pub fn string_char_at<S: Stage>(
 
 /// The one-character string of the ASCII `unit` from the table at `table`, which the unit has once
 /// it is made (`leaving at miss` where it has none yet).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn character_of_unit<S: Stage>(
     stage: &mut S,
     table: S::Word,

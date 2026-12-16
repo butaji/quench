@@ -71,7 +71,7 @@ fn data_slot(
 /// The method a forwarding constructor's construction activates, from `callee`'s plan's
 /// recorded resolution (`resolved_forwarded_method`) as a frameless target, under `plan`,
 /// `callee`'s holding plan. `None` resolves afresh (`forwarded_construction_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn resolved_forwarding_in_lane(
     cx: *mut LaneContext,
     callee: Value,
@@ -84,7 +84,7 @@ pub(super) fn resolved_forwarding_in_lane(
 /// The method `callee`'s forwarding reads under `plan`, its holding plan: the recorded
 /// resolution's (`ConstructPlan::forwarded`), which the plan's dependency keeps (see
 /// `ForwardedResolution`), unless it is `callee`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn resolved_forwarded_method(callee: Value, plan: &ConstructPlan) -> Option<Value> {
     plan.forwarded
         .map(|resolution| resolution.method)

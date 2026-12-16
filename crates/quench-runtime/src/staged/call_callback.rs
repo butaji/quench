@@ -38,7 +38,7 @@ pub struct CallbackWindow {
 
 /// Continues where one more record fits: `count`, the records the lane holds (its plain frames
 /// counted), is below `limit` (`LaneStack::activation_limit`). Reads and writes no memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_depth<S: Stage>(
     stage: &mut S,
     count: S::Word,
@@ -51,14 +51,14 @@ pub(crate) fn admit_depth<S: Stage>(
 
 concrete_projection!(
     /// `admit_depth` on machine words, for the interpreter's re-entry of an array step's activation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_below(count: u64, limit: u64) -> bool => admit_depth, admitted
 );
 
 /// A callback's admission: one more record (`admit_depth`) and `needed` words of the `free` the
 /// values stack keeps (`call::admit_room`). Reads and writes no memory; leaves at `miss`, having
 /// changed nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_callback<S: Stage>(
     stage: &mut S,
     count: S::Word,
@@ -73,7 +73,7 @@ pub(crate) fn admit_callback<S: Stage>(
 
 concrete_projection!(
     /// `admit_callback` on machine words (`lane_admit_prepared`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -> bool => admit_callback, admitted
 );
 
@@ -82,7 +82,7 @@ concrete_projection!(
 /// for a shape that keeps them, registers `registers..registers + argc` from `arguments` again.
 /// Reads `arguments[0..argc]`. A callback's window is `call_keeping::fill_passed` of the keeping
 /// window it describes, with `passed` parameters and no rest register.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_callback<S: Stage>(
     stage: &mut S,
     window: S::Word,
@@ -100,7 +100,7 @@ pub fn fill_callback<S: Stage>(
 
 /// `fill_callback` of words the tier holds rather than memory (an array step's element, index and
 /// array, after a reducer's accumulator): `N == shape.argc`. Writes the same registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_callback_words<S: Stage, const N: usize>(
     stage: &mut S,
     window: S::Word,
@@ -155,7 +155,7 @@ pub trait CallbackReturned<S: Stage> {
 /// the kind reads it (`applies_results`); then, unless that ended the method, the callback entered
 /// again for the next element where the activation limit admits one more record
 /// (`call_callback::admit_depth`, left at `miss`); else the iteration finished.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_callback_returned_of<S: Stage, R: CallbackReturned<S>>(
     stage: &mut S,
     call: &mut R,

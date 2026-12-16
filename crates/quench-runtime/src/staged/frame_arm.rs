@@ -115,7 +115,7 @@ pub(crate) fn arm(op: Op) -> FrameArm {
 }
 
 /// Whether a `JumpFalse`/`JumpTrue` record branches on a truthy operand (`JumpTrue`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn jump_taken(instruction: WideInstruction) -> bool {
     matches!(
         super::Operation::<(), ()>::decode_flow(instruction, super::DecodeContext::EMPTY),

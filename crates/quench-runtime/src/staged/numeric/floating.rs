@@ -11,7 +11,7 @@ pub(in crate::staged) enum Floating<T> {
 }
 
 impl<T> Floating<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::staged) fn map<U>(self, mut resolve: impl FnMut(T) -> U) -> Floating<U> {
         match self {
             Self::Pair(op, [a, b]) => Floating::Pair(op, [resolve(a), resolve(b)]),
@@ -25,7 +25,7 @@ impl<S: NumericStage> Row<S> for Floating<Float64<S::Word>> {
     type Output = Float64<S::Word>;
     type Effects = ();
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run(&self, stage: &mut S, (): (), _: &mut ()) -> Self::Output {
         Float64::of_row(match *self {
             Self::Pair(op, [a, b]) => stage.float_arithmetic(op, a.word(), b.word()),
