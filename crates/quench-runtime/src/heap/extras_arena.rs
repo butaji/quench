@@ -4,7 +4,7 @@
 //! an index into the arena's `Slab<RareExtras>`, with `NO_PART` for none.
 
 use super::cell::RareExtras;
-use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena, default_from_new};
+use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
 use super::slab::Slab;
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -60,6 +60,7 @@ const _: () = assert!(RECORD_ELEMENT_FACTS_OFFSET == std::mem::offset_of!(Extras
 const _: () = assert!(RECORD_RARE_OFFSET == std::mem::offset_of!(ExtrasRecord, rare));
 
 /// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`).
+#[derive(Default)]
 pub struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
     /// The rare extras, by the index each record's `rare` names. A released slot is empty.
@@ -114,18 +115,8 @@ impl ExtrasRead for ExtrasReader<'_> {
 // allocation and release change them only on the collector's thread outside those phases.
 unsafe impl Sync for ExtrasArena {}
 
-// The arena reserves address space only, as the heap's other tables do; the system refusing even
-// the floor reservation is fatal.
-default_from_new! {
-    ExtrasArena => "the object extras arena's address space",
-}
 
 impl ExtrasArena {
-    /// A new arena, or `None` where the system refuses its floor reservation.
-    pub(crate) fn new() -> Option<Self> {
-        Some(Self { records: SideArena::new()?, rare: Slab::default() })
-    }
-
     /// A new record, `ExtrasRecord::EMPTY`. `None` past the arena's range.
     pub(crate) fn alloc(&mut self) -> Option<ArenaId<ExtrasRecord>> {
         let id = self.records.alloc(1)?;

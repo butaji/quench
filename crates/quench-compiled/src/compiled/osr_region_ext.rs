@@ -310,6 +310,11 @@ impl CompiledOsrRegion {
         run: LaneRun,
     ) -> Option<EntryStamp> {
         let bound = self.stamp.get().filter(|stamp| {
+            // An activation can reuse a register window with a different
+            // environment. Its slot pointer is valid for one run only.
+            if dispatch.environment_storage != quench_runtime::tier_surface::absent_environment_storage() {
+                return false;
+            }
             stamp.binds(&EntryStamp::of(
                 &*vm,
                 run.activation,

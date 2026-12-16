@@ -461,3 +461,14 @@ fn strict_nullish_tests_survive_call_composition() {
         }
     }
 }
+
+#[test]
+fn loop_reads_follow_the_current_activations_captured_binding() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (out, [_, _, regions, _, _]) = fixture_events(flag, "window_reads.js");
+        assert_eq!(out, b"32421120\n", "{flag:?}");
+        if cfg!(target_arch = "x86_64") && flag == Some("--b-jit") {
+            assert!(regions > 0, "the loop must admit captured reads");
+        }
+    }
+}

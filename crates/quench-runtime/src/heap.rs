@@ -229,7 +229,6 @@ mod string_alloc;
 mod string_arena;
 mod string_record;
 pub(crate) use string_record::StringRecord;
-use string_arena::StringArenas;
 mod string_atoms;
 pub use record_layouts::{
     NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
@@ -373,7 +372,6 @@ impl Heap {
             bump_bits: 0,
             bump_base: 0,
             layout_id: Self::next_layout_id(),
-            string_arenas: StringArenas::new().expect("the system reserves the string arenas"),
             collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
             max_threshold: MemoryPolicy::default().pacing().minimum_young,
             external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,

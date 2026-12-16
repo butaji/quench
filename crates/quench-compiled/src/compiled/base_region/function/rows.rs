@@ -42,9 +42,21 @@ pub fn lowered(
     }
     Decoded {
         own_step: own_step(instruction),
-        ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
-            .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
+        ..local_or_decode(region, pc, sites, instruction, facts, helpers)
     }
+}
+
+/// Bodies and loop regions share the activation's local binding proof.
+fn local_or_decode(
+    region: &LoopRegion,
+    pc: u32,
+    sites: &Sites,
+    instruction: WideInstruction,
+    facts: Facts,
+    helpers: LaneHelpers,
+) -> Decoded {
+    locals::fast_row(sites.function, sites.id, instruction, sites.ending)
+        .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
 }
 
 /// The row of a call of `form`: the method chain a window of consecutive registers makes
@@ -251,13 +263,7 @@ pub fn cover(
         return What::Row(folded);
     }
     if sites.ending == Ending::Region {
-        return What::Row(decode(
-            region,
-            (facts, sites.known),
-            pc,
-            instruction,
-            helpers,
-        ));
+        return What::Row(local_or_decode(region, pc, sites, instruction, facts, helpers));
     }
     let (plain, returning) = instruction.split_return();
     let row = lowered(region, pc, sites, (plain, returning), (facts, helpers));

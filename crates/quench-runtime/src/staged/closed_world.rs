@@ -111,7 +111,7 @@ impl ClosedWorld {
     /// decision, never a borrow of the solve.
     pub fn proven<T>(&self, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
         let stage = self.facts.cell().borrow();
-        query(&Proofs::of(&stage, &self.solved, &self.plans))
+        query(&Proofs::of(&stage, &self.solved, &self.plans, &self.storage))
     }
 
     /// The facts stage the guided rows run their abstract half on (`Guided::run`).

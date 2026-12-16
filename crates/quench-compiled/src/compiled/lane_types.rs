@@ -56,8 +56,8 @@ pub enum LocalsOf {
     /// An OSR loop region's rows (`osr_lane::bind_frame`). The top activation's window where it is an environment
     /// activation (`script.environment`), made or not; nothing where the top activation is not one. Without an
     /// activation, the VM frame's own storage where it covers the function, else, where the function addresses a
-    /// local, the window past the register file the run binds, and nothing where it addresses none. A loop region
-    /// has no environment rows, so it takes no environment storage.
+    /// local, the window past the register file the run binds, and nothing where it addresses none. A captured frame or materialized
+    /// environment window supplies storage for guarded reads.
     Osr,
 }
 

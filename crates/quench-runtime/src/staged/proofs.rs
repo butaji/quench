@@ -42,6 +42,7 @@ pub struct Proofs<'a> {
     stage: &'a Abstract,
     bodies: &'a [Option<Solved>],
     plans: &'a Plans,
+    storage: &'a super::storage_facts::StorageFacts,
 }
 
 
@@ -189,8 +190,11 @@ impl Element<'_> {
 
 impl<'a> Proofs<'a> {
     /// The view of a program's solve: its stage, its bodies' solves in global function order, and its placements.
-    pub fn of(stage: &'a Abstract, bodies: &'a [Option<Solved>], plans: &'a Plans) -> Self {
-        Self { stage, bodies, plans }
+    pub fn of(
+        stage: &'a Abstract, bodies: &'a [Option<Solved>], plans: &'a Plans,
+        storage: &'a super::storage_facts::StorageFacts,
+    ) -> Self {
+        Self { stage, bodies, plans, storage }
     }
 
     fn body(&self, function: u32) -> Option<&'a Solved> {
@@ -294,7 +298,15 @@ impl<'a> Proofs<'a> {
 
     /// The record `pc` of `function` makes, where the solve proves one.
     pub fn making_at(&self, function: u32, pc: usize) -> Option<Making> {
-        match self.effect(function, pc)? {
+        let Some(effect) = self.before(function, pc)?.effect else {
+            // A live literal still carries its initializers. Its allocation
+            // belongs to the constructing summary, including cloned bodies.
+            let position = super::abstract_objects::Position::Allocation(function, pc.try_into().ok()?);
+            let site = *self.stage.site_index.get(&position)?;
+            self.stage.private_fields(site)?;
+            return Some(Making::Record(site));
+        };
+        match effect {
             Effect::EmptyRecord(site) => Some(Making::Record(site)),
             // An Error record is made once, by its construction call (`Target::Allocated`), which writes its message: the
             // row's plan makes no second record.

@@ -18,6 +18,7 @@ const _: () = assert!(NO_RUN == NO_PART);
 unsafe impl Relocatable for StringText {}
 
 /// The side arenas that hold flat string text, one per unit width.
+#[derive(Default)]
 pub(crate) struct StringArenas {
     /// ASCII and Latin-1 units, one byte each.
     pub(crate) latin1: SideArena<u8>,
@@ -25,18 +26,8 @@ pub(crate) struct StringArenas {
     pub(crate) wide: SideArena<u16>,
 }
 
-impl Default for StringArenas {
-    fn default() -> Self {
-        Self::new().expect("the system reserves the string arenas")
-    }
-}
 
 impl StringArenas {
-    /// Both arenas, or `None` where the system refuses their floor reservations.
-    pub(crate) fn new() -> Option<Self> {
-        Some(Self { latin1: SideArena::new()?, wide: SideArena::new()? })
-    }
-
     /// The base addresses of the two arenas, which native code adds a run's id times the unit
     /// size to (`Table::LatinUnits`, `Table::WideUnits`).
     #[inline]

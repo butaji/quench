@@ -143,21 +143,6 @@ pub(super) fn literals(stage: &mut Abstract, solution: &mut super::Solution) {
     unread_literals(stage, solution);
 }
 
-pub(super) fn private_fields(
-    stage: &Abstract, site: crate::staged::abstract_stage::Site,
-) -> Option<&[crate::bytecode::Atom]> {
-    let keys = stage.literal_keys(site)?;
-    if !stage.typed_table(site) {
-        // An ordinary object must have only data properties and no
-        // prototype hooks. Typed tables use the solver's redirect lookup.
-        stage.plain_indexed_literal(site)?;
-        if !keys.iter().all(|&key| stage.data_field(site, key)) {
-            return None;
-        }
-    }
-    Some(keys)
-}
-
 /// Retain the identity and subsequent stores of a private literal. Only
 /// the initializer cells disappear, and only when every surviving reader
 /// ignores them. A dynamic key subscribes to the whole record.
@@ -171,7 +156,7 @@ fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
             continue;
         };
         let id = index as u32;
-        let Some(atoms) = private_fields(stage, id) else {
+        let Some(atoms) = stage.private_fields(id) else {
             continue;
         };
         let observed = |key| solution.readers.observers(id, key).any(live);
@@ -279,7 +264,7 @@ impl PrivateRead {
             return None;
         };
         let site = super::views::single(stage, base)?;
-        private_fields(stage, site)?;
+        stage.private_fields(site)?;
         stage.data_field(site, atom).then_some(Self { base, site, atom, reg })
     }
 
