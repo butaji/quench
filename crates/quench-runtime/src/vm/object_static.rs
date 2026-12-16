@@ -192,20 +192,5 @@ impl Vm {
     }
 }
 
-/// The array index `name` holds in canonical decimal form: the property keys that name
-/// array elements (an integer below 2^32 - 1, without leading zeros).
-pub fn array_index(name: &str) -> Option<u32> {
-    if name.is_empty() || name != "0" && name.starts_with('0') {
-        return None;
-    }
-    let mut index = 0_u32;
-    for byte in name.bytes() {
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        index = index
-            .checked_mul(crate::units::DECIMAL_RADIX)?
-            .checked_add(u32::from(byte - b'0'))?;
-    }
-    (index < u32::MAX).then_some(index)
-}
+mod array_index;
+pub use array_index::array_index;

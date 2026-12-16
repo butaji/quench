@@ -74,15 +74,14 @@ pub(super) fn spectest_module() -> Validated<Module<'static>> {
     let source = format!(
         "(module (table (export \"table\") {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (table (export \"table64\") i64 {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (memory (export \"memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX}) (memory (export \"shared_memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX} shared) (global (export \"global_i32\") i32 (i32.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_i64\") i64 (i64.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_f32\") f32 (f32.const {SPECTEST_FLOAT_GLOBAL})) (global (export \"global_f64\") f64 (f64.const {SPECTEST_FLOAT_GLOBAL})))"
     );
-    let buffer = wast::parser::ParseBuffer::new(&source).expect("static spectest resource text");
-    let mut wat: wast::Wat<'_> =
-        wast::parser::parse(&buffer).expect("static spectest resource module");
-    let bytes = wat.encode().expect("static spectest resource encoding");
+    let bytes = crate::text::encode(&source).expect("static spectest resource encoding");
     // Host resources include both memory kinds. This fixture's features do
     // not broaden the independently validated feature set of guest modules.
     Engine::new()
-        .compile_with_features(&bytes, quench_wasm::core_features() | WasmFeatures::THREADS)
-        .map(Validated::into_owned)
+        .compile_bytes(
+            bytes.into(),
+            quench_wasm::core_features() | WasmFeatures::THREADS,
+        )
         .expect("static spectest resource validates")
 }
 

@@ -2473,6 +2473,7 @@ version = "0.1.0"
 name = "quench-wasm"
 version = "0.1.0"
 dependencies = [
+ "quench-layers",
  "quench-runtime",
  "wasmparser",
  "wast",
@@ -2489,7 +2490,6 @@ dependencies = [
  "quench-wasm",
  "serde_json",
  "sha2",
- "tempfile",
  "wasmparser",
  "wast",
 ]

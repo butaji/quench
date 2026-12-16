@@ -60,12 +60,11 @@ impl Vm {
             return Ok(());
         }
         let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
-        let Some(slot) = self.vacant_property(object, key) else {
+        let Some(vacant) = self.vacant_property(object, key) else {
             return self.define_class_field_slow(p, object, key, value);
         };
-        slot.data(value, DEFAULT_DATA_ATTRIBUTES);
-        let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
+        let (target_shape, slot) = vacant.data(value, DEFAULT_DATA_ATTRIBUTES);
+        if !self.shape_is_dictionary(shape) && !self.shape_is_dictionary(target_shape) {
             self.record_class_field_add(
                 p,
                 function,
@@ -76,19 +75,6 @@ impl Vm {
             );
         }
         Ok(())
-    }
-
-    /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
-    /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
-        if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
-            return None;
-        }
-        let slot = self.shape_slot(target_shape, atom)?;
-        if slot.index() != self.shapes[shape.index()].storage_len() {
-            return None;
-        }
-        Some(slot)
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry

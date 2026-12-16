@@ -17,7 +17,7 @@ pub(super) struct Equivalence<'a> {
 }
 
 impl Equivalence<'_> {
-    pub(super) fn enqueue(&mut self, origins: [usize; 2]) {
+    fn enqueue(&mut self, origins: [usize; 2]) {
         if self.seen.insert(origins) {
             self.pending.push(origins);
         }

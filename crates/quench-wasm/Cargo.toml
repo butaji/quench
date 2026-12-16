@@ -20,6 +20,8 @@ wasmparser = "0.247"
 wast = { version = "247", optional = true }
 
 [dev-dependencies]
+# Match the spec runner for both interpreted and compiled execution tests.
+quench-layers = { path = "../quench-layers" }
 wast = "247"
 
 [lints]

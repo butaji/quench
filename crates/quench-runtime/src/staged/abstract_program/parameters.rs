@@ -45,8 +45,9 @@ impl Solution {
             let entry = self.entry as u32;
             let (program, _) = set.function(entry);
             place(stage, program, set.context(entry), &mut self);
-            super::reduction::shorten(program, set.context(entry), &mut self);
             super::tails::compose(stage, program, set.context(entry), &mut self);
+            // Reductions consume the same composed target and argument window as Emit.
+            super::reduction::shorten(stage, program, set.context(entry), &mut self);
         }
         self
     }
