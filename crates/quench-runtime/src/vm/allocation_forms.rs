@@ -69,9 +69,13 @@ impl Vm {
 
     /// Publishes the queued placement columns, the publication event, then re-forms each function's allocation records
     /// under them: a view derived before its publication reads `Collector` at derivation and takes its placement here.
-    /// Called at a lane exit, where no lane run holds the records.
+    /// Called at a lane exit, where no lane run holds the records. Columns equal to the published ones are no change, so
+    /// they retire nothing: a re-derivation (which every retirement causes) would otherwise publish again forever.
     pub fn publish_placements(&mut self) {
         for (program, function, columns) in std::mem::take(self.unpublished_placements.get_mut()) {
+            if self.placements.get(&(program, function)) == Some(&columns) {
+                continue;
+            }
             self.placements.insert((program, function), columns);
             self.retire_placements(program, function);
         }

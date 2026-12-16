@@ -121,9 +121,14 @@ fn planned_construction(
 }
 
 /// `script_construct_miss` of a callee with no cached target: the construction retries as
-/// `script_construct_miss` where the callee constructs, else as `native_construct_miss`.
+/// `script_construct_miss` where the callee constructs, else as `native_construct_miss`. The
+/// retry reads the entry the resolve remembered, whatever its call entry: a class constructor's
+/// calls take a frame (`CallEntry::Frame`), its constructions run in the lane.
 fn uncached_construct(cx: *mut LaneContext, callee: Value) -> RowOutcome {
-    let constructs = script_target_in_lane(cx, callee).is_some_and(|target| target.constructs());
+    let vm = unsafe { vm(cx) };
+    let _ = script_target_in_lane(cx, callee);
+    // SAFETY: the entry is read before anything else touches the cache.
+    let constructs = vm.script_call_entry(callee).is_some_and(|entry| unsafe { &*entry }.constructs());
     if constructs {
         RowOutcome::Sibling(lane_row!(script_construct_miss))
     } else {
