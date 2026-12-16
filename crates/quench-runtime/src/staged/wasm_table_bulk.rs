@@ -47,7 +47,7 @@ pub(crate) trait WasmTableBulk: WasmStage {
 }
 
 /// A trap where the `extent` elements from `index` pass the end of the table written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn check_table<S: WasmTableBulk>(
     stage: &mut S,
     index: S::Word,
@@ -58,7 +58,7 @@ fn check_table<S: WasmTableBulk>(
 }
 
 /// A trap where the `extent` elements from `index` pass the end of the source.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn check_source<S: WasmTableBulk>(
     stage: &mut S,
     index: S::Word,
@@ -70,7 +70,7 @@ fn check_source<S: WasmTableBulk>(
 
 /// `table.fill`: the `length` elements from `output` take `value`, whose row is `row`; the range is
 /// checked before any element is written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill<S: WasmTableBulk>(
     stage: &mut S,
     output: S::Word,
@@ -84,7 +84,7 @@ pub fn fill<S: WasmTableBulk>(
 }
 
 /// `table.copy`: the destination range is checked, then the source range, and only then do elements move.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn copy<S: WasmTableBulk>(
     stage: &mut S,
     output: S::Word,
@@ -99,7 +99,7 @@ pub fn copy<S: WasmTableBulk>(
 
 /// `table.init`: the source (the element segment) range is checked, then the destination range, and
 /// only then do elements move.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn init<S: WasmTableBulk>(
     stage: &mut S,
     output: S::Word,
@@ -115,7 +115,7 @@ pub fn init<S: WasmTableBulk>(
 /// `table.grow`: the table grows by `delta` elements, its new ones `value` with row `row`. The answer
 /// is the size before, or all ones (-1) where the table cannot grow: past its limit, or refused.
 /// A failed growth changes nothing and traps nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn grow<S: WasmTableBulk>(
     stage: &mut S,
     delta: S::Word,

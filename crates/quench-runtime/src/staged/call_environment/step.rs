@@ -13,7 +13,7 @@ pub struct EnvironmentEntry<W> {
 }
 
 impl<S: Stage> EntersWindow<S> for EnvironmentEntry<S::Word> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter(self, stage: &mut S, registers: S::Word) {
         enter_environment(stage, registers, self.shape, self.passed, self.context);
     }

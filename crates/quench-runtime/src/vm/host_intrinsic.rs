@@ -35,14 +35,29 @@ fn hole_as_undefined(value: Value) -> Value {
 }
 
 impl Vm {
-    /// Attempts to execute a `Native::HostFunction` callee directly via its declared `HostIntrinsic`
-    /// without allocating a rooted `NativeContext`. Returns `None` for non-intrinsic or slow paths.
-    pub fn try_host_intrinsic(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
-        let intrinsic = self.resolve_host_intrinsic(callee)?;
-        self.host_intrinsic_value(intrinsic, args)
+    /// The value of a `Native::HostFunction` callee's call made in place, over the caller's `args`, without a native
+    /// activation: its declared `HostIntrinsic` where that answers, else the callback of a leaf
+    /// (`Host::host_function_runs_no_guest_code`, `leaf_host_value`). `None` for any other host function, or where
+    /// the call would raise: the caller then makes the activated call, which raises (a leaf changed nothing).
+    pub fn host_value_in_place(&mut self, callee: Value, receiver: Value, args: &[Value]) -> Option<Value> {
+        let record = self.function_record(callee)?;
+        let FunctionKind::Native(Native::HostFunction) = record.kind() else {
+            return None;
+        };
+        let index = self.host_operation_index(record.env)? as usize;
+        if let Some(intrinsic) = self.host.host_function_intrinsic(index)
+            && let Some(value) = self.host_intrinsic_value(intrinsic, args)
+        {
+            return Some(value);
+        }
+        if !self.host.host_function_runs_no_guest_code(index) {
+            return None;
+        }
+        self.leaf_host_value(index, receiver, args)
     }
 
     /// The value of `intrinsic` over `args` where it answers without a `NativeContext`.
+    #[inline(never)]
     pub(in crate::vm) fn host_intrinsic_value(
         &mut self,
         intrinsic: HostIntrinsic,

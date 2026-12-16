@@ -28,6 +28,8 @@ pub enum Binding {
 /// come from the shared store, including all later writes through aliases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stored {
+    /// Entry-only fact about this invocation’s receiver, intersected across calls.
+    Receiver(super::abstract_stage::Site, u32),
     Binding(Binding),
     /// This activation wrote its own slot on every path to the read.
     /// The fact expires at a call boundary, including recursive calls.
@@ -69,7 +71,7 @@ impl Stored {
     pub(super) fn shared(cells: &[Self]) -> impl Iterator<Item = Self> + '_ {
         cells.iter().copied().filter(|cell| match cell {
             Self::Binding(_) | Self::Field(..) => true,
-            Self::Local(_) | Self::Captured(_) => false,
+            Self::Local(_) | Self::Captured(_) | Self::Receiver(..) => false,
         })
     }
 }

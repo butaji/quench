@@ -9,7 +9,7 @@ use super::registers::{RegisterKinds_, register_step_of};
 use super::property::PropertyKinds_;
 use super::values::value_step_of;
 use super::*;
-use crate::staged::{Sloppy, Strict};
+use super::rows::{control_step, keyed_step_of};
 
 // The kinds of the keyed operations (`keyed_step_of`).
 kind_group!(KeyedKinds_ = super::op_kind::kind_types::Delete_, super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
@@ -30,7 +30,7 @@ kind_group!(GuardKinds_ = super::op_kind::kind_types::GuardIdentity_, super::op_
 kind_group!(RoutedGroups_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::CountedLoop_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Number_, super::op_kind::kind_types::IncDecLocal_, PropertyKinds_, KeyedKinds_, GenericKinds_, CallKinds_, RegisterKinds_, NamesKinds_, GuardKinds_);
 
 /// Run `operation` on `frame`; its word or where control goes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -42,44 +42,8 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     }
 }
 
-/// Both flow projections take the same control edges. Only their remaining rows differ.
-#[inline(always)]
-pub(super) fn control_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> ControlFlow<Step<S::Word, F::Control>, Operation<S::Word, S::Proof>> {
-    ControlFlow::Break(match operation {
-        Operation::Jump => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Jump_,
-            Step::Control(frame.jump(stage))
-        ),
-        Operation::CountedLoop(edge) => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::CountedLoop_,
-            super::counted_loop::step(stage, frame, edge)
-        ),
-        Operation::JumpIf {
-            register,
-            taken,
-            truth,
-        } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::JumpIf_,
-            jump_if(stage, frame, register, taken, truth)
-        ),
-        Operation::Throw { source } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Throw_,
-            raise_step(stage, frame, source)
-        ),
-        rest => return ControlFlow::Continue(rest),
-    })
-}
-
 /// The Number and local-increment arms of `step_of`, after its control arms.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_numeric<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -105,7 +69,7 @@ fn step_of_numeric<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFram
 }
 
 /// The named property and keyed arms of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_properties<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -135,7 +99,7 @@ fn step_of_properties<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// The generic arm of `step_of`: comparisons, binaries, unaries and `void`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_generic<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -157,7 +121,7 @@ fn step_of_generic<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFram
 }
 
 /// The Wasm i32 jump arms of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_wasm_jumps<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -181,7 +145,7 @@ fn step_of_wasm_jumps<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// The call, return and suspension arms of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_calls<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -204,7 +168,7 @@ fn step_of_calls<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
 }
 
 /// The register arms of `step_of`: moves, constants, locals, `!`, `Nop` and the safepoint.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_registers<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -230,7 +194,7 @@ fn step_of_registers<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
 }
 
 /// The environment, global, capture, protocol and iteration arms of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_names<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -266,7 +230,7 @@ fn step_of_names<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
 }
 
 /// The superinstruction arm of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_superinstructions<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -284,7 +248,7 @@ fn step_of_superinstructions<KIND: KindGroup, S: NumericStage + ArenaStage, F: N
 }
 
 /// The tier guard and back edge arms of `step_of`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_guards<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -307,7 +271,7 @@ fn step_of_guards<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
 }
 
 /// The value tail of `step_of`: the operations `value_step_of` owns, where `KIND` is none of the others.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_of_values<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -321,54 +285,11 @@ fn step_of_values<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
 }
 
 /// `step_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
-}
-
-/// A delete or an element access: the keyed operations (`step`).
-#[inline(always)]
-pub(super) fn keyed_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::Delete {
-            destination,
-            base,
-            key,
-            strict,
-        } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Delete_,
-            match strict {
-                true => super::delete::step::<_, _, Strict>(stage, frame, destination, [base, key]),
-                false => super::delete::step::<_, _, Sloppy>(stage, frame, destination, [base, key]),
-            }
-        ),
-        element => excluded_arm!(
-            KIND,
-            super::op_kind::kind_types::Delete_,
-            super::element_rows::step_of::<KIND, _, _>(stage, frame, element)
-        ),
-    }
-}
-
-/// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame
-/// that does not leaves it to the general step.
-#[inline(always)]
-fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    source: Register,
-) -> Step<S::Word, F::Control> {
-    match frame.raise(stage, source) {
-        Some(control) => Step::Control(control),
-        None => Step::Unresolved,
-    }
 }

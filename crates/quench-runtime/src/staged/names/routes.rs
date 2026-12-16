@@ -15,7 +15,7 @@ use op_kind::{KindGroup, route, kind_types::*};
 /// Run a name, environment or iteration `operation` on `frame`; `Unresolved` where the frame
 /// has neither the row's own reading nor a host for its callout. The routes below hold each
 /// opcode's arm once: an operation an arm does not name goes to the next route.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn step_of<
     KIND: KindGroup,
     S: NumericStage + ArenaStage,
@@ -42,7 +42,7 @@ pub(in crate::staged) fn step_of<
 }
 
 /// `step_of` for the global-name writes and reads of `typeof`, and of the function naming.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -68,7 +68,7 @@ fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
 }
 
 /// `step_of` for the script-top-level lexical accesses and the global-name read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn lexical_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -96,7 +96,7 @@ fn lexical_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
 }
 
 /// `step_of` for the protocol steps and the callouts that name no register of their own.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -126,7 +126,7 @@ fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
 }
 
 /// `step_of` for the for-in and enumeration steps; the cleanup stack's route comes next.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -144,7 +144,7 @@ fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
 
 /// `step_of` for the iterator cleanup stack; an operation no route names goes to the delegated
 /// rows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn cleanup_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -157,7 +157,7 @@ fn cleanup_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
 
 /// The spread, super and capture operations, which have modules of their own. Where no route
 /// admits the operation under `KIND`, it is `Unresolved`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn delegated_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

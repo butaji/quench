@@ -51,12 +51,12 @@ impl<S: Stage, const ELEMENT: bool> Lens<S> for PlaceLens<ELEMENT> {
     type Whole = S::Word;
     type Part = S::Word;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn get(&self, stage: &mut S, whole: S::Word) -> S::Word {
         load(stage, Self::REGION, whole, self.0)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn put(&self, stage: &mut S, whole: S::Word, part: StoredValue<S::Word>) -> S::Word {
         store(stage, Self::REGION, whole, self.0, part.word());
         whole
@@ -87,13 +87,13 @@ impl<S: Stage> Lens<S> for CellLens {
     type Whole = S::Word;
     type Part = S::Word;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn get(&self, stage: &mut S, whole: S::Word) -> S::Word {
         let record = self.record(stage, whole);
         self.place.field_lens().get(stage, record)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn put(&self, stage: &mut S, whole: S::Word, part: StoredValue<S::Word>) -> S::Word {
         let record = self.record(stage, whole);
         self.place.field_lens().put(stage, record, part);

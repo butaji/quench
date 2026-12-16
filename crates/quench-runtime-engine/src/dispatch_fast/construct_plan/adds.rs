@@ -6,7 +6,7 @@ use super::*;
 /// code, passed to `each` in order. `false` at the first add the caches do not answer: the
 /// adds made so far are the body's own first stores of the same values, which an activation
 /// of the body then makes again as stores, leaving the object as the activation alone would.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn add_initializer_fields_in_lane(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -28,7 +28,7 @@ pub(crate) fn add_initializer_fields_in_lane(
 
 /// `add_initializer_fields_in_lane` of `stores`, a body's or a class chain's (`chain_stores`),
 /// whose private fields' home the callee's closure environment `env` holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn add_stores_in_lane(
     vm: &mut Vm,
     code: &ResidualProgram,

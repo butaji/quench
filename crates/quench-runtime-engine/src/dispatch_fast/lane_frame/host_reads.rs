@@ -12,7 +12,7 @@ pub(super) struct EntryReads {
 
 impl EntryReads {
     /// The entry lookups of the running lane's `cx` at the row's site `ip`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of(cx: *mut LaneContext, ip: Ip) -> Self {
         Self {
             context: cx,

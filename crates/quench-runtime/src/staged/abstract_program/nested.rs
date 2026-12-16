@@ -65,70 +65,101 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, solution: &mut S
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        initial_reads(stage, program, source, body, index, &mut solution.readers);
-        let mut reaching = super::Reaching::default();
-        for (pc, &ins) in source.code.iter().enumerate() {
-            if reaching.pending() && !super::prepared::linear(program, source, body, pc) { reaching = super::Reaching::default(); }
-            let Some(row) = body.before[pc].as_ref() else {
-                reaching = super::Reaching::default();
-                continue;
-            };
-            let stored = reaching.step(stage, pc, ins, row);
-            if ins.op() != Op::GetField { continue }
-            let Some((parent, write)) = origin(stage, body, pc, stored.map(|(s, _)| s)) else { continue };
-            let at = (index, pc);
-            let readers = &mut solution.readers;
-            if consume(stage, readers, (program, source), body, at, parent.cell).is_none() { continue }
-            body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
-            readers.retire_read(parent.site, parent.atom, at);
-            if let Some(write) = write && readers.observers(parent.site, parent.atom).next().is_none() {
-                body.before[write].as_mut().unwrap().effect = Some(Effect::Virtual);
+        initial_reads(stage, program, source, body, index, &mut solution.readers, &solution.fresh);
+        stored_reads(stage, program, source, body, index, &mut solution.readers);
+    }
+}
+
+fn stored_reads(
+    stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
+    index: usize, readers: &mut Readers,
+) {
+    let mut reaching = super::Reaching::default();
+    for (pc, &ins) in source.code.iter().enumerate() {
+        if reaching.pending() && !super::prepared::linear(program, source, body, pc) { reaching = super::Reaching::default(); }
+        let Some(row) = body.before[pc].as_ref() else {
+            reaching = super::Reaching::default();
+            continue;
+        };
+        let stored = reaching.step(stage, pc, ins, row);
+        if ins.op() != Op::GetField { continue }
+        let pair = (program, source);
+        let at = (index, pc);
+        if let Some((store, _)) = stored {
+            if store.forward(stage, readers, pair, body, at).is_some()
+                && readers.observers(store.site, store.atom).next().is_none()
+            {
+                body.before[store.pc].as_mut().unwrap().effect = Some(Effect::Virtual);
             }
+        } else {
+            literal_read(stage, readers, pair, body, at);
         }
     }
 }
 
-fn origin(
-    stage: &Abstract, body: &Solved, pc: usize, store: Option<super::reaching::Store>,
-) -> Option<(Own, Option<usize>)> {
-    if let Some(s) = store {
-        return Some((Own { site: s.site, atom: s.atom, cell: s.child }, Some(s.pc)));
+impl super::reaching::Store {
+    /// Only a reaching write can supply a scalar directly. A private object
+    /// requires consuming the nested read before its identity disappears.
+    pub(super) fn forward(
+        &self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
+        body: &mut Solved, at: (usize, usize),
+    ) -> Option<()> {
+        let effect = if let Some(number) = super::fresh::exact_int(self.value) {
+            Effect::Constant(number)
+        } else {
+            consume(stage, readers, pair, body, at, self.value)?;
+            Effect::Virtual
+        };
+        body.before[at.1].as_mut()?.effect = Some(effect);
+        readers.retire_read(self.site, self.atom, at);
+        Some(())
     }
-    let parent = Own::read(stage, body.before[pc].as_ref()?, None)?;
-    stage.private_literal(parent.site)?;
-    (!stage.objects.modified.contains(parent.site as usize)).then_some((parent, None))
 }
 
-/// The solved guard consumes its own decision. Retire its fresh field
-/// read only when no other use of the result survives the branch.
+fn literal_read(
+    stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>), body: &mut Solved,
+    at: (usize, usize),
+) -> Option<()> {
+    let parent = Own::read(stage, body.before[at.1].as_ref()?, None)?;
+    stage.private_literal(parent.site)?;
+    if stage.objects.modified.contains(parent.site as usize) { return None }
+    consume(stage, readers, pair, body, at, parent.cell)?;
+    body.before[at.1].as_mut()?.effect = Some(Effect::Virtual);
+    readers.retire_read(parent.site, parent.atom, at);
+    Some(())
+}
+
+/// The interpreter has already evaluated the initial read. Keep its
+/// scalar for live users or discard a guard input consumed by a known edge.
 #[cold]
 fn initial_reads(
     stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
-    index: usize, readers: &mut Readers,
+    index: usize, readers: &mut Readers, fresh: &[Option<super::fresh::Fresh>],
 ) {
-    const CALL_READ_GUARD: usize = 3;
-    for (at, trio) in source.code.windows(CALL_READ_GUARD).enumerate() {
+    for (at, pair) in source.code.windows(READ_PAIR).enumerate() {
         let pc = at + 1;
-        if !guarded(source, body, at) { continue }
-        let effect = body.before[pc].as_ref().and_then(|r| r.effect);
-        let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) = effect else { continue };
-        let Some(site) = views::single(stage, base) else { continue };
-        let result = body.normal_result(pc, trio[1], dst);
-        if result.map(|s| s.ty) != Some(super::Type::UNDEFINED)
-            || !source.dead_at(program, body.source, at + CALL_READ_GUARD, dst)
-            || super::reaching::Store::private_field(stage, site, atom).is_none() { continue }
-        body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
-        readers.retire_read(site, atom, (index, pc));
+        if pair[1].op() != Op::GetField || body.leaders.contains(pc) { continue }
+        let Some(read) = super::fresh::Initial::prove(stage, fresh, body.source, at, [pair[0], pair[1]], &body.before[at..=pc]) else { continue };
+        let (site, atom) = (read.site, read.atom);
+        if super::reaching::Store::private_field(stage, site, atom).is_none() { continue }
+        let Some(effect) = initial_effect(program, source, body, pc, read) else { continue };
+        body.before[pc].as_mut().unwrap().effect = Some(effect);
+        readers.retire_lookup(stage, site, atom, (index, pc));
     }
 }
 
-fn guarded(source: &Body<'_>, body: &Solved, at: usize) -> bool {
-    let pc = at + 1;
+fn initial_effect(
+    program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize, read: super::fresh::Initial,
+) -> Option<Effect> {
+    let dst = read.dst;
+    let result = body.normal_result(pc, source.code[pc], dst)?;
+    if read.slot.ty != super::Type::UNDEFINED {
+        let value = super::fresh::exact_int(read.slot)?;
+        return (super::fresh::exact_int(result)? == value).then_some(Effect::Constant(value));
+    }
     let guard = pc + 1;
-    let effect = |i: usize| body.before[i].as_ref().and_then(|r| r.effect);
-    source.code[pc].op() == Op::GetField && source.code[guard].op() == Op::JumpBinaryFalse
-        && !body.leaders.contains(pc) && !body.leaders.contains(guard)
-        && matches!(effect(at), Some(Effect::Direct(_)))
-        && matches!(effect(guard), Some(Effect::Branch(false)))
-        && super::fresh::receiver(source.code[at], source.code[pc]).is_some()
+    (result.ty == super::Type::UNDEFINED && source.code.get(guard)?.op() == Op::JumpBinaryFalse
+        && !body.leaders.contains(guard)
+        && matches!(body.before[guard].as_ref()?.effect, Some(Effect::Branch(false)))
+        && source.dead_at(program, body.source, guard + 1, dst)).then_some(Effect::Virtual)
 }

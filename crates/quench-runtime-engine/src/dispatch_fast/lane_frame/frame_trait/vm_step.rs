@@ -17,7 +17,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// Whether a receiver holds the constant fields its site caches, read in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frame_constant_field_held(
         &mut self,
         receiver: Register,
@@ -67,7 +67,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// The value of a protocol step's operand register, where the step names one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn step_operand(&mut self, stage: &mut Concrete<Arenas>, register: Option<Register>) -> Option<Value> {
         self.operand_word(stage, Operand::register(register?))
             .map(Value::from_bits)
@@ -115,7 +115,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// The clone of the environment the row's plan names. It defines no register; its word is a
     /// placeholder the row does not write.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn frame_environment_clone(&mut self, plan: u32) -> Option<(u64, Boxing)> {
         let EnvironmentClones { context, window } = self.clones?;
         // SAFETY: the running lane's context and register file, live for the row's step.

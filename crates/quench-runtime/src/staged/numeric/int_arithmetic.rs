@@ -5,7 +5,7 @@ use super::*;
 
 /// `left operation right` of two int32 words under `overflow` and `zero`: the int32 result defines `destination`,
 /// a widened overflow defines the binary64 result (`widened_result`), and any other leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn int_arithmetic_result<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -43,7 +43,7 @@ pub(super) fn int_arithmetic_result<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// The widening int32 `result` of `operation`: the binary64 result where `overflowed` (or its `-0`) widens it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn widened_result<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -70,13 +70,13 @@ fn widened_result<S: NumericStage, F: ArithFrame<S>>(
     }
     let number = stage.choose(
         widen,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let left = stage.i32_to_f64(left_value);
             let right = stage.i32_to_f64(right_value);
             stage.float_arithmetic(operation, left, right)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.i32_to_f64(result),
     );
     define_number(stage, frame, destination, number)
@@ -84,7 +84,7 @@ fn widened_result<S: NumericStage, F: ArithFrame<S>>(
 
 /// The widened result of a stage that knows whether the result widens: the binary64 of the operands where it does,
 /// else the int32 `result`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn known_widened<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -104,7 +104,7 @@ fn known_widened<S: NumericStage, F: ArithFrame<S>>(
 
 /// Defines `destination` with the int32 `result` of `operation`, leaving to `miss` where it is a `-0` product
 /// and `zero` asks for the exit.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_result_unless_negative_zero<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -125,7 +125,7 @@ fn int_result_unless_negative_zero<S: NumericStage, F: ArithFrame<S>>(
 
 /// `-0` a zero int32 product yields, which no int32 holds: a zero result with a negative
 /// sign on either factor.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn negative_zero<S: NumericStage>(
     stage: &mut S,
     operation: NumberArithmetic,

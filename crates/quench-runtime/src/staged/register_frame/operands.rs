@@ -6,7 +6,7 @@ use crate::bytecode::Register;
 
 /// The Wasm scalar word of `register` in `rep`: a raw word through `WasmFrame::raw_read` where `rep` is
 /// `RawBits64`, anything else through `WasmFrame::wasm_read`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn wasm_operand<S: Stage, F: WasmFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -22,7 +22,7 @@ pub(crate) fn wasm_operand<S: Stage, F: WasmFrame<S>>(
 
 /// Define `register` with the Wasm scalar `word` in `rep`: a raw word through `WasmFrame::raw_write` where
 /// `rep` is `RawBits64`, anything else through `WasmFrame::wasm_write`. Returns the tagged word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn wasm_result<S: Stage, F: WasmFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -39,7 +39,7 @@ pub(crate) fn wasm_result<S: Stage, F: WasmFrame<S>>(
 
 /// A conditional jump on the register's truthiness under `truth`, taken when it is `taken`;
 /// unresolved where the frame cannot tell its truthiness.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn jump_if<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -67,7 +67,7 @@ pub fn jump_if<S: Stage, F: Frame<S>>(
 }
 
 /// `destination` defined with the logical negation of `source`'s truthiness under `truth`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn logical_not<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -85,7 +85,7 @@ pub fn logical_not<S: Stage, F: Frame<S>>(
 }
 
 /// The activation's `this` word where it holds one; an unbound `this` leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn bound_this<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -99,7 +99,7 @@ pub(crate) fn bound_this<S: Stage, F: Frame<S>>(
 
 /// `destination` defined with the activation's `this`, where it holds one (not the deleted
 /// marker); `miss` where it does not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn load_this<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -120,7 +120,7 @@ pub fn load_this<S: Stage, F: Frame<S>>(
 }
 
 /// `destination` defined from local slot `slot`; `None` where the frame cannot read it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn read_local<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,7 +136,7 @@ pub fn read_local<S: Stage, F: Frame<S>>(
 /// `destination` defined from the `arguments` binding of local slot `slot` where the frame answers it
 /// (`EnvironmentFrame::arguments_binding`): the marker a forwarding read passes on, or the object a keeping activation
 /// makes. `None` where the frame does not, and the slot's own read decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn read_arguments_binding<S: Stage, F: EnvironmentFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -149,7 +149,7 @@ pub fn read_arguments_binding<S: Stage, F: EnvironmentFrame<S>>(
 }
 
 /// `source`'s tagged word written to local slot `slot`; `None` where the frame cannot write it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write_local<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -163,7 +163,7 @@ pub fn write_local<S: Stage, F: Frame<S>>(
 /// `destination` defined from local slot `slot` where its binding is initialized (not the deleted
 /// marker, which a binding in its temporal dead zone holds); `None` where the frame cannot read the
 /// slot, and `miss` where the binding is uninitialized: the host's read raises the `ReferenceError`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn read_initialized_local<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -181,7 +181,7 @@ pub fn read_initialized_local<S: Stage, F: Frame<S>>(
 /// `source`'s tagged word written to local slot `slot` where its binding is initialized: an assignment
 /// that is no initialization (`let x; x = 1`) of a binding still in its temporal dead zone is the
 /// host's `ReferenceError`, which `miss` leaves to.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn write_initialized_local<S: Stage, F: Frame<S>>(
     stage: &mut S,
     frame: &mut F,

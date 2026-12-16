@@ -10,7 +10,7 @@ use crate::Value;
 /// The `this` a lane body's callee is entered with (`body_calls::lane_body_this`): the deleted
 /// marker where the callee binds `this` lexically or the receiver already is the marker, else the
 /// receiver as it is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn body_this<S: Stage>(stage: &mut S, receiver: S::Word, lexical: S::Cond) -> S::Word {
     let deleted = stage.eq_imm(receiver, Value::DELETED.to_bits());
     let marked = stage.any(lexical, deleted);
@@ -20,7 +20,7 @@ pub(crate) fn body_this<S: Stage>(stage: &mut S, receiver: S::Word, lexical: S::
 
 concrete_projection!(
     /// `body_this` on machine words, for the interpreter's body calls.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_body_this(receiver: u64, lexical: bool) -> u64 => body_this
 );
 
@@ -38,7 +38,7 @@ pub struct CallActivation<C> {
 /// that `fixed` admits (at most its fixed copies), and whose entry is `environment`'s. A plain
 /// activation needs the entry to activate and `fixed`; a keeping one takes any other activating
 /// or forwarding entry; the environment form takes the rest.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn activation<S: Stage>(
     stage: &mut S,
     activates: S::Cond,
@@ -62,7 +62,7 @@ pub(crate) fn activation<S: Stage>(
 
 concrete_projection!(
     /// `activation` on machine words, for the interpreter's body calls.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_activation(
         activates: bool,
         forwards: bool,
@@ -74,7 +74,7 @@ concrete_projection!(
 /// Whether a lane body's call admits a target the VM resolved (`resolve_script_call_target`):
 /// a callee of the running program, whose records the body's view reads; another program's
 /// callee takes the crossing call instead. Reads the two program words; writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admits_target_program<S: Stage>(
     stage: &mut S,
     target_program: S::Word,
@@ -86,7 +86,7 @@ pub(crate) fn admits_target_program<S: Stage>(
 
 concrete_projection!(
     /// `admits_target_program` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admits_target_program(
         target_program: u32 as u64::from(target_program),
         running_program: u32 as u64::from(running_program),

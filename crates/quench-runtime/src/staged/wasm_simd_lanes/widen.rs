@@ -4,7 +4,7 @@
 use super::*;
 
 /// `left`'s then `right`'s lanes, each signed source lane saturated to `width` bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn narrow(left: u128, right: u128, width: u32, sign: bool) -> u128 {
     let source = width * LANE_RATIO;
     let count = lanes_of(source);
@@ -20,7 +20,7 @@ pub(super) fn narrow(left: u128, right: u128, width: u32, sign: bool) -> u128 {
 }
 
 /// The lanes of `bits`' low (or high) half, each widened to `width` bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn extend(bits: u128, width: u32, sign: bool, high: bool) -> u128 {
     let source = width / LANE_RATIO;
     let first = if high { lanes_of(width) } else { 0 };
@@ -35,7 +35,7 @@ pub(super) fn extend(bits: u128, width: u32, sign: bool, high: bool) -> u128 {
 }
 
 /// Each wide lane is the product of one half's narrow lanes of `left` and `right`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn extend_multiply(left: u128, right: u128, width: u32, sign: bool, high: bool) -> u128 {
     let source = width / LANE_RATIO;
     let first = if high { lanes_of(width) } else { 0 };
@@ -52,7 +52,7 @@ pub(super) fn extend_multiply(left: u128, right: u128, width: u32, sign: bool, h
 }
 
 /// Each lane is the sum of an adjacent narrow pair of `bits`, widened.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn pairwise_add(bits: u128, width: u32, sign: bool) -> u128 {
     let source = width / LANE_RATIO;
     let mut result = 0;
@@ -68,7 +68,7 @@ pub(super) fn pairwise_add(bits: u128, width: u32, sign: bool) -> u128 {
 }
 
 /// Each i32 lane is the wrapping sum of two i16 products (`i32x4.dot_i16x8_s`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn dot(left: u128, right: u128) -> u128 {
     let product = |at: u8| {
         crate::staged::int_math::int_multiply(
@@ -88,7 +88,7 @@ pub(super) fn dot(left: u128, right: u128) -> u128 {
 }
 
 /// Each i16 lane is the saturated sum of two signed i8 products (`i16x8.relaxed_dot_i8x16_i7x16_s`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn relaxed_dot(left: u128, right: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;

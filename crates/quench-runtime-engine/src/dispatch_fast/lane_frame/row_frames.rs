@@ -5,7 +5,7 @@ use super::*;
 /// The window scope `FLAG` reads through (`ScopeReads`), for a row of a window whose names resolve
 /// through its scope; `None` for any other row. The closure's function and window register count are
 /// the record's (`environment_window_fields`), which a name or store row does not read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn scope_reads<const FLAG: u8>(
     cx: *mut LaneContext,
     ip: super::super::Ip,
@@ -33,7 +33,7 @@ pub(super) fn scope_reads<const FLAG: u8>(
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `scope`, when present, was read for the running record.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn allocation_value(
     scope: Option<ScopeReads>,
     cx: *mut LaneContext,
@@ -84,7 +84,7 @@ pub(super) fn row_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
 /// The register the carried accumulator stands for in opcode `OP`'s record `i` (`LaneFrame::accumulated`):
 /// field B's register as the row decodes it where `ACC` is `ACC_B` (an operand or a field base names its
 /// register within its encoding), `NO_ACCUMULATOR` elsewhere.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruction) -> u16 {
     use quench_runtime::bytecode::FieldLayout as L;
     if ACC != ACC_B {

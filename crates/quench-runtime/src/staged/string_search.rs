@@ -60,7 +60,7 @@ pub enum SearchMethod {
 /// (`clamped_position`). The row of the five search methods: `indexOf` and `includes` find forward,
 /// `lastIndexOf` backward from `position`, `startsWith` compares the affix at `position` and
 /// `endsWith` the one ending there, each where the needle fits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn search_row<S: Stage>(
     stage: &mut S,
     method: SearchMethod,
@@ -81,14 +81,14 @@ pub fn search_row<S: Stage>(
 }
 
 /// The word of a condition as the boolean 1 or 0.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn truth_word<S: Stage>(stage: &mut S, holds: S::Cond) -> S::Word {
     let (one, none) = (stage.constant(1), stage.constant(0));
     stage.select(holds, one, none)
 }
 
 /// `StartsWith`: whether `needle` is at `position` of `text`, where it fits; 0 where it does not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn starts_with_word<S: Stage>(
     stage: &mut S,
     text: UnitSpan<S::Word>,
@@ -99,9 +99,9 @@ fn starts_with_word<S: Stage>(
     let short = stage.ult(left, needle.length);
     stage.choose(
         short,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let same = stage.span_equal_at(text, needle, position);
             truth_word(stage, same)
@@ -110,7 +110,7 @@ fn starts_with_word<S: Stage>(
 }
 
 /// `EndsWith`: whether `needle` ends at `position` of `text`, where it fits; 0 where it does not.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn ends_with_word<S: Stage>(
     stage: &mut S,
     text: UnitSpan<S::Word>,
@@ -120,9 +120,9 @@ fn ends_with_word<S: Stage>(
     let short = stage.ult(position, needle.length);
     stage.choose(
         short,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let start = stage.sub(position, needle.length);
             let same = stage.span_equal_at(text, needle, start);
@@ -172,14 +172,14 @@ pub enum CutMethod {
 }
 
 /// Whether the integer word `a` is below zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn negative<S: Stage>(stage: &mut S, a: S::Word) -> S::Cond {
     let sign = stage.shr_imm(a, STRING_SIGN_BIT_INDEX);
     stage.ne_imm(sign, 0u64)
 }
 
 /// The smaller of the unsigned words `a` and `b`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn min_word<S: Stage>(stage: &mut S, a: S::Word, b: S::Word) -> S::Word {
     let below = stage.ult(a, b);
     stage.select(below, a, b)
@@ -188,7 +188,7 @@ fn min_word<S: Stage>(stage: &mut S, a: S::Word, b: S::Word) -> S::Word {
 /// The integer `bound` clamped to `0..=length`: the position it names as a relative index
 /// (`strings::relative_index_row`, which counts a negative one back from the end where `from_end`:
 /// `slice`, `substr`'s start), below zero the start (`substring`), past the length the length.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn clamped_index<S: Stage>(
     stage: &mut S,
     length: S::Word,
@@ -207,7 +207,7 @@ pub fn clamped_index<S: Stage>(
 /// bounds count from the end); `substring` takes them in either order, clamped; `substr` takes
 /// `start` (negative counts from the end) and, in `end`, a count (`SUBSTR_REST` for every unit
 /// from the start). The one body of the three for every tier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn cut_row<S: Stage>(
     stage: &mut S,
     method: CutMethod,

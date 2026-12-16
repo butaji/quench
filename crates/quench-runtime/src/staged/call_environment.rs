@@ -35,7 +35,7 @@ pub const STORAGE_WORDS: u16 = 3;
 pub const ENTRY_WORDS: u16 = ENTRY_STORAGE + STORAGE_WORDS;
 
 /// The byte offset of word `index` from a base, for indices past `u16` (locals plus values).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn words_at(index: u32) -> i32 {
     (index * std::mem::size_of::<u64>() as u32) as i32
 }
@@ -44,7 +44,7 @@ const fn words_at(index: u32) -> i32 {
 /// `locals` slots living in place: `write_entries` of `DELETED` and the in-place run header at
 /// `ENTRY_STORAGE`: its length (`locals`, flags zero), then the two link words, zero. Reads
 /// nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn lay_out_entries<S: Stage>(
     stage: &mut S,
     entries: S::Word,
@@ -67,7 +67,7 @@ pub(crate) fn lay_out_entries<S: Stage>(
 /// until one is made), `ENTRY_SLOTS` (`slots`, the slot storage's address) and `ENTRY_CAPTURED`
 /// (`captured`). A window whose environment exists already (a resumed frame's own) writes these
 /// alone; a fresh one lays out its in-place storage too (`lay_out_entries`). Reads nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn write_entries<S: Stage>(
     stage: &mut S,
     entries: S::Word,
@@ -94,7 +94,7 @@ pub(crate) fn write_entries<S: Stage>(
 /// a frame clears a promoted parameter's slot (`Frame::place_parameters`). Reads the
 /// `count` values; writes `count + min(count, bound) - min(count, in_registers)` words. (The
 /// interpreter's copy of the passed values, on `Concrete`.)
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn write_arguments<S: Stage>(
     stage: &mut S,
     local: S::Word,
@@ -163,7 +163,7 @@ pub struct EnvironmentPassed<W> {
 /// context (`protocol::write_context`). Reads only the passed values. Returns the address of the first
 /// local. The tier then moves the values' top past `shape.held() + count` and the frame context,
 /// and pushes the activation record (environment activations are never plain).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn enter_environment<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -182,7 +182,7 @@ pub fn enter_environment<S: Stage>(
 
 /// The live registers at entry: the parameters promoted in place start as their arguments, every
 /// other live register `undefined`; a promoted parameter's register past the live ones is dead.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_registers<S: Stage>(
     stage: &mut S,
     registers: S::Word,
@@ -203,7 +203,7 @@ fn enter_registers<S: Stage>(
 
 /// The window's locals at entry: `undefined`, the passed values as parameter locals and kept
 /// values, then the rest array's and the self binding's locals.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_locals<S: Stage>(
     stage: &mut S,
     local: S::Word,

@@ -17,7 +17,7 @@ pub(crate) struct Write<W, A> {
 }
 
 impl<S: Stage, F: Frame<S>> Effects<S, F> for Write<S::Word, F::Fact> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run(self, stage: &mut S, frame: &mut F) {
         frame.write(stage, self.register, self.word, self.fact);
     }
@@ -27,7 +27,7 @@ impl<S: Stage, F: Frame<S>> Effects<S, F> for Write<S::Word, F::Fact> {
 pub(crate) struct Seq<A, B>(A, B);
 
 impl<S: Stage, F: Frame<S>, A: Effects<S, F>, B: Effects<S, F>> Effects<S, F> for Seq<A, B> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run(self, stage: &mut S, frame: &mut F) {
         self.0.run(stage, frame);
         self.1.run(stage, frame);
@@ -43,7 +43,7 @@ pub(crate) struct Row<S: Stage, F: Frame<S>, E> {
 }
 
 impl<S: Stage, F: Frame<S>> Row<S, F, ()> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn write(
         register: Register,
         word: S::Word,
@@ -58,7 +58,7 @@ impl<S: Stage, F: Frame<S>> Row<S, F, ()> {
 
 impl<S: Stage, F: Frame<S>, E: Effects<S, F>> Row<S, F, E> {
     /// Sequence in source order, including when destinations alias.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn seq<G: Effects<S, F>>(self, next: Row<S, F, G>) -> Row<S, F, Seq<E, G>> {
         Row {
             effects: Seq(self.effects, next.effects),
@@ -66,12 +66,12 @@ impl<S: Stage, F: Frame<S>, E: Effects<S, F>> Row<S, F, E> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn commit(self, stage: &mut S, frame: &mut F) {
         self.effects.run(stage, frame);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn branch(
         self,
         stage: &mut S,

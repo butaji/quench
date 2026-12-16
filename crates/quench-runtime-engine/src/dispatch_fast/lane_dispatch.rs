@@ -5,7 +5,7 @@
 use super::*;
 
 /// Dispatch lane records from `ip` until a handler exits; the record it exits at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn dispatch_in_lane(cx: *mut LaneContext, mut ip: Ip) -> Ip {
     loop {
         // SAFETY: handlers have returned, so no other access is live.

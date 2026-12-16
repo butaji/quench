@@ -62,7 +62,7 @@ impl LaneRecoverySpace {
 #[quench_macros::ext(LaneViewOps2)]
 impl LaneView {
     /// The specialized frameless body, if there is one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn body_view_in_lane(&self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
         // SAFETY: this view is read on its VM's thread. Clone the code owner before
         // execution or recovery can reenter and change the view's publication.
@@ -96,7 +96,7 @@ impl LaneView {
     /// The body its entry cell holds, borrowed: the view pins every body it published until it
     /// drops (`pinned`), and the program store keeps the view alive through any lane run, so a
     /// run needs no count of its own, and a retirement during the run only unlinks the entry.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn cell_method(&self) -> Option<&crate::compiled::LaneMethod> {
         // SAFETY: a published cell's `body` is `Rc::as_ptr` of a body `pinned` keeps (`EntryCell::publish`).
         self.entry_published()
@@ -104,14 +104,14 @@ impl LaneView {
     }
 
     /// Whether its prologue says the body reads its receiver (`claim_for_tier`'s `binds_this`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn binds_this(&self) -> bool {
         // SAFETY: the lane runs on the view's thread; nothing writes the prologue during a call.
         unsafe { (*self.prologue.get()).b != 0 }
     }
 
     /// Whether its entry cell holds a published body rather than the stub.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry_published(&self) -> bool {
         // The body word, not the entry word: the stub is a private function whose address the
         // linker may fold into more than one copy, so comparing entry words by identity reports
@@ -123,7 +123,7 @@ impl LaneView {
     /// itself (`LaneMethod::amortizes`). A body that does not serves native callers only (`LaneView::specialized`):
     /// the lane's call runs the callee in records, which costs a tiny method less than the body's entry.
     /// The body is the witness the call carries on (`enter_cell_body_in_lane` takes it, asking nothing again).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entered_cell_body(&self) -> Option<&crate::compiled::LaneMethod> {
         self.cell_method().filter(|method| method.amortizes)
     }
@@ -156,7 +156,7 @@ impl LaneView {
 
     /// Whether its body specializes again at its next entry: its installed quick body has paid for the
     /// optimizing compile (`optimize_due`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn respecializes(&self) -> bool {
         self.optimize_due()
     }
@@ -197,7 +197,7 @@ impl LaneView {
     }
 
     /// The record a frameless activation starts at: the first, or the tier prologue.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn start(&self) -> Ip {
         self.start.get()
     }

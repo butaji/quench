@@ -15,7 +15,7 @@ pub(super) fn leave_counts_in_lane(cx: *mut LaneContext, exit: crate::compiled::
 }
 
 /// `LaneView::note_lane_body_end`, counting the retirement it makes in the VM's tier events.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn note_body_end_in_lane(
     cx: *mut LaneContext,
     own: &LaneView,
@@ -290,7 +290,7 @@ pub(super) fn body_resume_at_in_lane(
 /// `LaneStack::resolved.script_targets` never does: `Vm::script_call_holds` admitted it for the VM's
 /// active program, which is the lane's (`enter_program_in_lane` sets both), so the fast call
 /// forms take that fact as proven (`MAY_CROSS` false) and only the general activation asks.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn crosses_in_lane<const MAY_CROSS: bool>(
     cx: *mut LaneContext,
     target: &ScriptCallTarget,

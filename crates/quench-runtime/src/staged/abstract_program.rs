@@ -19,6 +19,8 @@ mod limits;
 mod scalarize;
 mod forward;
 mod fresh;
+mod method;
+pub(super) use method::{Origin, entry as entry_field};
 mod reaching;
 pub(super) use reaching::Reaching;
 mod payload;

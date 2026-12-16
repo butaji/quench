@@ -13,10 +13,10 @@ use crate::staged::{NumberOperation, Operation};
 op_predicates! {
     performed {
         /// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub(crate) is_jump_binary_false = as_compare_jump,
         /// A named property read (`GetField`).
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         pub(crate) is_get_field = as_get_field,
         /// A copy of a register into another (`Move`).
         #[inline]
@@ -159,13 +159,13 @@ fn stitchable_control(instruction: WideInstruction) -> bool {
 
 /// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property
 /// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn is_numeric_binary(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::NumericBinary)
 }
 
 /// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn is_numeric_unary(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::NumericUnary)
 }

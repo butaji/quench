@@ -4,7 +4,7 @@ use super::*;
 use quench_runtime::vm::engine_types::SETTER_SITE_BITS;
 
 /// `LaneStack::setter_sites`' word and bit of the site at cache index `site`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn setter_site_bit(site: usize) -> (usize, u64) {
     let bit = site % SETTER_SITE_BITS;
     (bit / u64::BITS as usize, 1 << (bit % u64::BITS as usize))
@@ -14,7 +14,7 @@ fn setter_site_bit(site: usize) -> (usize, u64) {
 /// before a forwarder's or a promise's substitution: [[Construct]] of an ordinary constructor
 /// its returned object, otherwise the receiver it allocated; a setter's store
 /// (`Completion::Assigns`) the value stored, which the caller's register still holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn completed_value(
     vm: &Vm,
     frame: &ActivationView,

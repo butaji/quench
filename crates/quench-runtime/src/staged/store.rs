@@ -21,7 +21,7 @@ use quench_edge::{Proven, SlotClass};
 
 /// Use the recorded encoding only while it includes the class proved for this value.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn recorded_fact(
     heap: &crate::heap::Heap,
     shape: ShapeId,
@@ -44,7 +44,7 @@ const STORE_NARROW_HALVES: usize = 2;
 /// no extras), a packed slot can hold the value's narrow form and the store gate admits the
 /// write; `None` (leaving at `miss`) otherwise, changing nothing. `fact` is the type the value
 /// is proved to have (`recorded_fact`), which selects the narrow encoder.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -72,7 +72,7 @@ pub(crate) fn own_store<S: ArenaStage>(
 /// Stores `value` at `slot` of the object part at `record` of a receiver outside the object
 /// records, whose layout id is `layout`: the layout guard (`admitted_word`), then `gate`, the
 /// receiver's own barrier, then the store in the form the id names, as `own_store` makes it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn cell_own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -100,7 +100,7 @@ pub(crate) fn cell_own_store<S: ArenaStage>(
 /// bits `form` with extras, a guard matched: the flat run the extras address
 /// (`object::proved_own_layout`, the read's layout), the word at the slot. `admitted_word` left
 /// a record whose values the registry has readers of (`object::values_unobserved`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn own_store_behind_extras<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -121,7 +121,7 @@ fn own_store_behind_extras<S: ArenaStage>(
 
 /// `own_store_with` of a record whose form the caller knows and of a value nothing is proved
 /// of: packed (`packed`), its narrow form into its half of the payload word, else into its run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn own_store_formed<S: ArenaStage>(
     stage: &mut S,
     (record, payload, slot): (S::Word, S::Word, u16),
@@ -145,7 +145,7 @@ fn own_store_formed<S: ArenaStage>(
 /// decisions, leaving the shape test to whoever holds its proof (`property_write::in_place`).
 /// `fact` is what the frame proved of `value` (`PropertyFrame::value_fact`): it folds the gate
 /// and selects the narrow encoder.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_store_proved<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -166,7 +166,7 @@ pub(crate) fn own_store_proved<S: ArenaStage>(
 
 /// `own_store_proved` of a record whose layout the caller proved keeps its values in a plain arena
 /// run (`StoreArm::layout`): the gate, then the word into the run, with no form test.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_store_flat_proved<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -187,7 +187,7 @@ pub(crate) fn own_store_flat_proved<S: ArenaStage>(
 
 /// The storage arms of an own store whose guards have passed: a packed slot takes the narrow
 /// form of `value`, a flat one any value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn own_store_with<S: ArenaStage>(
     stage: &mut S,
     (record, payload, slot): (S::Word, S::Word, u16),
@@ -199,14 +199,14 @@ fn own_store_with<S: ArenaStage>(
     let narrow = packed_form(stage, inline, value, fact, miss)?;
     stage.choose(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let half = stage.site(OBJECT.payload_offset as u64 + u64::from(slot) * HALF_BYTES);
             let address = stage.add_imm(record, half);
             stage.store_u32(Region::Payload.mutable(), address, 0, narrow);
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             store_flat(stage, payload, slot, (value, Rep::Tagged));
             stage.constant(0)
@@ -218,7 +218,7 @@ fn own_store_with<S: ArenaStage>(
 /// Whether `bits` is a value of the type `holds` names: an int32, a direct object, `null` or
 /// `undefined`, each where `holds` has it. A slot of that type then keeps its representation
 /// under the store (`StoreArm::of`): no value widens it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) -> S::Cond {
     let mut held = stage.ult(bits, bits);
     if Type::INT32.is_subtype(holds) {

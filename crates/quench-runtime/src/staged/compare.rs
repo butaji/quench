@@ -117,7 +117,7 @@ impl Comparison {
     /// The comparison `operator` names (a `JumpBinaryFalse`'s operator field): the widest Number
     /// relation, an equality, a bitwise test, `instanceof`, else the operator itself. A tier with
     /// more facts than the operator narrows it (the observed Numbers, the proved domain).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn of_operator(operator: u32) -> Self {
         if let Some((strict, negated)) = equality_operator(operator) {
             return Self::Equality { strict, negated };
@@ -167,7 +167,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     /// The `JumpBinaryFalse` row: it jumps where the comparison fails. Inlined into the row,
     /// which decodes its record on every run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn decode_compare(instruction: WideInstruction) -> Self {
         let comparison = Comparison::of_operator(instruction.binary_operator_field());
         let CompareJumpFields { comparison, left, right, negate } =
@@ -180,7 +180,7 @@ impl<W, P> Operation<W, P> {
 impl Comparison {
     /// A decoded JumpBinaryFalse, including its polarity. A specialized
     /// projection supplies the comparison and operand kinds at binding time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn when_false(self, left: Operand, right: Operand) -> CompareJumpFields {
         CompareJumpFields { comparison: self, left, right, negate: true }
     }
@@ -188,7 +188,7 @@ impl Comparison {
 
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the
 /// tier decides the comparison itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -202,7 +202,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
 
 impl CompareJumpFields {
     /// Execute the same typed fields whether the decoder or the row instance supplied them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn step<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
         self,
         stage: &mut S,
@@ -234,7 +234,7 @@ impl CompareJumpFields {
 
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the
 /// interpreter decides it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn outcome<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -276,7 +276,7 @@ fn outcome<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
 /// (`NumericFrame::general_decision`), where the frame takes the general operators
 /// (`NumericFrame::general_operators`). A comparison of two registers the VM already decided (`decided_by_vm`) is
 /// no second ask. `None` where the frame keeps declining.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -304,7 +304,7 @@ fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
 /// `by_vm` of a frame that takes the VM's general operators: the VM decides the comparison the words left.
 /// In line: the frame's step answers a binary call by its words, with no frame handed over (`vm_step`).
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -349,7 +349,7 @@ pub(in crate::staged) const fn value_equality_operator(negated: bool) -> u32 {
 }
 
 /// The VM's decision of `binary` (a comparison the words leave): whether it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn vm_decision<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -362,7 +362,7 @@ fn vm_decision<S: NumericStage, F: ArithFrame<S>>(
 /// The canonical boolean the VM decides for `binary`, where it decides it; `None` leaves the row. In line: a call
 /// that took the frame would make every row build its whole frame in memory before its hit test; the frame's
 /// own decision puts out of line only what it runs over values (`ArithFrame::general_decision`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -383,7 +383,7 @@ fn register_decision([left, right]: [Operand; 2], operator: u32) -> Option<Gener
 
 /// Whether `left operator right` holds, as the VM decides it; `None` where an operand is no
 /// register or the frame has no VM to ask.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decided_by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -394,7 +394,7 @@ fn decided_by_vm<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `identity` of the instance `negated` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn identity_flagged<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -411,7 +411,7 @@ fn identity_flagged<S: NumericStage, F: ArithFrame<S>>(
 
 /// Whether the tested operand is the one-encoding constant `expected` (not, for `NEGATED`), by
 /// identity.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn identity<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -425,7 +425,7 @@ fn identity<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
 
 /// Whether the bits `operation` makes of the operands' ToInt32 are nonzero (`if (flags & MASK)`).
 /// An operand that is no Number leaves the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bitwise<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

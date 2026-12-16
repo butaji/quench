@@ -21,7 +21,7 @@ pub(super) fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -
 /// Whether a construction at `i` may complete in the lane with a receiver its body finished
 /// without an activation: into a register, into the activation that returns it, or from the
 /// frame's own returning construct where `returning_call_admitted` admits it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn finishes_construction_in_lane(cx: *mut LaneContext, i: &LaneInstruction) -> bool {
     !i.returns_from_frame()
         || unsafe { vm(cx) }.lane_stack.has_frames()
@@ -53,7 +53,7 @@ pub(super) fn construct_planned_fields_in_lane(
 /// callee's keeping activation, its target and any forwarded one held in `slots`, or the receiver its
 /// body finished; the record to continue at, or `None` for a construction of any target but a
 /// forwarding one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn construct_keeping_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -87,7 +87,7 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
 
 /// The receiver a plan holding for `callee` finishes alone, when the construction finishes in the lane:
 /// the plan fixes its function, so it answers before its target is resolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn plan_finished_in_lane(
     vm: &mut Vm,
     r: Registers,
@@ -104,7 +104,7 @@ fn plan_finished_in_lane(
 
 /// The plan holding for `callee` and the receiver it allocates: one look at the plan serves the
 /// receiver and the forwarding, as a plan the receiver's allocation leaves records no resolution yet.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn planned_construction_in_lane(
     vm: &mut Vm,
     callee: Value,
@@ -116,7 +116,7 @@ fn planned_construction_in_lane(
 }
 
 /// The script target `callee` constructs with, held in `slot`, when it constructs and forwards.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn constructing_forwarder_in_lane(
     cx: *mut LaneContext,
     callee: Value,
@@ -129,7 +129,7 @@ fn constructing_forwarder_in_lane(
 /// The activation of `callee`'s construction with the receiver `this`, from its constructing
 /// forwarder `target`: the forwarded method `forwarded_target_in_lane` resolves, held in `slot`, else
 /// `target` itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn constructed_entry_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -158,7 +158,7 @@ fn constructed_entry_in_lane<'a>(
 /// The construction of a forwarding constructor whose forwarded method `forwarded` resolved, held in
 /// `slot`: its initializer's adds may finish the receiver alone, else `forwarded` activates in the
 /// forwarder's place.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn forwarded_entry_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
@@ -349,7 +349,7 @@ fn forwarded_apply_read_in_lane(
 
 /// `forward_call_miss`'s binding: the callee's target, held in `slot`, the values the running
 /// activation or its frame kept, and the receiver; or the record to continue at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn forward_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),

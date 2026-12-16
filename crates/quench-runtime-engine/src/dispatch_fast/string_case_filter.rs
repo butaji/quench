@@ -25,7 +25,7 @@ const MAX_BUCKET_PROBES: usize = 8;
 const MAX_CASE_COMPARISONS: usize = 8;
 const _: () = assert!(MAX_STRING_UNITS <= u32::MAX as usize);
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn signature(text: &JsString, length: usize) -> Option<u64> {
     let (first, last) = match text.existing_flat()?.view() {
         Units::Ascii(bytes) | Units::Latin1(bytes) => (
@@ -41,12 +41,12 @@ fn signature(text: &JsString, length: usize) -> Option<u64> {
 }
 
 /// The bit of `StringCaseFilter::short_lengths` that records `length`; none past its word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn short_length_bit(length: usize) -> Option<u64> {
     (length < u64::BITS as usize).then(|| 1_u64 << length)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bucket_index(key: u64, mask: usize) -> usize {
     let mut hash = rustc_hash::FxHasher::default();
     hash.write_u64(key);
@@ -61,7 +61,7 @@ pub(crate) use quench_runtime::vm::engine_types::StringCaseFilter;
 
 #[quench_macros::ext(StringCaseFilterOps1)]
 impl StringCaseFilter {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn select(&self, vm: &Vm, value: Value, text: &JsString, constants: &[Value]) -> u32 {
         let missing = constants.len() as u32;
         let length = text.len();
@@ -85,7 +85,7 @@ impl StringCaseFilter {
 
     /// The cases whose signature is `key`, none when no bucket holds it. Construction
     /// proved every known key is found within the probe budget.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn group(&self, key: u64) -> &[Case] {
         let mask = self.buckets.len() - 1;
         let base = bucket_index(key, mask);
@@ -117,7 +117,7 @@ impl StringCaseFilter {
 /// # Safety
 /// `cx` is the running lane's context; `filter` is null or the record's filter, which the lane's
 /// constants retain.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn case_index_in_lane(
     cx: *mut LaneContext,
     filter: *const StringCaseFilter,

@@ -50,7 +50,7 @@ pub trait OpKind<W, P> {
     fn split(op: Operation<W, P>) -> Result<Self::Fields, Operation<W, P>>;
 
     /// A terminal query can discard an unmatched operation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fields(op: Operation<W, P>) -> Option<Self::Fields> {
         Self::split(op).ok()
     }
@@ -58,7 +58,7 @@ pub trait OpKind<W, P> {
 
 /// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
 /// dispatcher is a chain of these tests: the first that yields fields runs its step, and the compiled-out ones drop.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
     op: Operation<W, P>,
 ) -> Option<V::Fields> {
@@ -67,7 +67,7 @@ pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
 
 /// Partial row selection. Both a statically excluded kind and a different runtime variant
 /// pass the original operation to the next route without copying its proof.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn split_admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
     op: Operation<W, P>,
 ) -> Result<V::Fields, Operation<W, P>> {

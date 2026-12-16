@@ -44,6 +44,7 @@ pub(super) fn realize(
     set: &ProgramSet<'_>,
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
+    origin: Option<super::abstract_program::Origin>,
 ) -> Effect {
     let source = calls.source(caller);
     let mut call = Call::at(stage, (caller, frame), &site);
@@ -68,10 +69,19 @@ pub(super) fn realize(
         let effect = calls
             .resolve(stage, &mut call.known, call.callee, args)
             .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));
+        call.receiver_facts(effect, origin);
         (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
     site::constructed_effect(stage, &site, array, effect, result)
+}
+
+impl Call {
+    fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_program::Origin>) {
+        if let Some(origin) = origin && matches!(effect, Effect::Direct(_)) {
+            self.stored.push(origin.fact());
+        }
+    }
 }
 
 /// The answer of a direct call, where the host answers it: a host function's, a `Math` function's or

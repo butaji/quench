@@ -4,7 +4,7 @@
 use super::*;
 
 /// `base[key]` of a string `key` that names no array index (`Vm::plain_string_keyed_get`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn named_key_element(vm: &mut Vm, base: Value, key: Value) -> Option<Value> {
     vm.plain_string_keyed_get(base, key)
 }

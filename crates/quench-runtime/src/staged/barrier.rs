@@ -18,7 +18,7 @@ pub struct MarkList {
 
 /// Continues where the record `record_id` is unmarked: its block lies below the count `list` names
 /// in the dispatch `payload`, and its mark bit is clear. A failed condition leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn unmarked<S: Stage>(
     stage: &mut S,
     payload: S::Word,
@@ -42,7 +42,7 @@ pub fn unmarked<S: Stage>(
 /// The mark bit (0 or 1) of the record `record_id` in the block table at `blocks`, whose block the
 /// caller knows exists. The heap's own barrier (`RecordSpace::store_logs`) reads it over the
 /// concrete stage, so every tier and the interpreter test the same bit the same way.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn mark_bit<S: Stage>(stage: &mut S, blocks: S::Word, record_id: S::Word) -> S::Word {
     let block = stage.shr_imm(
         record_id,
@@ -67,7 +67,7 @@ pub fn mark_bit<S: Stage>(stage: &mut S, blocks: S::Word, record_id: S::Word) ->
 /// Continues where storing `value` into the record `record_id` logs nothing
 /// (`RecordSpace::store_logs` while no counts are kept): an immediate value names no heap record
 /// and joins no log; a heap value needs its owner `unmarked`. A marked owner leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn value_unlogged<S: Stage>(
     stage: &mut S,
     payload: S::Word,
@@ -81,9 +81,9 @@ pub fn value_unlogged<S: Stage>(
     stage
         .choose_leaving(
             heap,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |_| Some(zero),
         )
         .map(drop)
@@ -95,7 +95,7 @@ pub fn value_unlogged<S: Stage>(
 /// store-watch word at byte `watch`), when overwriting a reference deletes an edge. An immediate
 /// with counts clear logs nothing whatever `base` is, so that path reads no base (an entry view's
 /// row holds none). Otherwise leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn counted_store_unlogged<S: Stage>(
     stage: &mut S,
     payload: S::Word,
@@ -114,14 +114,14 @@ pub fn counted_store_unlogged<S: Stage>(
     stage
         .choose_leaving(
             tested,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
                 let direct = super::value::is_kind(stage, base, super::value::Kind::DirectArray);
                 stage.guard(direct, miss)?;
                 let record_id = stage.and_imm(base, u64::from(u32::MAX));
                 unmarked(stage, payload, list, record_id, miss).map(|()| zero)
             },
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |_| Some(zero),
         )
         .map(drop)
@@ -129,7 +129,7 @@ pub fn counted_store_unlogged<S: Stage>(
 
 /// The store gate every tier shares: the dispatch `payload`'s store-watch word (at byte `watch`)
 /// is clear, so nothing observes the store, and `value_unlogged` holds. Otherwise leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn store_unlogged<S: Stage>(
     stage: &mut S,
     payload: S::Word,
@@ -150,7 +150,7 @@ pub fn store_unlogged<S: Stage>(
 /// barrier's log is, as `RecordSpace::store_logs` reads it: while old records keep counts (bit
 /// `counts` of the watch word at byte `watch`) any value needs its owner `unmarked`, else
 /// `value_unlogged` decides.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn held_unlogged<S: Stage>(
     stage: &mut S,
     payload: S::Word,
@@ -167,9 +167,9 @@ pub fn held_unlogged<S: Stage>(
     stage
         .choose_leaving(
             counted,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| value_unlogged(stage, payload, list, record_id, value, miss).map(|()| zero),
         )
         .map(drop)

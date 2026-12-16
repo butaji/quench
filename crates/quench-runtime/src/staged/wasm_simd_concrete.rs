@@ -29,7 +29,7 @@ impl WasmSimd for ConcreteSimd {
         kernel_bits(selector, left, right)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn vector_shuffle(&mut self, lanes: [u8; V128_BYTES], left: u128, right: u128) -> u128 {
         shuffle_bits(left, right, lanes)
     }

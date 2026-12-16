@@ -48,7 +48,7 @@ pub struct Concrete<A = NoArenas> {
 }
 
 impl Concrete<NoArenas> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn new() -> Self {
         Self {
             arenas: NoArenas,
@@ -65,14 +65,14 @@ impl Default for Concrete<NoArenas> {
 
 impl<A> Concrete<A> {
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read<T>(&self, base: u64, offset: i32) -> T {
         // SAFETY: a staged operation loads only from a live record, backing or buffer at a layout offset.
         unsafe { ((base as *const u8).offset(offset as isize) as *const T).read_unaligned() }
     }
 
     /// Writes `value` at `base + offset`, which need not be aligned.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn write<T>(&self, base: u64, offset: i32, value: T) {
         // SAFETY: as `read`; a store writes only a live backing or buffer.
         unsafe { ((base as *mut u8).offset(offset as isize) as *mut T).write_unaligned(value) }
@@ -81,7 +81,7 @@ impl<A> Concrete<A> {
 
 impl Concrete<Arenas> {
     /// The stage of reads over `arenas`: the bases an operation resolves an arena id against.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn over(arenas: Arenas) -> Self {
         Self {
             arenas,
@@ -91,7 +91,7 @@ impl Concrete<Arenas> {
 
     /// The stage of reads from `heap`'s arenas: the property values, extras records, element runs and
     /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn reading(heap: &crate::heap::Heap) -> Self {
         Self::over(Arenas::of(
             &heap.properties,
@@ -112,13 +112,13 @@ impl Concrete<Arenas> {
 
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn storing_in(vm: &crate::vm::Vm) -> Self {
         Self::storing(&raw const vm.heap)
     }
 
     /// The stage of stores into `heap`'s objects.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
         let mut stage = Self::reading(unsafe { &*heap });
@@ -132,19 +132,19 @@ crate::projection!([A] Concrete<A> => Concrete);
 impl<A: Copy> Machine for Concrete<A> {
     type Word = u64;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn operate(&mut self, operator: IntegerBinary, width: Width, left: u64, right: u64) -> u64 {
         ConcreteWasm.operate(operator, width, left, right)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
         ConcreteWasm.convert(operator, value)
     }
 }
 
 impl ArenaStage for Concrete<Arenas> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn walk_prototypes(
         &mut self,
         object: u64,
@@ -154,7 +154,7 @@ impl ArenaStage for Concrete<Arenas> {
         super::object::walk_prototypes_loop(self, object, target, max_depth)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         self.arenas.base(table)
     }
@@ -174,17 +174,17 @@ impl<A: Copy> Stage for Concrete<A> {
     fn site(&mut self, v: u64) -> u64 {
         v
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load_site(&mut self, _at: Access, base: u64, offset: u64) -> u64 {
         // SAFETY: as `load_u64`; the offset is a layout offset the site proved.
         unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shape_in_site(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
         self.shape_in(shape, shapes)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u64, offset: i32) -> u64 {
         match cell {
             // SAFETY: a staged operation loads only from a live record or table at a layout offset.
@@ -206,7 +206,7 @@ impl<A: Copy> Stage for Concrete<A> {
     }
     super::word_ops::word_stage_ops!();
     /// A plain Rust loop: the body runs on the state until it says the loop ends.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn loop_words<const N: usize>(
         &mut self,
         init: [u64; N],
@@ -218,7 +218,7 @@ impl<A: Copy> Stage for Concrete<A> {
     fn uextend32(&mut self, a: u64) -> u64 {
         a
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u64, offset: i32, value: u64) {
         match cell {
             // SAFETY: a staged operation stores only into a live record or backing at a layout offset.
@@ -235,17 +235,17 @@ impl<A: Copy> Stage for Concrete<A> {
             StoreCell::F64 => self.write(base, offset, value),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in
     // place, as the row's other arms make their words.
     fn box_number(&mut self, number: super::Float64<u64>) -> u64 {
         crate::Value::number_inline(f64::from_bits(number.word())).to_bits()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn clamp_u8(&mut self, a: u64) -> u64 {
         u64::from(super::math::clamp_u8(f64::from_bits(a)))
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fill_window(
         &mut self,
         top: u64,
@@ -273,11 +273,11 @@ impl<A: Copy> Stage for Concrete<A> {
             super::Passed::List { .. } => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
         u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_raw(shape)).is_ok())
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {
         cond.then_some(())
     }
@@ -285,7 +285,7 @@ impl<A: Copy> Stage for Concrete<A> {
     fn known(&self, cond: bool) -> Option<bool> {
         Some(cond)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_gate(&mut self, space: super::StagedRecordSpace, record_id: u64, value: u64) -> bool {
         // SAFETY: a stage that stores holds its live heap.
         !self.heap.is_null()
@@ -293,7 +293,7 @@ impl<A: Copy> Stage for Concrete<A> {
                 (*self.heap).store_unlogged(space, record_id as u32, crate::Value::from_bits(value))
             }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn held_store_gate(
         &mut self,
         space: super::StagedRecordSpace,
@@ -317,7 +317,7 @@ impl<A: Copy> Stage for Concrete<A> {
     }
     /// The tuned search of `vm::wtf16::search` (memchr, the block filter, memmem; memrchr or memmem's
     /// reverse search backward for ASCII, `Units::rfind` otherwise).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn search_span(
         &mut self,
         direction: super::spans::Direction,
@@ -339,7 +339,7 @@ impl<A: Copy> Stage for Concrete<A> {
         )
     }
     /// Slice equality of the units from `start`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn span_equal_at(
         &mut self,
         text: super::spans::UnitSpan<u64>,
@@ -351,7 +351,7 @@ impl<A: Copy> Stage for Concrete<A> {
             == super::spans::concrete_units(needle)
     }
     /// memcpy of the units.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn copy_span(&mut self, wide: bool, target: u64, source: u64, length: u64) {
         let bytes = length as usize * if wide { CONCRETE_WIDE_UNIT_BYTES } else { 1 };
         // SAFETY: a Concrete span names live, disjoint units the caller holds for the call.
@@ -367,7 +367,7 @@ impl<A: Copy> Stage for Concrete<A> {
         }
     }
     /// memset of a byte, or a slice fill of a wide unit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn fill_span(&mut self, wide: bool, target: u64, unit: u64, length: u64) {
         // SAFETY: a Concrete span names live units the caller holds for the call.
         unsafe {
@@ -387,7 +387,7 @@ impl<A: Copy> Stage for Concrete<A> {
         }
     }
     /// The slice loop of the case map, which the compiler vectorizes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_span(&mut self, target: u64, source: u64, length: u64, upper: bool) {
         // SAFETY: a Concrete span names live, disjoint bytes the caller holds for the call; the
         // target may be uninitialized, so it is written through its pointer only.
@@ -403,7 +403,7 @@ impl<A: Copy> Stage for Concrete<A> {
         }
     }
     /// The slice scan of the case map's first change: it stops at the first byte it changes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_first_change_span(&mut self, source: u64, length: u64, upper: bool) -> u64 {
         // SAFETY: a Concrete span names live bytes the caller holds for the call.
         let bytes = unsafe { std::slice::from_raw_parts(source as *const u8, length as usize) };

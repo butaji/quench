@@ -152,7 +152,7 @@ impl<const GENERAL: bool> EntersCall<Concrete<Arenas>> for LaneWindowCall<'_, GE
     type Bound = ();
     type Window = KeepingFill<u64>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let rest = self.rest().to_bits();
         let registers = unsafe { vm(self.cx) }
@@ -171,7 +171,7 @@ impl<const GENERAL: bool> EntersCall<Concrete<Arenas>> for LaneWindowCall<'_, GE
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entered(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -210,7 +210,7 @@ impl<const GENERAL: bool> EntersCall<Concrete<Arenas>> for LaneWindowCall<'_, GE
 
 /// The keeping activation of a target of the running program that keeps the values it was
 /// passed (`CallEntry::Keeps`), called with its window at `arguments` of `r` (`LaneWindowCall::keeping`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
     cx: *mut LaneContext,
     r: Registers,

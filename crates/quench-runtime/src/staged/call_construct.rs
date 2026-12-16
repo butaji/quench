@@ -42,7 +42,7 @@ pub struct ConstructGate<W> {
 
 /// Continues where the run activates script calls and constructs in place: reads `calls` and
 /// `constructs`, writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_construct_run<S: Stage>(
     stage: &mut S,
     calls: S::Word,
@@ -56,7 +56,7 @@ pub(crate) fn admit_construct_run<S: Stage>(
 }
 
 /// Continues where no construction is pending: reads `pending`, writes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn guard_unpending<S: Stage>(
     stage: &mut S,
     pending: S::Word,
@@ -69,7 +69,7 @@ pub(crate) fn guard_unpending<S: Stage>(
 /// The admission of a lane construction (`ConstructGate`'s words): the run constructs in place and no
 /// construction is pending. One miss for both; a tier that tells them apart runs
 /// `admit_construct_run` and `guard_unpending` itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admit_construct<S: Stage>(
     stage: &mut S,
     calls: S::Word,
@@ -95,7 +95,7 @@ pub trait PlannedConstruct<S: Stage> {
 /// A construction the callee's plan makes without its call target: the admission
 /// (`admit_construct`, leaving at `miss` as `Err(None)`), then the planned receiver, which the plan
 /// may decline (`Err(Some)`), then the completion.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_planned_construct_of<S: Stage, P: PlannedConstruct<S>>(
     stage: &mut S,
     call: &mut P,
@@ -112,7 +112,7 @@ pub fn step_planned_construct_of<S: Stage, P: PlannedConstruct<S>>(
 
 concrete_projection!(
     /// `admit_construct` on machine words, for the interpreter's construct handlers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admits_construct(
         calls: bool as u64::from(calls),
         constructs: bool as u64::from(constructs),
@@ -122,7 +122,7 @@ concrete_projection!(
 
 concrete_projection!(
     /// `admit_construct_run` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_admits_construct_run(
         calls: bool as u64::from(calls),
         constructs: bool as u64::from(constructs),
@@ -131,13 +131,13 @@ concrete_projection!(
 
 concrete_projection!(
     /// `guard_unpending` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_unpending(pending: bool as u64::from(pending)) -> bool => guard_unpending, admitted
 );
 
 /// [[Construct]]'s value of a constructor that returned `value`: `value` where `object` (it is
 /// an object), else `receiver`. Pure.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn construct_value<S: Stage>(
     stage: &mut S,
     value: S::Word,
@@ -150,7 +150,7 @@ pub(crate) fn construct_value<S: Stage>(
 /// The completion of a construction's activation whose window is `window` and which returned
 /// `value`: `value` where `object`, else the receiver, read from `frame::CONTEXT_THIS` below the
 /// window only on that path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_construct<S: Stage>(
     stage: &mut S,
     window: S::Word,
@@ -160,7 +160,7 @@ pub(crate) fn complete_construct<S: Stage>(
     stage.choose(
         object,
         #[inline(always)] |_| value,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             stage.load_u64(
                 Region::Frame.mutable(),
@@ -173,13 +173,13 @@ pub(crate) fn complete_construct<S: Stage>(
 
 concrete_projection!(
     /// `construct_value` on machine words.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 => construct_value
 );
 
 concrete_projection!(
     /// `complete_construct` on machine words: `window` is the returning activation's register 0.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64 => complete_construct
 );
 

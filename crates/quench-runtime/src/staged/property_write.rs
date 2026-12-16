@@ -28,7 +28,7 @@ type Operands<W, M> = (Option<Register>, (Atom, u16), W, M);
 /// `base.atom = value` through cache site `site`: the stored word, or a leave at `miss`.
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
 /// with the fact the frame proved of its type.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -58,7 +58,7 @@ pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -114,7 +114,7 @@ fn armless_join(plan: StorePlan<'_>) -> StoreJoin {
 
 /// Each plan's route. The host completion reads the same word that an
 /// in-place arm stores, irrespective of whether a register names it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -153,7 +153,7 @@ fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The store through the slot a loop's entry projected (`StorePlan::Entry`): the VM's completion
 /// reads the tagged word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn entry_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -167,7 +167,7 @@ fn entry_store<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The store of a layout site (`StorePlan::Layout`): in place where the record's own word proves its
 /// layout, else the VM's completion of the tagged word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -180,9 +180,9 @@ fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
         stage,
         at.0,
         miss,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, frame, miss| layout_store(stage, frame, at, (id, slot), value, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         move |stage: &mut S, frame: &mut F, miss: S::Miss| {
             let value = source;
             vm_store(stage, frame, join, at, (atom, site), (value, fact), miss)
@@ -193,7 +193,7 @@ fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The store of a hinted site (`StorePlan::Hinted`): the record's own hint stores in place, and a
 /// refusal leaves to the VM's own-field store.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn hinted_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -215,7 +215,7 @@ fn hinted_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The store of a polymorphic site (`StorePlan::Polymorphic`): the record's own hint, the site's
 /// polymorphic entries or the proved add completes it, and a refusal leaves at the miss edge.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn polymorphic_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -232,7 +232,7 @@ fn polymorphic_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The store of a cell site (`StorePlan::Cell`): the receiver's object part, which the frame
 /// reaches, takes the store in place past its layout guard and the receiver's own barrier.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -248,7 +248,7 @@ fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
         (quench_edge::LayoutId::from_raw(id), slot),
         source,
         miss,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, miss| {
             stage.heap_read();
             frame.cell_store_gate(stage, object, source, miss)
@@ -281,7 +281,7 @@ fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
             stage,
             at.0,
             miss,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage, frame, miss| arm_stores::in_place(stage, frame, at, arms, (value, fact), miss),
             slow,
         )?;
@@ -290,7 +290,7 @@ fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The owner and word of the receiver a store addresses: `this`, or the register `base` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn receiver_at<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -303,7 +303,7 @@ fn receiver_at<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The type a store through `arm` writes `value` under: the arm's `holds` type once the value passes
 /// the test its slot demands (a value the slot may not hold leaves at `miss`), else `fact`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn arm_fact<S: Stage>(
     stage: &mut S,
     arm: StoreArm,
@@ -321,7 +321,7 @@ fn arm_fact<S: Stage>(
 
 /// The tagged store of `arm` into the kept flat run at `base` of `object`: the arm's type test
 /// where the slot's type may not hold the value, the barrier's gate for a reference, the word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn tagged_through_layout<S: Stage>(
     stage: &mut S,
     (base, object): (S::Word, S::Word),
@@ -347,7 +347,7 @@ fn tagged_through_layout<S: Stage>(
 /// The in-place store of `value` to `owner`'s `object` of layout `id` (`StorePlan::Layout`):
 /// the run's admission, the receiver's record, then the hinted own store, whose layout
 /// compare is the whole shape and form proof.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -365,7 +365,7 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot
 /// first where the plan says the entry bound one, or its adding entries.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn vm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

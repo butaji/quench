@@ -556,6 +556,9 @@ fn assigned_capacity_across_depths() {
         ("vector_init", include_str!("../../../quench-bench/primitives/cd/vector_init.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_init.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_init.wat")),
+        ("vector_method", include_str!("../../../quench-bench/primitives/cd/vector_method.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_method.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_method.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -614,4 +617,86 @@ fn guarded_assignment_needs_a_definite_initial_value() {
             .any(|r| matches!(r.effect, Some(Effect::Constant(n)) if n.as_int() == Some(20)));
         assert_eq!(capacity, folded, "{source}");
     }
+}
+
+#[test]
+fn method_write_requires_a_private_receiver_and_no_other_effects() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_method.js");
+    for (needle, replacement, folded) in [
+        ("first_idx = 1", "first_idx = 3", true),
+        ("v.init();", "v.init(); v.init();", false),
+        ("v.init();", "v.init(); console.log(v.storage);", false),
+        ("v.init();", "v.init(); v.storage.n = 7;", false),
+        ("this.storage = undefined", "this.storage = {n:7}", false),
+        ("if (this.storage", "console.log(1); if (this.storage", false),
+        ("if (this.storage", "throw 3; if (this.storage", false),
+    ] {
+        let source = js.replace("(10)", "(20)").replace(needle, replacement);
+        let program = Engine::specialize_module(&source, "method.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let entry = bodies[0].as_ref().unwrap();
+        let effects = || entry.before.iter().flatten().filter_map(|r| r.effect);
+        assert_eq!(effects().any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
+        assert_eq!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
+    }
+}
+
+#[test]
+fn vector_increment_across_depths() {
+    let fixtures = [
+        ("vector_increment", include_str!("../../../quench-bench/primitives/cd/vector_increment.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_increment.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_increment.wat")),
+        ("vector_step", include_str!("../../../quench-bench/primitives/cd/vector_step.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_step.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_step.wat")),
+    ];
+    let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
+    across_depths(|cap| for (name, js, lua, wasm) in fixtures {
+        check_reduction(cap, name, js, lua, wasm, &cases);
+        let vary = |s: &str| s.replace("last_idx = 1", "last_idx = 7").replace("last_idx + 1", "last_idx + 3");
+        let changed = wasm.replace("(i32.const 4) (i32.const 1)", "(i32.const 4) (i32.const 7)")
+            .replace("(i32.const 0))) (i32.const 1)", "(i32.const 0))) (i32.const 3)")
+            .replace("(i32.load (local.get $v)) (i32.const 1)", "(i32.load (local.get $v)) (i32.const 3)");
+        check_reduction(cap, "changed_increment", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 90)]);
+    });
+}
+
+#[test]
+fn scalar_replacement_requires_a_private_increment() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_increment.js");
+    check_private_increment(js);
+    let method = include_str!("../../../quench-bench/primitives/cd/vector_step.js");
+    check_private_increment(method);
+    let changed = method.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.replace("v.step();", "v.step(); v.step();"), true);
+    check_increment_source(changed.replace("this.last_idx = this.", "console.log(1); this.last_idx = this."), true);
+}
+
+fn check_private_increment(js: &str) {
+    for (prefix, retained) in [
+        ("", false),
+        ("let alias = v; alias.last_idx = 7;", true),
+        ("console.log(v);", true),
+    ] {
+        let source = js.replace("last_idx + 1", "last_idx + 5").replace("total +=", &format!("{prefix} total +="));
+        check_increment_source(source, retained);
+    }
+}
+
+fn check_increment_source(source: String, retained: bool) {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let program = Engine::specialize_module(&source, "increment.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let entry = bodies[0].as_ref().unwrap();
+    let effects = || entry.before.iter().flatten().filter_map(|r| r.effect);
+    assert_eq!(effects().any(|e| matches!(e, Effect::Direct(_))), retained, "{source}");
+    let reads_six = program.function(0).instructions().zip(&entry.before).any(|(ins, row)| {
+        ins.op() == quench_runtime::bytecode::Op::GetField
+            && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
+    });
+    assert_eq!(reads_six, !retained, "{source}");
 }

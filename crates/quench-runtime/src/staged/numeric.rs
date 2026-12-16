@@ -61,7 +61,7 @@ pub enum ArithmeticMode {
 impl ArithmeticMode {
     /// The bytecode binary operator code for `op` under this arithmetic mode.
     #[cfg_attr(stencil_build, allow(dead_code))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn binary_operator(self, op: NumberArithmetic) -> u32 {
         match (self, op) {
             (Self::Canonical, op) => op.code(),
@@ -75,7 +75,7 @@ impl ArithmeticMode {
     /// The bytecode binary operator code for bitwise `op` under this mode: `Exact` names the
     /// 64-bit integer operators with signed shift counts.
     #[cfg_attr(stencil_build, allow(dead_code))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bitwise_operator(self, op: NumberBitwise) -> u32 {
         match (self, op) {
             (Self::Exact, NumberBitwise::And) => BINARY_OP_INT64_AND,
@@ -89,7 +89,7 @@ impl ArithmeticMode {
 
     /// Decodes a bytecode binary operator code into its `NumberBitwise` and `ArithmeticMode`.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn bitwise_from_operator(operator: u32) -> Option<(NumberBitwise, Self)> {
         match operator {
             BINARY_OP_INT64_AND => Some((NumberBitwise::And, Self::Exact)),
@@ -106,7 +106,7 @@ impl ArithmeticMode {
 
     /// Decodes a bytecode binary operator code into its `NumberArithmetic` and `ArithmeticMode`.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_operator(operator: u32) -> Option<(NumberArithmetic, Self)> {
         match operator {
             x if x == binary_operator::Addition => Some((NumberArithmetic::Add, Self::Canonical)),
@@ -202,7 +202,7 @@ pub(super) const fn increment_delta(is_decrement: bool) -> i32 {
 /// `++`/`--` of a Number operand, staying an integer while the result fits; `None` for any
 /// other operand, whose conversion may run guest code or allocate.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate::Value> {
     let delta = increment_delta(is_decrement);
     if let Some(integer) = input.as_int() {
@@ -221,7 +221,7 @@ pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate
 }
 
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -320,7 +320,7 @@ macro_rules! gated {
 }
 
 /// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn binary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -352,7 +352,7 @@ fn binary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
 
 /// The one-operand Number operations (`step_of`'s second route). The binary operations above never reach it, so
 /// any other value is unresolved: the general path decides it exactly.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -53,7 +53,7 @@ type Row = (LiteralStep, Option<Register>, [Option<Register>; 2]);
 #[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<Row> {

@@ -10,7 +10,7 @@ use crate::ext_traits::*;
 /// window), so its header goes below the window straight from the call's words
 /// (`protocol::push_plain_at`), with no `Activation` value and no `LaneStack::header_flags`
 /// test. `depth` is the plain depth `LaneStack::plain_room` admitted it at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::dispatch_fast) fn enter_plain_window(
     cx: *mut LaneContext,
@@ -39,7 +39,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
 
 /// Pushes the header of the proved plain activation of `target` below its window, `callee_registers`
 /// (`enter_plain_window`), which the lane stack's plain frames hold at `depth`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 fn plain_header_below_window(
     cx: *mut LaneContext,
@@ -78,7 +78,7 @@ fn plain_header_below_window(
 
 /// Makes `callee_registers` the running context's of a proved plain call of `target` (`enter_plain_window`):
 /// its records, environment and captures, with the receiver `this` the call row bound where `checked` is not set.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn enter_plain_context(
     cx: *mut LaneContext,
     vm: &mut Vm,

@@ -15,7 +15,7 @@ use crate::typed_ir::Rep;
 /// (inline, extras, narrow) are all clear in that form, proves both, as the interpreter's formed
 /// read does (`object::formed_own_layout`); the frame keeps the shape and the run. Only a direct
 /// object's record keeps those bits current: a function's record is read through `kept_slot`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -32,7 +32,7 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// Keeps `owner`'s object under `key` as the plain arena run of its payload, which the record's
 /// proof `shaped` covers, and returns that layout for the read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -56,7 +56,7 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The value at `slot` of `owner`'s object of exact `shape`, through the layout the frame kept
 /// where it covers the slot, else the one this read proves and keeps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -85,7 +85,7 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
 /// its shape, else one compare of the id proves the shape and the storage form, whose layout the
 /// read keeps, testing no form bit. The layout id proves the exact shape, and the slot's type is
 /// the dependency the compiled code holds on it (`NativeFieldLoad::slot_dependency`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -118,7 +118,7 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
 /// shape under its prototype. A proof the frame holds emits nothing; else the record's own word is
 /// compared once with the id the loader resolved, which proves the shape, the form and the link
 /// together, and the proof is kept under `id`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

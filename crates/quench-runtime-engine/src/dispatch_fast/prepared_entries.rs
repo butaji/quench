@@ -21,7 +21,7 @@ pub(super) unsafe fn restore_context_in_lane(cx: *mut LaneContext, saved: LaneCo
 /// window filled, the activation pushed (its plain header where the shape has one, which
 /// returns through the trampoline, else its record) and the context made the callee's.
 /// `None`, which changes nothing, where the lane stack lacks room.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn push_prepared_in_lane(
     cx: *mut LaneContext,
     shape: &PreparedShape,
@@ -39,7 +39,7 @@ pub(super) fn push_prepared_in_lane(
 
 /// Whether the lane stack admits one more activation with `room` values: the callback
 /// family's admission row (`staged::call_callback::admit_callback`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admits_callback(stack: &LaneStack, room: usize) -> bool {
     quench_runtime::staged::call_callback::concrete_admit_callback(
         stack.activation_count() as u64,
@@ -52,7 +52,7 @@ pub(super) fn admits_callback(stack: &LaneStack, room: usize) -> bool {
 /// `push_prepared_in_lane`'s admission of a record: `activation` pushed over a window at the lane
 /// stack's top with `room`, whose address it answers for the entry to fill. `None`, which
 /// changes nothing, where the lane stack lacks room.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admit_prepared_in_lane(
     cx: *mut LaneContext,
     activation: &Activation,
@@ -76,7 +76,7 @@ pub(super) fn admit_prepared_in_lane(
 /// activation (`admits_callback`) and pushes its header over the window at the values' top, as a
 /// native's callback (`push_callback_header`) or, `STEP`, as an array step's whose entry is pushed
 /// (`push_step_header`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admit_header<const STEP: bool>(
     cx: *mut LaneContext,
     header: &CallbackHeader,
@@ -104,7 +104,7 @@ pub(super) fn admit_header<const STEP: bool>(
 ///
 /// # Safety
 /// The lane stack's capacity holds the window, and `args` holds `entry.argc` values.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn enter_prepared_in_lane(
     cx: *mut LaneContext,
     entry: &PreparedEntry,
@@ -126,7 +126,7 @@ pub(super) unsafe fn enter_prepared_in_lane(
 ///
 /// # Safety
 /// As `enter_prepared_in_lane`'s, for `entry.argc == N`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn enter_prepared_values_in_lane<const N: usize>(
     cx: *mut LaneContext,
     entry: &PreparedEntry,
@@ -147,7 +147,7 @@ pub(super) unsafe fn enter_prepared_values_in_lane<const N: usize>(
 /// # Safety
 /// As `enter_prepared_values_in_lane`'s, for the innermost activation, whose window `entry`
 /// entered at `registers` and whose return the context still holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn reenter_prepared_values_in_lane<const N: usize>(
     cx: *mut LaneContext,
     entry: &PreparedEntry,
@@ -185,7 +185,7 @@ pub(super) unsafe fn reenter_prepared_values_in_lane<const N: usize>(
 ///
 /// # Safety
 /// As `enter_prepared_values_in_lane`'s.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn fill_prepared_values_in_lane<const N: usize>(
     entry: &PreparedEntry,
     values: [Value; N],
@@ -205,7 +205,7 @@ pub(super) unsafe fn fill_prepared_values_in_lane<const N: usize>(
 ///
 /// # Safety
 /// As `enter_prepared_in_lane`'s; the window's values are written.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn enter_filled_in_lane(
     cx: *mut LaneContext,
     entry: &PreparedEntry,
@@ -225,7 +225,7 @@ pub(super) unsafe fn enter_filled_in_lane(
 }
 
 /// The context made `entry`'s callee's, running over the window at `registers`, wherever it lies.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn install_entry_in_lane(
     cx: *mut LaneContext,
     entry: &PreparedEntry,

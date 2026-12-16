@@ -5,7 +5,7 @@ use super::*;
 /// The address of the running instance's record (`Vm::wasm_instance_address`), cached on the lane
 /// for the environment (its bits) and program it was found for. A record is one per environment
 /// and program, so the address names the running instance.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn running_instance_address(cx: *mut LaneContext) -> usize {
     let env = instance_env_in_lane(cx);
     // SAFETY: the context outlives the lane run.
@@ -24,7 +24,7 @@ pub(super) fn running_instance_address(cx: *mut LaneContext) -> usize {
 /// The callee's frame at the top of the value stack: its registers filled with the shape's
 /// initial value, its parameters from the call's arguments, and its `this`, environment and
 /// capture from the caller's. Returns the frame's registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fill_callee_window(
     vm: &mut Vm,
     r: Registers,

@@ -58,7 +58,7 @@ enum Outcome<W, C> {
 
 /// One step of `yield*` (`Delegation`): the delegate's completion as the instruction's value, the
 /// suspension the frame makes, or its in-place step; unresolved where a call-out left or raised.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn delegate<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -74,7 +74,7 @@ pub(super) fn delegate<S: Stage, F: CallFrame<S>>(
 
 /// The delegation's steps in order (`delegate`). A result waiting in `state` is read before the
 /// register is cleared, so a frame that cannot read it declines with nothing changed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn delegation_step<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -92,14 +92,14 @@ fn delegation_step<S: Stage, F: CallFrame<S>>(
 }
 
 /// Whether `word` is `undefined`, which a delegation register holds before its step defines it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn undefined<S: Stage>(stage: &mut S, word: S::Word) -> S::Cond {
     stage.eq_imm(word, Value::UNDEFINED.to_bits())
 }
 
 /// The delegate's iterator: the one `iterator` holds, else GetIterator of the source, written
 /// to `iterator`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn delegate_iterator<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -110,7 +110,7 @@ fn delegate_iterator<S: Stage, F: CallFrame<S>>(
     let missing = undefined(stage, held);
     stage.choose_leaving(
         missing,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let source = frame.tagged(stage, delegation.source);
             let (iterator, fact) = frame.delegation(
@@ -128,7 +128,7 @@ fn delegate_iterator<S: Stage, F: CallFrame<S>>(
 }
 
 /// The delegate's `next` method: the one `next` caches, else the iterator's, written to `next`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn next_method<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -139,7 +139,7 @@ fn next_method<S: Stage, F: CallFrame<S>>(
     let missing = undefined(stage, held);
     stage.choose_leaving(
         missing,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (method, fact) =
                 frame.delegation(stage, DelegationStep::NextMethod { iterator })?;
@@ -154,7 +154,7 @@ fn next_method<S: Stage, F: CallFrame<S>>(
 /// place where it makes one (its result arrives in `state` and this instruction runs again),
 /// else the call of `next` with the resumed value, whose result is read at once; an async
 /// generator awaits that result first, resuming at this instruction with it in `state`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fresh_step<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -193,7 +193,7 @@ fn fresh_step<S: Stage, F: CallFrame<S>>(
 /// `value` read, resuming at this instruction. `done` is read before `value`, and `state` is
 /// cleared only after both, so a frame declines a read before any effect: the compiler resets
 /// `state` before each `yield*` begins, so a read that throws leaves nothing a later step sees.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn finish<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -227,7 +227,7 @@ pub fn finish<S: Stage, F: CallFrame<S>>(
 }
 
 /// `register` defined `undefined`: a delegation register its step has taken.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn clear<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, register: Register) {
     let (undefined, fact) = frame.constant(stage, super::Constant::untyped(Value::UNDEFINED));
     frame.write(stage, register, undefined, fact);

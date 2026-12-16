@@ -41,7 +41,7 @@ pub(super) const TARGET_DERIVED: u8 = 128;
 impl ScriptCallTarget {
     /// The closure environment and captures pointer its activation's window holds
     /// (`CONTEXT_ENV`, `CONTEXT_CAPTURE`): a direct call row writes them (`CallRecord::env`, `capture`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn context_words(&self) -> (u64, u64) {
         (self.env.to_bits(), self.capture.expose_provenance() as u64)
     }
@@ -72,7 +72,7 @@ impl ScriptCallTarget {
 
     /// The registers its activation starts with their initial value: `fill`, exact below
     /// `u8::MAX`, else every register.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry_registers(&self) -> usize {
         if self.fill < u8::MAX {
             usize::from(self.fill)
@@ -85,13 +85,13 @@ impl ScriptCallTarget {
     /// arrow's (`Function::has_restricted_legacy_caller_access`), which its `this` binding
     /// names. A call passing values past its parameters need not keep them, as its frame
     /// would not (`Vm::initialize_frame_invocation`); a sloppy function's keeps them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn drops_extra_arguments(&self) -> bool {
         !matches!(self.this_binding, ThisBinding::Sloppy)
     }
 
     /// It keeps the values it was passed for a forwarded `arguments`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn forwards(&self) -> bool {
         matches!(self.entry, CallEntry::Keeps | CallEntry::Gathers)
     }
@@ -113,12 +113,12 @@ pub(crate) use crate::compiled::lane_methods::AdmissionOps1;
 
 #[quench_macros::ext(ScriptCallTargetOps2)]
 impl ScriptCallTarget {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn generation(&self) -> ScriptGeneration {
         self.admission.generation()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn program(&self) -> ProgramId {
         self.admission.program()
     }

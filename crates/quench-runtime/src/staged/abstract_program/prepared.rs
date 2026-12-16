@@ -5,6 +5,7 @@ use crate::staged::host_rows::HostRow;
 use crate::staged::{Operation, abstract_stage::AbstractValue};
 
 pub(super) struct Solution {
+    pub(super) fresh: Vec<Option<super::fresh::Fresh>>,
     pub(super) readers: Readers,
     pub(super) callers: Vec<Vec<u32>>,
     pub(super) entry: usize,
@@ -86,6 +87,7 @@ impl Solution {
             bodies,
             readers,
             callers: calls.callers,
+            fresh: calls.fresh,
             entry: entry as usize,
         }
     }

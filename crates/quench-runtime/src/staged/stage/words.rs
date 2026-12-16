@@ -7,13 +7,13 @@ use crate::bytecode::Register;
 const WORD_BYTES: u32 = std::mem::size_of::<u64>() as u32;
 
 /// The byte offset of word `index` from a base.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn word_offset(index: Register) -> i32 {
     i32::from(index) * WORD_BYTES as i32
 }
 
 /// The byte count of `index` words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn word_bytes(index: u16) -> u64 {
     u64::from(u32::from(index) * WORD_BYTES)
 }
@@ -31,7 +31,7 @@ pub enum StagedRecordSpace {
 /// `Stage::loop_words` on a stage that runs its rows (machine words, `bool` conditions: the
 /// interpreter's `Concrete`, the b-jit's stencil stage): runs `body` until it says stop, and
 /// answers the words it last produced. One body for both, so they cannot drift apart.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn run_words_loop<S, const N: usize>(
     stage: &mut S,
     init: [u64; N],
@@ -48,7 +48,7 @@ pub fn run_words_loop<S, const N: usize>(
 }
 
 /// Default `Stage::choose_leaving` over `Stage::choose`: tracks arm exit via a local flag.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn choose_leaving_by_rows<S: super::super::Stage + ?Sized>(
     stage: &mut S,
     cond: S::Cond,
@@ -76,7 +76,7 @@ pub fn choose_leaving_by_rows<S: super::super::Stage + ?Sized>(
 
 /// The word of a condition: the arm `decided` picks where the stage knows it, else `undecided` runs both arms and
 /// joins them. Each stage supplies only how its undecided arms run and join.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::staged) fn choose_decided<S, W, A, B>(
     stage: &mut S,
     decided: Option<bool>,
@@ -96,7 +96,7 @@ where
 }
 
 /// Default `Stage::effect_if` over `Stage::choose`: runs `then` or `cold` without joining values.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn effect_if_by_rows<S: super::super::Stage + ?Sized>(
     stage: &mut S,
     cond: S::Cond,

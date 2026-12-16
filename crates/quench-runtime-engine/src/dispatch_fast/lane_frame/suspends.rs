@@ -23,7 +23,7 @@ pub(crate) enum LaneControl {
 
 impl LaneControl {
     /// The edge a conditional jump takes: its target where `condition` holds, else the record after it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) const fn branch(condition: bool) -> Self {
         Self::Edge(if condition {
             Edge::Target
@@ -74,7 +74,7 @@ impl Suspender {
     /// How the running activation of `cx` suspends an `await`, by the completion it runs with: a
     /// request parks, a settling body hands its frame over, and a promise job's run suspends into
     /// its owner. `None` where it suspends in place by none, and the general path suspends its frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of_await(cx: *mut LaneContext) -> Option<Self> {
         let vm = unsafe { vm(cx) };
         let activation = vm.lane_stack.activations().last()?;
@@ -190,7 +190,7 @@ impl LaneFrame<ACC_NONE> {
     /// The frame a suspension row of `kind` runs on over `r`, its activation suspending in place by
     /// `suspender` (`LaneSuspends`): only an async activation's or an await's conversion resolves
     /// promises through the lane's host.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn suspending(
         cx: *mut LaneContext,
         r: Registers,

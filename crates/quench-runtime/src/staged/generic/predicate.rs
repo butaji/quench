@@ -14,7 +14,7 @@ const NUMBERS_EQUAL: u64 = 2;
 /// words cannot tell: two heap values (strings and BigInts compare by content), two doubles (zero
 /// and negative zero), or an int32 and a double (the same Number). For `==`, two distinct int32
 /// words are unequal; `null` and `undefined` are equal under `==` only.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn decide<S: NumericStage, const STRICT: bool>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -22,7 +22,7 @@ pub fn decide<S: NumericStage, const STRICT: bool>(
     finish_decide(
         stage,
         [left, right],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             if STRICT {
                 strict_apart_state(stage, [left, right])
@@ -37,7 +37,7 @@ pub fn decide<S: NumericStage, const STRICT: bool>(
 /// `(decided, equal)`. Identical words settle via `identical_state`; inline Numbers settle via
 /// binary64 comparison; two heap cells or a legacy slot against an inline Number defer to the VM;
 /// all other distinct pairs are apart.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn decide_value_equal<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -45,12 +45,12 @@ pub fn decide_value_equal<S: NumericStage>(
     finish_decide(
         stage,
         [left, right],
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| value_equal_apart_state(stage, [left, right]),
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn finish_decide<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -61,9 +61,9 @@ fn finish_decide<S: NumericStage>(
     // Identical words are settled first, by the one compare a C `==` makes (`identical_state`).
     let state = stage.choose(
         identical,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| identical_state(stage, left),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| apart(stage),
     );
     let decided = stage.ne_imm(state, OPEN);
@@ -71,28 +71,28 @@ fn finish_decide<S: NumericStage>(
     (decided, equal)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_equal_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(NOT_OPEN),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             numbers_or(
                 stage,
                 [left, right],
                 [left_int, right_int],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| value_equal_non_number_state(stage, [left, right], [left_int, right_int]),
             )
         },
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn value_equal_non_number_state<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -116,7 +116,7 @@ fn value_equal_non_number_state<S: NumericStage>(
 /// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
 /// Any NaN double, not only the canonical one: arithmetic keeps the NaN it makes
 /// (`Value::from_float_bits64`), so a NaN is a double word whose magnitude is past infinity's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
     let double = is_kind(stage, left, Kind::Double);
     let magnitude = stage.and_imm(left, crate::float_layout::BINARY64.magnitude_mask());
@@ -129,21 +129,21 @@ fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
 /// `===` of a pair that is not identical. Two int32s are apart; two Numbers compare as binary64;
 /// two records are apart, not being identical; two other heap values (strings, BigInts) are the
 /// VM's; any other pair is apart.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(NOT_OPEN),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             numbers_or(
                 stage,
                 [left, right],
                 [left_int, right_int],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| strict_heap_state(stage, [left, right]),
             )
         },
@@ -152,7 +152,7 @@ fn strict_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2
 
 /// The strict state of a pair that is not two Numbers: two heap values that are not both records
 /// are the VM's; any other pair is apart.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left_heap, right_heap) = (is_kind(stage, left, Kind::Heap), is_kind(stage, right, Kind::Heap));
     let heap_pair = stage.both(left_heap, right_heap);
@@ -167,22 +167,22 @@ fn strict_heap_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]
 /// nullish word against a primitive or a recorded object is apart, and against any other heap cell
 /// it is the VM's (an [[IsHTMLDDA]] object, `compare::loosely_nullish`). Two Numbers compare as
 /// binary64; two records are apart; any other pair is the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn loose_apart_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.both(left_int, right_int);
     stage.choose(
         ints,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(NOT_OPEN),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| loose_non_int_state(stage, [left, right], [left_int, right_int]),
     )
 }
 
 /// `==` of a pair that is not two int32s: nullish pairs are equal, a nullish word against another
 /// word is `nullish_against_state`, and the rest are Numbers or records.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn loose_non_int_state<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -192,22 +192,22 @@ fn loose_non_int_state<S: NumericStage>(
     let nullish_pair = stage.both(left_nullish, right_nullish);
     stage.choose(
         nullish_pair,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(NUMBERS_EQUAL),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let one_nullish = stage.either(left_nullish, right_nullish);
             stage.choose(
                 one_nullish,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| nullish_against_state(stage, [left, right], left_nullish),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| {
                     numbers_or(
                         stage,
                         [left, right],
                         [left_int, right_int],
-                        #[inline(always)]
+                        #[cfg_attr(not(quench_unoptimized), inline(always))]
                         |stage| loose_records_state(stage, [left, right]),
                     )
                 },
@@ -218,7 +218,7 @@ fn loose_non_int_state<S: NumericStage>(
 
 /// The state of a nullish word against the word on the other side: apart where that word is a
 /// primitive or a recorded object, else the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nullish_against_state<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -234,7 +234,7 @@ fn nullish_against_state<S: NumericStage>(
 }
 
 /// Two records are apart, not being identical; any other pair is the VM's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn loose_records_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let records = record_pair(stage, [left, right]);
     let (apart, open) = (stage.constant(NOT_OPEN), stage.constant(OPEN));
@@ -242,7 +242,7 @@ fn loose_records_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 
 }
 
 /// Two Number words compare as binary64 (`number_state`); any other pair is `otherwise`'s state.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn numbers_or<S: NumericStage>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
@@ -255,14 +255,14 @@ fn numbers_or<S: NumericStage>(
     let numbers = stage.both(left_number, right_number);
     stage.choose(
         numbers,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| number_state(stage, [left, right]),
         otherwise,
     )
 }
 
 /// The state of two Number words: `NUMBERS_EQUAL` where their binary64 values are equal, else `NOT_OPEN`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Word {
     let (left, right) = (number_bits(stage, left), number_bits(stage, right));
     let equal = stage.float_eq(left, right);
@@ -271,30 +271,30 @@ fn number_state<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> 
 }
 
 /// The binary64 word of Number word `bits`: an int32 widened, a double as it is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_bits<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Word {
     let int = is_kind(stage, bits, Kind::Int32);
     stage.choose(
         int,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let payload = stage.narrow(bits);
             stage.i32_to_f64(payload)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.f64_from_bits(bits),
     )
 }
 
 /// Whether `bits` is a record: a direct object or a direct array.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn is_record<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let (object, array) = (is_kind(stage, bits, Kind::DirectObject), is_kind(stage, bits, Kind::DirectArray));
     stage.either(object, array)
 }
 
 /// Whether both words are records, which are equal only when identical.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Cond {
     let (left_record, right_record) = (is_record(stage, left), is_record(stage, right));
     stage.both(left_record, right_record)
@@ -302,7 +302,7 @@ fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S
 
 /// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
 /// words do not decide it. The instance of the operator's flags: the row names it once (`equality`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -323,7 +323,7 @@ pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT:
 
 /// The step a stored equality answers for the operands, where one does: the hit test `equality_instance` makes first.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn stored_equality_hit<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -358,7 +358,7 @@ fn equality_fallback<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, cons
 
 /// The canonical boolean of `words` under `equality_instance`'s flags, written to `destination`;
 /// the VM's equality where the words do not decide it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
@@ -382,7 +382,7 @@ fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const N
 }
 
 /// `equality_instance` of the flags `(strict, negated)` the decode gave the row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -400,7 +400,7 @@ pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
 
 /// The word of an equality `decided` settles as `decision`; where it does not, the VM's equality, which
 /// may leave (`None`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -410,14 +410,14 @@ fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
     stage.choose_leaving(
         decided,
         #[inline(always)] |_| Some(decision),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| frame.general_binary(stage, call).map(|(word, _)| word),
     )
 }
 
 /// An equality whose operands the words do not hold (a constant, a field or a local): the VM's
 /// equality where the frame takes it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn equality_by_vm<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

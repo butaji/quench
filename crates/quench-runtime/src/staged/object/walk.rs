@@ -6,7 +6,7 @@ use crate::staged::{ArenaStage};
 use super::{family_base, ObjectRecords};
 
 /// The record's encoded prototype link (`Object::proto_link`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn proto_link<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     let meta = header_u32(
         stage,
@@ -29,20 +29,20 @@ const _: () = assert!(
 const NULL_LINK: u32 = OBJECT.proto_mask;
 
 /// Whether `link` names an object record (`ProtoLink::object_record_id`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn proto_names_record<S: Stage>(stage: &mut S, link: S::Word) -> S::Cond {
     let high = stage.and_imm(link, !u64::from(RECORD_LINKS - 1));
     stage.eq_imm(high, u64::from(OBJECT.proto_record_base))
 }
 
 /// The id of the object record `link` names, which `proto_names_record` proved it names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn proto_record_id<S: Stage>(stage: &mut S, link: S::Word) -> S::Word {
     stage.and_imm(link, u64::from(RECORD_LINKS - 1))
 }
 
 /// The id of the object record `link` names, or `miss` where it names none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn proto_object_record_id<S: Stage>(
     stage: &mut S,
     link: S::Word,
@@ -63,7 +63,7 @@ pub(super) const WALK_UNDECIDED: u64 = 2;
 /// the object record `object`, as `(decided, holds)`.
 /// At most `links` links past the first are followed, each a nested conditional, so a stage that
 /// knows its conditions runs the one arm taken and a specializer emits one block per link.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn walk_prototypes<S: ArenaStage>(
     stage: &mut S,
     object: S::Word,
@@ -77,7 +77,7 @@ pub fn walk_prototypes<S: ArenaStage>(
 }
 
 /// The answer of the walk from `record`, with `links` more links to follow.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn walk_from<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -88,15 +88,15 @@ fn walk_from<S: ArenaStage>(
     let (reached, null) = link_decision(stage, link, target);
     stage.choose(
         reached,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(WALK_HOLDS),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             stage.choose(
                 null,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| stage.constant(WALK_FAILS),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| walk_on(stage, link, target, links),
             )
         },
@@ -106,7 +106,7 @@ fn walk_from<S: ArenaStage>(
 /// The one decision a walk makes at each link, both forms' (`walk_from`, `walk_prototypes_loop`): whether
 /// `link` is the target (the walk holds) and whether it is `null` (it fails); a link that is neither goes
 /// on into the record it names where it names one (`next_record`), else the walk is undecided.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn link_decision<S: Stage>(stage: &mut S, link: S::Word, target: S::Word) -> (S::Cond, S::Cond) {
     let gap = stage.sub(link, target);
     let reached = stage.eq_imm(gap, 0u64);
@@ -114,14 +114,14 @@ fn link_decision<S: Stage>(stage: &mut S, link: S::Word, target: S::Word) -> (S:
 }
 
 /// The object record the walk goes on into past `link`, which names one (`proto_names_record`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn next_record<S: ArenaStage>(stage: &mut S, link: S::Word) -> S::Word {
     let id = proto_record_id(stage, link);
     object_record_at(stage, id)
 }
 
 /// The walk past `link`, which is neither the target nor `null`: into the object record it names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn walk_on<S: ArenaStage>(
     stage: &mut S,
     link: S::Word,
@@ -134,19 +134,19 @@ fn walk_on<S: ArenaStage>(
     let names = proto_names_record(stage, link);
     stage.choose(
         names,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let next = next_record(stage, link);
             walk_from(stage, next, target, rest)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(WALK_UNDECIDED),
     )
 }
 
 /// `walk_prototypes` as a loop, for a stage whose words and conditions are the machine's own
 /// (the interpreter, a stencil).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn walk_prototypes_loop<S: ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
     object: u64,
@@ -181,7 +181,7 @@ pub(crate) const INSTANCEOF_WALK_LINKS: u32 = 16;
 /// instance, as the algorithm decides it before it reads `prototype`; a direct object's record is walked
 /// (`Stage::walk_prototypes`). Any other cell (an array, a function, a proxy), a chain the walk does not
 /// decide, or an absent record table leaves at `miss`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn instanceof_by_words<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -198,7 +198,7 @@ pub(crate) fn instanceof_by_words<S: ArenaStage>(
 
 /// The walk's decision for `value` as `(decided, holds)`: whether the words decide `instanceof`, and
 /// where they do, whether it holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn instance_decision<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,

@@ -8,8 +8,8 @@ use super::*;
 kind_group!(RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::Safepoint_, super::op_kind::kind_types::Nop_);
 
 /// The operations that only move values between registers, locals and the stage.
-#[inline(always)]
-pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(in crate::staged) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -36,7 +36,7 @@ pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
 }
 
 /// Materialize either a pool literal or a binding stable for the run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn load_constant<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -58,7 +58,7 @@ fn load_constant<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 }
 
 /// The local-slot arm of `register_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn register_local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -79,7 +79,7 @@ fn register_local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nume
 }
 
 /// The `!`, `Nop` and safepoint arms of `register_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn register_effect_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -103,7 +103,7 @@ fn register_effect_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 }
 
 /// The safepoint arm of `register_step_of`, and its catch-all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn register_safepoint_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

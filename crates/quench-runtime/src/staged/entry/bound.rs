@@ -18,7 +18,7 @@ struct Matched<W> {
 }
 
 impl<'a, S: ArenaStage> BoundSites<'a, S> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bind(
         stage: &'a mut S,
         (entries, functions): (S::Word, S::Word),
@@ -35,13 +35,13 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
     }
 
     /// Binds the own sites alone: no function record table, so a read of a function's own field misses.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bind_own(stage: &'a mut S, entries: S::Word, miss: S::Miss) -> Option<Self> {
         let functions = stage.constant(0);
         Self::bind(stage, (entries, functions), miss)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn resolve(&mut self, object: S::Word, offset: S::Imm) -> Option<Matched<S::Word>> {
         let (id, record) = readable_record(self.stage, self.functions, object, self.miss)?;
         let entry = self.stage.add_imm(self.entries, offset);
@@ -50,7 +50,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
     }
 
     /// Fixed arity lets each projection unroll the links. A miss ends the sequence.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn seq<const N: usize>(
         mut self,
         mut object: S::Word,
@@ -64,13 +64,13 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         Some(object)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn require_own(&mut self, matched: &Matched<S::Word>) -> Option<()> {
         let own = own_entry(self.stage, matched.entry);
         self.stage.guard(own, self.miss)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn own_read<const N: usize>(
         self,
         object: S::Word,
@@ -79,7 +79,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         self.seq(
             object,
             offsets,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |sites, matched| {
                 sites.require_own(&matched)?;
                 own_entry_value(sites.stage, matched.record, matched.entry, sites.miss)
@@ -89,7 +89,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
 
     /// An own write additionally needs the record id for its barrier, so the object must be a
     /// direct object: a function's record has no object record id of its own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn own_store(
         mut self,
         object: S::Word,
@@ -108,7 +108,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         write(self.stage, matched.id, matched.record.record(), slot)
     }
 
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn lookup<const N: usize>(
         self,
         object: S::Word,
@@ -117,15 +117,15 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         self.seq(
             object,
             offsets,
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             |sites, matched| {
                 let Matched { record, entry, .. } = matched;
                 let own = own_entry(sites.stage, entry);
                 sites.stage.choose_leaving(
                     own,
-                    #[inline(always)]
+                    #[cfg_attr(not(quench_unoptimized), inline(always))]
                     |stage| own_entry_value(stage, record, entry, sites.miss),
-                    #[inline(always)]
+                    #[cfg_attr(not(quench_unoptimized), inline(always))]
                     |stage| holder_entry_value(stage, record, entry, sites.miss),
                 )
             },
@@ -137,7 +137,7 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
 /// record table, or, where the function record table `functions` is present, a function's `Object`
 /// (`FUNCTION.object_offset`), which a cache entry keys by its shape as any object's. `None`
 /// (leaving at `miss`) for any other word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn readable_record<S: ArenaStage>(
     stage: &mut S,
     functions: S::Word,
@@ -148,9 +148,9 @@ fn readable_record<S: ArenaStage>(
     let id = super::super::value::direct_object_id(stage, object);
     let record = stage.choose_leaving(
         direct,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| Some(super::super::object::object_record_at(stage, id)),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| function_record(stage, functions, object, id, miss),
     )?;
     Some((id, record))
@@ -158,7 +158,7 @@ fn readable_record<S: ArenaStage>(
 
 /// The `Object` of the function `object` names, whose id is `id`, in the function record table
 /// `functions`: `None` (leaving at `miss`) where `object` is no function or the table is absent.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn function_record<S: ArenaStage>(
     stage: &mut S,
     functions: S::Word,
@@ -177,7 +177,7 @@ fn function_record<S: ArenaStage>(
 }
 
 /// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn receiver_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -194,7 +194,7 @@ fn receiver_matches<S: ArenaStage>(
 }
 
 /// Whether the entry at `entry` is an own entry: its holder word is the stored own holder.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn own_entry<S: Stage>(stage: &mut S, entry: S::Word) -> S::Cond {
     let stored = stage.load_u32(
         Region::HeapMeta.mutable(),
@@ -208,7 +208,7 @@ fn own_entry<S: Stage>(stage: &mut S, entry: S::Word) -> S::Cond {
 }
 
 /// The slot the entry at `entry` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn entry_slot<S: Stage>(stage: &mut S, entry: S::Word) -> S::Word {
     let slot = stage.load_u32(Region::HeapMeta.mutable(), entry, ENTRY.slot_offset as i32);
     stage.and_imm(slot, u64::from(u16::MAX))
@@ -219,7 +219,7 @@ fn entry_slot<S: Stage>(stage: &mut S, entry: S::Word) -> S::Word {
 /// extras displaced its values (an intrinsic such as `Math`, a prototype) answers from them
 /// (`holder_value`). The entry stores each of its words complemented against the empty entry, so
 /// a shape equal to the record's shape complemented is the guard.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn own_entry_value<S: ArenaStage>(
     stage: &mut S,
     shaped: Shaped<S::Word>,
@@ -236,9 +236,9 @@ fn own_entry_value<S: ArenaStage>(
     let plain = plain_payload(stage, payload);
     stage.choose_leaving(
         plain,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| plain_slot(stage, record, payload, slot, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| holder_value(stage, record, slot, miss),
     )
 }
@@ -248,7 +248,7 @@ fn own_entry_value<S: ArenaStage>(
 /// names an object record of the entry's holder shape, and the value is the holder's at the
 /// entry's slot. `None` (leaving at `miss`) for any other receiver, link or holder, so a changed
 /// prototype is a miss.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn holder_entry_value<S: ArenaStage>(
     stage: &mut S,
     shaped: Shaped<S::Word>,

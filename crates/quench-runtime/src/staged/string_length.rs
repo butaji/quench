@@ -48,7 +48,7 @@ impl Family for WideUnits {
 
 /// The record of the direct string `value` and its kind word, where `value` is a direct string
 /// that names a record (not a small string); `None` (leaving at `miss`) otherwise.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_record<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -68,7 +68,7 @@ fn string_record<S: ArenaStage>(
 /// The record of the flat string `value` names, and whether its text is wide: `None` (leaving at
 /// `miss`) for any other value, for a small string, or for a record that is not flat (a rope or a
 /// string of parts, which a row does not read).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn flat_record<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -87,7 +87,7 @@ pub(crate) fn flat_record<S: ArenaStage>(
 /// The first unit and the unit count of the flat text whose record is `record`, the text being
 /// wide where `wide` says: the run's address in its arena (`LatinUnits` or `WideUnits`), and the
 /// record's length.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn unit_words<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -101,13 +101,13 @@ pub(crate) fn unit_words<S: ArenaStage>(
 }
 
 /// The count carried by a flat or rope record.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn unit_count<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     stage.load_u32(Region::HeapMeta.mutable(), record, STRING_LEN_OFFSET)
 }
 
 /// Parts have a placeholder length. A rope already holds the sum of its halves.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn record_length<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -120,7 +120,7 @@ fn record_length<S: ArenaStage>(
 }
 
 /// The record's unit count as a tagged integer, leaving for counts past int32.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn string_length<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -132,7 +132,7 @@ pub(crate) fn string_length<S: ArenaStage>(
 
 /// ToBoolean of a string from its count, or 2 if the record cannot decide.
 /// Read only after proving the record exists.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn flat_truth<S: ArenaStage>(stage: &mut S, value: S::Word) -> S::Word {
     let is_string = is_kind(stage, value, Kind::DirectString);
     let present = family_base::<S, StringRecords>(stage);
@@ -144,26 +144,26 @@ pub fn flat_truth<S: ArenaStage>(stage: &mut S, value: S::Word) -> S::Word {
     let candidate = stage.all(string, has_record);
     stage.choose(
         candidate,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let record = id_of_index::<_, StringRecords>(index).resolve(stage);
             let kind = stage.load_u8(Region::HeapMeta.mutable(), record, STRING_KIND_OFFSET);
             let parts = stage.eq_imm(kind, u64::from(KIND_PARTS));
             stage.choose(
                 parts,
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage| nonempty_length(stage, record),
             )
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
     )
 }
 
 /// The truth word of a counted record is 1 when its length is nonzero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     let length = unit_count(stage, record);
     let nonempty = stage.ne_imm(length, 0u32);
@@ -174,7 +174,7 @@ fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// The `length` of `value`, a direct array (among the array records) or a direct
 /// string (among the string records): `None` (leaving at `miss`) for any other value
 /// or a form neither row reads.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn length_of<S: ArenaStage>(
     stage: &mut S,
     value: S::Word,
@@ -183,9 +183,9 @@ pub(crate) fn length_of<S: ArenaStage>(
     let array = super::value::is_kind(stage, value, super::value::Kind::DirectArray);
     stage.choose_leaving(
         array,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| super::elements::array_length(stage, value, miss),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| string_length(stage, value, miss),
     )
 }

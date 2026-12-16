@@ -52,7 +52,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete<Arenas>>
     type Bound = ();
     type Window = PlainWindow<u64>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, PlainWindow<u64>) {
         // Only `script_call_settles_miss` activates a settling target, and it says so statically,
         // so the other call forms decide the completion without reading the target's entry.
@@ -77,7 +77,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete<Arenas>>
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entered(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -271,7 +271,7 @@ fn keeping_form_entry_in_lane(
 }
 
 /// Whether the lane stack admits an activation needing `needed` value words (`lane_room`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn admits_room_in_lane(vm: &Vm, needed: usize) -> bool {
     concrete_admits_activation(lane_room(vm, needed))
 }

@@ -127,7 +127,7 @@ pub struct Reached<W, C> {
 
 impl<W, C> Reached<W, C> {
     /// A record the read reached with no facts of it held.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bare(record: W) -> Self {
         Self {
             record,
@@ -145,7 +145,7 @@ impl<W, C> Reached<W, C> {
 /// The value `ops` read from `start`, prototypes found in the object record table, or
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn run<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
@@ -165,7 +165,7 @@ pub(crate) fn run<S: ArenaStage>(
 /// folds to its op's arm, so the row makes no call and counts its holes at specialization; a loop
 /// there kept every arm and counted holes at run time. Only that site unrolls: inlined at every
 /// `run`, the copies tripled the compile time of a heap shard.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn run_unrolled<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
@@ -196,7 +196,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
 }
 
 /// The auxiliary word of the object record at `record`: its exact shape and storage-form bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     super::object::header_u32(
         stage,
@@ -210,7 +210,7 @@ fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
 /// `GetField` hit (`concrete_own_field_hit`) and a stencil's inline-cache read (`quench-bjit/stencils/ic_rows.rs`)
 /// alike. The auxiliary word proves the shape and, by its storage-form bits, where the values live, so a flat
 /// run is one test away; `None`, leaving at `miss`, for another shape.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -224,7 +224,7 @@ pub(crate) fn own_field<S: ArenaStage>(
     let exact = stage.eq_imm(word, expected);
     stage.choose_leaving(
         exact,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let payload = stage.load_u64(
                 Region::Payload.mutable(),
@@ -238,7 +238,7 @@ pub(crate) fn own_field<S: ArenaStage>(
             };
             Some(read_slot(stage, layout, slot, Rep::Tagged))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| own_field_miss(stage, record, word, expected, slot, miss),
     )
 }

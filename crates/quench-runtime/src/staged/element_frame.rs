@@ -136,7 +136,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
 
     /// An addition needs the live length and prototype even when a span proves replacement: the
     /// array records the frame binds for the addition.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn addition_records(&mut self, stage: &mut S) -> Option<()> {
         self.array_records(stage)
     }
@@ -144,27 +144,27 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// Whether the row rests on the ordinary-elements proof of its array (`Heap::holds_ordinary_elements`,
     /// a `space::INTEGRITY` dependency): a write through a backing reads no integrity bit, so an addition
     /// (`elements::store_added`) is made only under it. A frame that rests on none leaves additions.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn rests_on_ordinary(&self) -> bool {
         false
     }
 
     /// A wrapping element consumes only ToInt32 of the value. A frame
     /// may also produce that word by a total numeric conversion.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wrapping_element(&mut self, stage: &mut S, operand: Operand) -> Option<S::Word> {
         self.held_int(stage, operand).map(super::Int32::word)
     }
 
     /// The tagged word of an element access's key operand; a register's by default.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn key_word(&mut self, stage: &mut S, key: Operand) -> Option<S::Word> {
         Some(self.tagged(stage, key.register_index()?))
     }
 
     /// The int32 index of an element access's key operand, as its low half; a key that is no
     /// int32 leaves at `miss`. A frame that proved the key's representation reads it back.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_key(&mut self, stage: &mut S, key: Operand, miss: S::Miss) -> Option<S::Word> {
         let bits = self.key_word(stage, key)?;
         let int = value::is_kind(stage, bits, value::Kind::Int32);
@@ -175,7 +175,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// `index_key` as one unsigned compare of the word past the int32 tag
     /// (`Value::int_key_offset`): the tag, sign and range test at once, the offset the index. A
     /// negative int32, which no backing holds, leaves here rather than at the bounds test.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_offset(&mut self, stage: &mut S, key: Operand, miss: S::Miss) -> Option<S::Word> {
         let bits = self.key_word(stage, key)?;
         let offset = value::int_payload(stage, bits);
@@ -215,7 +215,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     }
 
     /// Records the dense view an element access proved of the array `base`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn keep_view(
         &mut self,
         _stage: &mut S,
@@ -241,7 +241,7 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// What `fast` reads from the proved view, which leaves at the edge it is given (a hole, or
     /// an index past the backing); where it misses, `host` instead, and past the join only what
     /// both prove holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn element_probed(
         &mut self,
         stage: &mut S,

@@ -5,7 +5,7 @@ use super::super::{Float64, Int32};
 use super::*;
 
 /// Residual form of a proved int32 AND. Share the bitwise word and result rules.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn masked<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S, frame: &mut F, destination: Register, source: Register, ceiling: Option<Ceiling>, mask: i32,
 ) -> Step<S::Word, F::Control> {
@@ -43,7 +43,7 @@ const SHIFT_COUNT_MASK: u64 = 31;
 /// The bitwise `operation` of two operands' ToInt32, defining its int32 in `destination`. A
 /// zero-fill shift leaves where its count is zero and its dividend negative (the Number is above
 /// `i32::MAX`, which no int32 holds).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -95,7 +95,7 @@ fn exact_bits<S: NumericStage>(
 /// The zero-fill shift `>>>` of `left` by `right`: a count of zero over a negative dividend is above int32, which a
 /// frame of tagged words writes as its boxed binary64 and any other frame leaves at. `None` where the int32 result
 /// is the common one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -124,7 +124,7 @@ fn unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
 
 /// The tagged zero-fill shift: the result past int32 (`x >>> 0` of a negative `x`) is its boxed binary64 word,
 /// under the one tagged fact, else the int32 bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn tagged_unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -136,12 +136,12 @@ fn tagged_unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     let int = frame.int_result(stage, bits);
     let result = stage.choose(
         widens,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let number = stage.u32_to_f64(left);
             stage.box_number(Float64::of_row(number))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |_| int,
     );
     frame.write(stage, destination, result, fact);
@@ -149,7 +149,7 @@ fn tagged_unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `~source` of an int32 `source`: `-1 - source`, which never overflows.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn bitwise_not<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

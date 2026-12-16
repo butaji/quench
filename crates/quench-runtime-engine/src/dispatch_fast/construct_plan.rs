@@ -53,7 +53,7 @@ impl ConstructPlan {
 
     /// The value of a field of a plan whose stores default nothing (`ConstructPlanKind::Passed`):
     /// a constant field's constant, else the argument its parameter names.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn passed_value(&self, field: usize, argument: impl Fn(u16) -> Value) -> Value {
         if self.constant & (1 << field) != 0 {
             self.fallbacks[field]
@@ -64,7 +64,7 @@ impl ConstructPlan {
 
     /// `values` of a plan with no constant or computed field: each field the argument its
     /// parameter names, or its fallback where the store defaults a falsy one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn passed_values(
         &self,
         vm: &Vm,
@@ -98,7 +98,7 @@ impl ConstructPlan {
 
     /// `values` written into `values`, which holds `undefined` throughout; `None` where a
     /// computed field's argument is no Number.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fill_values(
         &self,
         vm: &Vm,
@@ -138,7 +138,7 @@ impl ConstructPlan {
     /// The receiver this plan allocates with its fields `field(k)` in order and `undefined`
     /// past them, which is how unused inline slots start: gathered into the receiver's inline
     /// slots where they fit, else into the arena run's values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn allocate(&self, vm: &mut Vm, field: impl Fn(usize) -> Value) -> Value {
         let fields = usize::from(self.fields);
         let mut values = [Value::UNDEFINED; CONSTRUCT_PLAN_FIELDS];
@@ -150,7 +150,7 @@ impl ConstructPlan {
 
     /// The receiver this plan allocates with `values`, as `values` computed them: no second
     /// array gathered from them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn allocate_values(
         &self,
         vm: &mut Vm,
@@ -234,7 +234,7 @@ pub(crate) use quench_runtime::vm::engine_types::EMPTY_CONSTRUCT_PLAN;
 /// The Number a computed initializer store (`InitializerValue::Numeric`) gives its field:
 /// `operator` of the parameter's `passed` value and `constant`, as the body's `Binary`
 /// computes it on two Numbers; `None` for any other argument, whose operator may run guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn numeric_initializer(passed: Value, operator: u8, constant: f64) -> Option<Value> {
     match quench_runtime::vm::operations::static_number_binary(
         u32::from(operator),
@@ -248,7 +248,7 @@ fn numeric_initializer(passed: Value, operator: u8, constant: f64) -> Option<Val
 
 /// The value an initializer store (`InitializerStore`) gives its field from the parameter's
 /// `passed` value: `fallback` in place of a falsy one where the store has it, else as passed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn initializer_value(vm: &Vm, passed: Value, fallback: Option<Value>) -> Value {
     match fallback {
         Some(fallback) if !vm.truthy(passed) => fallback,
@@ -259,7 +259,7 @@ pub(crate) fn initializer_value(vm: &Vm, passed: Value, fallback: Option<Value>)
 /// The value initializer `store` gives its field from the parameters' values `argument`:
 /// `None` where the store leaves it to the body (`add_initializer_fields_in_lane`). The running
 /// program is the store's (`Vm::active_constant`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn initializer_store_value(
     vm: &Vm,
     store: &quench_runtime::bytecode::InitializerStore,
@@ -428,7 +428,7 @@ fn publish_construct_plan(
 /// Where the lane continues after a returned construction (`return new C(...)`) made `this`
 /// in place: the innermost activation completed with it (`complete_activation_in_lane`), else
 /// the frame's own return of it (`frame_return`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn return_constructed_in_lane(cx: *mut LaneContext, ip: Ip, this: Value) -> Resumed {
     // A running leaf's construction is its call's completion, as its return is
     // (`complete_leaf_in_lane`).

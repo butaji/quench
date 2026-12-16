@@ -53,7 +53,7 @@ impl LaneStack {
     ///
     /// # Safety
     /// The caller checked that the activations' capacity exceeds their length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn push_activation(&mut self, activation: Activation, window: *mut Value) {
         match Self::header_flags(&activation, window) {
             Some(flags) => self.plain_header_below_window(activation, window, flags),
@@ -65,7 +65,7 @@ impl LaneStack {
     /// Push a script activation of the lane's own window as a plain header instead of a record
     /// (one-frame-one-call.md F4); what a record would hold past the header goes to the side record
     /// its flags name (`lane_frames::Side`), which keeps the caller's program too.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn plain_header_below_window(
         &mut self,
         activation: Activation,
@@ -128,7 +128,7 @@ impl LaneStack {
         let _ = self.pop_activation();
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn pop_activation(&mut self) -> Option<ActivationView> {
         // The innermost plain activation pops its header and side record where they are, with
         // no spill of the ones below and no record built (`lane_frames::pop_plain_frame`); it
@@ -151,7 +151,7 @@ impl LaneStack {
     /// Drops what the activations from index `depth` on owned, which completed: their loops'
     /// iterators, their `with` objects and eval records (a trap's check pops with its side
     /// record).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn drop_owned_from(&mut self, depth: usize) {
         if !self.iterators.is_empty() || !self.with_objects.is_empty() || !self.records.is_empty() {
             drop_owned_entries(&mut self.iterators, depth);
@@ -163,7 +163,7 @@ impl LaneStack {
     /// Derive `activation_limit` from the activations' capacity, the guest calls the
     /// thread admits beyond the frames and activations already counted, and a due
     /// collection.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn refresh_activation_limit(&self) {
         let limit =
             if floor_in_lane().load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR {
@@ -182,7 +182,7 @@ impl LaneStack {
     /// The lane's room as the words `room_fits` reads: the values past its top, and the activations
     /// admitted past its count and `pending` activations (`activation_limit`, capacity, the guest-call
     /// budget and a due collection, `refresh_activation_limit`), against the demand of the caller.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn entry_room(
         &self,
         need_values: u64,
@@ -222,7 +222,7 @@ impl LaneStack {
 
     /// Sets the script-host condition of the running lane run: while it calls no script
     /// functions, every cached call misses (`Admission::NO_SCRIPT_HOST`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn set_script_host_condition(&mut self, condition: u64) {
         self.set_condition(Admission::NO_SCRIPT_HOST, condition != 0);
     }
@@ -234,7 +234,7 @@ impl LaneStack {
     }
 
     /// The script-host condition word the lane's admission holds (`set_script_host_condition`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn script_host_condition(&self) -> u64 {
         self.refused & Admission::NO_SCRIPT_HOST
     }
@@ -243,7 +243,7 @@ impl LaneStack {
     /// it (a getter, a native's callback, a body's call): script calls allowed, no construction
     /// pending and `program` the active one, in one compare of the admission word, the same
     /// word every link's admission is compared with; the diagnostics bit (`Admission::DIAGNOSED`) refuses only proved links.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn admits_program(&self, program: ProgramId) -> bool {
         (self.admission.0 & !Admission::DIAGNOSED) >> Admission::PROGRAM_SHIFT
             == program.raw() as u64
@@ -258,7 +258,7 @@ impl LaneStack {
     /// Notes whether the tier's diagnostics count every entry (`Admission::DIAGNOSED`), which
     /// every lane run's start mirrors (`Vm::drive_lane`): while they do, no proved plain call
     /// runs. Changes nothing where it is already so.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn set_diagnosed(&mut self, diagnosed: bool) {
         if (self.refused & Admission::DIAGNOSED != 0) != diagnosed {
             self.set_condition(Admission::DIAGNOSED, diagnosed);
@@ -274,7 +274,7 @@ impl LaneStack {
     /// The admission a script call target of `program` made now holds: this generation's, with
     /// the lane's diagnostics (`Admission::DIAGNOSED`), which every link test compares whole
     /// (`Admission::admits`); without them no link would hold under `QUENCH_TRACE=js-jit`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn target_admission(&self, program: ProgramId) -> Admission {
         Admission(Admission::new(self.generation, program).0 | self.refused & Admission::DIAGNOSED)
     }

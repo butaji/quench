@@ -10,7 +10,7 @@ use crate::typed_ir::Rep;
 
 /// The own field of the object record at `record` whose exact shape and flat form the entry proved: the arena run's slot
 /// (`slot`, its byte offset in a stencil's hole), with no compare (the flat arm of `ic::own_field` alone).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/ic_rows.rs`)
 pub(crate) fn own_field_flat<S: ArenaStage>(
     stage: &mut S,

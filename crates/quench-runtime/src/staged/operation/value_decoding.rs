@@ -9,7 +9,7 @@ use crate::vm::operations::equality_operator;
 
 impl<W, P> Operation<W, P> {
     /// The value-level operations of `decode`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_value(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadThis => Self::LoadThis {
@@ -41,7 +41,7 @@ impl<W, P> Operation<W, P> {
 
     /// The capture read `decode_value` leaves its other rows to: a `LoadCapture` whose record leaves its result
     /// flags to the frame; `None` for any other row.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_capture(instruction: WideInstruction) -> Option<Self> {
         if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0 {
             Some(Self::LoadCapture {
@@ -57,7 +57,7 @@ impl<W, P> Operation<W, P> {
 
 
     /// The `IncDec` record as its Number operation, or as the increment of a numeric local target.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_inc_dec(instruction: WideInstruction) -> Option<Self> {
         let decrement = instruction.boolean_flag()?;
         Some(match instruction.numeric_local_target() {
@@ -76,7 +76,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The unary operators of `decode_value`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_unary(instruction: WideInstruction) -> Self {
         let (destination, source) = (instruction.result_register(), instruction.register_b());
         let operator = instruction.unary_operator();
@@ -102,7 +102,7 @@ impl<W, P> Operation<W, P> {
 
     /// The unary `operator` of a `Unary` record that is no `typeof` test, over the registers `destination` and
     /// `source`, as the operation it denotes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_unary_operator(
         destination: Register,
         source: Register,
@@ -132,7 +132,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The Number unary operators and `void` of a `Unary` record; any other operator is the VM's `Unary`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_arithmetic_unary(destination: Register, source: Register, operator: u32) -> Self {
         match operator {
             #[cfg(not(stencil_build))]
@@ -172,7 +172,7 @@ impl<W, P> Operation<W, P> {
 
     /// `operation` of a Number `source` in the int32 domain: an int32 operand decides it, a double
     /// or a value no Number leaves to the frame's miss edge (`Unary`'s arm).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn number_unary(
         destination: Register,
         source: Register,
@@ -187,7 +187,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The local-slot operations of `decode`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_local(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadLocalPlain => Self::LoadLocalPlain {
@@ -219,7 +219,7 @@ impl<W, P> Operation<W, P> {
 
     /// The `Binary`, `ToPropertyKey` and `JumpBinaryFalse` operations of `decode`; `None` where a `Binary`
     /// carries a result flag (`decode_completed` strips it first).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_generic(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::ToPropertyKey => Self::PropertyKey {
@@ -254,13 +254,13 @@ impl<W, P> Operation<W, P> {
     /// (`numeric::binary_operation`), equality as its own row, and any other operator the VM's.
     /// Every operand kind decodes; whether a frame asks the VM for a record its words leave is
     /// the frame's (`NumericFrame::general_operators`), not the decode's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_binary(instruction: WideInstruction) -> Option<Self> {
         Self::decode_binary_of(instruction, instruction.binary_operator())
     }
 
     /// `decode_binary` of `instruction` under `operator`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_binary_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
         if instruction.result_flags() != 0 {
             return None;
@@ -283,7 +283,7 @@ impl<W, P> Operation<W, P> {
     /// The Equality reading of an equality `Binary` (`==`, `!=`, `===`, `!==`): the row a tier steps where
     /// the Number relation `decode_binary` gives it leaves the operand pair (a test against `null`,
     /// `undefined`, a Boolean or an object). `None` for any other operator.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
         if instruction.op().immediate_role() != crate::bytecode::ImmediateRole::BinaryOperator {
             return None;
@@ -292,7 +292,7 @@ impl<W, P> Operation<W, P> {
     }
 
     /// The Equality operation of `instruction` under equality `operator`; `None` for any other operator.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn equality_of(instruction: WideInstruction, operator: u32) -> Option<Self> {
         let (strict, negated) = equality_operator(operator)?;
         Some(Self::Equality {

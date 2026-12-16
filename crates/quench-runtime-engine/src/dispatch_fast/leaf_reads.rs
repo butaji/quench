@@ -18,13 +18,13 @@ impl ReadArguments {
         passed: 0,
     };
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(self, parameter: Register) -> Option<Value> {
         (parameter.raw() < self.passed).then(|| self.registers.get(self.base.offset(parameter.raw())))
     }
 
     /// The arguments a body of `params` parameters passes on in order.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn within(self, params: u16) -> Self {
         Self {
             passed: self.passed.min(params),
@@ -51,7 +51,7 @@ pub(super) enum FieldHit {
 
 impl FieldHit {
     /// Classifies `kind` as an own, holder, or other read row (`RowKind`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn classify(kind: RowKind) -> Option<FieldOrigin> {
         if own_bound_handlers().iter().any(|row| row.kind() == kind)
             || math_field_call_handlers()
@@ -70,7 +70,7 @@ impl FieldHit {
     }
 
     /// The hit on `object`; `None` for a miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn run(self, vm: &mut Vm, code: &ResidualProgram, object: Value) -> Option<Value> {
         match self {
             Self::Own(cache) => vm.primary_own_field_hit(code, object, cache),
@@ -122,7 +122,7 @@ impl LeafRead {
     /// # Safety
     /// `target` is a `CallEntry::reads` target of the running program, whose view holds its
     /// returning record first and, for an element read, its `GetIndex` record after it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
         let class = unsafe { leaf_class(target) };
         // SAFETY: the program store keeps a derived view alive with its program.
@@ -165,7 +165,7 @@ impl LeafRead {
     }
 
     /// The read's value for a call passing `arguments` on `this`; `None` for a miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn run(
         self,
         vm: &mut Vm,
@@ -250,7 +250,7 @@ fn classify_returning_record(kind: RowKind) -> LeafReadClass {
 }
 
 /// The dense element a parameter `index` names, of the array `field` reads from `object`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_read(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -264,7 +264,7 @@ fn element_read(
 }
 
 /// The nested own read of field site `site` of the running program.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nested_read(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -283,7 +283,7 @@ fn nested_read(
 }
 
 /// The returning field read of `kind` on `object`, with its cache.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn field_read(
     vm: &mut Vm,
     code: &ResidualProgram,
@@ -318,7 +318,7 @@ impl ForwardRead {
     /// # Safety
     /// `target` is a `CallEntry::ForwardsRead` target of the running program, whose view
     /// holds its method read after its field read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
         let class = unsafe { leaf_class(target) };
         // SAFETY: the program store keeps a derived view alive with its program.
@@ -341,7 +341,7 @@ impl ForwardRead {
     }
 
     /// The method the body calls and its receiver, for a call passing `arguments` on `this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn method(
         self,
         vm: &mut Vm,

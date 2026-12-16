@@ -22,7 +22,7 @@ miss_table! { fn iteration_miss_of {
 /// The step's records by `FORM`, offsets from its `Call` (`for_of_step_in_lane`,
 /// `binding_step_in_lane`), which fold for each `FORM`: its `done` read, its `value` read, the pattern's done flag move
 /// (a destructuring step's), the record it leaves at once done, and the one past its reads.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_records(form: u8) -> (usize, usize, Option<usize>, usize, usize) {
     match form {
         BINDING => (
@@ -38,7 +38,7 @@ fn step_records(form: u8) -> (usize, usize, Option<usize>, usize, usize) {
 }
 
 /// `step_records` of a for-of step of test form `form`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn step_reads_records(form: ForOfTest) -> (usize, usize, Option<usize>, usize, usize) {
     (
         FOR_OF_DONE_READ,

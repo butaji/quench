@@ -69,7 +69,7 @@ miss_projection! {
 /// callee's value is computed by the VM's Math function (`PropertyFrame::math_call`); a call the
 /// frame does not compute continues at the record after the read, which makes the call as before.
 /// Returns the record the row continues at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn math_row_resume<
     F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
     const SITE: u8,

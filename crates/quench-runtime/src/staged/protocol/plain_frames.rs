@@ -23,7 +23,7 @@ impl PlainHeader<u64> {
     /// `callee`. The one constructor of the words every plain push writes: the interpreter's
     /// record-shaped push (`LaneStack::push_activation`), a proved call (`enter_plain_window`)
     /// and a native callback's trampoline header.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn new(
         call: u64,
         caller_registers: u64,
@@ -54,14 +54,14 @@ pub struct PlainCaller<W> {
 
 /// The header's packed word: `function`, the plain flag and `flags` (`frame::BODY_FLAG`,
 /// `frame::NATIVE_FLAG`), and `argc`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn plain_packed(function: u32, argc: u16, flags: u64) -> u64 {
     function as u64 | frame::PLAIN_FLAG | flags | ((argc as u64) << frame::ARGC_SHIFT)
 }
 
 /// `push_plain` where the tier already holds the plain depth word `depth` (it loaded it for its
 /// admission, `LaneStack::plain_room`): the same stores, without reloading it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn push_plain_at<S: Stage>(
     stage: &mut S,
     plain: S::Word,
@@ -96,7 +96,7 @@ pub fn push_plain_at<S: Stage>(
 /// Pop the innermost plain activation, whose window is `window`: the plain activations' words
 /// at `plain` drop it and name its caller's window, which is the next plain activation's where
 /// one remains. Its caller, which the return resumes. The tier releases the window itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn pop_plain<S: Stage>(stage: &mut S, plain: S::Word, window: S::Word) -> PlainCaller<S::Word> {
     let at = Region::Frame.mutable();
     let call = stage.load_u64(at, window, context_at(frame::CONTEXT_CALL));

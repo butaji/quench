@@ -34,7 +34,7 @@ pub(super) fn allocated_element_in_lane(
 /// symbol-keyed read this site made of the same shape and key reads its own slot; else a dense or
 /// absent array element, a keyed read this site recorded, a typed array's element (`typed`) or a
 /// string's element.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn index_read<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
@@ -64,7 +64,7 @@ fn index_read<const TYPED: bool>(
 
 /// The element of a direct array past its dense arm: a named key's property, else an absent or site-recorded
 /// element, or the array's length under its length key.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn direct_array_element(vm: &mut Vm, ip: Ip, base: Value, key: Value) -> Option<Value> {
     vm.dense_array_element(base, key)
         .or_else(|| {
@@ -81,7 +81,7 @@ fn direct_array_element(vm: &mut Vm, ip: Ip, base: Value, key: Value) -> Option<
 /// The element of any other value than a direct array. A typed array answers every index read itself, never
 /// its prototype chain (a BigInt kind's element too, which allocates), and a string every index inside its
 /// length, so their reads come before the ordinary array probes, which would only decline them.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn ordinary_element(
     cx: *mut LaneContext,
     vm: &mut Vm,

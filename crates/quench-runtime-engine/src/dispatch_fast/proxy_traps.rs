@@ -75,7 +75,7 @@ pub(crate) fn owe_invariants(
 /// unconstrained, which the lane's pre-check found it did before the trap ran, or a strict
 /// store's trap returns a falsish value, which is the store's `TypeError`. It returns from
 /// its frame, so that its pending call checks it (`CallCompletion::Trapped`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn trap_result_needs_general_path(vm: &Vm, payload: SidePayload, value: Value) -> bool {
     // A trap's activation carries its check in its side record (one-frame-one-call.md F4 (3)).
     let SidePayload::Trapped(check) = payload else {

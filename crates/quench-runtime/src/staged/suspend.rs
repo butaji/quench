@@ -71,7 +71,7 @@ pub struct Suspending<W> {
 
 impl<W> Suspending<W> {
     /// The suspension on `value` that resumes after this instruction, into `destination`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn after(effect: SuspendEffect, value: W, destination: Register) -> Self {
         Self {
             effect,
@@ -94,7 +94,7 @@ pub enum SuspendRow {
 
 /// The suspension row of `op` (`SuspendRow`); `None` for an opcode that suspends nothing.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn suspend_row(op: Op) -> Option<SuspendRow> {
     match op {
         Op::Await => Some(SuspendRow::Await),
@@ -133,7 +133,7 @@ impl<W, P> Operation<W, P> {
 /// The suspension `kind` of the value in `value`, resuming into `destination`: the row's
 /// conversion, then the frame's effect. Unresolved where the frame answers no call-out, or a
 /// call-out raised.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn suspend<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -166,7 +166,7 @@ pub fn suspend<S: Stage, F: CallFrame<S>>(
 
 /// `suspended` handed to the frame as the step's control; unresolved where the conversion left
 /// (`None`) or the frame cannot suspend.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn settle<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -178,7 +178,7 @@ pub(super) fn settle<S: Stage, F: CallFrame<S>>(
 }
 
 /// `await` of the value in `value`: its source (`await_source`), resuming into `destination`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn await_value<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -192,7 +192,7 @@ fn await_value<S: Stage, F: CallFrame<S>>(
 
 /// `yield` of the value in `value`, resuming into `destination`: an async generator yields its
 /// value converted as `conversion` says (`YieldConversion`), any other generator the value itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn yield_value<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -215,7 +215,7 @@ fn yield_value<S: Stage, F: CallFrame<S>>(
 /// primitive as it is, since the promise PromiseResolve would wrap it in is already fulfilled
 /// and unreachable (the resume reads the value itself, `Vm::enqueue_async_resume`). `None` where
 /// the frame cannot tell an object or resolve it, or the resolution raised.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn await_source<S: Stage, F: CallFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -224,7 +224,7 @@ pub fn await_source<S: Stage, F: CallFrame<S>>(
     let object = frame.object_test(stage, awaited)?;
     stage.choose_leaving(
         object,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             stage.call(CallKind::Guest);
             frame.promise_resolve(stage, awaited)

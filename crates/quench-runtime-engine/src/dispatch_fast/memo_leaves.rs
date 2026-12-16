@@ -115,7 +115,7 @@ impl MemoLeaf {
 
     /// `LeafRead::run` of the read this memo records, of the step `shape` names (a constant
     /// where it inlines); `None` for a memo of another step.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run(
         &self,
         shape: u8,
@@ -171,7 +171,7 @@ fn nested_memo_of(vm: &Vm, code: &ResidualProgram, site: u32) -> MemoLeaf {
 }
 
 /// The element hit of a memo: its array's dense element the parameter `index` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn element_hit(
     vm: &Vm,
     base: Register,
@@ -186,7 +186,7 @@ fn element_hit(
 }
 
 /// The length hit of a memo: the `length` of its field's array.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn length_hit(
     vm: &Vm,
     base: Register,
@@ -200,7 +200,7 @@ fn length_hit(
 }
 
 /// The nested hit of a memo: its field's object's own field `second`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nested_hit(
     vm: &Vm,
     base: Register,

@@ -34,7 +34,7 @@ pub enum Direction {
 
 impl SpanForm {
     /// Whether the units are two bytes each.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn wide(self) -> bool {
         matches!(self, SpanForm::Wide)
     }
@@ -51,7 +51,7 @@ pub struct UnitSpan<W> {
 
 /// Whether the units of `needle` are the units of `text` from `start`, one unit at a time; an empty
 /// needle matches. The caller proves `start + needle.length <= text.length`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn equal_at_by_rows<S: Stage>(
     stage: &mut S,
     text: UnitSpan<S::Word>,
@@ -61,12 +61,12 @@ pub fn equal_at_by_rows<S: Stage>(
     let nonempty = stage.ne_imm(needle.length, 0u64);
     let same = stage.choose(
         nonempty,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let [index] = stage.loop_words(
                 [zero],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [index]| {
                     let at = stage.add(start, index);
                     let left = code_unit(stage, text.form.wide(), text.units, at);
@@ -83,14 +83,14 @@ pub fn equal_at_by_rows<S: Stage>(
             let (one, none) = (stage.constant(1), stage.constant(0));
             stage.select(full, one, none)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(1),
     );
     stage.ne_imm(same, 0u64)
 }
 
 /// The last start a needle of `needle` units can begin at in a text of `length`, and whether it fits at all.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn last_start<S: Stage>(stage: &mut S, length: S::Word, needle: S::Word) -> (S::Cond, S::Word) {
     let short = stage.ult(length, needle);
     let fits = stage.not(short);
@@ -101,7 +101,7 @@ fn last_start<S: Stage>(stage: &mut S, length: S::Word, needle: S::Word) -> (S::
 
 /// The first index at or after `from` where `needle` occurs in `text`, and whether one does. `from` is
 /// at most the text's length (the rows clamp it).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn find_by_rows<S: Stage>(
     stage: &mut S,
     text: UnitSpan<S::Word>,
@@ -114,13 +114,13 @@ pub fn find_by_rows<S: Stage>(
     let none = stage.any(empty, past);
     let searched = stage.choose(
         none,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(u64::MAX),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let [at] = stage.loop_words(
                 [from],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [at]| {
                     let matched = equal_at_by_rows(stage, text, needle, at);
                     let room = stage.ult(at, last);
@@ -142,7 +142,7 @@ pub fn find_by_rows<S: Stage>(
 
 /// The last index at or before `from` where `needle` occurs in `text`, and whether one does: `from`
 /// is first clamped to the last start the needle fits at.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn rfind_by_rows<S: Stage>(
     stage: &mut S,
     text: UnitSpan<S::Word>,
@@ -155,13 +155,13 @@ pub fn rfind_by_rows<S: Stage>(
     let empty = stage.not(fits);
     let searched = stage.choose(
         empty,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(u64::MAX),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let [at] = stage.loop_words(
                 [from],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [at]| {
                     let matched = equal_at_by_rows(stage, text, needle, at);
                     let room = stage.ne_imm(at, 0u64);
@@ -229,14 +229,14 @@ pub(crate) fn concrete_span(units: crate::vm::wtf16::Units<'_>) -> UnitSpan<u64>
 /// filling a run with one unit (`Stage::fill_span`) and the ASCII case map of a run of bytes
 /// (`Stage::case_span`, `Stage::case_first_change_span`). The bodies below are rows over the units one at
 /// a time; `Concrete` runs memcpy, memset and the slice loops instead.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn unit_at<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Word) -> S::Word {
     let offset = stage.mul_imm(index, if wide { WIDE_UNIT_BYTES } else { 1 });
     stage.add(units, offset)
 }
 
 /// Stores `unit` at `index` of the units at `units`, two bytes a unit where `wide`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_unit<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Word, unit: S::Word) {
     let address = unit_at(stage, wide, units, index);
     if wide {
@@ -247,17 +247,17 @@ fn store_unit<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Wor
 }
 
 /// Runs `body` for each index below `length`, one unit at a time; nothing for an empty run.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn each_unit<S: Stage>(stage: &mut S, length: S::Word, mut body: impl FnMut(&mut S, S::Word)) {
     let some = stage.ne_imm(length, 0u64);
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let [_] = stage.loop_words(
                 [zero],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [index]| {
                     body(stage, index);
                     let next = stage.add_imm(index, 1u64);
@@ -266,13 +266,13 @@ fn each_unit<S: Stage>(stage: &mut S, length: S::Word, mut body: impl FnMut(&mut
             );
             stage.constant(0)
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     );
 }
 
 /// The `length` units at `source` written to `target`, both of one width; the runs do not overlap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn copy_by_rows<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -283,7 +283,7 @@ pub fn copy_by_rows<S: Stage>(
     each_unit(
         stage,
         length,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, index| {
             let unit = code_unit(stage, wide, source, index);
             store_unit(stage, wide, target, index, unit);
@@ -292,7 +292,7 @@ pub fn copy_by_rows<S: Stage>(
 }
 
 /// `unit` written to each of the `length` units at `target`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn fill_by_rows<S: Stage>(
     stage: &mut S,
     wide: bool,
@@ -303,14 +303,14 @@ pub fn fill_by_rows<S: Stage>(
     each_unit(
         stage,
         length,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, index| store_unit(stage, wide, target, index, unit),
     );
 }
 
 /// The ASCII case map of `byte`, upper or lower: a letter of the other case moves by 32, any
 /// other byte is itself.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn case_byte<S: Stage>(stage: &mut S, byte: S::Word, upper: bool) -> S::Word {
     let first = if upper { b'a' } else { b'A' };
     let from_first = stage.add_imm(byte, u64::from(first).wrapping_neg());
@@ -328,7 +328,7 @@ pub fn case_byte<S: Stage>(stage: &mut S, byte: S::Word, upper: bool) -> S::Word
 }
 
 /// The ASCII case map of the `length` bytes at `source` written to `target`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn case_by_rows<S: Stage>(
     stage: &mut S,
     target: S::Word,
@@ -339,7 +339,7 @@ pub fn case_by_rows<S: Stage>(
     each_unit(
         stage,
         length,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage, index| {
             let byte = code_unit(stage, false, source, index);
             let mapped = case_byte(stage, byte, upper);
@@ -350,7 +350,7 @@ pub fn case_by_rows<S: Stage>(
 
 /// The index of the first of the `length` bytes at `source` that the ASCII case map changes, or
 /// `length` where it changes none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn case_first_change_by_rows<S: Stage>(
     stage: &mut S,
     source: S::Word,
@@ -360,12 +360,12 @@ pub fn case_first_change_by_rows<S: Stage>(
     let some = stage.ne_imm(length, 0u64);
     stage.choose(
         some,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let zero = stage.constant(0);
             let [index] = stage.loop_words(
                 [zero],
-                #[inline(always)]
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
                 |stage, [index]| {
                     let byte = code_unit(stage, false, source, index);
                     let mapped = case_byte(stage, byte, upper);
@@ -378,7 +378,7 @@ pub fn case_first_change_by_rows<S: Stage>(
             );
             index
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| stage.constant(0),
     )
 }

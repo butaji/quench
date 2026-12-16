@@ -6,7 +6,7 @@ use quench_runtime::vm::dispatch_wasm::{wasm_gc_allocates, wasm_gc_reads_instanc
 
 /// The running program's signature pool, cached on the lane for the program it was found for
 /// (`LaneContext::signatures`). `None` where the program has none; the general path raises that.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn signatures_in_lane(cx: *mut LaneContext) -> Option<*const quench_runtime::wasm::WasmSignatures> {
     // SAFETY: the context outlives the lane run; the cache's pool is kept by the context until
     // the program changes, and no step in a lane target's check changes the program.
@@ -27,7 +27,7 @@ fn signatures_in_lane(cx: *mut LaneContext) -> Option<*const quench_runtime::was
 /// The lane's indirect target step (`Vm::wasm_indirect_row_with`, the interpreter's own check):
 /// the reference it writes to its result register, and the row it matched, which the reference
 /// call at `next` reads its callee from (`IndirectSlot`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn indirect_target_in_lane(
     cx: *mut LaneContext,
     vm: &Vm,
@@ -62,7 +62,7 @@ fn indirect_target_in_lane(
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its running register file.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn wasm_gc_in_lane<const OP: u16>(
     cx: *mut LaneContext,
     r: Registers,

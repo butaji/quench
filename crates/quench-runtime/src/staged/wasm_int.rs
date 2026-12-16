@@ -24,7 +24,7 @@ pub struct WasmIntOperation {
 
 /// The operation `instruction` denotes: an i32 or i64 binary in its register or immediate form, an
 /// i32 or i64 unary, or a bit-field extraction. `None` for any other opcode.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn decode(instruction: WideInstruction) -> Option<WasmIntOperation> {
     let operation = WasmOperation::of(instruction.op(), instruction.imm())?;
     let integer_row = match operation {
@@ -45,7 +45,7 @@ pub(crate) fn decode(instruction: WideInstruction) -> Option<WasmIntOperation> {
 
 /// The representation a scalar of `width` takes in a register frame: an i64 is its raw word where
 /// `raw` (`staged::raw_representation`), else boxed where untagged.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn rep_of(width: Width, raw: bool) -> WasmRep {
     match width {
         Width::I32 => WasmRep::Int32,
@@ -60,7 +60,7 @@ type Computed = (Register, u64, WasmRep);
 /// Run `operation` on the interpreter's frame: the staged rules over machine words, read and
 /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
 /// at the miss edge (`Step::Unresolved`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -78,7 +78,7 @@ pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
 /// The word `operation` computes, with its destination and representation; `None` where an operand
 /// is not held so or the operator traps. A raw record (`staged::raw_representation`) reads and writes
 /// its i64 operands as raw words.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn computed<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -107,7 +107,7 @@ fn computed<F: WasmFrame<Concrete<Arenas>>>(
 
 /// `Binary`: the two operands in the operator's width, then the operator's word and its result
 /// representation (a comparison or a width change follows `binary_result`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -132,7 +132,7 @@ fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `Unary`: the operator on the record's `b` operand, in its width.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -151,7 +151,7 @@ fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `BitField`: the i32 shift of `b` by `c`, then its mask from the immediate.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn computed_bit_field<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,

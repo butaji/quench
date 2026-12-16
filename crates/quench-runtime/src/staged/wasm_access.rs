@@ -110,7 +110,7 @@ pub struct MemoryCopy {
 
 /// The register representation a value of type `ty` takes: an i32 or f32 as its 32 bits, an i64 or
 /// f64 as its 64 bits. `None` for a type a scalar access does not move.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn representation(ty: WasmType) -> Option<WasmRep> {
     match ty {
         WasmType::I32 | WasmType::F32 => Some(WasmRep::Int32),
@@ -128,7 +128,7 @@ impl WasmAccessOperation {
     /// `b` and its effective address from `c`, with the access its immediate tag names. An effective
     /// address takes its index from `b`, its memory from `c`, and its offset from its constant
     /// (read through `context`, or the lane's own constant).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn decode<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         if let Some(direct) = Self::decode_direct(instruction) {
             return Some(direct);
@@ -137,7 +137,7 @@ impl WasmAccessOperation {
     }
 
     /// `decode`'s generic loads, stores, effective addresses and sizes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_generic<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         let wide = instruction.wide();
         match instruction.op().class() {
@@ -168,7 +168,7 @@ impl WasmAccessOperation {
     }
 
     /// `decode`'s bulk operations: a fill, or a copy within one memory.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_bulk<F: Fields>(instruction: F) -> Option<Self> {
         let wide = instruction.wide();
         match instruction.op().class() {
@@ -196,7 +196,7 @@ impl WasmAccessOperation {
     }
 
     /// `decode`'s direct loads and stores, whose address and offset are the instruction's own fields.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode_direct<F: Fields>(instruction: F) -> Option<Self> {
         let op = instruction.op();
         let wide = instruction.wide();
@@ -231,7 +231,7 @@ impl<W, P> Operation<W, P> {
 }
 
 /// The index representation of a memory: 64 bits when the memory is 64-bit, else 32.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn index_representation(wide: bool) -> WasmRep {
     if wide {
         WasmRep::Bits64
@@ -242,7 +242,7 @@ const fn index_representation(wide: bool) -> WasmRep {
 
 /// Run `operation` on `frame`: a load's value, or a store's value; `Unresolved` where the frame
 /// leaves it, including an out-of-bounds access, which the general step traps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,

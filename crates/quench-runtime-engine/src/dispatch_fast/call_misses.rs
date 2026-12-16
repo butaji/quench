@@ -9,7 +9,7 @@ pub(super) use spread::{call_array_miss, call_rest_miss, call_spread_miss};
 
 /// The staged activation of a linked call's binding (`passed_linked_binding_in_lane`): a plain
 /// push's entry, or a gathering window's activation. `None` where the window declines.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn linked_step(cx: *mut LaneContext, call: LinkedCall<'_>) -> Option<(Registers, Ip)> {
     let stage = &mut read_stage(cx);
     match call {

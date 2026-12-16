@@ -24,7 +24,7 @@ pub enum Owner {
 
 impl Owner {
     /// The owner of a field base: `this` or a register; any other base is the tier's own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn of(base: FieldBase) -> Option<Self> {
         if base == FieldBase::THIS {
             return Some(Self::This);
@@ -312,11 +312,11 @@ impl<P: PlanSource> PlanSource for &P {
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>> {
         (**self).store_plan(site)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn stored_proof(&self, site: u16) -> Option<quench_facts::held::StoredProof> {
         (**self).stored_proof(site)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {
         (**self).nested_hops()
     }

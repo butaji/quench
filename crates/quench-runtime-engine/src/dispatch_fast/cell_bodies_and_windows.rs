@@ -94,7 +94,7 @@ fn cell_entry_site<'a>(
 /// activation would (`materialize_leaf_in_lane`), as the row `body_entry` wrote its words: the entry is
 /// counted and the tier records it; the receiver is noted, the leaf has no caller program, and the
 /// context runs in the callee's window and records.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn begin_cell_leaf_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, window: Registers, this: Value) {
     unsafe { vm(cx) }
         .programs
@@ -115,7 +115,7 @@ fn begin_cell_leaf_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, wind
 /// `exit`: the caller, past the call, where the body returned and the leaf still runs; else
 /// the leave, in the activation made now. A helper that pushed it resolved targets since the
 /// call, so the callee is `own` and `function`, not the call's target.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn cell_body_ended_in_lane(
     cx: *mut LaneContext,
     window: Registers,
@@ -143,7 +143,7 @@ pub(super) fn cell_body_ended_in_lane(
 
 /// The window of `target`'s plain activation at the lane stack's top, holding the `argc`
 /// values at `passed` as its parameters, which the stack's values cover from here on.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn fill_window_in_lane(
     vm: &mut Vm,
     target: &ScriptCallTarget,
@@ -171,7 +171,7 @@ pub(super) fn fill_window_in_lane(
 /// A plain window's entry (`LanePlainEntry`) past its window, which the stack's values cover from `window` on and
 /// which holds the callee's registers: the activation, and the context made the callee's.
 /// A native frame's materialization enters its window here too (`native_frames::advance_into_frames`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enter_window_in_lane<const GENERAL: bool, const SETTLES: bool>(
     cx: *mut LaneContext,
@@ -202,7 +202,7 @@ pub(super) fn enter_window_in_lane<const GENERAL: bool, const SETTLES: bool>(
 
 /// `enter_window_in_lane` with the VM its caller already holds, so the push reads the lane
 /// stack through it rather than through the context again after the window's writes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enter_window_of_in_lane<
     const GENERAL: bool,
@@ -258,7 +258,7 @@ fn window_completion<const SETTLES: bool>(
 
 /// Pushes the activation of `target`'s call from `ip` over `callee_registers`, its `record`
 /// completing as `completion` (`enter_window_of_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[allow(clippy::too_many_arguments)]
 fn push_script_activation(
     cx: *mut LaneContext,
@@ -278,7 +278,7 @@ fn push_script_activation(
 
 /// The activation of `target`'s call from `ip` in the caller's registers `r`, over the script `record` the
 /// callee's window holds, completing as `completion`. The callee's base and program are the lane's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn script_activation(
     cx: *mut LaneContext,
     r: Registers,
@@ -307,7 +307,7 @@ pub(super) fn script_activation(
 
 /// Makes `callee_registers` the running context's registers, with the base of `target`'s view, and returns that
 /// base (`entry_record` picks the record the callee starts at from it).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_callee_frame(
     cx: *mut LaneContext,
     target: &ScriptCallTarget,
@@ -323,7 +323,7 @@ pub(super) fn enter_callee_frame(
 }
 
 /// The record a callee starts at: its base for a construction, else its view's start.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn entry_record(target: &ScriptCallTarget, base: Ip, constructs: bool) -> Ip {
     if constructs {
         base

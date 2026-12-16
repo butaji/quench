@@ -37,7 +37,7 @@ miss_projection! {
 /// completed `yield*` continues after the record, a suspension or in-place step where the lane
 /// goes on, and a row the frame declined, before any effect, exits at the record.
 // Inlined into each handler, so a suspender known there folds the frame and the suspension.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn suspension_row_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -68,7 +68,7 @@ fn suspension_row_in_lane(
 /// (`async_requests::suspend_request_in_lane`); a job root's suspends into its owner and the run
 /// ends (`suspend_job_root_at`); a settling body hands its frame over (`suspend_settling`).
 /// `r` holds the record's registers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn suspend_at_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -139,7 +139,7 @@ fn suspend_job_root_at(
 /// The value an `await` of `suspending` by the activation of `job` continues with in place, as
 /// `Vm::settled_await` answers it, while the lane has fuel for the continuation; `None` where
 /// the activation suspends. A `yield` never continues in place.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn settled_await_in_place(
     cx: *mut LaneContext,
     job: JobRoot,

@@ -24,7 +24,7 @@ pub(crate) enum StoreGuard {
 /// A shape guard checks the auxiliary word and excludes displaced storage.
 /// A layout guard matches the entire layout id and admits only forms the row can store.
 /// A miss leaves the record unchanged.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admitted_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -87,7 +87,7 @@ fn recorded_word<S: ArenaStage>(
 
 /// Whether a store admits in place: the dispatch word `specialized` says the run stores specialized
 /// (a run that does not leaves). It takes the atom at the next site hole, so the hole stays numbered.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_admitted<S: Stage>(
     stage: &mut S,
     specialized: S::Word,
@@ -102,7 +102,7 @@ pub(crate) fn store_admitted<S: Stage>(
 /// The payload word of the record at `record` (id `record_id`) once a store of `value` may
 /// proceed: its exact shape is `shape` (`admitted_word`), the store gate admits the write and
 /// its values are plain; `None` (leaving at `miss`) otherwise, changing nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn admitted_payload<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -119,7 +119,7 @@ pub(crate) fn admitted_payload<S: ArenaStage>(
 /// `record_id` needs no barrier log. An immediate type (`Type::IMMEDIATE`) names no heap
 /// record, so it asks only whether old records keep counts (`Stage::immediate_store_open`), under
 /// which overwriting a reference still logs; any other value asks the stage's gate.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn gate_open<S: Stage>(
     stage: &mut S,
     record_id: S::Word,
@@ -131,7 +131,7 @@ pub(crate) fn gate_open<S: Stage>(
 
 /// `gate_open` and `held_gate_open`, one body: `HELD` picks the held store's gate (the barrier's
 /// log alone) over the full one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn gate_open_as<S: Stage, const HELD: bool>(
     stage: &mut S,
     record_id: S::Word,
@@ -153,7 +153,7 @@ fn gate_open_as<S: Stage, const HELD: bool>(
 
 /// `gate_open` of a store whose value the slot's type holds (`Stage::held_store_gate`): the
 /// barrier's log alone, no slot observation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn held_gate_open<S: Stage>(
     stage: &mut S,
     record_id: S::Word,
@@ -165,7 +165,7 @@ pub(crate) fn held_gate_open<S: Stage>(
 
 /// The payload word of the record at `record` once the gate admits `value` (of `fact`) and its
 /// values are plain (no extras); the exact shape is the caller's proof (`property_write::in_place`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn gated_payload<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -184,7 +184,7 @@ pub(crate) fn gated_payload<S: Stage>(
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Stores `value`, a word in `rep`'s encoding, at `slot` of the flat run the plain `payload` word
 /// addresses; the slot is a per-site operand, so its byte offset is a hole.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_flat<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
@@ -200,7 +200,7 @@ pub(crate) fn store_flat<S: ArenaStage>(
 /// `own_store` of a recorded shape: the guards of `admitted_payload` (the gate passes a `fact`
 /// proved immediate), then the run's slot, or the slot's half where the record keeps its values
 /// packed (`store_packed`); `None` (leaving at `miss`, changing nothing) where a guard fails.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn own_flat_store<S: ArenaStage>(
     stage: &mut S,
@@ -217,12 +217,12 @@ pub(crate) fn own_flat_store<S: ArenaStage>(
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     stage.choose_leaving(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             store_packed(stage, record, offset, value, miss)?;
             Some(stage.constant(0))
         },
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let run = arena_run(stage, payload);
             let address = stage.add_imm(run, offset);
@@ -236,7 +236,7 @@ pub(crate) fn own_flat_store<S: ArenaStage>(
 /// `value`'s narrow form written in the half of the packed record at `record` of the slot whose
 /// flat byte offset is `offset` (a half is half a flat word); `None` (leaving at `miss`, nothing
 /// written) where the value has no narrow form.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 fn store_packed<S: Stage>(
     stage: &mut S,
@@ -271,7 +271,7 @@ const _: () = assert!(OBJECT.property_value_size as u64 == 2 * HALF_BYTES);
 /// in the record (`OBJECT.inline_form`, as a small constructor's objects are), which take the
 /// value's narrow form in the slot's half of the payload, leaving where it has none. What the
 /// store to a receiver known to be a direct object runs (`base_region::proofs`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn proved_known_store<S: ArenaStage>(
     stage: &mut S,
@@ -293,9 +293,9 @@ pub(crate) fn proved_known_store<S: ArenaStage>(
     let flat = stage.eq_imm(word, shape);
     stage.choose_leaving(
         flat,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| known_flat_store(stage, record, offset, (value, rep)),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         move |stage| packed_known_store(stage, record, word, shape, offset, value, miss),
     )?;
     Some(())
@@ -303,7 +303,7 @@ pub(crate) fn proved_known_store<S: ArenaStage>(
 
 /// `value` written at the flat run's slot `offset` of the record at `record`, whose flat word
 /// proved the shape.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 fn known_flat_store<S: ArenaStage>(
     stage: &mut S,
@@ -346,7 +346,7 @@ fn packed_known_store<S: Stage>(
 
 /// `value` written at flat `slot` of the record at `record`, which a compare proved of the slot's
 /// shape with plain flat values; the value is one the slot's observed type holds, so the store gate does not apply.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg(stencil_build)]
 pub(crate) fn proved_flat_store<S: ArenaStage>(
     stage: &mut S,
@@ -371,7 +371,7 @@ pub(crate) fn proved_flat_store<S: ArenaStage>(
 /// run is narrow (`object::narrow_run`), whose halves take no wide value.
 /// `fact` is the type the value is proved to have (the slot's recorded type where the value's class
 /// is within it, `Type::ANY` where no caller knows one); it selects the narrow encoder.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_slot<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
@@ -390,9 +390,9 @@ pub(crate) fn store_slot<S: ArenaStage>(
     let narrow = admitted_form(stage, inline, value, form, fact, miss)?;
     stage.choose_leaving(
         inline,
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| packed_slot_store(stage, record, slot, narrow),
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         move |stage| flat_slot_store(stage, payload, slot, (value, rep), miss),
     )?;
     Some(())
@@ -400,7 +400,7 @@ pub(crate) fn store_slot<S: ArenaStage>(
 
 /// The guard of a store's `form` against the record's `inline` storage, then the narrow form the
 /// packed slot takes: a flat slot takes any value, so its form is `0` and unused.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn admitted_form<S: Stage>(
     stage: &mut S,
     inline: S::Cond,
@@ -426,7 +426,7 @@ fn admitted_form<S: Stage>(
 }
 
 /// The packed record's half at the slot `slot` takes the value's `narrow` form.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn packed_slot_store<S: Stage>(
     stage: &mut S,
     record: S::Word,
@@ -463,7 +463,7 @@ fn flat_slot_store<S: ArenaStage>(
 }
 
 /// `value`, a word in `rep`'s encoding, written at the arena slot `address`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn store_word<S: Stage>(
     stage: &mut S,
     address: S::Word,

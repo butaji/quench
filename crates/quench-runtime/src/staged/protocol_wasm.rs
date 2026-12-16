@@ -16,7 +16,7 @@ macro_rules! host_steps {
 
         impl WasmHostStep {
             /// The step `instruction` denotes among these opcodes; `None` for any other.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn of(instruction: WideInstruction) -> Option<Self> {
                 Some(match instruction.op().protocol_wasm_route() {
                     $(ProtocolWasmRoute::$op => Self::$op(instruction),)*
@@ -25,7 +25,7 @@ macro_rules! host_steps {
             }
 
             /// The instruction passed to the host unchanged.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn instruction(self) -> WideInstruction {
                 match self {
                     $(Self::$op(fields) => fields,)*
@@ -54,7 +54,7 @@ host_steps! {
 /// The registers `Vm::call_out` reads for `instruction`'s (at most two) operands: the first the
 /// tier reads as the first operand, the second as the second. Every other register the helper
 /// reads, it reads from the running frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
     match instruction.op().wasm_operand_route() {
         WasmOperandRoute::WriteAB => [Some(instruction.register_a()), Some(instruction.register_b())],
@@ -67,7 +67,7 @@ pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
 
 /// Whether `instruction`'s opcode defines no register: a write, a fill, a copy or an
 /// initialization, which the interpreter's handler writes nothing for.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 const fn defines_nothing(op: Op) -> bool {
     op.traits().has(Traits::DEFINES_NOTHING)
 }
@@ -75,7 +75,7 @@ const fn defines_nothing(op: Op) -> bool {
 #[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn decode(
     instruction: WideInstruction,
 ) -> Option<(WasmHostStep, Option<Register>, [Option<Register>; 2])> {
@@ -89,7 +89,7 @@ impl Protocol {
     /// The original Wasm instruction for a tier whose host
     /// runs it over its own registers (a GC value step, `Vm::wasm_gc_value_step`); `None` for a
     /// step that is no Wasm host step.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_instruction(self) -> Option<WideInstruction> {
         match self {
             Protocol::Wasm(step) => Some(step.instruction()),

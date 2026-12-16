@@ -70,7 +70,7 @@ impl<W, P> Operation<W, P> {
 }
 
 /// The instance-binding row `destination = slot of the running instance`, run as its step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_instance_binding_of<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -86,7 +86,7 @@ pub fn step_instance_binding_of<F: WasmFrame<Concrete<Arenas>>>(
 
 /// Run `operation` on `frame`: its value, or `Unresolved` where the frame leaves it. A global store
 /// answers the word it stored; a fill answers the constant it wrote.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -112,7 +112,7 @@ pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `destination =` the value of the global bound in `binding`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn global_get_step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -133,7 +133,7 @@ fn global_get_step<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// The global bound in `binding` `= source`, answering the stored word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn global_set_step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -154,7 +154,7 @@ fn global_set_step<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// Every register of the window from `base`, `count` of them, `= constant`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn fill_step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,
@@ -170,7 +170,7 @@ fn fill_step<F: WasmFrame<Concrete<Arenas>>>(
 }
 
 /// `destination =` the running instance's slot `slot`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn instance_binding_step<F: WasmFrame<Concrete<Arenas>>>(
     stage: &mut Concrete<Arenas>,
     frame: &mut F,

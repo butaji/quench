@@ -163,7 +163,7 @@ pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> crate::compiled::reg
 /// prove at specialization, that the lane can make the activation of a call it inlines
 /// should it leave inside one (`body_inlined_activation_in_lane`). `pending` activations are
 /// the running body's own, which its call has not pushed yet (`enter_cell_body_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn body_admits_in_lane(
     cx: *mut LaneContext,
     method: &crate::compiled::LaneMethod,
@@ -175,7 +175,7 @@ pub(super) fn body_admits_in_lane(
 /// Whether the lane has the room `room` names: the activations and values a leave inside an inlined
 /// callee of native code about to run makes (`body_inlined_activation_in_lane`), past the `pending`
 /// activations the running body's own call has not pushed.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn room_admits_in_lane(
     cx: *mut LaneContext,
     room: LaneRecoverySpace,

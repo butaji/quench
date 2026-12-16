@@ -37,6 +37,7 @@ impl<'a> Quiet<'a> {
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
                 ins.jump_target() as usize > pc && self.numeric(ins, row).is_some(),
+            (Op::Binary, Some(Effect::Constant(_))) => true,
             (Op::Binary, None) => self.numeric(ins, row).is_some(),
             _ => false,
         }
@@ -46,6 +47,7 @@ impl<'a> Quiet<'a> {
         type Row = Operation<(), ()>;
         let operands = match Row::decode(ins, self.context)? {
             Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } => [left, right],
+            Row::Number(NumberOperation::Arithmetic(op)) if op.operation.is_additive() => [op.left, op.right],
             Row::Number(NumberOperation::RelationValue(op)) => [op.left, op.right],
             _ => return None,
         };

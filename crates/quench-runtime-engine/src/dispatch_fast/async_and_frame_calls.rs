@@ -138,7 +138,7 @@ pub(super) fn lane_wasm_export_frame(
 /// Continue in JavaScript frame `frame` at its resume point, with the lane's per-frame
 /// facts for it: `new` activates in place only from an ordinary body
 /// (`LaneContext::script_constructs`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn enter_script_frame_in_lane(cx: *mut LaneContext, frame: usize) -> Resumed {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.

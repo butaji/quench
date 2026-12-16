@@ -37,7 +37,7 @@ pub const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
 ];
 
 mod entries;
-pub(super) use entries::{BESIDE_OPERATIONS, LUA_HOST_FUNCTIONS};
+pub(super) use entries::{BESIDE_OPERATIONS, LEAF_OPERATIONS, LUA_HOST_FUNCTIONS};
 
 #[inline(always)]
 pub(super) const fn host_intrinsic(index: usize) -> Option<HostIntrinsic> {
