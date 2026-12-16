@@ -1,6 +1,7 @@
 //! The indexed store of an object: its element keys and the changes that announce them.
 
 use super::*;
+use crate::heap::{HeaderView, RunRead};
 
 impl Object {
     /// Where an object keeps its indexed store, the one home of its index keys whatever its

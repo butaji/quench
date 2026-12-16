@@ -87,7 +87,9 @@ macro_rules! plain_argc_row {
 /// The miss body of the script-call forms that name their argument count, plain or not, of
 /// `parameters` (its `RETURNS` cleared), or `None` for the other forms.
 const fn argc_miss_of(parameters: u8) -> Option<LaneRow> {
-    let (argc, plain) = argc_code(parameters)?;
+    let Some((argc, plain)) = argc_code(parameters) else {
+        return None;
+    };
     Some(if plain {
         by_argc!(argc, plain_argc_row, plain_argc_row!(ANY_ARGC))
     } else {

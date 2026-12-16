@@ -242,7 +242,7 @@ impl Vm {
         let residual_days = quench_temporal::days_from_civil(span.end.0)
             - quench_temporal::days_from_civil(anchor);
         let residual = i128::from(residual_days) * NANOS_PER_DAY + subday;
-        let quantum = unit_nanos(options.smallest) * options.increment;
+        let quantum = unit_nanos(options.smallest).unwrap_or(1) * options.increment;
         let rounded_residual = quench_temporal::round_temporal_nanoseconds(
             residual * sign,
             quantum,
@@ -280,7 +280,7 @@ impl Vm {
                 .map_err(|_| self.range_error(p, "Invalid PlainDateTime".into()))?;
             parts.time = 0;
         } else {
-            let quantum = unit_nanos(options.smallest) * options.increment;
+            let quantum = unit_nanos(options.smallest).unwrap_or(1) * options.increment;
             parts.time = quench_temporal::round_temporal_nanoseconds(
                 parts.time * sign,
                 quantum,

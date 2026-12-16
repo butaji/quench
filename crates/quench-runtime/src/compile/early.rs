@@ -4,11 +4,12 @@ mod annex_b;
 pub(super) use annex_b::*;
 mod strict;
 use oxc_ast::ast::{
-    AssignmentExpression, BindingPattern, CallExpression, Expression, FormalParameterKind,
-    FormalParameters, Program, SimpleAssignmentTarget, Statement, UnaryExpression,
-    UpdateExpression, VariableDeclarationKind,
+    ArrowFunctionExpression, AssignmentExpression, BindingPattern, CallExpression, Expression,
+    FormalParameterKind, FormalParameters, Function, Program, SimpleAssignmentTarget, Statement,
+    UnaryExpression, UpdateExpression, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
+use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use strict::validate_strict_statements;

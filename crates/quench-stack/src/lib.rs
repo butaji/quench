@@ -88,11 +88,13 @@ impl Drop for ThreadCount {
 }
 
 /// One native transition of the thread's budget (`ACTIVE_TRANSITIONS`).
-pub struct StackGuard(ThreadCount);
+pub struct StackGuard {
+    _held: ThreadCount,
+}
 /// One guest activation of the thread's call depth and its Wasm frame storage.
 pub struct GuestCallGuard {
-    call: ThreadCount,
-    storage: ThreadCount,
+    _call: ThreadCount,
+    _storage: ThreadCount,
 }
 
 /// Temporarily set the guest activation limit for a Node-compatible stack
@@ -125,7 +127,7 @@ impl StackGuard {
             return Err(StackExhausted);
         }
         ThreadCount::take(&ACTIVE_TRANSITIONS, MAX_RECURSIVE_TRANSITIONS, 1)
-            .map(Self)
+            .map(|held| Self { _held: held })
             .ok_or(StackExhausted)
     }
 }
@@ -263,7 +265,7 @@ impl GuestCallGuard {
             storage_bytes,
         )
         .ok_or(StackExhausted)?;
-        Ok(Self { call, storage })
+        Ok(Self { _call: call, _storage: storage })
     }
 }
 

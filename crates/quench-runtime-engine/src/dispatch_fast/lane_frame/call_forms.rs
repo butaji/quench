@@ -45,7 +45,9 @@ const fn script_call_form(parameters: u8) -> Option<CallForm> {
             frame: true,
         });
     }
-    let (argc, plain) = code::argc_code(parameters)?;
+    let Some((argc, plain)) = code::argc_code(parameters) else {
+        return None;
+    };
     Some(CallForm {
         leaf: NOT_LEAF,
         argc,

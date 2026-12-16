@@ -78,8 +78,8 @@ impl Ir {
     }
 }
 
-/// The runs of a unit: how many times its ops run, per entry (`Unit::trips`) or as a count of entries, the number a
-/// promotion's threshold is in (`threshold`) and a gate compares against.
+// The runs of a unit: how many times its ops run, per entry (`Unit::trips`) or as a count of entries, the number a
+// promotion's threshold is in (`threshold`) and a gate compares against.
 quantity_newtype! {
     Runs
 }
@@ -108,7 +108,7 @@ impl Mul<Runs> for Ir {
     }
 }
 
-/// Resident bytes: the code a unit's compile leaves live, and the heap at a GC epoch.
+// Resident bytes: the code a unit's compile leaves live, and the heap at a GC epoch.
 quantity_newtype! {
     Bytes
 }

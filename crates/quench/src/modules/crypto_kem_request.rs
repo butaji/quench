@@ -22,9 +22,8 @@ fn set_operation(ctx: *mut openssl_sys::EVP_PKEY_CTX, key: &OwnedKey) -> bool {
     };
     let key_name = c"operation";
     // `EVP_PKEY_CTX_set_params` copies provider parameters during the call.
-    let parameter = unsafe {
-        crate::modules::crypto_kdf::utf8_param(key_name, operation.as_ptr().cast_mut(), 0)
-    };
+    let parameter =
+        crate::modules::crypto_kdf::utf8_param(key_name, operation.as_ptr().cast_mut(), 0);
     let end = unsafe { openssl_sys::OSSL_PARAM_construct_end() };
     let params = [parameter, end];
     unsafe { openssl_sys::EVP_PKEY_CTX_set_params(ctx, params.as_ptr()) > 0 }

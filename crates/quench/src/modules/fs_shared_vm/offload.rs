@@ -47,7 +47,7 @@ fn take_finished(
 ) -> Option<(Delivery, Encoding, io::Result<Vec<u8>>)> {
     let result = table.get(handle)?.completion.poll()?;
     let pending = table.remove(handle)?;
-    let result = result.map_err(|Disconnected| io::Error::from(io::ErrorKind::BrokenPipe));
+    let result = result.unwrap_or_else(|Disconnected| Err(io::Error::from(io::ErrorKind::BrokenPipe)));
     Some((pending.delivery, pending.encoding, result))
 }
 

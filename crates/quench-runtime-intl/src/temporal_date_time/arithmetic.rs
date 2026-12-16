@@ -74,7 +74,7 @@ impl Vm {
     ) -> Result<i128, JsError> {
         let options = args.first().copied().unwrap_or(Value::UNDEFINED);
         let parsed = crate::temporal_instant_round::read_options(self, p, options)?;
-        let (_, scale) = crate::temporal_instant_round::parse_unit(
+        let (unit, scale) = crate::temporal_instant_round::parse_unit(
             self,
             p,
             parsed.smallest_unit.as_deref(),
@@ -84,7 +84,7 @@ impl Vm {
             self,
             p,
             parsed.increment,
-            scale,
+            (unit, scale),
             crate::temporal_instant_round::RoundingDomain::PlainDateTime,
         )?;
         let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);

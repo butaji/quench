@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::heap::{HeaderView, RunRead};
 use quench_edge::LayoutId;
 
 mod indexed_store;

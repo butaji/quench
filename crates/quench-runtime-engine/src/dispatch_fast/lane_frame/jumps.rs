@@ -69,7 +69,7 @@ pub(crate) const fn jumps_by_row(op: Op) -> bool {
                     .traits()
                     .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
                 || quench_runtime::staged::compare_jump(op)
-                || quench_runtime::staged::wasm_i32_jump(op)))
+                || matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::WasmJump)))
 }
 
 /// Opcode `OP`'s jump row in direction `backward`.

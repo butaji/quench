@@ -1,7 +1,6 @@
 //! The by-name, environment, string and iteration-cleanup opcodes as staged call-out rows (`Operation::Protocol`): each is one
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::value_step`).
-use super::Protocol;
 use crate::bytecode::{Atom, Register, RegisterWindow};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{InstructionField, ProtocolValueRoute, WideInstruction};

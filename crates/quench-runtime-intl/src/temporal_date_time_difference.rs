@@ -17,7 +17,7 @@ const MAX_SUBSECOND_INCREMENT: f64 = 1_000.0;
 use crate::temporal_date_arithmetic::{
     DAYS_PER_WEEK, DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, DURATION_MONTHS_FIELD,
     DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
-    TIME_NANOSECOND_SCALES, join_time_nanos, round_then_balance,
+    TIME_NANOSECOND_SCALES, join_time_nanos, round_then_balance, split_time_nanos,
 };
 use crate::temporal_date_difference::MONTHS_PER_YEAR;
 

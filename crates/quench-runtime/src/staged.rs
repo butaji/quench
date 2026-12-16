@@ -352,7 +352,7 @@ mod fused_settings;
 pub use fused_settings::*;
 
 mod row_predicates;
-pub use row_predicates::*;
+pub(crate) use row_predicates::*;
 
 mod row_lookups;
 pub use row_lookups::*;
