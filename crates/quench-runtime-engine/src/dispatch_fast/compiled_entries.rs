@@ -153,14 +153,6 @@ const _: [fn(&LaneView, crate::compiled::lane_interface::Ownership) -> (
     Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ); 2] = [lane_view_pinned_callee, crate::compiled::lane_interface::lane_view_pinned_callee];
 
-/// `LaneView::own_field_hint`: the own-field hint of the record at `pc`.
-#[unsafe(export_name = "quench_lane_lane_view_own_field_hint")]
-pub(crate) fn lane_view_own_field_hint(view: &LaneView, pc: usize) -> Option<u32> {
-    view.own_field_hint(pc)
-}
-const _: [fn(&LaneView, usize) -> Option<u32>; 2] =
-    [lane_view_own_field_hint, crate::compiled::lane_interface::lane_view_own_field_hint];
-
 /// `LoopSite::function`: the function the loop site belongs to.
 #[unsafe(export_name = "quench_lane_loop_site_function")]
 pub(crate) fn loop_site_function(site: &LoopSite) -> u32 {

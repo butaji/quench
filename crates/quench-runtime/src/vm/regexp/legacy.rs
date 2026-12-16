@@ -70,31 +70,36 @@ impl Vm {
 }
 
 impl Vm {
+    /// Defines the legacy statics of `realm`'s `constructor` as one lazy block, which
+    /// `Native::RegExpLegacyInitialize` builds when script first observes one of them: most
+    /// programs never read `RegExp.$1`.
     pub(in crate::vm) fn install_regexp_legacy_accessors(
         &mut self,
         program: &ResidualProgram,
         constructor: Value,
         realm: Value,
     ) -> Result<(), JsError> {
-        for capture in 1..=REGEXP_LEGACY_CAPTURE_COUNT {
-            let name = format!("${capture}");
-            self.install_regexp_legacy_accessor(program, constructor, realm, &name, false)?;
-        }
-        for (names, has_setter) in REGEXP_LEGACY_ACCESSOR_GROUPS {
-            for name in *names {
-                self.install_regexp_legacy_accessor(
-                    program,
-                    constructor,
-                    realm,
-                    name,
-                    *has_setter,
-                )?;
-            }
+        let initializer = self.native_in(Native::RegExpLegacyInitialize, realm, Some(realm));
+        let names = REGEXP_LEGACY_STATICS.iter().map(|&(name, _)| (name, false));
+        self.define_lazy_names(program, constructor, names, false, initializer)
+    }
+
+    /// `Native::RegExpLegacyInitialize`: the legacy static accessors of the constructor
+    /// `args[0]`, in the realm the initializer's environment holds.
+    pub(in crate::vm) fn build_regexp_legacy_accessors(
+        &mut self,
+        program: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<(), JsError> {
+        let constructor = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let realm = self.active_native_env().unwrap_or(self.realm.globals);
+        for (name, has_setter) in REGEXP_LEGACY_STATICS {
+            self.install_regexp_legacy_accessor(program, constructor, realm, name, has_setter)?;
         }
         Ok(())
     }
 
-    pub(in crate::vm) fn install_regexp_legacy_accessor(
+    fn install_regexp_legacy_accessor(
         &mut self,
         program: &ResidualProgram,
         constructor: Value,

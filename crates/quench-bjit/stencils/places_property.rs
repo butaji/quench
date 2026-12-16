@@ -19,7 +19,7 @@ use crate::staged::{ArenaStage, Concrete, PropertyFrame, Stage, entry};
 use quench_edge::id::ShapeId;
 use crate::typed_ir::Rep;
 use crate::words::{
-    HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
+    HOLE_A, HOLE_B, S, context_word, hole64, is_int_bits, payload, word_at,
 };
 
 /// The VM callout a row's property frame answers beside its plan.
@@ -290,12 +290,12 @@ fn field_entries(s: &S) -> u64 {
 }
 
 /// The flat own-slot store of `value` into the object `object` names (the cache row's store):
-/// a number, an int32 where `int`, into a program that stores in place and whose method cache
+/// any word, an int32 alone where `int`, into a program that stores in place and whose method cache
 /// names no atom it stores to (`store_admitted`), through a direct object of the exact
-/// shape its entry holds. Nothing is written where it leaves.
+/// shape its entry holds, past the store gate (`own_flat_store`). Nothing is written where it leaves.
 #[inline(always)]
 fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -> Option<()> {
-    if !(is_int_bits(value) || is_double_bits(value)) || (int && !is_int_bits(value)) {
+    if int && !is_int_bits(value) {
         return None;
     }
     let base = payload(s);

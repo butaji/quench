@@ -136,25 +136,24 @@ pub(crate) fn step_known_get_flat_of<S: super::super::Stage + crate::staged::Are
     super::super::ic_flat::own_field_flat(stage, shaped, 0)
 }
 
-/// The known store of the Number `word` into the flat slot of the receiver `bits`: admitted by `specialized`
-/// where the region's entry did not admit it (`store_admitted`), past the immediate store gate; an `INT` slot
-/// holds it as an int32, a `FLAT` entry proved the shape and flat form (`proved_flat_store`), any other
-/// compares the exact shape (`proved_known_store`).
+/// The known store of `word`, of type `fact`, into the flat slot of the receiver `bits`: admitted by `specialized`
+/// where the region's entry did not admit it (`store_admitted`), past the store gate for `fact` (`slot_store::gate_open`:
+/// the immediate gate for a Number, the barrier's for any other word); an `INT` slot holds it as an int32, a `FLAT` entry
+/// proved the shape and flat form (`proved_flat_store`), any other compares the exact shape (`proved_known_store`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
     bits: S::Word,
     specialized: Option<S::Word>,
-    word: S::Word,
+    (word, fact): (S::Word, crate::typed_ir::Type),
     miss: S::Miss,
 ) -> Option<()> {
     if let Some(specialized) = specialized {
         super::super::slot_store::store_admitted(stage, specialized, miss)?;
     }
-    // A Number names no heap record, so it skips the store gate, unless old records keep counts.
-    let open = stage.immediate_store_open();
-    stage.guard(open, miss)?;
-    let record = known_record(stage, bits);
+    let id = super::super::value::direct_object_id(stage, bits);
+    super::super::slot_store::gate_open(stage, id, (word, fact), miss)?;
+    let record = super::super::object::object_record_at(stage, id);
     let rep = if INT {
         crate::typed_ir::Rep::Int32
     } else {
