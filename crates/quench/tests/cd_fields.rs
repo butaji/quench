@@ -470,3 +470,40 @@ fn constructor_and_default_require_independent_proofs() {
         assert_eq!((direct, writes), (call, store), "{source}");
     }
 }
+
+#[test]
+fn vector_storage_nested_read_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_storage.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_storage.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_storage.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_storage", js, lua, wasm, &cases);
+        let js = js.replace("new Vector(1)", "new Vector(7)");
+        let lua = lua.replace("Vector.new(1)", "Vector.new(7)");
+        let wasm = wasm.replace("call $new (i32.const 1)", "call $new (i32.const 7)");
+        check_reduction(cap, "storage_size", &js, &lua, &wasm, &[("'run','alt'", 9, 63)]);
+    });
+}
+
+#[test]
+fn nested_reads_preserve_effects_and_identity() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_storage.js");
+    for (change, replacement, retained) in [
+        ("new Vector(1)", "new Vector(7)", false),
+        ("new Vector(1)", "new Vector(0)", true),
+        ("return {n};", "console.log(n); return {n};", true),
+        ("return {n};", "throw n;", true),
+        ("total +=", "a.storage.n = 3; total +=", true),
+        ("total +=", "console.log(a.storage === a); total +=", true),
+    ] {
+        let source = js.replace(change, replacement);
+        let program = Engine::specialize_module(&source, "storage.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = root.before.iter().flatten().any(|r| matches!(r.effect, Some(Effect::Direct(_))));
+        assert_eq!(direct, retained, "{source}");
+    }
+}

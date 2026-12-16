@@ -497,3 +497,21 @@ fn one_integer_cell_requires_a_reaching_store_and_a_unique_key() {
 
 #[path = "projected_calls/forwarding.rs"]
 mod forwarding;
+
+#[test]
+fn nested_record_reads_preserve_mutations_and_effects() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_storage.lua");
+    for (change, replacement, retained) in [
+        ("Vector.new(1)", "Vector.new(7)", false),
+        ("t.n = n", "print(n) t.n = n", true),
+        ("t.n = n", "error(n) t.n = n", true),
+        ("total = total", "a.storage.n = 3 total = total", true),
+        ("total = total", "print(a.storage == a) total = total", true),
+    ] {
+        let source = lua.replace(change, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = root.before.iter().flatten().any(|r| matches!(r.effect, Some(Effect::Direct(_))));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
