@@ -13,24 +13,24 @@ const RULE: u128 = fnv128_bytes(FNV128_OFFSET_BASIS, include_bytes!("leaf.rs"));
 enum Scope {
     Plain,
     Numeric,
+    /// Only whole closed modules qualify in the shared interpreter tree.
+    Staged,
 }
 
 impl Scope {
     fn of(root: &Path, path: &Path) -> Option<Self> {
+        use crate::selection::{ROW_BINDINGS, STAGED};
         let local = path.strip_prefix(root).ok()?;
-        let local = local.strip_prefix(crate::selection::ROW_BINDINGS).unwrap_or(local);
-        if local.extension()? != "rs"
-            || !local
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
-        {
-            return None;
-        }
-        Some(if crate::Family::numeric_leaf(path) {
-            Self::Numeric
-        } else {
-            Self::Plain
-        })
+        let (file, scope) = match local.strip_prefix(STAGED) {
+            Ok(file) if file.starts_with(ROW_BINDINGS) => (file, Self::Plain),
+            Ok(file) => (file, Self::Staged),
+            Err(_) if crate::Family::numeric_leaf(path) => (local, Self::Numeric),
+            Err(_) => (local, Self::Plain),
+        };
+        let normal = file
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+        (normal && file.extension()? == "rs").then_some(scope)
     }
 }
 
@@ -84,6 +84,9 @@ impl Proofs {
         let value = self.lookup(key).unwrap_or_else(|| {
             if closed(bytes, scope) {
                 0
+            } else if matches!(scope, Scope::Staged) {
+                // Parsing every open interpreter module costs more than discovery.
+                digest
             } else {
                 residual(bytes).unwrap_or(digest)
             }
@@ -142,6 +145,14 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
     };
     // These common open forms can only veto reuse. The token check remains
     // authoritative for other spellings and nested syntax.
+    if matches!(scope, Scope::Staged)
+        && (text.contains("mod ")
+            || text
+                .match_indices('!')
+                .any(|(at, _)| !text[..at].ends_with("//") && !text[at..].starts_with("!=")))
+    {
+        return false;
+    }
     if ["#[derive", "#[path", "#[cfg(", "macro_rules!"]
         .iter()
         .any(|s| text.contains(s))
@@ -295,4 +306,29 @@ fn discovery_residual_binds_open_items_only() {
     }
     assert_ne!(shape("include!(\"x.rs\");"), shape("include!(\"y.rs\");"));
     assert!(residual(b"mod child; #[inline] fn f(").is_none());
+}
+
+#[test]
+fn shared_stage_proofs_only_erase_closed_modules() {
+    let root = Path::new("stencils");
+    let staged = root.join("../../quench-runtime/src/staged");
+    let path = staged.join("numeric/arith.rs");
+    let mut proofs = Proofs::default();
+    let mut project = |body: &[u8]| {
+        let raw = fnv128_bytes(FNV128_OFFSET_BASIS, body);
+        proofs.dependency(root, &path, body, raw)
+    };
+    assert_eq!(project(b"#[inline] fn f() {}"), 0);
+    for body in [
+        "mod child; #[inline] fn f() {}",
+        "fn f() { dispatch_static! { K, _ => a(), } }",
+        "fn f() { include_bytes!(\"data\"); }",
+        "#[cfg_attr(test, path = \"other.rs\")] mod child;",
+    ] {
+        assert_eq!(
+            project(body.as_bytes()),
+            fnv128_bytes(FNV128_OFFSET_BASIS, body.as_bytes())
+        );
+    }
+    assert!(Scope::of(root, &staged.join("../outside.rs")).is_none());
 }
