@@ -156,15 +156,10 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
     };
-    // These common open forms can only veto reuse. The token check remains
-    // authoritative for other spellings and nested syntax.
     if matches!(scope, Scope::Staged)
-        && (text.contains("mod ")
-            || text
-                .match_indices('!')
-                .any(|(at, _)| !text[..at].ends_with("//") && !text[at..].starts_with("!=")))
+        && let Some(closed) = staged_closure(text)
     {
-        return false;
+        return closed;
     }
     if ["#[derive", "#[path", "#[cfg(", "macro_rules!"]
         .iter()
@@ -173,6 +168,28 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
         return false;
     }
     text.parse().ok().is_some_and(|tokens| local(tokens, scope))
+}
+
+/// A staged file with no module or macro syntax and only literal inline
+/// hints cannot introduce a source dependency. Unknown spellings still
+/// take the token path. This proves dependency closure, not Rust syntax.
+fn staged_closure(text: &str) -> Option<bool> {
+    if text.contains("mod ")
+        || text.match_indices('!').any(|(at, _)| {
+            !text[..at].ends_with("//") && !text[at..].starts_with("!=")
+        })
+    {
+        return Some(false);
+    }
+    if text.contains("mod") || text.contains("macro") {
+        return None;
+    }
+    text.match_indices('#')
+        .all(|(at, _)| {
+            text[at..].starts_with("#[cfg_attr(not(quench_unoptimized), inline(always))]")
+                || text[at..].starts_with("#[inline]")
+        })
+        .then_some(true)
 }
 
 /// Reject modules, macro definitions and arbitrary expansion, even inside
@@ -350,6 +367,27 @@ fn signature_projection_preserves_nested_and_adjacent_dependencies() {
         project(r#"if true { include!("a"); }"#, "after"),
         project(r#"if true { include!("b"); }"#, "after"),
     );
+}
+
+#[test]
+fn staged_shortcut_accepts_only_literal_hints() {
+    let hint = "#[cfg_attr(not(quench_unoptimized), inline(always))]";
+    let source = format!("//! row\n{hint} fn f() {{ if A != B {{ return; }} }}");
+    assert_eq!(staged_closure(&source), Some(true));
+    assert!(local(source.parse().unwrap(), Scope::Staged));
+    for item in [
+        "mod/**/child;",
+        "mod\nchild;",
+        "macro expand() {}",
+        "#[inline] #[custom] fn g() {}",
+        "#[cfg_attr(test, inline, custom)] fn g() {}",
+        r#"fn g() { include /* comment */ !("data"); }"#,
+        r#"fn g() { env!("VALUE"); }"#,
+    ] {
+        let mixed = format!("{source} {item}");
+        assert_ne!(staged_closure(&mixed), Some(true), "{item}");
+        assert!(!closed(mixed.as_bytes(), Scope::Staged), "{item}");
+    }
 }
 
 #[test]
