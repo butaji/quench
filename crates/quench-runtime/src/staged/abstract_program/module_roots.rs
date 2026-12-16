@@ -81,8 +81,5 @@ fn enter_root(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roo
 
 /// The entry frame of root `root`: each register starts as the unknown word, as a single solve's entry does.
 fn root_frame(set: &ProgramSet<'_>, root: u32) -> AbstractFrame {
-    let function = set.record(root);
-    let mut frame = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
-    frame.slots.fill(Slot::ANY);
-    frame
+    AbstractFrame::entry(set.record(root), Slot::ANY)
 }

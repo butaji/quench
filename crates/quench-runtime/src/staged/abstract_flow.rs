@@ -319,7 +319,7 @@ impl<'a> Flow<'a> {
         let Some((_, _, calls)) = self.program.as_ref() else { return };
         let Some(Some(row)) = self.before.get(pc) else { return };
         if let Some(effect) = post.take() {
-            *post = effect.step(self.stage.get_mut(), self.code[pc], row, frame);
+            *post = effect.step(calls, self.stage.get_mut(), self.code[pc], row, frame);
         }
         if let Some(Effect::Direct(id)) = row.effect {
             *post = calls.post(self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, self.context, id);

@@ -26,7 +26,7 @@ pub(super) fn producer(stored: &[Stored], site: super::Site) -> Option<u32> {
 }
 
 /// A fused read uses the same producer and literal fields as two separate
-/// reads. Only an unmodified entry prefix can still see those initial values.
+/// reads. Both use the last private definition on the selected path.
 #[cold]
 pub(in crate::staged) fn nested(stage: &mut Abstract, set: &ProgramSet<'_>, source: u32, calls: &super::Calls,
     entry: super::guard::Prefix<'_>, rows: &mut [Option<Snapshot>], stored: &[Stored]) -> Option<(super::Register, Slot)> {
@@ -39,10 +39,10 @@ pub(in crate::staged) fn nested(stage: &mut Abstract, set: &ProgramSet<'_>, sour
     if path.base != FieldBase::THIS || path.sink.is_some() || row.effect.is_some() { return None }
     let parent = views::single(stage, row.this)?;
     let id = producer(stored, parent)?;
-    Store::private_field(stage, parent, path.first.0)?;
-    unchanged(stage, entry, before, stored)?;
-    let value = initial(stage, calls, id, parent, path.first.0, path.second?.0)?;
     let dst = ins.defined_register()?;
+    let field = super::InitialRead { producer: id, site: parent, atom: path.first.0, base: row.this, dst };
+    let definition = field.definition(stage, entry, before, stored)?;
+    let value = definition.read(stage, calls, &field, path.second?.0)?;
     row.effect = Some(Effect::Constant(super::super::fresh::exact_int(value)?));
     Some((dst, value))
 }
@@ -56,14 +56,47 @@ fn initial(stage: &mut Abstract, calls: &super::Calls, id: u32, parent: super::S
     init.child(views::single(stage, child)?, key)
 }
 
-#[cold]
-fn unchanged(stage: &Abstract, entry: super::guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<()> {
-    for (pc, ins) in entry.prior(rows) {
-        if ins.op() != super::Op::GetField || ins.returns_from_frame() || ins.writes_current_this() { return None }
-        let row = rows[pc].as_ref()?;
-        if silent(stage, row) { continue }
-        let read = super::InitialRead::prove(stage, ins, row, stored)?;
-        Store::private_field(stage, read.site, read.atom)?;
+pub(super) enum Definition {
+    Entry,
+    Assigned(Slot),
+}
+
+impl Definition {
+    fn read(self, stage: &mut Abstract, calls: &super::Calls, field: &super::InitialRead, key: Atom) -> Option<Slot> {
+        Store::private_field(stage, field.site, field.atom)?;
+        match self {
+            Self::Entry => initial(stage, calls, field.producer, field.site, field.atom, key),
+            Self::Assigned(child) => {
+                own(stage, child, key)?;
+                Some(stage.read_field(child, key, &[]))
+            }
+        }
     }
-    Some(())
+}
+
+impl super::InitialRead {
+    /// A same-field store kills the entry fact. Only a proven plain record
+    /// may replace it. Sibling writes leave the selected definition intact.
+    #[cold]
+    pub(super) fn definition(&self, stage: &Abstract, path: super::guard::Prefix<'_>,
+        rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<Definition> {
+        use super::Op;
+        let nested = matches!(path.code.last()?.field_lookup()?, FieldLookup::Site(_));
+        let mut result = Definition::Entry;
+        for (pc, ins) in path.prior(rows) {
+            if nested && ins.op() == Op::SetIndex { return None }
+            if !matches!(ins.op(), Op::SetField | Op::SetThisFieldStrict) {
+                self.preserves(stage, pc, ins, rows, stored)?;
+                continue;
+            }
+            if ins.returns_from_frame() || ins.writes_current_this() || super::clobbers_receiver(stage, ins) { return None }
+            let (site, atom, value) = super::Update::receiver_store(stage, ins, rows[pc].as_ref()?)?;
+            if site != self.site { return None }
+            if atom == self.atom {
+                stage.plain_indexed_literal(views::single(stage, value)?)?;
+                result = Definition::Assigned(value);
+            }
+        }
+        Some(result)
+    }
 }

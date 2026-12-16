@@ -81,12 +81,18 @@ fn silent(stage: &Abstract, body: &Solved, quiet: &quiet::Quiet<'_>, pc: usize, 
 }
 
 fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, body: &Solved, update: Option<&Update>) -> Option<()> {
-    if update.is_none() && super::leaf::silent(stage, row) { return Some(()) }
+    if super::leaf::silent(stage, row) { return Some(()) }
     let frame = body.entries.first()?.as_ref()?;
     let field = InitialRead::prove(stage, ins, row, &frame.stored)?;
-    if update.is_some_and(|u| u.site != field.site || u.fields.get(field.atom).is_some()) { return None }
     Store::private_field(stage, field.site, field.atom)?;
     let value = body.normal_result(pc, ins, field.dst)?;
+    if let Some(update) = update {
+        if update.site != field.site { return None }
+        if let Some(written) = update.fields.get(field.atom) {
+            if written != value { return None }
+            return stage.plain_indexed_literal(views::single(stage, written)?)
+        }
+    }
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
     (value.ty == super::super::Type::UNDEFINED || super::super::fresh::exact_int(value).is_some()).then_some(())
 }
@@ -98,12 +104,5 @@ impl Update {
             Some((atom, self.fields.get(atom)?))
         })?;
         Some(Store::returned(pc, self.site, atom, receiver, value))
-    }
-}
-
-impl InitialRead {
-    pub(super) fn sibling(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<()> {
-        let (site, atom, _) = Update::receiver_store(stage, ins, row)?;
-        (site == self.site && atom != self.atom).then_some(())
     }
 }

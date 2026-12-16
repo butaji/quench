@@ -565,6 +565,9 @@ fn assigned_capacity_across_depths() {
         ("vector_lazy_init", include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.wat")),
+        ("vector_child_load", include_str!("../../../quench-bench/primitives/cd/vector_child_load.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_load.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_load.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -713,7 +716,7 @@ fn private_method_writes_select_the_last_definition_of_the_observed_field() {
     check_increment_source(changed.replace("this.last_idx = 6", "this.last_idx = 4; this.last_idx = 6"), false);
     check_increment_source(changed.replace("this.last_idx = 6", "this.last_idx = 6; this.first_idx = 4"), false);
     check_increment_source(changed.replace("this.last_idx = 6", "console.log(1); this.last_idx = 6"), true);
-    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), false);
     check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
 }
 
@@ -726,6 +729,45 @@ fn sibling_writes_preserve_only_untouched_receiver_fields() {
     check_increment_source(changed.replace(write, "this.first_idx = 3; this.last_idx = this.last_idx"), false);
     check_increment_source(changed.replace(write, "this.last_idx = 3; this.last_idx = this.last_idx"), true);
     check_increment_source(changed.replace(write, "console.log(1); this.last_idx = this.last_idx"), true);
+}
+
+#[test]
+fn private_reads_commit_only_after_the_last_use_is_proven() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_pair.js");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.last_idx + v.storage.n", "v.storage.n + v.last_idx"), false);
+    check_increment_source(changed.replace("v.init();", "v.init(); const alias = v; alias.last_idx = 7;"), true);
+    check_increment_source(changed.replace("v.init();", "v.init(); v.storage.n = 9;"), true);
+    check_increment_source(changed.replace("v.storage.n", "v.storage.absent"), true);
+}
+
+#[test]
+fn receiver_and_child_reads_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_pair.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_pair.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_pair.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 216000), ("'run','alt'", 9, 108)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_pair", js, lua, wasm, &cases);
+        let vary = |s: &str| s.replace("last_idx + 1", "last_idx + 5").replace("10}", "17}");
+        let changed = wasm.replace("(i32.const 10)", "(i32.const 17)")
+            .replace("(i32.const 8))) (i32.const 1)", "(i32.const 8))) (i32.const 5)");
+        check_reduction(cap, "changed_pair", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 207)]);
+    });
+}
+
+#[test]
+fn assigned_child_reads_require_a_reaching_private_definition() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_load.js");
+    let changed = src.replace("10}", "6}");
+    let read = "this.last_idx = this.storage.n";
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace(read, &format!("this.first_idx = 4; {read}")), false);
+    check_increment_source(src.replace(read, &format!("this.storage = {{n: 6}}; {read}")), false);
+    check_increment_source(changed.replace(read, &format!("console.log(1); {read}")), true);
+    check_increment_source(changed.replace(read, &format!("this.storage.n = 3; {read}")), true);
+    check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
 fn check_private_increment(js: &str) {
