@@ -911,6 +911,39 @@ fn vector_size_update_across_depths() {
 }
 
 #[test]
+fn vector_size_loop_across_depths() {
+    check_first_index!("vector_size_loop", 0, 9);
+}
+
+#[test]
+fn counted_field_uses_the_seed_and_signed_stride() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
+    };
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua");
+    for (text, expected) in [
+        (source.to_owned(), Some((1, 18000))),
+        (source.replace("last_idx = 1", "last_idx = 11").replace("last_idx + 1", "last_idx - 3"),
+            Some((-53986, 11))),
+        (source.replace("last_idx + 1", "last_idx + 200000"), None),
+    ] {
+        let program = compiler::compile_chunk(text.as_bytes(), "loop.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("loop.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let root = solved[0].as_ref().unwrap();
+        let (pc, add) = program.function(0).instructions().enumerate()
+            .find(|(_, ins)| ins.op() == Op::Binary).unwrap();
+        let input = add.operand_b().register_index().unwrap();
+        let ty = root.before[pc].as_ref().unwrap().slots[input.index()].ty;
+        assert_eq!(ty.int_range().filter(|r| r.fits_int32()).map(|r| (r.min, r.max)), expected);
+    }
+}
+
+#[test]
 fn vector_size_update_carries_the_written_range() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;

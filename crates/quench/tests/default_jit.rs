@@ -472,3 +472,17 @@ fn loop_reads_follow_the_current_activations_captured_binding() {
         }
     }
 }
+
+/// A leave before the first backedge must preserve work preceding the
+/// method read. Repeated misses should cost less than one retry per call.
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn unproductive_loop_entries_back_off_without_replaying_the_prefix() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "loop_retry.lua");
+    assert_eq!(expected, b"120180000\n");
+    for flag in [None, Some("--b-jit")] {
+        let (actual, [_, _, completed, exits, _]) = fixture_events(flag, "loop_retry.lua");
+        assert_eq!(actual, expected);
+        assert!(completed > 0 || exits < 60, "{flag:?} {exits} fruitless exits");
+    }
+}

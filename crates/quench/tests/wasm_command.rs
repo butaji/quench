@@ -141,3 +141,34 @@ fn open_or_unbounded_exports_are_refused() {
         false,
     );
 }
+
+#[test]
+fn countdown_preserves_zero_trips_traps_and_the_final_counter() {
+    let source = r#"(module (memory 1)
+        (func (export "reduce") (param $n i32) (result i32) (local $base i32)
+            (block $done
+                (loop $next
+                    (br_if $done (i32.eqz (local.get $n)))
+                    (i32.store (local.get $base)
+                        (i32.sub (i32.load (local.get $base)) (i32.const 7)))
+                    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+                    (br $next)))
+            (i32.add (local.get $n) (i32.load (i32.const 0)))))"#;
+    let image = compile("countdown", source, true);
+    for n in [0_i32, 1, 19, 18000] {
+        check(&image, n, Some(n.wrapping_mul(-7)));
+    }
+    let bad = source
+        .replace("(block $done", "(local.set $base (i32.const 65533)) (block $done");
+    let trap = compile("countdown-trap", &bad, true);
+    check(&trap, 0, Some(0));
+    check(&trap, 1, None);
+    for (name, variant) in [
+        ("different-cell", source.replace("i32.store ", "i32.store offset=4 ")),
+        ("varying-step", source.replace("(i32.const 7)", "(local.get $n)")),
+        ("varying-address", source.replace("(local.get $base)", "(local.get $n)")),
+        ("non-unit", source.replace("(i32.const 1)", "(i32.const 2)")),
+    ] {
+        compile(name, &variant, false);
+    }
+}
