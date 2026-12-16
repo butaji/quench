@@ -1,24 +1,16 @@
 //! The `Places` methods the key and iteration rows reach through the staged steps: the
-//! for-in fast arm the frame answers `Frame::for_in_next` with, the `typeof` result table at hole 2,
-//! and the record words the site rows read from the payload.
+//! for-in fast arm the frame answers `Frame::for_in_next` with, and the `typeof` result table at hole 2.
 //!
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
 //! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
-use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
 use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
 use crate::typed_ir::Rep;
-use crate::words::{HOLE_B, hole64, payload, word_at};
+use crate::words::{HOLE_B, hole64};
 
 impl<V: View> Places<V> {
-    /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
-    #[inline(always)]
-    pub(crate) fn object_records(&self) -> u64 {
-        word_at(payload(&self.s), JS_STEP_OBJECT_RECORD_BASE)
-    }
-
     /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current
     /// (`iteration::for_in_next`, over the payload's record tables and epoch, `for_in_valid_flags`); a state the
     /// memo does not prove is `None` and leaves the row.
