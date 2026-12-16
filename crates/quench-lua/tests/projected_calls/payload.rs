@@ -125,3 +125,29 @@ fn excess_origins_join_the_general_summary() {
     let range = general.entries[0].as_ref().unwrap().slots[0].ty.int_range().unwrap();
     assert!(range.min <= 1 && range.max >= 9);
 }
+
+#[test]
+fn marker_calls_retain_the_receivers_key_method() {
+    let bodies = project(
+        "local A,B={},{}
+         function A:read() return self.x end
+         function B:read() return self.y end
+         local function put(t,k,v) t.value=v return k:read() end
+         local t,u={},{}
+         local a=setmetatable({x=13},{__index=A})
+         local b=setmetatable({y=7},{__index=B})
+         print((put(t,a,true)))
+         print((put(u,b,true)))
+         print((put(t,a,false)))"
+    );
+    let mut targets = bodies.iter().flatten()
+        .filter(|body| body.source == 3)
+        .flat_map(super::effects)
+        .filter_map(|effect| match effect {
+            Effect::Direct(target) => Some(bodies[target as usize].as_ref().unwrap().source),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    targets.sort_unstable();
+    assert_eq!(targets, [1, 2]);
+}
