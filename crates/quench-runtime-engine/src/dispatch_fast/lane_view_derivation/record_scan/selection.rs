@@ -265,7 +265,7 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
             handler: iteration_step_row(decoded, pc),
             produces: false,
         }))
-    } else if spreads_rest_view(instruction) {
+    } else if quench_runtime::staged::meaning_facts::spreads_rest_view(instruction) {
         Some(Pick::Specialized(LaneHandler {
             handler: lane_row!(call_rest_miss),
             produces: false,
