@@ -100,21 +100,17 @@ start_run() { local entry=$1; shift; env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIN
 # Profile execution at both depths. The interpreter and compiler share
 # paths, so order by the set of (mode, program) pairs touching each symbol.
 # Keep the interpreter-only startup spans independent of JIT compilation.
+profile_lua() {
+    local profile="$start/lua-run-$1-${program##*/}.out" output=$2
+    shift 2
+    env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
+        valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+        --cachegrind-out-file="$profile" "$start/bin/quench" "$@" \
+        >"$output" 2>"$profile.log" || { cat "$profile.log" >&2; exit 1; }
+    [[ -s $profile ]] || { echo "missing Lua profile: $profile" >&2; exit 1; }
+}
 for program in tools/layout-corpus/rt-*.lua; do
-    for mode in no-jit default; do
-        flags=()
-        if [[ $mode == no-jit ]]; then flags=(--no-jit); fi
-        profile="$start/lua-run-$mode-${program##*/}.out"
-        env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
-            valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
-            --cachegrind-out-file="$profile" "$start/bin/quench" "${flags[@]}" "$program" \
-            >"$start/$mode.stdout" 2>"$profile.log" || { cat "$profile.log" >&2; exit 1; }
-        [[ -s $profile ]] || { echo "missing Lua profile: $profile" >&2; exit 1; }
-    done
-    cmp "$start/no-jit.stdout" "$start/default.stdout" || {
-        echo "Lua layout training modes disagree on $program" >&2
-        exit 1
-    }
+    layout_modes "$start" profile_lua "$program"
 done
 "$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 if [[ $training == --lua-run-only ]]; then

@@ -2,6 +2,8 @@
 # Train the Linux CLI's read-only data order. Run from the same tree
 # and toolchain as the final link. The map and traces must use the same ELF.
 # --lua-only replaces only the standalone portion of a combined layout.
+# --combined-only prepends the current CLI observations to the existing
+# profile while retaining standalone and other build configurations.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Set QUENCH_LAYOUT_PROFILE=measure to train the non-incremental stencil build.
@@ -10,7 +12,8 @@ layout="$LAYOUT_DATA"
 case "$#:${1:-}" in
     0:) prefix="" ;;
     1:--lua-only|2:--lua-only) prefix="$layout" ;;
-    *) echo "usage: $0 [--lua-only [CAPTURE_DIR]]" >&2; exit 2 ;;
+    1:--combined-only|2:--combined-only) prefix="" ;;
+    *) echo "usage: $0 [--lua-only|--combined-only [CAPTURE_DIR]]" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -19,12 +22,20 @@ cp tools/layout-corpus/hello.lua "$work/hello.lua"
 printf 'console.log(1, "ready")\n' >"$work/hello.cjs"
 # Stream the accesses. Keeping the full instruction traces would require
 # hundreds of megabytes even for these short layout fixtures.
-trace_layout() {
+trace_mode() {
+    local output=$2
+    shift 2
     env -i PATH="$PATH" HOME="$work" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} \
-        valgrind --tool=lackey --trace-mem=yes --log-fd=3 \
-        "$image" "${flags[@]}" "$@" 3>&1 >/dev/null
+        valgrind --tool=lackey --smc-check=all --trace-mem=yes --log-fd=3 \
+        "$image" "$@" 3>&1 >"$output"
+}
+trace_layout() {
+    layout_modes "$work" trace_mode "$@"
 }
 trace_corpus() {
+    if [[ $binary == quench ]]; then
+        trace_layout tools/layout-corpus/rt-wasm.js
+    fi
     trace_layout "$work/hello.lua"
     # Use the same programs as link-order. Bound allocation churn in
     # the memory trace while exercising the protected error path once.
@@ -42,13 +53,20 @@ trace_corpus() {
 # Resolve each trace with its own link map. The combined executable's
 # first-touch order leads, followed by the standalone-only sections.
 train() {
-    local binary=$1 dir=$2 flags=(--no-jit)
+    local binary=$1 dir=$2
     shift 2
     local map="$dir/$binary.map" image="$dir/$binary"
     trace_corpus | "$LAYOUT_ROOT/$LAYOUT_PROFILE/data-order" "$map" "$@"
 }
 if [[ -z $prefix ]]; then
-    layout_capture "$work/quench" quench "${LAYOUT_BUILD[@]}" -p quench --bin quench
+    if [[ $# != 2 ]]; then
+        layout_capture "$work/quench" quench "${LAYOUT_BUILD[@]}" -p quench --bin quench
+    fi
+    if [[ ${1:-} == --combined-only ]]; then
+        train quench "${2:-$work}" /dev/null "$layout" >"$work/data.ld"
+        mv "$work/data.ld" "$layout"
+        exit
+    fi
     prefix="$work/combined.ld"
     train quench "$work" >"$prefix"
 fi
@@ -59,7 +77,7 @@ if [[ $# != 2 ]]; then
     layout_capture_pair "$images"
 fi
 image="$images/primitive_probe"
-flags=()
-layout_embedding "$image" trace_layout | "$LAYOUT_ROOT/$LAYOUT_PROFILE/data-order" "$images/primitive_probe.map" >"$work/host.ld"
+trace_host() { trace_mode host /dev/null "$@"; }
+layout_embedding "$image" trace_host | "$LAYOUT_ROOT/$LAYOUT_PROFILE/data-order" "$images/primitive_probe.map" >"$work/host.ld"
 train quench-lua "$images" "$prefix" "$work/host.ld" >"$work/data.ld"
 mv "$work/data.ld" "$layout"

@@ -33,13 +33,13 @@ impl Inputs {
         &self,
         mut body: cache::Inputs,
         suffix: Vec<String>,
-    ) -> (String, Vec<String>) {
+    ) -> (String, cache::Invocation, Vec<String>) {
         for (name, digest) in &self.files {
             body.field(Path::new(name), digest);
         }
-        let fingerprint = body.fingerprint(&rustc(), self.flags.iter().chain(&suffix));
+        let invocation = cache::Invocation::new(&rustc(), self.flags.iter().chain(&suffix));
         let args = self.args().cloned().chain(suffix).collect();
-        (fingerprint, args)
+        (invocation.fingerprint(body), invocation, args)
     }
 
     pub(super) fn standalone(flags: Vec<String>) -> Self {
@@ -107,9 +107,12 @@ fn relocated_links_reuse_only_the_same_named_inputs() {
         }
         linked.for_family(Family::Fixed).specialize(cache::Inputs::new(), Family::Fixed.args())
     };
-    let (key, args) = project("a", "layout", "rlib", "ops");
-    let (moved, command) = project("b", "layout", "rlib", "ops");
+    let (key, first, args) = project("a", "layout", "rlib", "ops");
+    let (moved, second, command) = project("b", "layout", "rlib", "ops");
     assert_eq!(key, moved);
+    let row = "define void @row() {\n  ret void\n}";
+    assert_eq!(first.object(row), second.object(row));
+    assert_ne!(first.object(row), second.object(&row.replace("row", "other")));
     assert_ne!(args, command);
     assert_ne!(key, project("b", "edge", "rlib", "ops").0);
     assert_ne!(key, project("b", "layout", "edit", "ops").0);

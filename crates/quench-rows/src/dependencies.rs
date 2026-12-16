@@ -22,17 +22,49 @@ struct Mention {
     epoch: u32,
 }
 
-/// One space's owners: each owner's generation and the frames resting on it.
-#[derive(Default)]
-struct Owners {
-    generations: Vec<Generation>,
-    resting: Vec<Vec<Mention>>,
+/// Independent owner columns. A write must advance a generation even before
+/// publication, but only enrollment needs storage for readers. A read or a
+/// retirement never materializes a missing row in either column.
+struct Column<T>(Vec<Vec<T>>);
+
+impl<T> Default for Column<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> Column<T> {
+    #[inline]
+    fn get(&self, dependency: Dep) -> Option<&T> {
+        self.0.get(dependency.space().index())?.get(dependency.index() as usize)
+    }
+
+    fn ensure(&mut self, dependency: Dep, initial: impl FnMut() -> T) -> &mut T {
+        let space = dependency.space().index();
+        if space >= self.0.len() {
+            self.0.resize_with(space + 1, Vec::new);
+        }
+        let owners = &mut self.0[space];
+        let index = dependency.index() as usize;
+        if index >= owners.len() {
+            owners.resize_with(index + 1, initial);
+        }
+        &mut owners[index]
+    }
+
+    fn take(&mut self, dependency: Dep) -> Option<T>
+    where
+        T: Default,
+    {
+        let owners = self.0.get_mut(dependency.space().index())?;
+        owners.get_mut(dependency.index() as usize).map(core::mem::take)
+    }
 }
 
 #[derive(Default)]
 pub struct Dependencies {
-    /// Per space (`Space`), per owner: the owner's generation and the frames resting on it.
-    spaces: Vec<Owners>,
+    generations: Column<Generation>,
+    resting: Column<Vec<Mention>>,
     slots: Vec<Slot>,
     free: Vec<FrameId>,
     frames: FrameMint,
@@ -60,7 +92,7 @@ impl Dependencies {
 
     /// The live frames resting on `dependency`.
     pub fn resting_on(&self, dependency: Dep) -> impl Iterator<Item = FrameId> + '_ {
-        self.list(dependency)
+        self.resting.get(dependency)
             .into_iter()
             .flatten()
             .filter(|mention| Self::current(&self.slots, **mention))
@@ -70,32 +102,32 @@ impl Dependencies {
     /// Whether any frame was enrolled on `dependency` since its last change: the one word a hot write path tests.
     #[inline(always)]
     pub fn rests(&self, dependency: Dep) -> bool {
-        self.list(dependency).is_some_and(|frames| !frames.is_empty())
+        self.resting.get(dependency).is_some_and(|frames| !frames.is_empty())
     }
 
     /// Before enrolling a new reader, reclaim dropped consumers eagerly on small lists
     /// and at compaction boundaries on large lists. Changes always retire immediately.
     pub fn sweep_due(&self, dependency: Dep) -> bool {
-        self.list(dependency).is_some_and(|list| {
+        self.resting.get(dependency).is_some_and(|list| {
             !list.is_empty() && (list.capacity() < Self::MIN_CAPACITY || list.len() == list.capacity())
         })
     }
 
     /// Every dependency of `space` some frame rests on.
     pub fn rested_in(&self, space: Space) -> impl Iterator<Item = Dep> + '_ {
-        let owners = self.spaces.get(space.index()).map_or(0, |owners| owners.resting.len());
+        let owners = self.resting.0.get(space.index()).map_or(0, Vec::len);
         (0..owners as u32).map(move |index| Dep::owner(space, index)).filter(|dependency| self.rests(*dependency))
     }
 
     /// Every dependency some frame rests on.
     pub fn rested(&self) -> impl Iterator<Item = Dep> + '_ {
-        (0..self.spaces.len() as u32).flat_map(|space| self.rested_in(Space::from_raw(space)))
+        (0..self.resting.0.len() as u32).flat_map(|space| self.rested_in(Space::from_raw(space)))
     }
 
     /// The frames enrolled on `dependency` since its last change, stale mentions included.
     #[cfg(test)]
     pub(crate) fn mentions(&self, dependency: Dep) -> usize {
-        self.list(dependency).map_or(0, Vec::len)
+        self.resting.get(dependency).map_or(0, Vec::len)
     }
 
     /// Frees `frame` whose consumer is gone (its code was dropped), so the slot is reused; no change retires it.
@@ -112,24 +144,6 @@ impl Dependencies {
         self.slots.len()
     }
 
-    fn list(&self, dependency: Dep) -> Option<&Vec<Mention>> {
-        self.spaces.get(dependency.space().index())?.resting.get(dependency.index() as usize)
-    }
-
-    /// The dependency's slot in its space's tables, made on first use: (space, index).
-    fn grow(&mut self, dependency: Dep) -> (usize, usize) {
-        let (space, index) = (dependency.space().index(), dependency.index() as usize);
-        if space >= self.spaces.len() {
-            self.spaces.resize_with(space + 1, Owners::default);
-        }
-        let owners = &mut self.spaces[space];
-        if index >= owners.generations.len() {
-            owners.generations.resize(index + 1, Generation::INITIAL);
-            owners.resting.resize_with(index + 1, Vec::new);
-        }
-        (space, index)
-    }
-
     fn occupy(&mut self) -> Mention {
         let frame = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot::default());
@@ -143,8 +157,8 @@ impl Dependencies {
 
     /// Compact only full buffers. Leave room for at least half a buffer of insertions before the next
     /// scan, even when just one reader churns among many stable readers.
-    fn mention(&mut self, (space, index): (usize, usize), mention: Mention) {
-        let list = &mut self.spaces[space].resting[index];
+    fn mention(&mut self, dependency: Dep, mention: Mention) {
+        let list = self.resting.ensure(dependency, Vec::new);
         let capacity = list.capacity();
         if capacity >= Self::MIN_CAPACITY && list.len() == capacity {
             list.retain(|old| Self::current(&self.slots, *old));
@@ -158,33 +172,27 @@ impl Dependencies {
 
 impl Registry for Dependencies {
     fn generation(&self, dependency: Dep) -> Generation {
-        let owners = self.spaces.get(dependency.space().index());
-        owners
-            .and_then(|owners| owners.generations.get(dependency.index() as usize))
-            .copied()
-            .unwrap_or(Generation::INITIAL)
+        self.generations.get(dependency).copied().unwrap_or(Generation::INITIAL)
     }
 
     fn bump(&mut self, dependency: Dep) -> Generation {
-        let (space, index) = self.grow(dependency);
-        let next = Generation(self.spaces[space].generations[index].0 + 1);
-        self.spaces[space].generations[index] = next;
-        next
+        let generation = self.generations.ensure(dependency, || Generation::INITIAL);
+        generation.0 += 1;
+        *generation
     }
 
     fn enroll(&mut self, stamps: &[Stamp]) -> FrameId {
         let mention = self.occupy();
         for stamp in stamps {
-            let slot = self.grow(stamp.dependency);
-            self.mention(slot, mention);
+            self.mention(stamp.dependency, mention);
         }
         mention.frame
     }
 
     fn retire(&mut self, dependency: Dep) -> Vec<FrameId> {
-        let (space, index) = self.grow(dependency);
+        let Some(readers) = self.resting.take(dependency) else { return Vec::new() };
         let mut retired = Vec::new();
-        for mention in core::mem::take(&mut self.spaces[space].resting[index]) {
+        for mention in readers {
             if Self::current(&self.slots, mention) {
                 self.release(mention.frame);
                 retired.push(mention.frame);
