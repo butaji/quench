@@ -638,7 +638,7 @@ fn private_method_writes_select_the_last_definition_of_the_observed_field() {
     check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
     check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
     check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
-    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), false);
     check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
 }
 
@@ -651,6 +651,17 @@ fn sibling_writes_preserve_only_untouched_receiver_fields() {
     check_increment_source(changed.replace(write, "self.first_idx = 3 self.last_idx = self.last_idx"), false);
     check_increment_source(changed.replace(write, "self.last_idx = 3 self.last_idx = self.last_idx"), true);
     check_increment_source(changed.replace(write, "print(1) self.last_idx = self.last_idx"), true);
+}
+
+#[test]
+fn private_reads_commit_only_after_the_last_use_is_proven() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_pair.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.last_idx + v.storage.n", "v.storage.n + v.last_idx"), false);
+    check_increment_source(changed.replace("v:init()", "v:init() local alias = v alias.last_idx = 7"), true);
+    check_increment_source(changed.replace("v:init()", "v:init() v.storage.n = 9;"), true);
+    check_increment_source(changed.replace("v.storage.n", "v.storage.absent"), true);
 }
 
 fn check_private_increment(lua: &str) {

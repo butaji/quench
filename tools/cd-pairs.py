@@ -17,10 +17,10 @@ import proc
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init")
-INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step")
+INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step", "vector_pair")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards")
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", *ADVANCING)
-SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
+SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
@@ -220,12 +220,14 @@ def verify_vector(q, work, images, stem):
             if stem in CAPACITY:
                 text = source.replace("10", str(10 * own))
             elif stem in INCREMENTS:
-                # cases() already counts two per iteration. Keep the mean
+                # The index contributes two per iteration. Keep the mean
                 # equal to own while exercising distinct initial and step values.
                 delta = 2 if case == "step" else 0
                 text = source.replace("last_idx = 1", f"last_idx = {own + delta}")
                 text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
                 text = text.replace("last_idx = 2", f"last_idx = {2 * own}")
+                if stem == "vector_pair":
+                    text = text.replace("10}", f"{10 * own}}}")
             elif stem in INDEXED:
                 key = 4 if case == "rekey" else 1
                 stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)
