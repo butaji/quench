@@ -154,16 +154,10 @@ impl LaneStack {
     #[inline(always)]
     fn drop_owned_from(&mut self, depth: usize) {
         if !self.iterators.is_empty() || !self.with_objects.is_empty() || !self.records.is_empty() {
-            self.drop_owned_held_from(depth);
+            drop_owned_entries(&mut self.iterators, depth);
+            drop_owned_entries(&mut self.with_objects, depth);
+            drop_owned_entries(&mut self.records, depth);
         }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn drop_owned_held_from(&mut self, depth: usize) {
-        drop_owned_entries(&mut self.iterators, depth);
-        drop_owned_entries(&mut self.with_objects, depth);
-        drop_owned_entries(&mut self.records, depth);
     }
 
     /// Derive `activation_limit` from the activations' capacity, the guest calls the
@@ -269,12 +263,6 @@ impl LaneStack {
         if (self.refused & Admission::DIAGNOSED != 0) != diagnosed {
             self.set_condition(Admission::DIAGNOSED, diagnosed);
         }
-    }
-
-    /// Retires every script call target and link: a view whose entry cell just published a body
-    /// makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call would skip the body.
-    pub(crate) fn retire_view_targets(&mut self) {
-        self.clear_script_targets();
     }
 
     /// Whether cached calls are refused (`set_refused`).

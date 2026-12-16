@@ -1,5 +1,5 @@
 use super::*;
-use super::tests::lower_i32;
+use super::tests::{lower_i32, on_worker_thread};
 use quench_runtime::{Runtime, SystemHost, WasmTrap};
 
 #[test]
@@ -24,26 +24,20 @@ fn traps_cross_call_frames_and_runtime_recovers() {
 
 #[test]
 fn ordinary_recursive_call_exhausts_instead_of_becoming_a_tail_call() {
-    std::thread::Builder::new()
-        .name("wasm-recursion".into())
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(|| {
-            let recursive = lower_i32(r#"(module (func $loop (export "f") (result i32) call $loop))"#);
-            let recovery = lower_i32(r#"(module (func (export "f") (result i32) i32.const 42))"#);
-            let mut runtime = Runtime::new(SystemHost);
-            assert_eq!(
-                runtime
-                    .execute_wasm_i32(&recursive, &[])
-                    .unwrap_err()
-                    .wasm_trap(),
-                Some(WasmTrap::CallStackExhausted)
-            );
-            runtime.collect(recursive.residual()).unwrap();
-            assert_eq!(runtime.execute_wasm_i32(&recovery, &[]).unwrap(), Some(42));
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_worker_thread(|| {
+        let recursive = lower_i32(r#"(module (func $loop (export "f") (result i32) call $loop))"#);
+        let recovery = lower_i32(r#"(module (func (export "f") (result i32) i32.const 42))"#);
+        let mut runtime = Runtime::new(SystemHost);
+        assert_eq!(
+            runtime
+                .execute_wasm_i32(&recursive, &[])
+                .unwrap_err()
+                .wasm_trap(),
+            Some(WasmTrap::CallStackExhausted)
+        );
+        runtime.collect(recursive.residual()).unwrap();
+        assert_eq!(runtime.execute_wasm_i32(&recovery, &[]).unwrap(), Some(42));
+    });
 }
 
 #[test]
