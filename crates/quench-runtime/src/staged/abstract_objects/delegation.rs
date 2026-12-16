@@ -37,7 +37,12 @@ impl AbstractFrame {
             return Some((Effect::Callee(callee), Slot::UNSET));
         }
         let prototypes = stage.plain_tables(parent)?;
-        if prototypes.iter().any(|&prototype| prototype == receiver || stage.objects.links.contains_key(&prototype)) {
+        // Re-linking a receiver would need versioned facts, unless the parent is the same one.
+        if stage.objects.links.get(&receiver).is_some_and(|&old| old != parent) {
+            return None;
+        }
+        // A prototype may delegate further, but a chain that returns to the receiver is refused.
+        if stage.reaches(prototypes, receiver)? {
             return None;
         }
         stage.install(receiver, meta, parent);
@@ -137,6 +142,26 @@ impl Abstract {
             plain.push(self.plain_site(site)?);
         }
         (!plain.is_empty()).then_some(plain)
+    }
+
+    /// Whether the delegation chain from `starts` returns to `receiver`. `None` where a link of the
+    /// chain is not yet a known plain table: the install then has to wait for that summary.
+    fn reaches(&mut self, starts: Vec<Site>, receiver: Site) -> Option<bool> {
+        let mut stack = starts;
+        let mut visited = Vec::new();
+        while let Some(site) = stack.pop() {
+            if site == receiver {
+                return Some(true);
+            }
+            if visited.contains(&site) {
+                continue;
+            }
+            visited.push(site);
+            if let Some(&link) = self.objects.links.get(&site) {
+                stack.extend(self.plain_tables(link)?);
+            }
+        }
+        Some(false)
     }
 
     /// Initial data fields do not change the semantics of installing
@@ -302,8 +327,10 @@ impl Abstract {
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
+        // A prototype that delegates further: its own cell shadows its link, and a missing one reads
+        // through the rest of the chain. site_load walks that chain and watches every site it consults.
         if self.objects.links.contains_key(&at) {
-            return Slot::ANY;
+            return if own == Slot::UNSET { self.site_load(at, atom, seen, stored) } else { Slot::ANY };
         }
         let inherited = self.own(at, atom);
         // A missing key on a terminal typed table contributes only nil.

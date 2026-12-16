@@ -12,7 +12,7 @@ use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof};
-use quench_runtime::staged::proofs::{Host, MessageSource, Site, Target};
+use quench_runtime::staged::proofs::{Host, MessageSource, Raised, Site, Target};
 
 impl Definer<'_, '_, '_> {
     /// The message plan of the row at `pc`: for an Error record its construction makes (`Target::Allocated`) or tags
@@ -89,12 +89,14 @@ impl Definer<'_, '_, '_> {
         }
     }
 
-    /// The word of the assertion text, where the row is an undecided `assert` with no message (`Host::Assert`): the static
+    /// The word of the assertion text, where the row is an undecided `assert` with no message (`Host::Assert`), or raises
+    /// the assertion text (`Host::Raise` of `Raised::Text`): the static
     /// data the closed program declares once, as the empty string's is. `None` where the row is no such assert.
     pub(super) fn assertion_word(&mut self, pc: usize) -> Result<Option<ir::Value>, Missing> {
-        let Host::Assert { message: None, .. } = self.proven(|proofs| proofs.host_at(self.index, pc)) else {
+        let host = self.proven(|proofs| proofs.host_at(self.index, pc));
+        if !matches!(host, Host::Assert { message: None, .. } | Host::Raise { raised: Raised::Text, .. }) {
             return Ok(None);
-        };
+        }
         let text = self
             .module
             .set

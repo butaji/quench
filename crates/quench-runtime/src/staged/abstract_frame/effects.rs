@@ -3,12 +3,23 @@ use super::{Operand, Register, Slot};
 use crate::bytecode::Atom;
 use quench_facts::ids::TextId;
 
+/// The value an always-raising row throws, which decides the kinds it joins into its handlers (`Flow::raised_kinds`).
+#[derive(Clone, Copy, Debug)]
+pub enum Raised {
+    /// The value the register holds before the row: `error`'s message, or `assert`'s message.
+    Value(Register),
+    /// The assertion text, which `assert` raises when it has no message.
+    Text,
+    /// Nil, which `error` raises with no argument.
+    Nil,
+}
+
 /// The operation a row delegated to the abstract frame. Calls are realized by the
 /// flow driver. Named accesses carry the actual receiver, including local bases.
 #[derive(Clone, Copy, Debug)]
 pub enum Effect {
-    /// The operation always raises and has no normal result.
-    Abrupt,
+    /// The operation always raises and has no normal result, throwing the value `Raised` names.
+    Abrupt(Raised),
     /// A fresh clock sample still held in a record until all uses are known.
     TimeRecord(Slot),
     /// A fixed fresh view until all consumers have been checked.

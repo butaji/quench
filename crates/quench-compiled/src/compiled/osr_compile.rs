@@ -24,7 +24,6 @@ pub mod calls;
 use super::DirectCallee;
 pub use calls::{CallCode, RegionCalls};
 use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
-use quench_runtime::vm::global_facts::GlobalTable;
 use std::rc::Rc;
 
 pub use quench_runtime::vm::engine_types::OsrFacts;
@@ -141,10 +140,12 @@ pub struct LoopCompile<'a> {
     pub program: &'a quench_runtime::bytecode::ResidualProgram,
     pub function_id: u32,
     pub helpers: LaneHelpers,
-    pub global_reads: &'a mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
+    /// What each by-name global access of the function takes (`Vm::global_table`, the b-jit's), where the code
+    /// may hold Stable facts (`stores`) and the region inlines nothing.
+    pub globals: Option<quench_runtime::vm::global_facts::GlobalReads>,
+    /// The loads a field cache site proves now (`Vm::native_field_read_descriptors`), read on demand for each site
+    /// a row decodes, the inlined callees' included: the live cache a base body's rows read too.
+    pub reads: &'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>,
     pub stores: bool,
     pub calls: RegionCalls,
 }

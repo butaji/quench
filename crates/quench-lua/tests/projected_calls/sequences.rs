@@ -118,7 +118,7 @@ fn closed_sequence_results_decide_only_proven_edges() {
                 .iter()
                 .flatten()
                 .flat_map(effects)
-                .any(|e| matches!(e, Effect::Abrupt)),
+                .any(|e| matches!(e, Effect::Abrupt(_))),
             abrupt
         );
         assert!(

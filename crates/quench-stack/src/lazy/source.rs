@@ -69,14 +69,16 @@ mod tests {
     }
 
     #[test]
-    fn recursive_prefetch_publishes_once_and_keeps_the_outer_recipe_alive() {
+    fn nested_prefetch_releases_both_recipes_after_publication() {
         let source = Owned::new(String::from("abc"));
         let weak = Rc::downgrade(&source.0);
         let cell = Lazy::<Recursive>::new(source);
         assert_eq!(cell.peek(), None);
-        assert_eq!(cell.get(Some(&cell)), &3);
+        let child = Lazy::<Recursive>::new(Owned::new(String::from("child")));
+        assert_eq!(cell.get(Some(&child)), &0);
+        assert_eq!(child.peek(), Some(&5));
         assert!(weak.upgrade().is_none());
-        assert_eq!(cell.get(None), &3);
+        assert_eq!(cell.get(None), &0);
     }
 
     #[test]
