@@ -43,33 +43,15 @@ pub(super) use names::{Named, TypeNames};
 /// whole program's bindings), or a `declare` (which admission removes). Everything else in a body
 /// has the same early errors and free names before admission as after it.
 pub(super) fn needs_admission(program: &Program<'_>) -> bool {
-    struct Finder(bool);
-    impl<'a> Visit<'a> for Finder {
-        fn visit_decorator(&mut self, _: &Decorator<'a>) {
-            self.0 = true;
-        }
-        fn visit_ts_enum_declaration(&mut self, _: &TSEnumDeclaration<'a>) {
-            self.0 = true;
-        }
-        fn visit_ts_module_block(&mut self, _: &TSModuleBlock<'a>) {
-            self.0 = true;
-        }
-        fn visit_ts_import_equals_declaration(&mut self, _: &TSImportEqualsDeclaration<'a>) {
-            self.0 = true;
-        }
-        fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
-            self.0 |= declaration.declare;
-            walk::walk_variable_declaration(self, declaration);
-        }
-        fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-            self.0 |= function.declare;
-            walk::walk_function(self, function, flags);
-        }
-        fn visit_class(&mut self, class: &Class<'a>) {
-            self.0 |= class.declare;
-            walk::walk_class(self, class);
-        }
-    }
+    probe_visitor!(Finder<'a> {
+        visit_decorator(decorator: &Decorator<'a>) => walk::walk_decorator, true;
+        visit_ts_enum_declaration(declaration: &TSEnumDeclaration<'a>) => walk::walk_ts_enum_declaration, true;
+        visit_ts_module_block(block: &TSModuleBlock<'a>) => walk::walk_ts_module_block, true;
+        visit_ts_import_equals_declaration(declaration: &TSImportEqualsDeclaration<'a>) => walk::walk_ts_import_equals_declaration, true;
+        visit_variable_declaration(declaration: &VariableDeclaration<'a>) => walk::walk_variable_declaration, declaration.declare;
+        visit_function(function: &Function<'a>, flags: ScopeFlags) => walk::walk_function, function.declare;
+        visit_class(class: &Class<'a>) => walk::walk_class, class.declare;
+    });
     let mut finder = Finder(false);
     finder.visit_program(program);
     finder.0

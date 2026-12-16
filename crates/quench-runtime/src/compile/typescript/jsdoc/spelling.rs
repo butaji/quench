@@ -154,16 +154,9 @@ fn holds_jsdoc_type(program: &Program<'_>) -> bool {
     finder.0
 }
 
-struct JsdocTypeFinder(bool);
-
-impl<'a> Visit<'a> for JsdocTypeFinder {
-    fn visit_ts_type(&mut self, ty: &TSType<'a>) {
-        self.0 |= matches!(
-            ty,
-            TSType::JSDocNullableType(_)
-                | TSType::JSDocNonNullableType(_)
-                | TSType::JSDocUnknownType(_)
-        );
-        walk::walk_ts_type(self, ty);
-    }
-}
+probe_visitor!(JsdocTypeFinder<'a> {
+    visit_ts_type(ty: &TSType<'a>) => walk::walk_ts_type, matches!(
+        ty,
+        TSType::JSDocNullableType(_) | TSType::JSDocNonNullableType(_) | TSType::JSDocUnknownType(_)
+    );
+});
