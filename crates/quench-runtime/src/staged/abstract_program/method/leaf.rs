@@ -41,7 +41,7 @@ pub(in crate::staged) fn nested(stage: &mut Abstract, set: &ProgramSet<'_>, sour
     let id = producer(stored, parent)?;
     let dst = ins.defined_register()?;
     let field = super::InitialRead { producer: id, site: parent, atom: path.first.0, base: row.this, dst };
-    let definition = field.definition(stage, entry, before, stored)?;
+    let definition = field.definition(stage, entry, before, stored, &calls.scalars)?;
     let value = definition.read(stage, calls, &field, path.second?.0)?;
     row.effect = Some(Effect::Constant(super::super::fresh::exact_int(value)?));
     Some((dst, value))
@@ -80,14 +80,14 @@ impl super::InitialRead {
     /// may replace it. Sibling writes leave the selected definition intact.
     #[cold]
     pub(super) fn definition(&self, stage: &Abstract, path: super::guard::Prefix<'_>,
-        rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<Definition> {
+        rows: &[Option<Snapshot>], stored: &[Stored], scalars: &super::quiet::Scalars) -> Option<Definition> {
         use super::Op;
         let nested = matches!(path.code.last()?.field_lookup()?, FieldLookup::Site(_));
         let mut result = Definition::Entry;
         for (pc, ins) in path.prior(rows) {
             if nested && ins.op() == Op::SetIndex { return None }
             if !super::Update::is_store(ins.op()) {
-                self.preserves(stage, pc, ins, rows, stored)?;
+                self.preserves(stage, pc, ins, rows, stored, scalars)?;
                 continue;
             }
             if ins.returns_from_frame() || ins.writes_current_this() || super::clobbers_receiver(stage, ins) { return None }
