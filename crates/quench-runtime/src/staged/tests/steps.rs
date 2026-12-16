@@ -306,3 +306,19 @@ fn staged_load_this_leaves_where_the_activation_holds_no_this() {
         "a load that left writes nothing"
     );
 }
+
+#[test]
+fn nullish_or_false_checks_the_whole_word_when_the_low_word_is_zero() {
+    let mut stage = crate::staged::Concrete::new();
+    let falsy = [Value::NULL, Value::UNDEFINED, Value::DELETED, Value::FALSE].map(Value::to_bits);
+    for upper in 0..=u16::MAX {
+        for payload in [0, 1, u64::from(u32::MAX), 1 << 32, 1 << 47] {
+            let bits = (u64::from(upper) << 48) | payload;
+            assert_eq!(
+                crate::staged::value::nullish_or_false_truthy(&mut stage, bits),
+                !falsy.contains(&bits),
+                "{bits:#018x}",
+            );
+        }
+    }
+}
