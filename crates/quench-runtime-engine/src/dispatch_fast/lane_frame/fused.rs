@@ -260,6 +260,12 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 }
                 next!(head.cx, r, next, carried)
             },
+            SeqFlow::Resumed(Resumed::At(registers, target, carried))
+                if B == Op::CountedLoopStep as u16 && target == ip =>
+            {
+                repeat_add::<A, B>(head.cx, registers, ip, carried);
+                next!(head.cx, registers, target, carried)
+            }
             SeqFlow::Resumed(resumed) => resume!(head.cx, resumed),
             SeqFlow::Miss(handler, ip) => sibling!(handler, r, ip, view),
         }
@@ -310,6 +316,27 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
 #[inline(always)]
 fn stored_kind(head: &Head, ip: Ip) -> Option<crate::dispatch_fast::operand_feedback::OperandKinds> {
     if ip == following(head.first) { passes::stored_kind(head.mode) } else { None }
+}
+
+/// The pair has taken its own back edge. Every extra traversal consumes
+/// one credit and returns to the same record with no carried result.
+#[inline]
+fn repeat_add<const BODY: u16, const LATCH: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    view: Carried,
+) {
+    // SAFETY: the installed pair owns both adjacent records in this lane.
+    let (body, latch, fuel) = unsafe { (&*ip, &*following(ip), (*cx).fuel) };
+    let Some(update) = LaneFields::<BODY>(body).decode() else { return };
+    let Some(jump) = LaneFields::<LATCH>(latch).decode() else { return };
+    let mut frame = row_frame::<BODY, ACC_NONE, FLAG_UNREAD>(cx, r, ip, body, view);
+    let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
+    if let Some(spent) = jump.repeat_add(&mut read_stage(cx), &mut frame, update, constant, fuel) {
+        // SAFETY: the proved prefix cannot call out or exceed the lane's credit.
+        unsafe { (*cx).fuel = fuel - spent };
+    }
 }
 
 /// Project the store's repeated continuation through the ordinary frame.

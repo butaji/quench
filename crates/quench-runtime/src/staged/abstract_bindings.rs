@@ -137,6 +137,17 @@ impl Abstract {
         self.bindings().cells.get(&binding).copied()
     }
 
+    /// All actual arguments and writes to this binding, across activations,
+    /// must agree. Use the integer range so a floating -0 never becomes 0.
+    pub(super) fn parameter_constant(&self, owner: u32, slot: u16) -> Option<Value> {
+        if !self.closed() || self.escaped() {
+            return None;
+        }
+        let value = self.captured_parameter(owner, slot)?;
+        let range = value.ty.int_range()?;
+        (range.min == range.max).then_some(Value::integer(i32::try_from(range.min).ok()?))
+    }
+
     /// Joins `value` into local `slot` of `function`: a parameter an activation binds there.
     #[cold]
     pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
@@ -312,7 +323,11 @@ impl AbstractFrame {
     /// Only a binding with one instance has a program-wide address. Record the
     /// value the row actually transferred, before any successor joins.
     fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
-        let Binding::Slot { owner, .. } = binding else { return };
+        let Binding::Slot { owner, slot } = binding else { return };
+        if !write && let Some(constant) = stage.parameter_constant(owner, slot) {
+            self.effect = Some(Effect::Constant(constant));
+            return;
+        }
         if !stage.single(binding) && !stage.allocated_once(owner, 0) {
             return;
         }

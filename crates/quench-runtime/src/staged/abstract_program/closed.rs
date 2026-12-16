@@ -355,7 +355,7 @@ fn fresh_solve(
     super::sequences::scalarize(&mut fresh, program, context, &next.bodies, &mut next.solved);
     replace_calls(program, context, &mut next.solved, &constants);
     if !fresh.escaped() {
-        next.retain_called();
+        next.retain_called(&fresh);
     }
     *stage = fresh;
     next

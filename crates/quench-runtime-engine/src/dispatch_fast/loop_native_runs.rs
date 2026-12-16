@@ -121,7 +121,7 @@ fn continuation_attempt(
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
-        LoopContinuation::Safepoint => LoopAttempt::Leave(safepoint_at(record, header, Slot::unset())),
+        LoopContinuation::Safepoint => LoopAttempt::leave(safepoint_at(record, header, Slot::unset())),
         LoopContinuation::Exit(exit) => {
             exit_attempt_of(cx, r, (record, header), (site, region, entry), exit)
         }
@@ -148,12 +148,12 @@ fn exit_attempt_of(
             loop_body::loop_attempt(cx, record, retired_at_in_lane(cx, r, pc, value))
         }
         LaneExit::Callee => pending_callee_in_lane(cx),
-        LaneExit::Returned { pc, value } => LoopAttempt::Resumed(
-            return_value_general_in_lane(cx, loop_record_at(header, site, pc as u32), value),
+        LaneExit::Returned { pc, value } => loop_body::loop_attempt(
+            cx, record, LaneBodyLeft::Completed(loop_record_at(header, site, pc as u32), value),
         ),
-        LaneExit::Threw { pc } => {
-            LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc as u32)))
-        }
+        LaneExit::Threw { pc } => loop_body::loop_attempt(
+            cx, record, LaneBodyLeft::Raised(loop_record_at(header, site, pc as u32)),
+        ),
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }
@@ -180,7 +180,7 @@ fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
     };
     let (record, _) = exited(cx, resume);
     if record != base {
-        return LoopAttempt::Leave(exit(cx, LaneExit::At((resume) as usize)));
+        return LoopAttempt::leave(exit(cx, LaneExit::At((resume) as usize)));
     }
     let mut carried = Carried::script(cx);
     carried.acc = Slot::of(acc);
@@ -201,7 +201,7 @@ fn inlined_attempt(
     pc: u32,
 ) -> LoopAttempt {
     let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
-    LoopAttempt::Leave(exit(cx, LaneExit::At((inlined_activation_in_lane(
+    LoopAttempt::leave(exit(cx, LaneExit::At((inlined_activation_in_lane(
         cx,
         r,
         region,
@@ -220,7 +220,7 @@ fn exit_attempt(cx: *mut LaneContext, header: Ip, site: &LoopSite, pc: u32) -> L
     if unsafe { loop_body::left_for_tier_up(cx, site, pc) } {
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
-    LoopAttempt::Leave(exit(cx, LaneExit::At(loop_record_at(header, site, pc) as usize)))
+    LoopAttempt::leave(exit(cx, LaneExit::At(loop_record_at(header, site, pc) as usize)))
 }
 
 /// Gives `site` its `header` record (`LoopSite::hookable`) once its region has code: the

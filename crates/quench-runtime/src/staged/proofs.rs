@@ -402,7 +402,9 @@ impl<'a> Proofs<'a> {
         homes: &[(u16, Register)],
     ) -> Result<(), String> {
         for parameter in 0..function.params {
-            if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok() {
+            if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok()
+                || self.stage.parameter_constant(source, parameter).is_some()
+            {
                 continue;
             }
             let value = self

@@ -1,4 +1,4 @@
-local size, rounds = tonumber(arg[1]), tonumber(arg[2])
+local size, rounds = tonumber(arg and arg[1]) or 0, tonumber(arg and arg[2]) or 1
 local total = 0
 for _ = 1, rounds do
     local count = 0

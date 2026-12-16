@@ -108,3 +108,41 @@ fn distinct_dispatch_keys_preserve_their_own_initializer_edges() {
         assert_eq!(folded, definite, "{guard}");
     }
 }
+
+#[test]
+fn numeric_host_leaves_do_not_keep_unreachable_protected_calls_alive() {
+    use super::super::{Effect, effects};
+    for op in ["floor", "sin", "cos"] {
+        let source = format!("{PROTECTED}
+            local n=arg[1] and 1.25 or 2.25
+            if math.{op}(n)==1 then print(1) else print(2) end");
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        assert!(effects(root).any(|effect| matches!(effect, Effect::Callee(_))), "{op}");
+        assert!(bodies[1].is_none(), "{op}");
+        assert!(bodies.iter().flatten().all(|body| body.source <= 2), "{op}");
+    }
+}
+
+#[test]
+fn constant_parameter_requires_agreement_across_calls_and_writes() {
+    use super::super::{Effect, effects};
+    for (mutation, argument, folded) in [
+        ("", "7", true),
+        ("x=8", "7", false),
+        ("", "arg[1] and 7 or 8", false),
+        ("", "-0.0", false),
+    ] {
+        let source = format!("local function make(x)
+            local function read() return x end
+            {mutation}
+            return read
+        end
+        local f=make({argument})
+        print((f()))");
+        let bodies = project(&source);
+        let read = bodies.iter().flatten().find(|body| body.source == 2).unwrap();
+        let fixed = effects(read).any(|e| matches!(e, Effect::Constant(v) if v.as_int() == Some(7)));
+        assert_eq!(fixed, folded, "{source}");
+    }
+}

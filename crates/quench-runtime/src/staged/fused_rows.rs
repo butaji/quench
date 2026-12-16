@@ -157,6 +157,8 @@ macro_rules! with_fused_rows {
             // language's truth test and owns both successors.
             ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::JumpFalse),
             ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::JumpTrue),
+            // A counted recurrence whose taken edge returns to the update.
+            ($crate::bytecode::Op::Binary, $crate::bytecode::Op::CountedLoopStep),
         )
     };
 }
