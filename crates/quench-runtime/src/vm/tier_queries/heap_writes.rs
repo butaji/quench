@@ -2,7 +2,6 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
-use crate::bytecode::Register;
 use crate::heap::ArrayObject;
 use crate::heap::mutation::WideView;
 
@@ -35,10 +34,9 @@ impl Vm {
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut crate::heap::ArrayStorageProofs,
-        register: Register,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register.raw(), base)
+        self.heap.prove_array_storage(proofs, base)
     }
     /// The element count of the record array `value`'s backing: the live length a storage proof's bound
     /// (`ArrayStorageProofs::forget_prefix`) is held against. `None` for any other value.

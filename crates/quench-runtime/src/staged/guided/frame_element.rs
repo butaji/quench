@@ -320,11 +320,11 @@ impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<
     fn proved_view(
         &mut self,
         stage: &mut Guided<S>,
-        (base, object): (Register, GuidedWord<S>),
+        object: GuidedWord<S>,
         writable: bool,
     ) -> Option<DenseView<GuidedWord<S>>> {
         self.inner
-            .proved_view(stage.inner(), (base, inner::<S>(object)), writable)
+            .proved_view(stage.inner(), inner::<S>(object), writable)
             .map(|view| map_dense(view, top::<S>))
     }
     fn key_word(&mut self, stage: &mut Guided<S>, key: Operand) -> Option<GuidedWord<S>> {

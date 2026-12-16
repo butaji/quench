@@ -67,12 +67,12 @@ fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, tagged_key): (Register, S::Word),
+    tagged_key: S::Word,
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
     use super::super::elements::{admit_span_hole, replace_with};
-    let Some(view) = frame.proved_view(stage, (base, object), true) else {
+    let Some(view) = frame.proved_view(stage, object, true) else {
         return decline(stage, general);
     };
     let (view, index) = span_access(stage, view, tagged_key);
@@ -184,13 +184,12 @@ pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     // both paths dominate.
     let tagged_key = frame.key_word(stage, key)?;
     admit_store(stage, frame, fact, object, word, miss)?;
-    let access = (base, tagged_key);
     frame.stored(
         stage,
         Owner::Register(base),
         miss,
         #[inline(always)]
-        |stage, frame, general| store_present(stage, frame, access, (object, word), general),
+        |stage, frame, general| store_present(stage, frame, tagged_key, (object, word), general),
         #[inline(always)]
         |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
     )?;

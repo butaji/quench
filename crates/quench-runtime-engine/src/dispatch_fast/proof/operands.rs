@@ -8,7 +8,7 @@ use crate::dispatch_fast::operator_specialization::{
     OperatorSite, fixed_unary_handler, plain_row_accumulator, project_operator, proven_operand_form,
 };
 use crate::dispatch_fast::quickening::{PROGRAM_TEXT, SiteEdge};
-use quench_edge::{self as edge, Found, ConstantReturn, UnsharedArrayProof};
+use quench_edge::{self as edge, Found, ConstantReturn};
 use quench_edge::{
     EqualityTable, FixedUnaryTable, GuardedTable, Int32CompareTable, OperatorTable, ProvenFormTable, ReturnShape,
 };
@@ -94,25 +94,6 @@ pub(crate) fn prove_constant_return(
         same_register: second.a == first.a,
         returns_value: second.b != quench_runtime::bytecode::RETURN_NO_VALUES,
     })
-}
-
-/// Whether the proved candidate at `base` of `index`'s loop shares its proof slot with another base
-/// (`specialize_proved_arrays`): the proof holds of the count of such sharers.
-pub(crate) fn prove_unshared_array(
-    candidates: &[(usize, LaneRow, u16, usize)],
-    base: u16,
-    index: usize,
-) -> Option<Proven<UnsharedArrayProof>> {
-    let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
-    let sharers = candidates
-        .iter()
-        .filter(|&&(_, _, other, other_index)| {
-            other_index == index
-                && other != base
-                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
-        })
-        .count();
-    edge::prove_unshared_array(sharers)
 }
 
 /// The proven comparison jump of `record`, with its formed instance (`prove_compare_jumps`).
