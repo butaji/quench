@@ -162,7 +162,7 @@ impl Vm {
         index: usize,
         rejected: bool,
     ) -> Value {
-        let function = self.native_with_env(Native::PromiseAggregateJob, aggregate);
+        let function = self.native_in(Native::PromiseAggregateJob, aggregate, Some(self.realm.globals));
         self.realm
             .promise
             .aggregate_jobs

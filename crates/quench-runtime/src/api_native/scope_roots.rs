@@ -216,7 +216,7 @@ impl<'a> NativeContext<'a> {
     /// The number of collections so far. Host weak references can only have died when it
     /// changed, so a host prunes its weak tables when it does instead of on a timer.
     pub fn collection_epoch(&self) -> u64 {
-        self.vm.embedding_collection_epoch()
+        self.vm.collection_epoch()
     }
 
     pub fn call_rooted(

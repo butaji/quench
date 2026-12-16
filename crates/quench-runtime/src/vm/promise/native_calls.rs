@@ -151,12 +151,13 @@ impl Vm {
         }
     }
 
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn native_with_env(&mut self, kind: Native, env: Value) -> Value {
-        self.native_with_realm(kind, env, self.realm.globals)
-    }
-
-    pub fn native_with_realm(&mut self, kind: Native, env: Value, realm: Value) -> Value {
+    /// The native function `kind`. `realm` `None` is the current realm's shared instance
+    /// (`native_value`, cached; every such caller passes a null `env`). `Some(realm)` allocates
+    /// a fresh function holding `env`, in `realm`.
+    pub fn native_in(&mut self, kind: Native, env: Value, realm: Option<Value>) -> Value {
+        let Some(realm) = realm else {
+            return self.native_value(kind);
+        };
         if !env.is_null() {
             let anonymous_length = match kind {
                 Native::PromiseResolve | Native::PromiseReject | Native::PromiseAggregateJob => {

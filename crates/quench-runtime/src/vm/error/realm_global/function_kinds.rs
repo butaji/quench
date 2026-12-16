@@ -92,7 +92,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, native), prototype);
-        let constructor = self.native_with_realm(native, global, global);
+        let constructor = self.native_in(native, global, Some(global));
         self.set_builtin_function_name(constructor, name)?;
         self.realm
             .intrinsics

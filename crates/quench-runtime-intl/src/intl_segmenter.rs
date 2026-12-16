@@ -27,7 +27,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlSegmenter, global, global);
+        let constructor = self.native_in(Native::IntlSegmenter, global, Some(global));
         self.set_builtin_function_name(constructor, "Segmenter")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
@@ -39,17 +39,17 @@ impl Vm {
             ("segment", Native::IntlSegmenterSegment),
             ("resolvedOptions", Native::IntlSegmenterResolvedOptions),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         let segments_prototype = self.install_segments_prototype(global, object_prototype)?;
         let containing =
-            self.native_with_realm(Native::IntlSegmenterSegmentsContaining, global, global);
+            self.native_in(Native::IntlSegmenterSegmentsContaining, global, Some(global));
         self.set_builtin_function_name(containing, "containing")?;
         self.set_builtin_value_named(segments_prototype, "containing", containing)?;
         let supported =
-            self.native_with_realm(Native::IntlSegmenterSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlSegmenterSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         self.set_builtin_value_named(intl, "Segmenter", constructor)
@@ -75,11 +75,11 @@ impl Vm {
             iterator_prototype,
         );
         self.install_builtin_to_string_tag(iterator_prototype, "Segmenter String Iterator")?;
-        let next = self.native_with_realm(Native::IntlSegmenterIteratorNext, global, global);
+        let next = self.native_in(Native::IntlSegmenterIteratorNext, global, Some(global));
         self.set_builtin_function_name(next, "next")?;
         self.set_builtin_value_named(iterator_prototype, "next", next)?;
         let iterator =
-            self.native_with_realm(Native::IntlSegmenterSegmentsIterator, global, global);
+            self.native_in(Native::IntlSegmenterSegmentsIterator, global, Some(global));
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
         let symbol_iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_symbol_property(segments_prototype, symbol_iterator, iterator)?;

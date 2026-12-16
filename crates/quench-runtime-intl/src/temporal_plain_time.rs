@@ -55,7 +55,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalPlainTime, temporal, self.realm.globals);
+            self.native_in(Native::TemporalPlainTime, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(constructor, "PlainTime")?;
         let prototype = self.object();
         self.proto.temporal_plain_time = prototype;

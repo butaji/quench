@@ -152,7 +152,7 @@ impl Vm {
             && name_override.is_none()
             && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
         {
-            return self.native_with_env(Native::HostFunction, environment);
+            return self.native_in(Native::HostFunction, environment, Some(self.realm.globals));
         }
         self.named_native_function(
             Native::HostFunction,

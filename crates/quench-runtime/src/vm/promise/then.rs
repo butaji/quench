@@ -65,7 +65,7 @@ impl Vm {
         env: Value,
         capability: ThenCapability,
     ) -> Result<Value, JsError> {
-        let [fulfilled, rejected] = natives.map(|native| self.native_with_env(native, env));
+        let [fulfilled, rejected] = natives.map(|native| self.native_in(native, env, Some(self.realm.globals)));
         self.promise_then_with(p, promise, fulfilled, rejected, capability)
     }
 

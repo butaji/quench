@@ -283,7 +283,7 @@ impl Vm {
             ("gc", Native::CollectGarbage),
             ("AbstractModuleSource", Native::AbstractModuleSource),
         ] {
-            let method = self.realm_native_value(native, global, current_realm);
+            let method = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
             // The primary module-source constructor installs its name with its prototype.
             if native != Native::AbstractModuleSource || !current_realm {
                 self.set_builtin_function_name(method, name)?;
@@ -310,7 +310,7 @@ impl Vm {
             let value = match self.heap.function(value).map(FunctionRecord::kind) {
                 _ if *name == "Symbol" => value,
                 Some(FunctionKind::Native(native)) => {
-                    let function = self.native_with_realm(native, Value::NULL, global);
+                    let function = self.native_in(native, Value::NULL, Some(global));
                     self.set_builtin_function_name(function, name)?;
                     function
                 }

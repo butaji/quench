@@ -325,7 +325,7 @@ impl Vm {
         let (env, realm) = private.unwrap_or((Value::NULL, self.native.table.realm));
         let function = match info {
             Some((name, length)) => self.native_with_info(kind, env, realm, length, Some(name)),
-            None => self.native_with_realm(kind, env, realm),
+            None => self.native_in(kind, env, Some(realm)),
         };
         if private.is_none() {
             self.native.table.insert(kind, function);

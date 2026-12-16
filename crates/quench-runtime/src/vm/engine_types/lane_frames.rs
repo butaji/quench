@@ -84,22 +84,6 @@ impl LaneStack {
         self.admission = Admission(self.admission.0 & !Admission::LANE_BITS | self.refused);
     }
 
-    /// Requickens every read memo's site to its full row and empties the table: the event that
-    /// makes every memo stale (a generation change, a condition that refuses cached calls).
-    #[inline(never)]
-    #[cold]
-    pub fn retire_memos(&mut self) {
-        crate::vm::engine_calls::retire_read_memos(&mut self.resolved.read_memos);
-    }
-
-    /// Requickens every linked call record to its unlinked row and empties the list: the event that
-    /// makes every link's facts stale (`clear_script_targets`).
-    #[inline(never)]
-    #[cold]
-    pub fn retire_linked_calls(&mut self) {
-        crate::vm::engine_calls::retire_linked_calls(&mut self.resolved.linked_calls);
-    }
-
     /// The frames below the innermost plain headers: the records and the headers they sealed.
     #[inline(always)]
     pub fn frames_below_plain(&self) -> usize {

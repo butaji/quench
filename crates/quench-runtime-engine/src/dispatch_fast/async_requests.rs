@@ -115,7 +115,7 @@ fn resume_request_in_lane(
     let vm = unsafe { vm(cx) };
     let promise = vm.promise_object().ok()?;
     note_allocation(vm);
-    let root = vm.hold_root(promise);
+    let root = vm.root(promise);
     // The promise rides in the request activation's side record (one-frame-one-call.md F4 (3)),
     // attached as the activation is pushed.
     let resumed = generator_windows::resume_generator_in_lane(
@@ -132,7 +132,7 @@ fn resume_request_in_lane(
         ),
     );
     if resumed.is_none() {
-        vm.drop_root(root);
+        vm.release_root(root);
     }
     resumed
 }

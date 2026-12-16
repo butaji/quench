@@ -92,7 +92,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlNumberFormat, global, global);
+        let constructor = self.native_in(Native::IntlNumberFormat, global, Some(global));
         self.realm.intrinsics.set_intl(
             global,
             IntlIntrinsic::NumberFormatConstructor,
@@ -116,7 +116,7 @@ impl Vm {
         self.install_number_format_methods(global, prototype)?;
         self.set_builtin_value_named(intl, "NumberFormat", constructor)?;
         let supported =
-            self.native_with_realm(Native::IntlNumberFormatSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlNumberFormatSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
@@ -127,7 +127,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let format_getter =
-            self.native_with_realm(Native::IntlNumberFormatFormatGetter, global, global);
+            self.native_in(Native::IntlNumberFormatFormatGetter, global, Some(global));
         self.set_builtin_function_name(format_getter, "get format")?;
         let format_atom = self.intern_atom("format");
         self.set_builtin_value_named(prototype, "format", format_getter)?;
@@ -145,12 +145,12 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         let resolved_options =
-            self.native_with_realm(Native::IntlNumberFormatResolvedOptions, global, global);
+            self.native_in(Native::IntlNumberFormatResolvedOptions, global, Some(global));
         self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
         self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
         self.install_number_format_getter(global, prototype)?;
         let format_to_parts =
-            self.native_with_realm(Native::IntlNumberFormatFormatToParts, global, global);
+            self.native_in(Native::IntlNumberFormatFormatToParts, global, Some(global));
         self.set_builtin_function_name(format_to_parts, "formatToParts")?;
         self.set_builtin_value_named(prototype, "formatToParts", format_to_parts)?;
         for (name, native) in [
@@ -160,7 +160,7 @@ impl Vm {
                 Native::IntlNumberFormatFormatRangeToParts,
             ),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
@@ -221,11 +221,11 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let get_canonical_locales =
-            self.native_with_realm(Native::IntlGetCanonicalLocales, global, global);
+            self.native_in(Native::IntlGetCanonicalLocales, global, Some(global));
         self.install_builtin_static_function(intl, "getCanonicalLocales", get_canonical_locales)?;
 
         let supported_values =
-            self.native_with_realm(Native::IntlSupportedValuesOf, global, global);
+            self.native_in(Native::IntlSupportedValuesOf, global, Some(global));
         self.install_builtin_static_function(intl, "supportedValuesOf", supported_values)?;
         self.install_builtin_to_string_tag(intl, "Intl")?;
         self.install_intl_relative_time_format_for_realm(intl, global, object_prototype)?;
@@ -238,7 +238,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let locale = self.native_with_realm(Native::IntlLocale, global, global);
+        let locale = self.native_in(Native::IntlLocale, global, Some(global));
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -247,12 +247,12 @@ impl Vm {
         self.link_frozen_constructor(locale, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Locale")?;
         for &(name, native) in LOCALE_METHODS {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         for &(name, native) in LOCALE_GETTERS {
-            let getter = self.native_with_realm(native, global, global);
+            let getter = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             self.set_builtin_value_named(prototype, name, getter)?;
             let atom = self.intern_atom(name);

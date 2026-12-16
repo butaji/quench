@@ -12,6 +12,25 @@ macro_rules! dependencies {
             $($module: bool,)+
         }
 
+        impl Family {
+            /// JS module switches only add inputs. Discover each leaf once,
+            /// including the numeric root with every numeric leaf.
+            pub(super) fn components(self) -> Vec<Self> {
+                let Self::Js(m) = self else { return vec![self] };
+                let mut parts = Vec::new();
+                if m.heap {
+                    parts.push(Self::heap());
+                }
+                if m.numeric && !($(m.$module)||+) {
+                    parts.push(Self::Js(Modules { numeric: true, ..Modules::default() }));
+                }
+                $(if m.$module {
+                    parts.push(Self::Js(Modules { numeric: true, $module: true, ..Modules::default() }));
+                })+
+                parts
+            }
+        }
+
         impl Modules {
             fn number(kind: u8) -> Self {
                 use super::library::*;
@@ -79,7 +98,7 @@ impl Family {
         }
     }
 
-    /// Discovery and compilation receive exactly the same module selection.
+    /// Emit the module selection for a discovery component or a complete shard.
     pub(super) fn args(self) -> Vec<String> {
         let select = |name: &str| ["--cfg".to_string(), format!("stencil_family=\"{name}\"")];
         match self {
@@ -106,8 +125,31 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
     let guard = Family::number(GUARD);
     let add = Family::number(ADD);
     let mixed = guard.join(add).join(Family::heap());
+    assert_eq!(mixed.components(), [Family::heap(), add, guard]);
     assert_eq!(guard.join(Family::number(UNBOX)), guard);
     assert_eq!(mixed, Family::heap().join(add.join(guard)));
     assert_eq!(mixed.name(), "numeric_heap_arith_guard");
     assert_eq!(add.name(), "numeric_arith");
+}
+
+#[test]
+fn discovery_components_recompose_every_selection() {
+    use std::collections::BTreeSet;
+    let leaves: BTreeSet<_> = (0..=u8::MAX).map(Family::number).collect();
+    let mut selections = BTreeSet::from([Family::heap()]);
+    for leaf in leaves {
+        let joined: Vec<_> = selections.iter().map(|&f| f.join(leaf)).collect();
+        selections.insert(leaf);
+        selections.extend(joined);
+    }
+    for family in selections {
+        let parts = family.components();
+        assert_eq!(parts.iter().copied().reduce(Family::join), Some(family));
+        for part in parts {
+            assert_eq!(part.components(), [part]);
+        }
+    }
+    for other in [Family::Fixed, Family::Call, Family::Regexp, Family::Wasm] {
+        assert_eq!(other.components(), [other]);
+    }
 }

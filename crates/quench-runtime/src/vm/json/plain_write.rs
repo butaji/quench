@@ -62,16 +62,12 @@ impl Vm {
         })
     }
 
-    /// The collection epoch a plan is proved under (`JsonPlainCache`): a collection may reuse a
-    /// freed record's id. A prototype's layout is not in it: each proof holds the chain cell of
-    /// the prototypes it read (`hold_chain_to_end`), which a layout change of any of them retires.
-    pub(super) fn json_epoch(&self) -> u64 {
-        self.heap.collection_epoch()
-    }
-
     /// The kept writer (`JsonPlainCache`), or a new one, set up for a run under `options`.
     fn json_writer(&mut self, options: JsonOptions) -> Box<JsonWriter> {
-        let epoch = self.json_epoch();
+        // The collection epoch a plan is proved under (`JsonPlainCache`): a collection may reuse a
+        // freed record's id. A prototype's layout is not in it: each proof holds the chain cell of
+        // the prototypes it read (`hold_chain_to_end`), which a layout change of any of them retires.
+        let epoch = self.collection_epoch();
         let mut writer = match self.shape.json_plain.write.take() {
             Some(writer) => writer,
             None => {
@@ -116,7 +112,7 @@ impl Vm {
         self.with_call_roots([holder], |vm| {
             vm.set_property(holder, w.empty, value)?;
             // Making the wrapper may have collected.
-            w.after_guest_code(vm.json_epoch());
+            w.after_guest_code(vm.collection_epoch());
             vm.json_write_member(p, holder, key, Some(value), w)
         })
     }
@@ -263,7 +259,7 @@ impl Vm {
         w: &mut JsonWriter,
     ) -> Result<usize, JsonStop> {
         let length = self.array_like_length(p, array)?;
-        w.after_guest_code(self.json_epoch());
+        w.after_guest_code(self.collection_epoch());
         Ok(length)
     }
 

@@ -55,7 +55,7 @@ impl Vm {
                 "set [Symbol.toStringTag]",
             ),
         ] {
-            let function = self.iterator_native(native, realm);
+            let function = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(function, name)?;
         }
         Ok(())
@@ -68,9 +68,9 @@ impl Vm {
         realm: Option<Value>,
     ) -> Result<(), JsError> {
         let constructor_getter =
-            self.iterator_native(Native::IteratorPrototypeConstructorGetter, realm);
+            self.native_in(Native::IteratorPrototypeConstructorGetter, realm.unwrap_or(Value::NULL), realm);
         let constructor_setter =
-            self.iterator_native(Native::IteratorPrototypeConstructorSetter, realm);
+            self.native_in(Native::IteratorPrototypeConstructorSetter, realm.unwrap_or(Value::NULL), realm);
         let constructor_atom = self.atom.runtime.constructor;
         self.set_property_with_attributes(
             prototype,
@@ -88,8 +88,8 @@ impl Vm {
         symbol: Value,
         realm: Option<Value>,
     ) {
-        let getter = self.iterator_native(Native::IteratorPrototypeToStringTagGetter, realm);
-        let setter = self.iterator_native(Native::IteratorPrototypeToStringTagSetter, realm);
+        let getter = self.native_in(Native::IteratorPrototypeToStringTagGetter, realm.unwrap_or(Value::NULL), realm);
+        let setter = self.native_in(Native::IteratorPrototypeToStringTagSetter, realm.unwrap_or(Value::NULL), realm);
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
@@ -116,7 +116,7 @@ impl Vm {
             ("find", Native::IteratorFind),
             ("some", Native::IteratorSome),
         ] {
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
@@ -131,7 +131,7 @@ impl Vm {
         name: &str,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let method = self.iterator_native(native, realm);
+        let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
         self.set_builtin_function_name(method, name)?;
         self.set_symbol_property(prototype, symbol, method)?;
         self.set_builtin_method_attributes(prototype, PropertyKey::symbol(symbol));

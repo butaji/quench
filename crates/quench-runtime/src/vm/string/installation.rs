@@ -27,7 +27,7 @@ impl Vm {
         global: Value,
         object_proto: Value,
     ) -> Result<(), JsError> {
-        let string = self.native_with_realm(Native::String, global, global);
+        let string = self.native_in(Native::String, global, Some(global));
         self.install_string_prototype(program, string, object_proto, global)?;
         self.set_builtin_value_named(global, "String", string)?;
         self.set_builtin_named_for_realm(
@@ -110,7 +110,7 @@ impl Vm {
 
     /// `String.prototype[@@iterator]`: the `StringValues` iterator under its well-known symbol.
     fn install_string_iterator(&mut self, prototype: Value, realm: Value) -> Result<(), JsError> {
-        let iterator = self.native_with_realm(Native::StringValues, realm, realm);
+        let iterator = self.native_in(Native::StringValues, realm, Some(realm));
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
         let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_symbol_property(prototype, symbol, iterator)?;

@@ -77,10 +77,6 @@ const fn disposal_receiver_requirements(native: Native) -> Option<&'static [Disp
     })
 }
 
-fn is_nullish(value: Value) -> bool {
-    value.is_null() || value.is_undefined()
-}
-
 impl Vm {
     pub(super) fn is_disposal_native(native: Native) -> bool {
         disposal_receiver_requirements(native).is_some()

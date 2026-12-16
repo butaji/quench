@@ -28,7 +28,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlCollator, global, global);
+        let constructor = self.native_in(Native::IntlCollator, global, Some(global));
         self.realm.intrinsics.set_intl(
             global,
             IntlIntrinsic::CollatorConstructor,
@@ -44,7 +44,7 @@ impl Vm {
         self.install_collator_accessors(global, prototype)?;
         self.set_builtin_value_named(intl, "Collator", constructor)?;
         let supported =
-            self.native_with_realm(Native::IntlCollatorSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlCollatorSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         let _ = program;
@@ -56,11 +56,11 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let resolved = self.native_with_realm(Native::IntlCollatorResolvedOptions, global, global);
+        let resolved = self.native_in(Native::IntlCollatorResolvedOptions, global, Some(global));
         self.set_builtin_function_name(resolved, "resolvedOptions")?;
         self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
         let compare_getter =
-            self.native_with_realm(Native::IntlCollatorCompareGetter, global, global);
+            self.native_in(Native::IntlCollatorCompareGetter, global, Some(global));
         self.set_builtin_function_name(compare_getter, "get compare")?;
         let compare_atom = self.intern_atom("compare");
         self.set_builtin_value_named(prototype, "compare", compare_getter)?;
@@ -226,7 +226,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let compare =
-            self.native_with_realm(Native::IntlCollatorCompare, Value::NULL, self.realm.globals);
+            self.native_in(Native::IntlCollatorCompare, Value::NULL, Some(self.realm.globals));
         self.set_builtin_function_name(compare, "compare")?;
         let bound = self.bind_function(p, compare, &[this])?;
         let name = self.allocate_string("".into());

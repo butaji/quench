@@ -108,7 +108,7 @@ impl Vm {
     pub(super) fn install_temporal(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let temporal = self.object();
         let duration =
-            self.native_with_realm(Native::TemporalDuration, temporal, self.realm.globals);
+            self.native_in(Native::TemporalDuration, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(duration, "Duration")?;
         let prototype = self.object();
         self.set_builtin_value_named(duration, "prototype", prototype)?;

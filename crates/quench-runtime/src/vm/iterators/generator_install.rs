@@ -25,7 +25,7 @@ impl Vm {
             ("return", Native::GeneratorReturn),
             ("throw", Native::GeneratorThrow),
         ] {
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
             let atom = self.intern_atom(name);
@@ -81,7 +81,7 @@ impl Vm {
             let Some(symbol) = self.well_known_symbols.named(symbol_name) else {
                 continue;
             };
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, function_name)?;
             self.set_symbol_property(prototype, symbol, method)?;
             self.set_builtin_method_attributes(prototype, PropertyKey::symbol(symbol));
@@ -100,7 +100,7 @@ impl Vm {
             ("return", Native::AsyncGeneratorReturn),
             ("throw", Native::AsyncGeneratorThrow),
         ] {
-            let method = self.iterator_native(native, realm);
+            let method = self.native_in(native, realm.unwrap_or(Value::NULL), realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }

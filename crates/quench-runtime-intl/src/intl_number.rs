@@ -358,11 +358,7 @@ impl Vm {
             if let Some(bound) = vm.hidden_value(this, NUMBER_FORMAT_BOUND_SLOT) {
                 return Ok(bound);
             }
-            let function = vm.native_with_realm(
-                Native::IntlNumberFormatFormat,
-                Value::NULL,
-                vm.realm.globals,
-            );
+            let function = vm.native_in(Native::IntlNumberFormatFormat, Value::NULL, Some(vm.realm.globals));
             let bound = vm.bind_function(p, function, &[this])?;
             vm.override_builtin_function_name(bound, "")?;
             vm.set_hidden_value(this, NUMBER_FORMAT_BOUND_SLOT, bound)?;

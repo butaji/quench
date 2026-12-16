@@ -41,7 +41,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlListFormat, global, global);
+        let constructor = self.native_in(Native::IntlListFormat, global, Some(global));
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm.intrinsics.set_intl(
             global,
@@ -64,19 +64,19 @@ impl Vm {
         prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        let format = self.native_with_realm(Native::IntlListFormatFormat, global, global);
+        let format = self.native_in(Native::IntlListFormatFormat, global, Some(global));
         self.set_builtin_function_name(format, "format")?;
         self.set_builtin_value_named(prototype, "format", format)?;
         let format_to_parts =
-            self.native_with_realm(Native::IntlListFormatFormatToParts, global, global);
+            self.native_in(Native::IntlListFormatFormatToParts, global, Some(global));
         self.set_builtin_function_name(format_to_parts, "formatToParts")?;
         self.set_builtin_value_named(prototype, "formatToParts", format_to_parts)?;
         let resolved_options =
-            self.native_with_realm(Native::IntlListFormatResolvedOptions, global, global);
+            self.native_in(Native::IntlListFormatResolvedOptions, global, Some(global));
         self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
         self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
         let supported =
-            self.native_with_realm(Native::IntlListFormatSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlListFormatSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }

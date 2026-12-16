@@ -76,7 +76,7 @@ pub(super) fn note_direct_target<const DIAGNOSTICS: bool>(
     state: &mut CalloutState,
     (callee, compiled, function): (Value, &Rc<CompiledProgram>, usize),
 ) {
-    state.direct_target_root = Some(unsafe { &mut *context.vm.cast::<Vm>() }.hold_root(callee));
+    state.direct_target_root = Some(unsafe { &mut *context.vm.cast::<Vm>() }.root(callee));
     if DIAGNOSTICS {
         state.reference_target_function = Some(function);
         state.hits.same_artifact_direct =

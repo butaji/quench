@@ -214,8 +214,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.install_rows_in_realm(program, prototype, Holder::ObjectPrototype, realm)?;
         let prototype_atom = self.intern_atom("__proto__");
-        let getter = self.realm_native_value_optional(Native::ObjectPrototypeProtoGetter, realm);
-        let setter = self.realm_native_value_optional(Native::ObjectPrototypeProtoSetter, realm);
+        let getter = self.native_in(Native::ObjectPrototypeProtoGetter, Value::NULL, realm);
+        let setter = self.native_in(Native::ObjectPrototypeProtoSetter, Value::NULL, realm);
         self.set_builtin_function_name(getter, "get __proto__")?;
         self.set_builtin_function_name(setter, "set __proto__")?;
         self.set_property_with_attributes(
@@ -225,30 +225,6 @@ impl Vm {
             PropertyAttributes::builtin_accessor(Some(getter), Some(setter)),
         )?;
         Ok(())
-    }
-
-    pub(in crate::vm) fn realm_native_value(
-        &mut self,
-        native: Native,
-        realm: Value,
-        current_realm: bool,
-    ) -> Value {
-        if current_realm {
-            self.native_value(native)
-        } else {
-            self.native_with_realm(native, Value::NULL, realm)
-        }
-    }
-
-    pub(super) fn realm_native_value_optional(
-        &mut self,
-        native: Native,
-        realm: Option<Value>,
-    ) -> Value {
-        match realm {
-            Some(realm) => self.native_with_realm(native, Value::NULL, realm),
-            None => self.native_value(native),
-        }
     }
 
     pub(in crate::vm) fn set_realm_builtin_named(

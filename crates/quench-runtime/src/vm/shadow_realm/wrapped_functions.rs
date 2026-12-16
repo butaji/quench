@@ -176,7 +176,7 @@ impl Vm {
         )?;
         self.set_property(env, caller_atom, caller)?;
         self.set_property(env, target_realm_atom, target_realm)?;
-        let wrapper = self.native_with_realm(Native::ShadowRealmWrappedFunction, env, caller);
+        let wrapper = self.native_in(Native::ShadowRealmWrappedFunction, env, Some(caller));
         let function_atom = self.intern_atom("Function");
         let constructor = self.get_property(p, caller, function_atom)?;
         let prototype_atom = self.prototype_atom();

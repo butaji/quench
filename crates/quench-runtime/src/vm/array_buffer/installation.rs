@@ -27,7 +27,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
         let current_realm = global == self.realm.globals;
-        let array_buffer = self.realm_native_value(Native::ArrayBuffer, global, current_realm);
+        let array_buffer = self.native_in(Native::ArrayBuffer, Value::NULL, (!current_realm).then_some(global));
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
@@ -40,7 +40,7 @@ impl Vm {
         self.set_non_enumerable_property(prototype, "constructor", true);
         self.install_array_buffer_methods(program, prototype, global, current_realm)?;
         self.set_builtin_function_name(array_buffer, "ArrayBuffer")?;
-        let is_view = self.realm_native_value(Native::ArrayBufferIsView, global, current_realm);
+        let is_view = self.native_in(Native::ArrayBufferIsView, Value::NULL, (!current_realm).then_some(global));
         self.set_named(program, array_buffer, "isView", is_view)?;
         self.set_non_enumerable_property(array_buffer, "isView", true);
         self.set_builtin_function_name(is_view, "isView")?;
@@ -56,7 +56,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
         let current_realm = global == self.realm.globals;
-        let constructor = self.realm_native_value(Native::SharedArrayBuffer, global, current_realm);
+        let constructor = self.native_in(Native::SharedArrayBuffer, Value::NULL, (!current_realm).then_some(global));
         if current_realm {
             self.set_native_name(program, Native::SharedArrayBuffer, "SharedArrayBuffer")?;
         } else {
@@ -93,7 +93,7 @@ impl Vm {
             ),
             ("growable", Native::SharedArrayBufferGrowableGetter),
         ] {
-            let getter = self.realm_native_value(native, global, current_realm);
+            let getter = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
             if current_realm {
                 self.set_native_name(program, native, &format!("get {name}"))?;
             } else {
@@ -123,7 +123,7 @@ impl Vm {
             ("maxByteLength", Native::ArrayBufferMaxByteLengthGetter),
             ("resizable", Native::ArrayBufferResizableGetter),
         ] {
-            let getter = self.realm_native_value(native, global, current_realm);
+            let getter = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             let atom = self.intern_atom(name);
             self.set_property_with_attributes(
@@ -205,7 +205,7 @@ impl Vm {
             self.install_builtin_to_string_tag(prototype, tag)?;
         }
         self.install_species(constructor, |vm| {
-            vm.native_with_realm(Native::ArrayBufferSpecies, Value::NULL, global)
+            vm.native_in(Native::ArrayBufferSpecies, Value::NULL, Some(global))
         })
     }
 
@@ -240,7 +240,7 @@ impl Vm {
             ),
             ("resize", Native::ArrayBufferResize),
         ] {
-            let method = self.realm_native_value(native, global, current_realm);
+            let method = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
             self.set_named(program, prototype, name, method)?;
             self.set_non_enumerable_property(prototype, name, true);
             self.set_builtin_function_name(method, name)?;
@@ -260,7 +260,7 @@ impl Vm {
             ("grow", Native::SharedArrayBufferGrow),
             ("slice", Native::SharedArrayBufferSlice),
         ] {
-            let method = self.realm_native_value(native, global, current_realm);
+            let method = self.native_in(native, Value::NULL, (!current_realm).then_some(global));
             if current_realm {
                 self.set_native_name(program, native, name)?;
             } else {

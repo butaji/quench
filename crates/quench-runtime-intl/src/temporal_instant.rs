@@ -38,7 +38,7 @@ impl Vm {
         temporal: Value,
     ) -> Result<(), JsError> {
         let constructor =
-            self.native_with_realm(Native::TemporalInstant, temporal, self.realm.globals);
+            self.native_in(Native::TemporalInstant, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(constructor, "Instant")?;
         let prototype = self.object();
         self.set_builtin_value_named(constructor, "prototype", prototype)?;

@@ -45,7 +45,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlRelativeTimeFormat, global, global);
+        let constructor = self.native_in(Native::IntlRelativeTimeFormat, global, Some(global));
         self.set_builtin_function_name(constructor, "RelativeTimeFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm.intrinsics.set_intl(
@@ -65,26 +65,18 @@ impl Vm {
         prototype: Value,
         constructor: Value,
     ) -> Result<(), JsError> {
-        let resolved = self.native_with_realm(
-            Native::IntlRelativeTimeFormatResolvedOptions,
-            global,
-            global,
-        );
+        let resolved = self.native_in(Native::IntlRelativeTimeFormatResolvedOptions, global, Some(global));
         self.set_builtin_function_name(resolved, "resolvedOptions")?;
         self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
         for (name, native) in [
             ("format", Native::IntlRelativeTimeFormatFormat),
             ("formatToParts", Native::IntlRelativeTimeFormatFormatToParts),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
-        let supported = self.native_with_realm(
-            Native::IntlRelativeTimeFormatSupportedLocalesOf,
-            global,
-            global,
-        );
+        let supported = self.native_in(Native::IntlRelativeTimeFormatSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
