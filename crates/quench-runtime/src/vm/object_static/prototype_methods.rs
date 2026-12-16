@@ -22,18 +22,22 @@ fn legacy_accessor_descriptor(native: Native, function: Value) -> DescriptorFiel
 }
 
 impl Vm {
-    pub(in crate::vm) fn intrinsic_builtin_prototype(&mut self, native: Native) -> Value {
-        if let Some(&prototype) = self.realm.intrinsics.builtin_prototypes.get(&(self.realm.globals, native)) {
-            return prototype;
+    /// Builds the current realm's pending family whose prototype is `native`'s, on this first
+    /// demand, as its global's first read builds it (`install_lazy_builtin_namespace`). A failed
+    /// build leaves the family pending, and the caller's fallback answers.
+    pub(in crate::vm) fn demand_builtin_family(&mut self, native: Native) {
+        if self.realm.intrinsics.builtin_prototypes.contains_key(&(self.realm.globals, native)) {
+            return;
         }
-        // A family still pending is built on this first demand, as its global's first read
-        // builds it (`install_lazy_builtin_namespace`).
         if let Some(name) = lazy_constructor_global(native)
             && let Ok(program) = self.embedding_program()
         {
-            // A failed build leaves the family pending: the fallback below answers as before.
             let _ = self.materialize_global_intrinsic(&program, name);
         }
+    }
+
+    pub(in crate::vm) fn intrinsic_builtin_prototype(&mut self, native: Native) -> Value {
+        self.demand_builtin_family(native);
         self.realm
             .intrinsics
             .builtin_prototypes

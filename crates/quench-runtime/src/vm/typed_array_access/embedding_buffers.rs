@@ -186,12 +186,13 @@ impl Vm {
     /// A Uint8Array over a new ArrayBuffer that owns `bytes`, without copying them.
     pub(crate) fn embedding_uint8_array_from(&mut self, bytes: Vec<u8>) -> Result<Value, JsError> {
         let length = bytes.len();
+        let prototype = self.typed_array_proto(TypedArrayKind::Uint8);
         let buffer = self.fixed_array_buffer_from(bytes.into(), false);
         let buffer_root = self.heap.root(buffer);
         let view = self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(TypedArrayKind::Uint8),
-                object: Self::empty_object(self.typed_array_proto(TypedArrayKind::Uint8)),
+                object: Self::empty_object(prototype),
                 offset: 0,
             }),
             buffer: self.heap.root_value(buffer_root).unwrap(),

@@ -267,6 +267,10 @@ natives! {
     JsonInitialize: unshared,
     ProxyInitialize: unshared, WeakRefInitialize: unshared, FinalizationRegistryInitialize: unshared,
     DataViewInitialize: unshared, DateInitialize: unshared,
+    /// The typed array kind its first argument names, but Uint8Array (`install_lazy_typed_array_kinds`).
+    TypedArrayKindInitialize: unshared,
+    /// The legacy statics of a `RegExp` constructor (`install_regexp_legacy_accessors`).
+    RegExpLegacyInitialize: unshared,
     /// The `console` family's stderr writer (`warn`/`error`).
     PrintError,
 }
