@@ -80,6 +80,12 @@ impl ClosedRep {
     pub fn true_word() -> u64 {
         Value::TRUE.to_bits()
     }
+
+    /// The word of `false` in the `MaybeByte` representation: the runtime's own boolean bits. `true_word` is this word
+    /// with the low bit set, so a byte of 0 or 1 ORed into it is its boolean word.
+    pub fn false_word() -> u64 {
+        Value::FALSE.to_bits()
+    }
 }
 
 /// A boolean as its runtime bits, and `undefined` or `null` as `Word`'s absent words. The runtime's boolean bits are
@@ -308,6 +314,8 @@ mod tests {
         assert_eq!(ClosedRep::MaybeByte.decode(ValueLayout::UNDEFINED_WORD as u64), Some(Value::UNDEFINED.to_bits()));
         assert_eq!(ClosedRep::MaybeByte.decode(ClosedRep::true_word()), Some(Value::TRUE.to_bits()));
         assert_eq!(ClosedRep::MaybeByte.encode(Value::integer(5).to_bits()), None);
+        // A byte of 0 or 1 ORed into the false word is its boolean word.
+        assert_eq!(ClosedRep::false_word() | 1, ClosedRep::true_word());
     }
 
     #[test]

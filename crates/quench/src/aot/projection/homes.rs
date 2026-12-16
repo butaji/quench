@@ -77,6 +77,11 @@ impl TryJoin for Reps {
         for (at, slot) in classes.iter_mut().enumerate() {
             *slot = join_reps(self.classes[at], other.classes[at]).map_err(Missing::Representation)?;
         }
+        // A boolean that is also a boolean-or-absent word keeps only that word's home: its byte definitions are
+        // converted into it (`define`), so no byte home is left to go stale beside it.
+        if classes[WORD] == Some(Rep::MaybeByte) {
+            classes[BYTE] = None;
+        }
         Ok(Self { classes, held: self.held || other.held })
     }
 }
@@ -149,6 +154,8 @@ fn numeric_homes(rep: Rep) -> &'static [usize] {
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
     vars[class(rep)?].or_else(|| match rep {
         Rep::Word => vars[OPTIONAL],
+        // A boolean's byte in a register whose home is its boolean-or-absent word: converted into that word.
+        Rep::Byte => vars[WORD],
         _ => numeric_homes(rep).iter().find_map(|&at| vars[at]),
     })
 }

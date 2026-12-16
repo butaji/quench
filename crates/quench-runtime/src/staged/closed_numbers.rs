@@ -202,6 +202,14 @@ pub fn absent_number<M: MachineScalar>(m: &mut M, absent: Absent) -> M::Word {
     m.raw_const(Staged::WITNESS, Lane::F64, absent_number_bits(absent) as i64)
 }
 
+/// A boolean byte (0 or 1, an I8 or a zero-extended I64) as the boolean word of `MaybeByte`: zero-extended and ORed
+/// with `false_word` (the runtime's `FALSE` bits, of which `TRUE` is the low bit set).
+pub fn boolean_word<M: MachineScalar>(m: &mut M, byte: M::Word, false_word: i64) -> M::Word {
+    let lane = m.raw_lane(Staged::WITNESS, byte);
+    let wide = if lane == Lane::I64 { byte } else { m.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), byte) };
+    m.raw_binary_imm(Staged::WITNESS, Binary::Or, wide, false_word)
+}
+
 /// Whether a Number-or-undefined binary64 holds a Number: its bits are not `ValueLayout::UNDEFINED_NUMBER`'s.
 pub fn maybe_present<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     let bits = number_bits(m, word);

@@ -21,7 +21,8 @@ pub use quench_runtime::staged::abstract_program::closure;
 /// absent int32; any of them as the Number-or-undefined binary64, which a binary64 is unchanged (a binary64 value is
 /// never `ValueLayout::UNDEFINED_NUMBER`: every read of a Number-or-undefined as a Number turns it into NaN), and
 /// that binary64 as its Number. A narrowed value is read only where the solve proves it an int32, so the truncation
-/// is exact. `Err` names a home a value of another class reaches.
+/// is exact. A byte as the boolean-or-absent word is its boolean (`boolean_of_byte`). `Err` names a home a value of
+/// another class reaches.
 pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
     let converted = match home {
         _ if rep == home => Some(value),
@@ -29,10 +30,24 @@ pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep)
         Rep::Float64 => to_float64(builder, value, rep),
         Rep::Optional => to_optional(builder, value, rep),
         Rep::MaybeNumber => to_maybe_number(builder, value, rep),
-        // A boolean-or-absent word converts from no other word: a boolean byte has no runtime-bits word here.
-        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static => None,
+        Rep::MaybeByte => to_maybe_byte(builder, value, rep),
+        // A word converts from no other word; a boolean-or-absent word converts to no byte (its absent words are no
+        // booleans, and a boolean is a byte only where the facts prove it present: not a conversion).
+        Rep::Word | Rep::Byte | Rep::Static => None,
     };
     converted.ok_or(home)
+}
+
+/// The boolean word of the byte `value` (a `Rep::Byte` word, an I8 or a zero-extended I64): its runtime bits, `FALSE`
+/// or `TRUE`, which `MaybeByte` holds. The one rule the byte-to-boolean-or-absent conversion and an element read of a
+/// byte place with an absent hole share.
+pub(super) fn boolean_of_byte(builder: &mut Builder<'_>, value: ir::Value) -> ir::Value {
+    code::boolean_word(builder, value, quench_runtime::staged::proofs::ClosedRep::false_word() as i64)
+}
+
+/// `value` of representation `rep` as the boolean-or-absent word: a byte's boolean (`boolean_of_byte`).
+fn to_maybe_byte(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    (rep == Rep::Byte).then(|| boolean_of_byte(builder, value))
 }
 
 /// `value` of representation `rep` as an int32: narrowed, a Number's int32 part read where it is one.
