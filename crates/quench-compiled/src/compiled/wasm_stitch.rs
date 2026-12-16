@@ -338,8 +338,8 @@ fn entry_stencil(params: usize, rest: u64) -> Option<Stencil> {
     };
     variants
         .get(params)
-        .and_then(|name| stitcher::library(name))
-        .or_else(|| stitcher::library("entry_wasm"))
+        .and_then(|name| quench_bjit::rustc::stencil(name))
+        .or_else(|| quench_bjit::rustc::stencil("entry_wasm"))
 }
 
 /// The x86-64 entry variants by parameter count, zeroing the registers after the arguments.

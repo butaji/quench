@@ -176,7 +176,7 @@ pub trait Host: core::any::Any {
     }
 
     /// Whether a runtime about to be saved at rest may run host function `index` to settle
-    /// a lazy global its program names (`Vm::materialize_named_lazy_globals`).
+    /// a lazy global its program names (`Vm::prefetch_named_lazy_globals`).
     fn settles_at_rest(&self, _index: usize) -> bool {
         true
     }

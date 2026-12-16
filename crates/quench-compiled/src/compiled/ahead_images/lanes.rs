@@ -256,7 +256,7 @@ impl Vm {
 
     /// Keeps the image the system linker placed at `table` for the program it was compiled from
     /// (`AheadImages::of_linked`), once: `program`'s functions lower now, before any frame runs
-    /// them, as the compile lowered them (`lower_native_js_module_for`), so its PCs are the image's.
+    /// them, as the compile lowered them (`lower_native_js_module`), so its PCs are the image's.
     pub fn load_linked_image(
         &mut self,
         program: &ResidualProgram,

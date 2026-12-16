@@ -55,19 +55,6 @@ option_enum! {
 }
 
 const DEFAULT_PLURAL_RULES_LOCALE: &str = "en-US";
-const PLURAL_RULES_LOCALE_SLOT: &str = "\0quench:intl-plural-rules-locale";
-const PLURAL_RULES_TYPE_SLOT: &str = "\0quench:intl-plural-rules-type";
-const PLURAL_RULES_NOTATION_SLOT: &str = "\0quench:intl-plural-rules-notation";
-const PLURAL_RULES_COMPACT_DISPLAY_SLOT: &str = "\0quench:intl-plural-rules-compact-display";
-const PLURAL_RULES_MIN_INTEGER_SLOT: &str = "\0quench:intl-plural-rules-minimum-integer";
-const PLURAL_RULES_MIN_FRACTION_SLOT: &str = "\0quench:intl-plural-rules-minimum-fraction";
-const PLURAL_RULES_MAX_FRACTION_SLOT: &str = "\0quench:intl-plural-rules-maximum-fraction";
-const PLURAL_RULES_MIN_SIGNIFICANT_SLOT: &str = "\0quench:intl-plural-rules-minimum-significant";
-const PLURAL_RULES_MAX_SIGNIFICANT_SLOT: &str = "\0quench:intl-plural-rules-maximum-significant";
-const PLURAL_RULES_ROUNDING_INCREMENT_SLOT: &str = "\0quench:intl-plural-rules-rounding-increment";
-const PLURAL_RULES_ROUNDING_MODE_SLOT: &str = "\0quench:intl-plural-rules-rounding-mode";
-const PLURAL_RULES_ROUNDING_PRIORITY_SLOT: &str = "\0quench:intl-plural-rules-rounding-priority";
-const PLURAL_RULES_TRAILING_ZERO_SLOT: &str = "\0quench:intl-plural-rules-trailing-zero";
 const DEFAULT_MINIMUM_INTEGER_DIGITS: usize = 1;
 const MAXIMUM_INTEGER_DIGITS: usize = 21;
 const DEFAULT_MINIMUM_FRACTION_DIGITS: usize = 0;
@@ -162,12 +149,12 @@ impl Vm {
         locale: &str,
         options: &PluralRulesOptions,
     ) -> Result<(), JsError> {
-        self.set_hidden_string(instance, PLURAL_RULES_LOCALE_SLOT, locale)?;
-        self.set_hidden_string(instance, PLURAL_RULES_TYPE_SLOT, options.rule_type.name())?;
-        self.set_hidden_string(instance, PLURAL_RULES_NOTATION_SLOT, options.notation.name())?;
+        self.set_hidden_string(instance, HiddenSlot::PluralRulesLocale, locale)?;
+        self.set_hidden_string(instance, HiddenSlot::PluralRulesType, options.rule_type.name())?;
+        self.set_hidden_string(instance, HiddenSlot::PluralRulesNotation, options.notation.name())?;
         self.set_hidden_string(
             instance,
-            PLURAL_RULES_COMPACT_DISPLAY_SLOT,
+            HiddenSlot::PluralRulesCompactDisplay,
             options.compact_display.map_or("", PluralCompactDisplay::name),
         )
     }
@@ -179,19 +166,19 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (slot, value) in [
             (
-                PLURAL_RULES_MIN_INTEGER_SLOT,
+                HiddenSlot::PluralRulesMinInteger,
                 options.minimum_integer_digits,
             ),
             (
-                PLURAL_RULES_MIN_FRACTION_SLOT,
+                HiddenSlot::PluralRulesMinFraction,
                 options.minimum_fraction_digits,
             ),
             (
-                PLURAL_RULES_MAX_FRACTION_SLOT,
+                HiddenSlot::PluralRulesMaxFraction,
                 options.maximum_fraction_digits,
             ),
             (
-                PLURAL_RULES_ROUNDING_INCREMENT_SLOT,
+                HiddenSlot::PluralRulesRoundingIncrement,
                 options.rounding_increment,
             ),
         ] {
@@ -207,11 +194,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (slot, value) in [
             (
-                PLURAL_RULES_MIN_SIGNIFICANT_SLOT,
+                HiddenSlot::PluralRulesMinSignificant,
                 options.minimum_significant_digits,
             ),
             (
-                PLURAL_RULES_MAX_SIGNIFICANT_SLOT,
+                HiddenSlot::PluralRulesMaxSignificant,
                 options.maximum_significant_digits,
             ),
         ] {
@@ -229,17 +216,17 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_hidden_string(
             instance,
-            PLURAL_RULES_ROUNDING_MODE_SLOT,
+            HiddenSlot::PluralRulesRoundingMode,
             options.rounding_mode.name(),
         )?;
         self.set_hidden_string(
             instance,
-            PLURAL_RULES_ROUNDING_PRIORITY_SLOT,
+            HiddenSlot::PluralRulesRoundingPriority,
             options.rounding_priority.name(),
         )?;
         self.set_hidden_string(
             instance,
-            PLURAL_RULES_TRAILING_ZERO_SLOT,
+            HiddenSlot::PluralRulesTrailingZero,
             options.trailing_zero_display.name(),
         )
     }
@@ -248,9 +235,9 @@ impl Vm {
         if !number.is_finite() {
             return number.to_string();
         }
-        let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT).unwrap_or(PluralNotation::Standard);
+        let notation = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesNotation).unwrap_or(PluralNotation::Standard);
         let maximum_significant = self
-            .hidden_value(this, PLURAL_RULES_MAX_SIGNIFICANT_SLOT)
+            .hidden_value(this, HiddenSlot::PluralRulesMaxSignificant)
             .and_then(Value::as_number)
             .map(|value| value as usize)
             .or_else(|| {
@@ -276,7 +263,7 @@ impl Vm {
             number.abs().log10().floor() as i32
         };
         let precision = maximum_significant as i32 - exponent - 1;
-        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT).unwrap_or(RoundingMode::HalfExpand);
+        let mode = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesRoundingMode).unwrap_or(RoundingMode::HalfExpand);
         let rounded = crate::intl_number::round_number_at_precision(
             number,
             precision,
@@ -285,7 +272,7 @@ impl Vm {
             number.is_sign_negative(),
         );
         let minimum_significant = self
-            .hidden_value(this, PLURAL_RULES_MIN_SIGNIFICANT_SLOT)
+            .hidden_value(this, HiddenSlot::PluralRulesMinSignificant)
             .and_then(Value::as_number)
             .map_or(MINIMUM_SIGNIFICANT_DIGITS, |value| value as usize);
         if minimum_significant <= 1 {
@@ -303,7 +290,7 @@ impl Vm {
         minimum_significant: usize,
         exponent: i32,
     ) -> usize {
-        if crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT).unwrap_or(PluralTrailingZeroDisplay::Auto)
+        if crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesTrailingZero).unwrap_or(PluralTrailingZeroDisplay::Auto)
             == PluralTrailingZeroDisplay::StripIfInteger
             && rounded.fract() == 0.0
         {
@@ -317,12 +304,12 @@ impl Vm {
     fn round_fraction_digits(&self, this: Value, number: f64) -> String {
         let max_fraction = self.plural_rules_slot_number(
             this,
-            PLURAL_RULES_MAX_FRACTION_SLOT,
+            HiddenSlot::PluralRulesMaxFraction,
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
         let increment =
-            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
-        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT).unwrap_or(RoundingMode::HalfExpand);
+            self.plural_rules_slot_number(this, HiddenSlot::PluralRulesRoundingIncrement, 1);
+        let mode = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesRoundingMode).unwrap_or(RoundingMode::HalfExpand);
         let rounded = crate::intl_number::round_number_at_precision(
             number,
             max_fraction as i32,
@@ -332,7 +319,7 @@ impl Vm {
         );
         let min_fraction = self.plural_rules_slot_number(
             this,
-            PLURAL_RULES_MIN_FRACTION_SLOT,
+            HiddenSlot::PluralRulesMinFraction,
             DEFAULT_MINIMUM_FRACTION_DIGITS,
         );
         format!("{:.*}", min_fraction.min(max_fraction), rounded)
@@ -344,13 +331,13 @@ impl Vm {
         this: Value,
     ) -> Result<(String, PluralType), JsError> {
         let locale = self
-            .hidden_string(this, PLURAL_RULES_LOCALE_SLOT)
+            .hidden_string(this, HiddenSlot::PluralRulesLocale)
             .ok_or_else(|| self.type_error(p, "incompatible Intl.PluralRules receiver".into()))?;
-        let rule_type = crate::intl_number::hidden_option(self, this, PLURAL_RULES_TYPE_SLOT).unwrap_or(PluralType::Cardinal);
+        let rule_type = crate::intl_number::hidden_option(self, this, HiddenSlot::PluralRulesType).unwrap_or(PluralType::Cardinal);
         Ok((locale, rule_type))
     }
 
-    fn plural_rules_slot_number(&self, this: Value, slot: &str, default: usize) -> usize {
+    fn plural_rules_slot_number(&self, this: Value, slot: HiddenSlot, default: usize) -> usize {
         self.hidden_value(this, slot)
             .and_then(|value| value.as_number())
             .filter(|value| value.is_finite() && *value >= 0.0)

@@ -122,7 +122,7 @@ fn continuation_attempt(
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
         LoopContinuation::Safepoint => {
-            LoopAttempt::leave(safepoint_at(site.rows.effect.resume(record, header), header, Slot::unset()))
+            LoopAttempt::leave(safepoint_at(record, Slot::unset(), header, site.rows.effect))
         }
         LoopContinuation::Exit(exit) => {
             exit_attempt_of(cx, r, (record, header), (site, region, entry), exit)

@@ -30,6 +30,7 @@
 use super::*;
 use super::property_definition::DefinitionKey;
 use crate::api::DescriptorFields;
+use quench_stack::lazy::{Block, Holds, Phase, demand_held};
 
 mod definition;
 mod group_state;
@@ -117,7 +118,7 @@ impl<'a> LazyGroupRow<'a> {
         slots[..MemberSlot::COUNT].copy_from_slice(&self.first.slots(Value::UNDEFINED));
         slots[GroupSlot::Holder as usize] = holder;
         slots[GroupSlot::Initializer as usize] = initializer;
-        slots[GroupSlot::State as usize] = GroupState::Pending.value();
+        slots[GroupSlot::State as usize] = phase_value(Phase::Cold);
         slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
         slots[GroupSlot::MaterializesOnWrite as usize] =
             Value::boolean(self.first.redefined || self.rest.iter().any(|member| member.redefined));
@@ -132,26 +133,52 @@ impl<'a> LazyGroupRow<'a> {
     }
 }
 
-/// A group's lifecycle: the initializer runs at most once.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum GroupState {
-    Pending,
-    Running,
-    Done,
+/// A group is one lazy block (`quench_stack::lazy::Block`): its source is the group's
+/// environment, its initializer runs on the first demand, and its phase lives in the group's
+/// `State` slot, which the collector traces and a snapshot keeps (`Holds`).
+pub(in crate::vm) struct GuestGroup;
+
+impl Block for GuestGroup {
+    type Source = Value;
+    type Ready = ();
+    type Ctx<'c> = (&'c mut Vm, &'c ResidualProgram);
+    type Error = JsError;
+
+    fn materialize(group: &Value, (vm, p): Self::Ctx<'_>) -> Result<(), JsError> {
+        vm.build_lazy_group(p, *group)
+    }
 }
 
-impl GroupState {
-    fn value(self) -> Value {
-        Value::number(f64::from(self as u8))
+/// The guest heap as the store of its groups' phases.
+struct GroupStore<'a> {
+    vm: &'a mut Vm,
+    program: &'a ResidualProgram,
+}
+
+impl Holds<GuestGroup> for GroupStore<'_> {
+    fn phase(&self, group: &Value) -> Phase {
+        self.vm.lazy_group_state(*group)
     }
 
-    fn of(value: Value) -> Self {
-        match value.as_number() {
-            Some(state) if state == f64::from(Self::Pending as u8) => Self::Pending,
-            Some(state) if state == f64::from(Self::Running as u8) => Self::Running,
-            _ => Self::Done,
-        }
+    fn set_phase(&mut self, group: &Value, phase: Phase) {
+        self.vm.set_lazy_group_state(*group, phase);
+    }
+
+    fn ctx(&mut self) -> (&mut Vm, &ResidualProgram) {
+        (&mut *self.vm, self.program)
+    }
+}
+
+/// A phase as its group's `State` slot keeps it: its `repr(u8)` discriminant.
+fn phase_value(phase: Phase) -> Value {
+    Value::number(f64::from(phase as u8))
+}
+
+fn phase_of(value: Value) -> Phase {
+    match value.as_number() {
+        Some(state) if state == f64::from(Phase::Cold as u8) => Phase::Cold,
+        Some(state) if state == f64::from(Phase::Materializing as u8) => Phase::Materializing,
+        _ => Phase::Ready,
     }
 }
 

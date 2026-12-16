@@ -66,7 +66,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
-    scalars: quiet::Scalars,
+    proofs: quiet::Proofs,
     fresh: Vec<Option<fresh::Fresh>>,
     updates: Vec<Option<method::Update>>,
     fixed: Vec<(usize, Slot)>,
@@ -77,6 +77,8 @@ pub struct Calls {
     /// The kinds of what each function throws out of itself (`Solved::exits`), joined with `abrupt`.
     pub(super) abrupt_kinds: Vec<Caught>,
     pub(super) counts: Vec<Count>,
+    /// The joined second result of each function's returns (`Solved::extra_result`), read by `TakeFirst` rows.
+    pub(super) extra_results: Vec<Slot>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
     normal: Vec<Option<StoredFacts>>,
     rounds: crate::dataflow::Widening<usize>,
@@ -101,7 +103,7 @@ impl Calls {
     #[cold]
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
-            scalars: Default::default(),
+            proofs: Default::default(),
             fixed: Vec::new(),
             updates: vec![None; functions],
             fresh: (0..functions).map(|_| None).collect(),
@@ -110,6 +112,7 @@ impl Calls {
             abrupt: vec![Slot::UNSET; functions],
             abrupt_kinds: vec![Caught::NONE; functions],
             counts: vec![Count::Pending; functions],
+            extra_results: vec![Slot::UNSET; functions],
             normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
             callers: vec![Vec::new(); functions],
@@ -186,6 +189,7 @@ impl Calls {
         self.abrupt.push(Slot::UNSET);
         self.abrupt_kinds.push(Caught::NONE);
         self.counts.push(Count::Pending);
+        self.extra_results.push(Slot::UNSET);
         self.normal.push(None);
         self.callers.push(Vec::new());
         self.extras.push(Slot::UNSET);
@@ -259,18 +263,22 @@ impl Calls {
             solved.returned = slot;
             solved.exits = super::exits::Exits::of(slot, Slot::UNSET, Caught::NONE);
         }
-        stage.leak([solved.returned]);
+        stage.leak([solved.returned, solved.extra_result]);
         let before = self.returned[index];
+        let extra_before = self.extra_results[index];
         let mut joined = before.join(stage, solved.returned);
+        let mut extra = extra_before.join(stage, solved.extra_result);
         let count = self.counts[index].join(solved.count);
-        if joined == before && count == self.counts[index] {
+        if joined == before && extra == extra_before && count == self.counts[index] {
             return;
         }
         self.counts[index] = count;
-        if joined != before && self.rounds.visit(index) {
+        if (joined != before || extra != extra_before) && self.rounds.visit(index) {
             joined = joined.widened(before);
+            extra = extra.widened(extra_before);
         }
         self.returned[index] = joined;
+        self.extra_results[index] = extra;
         self.wake_callers(index);
     }
 

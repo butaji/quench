@@ -164,19 +164,21 @@ pub fn stencil(name: &str) -> Option<Stencil> {
 pub type Memo<K> =
     SharedLazy<Fresh<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>>;
 
-/// The stencil memoized under `key` in `memo`, built by `build` on the key's first use; a build that
-/// fails is an error, and the next use builds again.
+/// The stencil of `key` in `memo`, built on the key's first use from the library name `name_of` gives it;
+/// a name the library lacks is an error, and the next use builds again.
 pub fn memoized<K: std::hash::Hash + Eq + Copy>(
     memo: &'static Memo<K>,
     key: K,
-    build: impl FnOnce() -> Result<Stencil, String>,
+    name_of: impl FnOnce(K) -> Result<String, String>,
 ) -> Result<&'static Stencil, String> {
-    let key = (uses_v3(), key);
+    let key_in_library = (uses_v3(), key);
     let mut table = memo.get(()).lock().map_err(|e| e.to_string())?;
-    if let Some(&found) = table.get(&key) {
+    if let Some(&found) = table.get(&key_in_library) {
         return Ok(found);
     }
-    let stencil: &'static Stencil = Box::leak(Box::new(build()?));
-    table.insert(key, stencil);
+    let name = name_of(key)?;
+    let stencil = stencil(&name).ok_or_else(|| format!("no stencil row {name}"))?;
+    let stencil: &'static Stencil = Box::leak(Box::new(stencil));
+    table.insert(key_in_library, stencil);
     Ok(stencil)
 }

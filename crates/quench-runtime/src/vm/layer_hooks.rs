@@ -110,41 +110,58 @@ macro_rules! layer_hooks {
     (@type unsafe ($($ty:ty),*) $ret:ty) => { unsafe fn($($ty),*) -> $ret };
 }
 
-/// The Intl and Temporal entries, called through the layer the binary installs
-/// (`install_intl`), so an image whose program cannot reach Intl or Temporal links none of the
-/// layer: an entry it never installed throws.
-macro_rules! intl_hooks {
-    ($($(#[$meta:meta])* fn $name:ident => $symbol:ident($vm:ident: $vm_ty:ty, $p:ident: $p_ty:ty $(, $arg:ident: $ty:ty)* $(,)?) -> Result<$ok:ty, JsError>;)*) => {
+/// Every Intl and Temporal entry, once. Each site expands it with its own callback: the core's
+/// forwarders and link-time symbols (`intl_forwarders`), the layer's definitions
+/// (`quench-runtime-intl`), and the no-Intl stubs (`quench-layers`). An entry takes the VM and the
+/// program first, and answers a `JsError` result. The layer's definition calls the `Vm` method of
+/// the same name.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! for_each_intl_hook {
+    ($callback:ident) => {
+        $callback! {
+            /// The Intl and Temporal natives of `TABLE_ROUTES`.
+            fn intl_temporal_call(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, native: $crate::library_surface::Native, this: $crate::Value, args: &[$crate::Value]) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_intl_temporal_call;
+            /// The Intl and Temporal constructors of `construct_native_with_new_target`.
+            fn intl_temporal_construct(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, native: $crate::library_surface::Native, args: &[$crate::Value], new_target: $crate::Value) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_intl_temporal_construct;
+            /// `Number.prototype.toLocaleString` and `BigInt.prototype.toLocaleString` with Intl.
+            fn intl_format_primitive(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, value: $crate::Value, args: &[$crate::Value]) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_intl_format_primitive;
+            /// Installs `Intl` on a realm's global object.
+            fn install_intl_for_realm(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, global: $crate::Value, object_prototype: $crate::Value) -> Result<(), $crate::vm::error::JsError> => quench_layer_install_intl_for_realm;
+            /// `Date.prototype.toLocale*String`.
+            fn intl_date_to_locale_string(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, native: $crate::library_surface::Native, this: $crate::Value, args: &[$crate::Value]) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_intl_date_to_locale_string;
+            /// The realm's `Temporal.Instant` constructor.
+            fn temporal_instant_constructor(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_temporal_instant_constructor;
+            /// A `Temporal.Instant` at `epoch` nanoseconds.
+            fn make_temporal_instant(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, epoch: i128, new_target: $crate::Value) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_make_temporal_instant;
+            /// CanonicalizeLocaleList.
+            fn canonical_locale_list(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, locales: Option<$crate::Value>) -> Result<Vec<String>, $crate::vm::error::JsError> => quench_layer_canonical_locale_list;
+            /// The collation `String.prototype.localeCompare` compares with.
+            fn locale_compare_collation(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, locales: $crate::Value, options: $crate::Value) -> Result<std::rc::Rc<$crate::vm::intl_core::Collation>, $crate::vm::error::JsError> => quench_layer_locale_compare_collation;
+            /// `%SegmentIteratorPrototype%.next`.
+            fn intl_segment_iterator_next(vm: &mut $crate::vm::Vm, p: &$crate::bytecode::ResidualProgram, iterator: $crate::Value) -> Result<$crate::Value, $crate::vm::error::JsError> => quench_layer_intl_segment_iterator_next;
+        }
+    };
+}
+
+/// The link-time symbols of the Intl and Temporal entries, and the core's forwarders to them.
+/// The layer defines each symbol; a binary without the layer links the no-Intl stubs.
+macro_rules! intl_forwarders {
+    ($($(#[$meta:meta])* fn $name:ident($vm:ident: $vm_ty:ty, $p:ident: $p_ty:ty $(, $arg:ident: $ty:ty)*) -> Result<$ok:ty, $err:ty> => $symbol:ident;)*) => {
         unsafe extern "Rust" {
-            $(safe fn $symbol($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, JsError>;)*
-        }
-        /// The layer's entries, by name.
-        struct IntlLayer {
-            $($name: fn($vm_ty, $p_ty $(, $ty)*) -> Result<$ok, JsError>,)*
-        }
-        static INTL: std::sync::OnceLock<IntlLayer> = std::sync::OnceLock::new();
-        /// Links the Intl and Temporal layer into this binary and makes its entries callable;
-        /// the first installation holds.
-        pub fn install_intl() {
-            INTL.get_or_init(|| IntlLayer { $($name: $symbol,)* });
+            $(safe fn $symbol($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, $err>;)*
         }
         $(
             $(#[$meta])*
             #[inline]
-            pub fn $name($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, JsError> {
-                match INTL.get() {
-                    Some(layer) => (layer.$name)($vm, $p $(, $arg)*),
-                    None => Err($vm.expected_error($p, Expected::IntlAndTemporalAreNotLinkedIntoThisImage)),
-                }
+            pub fn $name($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, $err> {
+                $symbol($vm, $p $(, $arg)*)
             }
         )*
-        /// The type of each Intl entry, which its definition is checked against.
-        pub mod intl_signatures {
-            use super::*;
-            $(#[allow(non_camel_case_types)] pub type $name = fn($vm_ty, $p_ty $(, $ty)*) -> Result<$ok, JsError>;)*
-        }
     };
 }
+
+crate::for_each_intl_hook!(intl_forwarders);
 
 layer_hooks! {
     /// Installs the JIT's compile routes (the engine's `jit_routes`) and every lane handler, as
@@ -166,27 +183,4 @@ layer_hooks! {
     /// `image` must be the aligned entry-table symbol for this exact program, emitted by this
     /// build's object linker; its code, image file and records must live for the process's lifetime.
     unsafe fn native_from_linked_image => quench_engine_native_from_linked_image(program: ResidualProgram, image: *const u8) -> Result<engine_types::NativeJsProgram, String>;
-}
-
-intl_hooks! {
-    /// The Intl and Temporal natives of `TABLE_ROUTES`.
-    fn intl_temporal_call => quench_layer_intl_temporal_call(vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError>;
-    /// The Intl and Temporal constructors of `construct_native_with_new_target`.
-    fn intl_temporal_construct => quench_layer_intl_temporal_construct(vm: &mut Vm, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value) -> Result<Value, JsError>;
-    /// `Number.prototype.toLocaleString` and `BigInt.prototype.toLocaleString` with Intl.
-    fn intl_format_primitive => quench_layer_intl_format_primitive(vm: &mut Vm, p: &ResidualProgram, value: Value, args: &[Value]) -> Result<Value, JsError>;
-    /// Installs `Intl` on a realm's global object.
-    fn install_intl_for_realm => quench_layer_install_intl_for_realm(vm: &mut Vm, p: &ResidualProgram, global: Value, object_prototype: Value) -> Result<(), JsError>;
-    /// `Date.prototype.toLocale*String`.
-    fn date_to_locale_string => quench_layer_date_to_locale_string(vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError>;
-    /// The realm's `Temporal.Instant` constructor.
-    fn temporal_instant_constructor => quench_layer_temporal_instant_constructor(vm: &mut Vm, p: &ResidualProgram) -> Result<Value, JsError>;
-    /// A `Temporal.Instant` at `epoch` nanoseconds.
-    fn make_temporal_instant => quench_layer_make_temporal_instant(vm: &mut Vm, p: &ResidualProgram, epoch: i128, new_target: Value) -> Result<Value, JsError>;
-    /// CanonicalizeLocaleList.
-    fn canonical_locale_list => quench_layer_canonical_locale_list(vm: &mut Vm, p: &ResidualProgram, locales: Option<Value>) -> Result<Vec<String>, JsError>;
-    /// The collation `String.prototype.localeCompare` compares with.
-    fn locale_compare_collation => quench_layer_locale_compare_collation(vm: &mut Vm, p: &ResidualProgram, locales: Value, options: Value) -> Result<std::rc::Rc<intl_core::Collation>, JsError>;
-    /// `%SegmentIteratorPrototype%.next`.
-    fn intl_segment_iterator_next => quench_layer_intl_segment_iterator_next(vm: &mut Vm, p: &ResidualProgram, iterator: Value) -> Result<Value, JsError>;
 }

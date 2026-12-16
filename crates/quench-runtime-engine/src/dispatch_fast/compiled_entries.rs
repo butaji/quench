@@ -15,25 +15,41 @@ pub(crate) fn leaf_body_of(
 const _: [fn(&Function, &ResidualProgram, &dyn Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm>; 2] =
     [leaf_body_of, crate::compiled::lane_interface::leaf_body_of];
 
-/// `native_frames::in_innermost_frame` with the helper as a trait object.
+/// `native_frames::in_innermost_frame` with the helper as a monomorphic function and its state as a pointer.
 #[unsafe(export_name = "quench_lane_in_innermost_frame_of")]
-pub(crate) fn in_innermost_frame_of(cx: *mut LaneContext, helper: &mut dyn FnMut() -> u64) -> u64 {
-    native_frames::in_innermost_frame(cx, helper)
+pub(crate) fn in_innermost_frame_of(
+    cx: *mut LaneContext,
+    helper: unsafe fn(*mut ()) -> u64,
+    data: *mut (),
+) -> u64 {
+    // SAFETY: `data` is the state `helper` takes, as the lane's caller made it.
+    native_frames::in_innermost_frame(cx, || unsafe { helper(data) })
 }
-const _: [fn(*mut LaneContext, &mut dyn FnMut() -> u64) -> u64; 2] =
-    [in_innermost_frame_of, crate::compiled::lane_interface::in_innermost_frame_of];
+const _: [fn(*mut LaneContext, unsafe fn(*mut ()) -> u64, *mut ()) -> u64; 2] = [
+    in_innermost_frame_of,
+    crate::compiled::lane_interface::in_innermost_frame_of,
+];
 
-/// `in_place_in_lane` with a Value-making operation as a trait object.
+/// `in_place_in_lane` with a Value-making operation as a monomorphic function and its state as a pointer.
 #[unsafe(export_name = "quench_lane_in_place_value_in_lane")]
 pub(crate) fn in_place_value_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
-    operation: &mut dyn FnMut(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
+    operation: unsafe fn(*mut (), &mut Vm, &ResidualProgram) -> Result<Value, JsError>,
+    data: *mut (),
 ) -> Option<Value> {
-    in_place_in_lane(cx, ip, operation)
+    // SAFETY: `data` is the state `operation` takes, as the lane's caller made it.
+    in_place_in_lane(cx, ip, |vm, code| unsafe { operation(data, vm, code) })
 }
-const _: [fn(*mut LaneContext, Ip, &mut dyn FnMut(&mut Vm, &ResidualProgram) -> Result<Value, JsError>) -> Option<Value>; 2] =
-    [in_place_value_in_lane, crate::compiled::lane_interface::in_place_value_in_lane];
+const _: [fn(
+    *mut LaneContext,
+    Ip,
+    unsafe fn(*mut (), &mut Vm, &ResidualProgram) -> Result<Value, JsError>,
+    *mut (),
+) -> Option<Value>; 2] = [
+    in_place_value_in_lane,
+    crate::compiled::lane_interface::in_place_value_in_lane,
+];
 
 /// `Vm::resolve_script_call_target`: resolve and cache `callee` as a lane call target.
 #[unsafe(export_name = "quench_lane_resolve_script_call_target")]

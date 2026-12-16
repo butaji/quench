@@ -28,7 +28,8 @@ native_family! {
 
 #[quench_macros::ext(IntlConstructorVm)]
 impl Vm {
-    /// The Intl and Temporal constructor a native names.
+    /// The Intl and Temporal constructor a native names, each run with the `new.target` it was
+    /// called with: one match over every constructor row.
     fn intl_constructor(
         &mut self,
         p: &ResidualProgram,
@@ -50,19 +51,6 @@ impl Vm {
             ConstructorNative::IntlDisplayNames => {
                 self.intl_display_names_construct(p, args, new_target)
             }
-            _ => self.intl_constructor_more(p, call, args, new_target),
-        }
-    }
-
-    /// The Intl constructors past the first five, which the Temporal ones follow.
-    fn intl_constructor_more(
-        &mut self,
-        p: &ResidualProgram,
-        call: ConstructorNative,
-        args: &[Value],
-        new_target: Value,
-    ) -> Result<Value, JsError> {
-        match call {
             ConstructorNative::IntlDurationFormat => {
                 self.intl_duration_format_construct(p, args, new_target)
             }
@@ -74,19 +62,6 @@ impl Vm {
                 self.intl_relative_time_format_construct(p, args, new_target)
             }
             ConstructorNative::IntlSegmenter => self.intl_segmenter_construct(p, args, new_target),
-            _ => self.temporal_constructor(p, call, args, new_target),
-        }
-    }
-
-    /// The Temporal constructors, each run with the `new.target` it was called with.
-    fn temporal_constructor(
-        &mut self,
-        p: &ResidualProgram,
-        call: ConstructorNative,
-        args: &[Value],
-        new_target: Value,
-    ) -> Result<Value, JsError> {
-        match call {
             ConstructorNative::TemporalDuration => self.temporal_duration_construct(p, args),
             ConstructorNative::TemporalPlainTime => self.temporal_plain_time_construct(p, args),
             ConstructorNative::TemporalPlainDate => {
@@ -107,7 +82,6 @@ impl Vm {
             ConstructorNative::TemporalInstant => {
                 self.temporal_instant_construct(p, args, new_target)
             }
-            _ => unreachable!("the Intl constructors route their natives before this one"),
         }
     }
 }

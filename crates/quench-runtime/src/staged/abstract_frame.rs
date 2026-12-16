@@ -131,7 +131,7 @@ pub enum AbstractControl {
 
 mod effects;
 pub(super) use effects::NormalResults;
-pub use effects::{Access, Effect, LiteralChoice, TextPart};
+pub use effects::{Access, Effect, LiteralChoice, Raised, TextPart};
 pub use super::abstract_arith::text_word;
 
 /// The abstract register file of one activation, and what the running row proved for its edges.
@@ -380,6 +380,9 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Fram
         if written != slot {
             self.slots[at] = written;
         }
+    }
+    fn discard_scratch(&mut self, stage: &mut T, register: Register) {
+        self.write(stage, register, Slot::UNSET.value, Slot::UNSET.ty);
     }
     fn move_register(&mut self, stage: &mut T, to: Register, from: Register) -> AbstractValue {
         let stage = stage.abstract_half();

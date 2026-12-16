@@ -6,7 +6,7 @@ use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
 use crate::staged::abstract_frame::{Access, Registers, Snapshot};
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_keys::ANY_KEY;
-use crate::staged::abstract_objects::Position;
+use crate::staged::abstract_objects::{ELEMENTS, Position};
 use crate::staged::abstract_stage::Site;
 
 mod path;
@@ -62,13 +62,30 @@ impl Store {
         Some(Self { pc, site, cell: Cell::Named(atom), receiver, value })
     }
 
+    /// A singleton numeric key can already have been refined into a field.
+    /// Recheck that refinement against the current shape before forwarding.
+    fn element(stage: &Abstract, row: &Snapshot, index: i32) -> Option<(Site, Option<Slot>)> {
+        match row.effect? {
+            Effect::Element { base, write, .. } => Some((views::single(stage, base)?, write)),
+            Effect::Field { base, atom: ELEMENTS, access } => {
+                let site = views::single(stage, base)?;
+                if stage.single_element(site)? != i64::from(index) { return None }
+                let write = match access {
+                    Access::Store(src) => Some(*row.slots.get(src.index())?),
+                    Access::Read(..) => None,
+                };
+                Some((site, write))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let Effect::Element { base, write: Some(value), .. } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
         if !stage.closed() || stage.escaped() { return None }
+        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
+        let (site, Some(value)) = Self::element(stage, row, index)? else { return None };
         stage.plain_indexed_literal(site)?;
         super::fresh::exact_int(value)?;
-        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })
     }
 
@@ -115,26 +132,15 @@ impl Store {
 
     /// The first observable receiver read selects the last reaching definition.
     /// Both selection and retirement stop at the same alias and control barriers.
-    pub(super) fn first_field(stage: &Abstract, source: &super::Body<'_>, body: &super::Solved, pc: usize, receiver: Register) -> Option<Atom> {
-        Self::first_use(stage, source, body, pc, receiver, |_, _, row| {
-            let Effect::Field { atom, access: Access::Read(..), .. } = row.effect? else { return None };
-            Some(atom)
-        })
-    }
-
-    pub(super) fn consumer(&self, stage: &Abstract, source: &super::Body<'_>, body: &super::Solved) -> Option<usize> {
-        Self::first_use(stage, source, body, self.pc, self.receiver, |pc, ins, row| {
-            self.matches(stage, ins, row).map(|_| pc)
-        })
-    }
-
-    fn first_use<T>(stage: &Abstract, source: &super::Body<'_>, body: &super::Solved, start: usize,
-        receiver: Register, select: impl Fn(usize, WideInstruction, &Snapshot) -> Option<T>) -> Option<T> {
+    pub(super) fn first_field(stage: &Abstract, source: &Body<'_>, body: &Solved, start: usize,
+        receiver: Register, site: Site) -> Option<(usize, Atom)> {
         for pc in start + 1..source.code.len() {
             if body.leaders.contains(pc) { return None }
             let row = body.before[pc].as_ref()?;
             let ins = source.code[pc];
-            if let Some(result) = select(pc, ins, row) { return Some(result) }
+            if let Some((atom, _)) = Self::receiver_read(stage, ins, row, receiver, site) {
+                return Some((pc, atom))
+            }
             if ins.op() == Op::Move || !Self::preserves(receiver, stage, ins, row) { return None }
         }
         None
@@ -142,16 +148,22 @@ impl Store {
 
     pub(super) fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         if let Cell::Indexed(index) = self.cell {
-            let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-            if ins.op() != Op::GetIndex
-                || views::single(stage, base)? != self.site { return None }
+            if ins.op() != Op::GetIndex { return None }
+            let (site, None) = Self::element(stage, row, index)? else { return None };
+            if site != self.site { return None }
             let key = row.slots[ins.operand_c().register_index()?.index()];
             return (super::fresh::exact_int(key)?.as_int()? == index).then_some(ins.register_a());
         }
+        let (atom, dst) = Self::receiver_read(stage, ins, row, self.receiver, self.site)?;
+        (self.cell == Cell::Named(atom)).then_some(dst)
+    }
+
+    fn receiver_read(stage: &Abstract, ins: WideInstruction, row: &Snapshot, receiver: Register, site: Site)
+        -> Option<(Atom, Register)> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let FieldLookup::Atom { base: field, .. } = ins.field_lookup()? else { return None };
-        (ins.op() == Op::GetField && field.register_index()? == self.receiver && self.cell == Cell::Named(atom)
-            && views::single(stage, base)? == self.site).then_some(dst)
+        (ins.op() == Op::GetField && field.register_index()? == receiver
+            && views::single(stage, base)? == site).then_some((atom, dst))
     }
 
     #[cold]
@@ -163,10 +175,14 @@ impl Store {
     pub(super) fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.written_registers().any(|r| r == receiver) { return false }
         match (ins.op(), row.effect) {
+            (Op::LoadName, None) => stage.closed() && !stage.escaped(),
             (Op::LoadConst | Op::Move, None)
             | (Op::LoadEnvLocal | Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
-            (Op::GetField, Some(Effect::Field { base, access: Access::Read(..), .. })) =>
-                matches!(stage.host_value(base), Some(HostObject::Globals)),
+            (Op::GetField, Some(Effect::Field { base, atom, access: Access::Read(..) })) =>
+                views::single(stage, base).is_some_and(|site| {
+                    matches!(stage.host(site), Some(HostObject::Globals | HostObject::Console))
+                        && stage.unmodified_field(site, atom).is_some()
+                }),
             _ => false,
         }
     }

@@ -207,7 +207,7 @@ fn a_protected_failure_only_returns_through_its_handler() {
         .flatten()
         .find(|body| body.source == 1)
         .unwrap();
-    assert!(effects(fail).any(|row| matches!(row, Effect::Abrupt)));
+    assert!(effects(fail).any(|row| matches!(row, Effect::Abrupt(_))));
     assert_eq!(fail.count, Count::Pending);
     assert_eq!(fail.returned, Slot::UNSET);
 }
@@ -533,6 +533,24 @@ fn nil_initializer_requires_a_terminal_miss() {
 }
 
 #[test]
+fn bounded_loop_drops_only_unused_window_facts() {
+    use quench_runtime::{bytecode::Op, staged::LoopWindow};
+    for (bounds, bounded) in [("1,n", true), ("1.5,n,0.5", false)] {
+        let source = format!("local n=arg[1] and 18000 or 0 local t=0 for i={bounds} do t=t+1 end print(t)");
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let (pc, prep) = program.function(0).instructions().enumerate()
+            .find(|(_, ins)| ins.op() == Op::CountedLoopPrep).unwrap();
+        let window = LoopWindow::from_base(prep.register_a());
+        let bodies = project(&source);
+        let row = bodies[0].as_ref().unwrap().before[pc + 1].as_ref().unwrap();
+        assert_ne!(row.slots[window.counter().index()], Slot::UNSET);
+        for reg in [window.remaining(), window.mode()] {
+            assert_eq!(row.slots[reg.index()] == Slot::UNSET, bounded, "{source}");
+        }
+    }
+}
+
+#[test]
 fn guarded_counted_sum_includes_skipped_steps() {
     for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
         let source = format!(
@@ -675,6 +693,37 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace(read, &format!("print(1) {read}")), true);
     check_increment_source(changed.replace(read, &format!("self.storage.n = 3 {read}")), true);
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
+}
+
+#[test]
+fn independent_callee_lookup_preserves_the_receiver_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("print(v.last_idx", "v.last_idx = 9 print(v.last_idx"), true);
+}
+
+#[test]
+fn allocation_helper_preserves_only_private_increment() {
+    for src in [
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua"),
+    ] {
+        check_private_increment(src);
+        let noisy = src.replace("return t", "print(1) return t").replace("last_idx + 1", "last_idx + 5");
+        check_increment_source(noisy, true);
+    }
+}
+
+#[test]
+fn indexed_write_requires_the_fresh_returned_child() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua");
+    let read = src.replace("v.last_idx", "v.storage[1]");
+    check_push(&read, true);
+    check_push(&read.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&read.replace("] = 7", "] = 7; self.storage = alloc_array(10)"), false);
+    let shared = read.replace("return t", "return shared");
+    check_push(&format!("local shared = {{n = 10}}\n{shared}"), false);
 }
 
 fn check_private_increment(lua: &str) {

@@ -214,11 +214,9 @@ fn cached_builtin_exports(
     context: &mut Context<'_>,
     parent: RootId,
     specifier: &str,
+    requested: Option<BuiltinModule>,
 ) -> Result<Option<RootId>, RootedError> {
-    if specifier.starts_with("node:")
-        || specifier.starts_with("internal/")
-        || requested_builtin(context, specifier).is_none()
-    {
+    if specifier.starts_with("node:") || specifier.starts_with("internal/") || requested.is_none() {
         return Ok(None);
     }
     match cached_entry(context, specifier)? {
@@ -266,8 +264,9 @@ fn builtin_module_exports(
 fn builtin_request_exports(
     context: &mut Context<'_>,
     specifier: &str,
+    requested: Option<BuiltinModule>,
 ) -> Result<Option<RootId>, RootedError> {
-    if specifier.starts_with("node:") && requested_builtin(context, specifier).is_none() {
+    if specifier.starts_with("node:") && requested.is_none() {
         return Err(unknown_builtin_error(context, specifier)?);
     }
     if specifier == "internal/bootstrap/realm" && internals_exposed(context) {
@@ -278,7 +277,7 @@ fn builtin_request_exports(
         )
         .map(Some);
     }
-    match requested_builtin(context, specifier) {
+    match requested {
         Some(module) => builtin_module_exports(context, module, specifier).map(Some),
         None => Ok(None),
     }
@@ -299,10 +298,11 @@ pub(super) fn require_for_module_inner(
     {
         return Ok(exports);
     }
-    if let Some(exports) = cached_builtin_exports(context, parent, &specifier)? {
+    let requested = requested_builtin(context, &specifier);
+    if let Some(exports) = cached_builtin_exports(context, parent, &specifier, requested)? {
         return Ok(exports);
     }
-    if let Some(exports) = builtin_request_exports(context, &specifier)? {
+    if let Some(exports) = builtin_request_exports(context, &specifier, requested)? {
         return Ok(exports);
     }
     let filename = resolve_filename(context, &specifier, parent)?;

@@ -8,3 +8,5 @@ pub const ERROR_RECORD: i32 = 0;
 pub const TEXT: i32 = 1;
 /// A Number, passed as its binary64 bits, which the uncaught line prints as `Uncaught` and its text.
 pub const NUMBER: i32 = 2;
+/// Nil, the value an `error()` with no argument raises, which the uncaught line prints as `nil`.
+pub const NIL: i32 = 3;

@@ -11,7 +11,7 @@ pub(in crate::staged::abstract_program) struct Update {
 
 impl Update {
     #[cold]
-    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, scalars: &quiet::Scalars) -> Option<Self> {
+    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, proofs: &quiet::Proofs) -> Option<Self> {
         Self::plain(program, body)?;
         let f = program.function(body.source as usize);
         let mut update = None;
@@ -20,13 +20,13 @@ impl Update {
             let row = body.before[pc].as_ref()?;
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
-                (Op::Return, None) => return Self::finish(stage, program, body, update?, element),
+                (Op::Return, None) => return Self::finish(stage, program, body, quiet, update?, element),
                 (Op::SetField | Op::SetThisFieldStrict, _) =>
                     update = Some(Self::store(stage, ins, row, element, update)?),
                 (Op::SetIndex, _) if element.is_none() =>
                     element = Some(Element::prove(stage, program, body, pc, ins, row)?),
                 (Op::GetField, _) => entry_check(stage, pc, ins, row, body, update.as_ref())?,
-                _ if scalars.admits(ins, row) || silent(stage, body, quiet, pc, ins, row) => {}
+                _ if proofs.admits(ins, row) || silent(stage, body, quiet, pc, ins, row) => {}
                 _ => return None,
             }
             if clobbers_receiver(stage, ins) { return None }
@@ -36,12 +36,12 @@ impl Update {
 
     /// Constructor ownership is checked against the producer at retirement.
     /// A method-local allocation must already be private on this exit.
-    fn finish(stage: &Abstract, program: &ResidualProgram, body: &Solved, mut update: Self, element: Option<Element>) -> Option<Self> {
+    fn finish(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &quiet::Quiet<'_>, mut update: Self, element: Option<Element>) -> Option<Self> {
         let Some(mut child) = element else { return Some(update) };
         if child.parent != update.site { return None }
         if let Some(object) = update.fields.get(child.field) {
             if views::single(stage, object)? != child.store.site { return None }
-            child.owned(stage, program, body)?;
+            child.assigned(stage, program, body, quiet)?;
             child.definition = super::leaf::Definition::Assigned(object);
         }
         update.element = Some(child);
@@ -113,13 +113,11 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
 }
 
 impl Update {
-    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
-        let (atom, value) = self.fields.single().or_else(|| {
-            let atom = Store::first_field(stage, source, body, pc, receiver)?;
-            Some((atom, self.fields.get(atom)?))
-        })?;
+    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<(Store, usize)> {
+        let (read, atom) = Store::first_field(stage, source, body, pc, receiver, self.site)?;
+        let value = self.fields.get(atom)?;
         // The parent load belongs to the indexed projection if its child is read.
         if self.element.is_some_and(|e| e.field == atom) { return None }
-        Some(Store::returned(pc, self.site, atom, receiver, value))
+        Some((Store::returned(pc, self.site, atom, receiver, value), read))
     }
 }

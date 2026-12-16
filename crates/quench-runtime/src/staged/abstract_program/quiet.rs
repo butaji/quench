@@ -10,7 +10,12 @@ use crate::staged::{NumberOperation, Operation, compare::Comparison};
 
 pub(super) struct Quiet<'a> {
     pub(super) context: DecodeContext<'a>,
-    builders: BitSet,
+    builders: Builders<'a>,
+}
+
+enum Builders<'a> {
+    Live(&'a Proofs),
+    Solved(BitSet),
 }
 
 impl<'a> Quiet<'a> {
@@ -22,11 +27,18 @@ impl<'a> Quiet<'a> {
                 builders.insert(id);
             }
         }
-        Self { context, builders }
+        Self { context, builders: Builders::Solved(builders) }
+    }
+
+    pub(super) fn live(context: DecodeContext<'a>, proofs: &'a Proofs) -> Self {
+        Self { context, builders: Builders::Live(proofs) }
     }
 
     pub(super) fn builds(&self, id: usize) -> bool {
-        self.builders.contains(id)
+        match &self.builders {
+            Builders::Live(proofs) => matches!(proofs.0.get(id), Some(Some(Proof::Builder))),
+            Builders::Solved(builders) => builders.contains(id),
+        }
     }
 
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
@@ -140,19 +152,35 @@ fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce
     }
 }
 
-/// A proof is strictly taller than each direct callee's proof. No cycle
+#[derive(Clone, Copy, PartialEq)]
+enum Proof {
+    Scalar(NonZeroU8),
+    Builder,
+}
+
+/// A scalar proof is strictly taller than each direct callee's proof. No cycle
 /// can sustain one. The return lattice supplies the value independently.
 #[derive(Default)]
-pub(super) struct Scalars(Vec<Option<NonZeroU8>>);
+pub(super) struct Proofs(Vec<Option<Proof>>);
 
-impl Scalars {
+impl Proofs {
     fn depth(&self, ins: WideInstruction, row: &Snapshot) -> Option<u8> {
         if ins.writes_current_this() { return None }
-        inherit(ins, row, |id| self.0.get(id)?.map(NonZeroU8::get))
+        inherit(ins, row, |id| match self.0.get(id)? {
+            Some(Proof::Scalar(depth)) => Some(depth.get()),
+            _ => None,
+        })
     }
 
     pub(super) fn admits(&self, ins: WideInstruction, row: &Snapshot) -> bool {
         !ins.returns_from_frame() && self.depth(ins, row).is_some()
+    }
+
+    // A fresh allocation can preserve a sibling read without being a
+    // scalar producer. Retirement still checks the final allocation facts.
+    pub(super) fn preserves(&self, ins: WideInstruction, row: &Snapshot) -> bool {
+        !ins.returns_from_frame() && !ins.writes_current_this()
+            && inherit(ins, row, |id| self.0.get(id)?.map(|_| ())).is_some()
     }
 
     #[cold]
@@ -175,12 +203,14 @@ impl Scalars {
 }
 
 impl super::Calls {
-    pub(super) fn summarize_scalar(&mut self, stage: &Abstract, set: &super::ProgramSet<'_>, id: usize, body: &Solved) {
+    pub(super) fn summarize_quiet(&mut self, stage: &Abstract, set: &super::ProgramSet<'_>, id: usize, body: &Solved) {
         if !stage.closed() || set.programs().count() != 1 { return }
-        let proven = self.scalars.prove(set.function(body.source).0, body);
-        if self.scalars.0.get(id).copied().flatten() == proven { return }
-        if self.scalars.0.len() <= id { self.scalars.0.resize(id + 1, None); }
-        self.scalars.0[id] = proven;
+        let program = set.function(body.source).0;
+        let proven = self.proofs.prove(program, body).map(Proof::Scalar)
+            .or_else(|| builder(stage, program, body).map(|()| Proof::Builder));
+        if self.proofs.0.get(id).copied().flatten() == proven { return }
+        if self.proofs.0.len() <= id { self.proofs.0.resize(id + 1, None); }
+        self.proofs.0[id] = proven;
         self.wake_callers(id);
     }
 }

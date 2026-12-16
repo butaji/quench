@@ -97,9 +97,15 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         _this: Value,
-        _args: &[Value],
+        args: &[Value],
     ) -> Routed {
         match native {
+            Native::RegExpLegacyInitialize => {
+                Some(self.build_regexp_legacy_accessors(p, args).map(|()| Value::UNDEFINED))
+            }
+            Native::TypedArrayKindInitialize => {
+                Some(self.install_typed_array_kind_named(p, args).map(|()| Value::UNDEFINED))
+            }
             Native::ProxyInitialize => Some(self.install_proxy(p).map(|()| Value::UNDEFINED)),
             Native::WeakRefInitialize => Some(self.install_weak_ref(p).map(|()| Value::UNDEFINED)),
             Native::FinalizationRegistryInitialize => Some(

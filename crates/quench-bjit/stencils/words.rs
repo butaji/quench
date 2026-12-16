@@ -44,10 +44,23 @@ pub(crate) struct S {
     pub(crate) f: [f64; 8],
 }
 
-pub(crate) enum Out {
-    Next(S),
-    Taken(S),
-    Exit(S),
+pub(crate) enum Out<T = S> {
+    Next(T),
+    Taken(T),
+    Exit(T),
+}
+
+#[cfg(stencil_family = "numeric")]
+impl<T> Out<T> {
+    /// Separate the successor from the payload before unpacking the row ABI.
+    #[inline(always)]
+    pub(crate) fn split(self) -> (Out<()>, T) {
+        match self {
+            Self::Next(state) => (Out::Next(()), state),
+            Self::Taken(state) => (Out::Taken(()), state),
+            Self::Exit(state) => (Out::Exit(()), state),
+        }
+    }
 }
 
 /// A 64-bit value hole as the form the target patches (the relocation `build.rs` reads):

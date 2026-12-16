@@ -180,6 +180,9 @@ pub(crate) struct Intrinsics {
     pub(crate) util: Option<crate::modules::util_shared_vm::UtilIntrinsics>,
     /// The `stream` module's symbols, classes and scheduled operations (`stream_shared_vm`).
     pub(crate) stream: Option<crate::modules::stream_shared_vm::Intrinsics>,
+    /// The `customPromisifyArgs` symbol util's primordials and `fs` share, made on first need:
+    /// `fs` names it without building `util` (`promisify_args_symbol`).
+    pub(crate) promisify_args: Option<quench_runtime::RootId>,
 }
 
 /// The guest `process`: its module, signals, IPC channel and exception capture.

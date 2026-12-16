@@ -35,8 +35,8 @@ tier-stress = []
 
 [dependencies]
 quench-alloc = { path = "../quench-alloc" }
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std", "write", "write_core", "write_std", "coff", "pe", "xcoff"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+object = { workspace = true, features = ["macho", "write", "write_core", "write_std", "coff", "pe", "xcoff"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
 quench-macros = { path = "../quench-macros" }
 quench-stack = { path = "../quench-stack" }
 quench-rows = { path = "../quench-rows" }
@@ -44,8 +44,9 @@ quench-rows = { path = "../quench-rows" }
 quench-edge = { path = "../quench-edge" }
 quench-layout = { path = "../quench-layout" }
 quench-facts = { path = "../quench-facts" }
-chrono = { version = "0.4", features = ["clock"] }
-chrono-tz = { version = "0.10", optional = true }
+# The default features (clock, std, ...) that this crate has always enabled; the shared spec turns them off.
+chrono = { workspace = true, features = ["default"] }
+chrono-tz = { workspace = true, optional = true }
 oxc_allocator = { workspace = true }
 oxc_ast = { workspace = true }
 oxc_ast_visit = { workspace = true }
@@ -54,9 +55,9 @@ oxc_semantic = { workspace = true }
 oxc_span = { workspace = true }
 oxc_syntax = { workspace = true }
 oxc_diagnostics = { workspace = true }
-rustc-hash = "2.1"
+rustc-hash = { workspace = true }
 # Line terminators are found by a vectorized byte search (`bytecode::source_line_starts`).
-memchr = "2"
+memchr = { workspace = true }
 # Number::toString takes the shortest round-trip digits from Ryu (`number_to_string`).
 ryu = "1"
 itoa = "1"
@@ -65,17 +66,17 @@ itoa = "1"
 hashbrown = { version = "0.16", features = ["raw-entry"] }
 rayon = "1.12.0"
 arrayvec = "0.7.8"
-smallvec = { version = "1.15.2", features = ["const_generics", "const_new"] }
+smallvec = { workspace = true, features = ["const_new"] }
 num-bigint = "0.4"
 num-traits = "0.2"
 quench-regexp = { path = "../quench-regexp" }
 quench-bjit = { path = "../quench-bjit" }
 quench-intl = { path = "../quench-intl", optional = true }
 quench-temporal = { path = "../quench-temporal" }
-wasmparser = "0.247"
+wasmparser = { workspace = true }
 # Target triples of AOT images: the object format (ELF, Mach-O, COFF) follows the triple.
 target-lexicon = "0.13.5"
-libc = "0.2"
+libc = { workspace = true }
 # fdlibm atan is part of the shared binary64 Math rounding policy.
 libm = "=0.2.16"
 unicode-normalization = "0.1"
@@ -84,7 +85,7 @@ unicode-normalization = "0.1"
 # features per selected package, so without these `-p quench-runtime` and `-p quench` built
 # oxc, cranelift and this crate twice under different hashes. `cargo tree -e features` on
 # both selections must list the same features for this crate's dependencies.
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 indexmap = "2"
 bumpalo = { version = "3", features = ["collections", "allocator-api2"] }
 crossbeam-epoch = "0.9"
@@ -94,7 +95,7 @@ bitflags = { version = "2", features = ["std"] }
 [build-dependencies]
 # Feature pin, not used by build.rs: quench's proc-macros enable syn "visit-mut", and
 # syn is shared with oxc's proc-macros (see the feature pins above).
-syn = { version = "2", features = ["full", "visit-mut"] }
+syn = { workspace = true, features = ["visit-mut"] }
 # Feature pin, not used by build.rs: quench's syntax-check proc-macro builds oxc for the
 # host with phf "macros", which oxc's own proc-macros share.
 phf = { version = "0.14", features = ["macros"] }
@@ -103,9 +104,6 @@ phf = { version = "0.14", features = ["macros"] }
 quench-tier-corpus = { path = "../quench-tier-corpus" }
 # The tests mount the intl layer's source (`intl_layer`), which segments graphemes.
 unicode-segmentation = "1.13"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [lints]
 workspace = true

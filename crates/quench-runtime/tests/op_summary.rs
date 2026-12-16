@@ -127,3 +127,25 @@ fn iterator_result_uses_the_source_register_with_either_pattern_flag() {
         }
     }
 }
+
+#[test]
+fn decoded_rows_are_independent_of_the_stages_loaded_words() {
+    fn kind<W>(instruction: WideInstruction, discard: bool) -> Option<u16> {
+        Operation::<W, ()>::decode_projected(instruction, DecodeContext::EMPTY, (|| (), ()), discard)
+            .map(|row| row.kind())
+    }
+
+    type Unloaded = std::convert::Infallible;
+    assert!(size_of::<Operation<Unloaded, ()>>() < size_of::<Operation<AbstractValue, ()>>());
+    for index in 0..Op::COUNT {
+        let op = Op::from_index(index).unwrap();
+        let instruction = WideInstruction::new(op, 0, 0, 0, 0);
+        for discard in [false, true] {
+            assert_eq!(
+                kind::<Unloaded>(instruction, discard),
+                kind::<AbstractValue>(instruction, discard),
+                "{op:?}, discard={discard}"
+            );
+        }
+    }
+}

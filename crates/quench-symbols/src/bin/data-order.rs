@@ -104,11 +104,14 @@ fn input(line: &str) -> Option<(u64, Section)> {
 }
 
 /// Lackey emits a space before data operations and none before instructions.
-fn address(line: &str) -> Option<u64> {
+fn access_range(line: &str) -> Option<(u64, u64)> {
     let access = line
         .strip_prefix(" L ")
         .or_else(|| line.strip_prefix(" M "))?;
-    quench_symbols::hex(access.split_once(',')?.0)
+    let (address, length) = access.split_once(',')?;
+    let first = quench_symbols::hex(address)?;
+    let offset = length.parse::<u64>().ok()?.checked_sub(1)?;
+    Some((first, first.checked_add(offset)?))
 }
 
 fn order(
@@ -150,7 +153,7 @@ fn read_sections(map: impl BufRead) -> io::Result<Vec<(u64, Section)>> {
             sections.push((base, section));
         }
     }
-    sections.sort_unstable_by_key(|&(base, _)| base);
+    sections.sort_by_key(|&(base, _)| base);
     Ok(sections)
 }
 
@@ -185,7 +188,13 @@ fn seed_prefix<'a>(
     Ok(())
 }
 
-/// Adds the input section of each traced data access, once, to its region.
+struct Pending<'a> {
+    through: u64,
+    bytes: std::ops::RangeInclusive<u64>,
+    section: Option<&'a Section>,
+}
+
+/// Adds every input section touched by a load, once, to its region.
 fn observe_trace<'a>(
     trace: impl BufRead,
     sections: &'a [(u64, Section)],
@@ -193,23 +202,39 @@ fn observe_trace<'a>(
     seen: &mut BTreeSet<Entry<'a>>,
     observed: &mut [bool],
 ) -> io::Result<()> {
-    // Only first touch contributes to placement. Consume each section once,
-    // even when the trace repeatedly reads the same table.
+    // A load can cross padding or several adjacent sections. Prefix maxima
+    // keep the first possible overlap searchable even for aliased map rows.
+    let mut through = 0;
     let mut pending: Vec<_> = sections
         .iter()
-        .map(|(base, section)| (*base, Some(section)))
+        .map(|(base, section)| {
+            let last = base.saturating_add(section.size - 1);
+            through = through.max(last);
+            Pending {
+                through,
+                bytes: *base..=last,
+                section: Some(section),
+            }
+        })
         .collect();
     for line in trace.lines() {
-        let Some(at) = address(&line?) else { continue };
-        let end = pending.partition_point(|&(base, _)| base <= at);
-        if let Some((base, slot)) = pending[..end].last_mut()
-            && let Some(first) = slot.take_if(|section| at - *base < section.size)
-        {
-            let index = first.region as usize;
-            observed[index] = true;
-            let entry = Entry::input(&first.name);
-            if seen.insert(entry) {
-                groups[index].push(entry);
+        let Some((first, last)) = access_range(&line?) else {
+            continue;
+        };
+        let start = pending.partition_point(|row| row.through < first);
+        for row in &mut pending[start..] {
+            if *row.bytes.start() > last {
+                break;
+            }
+            if *row.bytes.end() >= first
+                && let Some(section) = row.section.take()
+            {
+                let index = section.region as usize;
+                observed[index] = true;
+                let entry = Entry::input(&section.name);
+                if seen.insert(entry) {
+                    groups[index].push(entry);
+                }
             }
         }
     }
@@ -346,6 +371,23 @@ mod tests {
         assert!(!prefix.contains(") *("));
         entries.push(Entry::Exact(".rodata.next"));
         assert_eq!(render(&entries), format!("{prefix}) *(\n.rodata.next\n"));
+    }
+
+    #[test]
+    fn multi_byte_loads_cover_padding_aliases_and_adjacent_sections_once() {
+        let map = b"10 10 6 1 a:(.rodata.a)
+11 11 1 1 b:(.rodata.b)
+16 16 2 1 c:(.rodata.c)
+18 18 4 1 d:(.data.rel.ro.d)
+1c 1c 2 1 e:(.rodata.e)";
+        let trace = b" L 13,1\n M f,13\n L 10,6\n L 1c,0\n";
+        let mut out = Vec::new();
+        order(map.as_slice(), trace.as_slice(), "", "", &mut out).unwrap();
+        let script = String::from_utf8(out).unwrap();
+        assert!(script.contains(".rodata.a\n.rodata.b\n.rodata.c\n"));
+        assert_eq!(script.matches(".rodata.a").count(), 1);
+        assert!(!script.contains(".rodata.e"));
+        assert_eq!(access_range(" L ffffffffffffffff,2"), None);
     }
 
     #[test]

@@ -17,7 +17,7 @@ mod deprecation;
 #[path = "util_module_shared_vm/predicates.rs"]
 mod predicates;
 #[path = "util_module_shared_vm/primordials.rs"]
-mod primordials;
+pub(crate) mod primordials;
 #[path = "util_module_shared_vm/promisify.rs"]
 mod promisify;
 #[path = "util_module_shared_vm/system_errors.rs"]

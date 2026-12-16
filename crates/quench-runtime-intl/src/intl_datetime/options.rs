@@ -99,7 +99,7 @@ impl Vm {
         if temporal_defaults {
             self.set_hidden_value(
                 resolved,
-                DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT,
+                HiddenSlot::DateTimeFormatTemporalDefaults,
                 Value::TRUE,
             )?;
         }
@@ -243,7 +243,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (component, value) in components {
             let value = self.allocate_string((*value).into());
-            self.set_hidden_value(resolved, component, value)?;
+            self.set_hidden_value(resolved, *component, value)?;
             if matches!(*component, "year" | "month" | "day") {
                 flags.has_date = true;
             } else {

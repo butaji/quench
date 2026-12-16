@@ -65,6 +65,6 @@ impl Vm {
         if primitive_options {
             return Err(self.type_error(p, "Invalid options".into()));
         }
-        Ok(self.allocate_plain_date(date, calendar))
+        self.allocate_plain_date(p, date, calendar)
     }
 }

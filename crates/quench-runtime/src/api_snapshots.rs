@@ -39,7 +39,7 @@ impl<H: Host> Runtime<H> {
     ) -> crate::snapshot::SnapshotResult<Vec<u8>> {
         self.vm.forget_spare_await_state();
         self.vm
-            .materialize_named_lazy_globals(program)
+            .prefetch_named_lazy_globals(program)
             .map_err(|error| error.to_string())?;
         self.vm.collect_now(program);
         self.vm

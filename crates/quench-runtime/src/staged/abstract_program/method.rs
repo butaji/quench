@@ -104,7 +104,7 @@ pub(in crate::staged) fn entry(
 ) -> Option<(Register, Slot)> {
     let (ins, prefix) = path.code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
-    if let leaf::Definition::Assigned(child) = field.definition(stage, path, rows, stored, &calls.scalars)? {
+    if let leaf::Definition::Assigned(child) = field.definition(stage, path, rows, stored, &calls.proofs)? {
         return Some((field.dst, child))
     }
     stage.watch(super::readers::Location::InitialFields(field.producer));
@@ -136,11 +136,11 @@ fn clobbers_receiver(stage: &Abstract, ins: WideInstruction) -> bool {
 
 impl InitialRead {
     #[cold]
-    fn preserves(&self, stage: &Abstract, pc: usize, ins: WideInstruction, rows: &[Option<Snapshot>], stored: &[Stored], scalars: &quiet::Scalars) -> Option<()> {
+    fn preserves(&self, stage: &Abstract, pc: usize, ins: WideInstruction, rows: &[Option<Snapshot>], stored: &[Stored], proofs: &quiet::Proofs) -> Option<()> {
         let row = rows[pc].as_ref()?;
         if ins.returns_from_frame() || ins.writes_current_this() || clobbers_receiver(stage, ins) { return None }
         match (ins.op(), row.effect) {
-            (Op::Call | Op::LoadCapture, _) if scalars.admits(ins, row) => Some(()),
+            (Op::Call | Op::LoadCapture, _) if proofs.preserves(ins, row) => Some(()),
             (Op::GetField, _) if leaf::silent(stage, row) => Some(()),
             (Op::GetField, _) => {
                 let read = Self::prove(stage, ins, row, stored)?;
@@ -270,7 +270,7 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
 #[cold]
 fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
     solution.solved.iter().map(|b| {
-        let update = Update::prove(stage, program, b.as_ref()?, quiet, &solution.scalars)?;
+        let update = Update::prove(stage, program, b.as_ref()?, quiet, &solution.proofs)?;
         if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
         }

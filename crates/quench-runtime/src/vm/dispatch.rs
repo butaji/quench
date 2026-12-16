@@ -20,7 +20,7 @@
 // - An owned step (`Op::owned_step`: a local, capture or name access): its staged row alone, as `ROW_ONLY`. The
 //   binding rules a row leaves are the frame's `local_step`, `global_name` and `name_call`.
 // - `Decoder::Literal` (`decode_literal`, run completed on the frame), the Names, Generic, Property and Value
-//   call-outs (`staged_value_step`), `Decoder::Flow` (`LoadConst`, over the active program's constants), and any
+//   call-outs (`staged_row_step`), `Decoder::Flow` (`LoadConst`, over the active program's constants), and any
 //   other opcode: a Wasm step (`step_wasm`).
 
 use super::dispatch_frame::{InterpreterFrame, RowRun};
@@ -56,8 +56,8 @@ enum Runner {
     Literal,
     /// A call-out row the interpreter's stage answers in place (`Decoder::Names`, `Generic`, `Property`, `Value`).
     Value,
-    /// A flow row that reads the program's constants (`LoadConst`): decoded over the active program's constants,
-    /// then run as its row on the frame. A flow row that decodes to another row is a Wasm step.
+    /// A flow row that reads the program's constants (`LoadConst`): its constant is read from the active program,
+    /// then the row runs on the frame. A flow row that decodes to another row is a Wasm step.
     Flow,
     /// Any other opcode: a Wasm step (`step_wasm`).
     Wasm,

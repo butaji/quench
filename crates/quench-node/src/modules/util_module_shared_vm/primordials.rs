@@ -45,8 +45,32 @@ fn define_symbols(c: &mut Context<'_>, primordials: RootId) -> Result<(), Rooted
         let symbol = c.call_rooted(symbol_for, undefined, &[key])?;
         define_value(c, primordials, name, symbol, Attrs::ENUMERABLE)?;
     }
-    let arguments = c.symbol_rooted(Some("customPromisifyArgs"));
+    let arguments = promisify_args_symbol(c)?;
     define_data(c, primordials, &[(Key::Name("promisifyArgs"), arguments)], Attrs::ENUMERABLE)
+}
+
+/// The `customPromisifyArgs` symbol, one per realm, made on its first need by `util` or `fs`.
+pub(crate) fn promisify_args_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    if let Some(symbol) = crate::modules::js::node_state(c).borrow().intrinsics.promisify_args {
+        return Ok(symbol);
+    }
+    let symbol = c.symbol_rooted(Some("customPromisifyArgs"));
+    let symbol = c.retain(symbol)?;
+    crate::modules::js::node_state(c).borrow_mut().intrinsics.promisify_args = Some(symbol);
+    Ok(symbol)
+}
+
+/// `Symbol.for('nodejs.util.promisify.custom')`, from the realm's own `Symbol`: a registered
+/// symbol is the same whoever asks, so `fs` takes it without building `util`.
+pub(crate) fn promisify_custom_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    c.with_startup_intrinsics(|c| {
+        let global = c.global_root()?;
+        let symbol = get(c, global, "Symbol")?;
+        let symbol_for = get(c, symbol, "for")?;
+        let key = c.string_rooted(PROMISIFY_CUSTOM);
+        let undefined = c.undefined();
+        c.call_rooted(symbol_for, undefined, &[key])
+    })
 }
 
 /// `defaultOptions`: a frozen object of the formatter's defaults.

@@ -10,14 +10,6 @@ use quench_intl::{CollatorCaseFirst, CollatorOptions, CollatorSensitivity, Colla
 use request::{CollatorOverrides, CollatorRequest, ResolvedCollatorOptions, boolean_value};
 
 const DEFAULT_COLLATOR_LOCALE: &str = "en";
-const COLLATOR_LOCALE_SLOT: &str = "\0quench:intl-collator-locale";
-const COLLATOR_USAGE_SLOT: &str = "\0quench:intl-collator-usage";
-const COLLATOR_SENSITIVITY_SLOT: &str = "\0quench:intl-collator-sensitivity";
-const COLLATOR_IGNORE_PUNCTUATION_SLOT: &str = "\0quench:intl-collator-ignore-punctuation";
-const COLLATOR_NUMERIC_SLOT: &str = "\0quench:intl-collator-numeric";
-const COLLATOR_CASE_FIRST_SLOT: &str = "\0quench:intl-collator-case-first";
-const COLLATOR_COLLATION_SLOT: &str = "\0quench:intl-collator-collation";
-const COLLATOR_BOUND_COMPARE_SLOT: &str = "\0quench:intl-collator-bound-compare";
 
 #[quench_macros::ext(IntlCollatorVm)]
 impl Vm {
@@ -94,19 +86,19 @@ impl Vm {
         collator: Value,
         resolved: &ResolvedCollatorOptions,
     ) -> Result<(), JsError> {
-        self.set_hidden_string(collator, COLLATOR_LOCALE_SLOT, &resolved.locale)?;
-        self.set_hidden_string(collator, COLLATOR_USAGE_SLOT, resolved.usage.name())?;
-        self.set_hidden_string(collator, COLLATOR_SENSITIVITY_SLOT, resolved.sensitivity.name())?;
-        self.set_hidden_string(collator, COLLATOR_CASE_FIRST_SLOT, resolved.case_first.name())?;
-        self.set_hidden_string(collator, COLLATOR_COLLATION_SLOT, &resolved.collation)?;
+        self.set_hidden_string(collator, HiddenSlot::CollatorLocale, &resolved.locale)?;
+        self.set_hidden_string(collator, HiddenSlot::CollatorUsage, resolved.usage.name())?;
+        self.set_hidden_string(collator, HiddenSlot::CollatorSensitivity, resolved.sensitivity.name())?;
+        self.set_hidden_string(collator, HiddenSlot::CollatorCaseFirst, resolved.case_first.name())?;
+        self.set_hidden_string(collator, HiddenSlot::CollatorCollation, &resolved.collation)?;
         self.set_hidden_value(
             collator,
-            COLLATOR_IGNORE_PUNCTUATION_SLOT,
+            HiddenSlot::CollatorIgnorePunctuation,
             boolean_value(resolved.ignore_punctuation),
         )?;
         self.set_hidden_value(
             collator,
-            COLLATOR_NUMERIC_SLOT,
+            HiddenSlot::CollatorNumeric,
             boolean_value(resolved.numeric),
         )
     }
@@ -211,11 +203,11 @@ impl Vm {
             if self_.collator_locale_slot(this).is_none() {
                 return Err(self_.type_error(p, "not an Intl object".into()));
             }
-            if let Some(bound) = self_.collator_value_slot(this, COLLATOR_BOUND_COMPARE_SLOT) {
+            if let Some(bound) = self_.collator_value_slot(this, HiddenSlot::CollatorBoundCompare) {
                 return Ok(bound);
             }
             let bound = self_.bind_collator_compare(p, this)?;
-            self_.set_hidden_value(this, COLLATOR_BOUND_COMPARE_SLOT, bound)?;
+            self_.set_hidden_value(this, HiddenSlot::CollatorBoundCompare, bound)?;
             Ok(bound)
         })
     }
@@ -269,11 +261,11 @@ impl Vm {
     fn collator_collation(&self, collator: Value) -> Option<Collation> {
         let locale = self.collator_locale_slot(collator)?;
         let options = CollatorOptions {
-            ignore_punctuation: self.collator_bool_slot(collator, COLLATOR_IGNORE_PUNCTUATION_SLOT),
-            sensitivity: crate::intl_number::hidden_option(self, collator, COLLATOR_SENSITIVITY_SLOT).unwrap_or(CollatorSensitivity::Variant),
-            usage: crate::intl_number::hidden_option(self, collator, COLLATOR_USAGE_SLOT).unwrap_or(CollatorUsage::Sort),
-            numeric: self.collator_bool_slot(collator, COLLATOR_NUMERIC_SLOT),
-            case_first: crate::intl_number::hidden_option(self, collator, COLLATOR_CASE_FIRST_SLOT).unwrap_or(CollatorCaseFirst::False),
+            ignore_punctuation: self.collator_bool_slot(collator, HiddenSlot::CollatorIgnorePunctuation),
+            sensitivity: crate::intl_number::hidden_option(self, collator, HiddenSlot::CollatorSensitivity).unwrap_or(CollatorSensitivity::Variant),
+            usage: crate::intl_number::hidden_option(self, collator, HiddenSlot::CollatorUsage).unwrap_or(CollatorUsage::Sort),
+            numeric: self.collator_bool_slot(collator, HiddenSlot::CollatorNumeric),
+            case_first: crate::intl_number::hidden_option(self, collator, HiddenSlot::CollatorCaseFirst).unwrap_or(CollatorCaseFirst::False),
         };
         Some(Collation(quench_intl::resolve_collator(&locale, &options)))
     }
@@ -292,7 +284,7 @@ impl Vm {
             return Ok(collation.clone());
         }
         // `localeCompare` runs without observing the global `Intl`: its group may still be lazy.
-        self.ensure_intl_intrinsics(p)?;
+        self.ensure_intl_constructor(p, Native::IntlCollator)?;
         let constructor = self.realm.intrinsics.intl_required(
             self.realm.globals,
             IntlIntrinsic::CollatorConstructor,
@@ -323,46 +315,45 @@ impl Vm {
         };
         let rows = [
             ("locale", OptionValue::Str(locale)),
-            ("usage", optional(COLLATOR_USAGE_SLOT)),
-            ("sensitivity", optional(COLLATOR_SENSITIVITY_SLOT)),
+            ("usage", optional(HiddenSlot::CollatorUsage)),
+            ("sensitivity", optional(HiddenSlot::CollatorSensitivity)),
             (
                 "ignorePunctuation",
-                OptionValue::Bool(self.collator_bool_slot(this, COLLATOR_IGNORE_PUNCTUATION_SLOT)),
+                OptionValue::Bool(self.collator_bool_slot(this, HiddenSlot::CollatorIgnorePunctuation)),
             ),
             (
                 "collation",
                 OptionValue::Str(
-                    self.collator_string_slot(this, COLLATOR_COLLATION_SLOT)
+                    self.collator_string_slot(this, HiddenSlot::CollatorCollation)
                         .unwrap_or_else(|| "default".into()),
                 ),
             ),
             (
                 "numeric",
-                OptionValue::Bool(self.collator_bool_slot(this, COLLATOR_NUMERIC_SLOT)),
+                OptionValue::Bool(self.collator_bool_slot(this, HiddenSlot::CollatorNumeric)),
             ),
-            ("caseFirst", optional(COLLATOR_CASE_FIRST_SLOT)),
+            ("caseFirst", optional(HiddenSlot::CollatorCaseFirst)),
         ];
         self.plain_object_from_rows(&rows)
     }
 
-    fn collator_value_slot(&self, object: Value, key: &str) -> Option<Value> {
-        self.lookup_atom(key)
+    fn collator_value_slot(&self, object: Value, key: HiddenSlot) -> Option<Value> {
+        self.hidden_atom(key)
             .and_then(|atom| self.own_property(object, atom))
     }
 
-    fn collator_string_slot(&self, object: Value, key: &str) -> Option<String> {
+    fn collator_string_slot(&self, object: Value, key: HiddenSlot) -> Option<String> {
         self.collator_value_slot(object, key)
             .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
     }
 
-    fn collator_bool_slot(&self, object: Value, key: &str) -> bool {
+    fn collator_bool_slot(&self, object: Value, key: HiddenSlot) -> bool {
         self.collator_value_slot(object, key)
             .is_some_and(|value| self.truthy(value))
     }
 
     fn collator_locale_slot(&self, object: Value) -> Option<String> {
-        self.collator_string_slot(object, COLLATOR_LOCALE_SLOT)
+        self.collator_string_slot(object, HiddenSlot::CollatorLocale)
     }
 }
-
 

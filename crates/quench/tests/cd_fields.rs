@@ -676,6 +676,12 @@ fn vector_increment_across_depths() {
         ("vector_sibling_step", include_str!("../../../quench-bench/primitives/cd/vector_sibling_step.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_sibling_step.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_sibling_step.wat")),
+        ("vector_alloc_step", include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.wat")),
+        ("vector_alloc_write", include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 36000), ("'run','alt'", 9, 18)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -768,6 +774,47 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace(read, &format!("console.log(1); {read}")), true);
     check_increment_source(changed.replace(read, &format!("this.storage.n = 3; {read}")), true);
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
+}
+
+#[test]
+fn independent_callee_lookup_preserves_the_receiver_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(format!("console.log = console.log;\n{changed}"), true);
+    check_increment_source(changed.replace("console.log(v.last_idx", "v.last_idx = 9; console.log(v.last_idx"), true);
+}
+
+#[test]
+fn vector_lookup_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup.wat");
+    let cases = [("", 0, 2), ("'run'", 18000, 18002), ("'run','alt'", 9, 11)];
+    across_depths(|cap| check_reduction(cap, "vector_lookup", js, lua, wasm, &cases));
+}
+
+#[test]
+fn allocation_helper_preserves_only_private_increment() {
+    for src in [
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js"),
+    ] {
+        check_private_increment(src);
+        let noisy = src.replace("return {n};", "console.log(1); return {n};").replace("last_idx + 1", "last_idx + 5");
+        check_increment_source(noisy, true);
+    }
+}
+
+#[test]
+fn indexed_write_requires_the_fresh_returned_child() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_write.js");
+    let read = src.replace("v.last_idx", "v.storage[1]");
+    check_push(&read, true);
+    check_push(&read.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&read.replace("] = 7", "] = 7; this.storage = allocArray(10);"), false);
+    let shared = read.replace("return {n};", "return shared;");
+    check_push(&format!("const shared = {{n: 10}};\n{shared}"), false);
 }
 
 fn check_private_increment(js: &str) {
