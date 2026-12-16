@@ -10,10 +10,8 @@
 //! guest call or a host callout (`Throw`, `Return`, `Await`, `Yield`, `Allocate`, ...): it writes
 //! nothing and leaves the registers as they came, as the call rows' exit does (`call_rows.rs`).
 //!
-//! The rows are heap rows: `row_catalog.rs` names their places (entry false), `build.rs` instantiates each as
-//! a `stencil_row!`, and `heap_rows::run` routes the `STAGED_FIRST..=STAGED_LAST` codes (`codes.rs`) to `run` below, a hit
-//! hopping past the helper step the planner lays behind the row. `staged_row!` is unused: it would define a second symbol
-//! for a row `heap_name` already names.
+//! The generator projects staged heap codes directly to `run` and hops past the helper
+//! step on a hit. They retain their original heap names and operand layout.
 
 use std::marker::PhantomData;
 use crate::bytecode::Operand;

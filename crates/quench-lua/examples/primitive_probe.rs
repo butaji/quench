@@ -62,7 +62,7 @@ fn main() {
         );
         let script =
             format!("(function(process) {{\n{source}\n}})({{argv: ['', '', ...{tail:?}]}});");
-        let program = Engine::specialize(&script, &path).unwrap();
-        EntryRuntime::run_script(SystemHost, &program, MODE, MEMORY, Teardown::Free).unwrap();
+        let program = Engine::specialize_entry_script(&script, &path).unwrap();
+        EntryRuntime::run_script(SystemHost, program, MODE, MEMORY, Teardown::Free).unwrap();
     }
 }

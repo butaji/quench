@@ -153,8 +153,11 @@ mod numeric;
 
 #[cfg(stencil_family = "heap")]
 modules!(
-    environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows, staged_rows,
+    environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows,
 );
+
+#[cfg(stencil_family = "staged")]
+mod staged_rows;
 
 #[path = "../../quench-stack/src/projection.rs"]
 pub(crate) mod projection;

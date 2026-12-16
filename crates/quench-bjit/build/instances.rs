@@ -179,7 +179,7 @@ impl Needs {
             _ => (HEAP_WEIGHT, UNIT_HEAP),
         };
         Self {
-            family: Family::heap(),
+            family: Family::heap(kind),
             weight,
             units,
         }
@@ -206,6 +206,9 @@ impl Node {
                     out,
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
+            }
+            Self::Heap((kind, _, dst, a, b)) if Family::heap(kind).staged() => {
+                write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))")
             }
             Self::Heap((kind, entry, dst, a, b)) => {
                 write!(
@@ -268,12 +271,19 @@ fn fusion_and_packing_require_the_same_sources() {
     let code = library::library()[0];
     let numeric = Family::number(code.0);
     let number = Node::Number(code);
-    let heap = Node::Heap(library::heap_library()[0]);
+    use library::{FIELD_ROW, MEM, STAGED_FIRST};
+    let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
+    let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
+    let fields = Family::heap(FIELD_ROW);
+    let values = Family::heap(STAGED_FIRST);
     for (pair, required) in [
         ([number, number], numeric),
-        ([number, heap], numeric.join(Family::heap())),
-        ([heap, number], numeric.join(Family::heap())),
-        ([heap, heap], Family::heap()),
+        ([number, heap], numeric.join(fields)),
+        ([heap, number], numeric.join(fields)),
+        ([heap, heap], fields),
+        ([staged, staged], values),
+        ([heap, staged], fields.join(values)),
+        ([staged, number], numeric.join(values)),
     ] {
         let fused = Row::Sequence(pair).bind();
         assert_eq!(fused.needs.family, required);

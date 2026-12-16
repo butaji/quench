@@ -25,8 +25,10 @@ mod heap;
 #[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/keys.rs"]
 mod keys;
-#[cfg(stencil_family = "heap")]
+#[cfg(stencil_family = "staged")]
 #[path = "stencil_rows/values.rs"]
 mod values;
+#[cfg(stencil_family = "staged")]
+pub(crate) use values::*;
 #[cfg(stencil_family = "heap")]
-pub(crate) use {elements::*, environment::*, heap::*, keys::*, values::*};
+pub(crate) use {elements::*, environment::*, heap::*, keys::*};

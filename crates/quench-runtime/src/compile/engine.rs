@@ -57,8 +57,26 @@ impl Engine {
     }
 
     pub fn specialize(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        Self::specialize_script(source, name, ParsedProgramShape::Any)
+    }
+
+    /// A classic script that will run from this process's program tables.
+    /// Keep the source and room for first-call chunks. Validation sees the
+    /// emitted stub, without compiling the body it represents.
+    pub fn specialize_entry_script(
+        source: &str,
+        name: &str,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
+        Self::specialize_script(source, name, ParsedProgramShape::FirstCallScript)
+    }
+
+    fn specialize_script(
+        source: &str,
+        name: &str,
+        shape: ParsedProgramShape<'_>,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         source_routes::enable();
-        Self::specialize_with_mode(
+        Self::specialize_with_program_shape(
             source,
             name,
             SpecializationMode::Enabled,
@@ -67,8 +85,10 @@ impl Engine {
             false,
             false,
             false,
+            shape,
         )
     }
+
     /// Compile a host Script against the VM's atom prefix.
     pub(crate) fn specialize_script_with_atom_prefix(
         source: &str,

@@ -364,3 +364,31 @@ fn a_failed_first_entry_releases_its_host() {
     assert!(result.is_err());
     assert_eq!(Rc::strong_count(&state), 1);
 }
+
+#[test]
+fn script_entry_checks_source_and_materializes_nested_bodies_on_call() {
+    use quench_runtime::{Engine, ExecutionRequest, Runtime, SystemHost};
+    let mut runtime = Runtime::new(SystemHost);
+    let source = r#"
+        function later(x) {
+            function add(y) { return x + y; }
+            return add;
+        }
+        const callbacks = [later];
+        if (callbacks[0](7)(11) !== 18 || callbacks[0](3)(5) !== 8)
+            throw Error("stale capture");
+    "#;
+    let program = runtime
+        .compile_entry(ExecutionRequest::script(source, "entry.js"))
+        .unwrap();
+    let general = Engine::specialize(source, "entry.js").unwrap();
+    assert!(program.function_count() < general.function_count());
+    program.validate_unless_proven().unwrap();
+    let mut edited = program.clone();
+    edited.functions = Vec::new().into();
+    assert!(edited.validate_unless_proven().is_err());
+    runtime.execute(&program).unwrap();
+    runtime.execute(&general).unwrap();
+    let broken = "function later(){ function bad(){ const x; } }";
+    assert!(Engine::specialize_entry_script(broken, "bad.js").is_err());
+}

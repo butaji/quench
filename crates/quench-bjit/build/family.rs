@@ -5,13 +5,14 @@ mod numeric_modules;
 
 /// Only the standalone row compiler sees these cfgs. Their order is part of the shard cache key.
 pub(super) const FAMILY_CFG: &str =
-    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "wasm", "regexp", "call"))"#;
+    r#"cfg(stencil_family, values("numeric", "guard", "arith", "relation", "math", "bitwise", "heap", "staged", "wasm", "regexp", "call"))"#;
 
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
         #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
         pub(super) struct Modules {
             heap: bool,
+            staged: bool,
             numeric: bool,
             $($module: bool,)+
         }
@@ -22,7 +23,7 @@ macro_rules! dependencies {
             }
 
             pub(super) fn javascript() -> Self {
-                Self::Js(Modules { heap: true, numeric: true, $($module: true,)+ })
+                Self::Js(Modules { heap: true, staged: true, numeric: true, $($module: true,)+ })
             }
 
         }
@@ -56,13 +57,14 @@ macro_rules! dependencies {
             fn join(self, other: Self) -> Self {
                 Self {
                     heap: self.heap || other.heap,
+                    staged: self.staged || other.staged,
                     numeric: self.numeric || other.numeric,
                     $($module: self.$module || other.$module,)+
                 }
             }
 
             fn names(self) -> impl Iterator<Item = &'static str> {
-                [(self.numeric, "numeric"), (self.heap, "heap"), $((self.$module, $label),)+]
+                [(self.numeric, "numeric"), (self.heap, "heap"), (self.staged, "staged"), $((self.$module, $label),)+]
                     .into_iter().filter_map(|(active, name)| active.then_some(name))
             }
         }
@@ -84,9 +86,12 @@ impl Family {
         Self::Js(Modules::number(kind))
     }
 
-    pub(super) fn heap() -> Self {
+    pub(super) fn heap(kind: u8) -> Self {
+        use super::library::{STAGED_FIRST, STAGED_LAST};
+        let staged = matches!(kind, STAGED_FIRST..=STAGED_LAST);
         Self::Js(Modules {
-            heap: true,
+            heap: !staged,
+            staged,
             ..Modules::default()
         })
     }
@@ -104,6 +109,10 @@ impl Family {
 
     pub(super) fn uses_heap(self) -> bool {
         matches!(self, Self::Js(m) if m.heap)
+    }
+
+    pub(super) fn staged(self) -> bool {
+        matches!(self, Self::Js(m) if m.staged)
     }
 
     /// Pack all JS rows together to preserve codegen unit boundaries.
@@ -150,10 +159,11 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
     use super::library::{ADD, GUARD, UNBOX};
     let guard = Family::number(GUARD);
     let add = Family::number(ADD);
-    let mixed = guard.join(add).join(Family::heap());
+    let heap = Family::heap(super::library::FIELD_ROW);
+    let mixed = guard.join(add).join(heap);
     assert!(mixed.numeric() && mixed.uses_heap());
     assert_eq!(guard.join(Family::number(UNBOX)), guard);
-    assert_eq!(mixed, Family::heap().join(add.join(guard)));
+    assert_eq!(mixed, heap.join(add.join(guard)));
     assert_eq!(mixed.name(), "numeric_heap_arith_guard");
     assert_eq!(add.name(), "numeric_arith");
 }
@@ -162,7 +172,9 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
 fn discovery_projects_every_module_selection() {
     use std::collections::BTreeSet;
     let leaves: BTreeSet<_> = (0..=u8::MAX).map(Family::number).collect();
-    let mut selections = BTreeSet::from([Family::heap()]);
+    let heap = Family::heap(super::library::FIELD_ROW);
+    let staged = Family::heap(super::library::STAGED_FIRST);
+    let mut selections = BTreeSet::from([heap, staged, heap.join(staged)]);
     for leaf in leaves {
         let joined: Vec<_> = selections.iter().map(|&f| f.join(leaf)).collect();
         selections.insert(leaf);
@@ -181,9 +193,8 @@ fn discovery_projects_every_module_selection() {
             .into_iter()
             .filter(|arg| !family.args().contains(arg))
             .count();
-        if family.numeric() {
-            assert_eq!(missing, excluded.len() + usize::from(!family.uses_heap()));
-        }
+        let roots = [family.numeric(), family.uses_heap(), family.staged()];
+        assert_eq!(missing, excluded.len() + roots.iter().filter(|&&on| !on).count());
         for (name, _) in excluded {
             let flag = format!("stencil_family=\"{name}\"");
             assert!(union.args().contains(&flag));
