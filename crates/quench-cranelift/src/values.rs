@@ -2,7 +2,7 @@
 //! Integer and float forms are chosen by the slot; every operation is total on its slot.
 
 use cranelift_codegen::ir::{
-    self, Value,
+    self, InstBuilder, Value,
     condcodes::{FloatCC, IntCC},
     immediates::{Ieee32, Ieee64},
 };
@@ -63,7 +63,7 @@ impl<S: Sink> Clif<'_, S> {
         let ins = self.builder.ins();
         match op {
             Unary::Negate => ins.ineg(a),
-            Unary::Not if slot == Slot::Bit => ins.bxor_imm(a, BIT_TRUE),
+            Unary::Not if slot == Slot::Bit => ins.bxor_imm_s(a, BIT_TRUE),
             Unary::Not => ins.bnot(a),
             Unary::Abs => ins.iabs(a),
             // Rounding of an integer is the integer itself.
@@ -139,12 +139,12 @@ impl<S: Sink> Clif<'_, S> {
     /// Whether a truncated remainder `r` must move toward the divisor `b`: nonzero, and
     /// of the opposite sign to `b`. Yields a truth bit.
     fn int_needs_fix(&mut self, r: Value, b: Value) -> Value {
-        let nonzero = self.builder.ins().icmp_imm(IntCC::NotEqual, r, 0);
+        let nonzero = self.builder.ins().icmp_imm_s(IntCC::NotEqual, r, 0);
         let differ = self.builder.ins().bxor(r, b);
         let negative = self
             .builder
             .ins()
-            .icmp_imm(IntCC::SignedLessThan, differ, 0);
+            .icmp_imm_s(IntCC::SignedLessThan, differ, 0);
         self.builder.ins().band(nonzero, negative)
     }
 
@@ -152,7 +152,7 @@ impl<S: Sink> Clif<'_, S> {
     fn int_floor_divide(&mut self, a: Value, b: Value) -> Value {
         let quotient = self.builder.ins().sdiv(a, b);
         let remainder = self.builder.ins().srem(a, b);
-        let adjusted = self.builder.ins().iadd_imm(quotient, NEG_ONE);
+        let adjusted = self.builder.ins().iadd_imm_s(quotient, NEG_ONE);
         let fix = self.int_needs_fix(remainder, b);
         self.builder.ins().select(fix, adjusted, quotient)
     }

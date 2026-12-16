@@ -5,7 +5,7 @@
 //! entered explicitly with `emit_enter`, which is only called at function start or right after a
 //! terminator. Nothing is emitted implicitly between blocks.
 
-use cranelift_codegen::ir::{Block, BlockArg, Value};
+use cranelift_codegen::ir::{Block, BlockArg, InstBuilder, Value};
 use cranelift_frontend::Switch;
 use quench_machine::Slot;
 

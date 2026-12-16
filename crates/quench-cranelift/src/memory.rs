@@ -4,7 +4,7 @@
 //! say aligned and notrap and no check is emitted.
 
 use cranelift_codegen::ir::{
-    self, AbiParam, InstBuilder, MemFlags, Signature, StackSlotData, StackSlotKind, Value, types,
+    self, AbiParam, InstBuilder, MemFlagsData, Signature, StackSlotData, StackSlotKind, Value, types,
 };
 use quench_machine::{Place, Slot};
 
@@ -16,10 +16,10 @@ const ALIGN_SHIFT: u8 = 3;
 
 /// The memory flags of an access to `place`: the facts proved the address, so it is aligned and
 /// never traps.
-const fn flags(place: Place) -> MemFlags {
+const fn flags(place: Place) -> MemFlagsData {
     match place {
         Place::Register | Place::Frame | Place::Region | Place::Static | Place::Heap => {
-            MemFlags::trusted()
+            MemFlagsData::trusted()
         }
     }
 }
@@ -92,7 +92,7 @@ impl<S: Sink> Clif<'_, S> {
     ) {
         self.builder.ins().store(flags(place), value, base, offset);
         if place.needs_barrier() && holds_reference(slot) {
-            let cell = self.builder.ins().iadd_imm(base, i64::from(offset));
+            let cell = self.builder.ins().iadd_imm_s(base, i64::from(offset));
             let barrier = self.edges.barrier;
             let pointer = self.pointer;
             self.call_edge(barrier, &[pointer, types::I64], &[], &[cell, value]);

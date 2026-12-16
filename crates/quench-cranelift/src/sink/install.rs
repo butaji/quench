@@ -309,11 +309,11 @@ fn region_at(region: &mut [u8], at: usize, len: usize) -> Result<&mut [u8], Inst
 }
 
 /// The `N`-byte patch field of `reloc` inside `placed`, which must lie within that function.
-fn field<const N: usize>(
-    region: &mut [u8],
+fn field<'a, const N: usize>(
+    region: &'a mut [u8],
     placed: &Placed,
     reloc: &Reloc,
-) -> Result<&mut [u8; N], InstallError> {
+) -> Result<&'a mut [u8; N], InstallError> {
     let offset = reloc.offset as usize;
     if offset + N > placed.len {
         return Err(InstallError::BadSite);

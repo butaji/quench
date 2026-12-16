@@ -1,6 +1,6 @@
 //! Calls and raises: direct, edge, cell and indirect calls, and the two raise forms.
 
-use cranelift_codegen::ir::{self, FuncRef, InstBuilder, MemFlags, TrapCode, Value};
+use cranelift_codegen::ir::{self, FuncRef, InstBuilder, MemFlagsData, TrapCode, Value};
 use quench_machine::{Callee, Raise, Signature};
 
 use crate::{Clif, Sink};
@@ -40,7 +40,7 @@ impl<S: Sink> Clif<'_, S> {
                 let code = self
                     .builder
                     .ins()
-                    .load(self.pointer, MemFlags::trusted(), cell, 0);
+                    .load(self.pointer, MemFlagsData::trusted(), cell, 0);
                 self.call_code(sig, code, args)
             }
             Callee::Indirect(code) => self.call_code(sig, code, args),

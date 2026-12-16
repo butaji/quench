@@ -43,6 +43,7 @@ impl<'f, S: Sink> Clif<'f, S> {
             sink,
             edges,
             pointer,
+            callees: Vec::new(),
         }
     }
 }

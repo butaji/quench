@@ -2,10 +2,10 @@
 
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use quench_block::{Arena, BlockId, Language, Session};
+use quench_block::{Arena, BlockId, Facts, Language, Session};
 use quench_cranelift::sink::{MemorySink, ObjectSink};
 use quench_cranelift::{Edges, host_isa};
-use quench_lattice::{Deps, Facts};
+use quench_lattice::Deps;
 use quench_machine::{Binary, Compare, Machine, Signature, Slot};
 use quench_project::{ENTRY_SYMBOL, aot, project};
 
