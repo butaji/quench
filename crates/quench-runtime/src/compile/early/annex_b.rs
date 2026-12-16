@@ -46,8 +46,7 @@ pub(in crate::compile) fn annex_b_function_names(
             }
             // Nested functions own their declarations, not this variable scope.
         }
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {}
+        stop_at_nested_scopes!(arrows_and_classes);
     }
     let mut names = Names::default();
     for statement in statements {

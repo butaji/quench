@@ -1,5 +1,5 @@
 use super::*;
-use crate::temporal_date_arithmetic::{TIME_UNIT_NANOSECOND_SCALES, join_time_nanos};
+use crate::temporal_date_arithmetic::{TIME_NANOSECOND_SCALES, join_time_nanos};
 use crate::option_read::{get_option, read_fractional_second_digits};
 use quench_temporal::{OptionEnum, RoundingMode, StringUnit};
 
@@ -34,7 +34,7 @@ impl Vm {
             .rem_euclid(NANOS_PER_DAY);
         let clock = clock_text(rounded, omit_seconds);
         let fraction = fraction_text(
-            rounded % TIME_UNIT_NANOSECOND_SCALES[SECOND_UNIT],
+            rounded % TIME_NANOSECOND_SCALES[SECOND_UNIT],
             precision,
             omit_seconds,
         );
@@ -100,9 +100,9 @@ fn to_string_precision(
 
 /// The `HH:MM` or `HH:MM:SS` text of a time of day in nanoseconds.
 fn clock_text(rounded: i128, omit_seconds: bool) -> String {
-    let hour = rounded / TIME_UNIT_NANOSECOND_SCALES[HOUR_UNIT];
-    let minute = rounded / TIME_UNIT_NANOSECOND_SCALES[MINUTE_UNIT] % MINUTES_PER_HOUR;
-    let second = rounded / TIME_UNIT_NANOSECOND_SCALES[SECOND_UNIT] % SECONDS_PER_MINUTE;
+    let hour = rounded / TIME_NANOSECOND_SCALES[HOUR_UNIT];
+    let minute = rounded / TIME_NANOSECOND_SCALES[MINUTE_UNIT] % MINUTES_PER_HOUR;
+    let second = rounded / TIME_NANOSECOND_SCALES[SECOND_UNIT] % SECONDS_PER_MINUTE;
     if omit_seconds {
         format!(
             "{hour:0width$}:{minute:0width$}",

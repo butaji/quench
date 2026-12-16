@@ -1,7 +1,8 @@
 use crate::intl_prelude::*;
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, DURATION_MONTHS_FIELD, DURATION_WEEKS_FIELD,
-    DURATION_YEARS_FIELD,
+    DURATION_YEARS_FIELD, TIME_NANOSECOND_SCALES, balance_time, duration_nanos_from,
+    round_then_balance,
 };
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
@@ -83,16 +84,6 @@ const DURATION_TOTAL_TIME_LIMIT_NANOS: i128 =
 const DURATION_TOTAL_DECIMAL_DIGITS: usize = 32;
 const DURATION_ROUNDING_INCREMENT_LIMIT: f64 = 1_000_000_000.0;
 const DURATION_DAYS_PER_WEEK: i128 = 7;
-const DURATION_ROUNDING_INCREMENT_LIMITS: [f64; 6] = [24.0, 60.0, 60.0, 1_000.0, 1_000.0, 1_000.0];
-const DURATION_TIME_NANOSECOND_SCALES: [i128; 7] = [
-    86_400_000_000_000,
-    3_600_000_000_000,
-    60_000_000_000,
-    1_000_000_000,
-    1_000_000,
-    1_000,
-    1,
-];
 
 pub(crate) mod now;
 use now::TemporalNowVm;
@@ -324,13 +315,5 @@ impl Vm {
             fields: Box::new(fields),
         });
         Ok(value)
-    }
-
-    fn duration_time_nanos(&self, fields: &[f64; TEMPORAL_DURATION_FIELDS]) -> i128 {
-        fields[DURATION_DAYS_FIELD..]
-            .iter()
-            .zip(DURATION_TIME_NANOSECOND_SCALES)
-            .map(|(value, scale)| *value as i128 * scale)
-            .sum()
     }
 }

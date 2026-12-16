@@ -3,45 +3,30 @@
 #![allow(unused_imports)]
 use super::*;
 
-// The in-place families, one bit each, in the order `in_place_native_value` tries them.
-pub(super) const STEADY: u16 = 1 << 0;
-pub(super) const MATH: u16 = 1 << 1;
-pub(super) const PURE_STRING: u16 = 1 << 2;
-pub(super) const OBJECT: u16 = 1 << 3;
-pub(super) const COLLECTION: u16 = 1 << 4;
-pub(super) const ARRAY: u16 = 1 << 5;
-pub(super) const INTERNAL_SLOT: u16 = 1 << 6;
-pub(super) const PRIMITIVE: u16 = 1 << 7;
-pub(super) const PRIMITIVE_LEAF: u16 = 1 << 8;
-/// A native with an in-place row (`native_calls::in_place_row`): its row's body answers it alone.
-pub(super) const ROW: u16 = 1 << 9;
+/// The in-place families, one bit each, in the order `in_place_family_value` tries them. A family's
+/// row names the natives whose body its functions answer (`member_families`): each family's arms are
+/// listed here beside its bit, and its answering body is `FAMILY_ANSWERS` in `in_place_natives`.
+macro_rules! native_families {
+    ($( $(#[$doc:meta])* $family:ident = $bit:literal : |$native:ident| $member:expr ;)*) => {
+        $( $(#[$doc])* pub(super) const $family: u16 = 1 << $bit; )*
 
-/// The families whose functions below can answer `native`: each family's arms, listed
-/// beside the function that holds them. A native outside every family completes through
-/// the native itself, with no in-place attempt. A native with an in-place row is answered by
-/// that row alone, so its family arms are not listed here.
-const fn in_place_families(native: Native) -> u16 {
-    if super::super::native_calls::in_place_row(native).is_some() {
-        return ROW;
-    }
-    value_families(native) | element_families(native)
+        /// The families whose membership holds for `native`.
+        const fn member_families(native: Native) -> u16 {
+            let mut families = 0;
+            $( {
+                let $native = native;
+                if $member {
+                    families |= $family;
+                }
+            } )*
+            families
+        }
+    };
 }
 
-/// The families of `native` that read values, objects, math or pure strings (`Vm::steady_native_value`).
-const fn value_families(native: Native) -> u16 {
-    let mut families = steady_family(native) | object_family(native);
-    if native.is_math_function() {
-        families |= MATH;
-    }
-    if native.is_pure_string_method() {
-        families |= PURE_STRING;
-    }
-    families
-}
-
-/// The steady natives, which `Vm::steady_native_value` answers before the cascade.
-const fn steady_family(native: Native) -> u16 {
-    if matches!(
+native_families! {
+    /// The steady natives, which `Vm::steady_native_value` answers before the cascade.
+    STEADY = 0 : |native| matches!(
         native,
         Native::ArrayPush
             | Native::ArrayPop
@@ -61,16 +46,13 @@ const fn steady_family(native: Native) -> u16 {
             | Native::BigIntAsIntN
             | Native::BigIntAsUintN
             | Native::BigInt
-    ) {
-        STEADY
-    } else {
-        0
-    }
-}
-
-/// The OBJECT family: object queries whose steps observe nothing (`object_value`).
-const fn object_family(native: Native) -> u16 {
-    if matches!(
+    );
+    /// Math functions of Numbers (`math_value`).
+    MATH = 1 : |native| native.is_math_function();
+    /// `String.prototype` methods that run no guest code (`Vm::pure_string_method_call`).
+    PURE_STRING = 2 : |native| native.is_pure_string_method();
+    /// The OBJECT family: object queries whose steps observe nothing (`object_value`).
+    OBJECT = 3 : |native| matches!(
         native,
         Native::ObjectCreate
             | Native::ObjectPrototypeHasOwnProperty
@@ -85,35 +67,11 @@ const fn object_family(native: Native) -> u16 {
             | Native::ObjectPrototypeToString
             | Native::SymbolFor
             | Native::ObjectGetPrototypeOf
-    ) {
-        OBJECT
-    } else {
-        0
-    }
-}
-
-/// The families of `native` that work on collections, arrays, internal slots, primitives and
-/// leaves of primitives.
-const fn element_families(native: Native) -> u16 {
-    collection_family(native)
-        | array_family(native)
-        | slot_family(native)
-        | primitive_family(native)
-        | leaf_family(native)
-}
-
-/// The COLLECTION family: the natives `collection_value` has an arm for (`collections::collection_arm`).
-const fn collection_family(native: Native) -> u16 {
-    if super::collections::collection_arm(native) != super::collections::NO_COLLECTION_ARM {
-        COLLECTION
-    } else {
-        0
-    }
-}
-
-/// The ARRAY family: a dense array's mutators and builders, and an array iterator's step.
-const fn array_family(native: Native) -> u16 {
-    if matches!(
+    );
+    /// The COLLECTION family: the natives `collection_value` has an arm for (`collections::collection_arm`).
+    COLLECTION = 4 : |native| super::collections::collection_arm(native) != super::collections::NO_COLLECTION_ARM;
+    /// The ARRAY family: a dense array's mutators and builders, and an array iterator's step.
+    ARRAY = 5 : |native| matches!(
         native,
         Native::ArraySplice
             | Native::ArrayUnshift
@@ -125,16 +83,9 @@ const fn array_family(native: Native) -> u16 {
             | Native::ArrayReverse
             | Native::ArrayToReversed
             | Native::ArrayWith
-    ) {
-        ARRAY
-    } else {
-        0
-    }
-}
-
-/// The INTERNAL_SLOT family: natives that read the receiver's own record or the realm's state.
-const fn slot_family(native: Native) -> u16 {
-    if matches!(
+    );
+    /// The INTERNAL_SLOT family: natives that read the receiver's own record or the realm's state.
+    INTERNAL_SLOT = 6 : |native| matches!(
         native,
         Native::MapKeys
             | Native::MapValues
@@ -144,16 +95,9 @@ const fn slot_family(native: Native) -> u16 {
             | Native::StringValueOf
             | Native::FunctionToString
             | Native::RegExpLegacyGetter
-    ) {
-        INTERNAL_SLOT
-    } else {
-        0
-    }
-}
-
-/// The PRIMITIVE family: conversions and predicates of primitives (`primitive_value`).
-const fn primitive_family(native: Native) -> u16 {
-    if matches!(
+    );
+    /// The PRIMITIVE family: conversions and predicates of primitives (`primitive_value`).
+    PRIMITIVE = 7 : |native| matches!(
         native,
         Native::StringFromCharCode
             | Native::Boolean
@@ -168,27 +112,11 @@ const fn primitive_family(native: Native) -> u16 {
             | Native::NumberIsInteger
             | Native::NumberIsSafeInteger
             | Native::NumberFixed
-    ) {
-        PRIMITIVE
-    } else {
-        0
-    }
-}
-
-/// The PRIMITIVE_LEAF family: `primitive_leaf` and `string_leaf` natives.
-const fn leaf_family(native: Native) -> u16 {
-    if primitive_leaf(native) || string_leaf(native) {
-        PRIMITIVE_LEAF
-    } else {
-        0
-    }
-}
-
-/// Natives of `Vm::call_primitive_native` that, for a primitive receiver and arguments that
-/// are not objects, run no guest code, observe no frame and have no effect beyond allocating
-/// their result: their conversions of primitives run none.
-const fn primitive_leaf(native: Native) -> bool {
-    matches!(
+    );
+    /// The PRIMITIVE_LEAF family: natives of `Vm::call_primitive_native` that, for a primitive receiver and
+    /// arguments that are not objects, run no guest code, observe no frame and have no effect beyond allocating
+    /// their result (`primitive_leaf_value`), and the `string_leaf` natives.
+    PRIMITIVE_LEAF = 8 : |native| matches!(
         native,
         Native::ParseInt
             | Native::NumberParseFloat
@@ -204,7 +132,21 @@ const fn primitive_leaf(native: Native) -> bool {
             | Native::DecodeUriComponent
             | Native::GlobalEscape
             | Native::GlobalUnescape
-    )
+    ) || string_leaf(native);
+}
+
+/// A native with an in-place row (`native_calls::in_place_row`): its row's body answers it alone.
+pub(super) const ROW: u16 = 1 << 9;
+
+/// The families whose functions below can answer `native`: each family's arms, listed
+/// beside the function that holds them. A native outside every family completes through
+/// the native itself, with no in-place attempt. A native with an in-place row is answered by
+/// that row alone, so its family arms are not listed here.
+const fn in_place_families(native: Native) -> u16 {
+    if super::super::native_calls::in_place_row(native).is_some() {
+        return ROW;
+    }
+    member_families(native)
 }
 
 /// `String.prototype` methods of `Vm::call_primitive_native` that, for a string receiver and

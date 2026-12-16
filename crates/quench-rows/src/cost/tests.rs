@@ -4,7 +4,7 @@ use super::*;
 fn seeds() -> (CostTable, Prices) {
     let table = CALIBRATED.with_per_mille(CostKind::CompileWallShare, PER_MILLE);
     let prices = Prices {
-        lambda: IrPerByte::measured_milli(43 * PER_MILLE),
+        lambda: IrPerByte::measured(43 * PER_MILLE),
         mu_milli: PER_MILLE,
         p_permille: [0; DependencyClass::COUNT],
     };

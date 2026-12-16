@@ -6,20 +6,8 @@ use quench_runtime::bytecode::OperandRef;
 
 /// The proven instance of a comparison jump at `2 * entry + form` (`proven_compare_flag`), for the record's direction.
 pub(super) fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<LaneRow> {
-    macro_rules! row {
-        ($flag:expr) => {
-            lane_row!(
-                row_jump;
-                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
-                BACKWARD,
-                $flag,
-            )
-        };
-    }
-    macro_rules! proven { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_PROVEN + $n)),+] } }
-    let table: [LaneRow; 2 * FORMED_COMPARISONS.len()] =
-        proven!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
-    table.get(offset).copied()
+    (offset < OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len())
+        .then(|| compare_row::<BACKWARD>(FLAG_COMPARE_PROVEN + offset as u8))
 }
 
 /// The proven instance of the plain comparison jump `record` (`jump_row` of `quench_runtime::bytecode::index::JUMP_BINARY_FALSE`, not yet run), where
@@ -115,12 +103,6 @@ fn compare_instance<const BACKWARD: bool, const FLAG: u8>() -> LaneRow {
     )
 }
 
-/// The formed instances of the comparison jumps, at `2 * entry + form` (`compare_jump_row`).
-fn formed_instances<const BACKWARD: bool>() -> [LaneRow; 2 * FORMED_COMPARISONS.len()] {
-    macro_rules! formed { ($($n:literal)+) => { [$(compare_instance::<BACKWARD, { FLAG_COMPARE_FORMED + $n }>()),+] } }
-    formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
-}
-
 /// The instance of the comparison jump row whose comparison is `operator`'s, and whose operand kinds are
 /// `left` and `right`'s where the operator is a `FORMED_COMPARISONS` one and those are a register and a
 /// register or a constant; `None` past the codes.
@@ -136,7 +118,9 @@ pub(crate) fn compare_jump_row<const BACKWARD: bool>(
             .position(|&formed| formed == operator),
         form,
     ) {
-        return Some(formed_instances::<BACKWARD>()[OPERAND_FORMS_INDEX * entry + form]);
+        return Some(compare_row::<BACKWARD>(
+            FLAG_COMPARE_FORMED + (OPERAND_FORMS_INDEX * entry + form) as u8,
+        ));
     }
     if form == Some(0) && compare_slot(operator) == Some(INSTANCEOF_SLOT) {
         return Some(compare_instance::<BACKWARD, FLAG_COMPARE_INSTANCEOF>());
@@ -147,9 +131,7 @@ pub(crate) fn compare_jump_row<const BACKWARD: bool>(
 /// The instance of the comparison jump row that fixes comparison `operator` alone (`FLAG_COMPARE`), which
 /// decides any operands: what a formed instance leaves past its steady case.
 pub(super) fn plain_compare_jump<const BACKWARD: bool>(operator: u32) -> LaneRow {
-    macro_rules! rows { ($($n:literal)+) => { [$(compare_instance::<BACKWARD, { FLAG_COMPARE + $n }>()),+] } }
-    let table: [LaneRow; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9 10 11);
-    table[usize::from(compare_slot(operator).unwrap_or(INSTANCEOF_SLOT))]
+    compare_row::<BACKWARD>(FLAG_COMPARE + compare_slot(operator).unwrap_or(INSTANCEOF_SLOT))
 }
 
 /// The plain comparison jump row (`jump_row`) of `handler` where it is an instance its first run moved to
@@ -171,30 +153,25 @@ pub(crate) fn unformed_compare_jump(kind: RowKind) -> Option<LaneRow> {
 /// Whether `handler` is an instance a record of one direction takes from its plain row: its operator's, its
 /// steady or its guarded one.
 fn moved_compare_jump<const BACKWARD: bool>(kind: RowKind) -> bool {
-    compare_jump_instances::<BACKWARD>()
+    compare_rows::<BACKWARD>()
         .into_iter()
         .any(|row| row.kind() == kind)
 }
 
-/// Every plain comparison jump instance of one direction: the operator rows, the formed rows, the nullish
-/// and the boolean tests, and `instanceof` over two registers.
-fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
+/// The instance of the comparison jump row `flag` of one direction (`compare_rows`).
+pub(super) fn compare_row<const BACKWARD: bool>(flag: u8) -> LaneRow {
+    compare_rows::<BACKWARD>()[usize::from(flag - FLAG_COMPARE)]
+}
+
+/// Every comparison jump instance of one direction, indexed by `flag - FLAG_COMPARE`: the operator rows, the
+/// formed rows, the nullish and the boolean tests, and `instanceof` over two registers.
+fn compare_rows<const BACKWARD: bool>() -> [LaneRow;
     COMPARE_OPERATORS as usize
         + 4 * FORMED_COMPARISONS.len()
         + NULLISH_TESTS.len()
         + BOOLEAN_TESTS.len()
         + 1] {
-    macro_rules! row {
-        ($flag:expr) => {
-            lane_row!(
-                row_jump;
-                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
-                BACKWARD,
-                $flag,
-            )
-        };
-    }
-    macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
+    macro_rules! rows { ($($n:literal)+) => { [$(compare_instance::<BACKWARD, { FLAG_COMPARE + $n }>()),+] } }
     rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54)
 }
 const _: () = assert!(

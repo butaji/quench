@@ -40,26 +40,9 @@ unsafe fn map_next_fixed(
     {
         return None;
     }
-    // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-    let mapped = unsafe {
-        libc::mmap(
-            start as *mut libc::c_void,
-            length,
-            protection,
-            flags | libc::MAP_FIXED_NOREPLACE,
-            -1,
-            0,
-        )
-    };
-    if mapped as usize == start {
-        return Some(mapped);
-    }
-    if mapped != libc::MAP_FAILED {
-        // A kernel without `MAP_FIXED_NOREPLACE` takes it as a hint and maps elsewhere.
-        // SAFETY: the mapping just made, which nothing names yet.
-        unsafe { libc::munmap(mapped, length) };
-    }
-    None
+    // SAFETY: a range the fixed space hands out once, where nothing is mapped yet.
+    let granted = unsafe { super::span::fixed(start, length, protection, flags) };
+    granted.then_some(start as *mut libc::c_void)
 }
 
 /// An anonymous private mapping of `length` bytes with `protection` and the extra `flags`
@@ -73,7 +56,6 @@ pub unsafe fn map_anonymous(
     protection: libc::c_int,
     flags: libc::c_int,
 ) -> *mut libc::c_void {
-    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | flags;
     #[cfg(target_os = "linux")]
     {
         // SAFETY: the caller's contract, as for `map_next_fixed`.
@@ -82,5 +64,5 @@ pub unsafe fn map_anonymous(
         }
     }
     // SAFETY: the caller's contract.
-    unsafe { libc::mmap(std::ptr::null_mut(), length, protection, flags, -1, 0) }
+    unsafe { super::span::anon(length, protection, flags) }
 }

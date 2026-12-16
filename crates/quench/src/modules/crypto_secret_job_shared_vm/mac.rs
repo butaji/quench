@@ -8,18 +8,34 @@ pub(crate) fn create_hmac(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
-    job_mode(c, mode_arg)?;
-    let verify = operation_is_verify(c, operation_arg, "Invalid HMAC operation")?;
-    let request = hmac_job(c, verify, args)?;
-    register(
-        c,
-        job,
-        &[("mode", mode_arg)],
-        "SIGNREQUEST",
-        Some(PlainRequest::Hmac(request).into()),
-    )
+    create_mac(c, job, args, "HMAC", hmac_job, PlainRequest::Hmac)
 }
+
+pub(crate) fn create_kmac(
+    c: &mut Context<'_>,
+    job: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    create_mac(c, job, args, "KMAC", kmac_job, PlainRequest::Kmac)
+}
+
+/// A MAC job: its mode, then its operation (`family` names the failure), then its request.
+fn create_mac<R>(
+    c: &mut Context<'_>,
+    job: RootId,
+    args: &[RootId],
+    family: &str,
+    request: fn(&mut Context<'_>, bool, &[RootId]) -> Result<R, RootedError>,
+    wrap: fn(R) -> PlainRequest,
+) -> Result<RootId, RootedError> {
+    let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
+    create_job(c, job, mode_arg, "SIGNREQUEST", |c, _| {
+        let verify =
+            operation_is_verify(c, operation_arg, &format!("Invalid {family} operation"))?;
+        Ok((Vec::new(), wrap(request(c, verify, args)?).into()))
+    })
+}
+
 /// The validated HMAC request: its digest, key, data and, when verifying, its signature.
 fn hmac_job(
     c: &mut Context<'_>,
@@ -45,24 +61,6 @@ fn hmac_job(
     })
 }
 
-pub(crate) fn create_kmac(
-    c: &mut Context<'_>,
-    job: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
-    job_mode(c, mode_arg)?;
-    let verify = operation_is_verify(c, operation_arg, "Invalid KMAC operation")?;
-    let request = kmac_job(c, verify, args)?;
-    register(
-        c,
-        job,
-        &[("mode", mode_arg)],
-        "SIGNREQUEST",
-        Some(PlainRequest::Kmac(request).into()),
-    )
-}
-/// The validated KMAC request: its key, variant, customization, output length and data.
 /// The validated KMAC request: its key, variant, customization, output length and data.
 fn kmac_job(
     c: &mut Context<'_>,

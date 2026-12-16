@@ -161,11 +161,7 @@ pub(crate) fn send_to(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
             )?);
         }
     }
-    if c.string_text(address)?.is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, address, "address", "string",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_string(c, address, "address")?;
     send(c, this, args)
 }
 

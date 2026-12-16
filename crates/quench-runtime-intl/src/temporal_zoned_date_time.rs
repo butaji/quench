@@ -11,7 +11,6 @@ const START_OF_DAY_SEARCH_LIMIT_MINUTES: i64 = 180;
 const SKIPPED_START_OF_DAY_SEARCH_LIMIT_DAYS: usize = 4;
 const NANOSECOND: i128 = 1;
 const MIN_ROUNDING_INCREMENT: i128 = NANOSECOND;
-const MAX_SUBSECOND_ROUNDING_INCREMENT: i128 = 1_000;
 const NANOSECONDS_PER_MILLISECOND: u32 = 1_000_000;
 const NANOSECONDS_PER_MICROSECOND: u32 = 1_000;
 const MICROSECONDS_PER_MILLISECOND: u32 = 1_000;
@@ -29,30 +28,12 @@ const ISO_HOUR_LIMIT: u32 = 23;
 const ISO_MINUTE_LIMIT: u32 = 59;
 const ISO_SECOND_LIMIT: u32 = 59;
 const ISO_LEAP_SECOND: u32 = ISO_SECOND_LIMIT + 1;
-const HOURS_PER_DAY: i128 = 24;
 const TIME_ZONE_TRANSITION_SEARCH_LIMIT: usize = 200_000;
-const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
-    ("day", NANOSECONDS_PER_DAY, MIN_ROUNDING_INCREMENT),
-    ("hour", NANOSECONDS_PER_HOUR, HOURS_PER_DAY),
-    ("minute", NANOSECONDS_PER_MINUTE, SECONDS_PER_MINUTE as i128),
-    ("second", NANOSECONDS_PER_SECOND, SECONDS_PER_MINUTE as i128),
-    (
-        "millisecond",
-        NANOSECONDS_PER_MILLISECOND as i128,
-        MAX_SUBSECOND_ROUNDING_INCREMENT,
-    ),
-    (
-        "microsecond",
-        NANOSECONDS_PER_MICROSECOND as i128,
-        MAX_SUBSECOND_ROUNDING_INCREMENT,
-    ),
-    ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
-];
 use crate::option_read::{read_option, read_string_option};
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;
-use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit};
+use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit, TemporalUnit};
 const OFFSET_DISPLAY_OPTIONS: [&str; 2] = ["auto", "never"];
 const TIME_ZONE_NAME_OPTIONS: [&str; 3] = ["auto", "never", "critical"];
 use quench_runtime::units::DECIMAL_RADIX;
@@ -255,7 +236,6 @@ mod parse;
 pub(crate) mod property_bag;
 pub(crate) mod round;
 pub(crate) mod string;
-mod units;
 pub(crate) mod with;
 pub(crate) mod with_fields;
 mod zone;
@@ -263,7 +243,6 @@ mod zone;
 pub(crate) use format::*;
 pub(crate) use parse::*;
 use round::*;
-use units::*;
 pub(crate) use zone::*;
 
 #[derive(Clone)]

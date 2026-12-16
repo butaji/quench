@@ -2,8 +2,8 @@ use crate::intl_prelude::*;
 use crate::option_read::read_string_option;
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
-    DIFFERENCE_UNITS, DifferenceOptions, read_difference_increment, read_difference_rounding_mode,
-    strip_unit_plural,
+    DifferenceOptions, canonical_unit, read_difference_increment, read_difference_rounding_mode,
+    strip_unit_plural, unit_nanos, unit_rank,
 };
 use quench_temporal::{DifferenceDirection, RoundingMode};
 
@@ -17,7 +17,7 @@ const MAX_SUBSECOND_INCREMENT: f64 = 1_000.0;
 use crate::temporal_date_arithmetic::{
     DAYS_PER_WEEK, DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, DURATION_MONTHS_FIELD,
     DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
-    TIME_UNIT_NANOSECOND_SCALES, join_time_nanos, split_time_nanos,
+    TIME_NANOSECOND_SCALES, join_time_nanos, round_then_balance,
 };
 use crate::temporal_date_difference::MONTHS_PER_YEAR;
 
@@ -196,14 +196,10 @@ impl Vm {
         let Some(value) = read_string_option(self, p, options, name)? else {
             return Ok(None);
         };
-        let value = strip_unit_plural(&value);
-        if allow_auto && value == "auto" {
+        if allow_auto && strip_unit_plural(&value) == "auto" {
             return Ok(Some("auto"));
         }
-        DIFFERENCE_UNITS
-            .iter()
-            .copied()
-            .find(|unit| *unit == value)
+        canonical_unit(&value)
             .map(Some)
             .ok_or_else(|| self.range_error(p, format!("Invalid {name}")))
     }
@@ -214,24 +210,17 @@ impl Vm {
         options: &DifferenceOptions,
         fields: &mut [f64; DURATION_RECORD_FIELDS],
     ) -> Result<(), JsError> {
-        let quantum = unit_nanos(options.smallest) * options.increment;
-        let rounded =
-            quench_temporal::round_temporal_nanoseconds(total, quantum, options.rounding_mode)
-                * quantum;
-        let sign = rounded.signum();
-        let mut values = split_time_nanos(rounded.unsigned_abs() as i128);
-        let first_unit = unit_rank(options.largest) - unit_rank("hour");
-        if first_unit > 0 {
-            values[first_unit] += values[..first_unit]
-                .iter()
-                .zip(TIME_UNIT_NANOSECOND_SCALES.iter().take(first_unit))
-                .map(|(value, scale)| value.saturating_mul(*scale))
-                .sum::<i128>()
-                / TIME_UNIT_NANOSECOND_SCALES[first_unit];
-            values[..first_unit].fill(0);
-        }
-        for (index, value) in values.into_iter().enumerate() {
-            fields[DURATION_HOURS_FIELD + index] = (value * sign) as f64;
+        let quantum = unit_nanos(options.smallest).unwrap_or(1) * options.increment;
+        let first = unit_rank(options.largest) - unit_rank("hour") + 1;
+        let balanced = round_then_balance(
+            total,
+            quantum,
+            options.rounding_mode,
+            first,
+            TIME_NANOSECOND_SCALES.len() - 1,
+        );
+        for (slot, value) in fields[DURATION_HOURS_FIELD..].iter_mut().zip(&balanced[1..]) {
+            *slot = *value as f64;
         }
         Ok(())
     }
@@ -281,25 +270,8 @@ impl Default for DifferenceOptions {
     }
 }
 
-fn unit_rank(unit: &str) -> usize {
-    DIFFERENCE_UNITS
-        .iter()
-        .position(|candidate| *candidate == unit)
-        .unwrap_or(usize::MAX)
-}
-
-fn unit_nanos(unit: &str) -> i128 {
-    match unit {
-        "day" => NANOS_PER_DAY,
-        "hour" | "minute" | "second" | "millisecond" | "microsecond" | "nanosecond" => {
-            TIME_UNIT_NANOSECOND_SCALES[unit_rank(unit) - unit_rank("hour")]
-        }
-        _ => 1,
-    }
-}
-
 fn datetime_nanos(date: IsoDate, time: [u32; 6]) -> i128 {
-    i128::from(temporal_date::days_from_iso_date(date)) * NANOS_PER_DAY + join_time_nanos(time)
+    i128::from(quench_temporal::days_from_civil(date)) * NANOS_PER_DAY + join_time_nanos(time)
 }
 
 fn shift_months_clamped(date: IsoDate, months: i128) -> Option<IsoDate> {

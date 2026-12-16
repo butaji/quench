@@ -203,11 +203,7 @@ pub(crate) fn get_builtin_module(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
-    if c.string_text(id)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, id, "id", "string",
-        )?);
-    }
+    super::util_shared_vm::validate_string(c, id, "id")?;
     let builtin = super::module_shared_vm::is_builtin(c, this, &[id])?;
     if !c.truthy_rooted(builtin)? {
         return Ok(c.undefined());

@@ -317,13 +317,13 @@ impl Heap {
     /// The helper state of iterator `value`, or `None` when it runs no helper.
     pub(crate) fn iterator_helper(&self, value: Value) -> Option<&IteratorHelper> {
         let id = self.iterator(value)?.ext.helper;
-        self.iterator_helpers.get(id)
+        self.iterator_helpers.get(id).map(Box::as_ref)
     }
 
     /// `iterator_helper`, mutably.
     pub(crate) fn iterator_helper_mut(&mut self, value: Value) -> Option<&mut IteratorHelper> {
         let id = self.iterator(value)?.ext.helper;
-        self.iterator_helpers.get_mut(id)
+        self.iterator_helpers.get_mut(id).map(Box::as_mut)
     }
 
     /// The generator record of iterator `value`, or `None` when it is no generator's.
@@ -332,7 +332,7 @@ impl Heap {
         value: Value,
     ) -> Option<&crate::vm::activation::GeneratorRecord> {
         let id = self.iterator(value)?.ext.generator;
-        self.generators.get(id)
+        self.generators.get(id).map(Box::as_ref)
     }
 
     /// `iterator_generator`, mutably.
@@ -341,16 +341,20 @@ impl Heap {
         value: Value,
     ) -> Option<&mut crate::vm::activation::GeneratorRecord> {
         let id = self.iterator(value)?.ext.generator;
-        self.generators.get_mut(id)
+        self.generators.get_mut(id).map(Box::as_mut)
     }
 
     /// Boxes `helper` in `iterator_helpers`, for an iterator record's `helper` id.
     pub fn alloc_iterator_helper(&mut self, helper: IteratorHelper) -> u32 {
-        self.iterator_helpers.alloc(helper)
+        self.iterator_helpers
+            .insert(Box::new(helper))
+            .expect("box slab ids exhausted")
     }
 
     /// Boxes `record` in `generators`, for an iterator record's `generator` id.
     pub fn alloc_generator(&mut self, record: crate::vm::activation::GeneratorRecord) -> u32 {
-        self.generators.alloc(record)
+        self.generators
+            .insert(Box::new(record))
+            .expect("box slab ids exhausted")
     }
 }

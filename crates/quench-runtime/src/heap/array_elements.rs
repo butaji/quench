@@ -13,7 +13,7 @@
 //! Every read takes `&ElementArena` and every write takes `&mut ElementArena`: the arena is the
 //! one place the runs' words live.
 #![allow(dangerous_implicit_autorefs)]
-use crate::heap::element_arena::ElementRead;
+use crate::heap::RunRead;
 use super::double_word;
 use super::element_arena::{
     ElementArena, ElementKind, ElementRun, EMPTY_ONE_BASED_RUN, EMPTY_RUN, Encoding, HeaderView,
@@ -166,76 +166,76 @@ impl ArrayElements {
 
     /// The run's header, as a copy.
     #[inline(always)]
-    pub(crate) fn view(&self, arena: &impl ElementRead) -> HeaderView {
+    pub(crate) fn view(&self, arena: &impl RunRead<HeaderView>) -> HeaderView {
         arena.header(self.run)
     }
 
     /// The bytes of the run's values, from its first value.
     #[inline(always)]
-    fn bytes<'a>(&self, arena: &'a impl ElementRead) -> &'a [u8] {
+    fn bytes<'a>(&self, arena: &'a impl RunRead<HeaderView>) -> &'a [u8] {
         arena.value_bytes(self.run)
     }
 
     #[inline(always)]
-    pub fn len(&self, arena: &impl ElementRead) -> usize {
+    pub fn len(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).len()
     }
 
     #[inline(always)]
-    pub fn is_empty(&self, arena: &impl ElementRead) -> bool {
+    pub fn is_empty(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.len(arena) == 0
     }
 
     #[inline]
-    pub(crate) fn is_one_based(&self, arena: &impl ElementRead) -> bool {
+    pub(crate) fn is_one_based(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).origin() == Origin::One
     }
 
     /// Whether this backing holds narrow values (`NARROW_LEN`).
     #[inline(always)]
-    pub(crate) fn is_narrow(&self, arena: &impl ElementRead) -> bool {
+    pub(crate) fn is_narrow(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() == Encoding::Narrow
     }
 
     /// Whether this backing holds raw doubles (`DOUBLE_LEN`).
     #[inline(always)]
-    pub fn is_double(&self, arena: &impl ElementRead) -> bool {
+    pub fn is_double(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() == Encoding::Double
     }
 
     /// Whether this backing's values are not `Value`s in place: narrow or double.
     #[inline(always)]
-    pub(crate) fn is_encoded(&self, arena: &impl ElementRead) -> bool {
+    pub(crate) fn is_encoded(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() != Encoding::Wide
     }
 
     /// The values the run has room for, after its header, flags cleared.
     #[inline(always)]
-    pub fn capacity(&self, arena: &impl ElementRead) -> usize {
+    pub fn capacity(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).capacity()
     }
 
     /// The words of front room before the run's header (a front removal's gain).
     #[inline(always)]
-    pub(super) fn front(&self, arena: &impl ElementRead) -> usize {
+    pub(super) fn front(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).front()
     }
 
     /// The owners of this run; zero for the shared empty one and young runs.
     #[inline]
-    pub fn owner_count(&self, arena: &impl ElementRead) -> usize {
+    pub fn owner_count(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).owners() as usize
     }
 
     /// The count of values below `len` that are not int32s (`OTHERS_UNKNOWN` when uncounted).
     #[inline(always)]
-    pub(crate) fn others_count(&self, arena: &impl ElementRead) -> u32 {
+    pub(crate) fn others_count(&self, arena: &impl RunRead<HeaderView>) -> u32 {
         self.view(arena).others()
     }
 
     /// Whether this array alone owns its run, so writes reach no other array.
     #[inline(always)]
-    pub(super) fn is_unique(&self, arena: &impl ElementRead) -> bool {
+    pub(super) fn is_unique(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.owner_count(arena) == 1 && !self.is_encoded(arena)
     }
 
@@ -249,7 +249,7 @@ impl ArrayElements {
 
     /// The wide values' first slot, for a backing of wide values (`value_bytes`).
     #[inline(always)]
-    pub(super) fn wide_ptr(&self, arena: &impl ElementRead) -> *const Value {
+    pub(super) fn wide_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const Value {
         debug_assert!(!self.is_encoded(arena), "a narrow or double backing read as wide values");
         self.bytes(arena).as_ptr().cast()
     }
@@ -263,13 +263,13 @@ impl ArrayElements {
 
     /// The double words' first slot, for a double backing.
     #[inline(always)]
-    pub(super) fn double_ptr(&self, arena: &impl ElementRead) -> *const u64 {
+    pub(super) fn double_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const u64 {
         self.bytes(arena).as_ptr().cast()
     }
 
     /// The narrow words' first slot, for a narrow backing.
     #[inline(always)]
-    pub(super) fn narrow_ptr(&self, arena: &impl ElementRead) -> *const u32 {
+    pub(super) fn narrow_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const u32 {
         self.bytes(arena).as_ptr().cast()
     }
 

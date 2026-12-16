@@ -372,14 +372,7 @@ pub(crate) fn mock_implementation(
     slot(c, this, CALLS)?;
     let undefined = c.undefined();
     let implementation = args.first().copied().unwrap_or(undefined);
-    if !c.is_callable_rooted(implementation)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            implementation,
-            "implementation",
-            "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, implementation, "implementation")?;
     private_slots::write(c, this, IMPLEMENTATION, implementation)?;
     Ok(undefined)
 }
@@ -392,14 +385,7 @@ pub(crate) fn mock_implementation_once(
     let calls = slot(c, this, CALLS)?;
     let undefined = c.undefined();
     let implementation = args.first().copied().unwrap_or(undefined);
-    if !c.is_callable_rooted(implementation)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            implementation,
-            "implementation",
-            "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(c, implementation, "implementation")?;
     let call = match args.get(1).copied().filter(|call| {
         !c.rooted_value(*call)
             .is_some_and(|value| value.is_undefined())

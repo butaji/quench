@@ -237,7 +237,6 @@ pub(super) fn path_argument(
     Ok((pathname, value))
 }
 
-
 pub(crate) fn watch(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -387,38 +386,13 @@ pub(super) fn raw_watch(
     Ok(handle)
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            api,
-            dispatch,
-            handles,
-            groups,
-            deliveries,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            kernel,
-        } = self;
-        require_quiescent(
-            handles.is_empty() && groups.is_empty() && deliveries.is_empty(),
-            "a file watcher",
-        )?;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        require_quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport")?;
-        api.snap(writer)?;
-        dispatch.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.handles.clear();
-        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.dispatch = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    api,
+    dispatch,
+    handles,
+    groups,
+    deliveries,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    kernel,
+} quiescent(handles.is_empty() && groups.is_empty() && deliveries.is_empty(), "a file watcher") #[cfg(any(target_os = "linux", target_os = "macos"))] quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport") snapped(api, dispatch) cleared(handles));
+

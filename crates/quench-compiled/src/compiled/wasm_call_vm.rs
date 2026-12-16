@@ -32,13 +32,11 @@ pub unsafe extern "C" fn vm_call_callout(
     let vm_pointer = context.vm.cast::<Vm>();
     let (program, env) = (context.program, context.env);
     // The VM's own code runs outside compiled code: no guard fault is ours.
-    let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
-    let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let called = outside_native(|| {
         // SAFETY: the VM is the context's, suspended in the entry call (see above).
         let vm = unsafe { &mut *vm_pointer };
         unsafe { run_defined(vm, program, env, function, args, out) }
-    }));
-    ACTIVE_CONTEXT.with(|current| current.set(active));
+    });
     // SAFETY: as above; the callee may have grown the memory.
     refresh_memory_length(context, unsafe { &*vm_pointer });
     finish_callout(context, called)

@@ -122,8 +122,36 @@ pub enum CalendarGetter {
     InLeapYear,
 }
 
+/// The getter that a row table names for `call`. A table is a list of groups of `(native, getter)`
+/// rows; a family shares a group by referencing it.
+pub(crate) fn getter_row<N: Copy + PartialEq, G: Copy>(rows: &[&[(N, G)]], call: N) -> Option<G> {
+    rows.iter()
+        .flat_map(|group| group.iter())
+        .find(|(native, _)| *native == call)
+        .map(|&(_, getter)| getter)
+}
+
+/// The getter that a row table names for `call`, for a native its route has already matched to the table.
+pub(crate) fn known_getter<N: Copy + PartialEq, G: Copy>(rows: &[&[(N, G)]], call: N) -> G {
+    getter_row(rows, call)
+        .unwrap_or_else(|| unreachable!("the route families before this one route their natives"))
+}
+
 #[quench_macros::ext(CalendarGettersVm)]
 impl Vm {
+    /// Answers the calendar getter that `rows` names for `call`, from the view that `view_of` reads of `this`.
+    pub(crate) fn calendar_route<N: Copy + PartialEq>(
+        &mut self,
+        p: &ResidualProgram,
+        rows: &[&[(N, CalendarGetter)]],
+        call: N,
+        this: Value,
+        view_of: fn(&mut Vm, &ResidualProgram, Value) -> Result<CalendarView, JsError>,
+    ) -> Result<Value, JsError> {
+        let getter = known_getter(rows, call);
+        self.calendar_getter(p, this, getter, view_of)
+    }
+
     /// Answers `getter` of a receiver, from the view that `view_of` reads of it.
     pub(crate) fn calendar_getter(
         &mut self,

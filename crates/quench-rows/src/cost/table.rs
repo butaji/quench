@@ -3,97 +3,6 @@
 
 use super::quantities::{Bytes, Ir};
 
-/// What a `CostTable` value prices. Per-bytecode kinds are the work one bytecode of a lane body
-/// costs in the tier that runs it; the rest are entries, compiles, plans and speculated reads. The
-/// meaning of each row is in `cost_table.txt`. `BytesPerOpFull` is the last kind: `CostKind::COUNT`
-/// follows from it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CostKind {
-    /// One bytecode run by the interpreter.
-    InterpPerBytecode,
-    /// One bytecode run by the b-jit stencil body.
-    BasePerBytecode,
-    /// One bytecode run by the Cranelift body the AOT image shares with the u-jit.
-    AheadPerBytecode,
-    /// One bytecode run by a u-jit body compiled without the mid-end (`CompileLevel::Quick`).
-    QuickPerBytecode,
-    /// Entering a lane body: the one entry driver's crossing, the same for every body tier.
-    BodyEntry,
-    /// Entering a loop region from the lane.
-    RegionEntry,
-    /// The code generator's time per IR instruction.
-    CompilePerIr,
-    /// The per-mille share of a compile's time that waits on the running program when a second core
-    /// runs the code generator's thread. A share, not Ir: the one row a `CostTable` holds per mille.
-    CompileWallShare,
-    /// The plan of a lane body per IR instruction, on the program's own thread.
-    PlanPerIr,
-    /// One speculated read's guard when its fact holds: a load and a compare.
-    GuardRead,
-    /// The in-place generic read through the VM cache's hit path (`field_probe`), either way.
-    ProbeRead,
-    /// A speculation's leave: the replayed instructions, on top of `RegionEntry`.
-    ExitReplay,
-    /// The compile of one op into stencil code (`Depth::Stencil`): the plan's share, no code generator.
-    CompilePerOpStencil,
-    /// The compile of one op into Cranelift code (`Depth::Full`): IR per op times `CompilePerIr`.
-    CompilePerOpFull,
-    /// The resident bytes one op's stencil code takes (`Depth::Stencil`).
-    BytesPerOpStencil,
-    /// The resident bytes one op's Cranelift code takes (`Depth::Full`).
-    BytesPerOpFull,
-    /// One arithmetic, compare or bit operation a staged row computes (`Stage::operate` and kin).
-    AluOp,
-    /// One word loaded from memory (`Stage::load_*`, `Stage::heap_read`).
-    LoadWord,
-    /// One word stored to memory (`Stage::store_*`, `Stage::heap_write`).
-    StoreWord,
-    /// A call of guest code: the body entry a call crosses (`Stage::call` with `CallKind::Guest`).
-    CallGuest,
-    /// A call of a host function (`Stage::call` with `CallKind::Host`).
-    CallHost,
-    /// A call of a runtime helper that runs no guest code (`Stage::call` with `CallKind::Helper`).
-    CallHelper,
-    /// An allocation of one object record (`Stage::allocate` with `AllocKind::Record`).
-    AllocRecord,
-    /// An allocation of element, text or cell storage (`Stage::allocate` with `AllocKind::Storage`).
-    AllocStorage,
-}
-
-impl CostKind {
-    /// The number of kinds, one row each in a `CostTable`.
-    pub const COUNT: usize = Self::AllocStorage as usize + 1;
-
-    /// The quantity this kind's row holds.
-    const fn quantity(self) -> Quantity {
-        match self {
-            Self::CompileWallShare => Quantity::PerMille,
-            Self::BytesPerOpStencil | Self::BytesPerOpFull => Quantity::Bytes,
-            Self::InterpPerBytecode
-            | Self::BasePerBytecode
-            | Self::AheadPerBytecode
-            | Self::QuickPerBytecode
-            | Self::BodyEntry
-            | Self::RegionEntry
-            | Self::CompilePerIr
-            | Self::PlanPerIr
-            | Self::GuardRead
-            | Self::ProbeRead
-            | Self::ExitReplay
-            | Self::CompilePerOpStencil
-            | Self::CompilePerOpFull
-            | Self::AluOp
-            | Self::LoadWord
-            | Self::StoreWord
-            | Self::CallGuest
-            | Self::CallHost
-            | Self::CallHelper
-            | Self::AllocRecord
-            | Self::AllocStorage => Quantity::Ir,
-        }
-    }
-}
-
 /// The quantity a row holds: instructions, bytes, or a per-mille share.
 #[derive(Clone, Copy)]
 enum Quantity {
@@ -102,33 +11,95 @@ enum Quantity {
     PerMille,
 }
 
-/// Each kind's name in `cost_table.txt`: the enum's variant name.
-const KIND_NAMES: [(&str, CostKind); CostKind::COUNT] = [
-    ("InterpPerBytecode", CostKind::InterpPerBytecode),
-    ("BasePerBytecode", CostKind::BasePerBytecode),
-    ("AheadPerBytecode", CostKind::AheadPerBytecode),
-    ("QuickPerBytecode", CostKind::QuickPerBytecode),
-    ("BodyEntry", CostKind::BodyEntry),
-    ("RegionEntry", CostKind::RegionEntry),
-    ("CompilePerIr", CostKind::CompilePerIr),
-    ("CompileWallShare", CostKind::CompileWallShare),
-    ("PlanPerIr", CostKind::PlanPerIr),
-    ("GuardRead", CostKind::GuardRead),
-    ("ProbeRead", CostKind::ProbeRead),
-    ("ExitReplay", CostKind::ExitReplay),
-    ("CompilePerOpStencil", CostKind::CompilePerOpStencil),
-    ("CompilePerOpFull", CostKind::CompilePerOpFull),
-    ("BytesPerOpStencil", CostKind::BytesPerOpStencil),
-    ("BytesPerOpFull", CostKind::BytesPerOpFull),
-    ("AluOp", CostKind::AluOp),
-    ("LoadWord", CostKind::LoadWord),
-    ("StoreWord", CostKind::StoreWord),
-    ("CallGuest", CostKind::CallGuest),
-    ("CallHost", CostKind::CallHost),
-    ("CallHelper", CostKind::CallHelper),
-    ("AllocRecord", CostKind::AllocRecord),
-    ("AllocStorage", CostKind::AllocStorage),
-];
+/// The kinds, one row each: a variant, its quantity, and its name in `cost_table.txt` (the variant's name).
+macro_rules! cost_kinds {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $( $(#[$doc:meta])* $variant:ident: $quantity:ident, )*
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $name {
+            $( $(#[$doc])* $variant, )*
+        }
+
+        impl $name {
+            /// The number of kinds, one row each in a `CostTable`.
+            pub const COUNT: usize = [$(stringify!($variant)),*].len();
+
+            /// The quantity this kind's row holds.
+            const fn quantity(self) -> Quantity {
+                match self {
+                    $( Self::$variant => Quantity::$quantity, )*
+                }
+            }
+        }
+
+        /// Each kind's name in `cost_table.txt`: the enum's variant name.
+        const KIND_NAMES: [(&str, CostKind); CostKind::COUNT] =
+            [$((stringify!($variant), CostKind::$variant)),*];
+    };
+}
+
+cost_kinds! {
+    /// What a `CostTable` value prices. Per-bytecode kinds are the work one bytecode of a lane body
+    /// costs in the tier that runs it; the rest are entries, compiles, plans and speculated reads. The
+    /// meaning of each row is in `cost_table.txt`. `BytesPerOpFull` is the last kind: `CostKind::COUNT`
+    /// follows from it.
+    CostKind {
+        /// One bytecode run by the interpreter.
+        InterpPerBytecode: Ir,
+        /// One bytecode run by the b-jit stencil body.
+        BasePerBytecode: Ir,
+        /// One bytecode run by the Cranelift body the AOT image shares with the u-jit.
+        AheadPerBytecode: Ir,
+        /// One bytecode run by a u-jit body compiled without the mid-end (`CompileLevel::Quick`).
+        QuickPerBytecode: Ir,
+        /// Entering a lane body: the one entry driver's crossing, the same for every body tier.
+        BodyEntry: Ir,
+        /// Entering a loop region from the lane.
+        RegionEntry: Ir,
+        /// The code generator's time per IR instruction.
+        CompilePerIr: Ir,
+        /// The per-mille share of a compile's time that waits on the running program when a second core
+        /// runs the code generator's thread. A share, not Ir: the one row a `CostTable` holds per mille.
+        CompileWallShare: PerMille,
+        /// The plan of a lane body per IR instruction, on the program's own thread.
+        PlanPerIr: Ir,
+        /// One speculated read's guard when its fact holds: a load and a compare.
+        GuardRead: Ir,
+        /// The in-place generic read through the VM cache's hit path (`field_probe`), either way.
+        ProbeRead: Ir,
+        /// A speculation's leave: the replayed instructions, on top of `RegionEntry`.
+        ExitReplay: Ir,
+        /// The compile of one op into stencil code (`Depth::Stencil`): the plan's share, no code generator.
+        CompilePerOpStencil: Ir,
+        /// The compile of one op into Cranelift code (`Depth::Full`): IR per op times `CompilePerIr`.
+        CompilePerOpFull: Ir,
+        /// The resident bytes one op's stencil code takes (`Depth::Stencil`).
+        BytesPerOpStencil: Bytes,
+        /// The resident bytes one op's Cranelift code takes (`Depth::Full`).
+        BytesPerOpFull: Bytes,
+        /// One arithmetic, compare or bit operation a staged row computes (`Stage::operate` and kin).
+        AluOp: Ir,
+        /// One word loaded from memory (`Stage::load_*`, `Stage::heap_read`).
+        LoadWord: Ir,
+        /// One word stored to memory (`Stage::store_*`, `Stage::heap_write`).
+        StoreWord: Ir,
+        /// A call of guest code: the body entry a call crosses (`Stage::call` with `CallKind::Guest`).
+        CallGuest: Ir,
+        /// A call of a host function (`Stage::call` with `CallKind::Host`).
+        CallHost: Ir,
+        /// A call of a runtime helper that runs no guest code (`Stage::call` with `CallKind::Helper`).
+        CallHelper: Ir,
+        /// An allocation of one object record (`Stage::allocate` with `AllocKind::Record`).
+        AllocRecord: Ir,
+        /// An allocation of element, text or cell storage (`Stage::allocate` with `AllocKind::Storage`).
+        AllocStorage: Ir,
+    }
+}
 
 /// One row per `CostKind`: the costs the tier models read. A table is data: a recalibration edits
 /// `cost_table.txt`, and the models read it by kind, never by a constant of their own.

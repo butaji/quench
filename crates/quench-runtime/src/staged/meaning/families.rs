@@ -3,16 +3,37 @@
 
 use super::{Meaning, decoded, means, performed};
 use crate::bytecode::{Op, Register, WideInstruction};
+use crate::staged::meaning_queries::op_predicates;
 use crate::staged::{NumberOperation, Operation};
 
 // The family queries of the compiled tiers: each asks the operation the record performs, so a
 // decoded operation outside the family is an exact no and a record with no staged operation is
 // no member of any family. The staged decode owns them; no tier names the operations itself.
 
-/// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
-#[inline(always)]
-pub(crate) fn is_jump_binary_false(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_compare_jump().is_some())
+op_predicates! {
+    performed {
+        /// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
+        #[inline(always)]
+        pub(crate) is_jump_binary_false = as_compare_jump,
+        /// A named property read (`GetField`).
+        #[inline(always)]
+        pub(crate) is_get_field = as_get_field,
+        /// A copy of a register into another (`Move`).
+        #[inline]
+        pub is_move = as_move,
+        /// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+        #[inline]
+        pub is_load_capture = as_load_capture,
+        /// A read of `this` (`LoadThis`).
+        #[inline]
+        pub(crate) is_load_this = as_load_this,
+        /// An unconditional jump (`Jump`).
+        #[inline]
+        pub is_jump = as_jump,
+        /// A store of a binding by name (`StoreName`), which the global store row decodes.
+        #[inline]
+        pub stores_name = as_global_write,
+    }
 }
 
 /// A read of a binding by name (`LoadName`, `LoadNameCall`, `LoadNameTypeof`): the catalog's
@@ -86,36 +107,6 @@ pub fn is_to_numeric(instruction: WideInstruction) -> bool {
         .is_some_and(|number| matches!(number.0, NumberOperation::ToNumeric(_)))
 }
 
-/// A named property read (`GetField`).
-#[inline(always)]
-pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_get_field().is_some())
-}
-
-/// A copy of a register into another (`Move`).
-#[inline]
-pub fn is_move(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_move().is_some())
-}
-
-/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
-#[inline]
-pub fn is_load_capture(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_load_capture().is_some())
-}
-
-/// A read of `this` (`LoadThis`).
-#[inline]
-pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_load_this().is_some())
-}
-
-/// An unconditional jump (`Jump`).
-#[inline]
-pub fn is_jump(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_jump().is_some())
-}
-
 /// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
 #[inline]
 pub fn is_jump_true(instruction: WideInstruction) -> bool {
@@ -164,12 +155,6 @@ fn stitchable_control(instruction: WideInstruction) -> bool {
         || (instruction.op().is_return() && !instruction.returns_no_values())
         || is_load_capture(instruction)
         || Operation::<(), ()>::decode_constant_load(instruction).is_some()
-}
-
-/// A store of a binding by name (`StoreName`), which the global store row decodes.
-#[inline]
-pub fn stores_name(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_global_write().is_some())
 }
 
 /// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property

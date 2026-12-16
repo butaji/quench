@@ -1,5 +1,5 @@
 use crate::heap::extras_arena::ExtrasRead;
-use crate::heap::element_arena::ElementRead;
+use crate::heap::{HeaderView, RunRead};
 use super::{Cell, Heap};
 
 impl Cell {
@@ -22,7 +22,7 @@ impl Cell {
 pub(super) fn array_payload_bytes(
     array: &super::ArrayObject,
     extras: &impl ExtrasRead,
-    arena: &impl ElementRead,
+    arena: &impl RunRead<HeaderView>,
 ) -> usize {
     array
         .elements_if_backed(extras)

@@ -82,7 +82,7 @@ impl Object {
     /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
     /// an index-keyed descriptor. Its shape then lists only its other keys.
     #[inline(always)]
-    pub(crate) fn holds_index_keys(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
+    pub(crate) fn holds_index_keys(&self, extras: &impl ExtrasRead, arena: &impl RunRead<HeaderView>) -> bool {
         self.element_len_where(self.is_array(), extras, arena) != 0
             || self.sparse(extras).is_some()
             || self.has_indexed_descriptors(extras)

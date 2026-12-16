@@ -10,8 +10,6 @@ pub(crate) struct BasicBlocks {
     /// The first pc of each block, ascending; the entry is block 0. The function's end, a join point
     /// no instruction follows, is the last block, with no instruction to walk.
     pub(super) starts: Vec<usize>,
-    /// The block starting at each pc, with one entry past the end for the function's end.
-    block_at: Vec<Option<u32>>,
     /// Every pc's successors, listed once for all the passes over the blocks.
     pub(super) successors: super::super::Successors,
 }
@@ -19,27 +17,13 @@ pub(crate) struct BasicBlocks {
 impl BasicBlocks {
     pub(super) fn of(function: &Function, decoded: &[WideInstruction]) -> Self {
         let successors = super::super::Successors::of(function, decoded);
-        let end = decoded.len();
-        let leader = successors.leaders(end);
-        let mut starts = Vec::new();
-        let mut block_at = vec![None; end + 1];
-        for pc in leader.iter() {
-            block_at[pc] = Some(starts.len() as u32);
-            starts.push(pc);
-        }
-        Self {
-            starts,
-            block_at,
-            successors,
-        }
+        let starts = successors.leaders(decoded.len()).iter().collect();
+        Self { starts, successors }
     }
 
+    /// The block starting at `pc`, if one does.
     pub(super) fn at(&self, pc: usize) -> Option<usize> {
-        self.block_at
-            .get(pc)
-            .copied()
-            .flatten()
-            .map(|block| block as usize)
+        self.starts.binary_search(&pc).ok()
     }
 
     /// Whether a handler can interrupt the instruction at `pc`: only then are the states it

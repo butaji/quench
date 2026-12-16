@@ -1,6 +1,10 @@
 use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::option_read::{get_option, read_string_option};
+use crate::temporal_difference_options::{canonical_unit, strip_unit_plural, unit_nanos, unit_rank};
+use crate::temporal_date_arithmetic::{
+    DURATION_HOURS_FIELD, TIME_NANOSECOND_SCALES, round_then_balance,
+};
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceOptionsVm)]
 impl Vm {
@@ -22,13 +26,13 @@ impl Vm {
         let smallest_value = self
             .difference_option_string(p, options, "smallestUnit")?
             .unwrap_or_else(|| "nanosecond".to_owned());
-        let smallest = canonical_zoned_difference_unit(&smallest_value)
+        let smallest = canonical_unit(&smallest_value)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?;
         let largest_value = largest_value.unwrap_or_else(|| default_largest_unit(smallest));
-        let largest = if normalize_zoned_difference_unit(&largest_value) == "auto" {
+        let largest = if strip_unit_plural(&largest_value) == "auto" {
             "hour"
         } else {
-            canonical_zoned_difference_unit(&largest_value)
+            canonical_unit(&largest_value)
                 .ok_or_else(|| self.range_error(p, "Invalid largestUnit".into()))?
         };
         self.validate_difference_options(p, (smallest, largest), increment)?;
@@ -47,7 +51,7 @@ impl Vm {
         (smallest, largest): (&str, &str),
         increment: i128,
     ) -> Result<(), JsError> {
-        if zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank(largest) {
+        if unit_rank(smallest) < unit_rank(largest) {
             return Err(self.range_error(p, "smallestUnit larger than largestUnit".into()));
         }
         if !crate::temporal_date_time_difference::difference_increment_is_valid(
@@ -141,18 +145,23 @@ impl Vm {
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let difference = (right.epoch_nanoseconds - left.epoch_nanoseconds) * direction.sign();
-        let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
+        let quantum = unit_nanos(options.smallest)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?
             * options.increment;
-        let rounded =
-            quench_temporal::round_temporal_nanoseconds(difference, quantum, options.rounding_mode)
-                * quantum;
-        let mut time =
-            crate::temporal_date_arithmetic::split_time_nanos(rounded.unsigned_abs() as i128);
-        let first_unit = zoned_date_time_unit_rank(options.largest)
-            .saturating_sub(zoned_date_time_unit_rank("hour"));
-        fold_largest_time_units(&mut time, first_unit);
-        let fields = duration_fields_from_time(time, rounded.signum());
+        let first = unit_rank(options.largest)
+            .saturating_sub(unit_rank("hour"))
+            + 1;
+        let balanced = round_then_balance(
+            difference,
+            quantum,
+            options.rounding_mode,
+            first,
+            TIME_NANOSECOND_SCALES.len() - 1,
+        );
+        let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
+        for (slot, value) in fields[DURATION_HOURS_FIELD..].iter_mut().zip(&balanced[1..]) {
+            *slot = *value as f64;
+        }
         self.make_temporal_duration(p, fields)
     }
 }
@@ -160,38 +169,10 @@ impl Vm {
 /// The default largestUnit of a difference: the smallestUnit when it is finer than an hour,
 /// otherwise an hour.
 fn default_largest_unit(smallest: &str) -> String {
-    if zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank("hour") {
+    if unit_rank(smallest) < unit_rank("hour") {
         smallest.to_owned()
     } else {
         "hour".to_owned()
     }
 }
 
-/// Folds the units smaller than the largest unit into that unit, so that the largest unit
-/// carries the whole time and the smaller ones are zero.
-fn fold_largest_time_units(time: &mut [i128; ZONED_TIME_FIELD_COUNT], first_unit: usize) {
-    if first_unit == 0 {
-        return;
-    }
-    let scales = crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
-    time[first_unit] += time[..first_unit]
-        .iter()
-        .zip(scales.iter().take(first_unit))
-        .map(|(value, scale)| value * scale)
-        .sum::<i128>()
-        / scales[first_unit];
-    time[..first_unit].fill(0);
-}
-
-/// The duration fields of signed time units, placed after the date fields.
-fn duration_fields_from_time(
-    time: [i128; ZONED_TIME_FIELD_COUNT],
-    sign: i128,
-) -> [f64; TEMPORAL_DURATION_FIELDS] {
-    let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-    for (index, value) in time.into_iter().enumerate() {
-        fields[index + crate::temporal_date_arithmetic::DURATION_HOURS_FIELD] =
-            (value * sign) as f64;
-    }
-    fields
-}

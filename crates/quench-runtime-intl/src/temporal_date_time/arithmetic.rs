@@ -105,13 +105,11 @@ impl Vm {
         time: [u32; TIME_COMPONENT_COUNT],
         duration: &[f64; DURATION_RECORD_FIELDS],
     ) -> Result<(i64, i128), JsError> {
-        let duration_time_nanos = duration[crate::temporal_date_arithmetic::DURATION_HOURS_FIELD..]
-            .iter()
-            .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
-            .map(|(value, scale)| *value as i128 * scale)
-            .sum::<i128>();
-        let time_nanos =
-            crate::temporal_date_arithmetic::join_time_nanos(time) + duration_time_nanos;
+        let time_nanos = crate::temporal_date_arithmetic::join_time_nanos(time)
+            + crate::temporal_date_arithmetic::duration_nanos_from(
+                duration,
+                crate::temporal_date_arithmetic::DURATION_HOURS_FIELD,
+            );
         let carry_days = time_nanos.div_euclid(crate::temporal_date_arithmetic::NANOS_PER_DAY);
         let remainder = time_nanos.rem_euclid(crate::temporal_date_arithmetic::NANOS_PER_DAY);
         let days = i64::try_from(

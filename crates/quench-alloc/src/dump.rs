@@ -6,6 +6,7 @@
 //! and the dumped heaps need not be adopted. What the run frees of the dump stays mapped,
 //! bounded by the dump's size; a page of it the run never touches is never resident.
 
+use super::span::{self, Span};
 use std::alloc::Layout;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -14,13 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 pub const DUMP_BASE: usize = 0x0f00_0000_0000;
 /// The arena's reservation; only what a dump uses is ever touched.
 const DUMP_BYTES: usize = 1 << 34;
-
-#[cfg(target_os = "linux")]
-const MAP_FIXED_NOREPLACE: libc::c_int = libc::MAP_FIXED_NOREPLACE;
-/// No fixed no-replace mapping outside Linux (`begin_dump` refuses there): the dump reads and
-/// writes ELF state, which only a Linux image has.
-#[cfg(not(target_os = "linux"))]
-const MAP_FIXED_NOREPLACE: libc::c_int = 0;
+/// The arena's range.
+const DUMP: Span = Span::new(DUMP_BASE, DUMP_BYTES);
 
 /// The smallest alignment of an arena block.
 const MIN_BLOCK_ALIGN: usize = 16;
@@ -33,7 +29,7 @@ pub(crate) static DUMPING: AtomicBool = AtomicBool::new(false);
 /// Whether `block` lies in the arena: a constant range compare.
 #[inline(always)]
 pub fn owns_dump(block: *const u8) -> bool {
-    (block as usize).wrapping_sub(DUMP_BASE) < DUMP_BYTES
+    DUMP.contains(block)
 }
 
 /// Starts serving every allocation from the arena, reserving it; false where its range cannot
@@ -43,21 +39,15 @@ pub fn begin_dump() -> bool {
     if !cfg!(target_os = "linux") || super::ENABLED.load(Ordering::Relaxed) {
         return false;
     }
-    // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-    let mapped = unsafe {
-        libc::mmap(
-            DUMP_BASE as *mut libc::c_void,
+    // SAFETY: the arena's range, mapped only where nothing is mapped.
+    if !unsafe {
+        span::fixed(
+            DUMP_BASE,
             DUMP_BYTES,
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE
-                | libc::MAP_ANONYMOUS
-                | libc::MAP_NORESERVE
-                | MAP_FIXED_NOREPLACE,
-            -1,
-            0,
+            libc::MAP_NORESERVE,
         )
-    };
-    if mapped as usize != DUMP_BASE {
+    } {
         return false;
     }
     TOP.store(DUMP_BASE, Ordering::Relaxed);
@@ -77,10 +67,8 @@ pub fn end_dump() -> (usize, usize) {
 /// bytes in two dumps whose earlier phases differ and are stored once.
 pub fn align_dump_phase() {
     if DUMPING.load(Ordering::Relaxed) {
-        let _ = TOP.try_update(Ordering::Relaxed, Ordering::Relaxed, |top| {
-            let aligned = top.next_multiple_of(PHASE_ALIGN);
-            (aligned <= DUMP_BASE + DUMP_BYTES).then_some(aligned)
-        });
+        // An empty block: the cursor moves to the boundary and no further.
+        let _ = span::bump(&TOP, PHASE_ALIGN, 0, DUMP.end());
     }
 }
 
@@ -90,18 +78,6 @@ const PHASE_ALIGN: usize = 4096;
 /// A block of the arena for `layout`, or null once it is spent.
 pub(crate) fn alloc(layout: Layout) -> *mut u8 {
     let align = layout.align().max(MIN_BLOCK_ALIGN);
-    let mut top = TOP.load(Ordering::Relaxed);
-    loop {
-        let start = top.next_multiple_of(align);
-        let Some(end) = start.checked_add(layout.size().max(1)) else {
-            return std::ptr::null_mut();
-        };
-        if end > DUMP_BASE + DUMP_BYTES {
-            return std::ptr::null_mut();
-        }
-        match TOP.compare_exchange_weak(top, end, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return start as *mut u8,
-            Err(seen) => top = seen,
-        }
-    }
+    span::bump(&TOP, align, layout.size().max(1), DUMP.end())
+        .map_or(std::ptr::null_mut(), |start| start as *mut u8)
 }

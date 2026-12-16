@@ -434,38 +434,14 @@ fn hook_callback_failure(
     Ok(())
 }
 
-impl Registry {
-    /// The hooks API a bootstrap built, with no hook installed.
-    pub(super) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
-        let Self {
-            api,
-            counts,
-            depth,
-            snapshot,
-            promise_hook,
-        } = self;
-        require_quiescent(
-            counts.iter().all(|count| *count == 0)
-                && *depth == 0
-                && snapshot.is_none()
-                && !promise_hook,
-            "an async hook",
-        )?;
-        api.snap(writer)
-    }
-    pub(super) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+// The hooks API a bootstrap built, with no hook installed.
+crate::host::startup_snapshot::snap_fields!(Registry {
+    api,
+    counts,
+    depth,
+    snapshot,
+    promise_hook,
+} quiescent(counts.iter().all(|count| *count == 0) && *depth == 0 && snapshot.is_none() && !promise_hook, "an async hook") snapped(api));
 
 /// A hook callback's error ends the process: its stack (or `Error: <value>`) goes to stderr
 /// through `process._rawDebug`, then `process.exit(1)`.
