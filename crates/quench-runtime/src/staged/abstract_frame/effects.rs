@@ -47,6 +47,8 @@ pub enum Effect {
     },
     /// An aligned initial counter replaces a prefix whose reduction is the identity.
     Align(super::super::abstract_program::AlignedStart),
+    /// A pure call projected to one exact integer addition.
+    Sum(super::super::abstract_program::ExactSum),
     /// An unobserved induction variable permits counting trips alone.
     Trips(crate::staged::counted_loop::Trips),
     /// The sole consumer observes success and discards the numeric payload.
@@ -180,6 +182,7 @@ impl Effect {
             | Effect::Virtual
             | Effect::TakeFirst(_)
             | Effect::Alias(_)
+            | Effect::Sum(_)
             | Effect::Constant(_)
             | Effect::Choice(_)
             | Effect::NumberOr { .. }

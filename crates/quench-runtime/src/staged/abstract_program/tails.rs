@@ -36,6 +36,13 @@ struct Forward {
     parameter: u16,
 }
 
+/// Both forwarding and arithmetic composition need a plain, single-result activation.
+pub(super) fn transparent(program:&ResidualProgram,body:&Solved)->bool {
+    let f = program.function(body.source as usize);
+    body.count == Count::One && body.edge_checks.is_empty() && f.handlers.is_empty()
+        && !f.rest && f.arguments_slot.is_none() && !f.kind.is_async() && !f.kind.is_generator()
+}
+
 struct Scope<'a> {
     stage: &'a Abstract,
     program: &'a ResidualProgram,
@@ -64,11 +71,7 @@ impl Scope<'_> {
 
     fn prove(&self, body: &Solved, source: &Body<'_>) -> Option<Forward> {
         let f = self.program.function(body.source as usize);
-        if body.count != Count::One || !body.edge_checks.is_empty() || !f.handlers.is_empty()
-            || f.rest || f.arguments_slot.is_some() || f.kind.is_async() || f.kind.is_generator()
-        {
-            return None;
-        }
+        if !transparent(self.program,body) { return None }
         let end = body.before.iter().rposition(Option::is_some)?;
         // Only the entry block may supply the tail. A handler or a branch
         // could otherwise complete without entering it.
