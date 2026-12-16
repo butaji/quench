@@ -247,6 +247,9 @@ pub struct ClosedPlans {
     /// The host step the row converts or concatenates a text by (`Host::TextNumber`, `Host::Concatenate`): the frame answers
     /// it by its edges (`ClosedFrame::host_word`), where `host` holds no value for it.
     pub text: Option<quench_runtime::staged::proofs::Host>,
+    /// The word of the assertion text, where the row is an undecided `assert` with no message (`Host::Assert`): the static
+    /// data the closed program declares, planned with its row (`ClosedFrame::raise_assertion` raises it).
+    pub assertion: Option<ir::Value>,
     pub unobserved_return_count: bool,
     pub generic: bool,
     /// One linear proof per wrapping sum, held directly by this instruction.

@@ -79,6 +79,13 @@ pub enum Host {
         source: Operand,
         default: Option<i32>,
     },
+    /// An undecided `assert`: `source` is the value the row tests and returns where it holds; a falsy one raises its
+    /// `message` (`None`: the assertion text) of the kind `thrown` names.
+    Assert {
+        source: Register,
+        message: Option<Register>,
+        thrown: Thrown,
+    },
     Concatenate([TextPart; 2]),
     Other,
 }
@@ -202,7 +209,7 @@ impl<'a> Proofs<'a> {
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
-            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. }) => Target::Host,
+            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Assert { .. }) => Target::Host,
             _ => Target::Unresolved,
         }
     }
@@ -250,6 +257,14 @@ impl<'a> Proofs<'a> {
             Some(Effect::NumberOr { source, row }) => Host::ParseNumber {
                 source: Operand::register(source),
                 default: Some(row.default_value()),
+            },
+            Some(Effect::Assert { source, message }) => Host::Assert {
+                source,
+                message,
+                thrown: match message {
+                    Some(register) => self.thrown_at(function, pc, register),
+                    None => Thrown::Text,
+                },
             },
             Some(Effect::Concatenate(parts)) => Host::Concatenate(parts),
             _ => Host::Other,
