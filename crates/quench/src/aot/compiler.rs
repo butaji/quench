@@ -88,7 +88,7 @@ pub struct CompiledSources {
 impl CompiledSources {
     /// The intrinsic families the programs reach (a core image's realm table).
     pub fn builtin_families(&self) -> quench_runtime::BuiltinFamilies {
-        super::builtin_families::of(
+        quench_runtime::BuiltinFamilies::of(
             std::iter::once(&self.entry).chain(self.units.iter().map(|unit| &unit.program)),
         )
     }
