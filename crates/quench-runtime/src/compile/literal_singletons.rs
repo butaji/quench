@@ -11,8 +11,8 @@ use oxc_ast::ast::{
     BindingPattern, CallExpression, Expression, FormalParameters, SimpleAssignmentTarget,
     Statement, UnaryExpression, VariableDeclarationKind,
 };
-use oxc_ast_visit::{Visit, walk};
 
+use super::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 use super::{Atom, FunctionOptions};
 
 /// The function whose literal singletons are asked for, and what decides that it may have
@@ -109,10 +109,13 @@ impl Writes<'_> {
         self.bindings = vec![0; self.names.len()];
         self.assignments = vec![0; self.names.len()];
         if let Some(params) = defaults {
-            self.visit_formal_parameters(params);
+            self.dynamic |= ast_visit::visit_formal_parameters(self, params);
         }
         for statement in body {
-            self.visit_statement(statement);
+            if self.dynamic {
+                break;
+            }
+            self.dynamic |= ast_visit::visit_statement(self, statement);
         }
     }
 
@@ -127,44 +130,57 @@ impl Writes<'_> {
     }
 }
 
-impl<'a> Visit<'a> for Writes<'_> {
-    fn visit_binding_identifier(&mut self, identifier: &oxc_ast::ast::BindingIdentifier<'a>) {
+impl<'a> AstVisitor<'a> for Writes<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::BindingIdentifier,
+            AstKind::SimpleAssignmentTarget,
+            AstKind::AssignmentTargetPropertyIdentifier,
+            AstKind::CallExpression,
+            AstKind::UnaryExpression,
+        ])
+        .with_stop(AstMask::of(&[AstKind::WithStatement]))
+    }
+
+    fn visit_binding_identifier(
+        &mut self,
+        identifier: &oxc_ast::ast::BindingIdentifier<'a>,
+    ) -> WalkControl {
         if let Some(index) = self.index(identifier.name.as_str()) {
             self.bindings[index] += 1;
         }
+        WalkControl::Continue
     }
 
-    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'a>,
+    ) -> WalkControl {
         if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
             self.assign(identifier.name.as_str());
         }
-        walk::walk_simple_assignment_target(self, target);
+        WalkControl::Continue
     }
 
     fn visit_assignment_target_property_identifier(
         &mut self,
         property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'a>,
-    ) {
+    ) -> WalkControl {
         self.assign(property.binding.name.as_str());
-        walk::walk_assignment_target_property_identifier(self, property);
+        WalkControl::Continue
     }
 
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         self.dynamic |= super::early::is_direct_eval_call(call);
-        walk::walk_call_expression(self, call);
+        WalkControl::stop_if(self.dynamic)
     }
 
-    fn visit_with_statement(&mut self, statement: &oxc_ast::ast::WithStatement<'a>) {
-        self.dynamic = true;
-        walk::walk_with_statement(self, statement);
-    }
-
-    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) -> WalkControl {
         self.dynamic |= expression.operator == oxc_syntax::operator::UnaryOperator::Delete
             && matches!(
                 expression.argument.without_parentheses(),
                 Expression::Identifier(_)
             );
-        walk::walk_unary_expression(self, expression);
+        WalkControl::stop_if(self.dynamic)
     }
 }
