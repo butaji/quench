@@ -311,10 +311,13 @@ pub(super) fn region_field_in_lane(
     match vm.cached_field_hit(code, receiver, field.cache_site) {
         quench_runtime::vm::object::FieldCacheProbe::Hit(value) => Some(value),
         // A site of several shapes answers from its polymorphic entries, own or of the
-        // immediate prototype, as the lane's polymorphic read does (`POLYMORPHIC_SITE`).
+        // immediate prototype, as the lane's polymorphic read does (`POLYMORPHIC_SITE`); a site
+        // no run has reached yet (a cold path's) holds no entry, and an own data field answers
+        // from the receiver itself (`Vm::plain_own_data`).
         _ => vm
             .polymorphic_field_hit(code, receiver, field.cache_site)
-            .or_else(|| intrinsic_field_value(vm, receiver, field)),
+            .or_else(|| intrinsic_field_value(vm, receiver, field))
+            .or_else(|| vm.plain_own_data(receiver, field.atom)),
     }
 }
 
