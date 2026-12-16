@@ -5,6 +5,8 @@
 //! that the layout does not declare.
 
 use crate::repr::Repr;
+#[cfg(test)]
+use std::cell::Cell;
 use std::ops::Range;
 
 /// An interned layout. Ids are assigned in creation order, so they are deterministic.
@@ -24,6 +26,16 @@ pub const EMPTY: LayoutId = LayoutId(0);
 /// An interned property name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Key(pub u32);
+
+/// A proven slot: where a key lives in a layout, and the representation the layout declares for
+/// it. Layouts are immutable, so a `SlotRef` stays true for as long as its layout is current;
+/// leaving the layout (widening) retires the dependents that hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotRef {
+    pub layout: LayoutId,
+    pub slot: u32,
+    pub repr: Repr,
+}
 
 /// The representation of an array part. `Empty` is bottom; differing kinds join to `Boxed`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -66,6 +78,9 @@ pub struct Layouts {
     arena: Vec<(Key, Repr)>,
     array: Vec<ArrayKind>,
     edges: Vec<Vec<(Step, LayoutId)>>,
+    /// Number of `link` calls, the slow path that resolves a key (tests check sites link once).
+    #[cfg(test)]
+    links: Cell<usize>,
 }
 
 impl Default for Layouts {
@@ -84,6 +99,8 @@ impl Layouts {
             arena: Vec::new(),
             array: vec![ArrayKind::Empty],
             edges: vec![Vec::new()],
+            #[cfg(test)]
+            links: Cell::new(0),
         }
     }
 
@@ -113,10 +130,29 @@ impl Layouts {
         }
     }
 
-    /// The slot index of `key` in `layout`.
+    /// The slot index of `key` in `layout`: a scan, so it is the link slow path, never a use.
     #[must_use]
     pub fn slot_of(&self, layout: LayoutId, key: Key) -> Option<usize> {
         self.slots(layout).iter().position(|&(k, _)| k == key)
+    }
+
+    /// Resolves `key` in `layout` to a proven slot. Call once per site and table layout (the
+    /// first use, or after the dependency retired); the result reads in O(1) with no key.
+    #[must_use]
+    pub fn link(&self, layout: LayoutId, key: Key) -> Option<SlotRef> {
+        #[cfg(test)]
+        self.links.set(self.links.get() + 1);
+        let slot = self.slot_of(layout, key)?;
+        Some(SlotRef {
+            layout,
+            slot: u32::try_from(slot).ok()?,
+            repr: self.slot_repr(layout, slot),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn link_calls(&self) -> usize {
+        self.links.get()
     }
 
     /// The representation of slot `i` of `layout`.

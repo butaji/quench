@@ -1,11 +1,16 @@
 //! Tables: a layout id plus storage. Named slots hold words under the slot representation the
-//! layout declares; the array part is stored by kind (structure-of-arrays). Index keys past the
-//! array's end live in a flat fallback list. The layout is the only record of representations:
-//! a table stores no per-value tag.
+//! layout declares; a slot whose representation is `Any` holds boxed words. The array part is
+//! stored by kind (structure-of-arrays); index keys past the array's end live in a sparse part.
+//! The layout is the only record of representations: a table stores no per-value tag.
+//!
+//! Keys are resolved once by `Layouts::link` (a `SlotRef`); `read` and `write` on a `SlotRef` are
+//! O(1). `get_by_key` and `set_by_key` are the explicit slow path.
 
-use crate::deps::{Dependents, widen_array_and_retire, widen_slot_and_retire};
-use crate::layout::{ArrayKind, EMPTY, Key, LayoutId, Layouts};
+use crate::deps::{Dependents, leave};
+use crate::layout::{ArrayKind, EMPTY, Key, LayoutId, Layouts, SlotRef};
 use crate::repr::Repr;
+use crate::sparse::Sparse;
+use crate::word::{Boxed, Unboxable, Word, try_box};
 
 /// The array part, one variant per storage kind. `Empty` is the kind of a never-written array.
 #[derive(Default)]
@@ -14,17 +19,23 @@ pub enum ArrayPart {
     Empty,
     I64(Vec<i64>),
     F64(Vec<f64>),
-    Bool { bits: Vec<u64>, len: usize },
-    Boxed { reprs: Vec<Repr>, words: Vec<u64> },
+    Bool {
+        bits: Vec<u64>,
+        len: usize,
+    },
+    Boxed {
+        reprs: Vec<Repr>,
+        words: Vec<u64>,
+    },
 }
 
 /// A table: its layout, its slot words (indexed as the layout's slots), its array part, and the
-/// index keys that sit past the array (`(index, repr, word)`, all greater than the array length).
+/// index keys that sit past the array.
 pub struct Table {
     layout: LayoutId,
     slots: Vec<u64>,
     array: ArrayPart,
-    hash: Vec<(u64, Repr, u64)>,
+    hash: Sparse,
 }
 
 impl Default for Table {
@@ -43,6 +54,17 @@ const fn kind_of(repr: Repr) -> ArrayKind {
             ArrayKind::Boxed
         }
     }
+}
+
+/// The word a slot of representation `slot` stores for a value `(repr, word)`: raw when the slot
+/// is raw, and boxed when the slot is `Any` (an already boxed value is stored as it is).
+pub fn stored_word(slot: Repr, repr: Repr, word: u64) -> Result<u64, Unboxable> {
+    if slot != Repr::Any || repr == Repr::Any {
+        return Ok(word);
+    }
+    try_box(repr, Word::from_bits(word))
+        .map(Boxed::to_bits)
+        .ok_or(Unboxable { repr, bits: word })
 }
 
 /// Bit `i` of a bitset.
@@ -126,8 +148,14 @@ impl ArrayPart {
             ArrayKind::Empty => Self::Empty,
             ArrayKind::I64 => Self::I64(Vec::new()),
             ArrayKind::F64 => Self::F64(Vec::new()),
-            ArrayKind::Bool => Self::Bool { bits: Vec::new(), len: 0 },
-            ArrayKind::Boxed => Self::Boxed { reprs: Vec::new(), words: Vec::new() },
+            ArrayKind::Bool => Self::Bool {
+                bits: Vec::new(),
+                len: 0,
+            },
+            ArrayKind::Boxed => Self::Boxed {
+                reprs: Vec::new(),
+                words: Vec::new(),
+            },
         }
     }
 
@@ -154,7 +182,12 @@ impl ArrayPart {
 impl Table {
     #[must_use]
     pub fn new() -> Self {
-        Self { layout: EMPTY, slots: Vec::new(), array: ArrayPart::Empty, hash: Vec::new() }
+        Self {
+            layout: EMPTY,
+            slots: Vec::new(),
+            array: ArrayPart::Empty,
+            hash: Sparse::new(),
+        }
     }
 
     #[must_use]
@@ -162,43 +195,66 @@ impl Table {
         self.layout
     }
 
-    /// The named slot `key`: its representation (from the layout) and its word.
+    /// The word of a proven slot: O(1), no key and no check beyond the layout the caller linked.
     #[must_use]
-    pub fn get(&self, layouts: &Layouts, key: Key) -> Option<(Repr, u64)> {
-        let slot = layouts.slot_of(self.layout, key)?;
-        Some((layouts.slot_repr(self.layout, slot), self.slots[slot]))
+    pub fn read(&self, r: SlotRef) -> u64 {
+        debug_assert_eq!(self.layout, r.layout, "a SlotRef read on another layout");
+        self.slots[r.slot as usize]
     }
 
-    /// Stores `word` (in representation `repr`) under `key`. An absent key adds a slot; a
-    /// representation wider than the slot's widens it, retiring the old layout's dependents.
-    pub fn set(
+    /// Stores `word` into a proven slot: O(1). The caller stores a word that fits `r.repr`.
+    pub fn write(&mut self, r: SlotRef, word: u64) {
+        debug_assert_eq!(self.layout, r.layout, "a SlotRef written on another layout");
+        self.slots[r.slot as usize] = word;
+    }
+
+    /// The named slot `key`, resolved by a scan (`Layouts::link`): the slow path.
+    #[must_use]
+    pub fn get_by_key(&self, layouts: &Layouts, key: Key) -> Option<(Repr, u64)> {
+        let r = layouts.link(self.layout, key)?;
+        Some((r.repr, self.read(r)))
+    }
+
+    /// Stores `word` (in representation `repr`) under `key`. An absent key adds a slot. Otherwise
+    /// the slot widens to the join of its representation and `repr`, retiring the old layout's
+    /// dependents; a widened `Any` slot stores the value boxed. `Err` when that box does not exist,
+    /// and nothing changes.
+    pub fn set_by_key(
         &mut self,
         layouts: &mut Layouts,
         deps: &mut Dependents,
         key: Key,
         repr: Repr,
         word: u64,
-    ) {
+    ) -> Result<(), Unboxable> {
         match layouts.slot_of(self.layout, key) {
             None => {
-                self.layout = layouts.add(self.layout, key, repr);
+                self.layout = leave(deps, self.layout, layouts.add(self.layout, key, repr));
                 self.slots.push(word);
+                Ok(())
             }
             Some(slot) => {
-                self.layout = widen_slot_and_retire(layouts, deps, self.layout, slot, repr);
-                self.slots[slot] = word;
+                let joined = layouts.slot_repr(self.layout, slot).join(repr);
+                let stored = stored_word(joined, repr, word)?;
+                self.layout = leave(
+                    deps,
+                    self.layout,
+                    layouts.widen_slot(self.layout, slot, repr),
+                );
+                self.slots[slot] = stored;
+                Ok(())
             }
         }
     }
 
-    /// The element at index `i`: from the array part, else the fallback list.
+    /// The element at index `i`: from the array part, else the sparse part.
     #[must_use]
     pub fn get_index(&self, i: usize) -> Option<(Repr, u64)> {
-        self.array.get(i).or_else(|| self.hash_get(i as u64))
+        self.array.get(i).or_else(|| self.hash.get(i as u64))
     }
 
-    /// Stores `word` at index `i`. `i` at the end appends (and pulls up any fallback entries that
-    /// now continue the array); `i` past the end goes to the fallback list.
+    /// Stores `word` at index `i`. `i` at the end appends (and pulls up any sparse entries that
+    /// now continue the array); `i` past the end goes to the sparse part.
     pub fn set_index(
         &mut self,
         layouts: &mut Layouts,
@@ -209,7 +265,7 @@ impl Table {
     ) {
         let len = self.array.len();
         if i > len {
-            self.hash_put(i as u64, repr, word);
+            self.hash.put(i as u64, repr, word);
             return;
         }
         self.admit(layouts, deps, repr);
@@ -221,39 +277,19 @@ impl Table {
 
     /// Widens the array kind for `repr` (retiring on change) and converts the storage to match.
     fn admit(&mut self, layouts: &mut Layouts, deps: &mut Dependents, repr: Repr) {
-        self.layout = widen_array_and_retire(layouts, deps, self.layout, kind_of(repr));
+        let next = layouts.widen_array(self.layout, kind_of(repr));
+        self.layout = leave(deps, self.layout, next);
         let kind = layouts.array_kind(self.layout);
         self.array = std::mem::take(&mut self.array).widen_to(kind);
     }
 
-    /// Moves the fallback entries that now sit at the array's end into the array.
+    /// Moves the sparse entries that now sit at the array's end into the array.
     fn pull_up(&mut self, layouts: &mut Layouts, deps: &mut Dependents) {
-        while let Some((repr, word)) = self.hash_take(self.array.len() as u64) {
+        while let Some((repr, word)) = self.hash.take(self.array.len() as u64) {
             self.admit(layouts, deps, repr);
             let at = self.array.len();
             self.array.write(at, repr, word);
         }
-    }
-
-    fn hash_pos(&self, index: u64) -> Option<usize> {
-        self.hash.iter().position(|e| e.0 == index)
-    }
-
-    fn hash_get(&self, index: u64) -> Option<(Repr, u64)> {
-        self.hash_pos(index).map(|p| (self.hash[p].1, self.hash[p].2))
-    }
-
-    fn hash_put(&mut self, index: u64, repr: Repr, word: u64) {
-        match self.hash_pos(index) {
-            Some(p) => self.hash[p] = (index, repr, word),
-            None => self.hash.push((index, repr, word)),
-        }
-    }
-
-    fn hash_take(&mut self, index: u64) -> Option<(Repr, u64)> {
-        let p = self.hash_pos(index)?;
-        let (_, repr, word) = self.hash.swap_remove(p);
-        Some((repr, word))
     }
 }
 
@@ -262,17 +298,21 @@ mod tests {
     use super::*;
     use crate::layout::{A, B};
 
+    fn set(t: &mut Table, l: &mut Layouts, d: &mut Dependents, key: Key, repr: Repr, word: u64) {
+        t.set_by_key(l, d, key, repr, word).expect("representable");
+    }
+
     #[test]
     fn same_add_sequence_shares_layout() {
         let mut layouts = Layouts::new();
         let mut deps = Dependents::new();
         let (mut t, mut u) = (Table::new(), Table::new());
-        t.set(&mut layouts, &mut deps, A, Repr::I64, 1);
-        t.set(&mut layouts, &mut deps, B, Repr::Ref, 2);
-        u.set(&mut layouts, &mut deps, A, Repr::I64, 3);
-        u.set(&mut layouts, &mut deps, B, Repr::Ref, 4);
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I64, 1);
+        set(&mut t, &mut layouts, &mut deps, B, Repr::Ref, 2);
+        set(&mut u, &mut layouts, &mut deps, A, Repr::I64, 3);
+        set(&mut u, &mut layouts, &mut deps, B, Repr::Ref, 4);
         assert_eq!(t.layout(), u.layout());
-        assert_eq!(t.get(&layouts, B), Some((Repr::Ref, 2)));
+        assert_eq!(t.get_by_key(&layouts, B), Some((Repr::Ref, 2)));
     }
 
     #[test]
@@ -280,29 +320,67 @@ mod tests {
         let mut layouts = Layouts::new();
         let mut deps = Dependents::new();
         let mut t = Table::new();
-        t.set(&mut layouts, &mut deps, A, Repr::I32, 7);
-        t.set(&mut layouts, &mut deps, A, Repr::I64, 9);
-        assert_eq!(t.get(&layouts, A), Some((Repr::I64, 9)));
-        t.set(&mut layouts, &mut deps, A, Repr::I32, 5);
-        assert_eq!(t.get(&layouts, A), Some((Repr::I64, 5)));
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I32, 7);
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I64, 9);
+        assert_eq!(t.get_by_key(&layouts, A), Some((Repr::I64, 9)));
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I32, 5);
+        assert_eq!(t.get_by_key(&layouts, A), Some((Repr::I64, 5)));
     }
 
     #[test]
-    fn i64_then_f64_retires_only_the_left_layout() {
+    fn i64_then_f64_widens_to_any_and_retires_only_the_left_layout() {
         let mut layouts = Layouts::new();
         let mut deps = Dependents::new();
         let mut t = Table::new();
         let mut other = Table::new();
-        t.set(&mut layouts, &mut deps, A, Repr::I64, 1);
-        other.set(&mut layouts, &mut deps, B, Repr::I64, 1);
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I64, 1);
+        set(&mut other, &mut layouts, &mut deps, B, Repr::I64, 1);
         let (left, right) = (t.layout(), other.layout());
         let (d_left, d_right) = (deps.new_dep(), deps.new_dep());
         deps.subscribe(left, d_left);
         deps.subscribe(right, d_right);
-        t.set(&mut layouts, &mut deps, A, Repr::F64, 2.5f64.to_bits());
+        set(
+            &mut t,
+            &mut layouts,
+            &mut deps,
+            A,
+            Repr::F64,
+            2.5f64.to_bits(),
+        );
         assert_eq!(layouts.slot_repr(t.layout(), 0), Repr::Any);
+        assert_eq!(
+            t.get_by_key(&layouts, A)
+                .map(|(r, w)| (r, crate::word::unbox(Boxed::from_bits(w)))),
+            Some((Repr::Any, (Repr::F64, Word::from_f64(2.5))))
+        );
         assert!(!deps.is_live(d_left));
         assert!(deps.is_live(d_right));
+    }
+
+    #[test]
+    fn unboxable_set_changes_nothing() {
+        let mut layouts = Layouts::new();
+        let mut deps = Dependents::new();
+        let mut t = Table::new();
+        set(&mut t, &mut layouts, &mut deps, A, Repr::I64, 1);
+        set(
+            &mut t,
+            &mut layouts,
+            &mut deps,
+            A,
+            Repr::F64,
+            2.5f64.to_bits(),
+        );
+        let before = t.layout();
+        let wide = 1u64 << 50;
+        assert_eq!(
+            t.set_by_key(&mut layouts, &mut deps, A, Repr::I64, wide),
+            Err(Unboxable {
+                repr: Repr::I64,
+                bits: wide
+            })
+        );
+        assert_eq!(t.layout(), before);
     }
 
     #[test]
@@ -322,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn index_past_end_uses_fallback_then_pulls_up() {
+    fn index_past_end_uses_sparse_part_then_pulls_up() {
         let mut layouts = Layouts::new();
         let mut deps = Dependents::new();
         let mut t = Table::new();

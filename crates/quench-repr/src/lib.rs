@@ -8,8 +8,10 @@
 //!
 //! Depends on no runtime crate: front ends and the executor see these types, never the reverse.
 
-pub mod repr;
-pub mod word;
-pub mod layout;
 pub mod deps;
+pub mod layout;
+pub mod repr;
+pub mod site;
+pub mod sparse;
 pub mod table;
+pub mod word;

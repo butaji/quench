@@ -1,11 +1,11 @@
-//! Dependents of layouts. Code specialized on a layout subscribes to it; when the table leaves the
-//! layout by widening a representation, the layout's dependents are retired (marked dead, removed
-//! from the list). Nothing checks the layout on use: the retirement is the check.
+//! Dependents of layouts. Code specialized on a layout subscribes to it; when a table leaves the
+//! layout (by adding a key or widening a representation), the layout's dependents are retired
+//! (marked dead, removed from the list). Nothing checks the layout on use: the retirement is the
+//! check.
 
-use crate::layout::{ArrayKind, LayoutId, Layouts};
-use crate::repr::Repr;
+use crate::layout::LayoutId;
 
-/// A dependent: compiled code or a cached specialization that rests on a layout.
+/// A dependent: compiled code or a site's link that rests on a layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DepId(pub u32);
 
@@ -58,7 +58,7 @@ impl Dependents {
             return Vec::new();
         };
         let deps = std::mem::take(list);
-        deps.into_iter().filter(|&d| self.kill(d)).collect()
+        deps.into_iter().filter(|&d| self.cancel(d)).collect()
     }
 
     #[must_use]
@@ -67,53 +67,34 @@ impl Dependents {
         self.live.get(word).is_some_and(|bits| bits & mask != 0)
     }
 
-    fn revive(&mut self, dep: DepId) {
-        let (word, mask) = word_and_mask(dep);
-        self.live[word] |= mask;
-    }
-
-    /// Marks `dep` dead; returns whether it was live.
-    fn kill(&mut self, dep: DepId) -> bool {
+    /// Marks `dep` dead without touching any subscription list; returns whether it was live.
+    pub fn cancel(&mut self, dep: DepId) -> bool {
         let was = self.is_live(dep);
         let (word, mask) = word_and_mask(dep);
         self.live[word] &= !mask;
         was
     }
+
+    fn revive(&mut self, dep: DepId) {
+        let (word, mask) = word_and_mask(dep);
+        self.live[word] |= mask;
+    }
 }
 
-/// Widens slot `slot` of `layout` to `repr`. When the layout changes, its dependents are retired.
-pub fn widen_slot_and_retire(
-    layouts: &mut Layouts,
-    deps: &mut Dependents,
-    layout: LayoutId,
-    slot: usize,
-    repr: Repr,
-) -> LayoutId {
-    let next = layouts.widen_slot(layout, slot, repr);
-    if next != layout {
-        deps.retire(layout);
+/// A table moves from layout `from` to layout `to`. When the layout changes, the dependents of
+/// `from` are retired; the same layout retires nothing. Returns `to`.
+pub fn leave(deps: &mut Dependents, from: LayoutId, to: LayoutId) -> LayoutId {
+    if to != from {
+        deps.retire(from);
     }
-    next
-}
-
-/// Widens the array part of `layout` to `kind`. When the layout changes, its dependents are retired.
-pub fn widen_array_and_retire(
-    layouts: &mut Layouts,
-    deps: &mut Dependents,
-    layout: LayoutId,
-    kind: ArrayKind,
-) -> LayoutId {
-    let next = layouts.widen_array(layout, kind);
-    if next != layout {
-        deps.retire(layout);
-    }
-    next
+    to
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{A, B, EMPTY};
+    use crate::layout::{A, B, EMPTY, Layouts};
+    use crate::repr::Repr;
 
     #[test]
     fn retire_kills_only_that_layouts_dependents() {
@@ -128,5 +109,19 @@ mod tests {
         assert!(!deps.is_live(d1));
         assert!(deps.is_live(d2));
         assert!(deps.retire(a).is_empty());
+    }
+
+    #[test]
+    fn leave_retires_only_on_a_layout_change() {
+        let mut layouts = Layouts::new();
+        let mut deps = Dependents::new();
+        let a = layouts.add(EMPTY, A, Repr::I64);
+        let d = deps.new_dep();
+        deps.subscribe(a, d);
+        assert_eq!(leave(&mut deps, a, a), a);
+        assert!(deps.is_live(d));
+        let next = layouts.add(a, B, Repr::I64);
+        assert_eq!(leave(&mut deps, a, next), next);
+        assert!(!deps.is_live(d));
     }
 }

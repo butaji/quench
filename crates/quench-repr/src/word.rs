@@ -123,6 +123,16 @@ impl Boxed {
     }
 }
 
+/// A word with no box: a 48-bit payload cannot hold it (an `I64` beyond 48 bits, a bool word
+/// other than 0/1, a reference index above `u32`, or `Never`). It is refused rather than stored
+/// inexactly. The new core does not yet allocate big integers as heap cells, so such values
+/// cannot live in an `Any` slot until that exists; the caller receives the repr and bits to act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unboxable {
+    pub repr: Repr,
+    pub bits: u64,
+}
+
 /// Boxes a word of a proven representation. `None` when the word does not fit the box: an
 /// integer outside 48 bits, a bool word other than 0/1, a reference index above `u32`. `Never`
 /// and `Any` have no box: `Any` words are already boxed.
@@ -188,7 +198,11 @@ fn tag_and_fit(repr: Repr, w: Word) -> Option<(u64, bool)> {
 }
 
 fn canonical_f64(value: f64) -> u64 {
-    if value.is_nan() { NAN_CANON } else { value.to_bits() }
+    if value.is_nan() {
+        NAN_CANON
+    } else {
+        value.to_bits()
+    }
 }
 
 const fn tagged(tag: u64, payload: u64) -> u64 {
@@ -311,7 +325,14 @@ mod tests {
 
     #[test]
     fn doubles_keep_their_bits() {
-        for x in [0.0, -0.0, 1.5, f64::INFINITY, f64::NEG_INFINITY, f64::from_bits(1)] {
+        for x in [
+            0.0,
+            -0.0,
+            1.5,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::from_bits(1),
+        ] {
             let (repr, w) = unbox(try_box(Repr::F64, Word::from_f64(x)).expect("double boxes"));
             assert_eq!((repr, w.to_bits()), (Repr::F64, x.to_bits()));
         }
@@ -334,14 +355,22 @@ mod tests {
 
     #[test]
     fn no_double_collides_with_a_tag() {
-        for tag in [TAG_INT, TAG_I32, TAG_BOOL, TAG_NIL, TAG_STR, TAG_REF, TAG_FUNC] {
+        for tag in [
+            TAG_INT, TAG_I32, TAG_BOOL, TAG_NIL, TAG_STR, TAG_REF, TAG_FUNC,
+        ] {
             for payload in [0, 1, PAYLOAD_MASK] {
                 let bits = tagged(tag, payload);
-                assert!(f64::from_bits(bits).is_nan(), "tagged {bits:#x} must be a NaN");
+                assert!(
+                    f64::from_bits(bits).is_nan(),
+                    "tagged {bits:#x} must be a NaN"
+                );
                 assert_ne!(Boxed::from_bits(bits).repr(), Repr::F64, "tag {tag}");
             }
         }
-        for nan in [f64::from_bits(TAG_PREFIX), f64::from_bits(TAG_PREFIX | PAYLOAD_MASK)] {
+        for nan in [
+            f64::from_bits(TAG_PREFIX),
+            f64::from_bits(TAG_PREFIX | PAYLOAD_MASK),
+        ] {
             let b = try_box(Repr::F64, Word::from_f64(nan)).expect("NaN boxes");
             assert_eq!(unbox(b), (Repr::F64, Word::from_bits(NAN_CANON)));
         }
@@ -366,10 +395,22 @@ mod tests {
 
     #[test]
     fn boxed_repr_names_the_tag() {
-        assert_eq!(try_box(Repr::I64, Word::from_i64(5)).map(Boxed::repr), Some(Repr::I64));
-        assert_eq!(try_box(Repr::I32, Word::from_i64(5)).map(Boxed::repr), Some(Repr::I32));
-        assert_eq!(try_box(Repr::F64, Word::from_f64(1.0)).map(Boxed::repr), Some(Repr::F64));
-        assert_eq!(try_box(Repr::Func, Word::from_ref(0)).map(Boxed::repr), Some(Repr::Func));
+        assert_eq!(
+            try_box(Repr::I64, Word::from_i64(5)).map(Boxed::repr),
+            Some(Repr::I64)
+        );
+        assert_eq!(
+            try_box(Repr::I32, Word::from_i64(5)).map(Boxed::repr),
+            Some(Repr::I32)
+        );
+        assert_eq!(
+            try_box(Repr::F64, Word::from_f64(1.0)).map(Boxed::repr),
+            Some(Repr::F64)
+        );
+        assert_eq!(
+            try_box(Repr::Func, Word::from_ref(0)).map(Boxed::repr),
+            Some(Repr::Func)
+        );
     }
 
     #[test]
