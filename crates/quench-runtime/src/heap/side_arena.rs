@@ -13,6 +13,7 @@ use super::Heap;
 use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::image_pages::ImagePages;
 use crate::value_vec::{ValueArena, capacity_class};
+use quench_edge::{Id, IdFamily};
 use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -157,14 +158,15 @@ impl RunClass {
     }
 }
 
-/// The id of a run in a run arena (`ElementRun`, `EnvironmentRun`): the index of its first word.
+/// The arena id of a run in a run arena (`ElementRun`, `EnvironmentRun`), whose id is the index of its first word.
 pub(crate) trait RunId: Copy {
-    /// The index of the run's first word.
-    fn index(self) -> u32;
-
     /// The arena id the run names. A run is never `NO_PART`.
+    fn id(self) -> ArenaId<u64>;
+}
+
+impl<F: IdFamily> RunId for Id<F> {
     fn id(self) -> ArenaId<u64> {
-        ArenaId::from_raw(self.index()).expect("a run is never NO_PART")
+        ArenaId::from_raw(self.raw()).expect("a run is never NO_PART")
     }
 }
 

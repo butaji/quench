@@ -11,6 +11,8 @@
 //! slots in its frame, `staged::call_environment`) has no run; it names its header's address.
 
 use super::side_arena::{ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new};
+use quench_edge::Id;
+use quench_edge::id::EnvironmentRun as EnvironmentRunFamily;
 
 mod copies;
 mod native;
@@ -70,29 +72,7 @@ const _: () = assert!(
 pub const IN_PLACE_SLOTS_WORDS: usize = ENVIRONMENT_RUN_HEADER_WORDS;
 
 /// The id of an environment's run: its first word's index in the arena. Zero names none.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EnvironmentRun(u32);
-
-impl EnvironmentRun {
-    /// The id a record word holds.
-    #[inline]
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
-
-    /// The run a record word holds (`raw`).
-    #[inline]
-    pub const fn from_raw(raw: u32) -> Self {
-        Self(raw)
-    }
-}
-
-impl RunId for EnvironmentRun {
-    fn index(self) -> u32 {
-        self.0
-    }
-}
+pub type EnvironmentRun = Id<EnvironmentRunFamily>;
 
 /// The environment runs of a heap: one run per environment record, in one side arena of `u64` words.
 pub struct EnvironmentRuns {
@@ -116,7 +96,7 @@ impl EnvironmentRuns {
     pub(crate) fn alloc(&mut self, len: u32) -> EnvironmentRun {
         let words = ENVIRONMENT_RUN_HEADER_WORDS as u32 + len;
         let id = self.words.alloc(words).expect("environment arena is full");
-        let run = EnvironmentRun(id.raw());
+        let run = EnvironmentRun::from_raw(id.raw());
         *self.header_mut(run) =
             EnvironmentRunHeader { len, flags: 0, epoch: 0, parent: 0, parent_run: 0 };
         run

@@ -32,6 +32,12 @@ macro_rules! families {
 }
 
 families! {
+    /// An interned property or binding name.
+    Atom,
+    /// An environment record's run in the environment arena: its first word's index.
+    EnvironmentRun,
+    /// An array backing's run in the element arena: its header's first word's index.
+    ElementRun,
     /// A shape: an object's field offsets, forms and departures.
     Shape,
     /// A layout: a shape with its prototype link, flags and storage form.
@@ -205,6 +211,13 @@ impl<F: IdFamily> IdMint<F> {
         let id = Id::new(self.next);
         self.next += 1;
         id
+    }
+}
+
+impl<F: IdFamily> Default for Id<F> {
+    /// The id zero, which names no entity of a family whose ids start at zero.
+    fn default() -> Self {
+        Self::new(0)
     }
 }
 
