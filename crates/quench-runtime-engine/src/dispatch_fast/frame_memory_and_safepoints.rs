@@ -43,11 +43,17 @@ pub(crate) fn frame_memory_view(
 /// clock and dispatch the target from the lane loop,
 /// which unwinds the stack, with the accumulator `acc` the jump carries
 /// (`LaneContext::resumed_acc`): a loop head whose every edge carries a
-/// register reads it there. Out of line, so a
-/// safepoint's fast path neither loads the context nor saves registers.
+/// register reads it there. Keep the accumulator in the second argument position
+/// so a tail call on x86-64 Linux can leave it in the handler's incoming register.
+/// Only an actual exit needs the row's replay decision.
 #[cold]
 #[inline(never)]
-pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
+pub(super) fn safepoint_at(
+    record: Ip,
+    acc: Slot<Value>,
+    target: Ip,
+    effect: quench_runtime::staged::JumpEffect,
+) -> Ip {
     let cx = context_in_lane();
     // SAFETY: called only while a lane runs, from one of its handlers.
     if unsafe { vm(cx) }.collection_due()
@@ -58,7 +64,7 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     {
         // SAFETY: as above.
         unsafe { (*cx).fuel = 0 };
-        return exit(context_in_lane(), LaneExit::At((ip) as usize));
+        return exit(cx, LaneExit::At(effect.resume(record, target) as usize));
     }
     // A crediting run counts every backward jump here; any other run takes a batch of
     // jumps before its next visit, and credits the work clock with the batch it spent.

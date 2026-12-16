@@ -30,7 +30,7 @@ mod propagation;
 mod snapshots;
 mod discriminant;
 pub(super) use discriminant::PresentField;
-use propagation::refined;
+use propagation::{Building, Outgoing};
 mod escape;
 use escape::escape_tables;
 mod results;
@@ -189,8 +189,7 @@ struct Flow<'a> {
     entry: AbstractFrame,
     /// The driver consumes every edge of a transfer before running another.
     /// Only its current targets and their refined frames need storage.
-    edges: Vec<usize>,
-    sent: Vec<AbstractFrame>,
+    outgoing: Outgoing,
     induction: induction::Induction,
     returned: Slot,
     /// The join of the second result each return gives (`record_return`), bottom where none has one.
@@ -246,8 +245,7 @@ impl<'a> Flow<'a> {
             guarded: body.guarded,
             stage: RefCell::new(stage),
             entry: entry_frame(body, index, entry),
-            edges: Vec::new(),
-            sent: Vec::new(),
+            outgoing: Outgoing::default(),
             induction: induction.clone(),
             returned: Slot::UNSET,
             extra_result: Slot::UNSET,
@@ -366,29 +364,20 @@ impl<'a> Flow<'a> {
         out: &AbstractFrame,
         control: Option<AbstractControl>,
     ) {
-        let mut edges = std::mem::take(&mut self.edges);
-        let mut sent = std::mem::take(&mut self.sent);
-        edges.clear();
-        sent.clear();
-        let mut push = |target: usize, frame: AbstractFrame| {
-            edges.push(target);
-            sent.push(frame);
-        };
+        let mut outgoing = std::mem::take(&mut self.outgoing).begin();
         match control {
             Some(AbstractControl::Branch(condition)) => {
-                self.branch_edges(block, out, condition, &mut push)
+                self.branch_edges(block, out, condition, &mut outgoing)
             }
             Some(AbstractControl::Return(register)) => self.record_return(out, register),
             Some(AbstractControl::Raise(_)) => {}
             Some(AbstractControl::Table(entries)) => {
-                self.table_edges(block, out, entries, &mut push)
+                self.table_edges(block, out, entries, &mut outgoing)
             }
-            None | Some(AbstractControl::Jump) => self.normal_edges(block, out, &mut push),
+            None | Some(AbstractControl::Jump) => self.normal_edges(block, out, &mut outgoing),
         }
-        self.handler_edges(block, input, out, &mut push);
-        self.induction.send(block, &edges, &mut sent);
-        self.edges = edges;
-        self.sent = sent;
+        self.handler_edges(block, input, out, &mut outgoing);
+        self.outgoing = outgoing.finish(block, &mut self.induction);
     }
 
     /// The sides of the branch ending `block` its `condition` may take, each sent `out` narrowed by
@@ -398,7 +387,7 @@ impl<'a> Flow<'a> {
         block: usize,
         out: &AbstractFrame,
         condition: AbstractCond,
-        push: &mut impl FnMut(usize, AbstractFrame),
+        outgoing: &mut Building,
     ) {
         let end = self.blocks.ranges[block].end;
         let target = self.blocks.block_of[self.code[end - 1].jump_target() as usize];
@@ -411,10 +400,9 @@ impl<'a> Flow<'a> {
             (AbstractCond::True, Edge::Target, target),
         ] {
             if condition != taken.not() {
-                let mut send = refined(out, edge);
-                self.narrow_receiver(block, edge, &mut send);
-                send.present = self.present_field(block, out, &send);
-                push(to, send);
+                let send = outgoing.refine(to, out, edge);
+                self.narrow_receiver(block, edge, send);
+                send.present = self.present_field(block, out, send);
             }
         }
     }
@@ -426,17 +414,14 @@ impl<'a> Flow<'a> {
         block: usize,
         out: &AbstractFrame,
         entries: TableEntries,
-        push: &mut impl FnMut(usize, AbstractFrame),
+        outgoing: &mut Building,
     ) {
         let pc = self.blocks.ranges[block].end - 1;
         let picks = branch_table_entries(pc, self.code[pc])
             .enumerate()
             .filter(|(index, _)| entries.contains(*index));
         for (index, entry) in picks {
-            push(
-                self.blocks.block_of[entry],
-                refined(out, Edge::Entry(index as u32)),
-            );
+            outgoing.refine(self.blocks.block_of[entry], out, Edge::Entry(index as u32));
         }
     }
 
@@ -445,13 +430,13 @@ impl<'a> Flow<'a> {
         &self,
         block: usize,
         out: &AbstractFrame,
-        push: &mut impl FnMut(usize, AbstractFrame),
+        outgoing: &mut Building,
     ) {
         let kinds = self.blocks.targets[block]
             .iter()
             .zip(&self.blocks.kinds[block]);
         for (&target, _) in kinds.filter(|(_, kind)| **kind == ControlEdge::Normal) {
-            push(target, refined(out, Edge::Following));
+            outgoing.refine(target, out, Edge::Following);
         }
     }
 
@@ -463,17 +448,16 @@ impl<'a> Flow<'a> {
         block: usize,
         input: &AbstractFrame,
         out: &AbstractFrame,
-        push: &mut impl FnMut(usize, AbstractFrame),
+        outgoing: &mut Building,
     ) {
         let kinds = self.blocks.targets[block]
             .iter()
             .zip(&self.blocks.kinds[block]);
         let thrown = self.caught[block];
         for (&target, _) in kinds.filter(|(_, kind)| **kind == ControlEdge::Handler) {
-            let mut raised = input.successor();
+            let raised = outgoing.push(target, input);
             raised.join(self.stage.get_mut(), out);
-            self.bind_caught(target, thrown, &mut raised);
-            push(target, raised);
+            self.bind_caught(target, thrown, raised);
         }
     }
 

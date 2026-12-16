@@ -318,6 +318,12 @@ impl Abstract {
             return None;
         };
         self.watch(Location::Object(site));
+        self.unmodified_field(site, atom)?;
+        Some(object)
+    }
+
+    /// A closed host identity alone cannot rule out a replaced property.
+    pub(super) fn unmodified_field(&self, site: super::abstract_stage::Site, atom: Atom) -> Option<()> {
         let objects = &self.objects;
         if self.escaped()
             || objects.released.contains(site as usize)
@@ -329,7 +335,7 @@ impl Abstract {
         {
             return None;
         }
-        Some(object)
+        Some(())
     }
 
     pub(super) fn field_read(

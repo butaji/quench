@@ -10,8 +10,7 @@ impl Chain<'_> {
         let mut reads = Vec::new();
         let receiver = self.origin.receiver;
         let mut after = self.pc;
-        while let Some(store) = self.update.projection(stage, source, body, after, receiver) {
-            let Some(pc) = store.consumer(stage, source, body) else { break };
+        while let Some((store, pc)) = self.update.projection(stage, source, body, after, receiver) {
             let read = store.project(stage, (program, source), body, pc)?;
             after = read.end();
             reads.push(read);

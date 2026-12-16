@@ -9,7 +9,7 @@ impl Dataflow for Flow<'_> {
         self.blocks.ranges.len()
     }
     fn edges(&self, _block: usize) -> &[usize] {
-        &self.edges
+        &self.outgoing.targets
     }
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
         (block == 0).then(|| self.entry.successor())
@@ -36,7 +36,7 @@ impl Dataflow for Flow<'_> {
             super::Demand::LiveOperands(masks) => masks.get(self.blocks.ranges[target].start),
             _ => None,
         };
-        into.join_round(&mut self.stage.borrow_mut(), &self.sent[index], target <= from, live.as_ref())
+        into.join_round(&mut self.stage.borrow_mut(), &self.outgoing.frames[index], target <= from, live.as_ref())
             || self.induction.changed(target)
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
@@ -46,13 +46,63 @@ impl Dataflow for Flow<'_> {
         frame
     }
     fn transfer_edge_at(&self, _block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
-        self.sent[index].successor()
+        self.outgoing.frames[index].successor()
     }
 }
 
-/// `out` sent along `edge`: the registers its row proved a narrower type of there.
-pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
-    let mut frame = out.successor();
+/// Only the current transfer's edges can be observed by the worklist.
+/// Build each proof directly in the slot the join will borrow. Distinct
+/// edges into the same target still carry independent proofs.
+#[derive(Default)]
+pub(super) struct Outgoing {
+    targets: Vec<usize>,
+    frames: Vec<AbstractFrame>,
+}
+
+/// During construction the previous transfer may still own spare frames.
+/// Only finishing the batch makes it available to the solver.
+pub(super) struct Building(Outgoing);
+
+impl Outgoing {
+    pub(super) fn begin(mut self) -> Building {
+        self.targets.clear();
+        Building(self)
+    }
+}
+
+impl Building {
+    pub(super) fn push(&mut self, target: usize, source: &AbstractFrame) -> &mut AbstractFrame {
+        let Outgoing { targets, frames } = &mut self.0;
+        let index = targets.len();
+        targets.push(target);
+        if index == frames.len() {
+            frames.push(source.successor());
+        } else {
+            frames[index] = source.successor();
+        }
+        &mut frames[index]
+    }
+
+    pub(super) fn refine(&mut self, target: usize, out: &AbstractFrame, edge: Edge) -> &mut AbstractFrame {
+        let frame = self.push(target, out);
+        refine(frame, out, edge);
+        frame
+    }
+
+    pub(super) fn finish(
+        self,
+        block: usize,
+        induction: &mut super::induction::Induction,
+    ) -> Outgoing {
+        let mut batch = self.0;
+        batch.frames.truncate(batch.targets.len());
+        induction.send(block, &batch.targets, &mut batch.frames);
+        batch
+    }
+}
+
+/// Apply only the facts the terminating row proved along this edge.
+fn refine(frame: &mut AbstractFrame, out: &AbstractFrame, edge: Edge) {
     for &(register, ty, _) in out.refinements.iter().filter(|refinement| refinement.2 == edge) {
         // An inductive bound can describe more than this visit's exact
         // result. Replace its word too, so no first-iteration constant survives.
@@ -69,15 +119,14 @@ pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
     for &(register, reals, _) in out.bounds.iter().filter(|bound| bound.2 == edge) {
         frame.bound(register, reals);
     }
-    frame
 }
-
 
 impl AbstractFrame {
     /// Widening counts growth at the destination join. A caller's entry
     /// count and a preceding loop's visits are not facts about this join.
     /// Edge proofs belong to the source row. Each successor borrows only
-    /// its own proofs in `refined` and carries the resulting facts onward.
+    /// its own proofs in `refine` and carries the resulting facts onward.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn successor(&self) -> Self {
         Self {
             copies: self.copies.clone(),

@@ -11,13 +11,14 @@
 //! Ids name bit patterns, not heap objects: two heaps share an entry when their headers are
 //! equal, and an entry outlives the objects that used it. Entry 0 is the all-zero header.
 //!
-//! Interning goes through a global direct-mapped cache of ids before the global map: a cached
+//! Interning goes through a direct index of ids with collision-only overflow: a cached
 //! id is checked against its own entry, so a racy or stale cache slot only misses, and a header
 //! write (a shape transition, a prototype change) costs a hash, two loads and a compare in the
 //! common case.
 
+use hashbrown::HashTable;
 use quench_edge::LayoutId;
-use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 #[cfg(not(any(
     all(target_arch = "x86_64", target_os = "linux"),
     all(target_arch = "aarch64", target_vendor = "apple")
@@ -115,8 +116,16 @@ unsafe impl Sync for Table {}
     all(target_arch = "aarch64", target_vendor = "apple")
 )))]
 static TABLE: Table = unsafe { std::mem::zeroed() };
-static NEXT: AtomicU32 = AtomicU32::new(1);
-static MAP: Mutex<FxHashMap<u64, u32>> = Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
+/// Each nonzero id lives in exactly one place, its direct slot or the overflow.
+struct Index {
+    next: u32,
+    overflow: HashTable<LayoutId>,
+}
+
+static MAP: Mutex<Index> = Mutex::new(Index {
+    next: 1,
+    overflow: HashTable::new(),
+});
 
 const CACHE_BITS: u32 = 12;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
@@ -176,60 +185,93 @@ pub(crate) fn intern(word: u64) -> LayoutId {
 #[cold]
 #[inline(never)]
 fn intern_slow(word: u64, slot: usize) -> LayoutId {
-    let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let raw = *map.entry(word).or_insert_with(|| {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        assert!((id as usize) < LAYOUT_CAPACITY, "object layout table full");
-        // SAFETY: a fresh id below the capacity: no reader can name it yet (`Table`).
-        unsafe { *table_base().cast_mut().add(id as usize) = word };
-        std::sync::atomic::fence(Ordering::Release);
+    let mut index = MAP.lock().unwrap_or_else(|p| p.into_inner());
+    index.intern(word, slot)
+}
+
+fn overflow_hash(row: u64) -> u64 {
+    // Mix both halves even for layouts varying only in their upper word.
+    row.wrapping_mul(crate::fibonacci::MULTIPLIER)
+        .rotate_left(32)
+}
+
+impl Index {
+    fn intern(&mut self, row: u64, slot: usize) -> LayoutId {
+        // Another writer may have filled the slot while we waited for the lock.
+        let old = LayoutId::from_raw(CACHE[slot].load(Ordering::Relaxed));
+        let id = if old.raw() == 0 {
+            self.append(row)
+        } else {
+            if word(old) == row {
+                return old;
+            }
+            let hit = self
+                .overflow
+                .find_entry(overflow_hash(row), |id| word(*id) == row)
+                .ok()
+                .map(|entry| entry.remove().0);
+            let id = hit.unwrap_or_else(|| self.append(row));
+            self.overflow
+                .insert_unique(overflow_hash(word(old)), old, |id| overflow_hash(word(*id)));
+            id
+        };
+        CACHE[slot].store(id.raw(), Ordering::Release);
         id
-    });
-    // Release publishes the written table entry at `id` to readers loading `CACHE[slot]` with Acquire.
-    CACHE[slot].store(raw, Ordering::Release);
-    LayoutId::from_raw(raw)
-}
-
-/// The rows a snapshot keeps: the header word of every id from 1 up to the next unused one, in id
-/// order. A row holds no address: its halves are the prototype index, the flags, the shape and the
-/// storage form, all integers. Taken under `MAP`, so no id is handed out meanwhile.
-pub(crate) fn snapshot_rows() -> Vec<u64> {
-    let _map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let next = NEXT.load(Ordering::Acquire) as usize;
-    (1..next).map(|id| word(LayoutId::from_raw(id as u32))).collect()
-}
-
-/// Installs a snapshot's rows (`snapshot_rows`), so id `index + 1` names `rows[index]`: the ids are
-/// the snapshot's, and nothing is re-interned. An id this process already handed out must hold the
-/// same row, and a row interned under another id refuses the install (`None`), since equal ids must
-/// mean equal headers. Runs before any record is read.
-pub(crate) fn install_rows(rows: &[u64]) -> Option<()> {
-    if rows.len() + 1 > LAYOUT_CAPACITY {
-        return None;
     }
-    let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let next = NEXT.load(Ordering::Acquire) as usize;
-    for (index, &row) in rows.iter().enumerate() {
-        install_row(&mut map, next, (index + 1) as u32, row)?;
-    }
-    NEXT.store(next.max(rows.len() + 1) as u32, Ordering::Release);
-    Some(())
-}
 
-/// Writes `row` at `id`, unless the process holds it under `id` already. An unused id is written
-/// under `MAP`'s lock before any reader can name it; a used id holding another row refuses.
-fn install_row(map: &mut FxHashMap<u64, u32>, next: usize, id: u32, row: u64) -> Option<()> {
-    match map.get(&row) {
-        Some(&held) => (held == id).then_some(()),
-        None if (id as usize) < next => None,
-        None => {
-            // SAFETY: `id` is a fresh id below the capacity, and no reader can name it yet (`Table`).
-            unsafe { *table_base().cast_mut().add(id as usize) = row };
-            std::sync::atomic::fence(Ordering::Release);
-            map.insert(row, id);
-            Some(())
+    fn append(&mut self, row: u64) -> LayoutId {
+        let id = LayoutId::from_raw(self.next);
+        assert!(id.index() < LAYOUT_CAPACITY, "object layout table full");
+        // SAFETY: the lock owns the next unused id. Publication follows initialization.
+        unsafe { *table_base().cast_mut().add(id.index()) = row };
+        self.next += 1;
+        id
+    }
+
+    fn rows(&self) -> impl Iterator<Item = u64> {
+        (1..self.next).map(|id| word(LayoutId::from_raw(id)))
+    }
+
+    fn contains(&self, row: u64) -> bool {
+        let slot = crate::fibonacci::slot(row, CACHE_BITS);
+        let id = LayoutId::from_raw(CACHE[slot].load(Ordering::Relaxed));
+        word(id) == row
+            || self
+                .overflow
+                .find(overflow_hash(row), |id| word(*id) == row)
+                .is_some()
+    }
+
+    fn install(&mut self, rows: &[u64]) -> Option<()> {
+        if rows.len() >= LAYOUT_CAPACITY || self.rows().zip(rows).any(|(a, &b)| a != b) {
+            return None;
         }
+        // A published id can never be rolled back, even when a later row is invalid.
+        let suffix = rows.get(self.next as usize - 1..).unwrap_or_default();
+        let mut seen = FxHashSet::default();
+        for &row in suffix {
+            if row == 0 || self.contains(row) || !seen.insert(row) {
+                return None;
+            }
+        }
+        for &row in suffix {
+            self.intern(row, crate::fibonacci::slot(row, CACHE_BITS));
+        }
+        Some(())
     }
+}
+
+/// Immutable headers in id order, excluding the reserved zero header.
+pub(crate) fn snapshot_rows() -> Vec<u64> {
+    MAP.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .rows()
+        .collect()
+}
+
+/// Existing ids must match the snapshot prefix. Only a validated suffix is published.
+pub(crate) fn install_rows(rows: &[u64]) -> Option<()> {
+    MAP.lock().unwrap_or_else(|p| p.into_inner()).install(rows)
 }
 
 #[cfg(test)]
@@ -250,6 +292,50 @@ mod tests {
             .join()
             .unwrap();
         assert_eq!(other, a);
+    }
+
+    #[test]
+    fn colliding_rows_keep_their_ids_after_promotion() {
+        let bucket = |row| crate::fibonacci::slot(row, CACHE_BITS);
+        let rows: Vec<_> = (1..)
+            .filter(|&row| bucket(row) == bucket(1))
+            .take(32)
+            .collect();
+        let ids: Vec<_> = rows.iter().copied().map(intern).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..8 {
+                        for (&row, &id) in rows.iter().zip(&ids) {
+                            assert_eq!(intern(row), id);
+                            assert_eq!(word(id), row);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn rejected_suffix_publishes_no_ids() {
+        let mut index = MAP.lock().unwrap();
+        let mut rows: Vec<_> = index.rows().collect();
+        let next = index.next;
+        let fresh = (1..).find(|&row| !index.contains(row)).unwrap();
+        rows.extend([fresh, fresh]);
+        assert_eq!(index.install(&rows), None);
+        assert_eq!(index.next, next);
+        assert!(!index.contains(fresh));
+        *rows.last_mut().unwrap() = 0;
+        assert_eq!(index.install(&rows), None);
+        rows.pop();
+        assert_eq!(index.install(&rows), Some(()));
+        assert_eq!(index.install(&rows), Some(()));
+        assert_eq!(index.next, next + 1);
+        rows[0] = 0;
+        assert_eq!(index.install(&rows), None);
+        drop(index);
+        assert_eq!(intern(fresh).raw(), next);
     }
 
     #[test]

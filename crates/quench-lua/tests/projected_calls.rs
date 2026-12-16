@@ -533,6 +533,24 @@ fn nil_initializer_requires_a_terminal_miss() {
 }
 
 #[test]
+fn bounded_loop_drops_only_unused_window_facts() {
+    use quench_runtime::{bytecode::Op, staged::LoopWindow};
+    for (bounds, bounded) in [("1,n", true), ("1.5,n,0.5", false)] {
+        let source = format!("local n=arg[1] and 18000 or 0 local t=0 for i={bounds} do t=t+1 end print(t)");
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let (pc, prep) = program.function(0).instructions().enumerate()
+            .find(|(_, ins)| ins.op() == Op::CountedLoopPrep).unwrap();
+        let window = LoopWindow::from_base(prep.register_a());
+        let bodies = project(&source);
+        let row = bodies[0].as_ref().unwrap().before[pc + 1].as_ref().unwrap();
+        assert_ne!(row.slots[window.counter().index()], Slot::UNSET);
+        for reg in [window.remaining(), window.mode()] {
+            assert_eq!(row.slots[reg.index()] == Slot::UNSET, bounded, "{source}");
+        }
+    }
+}
+
+#[test]
 fn guarded_counted_sum_includes_skipped_steps() {
     for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
         let source = format!(
@@ -675,6 +693,14 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace(read, &format!("print(1) {read}")), true);
     check_increment_source(changed.replace(read, &format!("self.storage.n = 3 {read}")), true);
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
+}
+
+#[test]
+fn independent_callee_lookup_preserves_the_receiver_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("print(v.last_idx", "v.last_idx = 9 print(v.last_idx"), true);
 }
 
 #[test]
