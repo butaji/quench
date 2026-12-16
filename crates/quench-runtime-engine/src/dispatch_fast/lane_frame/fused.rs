@@ -64,7 +64,7 @@ fn run_seq<S: Seq, const FAMILY: u8, const BACKWARD: bool>(head: &Head, ip: Ip) 
 /// original store site only when the store needs it, just as an unfused leaf does.
 #[inline(always)]
 fn store_leaf<const L: u16>(head: &Head, ip: Ip, i: &LaneInstruction) -> Result<(), Handler> {
-    span_store::<L>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip), || {
+    span_store::<L>(head.cx, head.r, ip, i, head.view, stored_kind(head, ip), rests_on_ordinary(i), || {
         crate::dispatch_fast::quickening::field_site_at(head.cx, ip).typed()
     })
 }
@@ -360,6 +360,7 @@ fn affine_store<const STORE: u16>(
 ) {
     let Some(write) = LaneFields::<STORE>(i).decode() else { return };
     let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    frame.rests_ordinary = rests_on_ordinary(i);
     let mut stage = read_stage(cx);
     let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
     // SAFETY: the active lane has exclusive access through the whole prefix.
@@ -386,6 +387,7 @@ fn repeat_store<const LOAD: u16, const STORE: u16>(
     let Some(load) = LaneFields::<LOAD>(load).decode() else { return };
     let Some(write) = LaneFields::<STORE>(store).decode() else { return };
     let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, store, view);
+    frame.rests_ordinary = rests_on_ordinary(store);
     let mut stage = read_stage(cx);
     if let Some(spent) = jump.repeat_store(&mut stage, &mut frame, [load, write], fuel) {
         // SAFETY: no calls or safepoints inside the proved prefix.

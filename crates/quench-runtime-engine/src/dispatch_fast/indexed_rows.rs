@@ -258,7 +258,9 @@ fn quicken_ordinary_store<const TYPED: bool>(
     let registers = [i.b, i.c]
         .iter()
         .all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
-    if !registers {
+    // A record already on the proved row holds the fact and its subscription: a miss of that row (a key
+    // its dense arm does not take) proves and subscribes nothing again.
+    if !registers || super::lane_frame::rests_on_ordinary(i) {
         return;
     }
     // SAFETY: `cx` is the running lane's context, whose views live for the run.
