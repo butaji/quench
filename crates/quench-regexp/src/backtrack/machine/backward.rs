@@ -87,48 +87,6 @@ fn repeat_frame_back<M: Machine>(
     }
 }
 
-/// `give_back` read backward: the repeat before `pc` that started at `position` gives back a
-/// unit, toward `ceiling`, and stays while it can give back more.
-#[inline(always)]
-pub fn give_back_back<M: Machine>(
-    machine: &mut M,
-    pc: u32,
-    (ceiling, position): (M::Pos, M::Pos),
-) -> Next<M> {
-    let at = machine.offset(position, 1);
-    let more = machine.before(at, ceiling);
-    machine.when(
-        more,
-        #[inline(always)]
-        |machine| machine.keep_greedy_back(pc, ceiling, at),
-    );
-    Step::Continue(Cursor::at(pc, at))
-}
-
-/// `take_more` read backward: the repeat before `pc` that started at `position` takes the unit
-/// before it where `test` passes, and stays above `floor`.
-#[inline(always)]
-pub fn take_more_back<M: Machine>(
-    machine: &mut M,
-    pc: u32,
-    test: M::Test,
-    (floor, position): (M::Pos, M::Pos),
-) -> Next<M> {
-    let at = machine.offset(position, -1);
-    let unit = machine.unit_at(at);
-    let passes = machine.passes(unit, test);
-    if !machine.require(passes) {
-        return Step::Fail;
-    }
-    let more = machine.before(floor, at);
-    machine.when(
-        more,
-        #[inline(always)]
-        |machine| machine.keep_lazy_back(pc, test, floor, at),
-    );
-    Step::Continue(Cursor::at(pc, at))
-}
-
 /// A backreference to the first set capture of the list `Program::lists[first..first + count]`:
 /// it matches the captured units at the position (read `backward`, the units ending there),
 /// and trivially where no listed capture is set. An unset capture's bounds are both `unset`,

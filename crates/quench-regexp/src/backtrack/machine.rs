@@ -31,15 +31,12 @@ mod matching;
 mod resume;
 #[path = "machine/restart.rs"]
 mod restart;
-pub use backward::{
-    backreference, capture_close_back, class_widths, give_back_back, take_more_back, unit_back,
-    unit_repeat_back,
-};
+pub use backward::{backreference, capture_close_back, class_widths, unit_back, unit_repeat_back};
 pub use captures::{capture_close, capture_open, reset_captures};
 pub use interface::Machine;
 pub use loops::{empty_check, loop_head, loop_init, loop_iterate, loop_tail};
 pub use matching::{assertion, dispatch, guarded_split, look, look_succeed, split, unit, unit_repeat};
-pub use resume::{give_back, resume, take_more, Resumed};
+pub use resume::{resume, Resumed};
 pub use restart::{leading_asserts, next_restart, Restarts};
 pub use step::step;
 

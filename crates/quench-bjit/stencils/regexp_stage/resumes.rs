@@ -20,25 +20,29 @@ impl Stencil {
             }),
             RESUME_GREEDY => Some(Resumed::Greedy {
                 pc,
-                floor: first,
+                bound: first,
                 position: second,
+                back: false,
             }),
             RESUME_LAZY => Some(Resumed::Lazy {
                 pc,
                 test: test::<B, HOLE_FIRST>(),
-                ceiling: first,
+                bound: first,
                 position: second,
+                back: false,
             }),
-            RESUME_GREEDY_BACK => Some(Resumed::GreedyBack {
+            RESUME_GREEDY_BACK => Some(Resumed::Greedy {
                 pc,
-                ceiling: first,
+                bound: first,
                 position: second,
+                back: true,
             }),
-            RESUME_LAZY_BACK => Some(Resumed::LazyBack {
+            RESUME_LAZY_BACK => Some(Resumed::Lazy {
                 pc,
                 test: test::<B, HOLE_FIRST>(),
-                floor: first,
+                bound: first,
                 position: second,
+                back: true,
             }),
             _ => None,
         }
