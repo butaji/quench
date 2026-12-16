@@ -118,7 +118,7 @@ pub(crate) fn analyze<'live>(
     let demand = if handlers || native_exits {
         Demand::Frame
     } else {
-        Demand::LiveOperands(masks)
+        Demand::ReactiveOperands(masks)
     };
     let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
     Some((kinds_of(region, width, decoded.len(), handlers), placements))

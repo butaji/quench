@@ -13,7 +13,8 @@
 //! - `Dyn`: not proved; the rows run as written. It is `None`: there is no value to fold.
 //!
 //! A fact is Stable where the solve that takes the assumption proves it and the solve that does
-//! not take it does not: the two solves of one engine, not two analyses.
+//! not take it does not. A reactive view may retain that dependency for the whole group
+//! when no consumer needs a separate proof that survives retirement.
 
 use super::DecodeContext;
 use super::abstract_flow::{Body, Open};
@@ -66,9 +67,18 @@ impl RegionFacts {
         if !assumed.speculated {
             return (Self { proved: assumed.int32, assumed: None }, columns);
         }
-        let (proved, columns) = solve_once(&body, (function, index), context, false);
+        // A reactive operand group can keep the assumption on every proof.
+        // Only independent consumers need to separate the static subset.
+        let (proved, columns) = if matches!(demand, Demand::ReactiveOperands(_))
+            && !has_allocation(decoded)
+        {
+            (Int32Facts::new(decoded.len(), usize::from(function.registers)), columns)
+        } else {
+            let (proved, columns) = solve_once(&body, (function, index), context, false);
+            (proved.int32, columns)
+        };
         let region = Self {
-            proved: proved.int32,
+            proved,
             assumed: Some((assumed.int32, operand_kinds)),
         };
         (region, columns)
@@ -89,7 +99,7 @@ impl RegionFacts {
 
     /// The int32 fact of `register` before the instruction at `pc`, as a value folding may use:
     /// `Stable` on `PROGRAM_TEXT` where the rows prove it, `Stable` on `OPERAND_KINDS` where only
-    /// the assumed solve does. `None` is `Dyn`: no solve proves it, or no path reaches `pc` or
+    /// the assumed solve supplies it, including proofs retired as a group. `None` is `Dyn`: no solve proves it, or no path reaches `pc` or
     /// defines the register there, or this view did not request it.
     pub fn int32(&self, pc: usize, register: usize) -> Option<Stable<Int32Holds, Dep>> {
         if self.proved.holds(pc, register) {
@@ -150,6 +160,15 @@ mod tests {
             assert_eq!(region.speculative_registers(&allowed).unwrap(), expected);
         }
     }
+}
+
+/// Check the whole text, including paths the assumption might have pruned.
+/// A placement must never depend on the speculative solve's reachability.
+fn has_allocation(code: &[WideInstruction]) -> bool {
+    code.iter().enumerate().any(|(pc, &instruction)| {
+        instruction.op().allocates()
+            || super::Allocation::decode(instruction, &code[pc + 1..]).is_some()
+    })
 }
 
 /// One solve of `function`'s body from its entry at `index`, under `speculate`, with the placement
