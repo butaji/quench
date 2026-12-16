@@ -455,29 +455,10 @@ pub(crate) fn reference_counted(
     Ok(context.undefined())
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
-        let Self {
-            channel,
-            parse,
-            stringify,
-            received,
-        } = self;
-        require_quiescent(channel.is_none() && received.is_empty(), "an IPC channel")?;
-        parse.snap(writer)?;
-        stringify.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.parse = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.stringify = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    channel,
+    parse,
+    stringify,
+    received,
+} quiescent(channel.is_none() && received.is_empty(), "an IPC channel") snapped(parse, stringify));
+

@@ -443,31 +443,10 @@ pub(crate) fn poll(
     )
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            ports,
-            workers,
-            api,
-            context,
-        } = self;
-        require_quiescent(
-            ports.is_empty() && workers.is_empty() && context.is_none(),
-            "a message port",
-        )?;
-        api.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.ports.clear();
-        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    ports,
+    workers,
+    api,
+    context,
+} quiescent(ports.is_empty() && workers.is_empty() && context.is_none(), "a message port") snapped(api) cleared(ports));
+
