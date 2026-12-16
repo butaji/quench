@@ -3,6 +3,37 @@
 use super::{Frame, Register, Stage, Step};
 use core::marker::PhantomData;
 
+/// A row's effects as data: a write, or two effects in sequence (the free monoid over writes). Each projection
+/// runs the composed value through `run`, which inlines into the row's code, so no effect is a call.
+pub(crate) trait Effects<S: Stage, F: Frame<S>> {
+    fn run(self, stage: &mut S, frame: &mut F);
+}
+
+/// Defines `register` with `word`, carrying `fact`.
+pub(crate) struct Write<W, A> {
+    register: Register,
+    word: W,
+    fact: A,
+}
+
+impl<S: Stage, F: Frame<S>> Effects<S, F> for Write<S::Word, F::Fact> {
+    #[inline(always)]
+    fn run(self, stage: &mut S, frame: &mut F) {
+        frame.write(stage, self.register, self.word, self.fact);
+    }
+}
+
+/// The first effect, then the second.
+pub(crate) struct Seq<A, B>(A, B);
+
+impl<S: Stage, F: Frame<S>, A: Effects<S, F>, B: Effects<S, F>> Effects<S, F> for Seq<A, B> {
+    #[inline(always)]
+    fn run(self, stage: &mut S, frame: &mut F) {
+        self.0.run(stage, frame);
+        self.1.run(stage, frame);
+    }
+}
+
 /// The stage and frame are fixed by projection. E is the concrete effect
 /// (including its captured words), with no dynamic dispatch or effect list.
 #[must_use]
@@ -17,33 +48,27 @@ impl<S: Stage, F: Frame<S>> Row<S, F, ()> {
         register: Register,
         word: S::Word,
         fact: F::Fact,
-    ) -> Row<S, F, impl FnOnce(&mut S, &mut F)> {
+    ) -> Row<S, F, Write<S::Word, F::Fact>> {
         Row {
-            effects: move |stage: &mut S, frame: &mut F| frame.write(stage, register, word, fact),
+            effects: Write { register, word, fact },
             projection: PhantomData,
         }
     }
 }
 
-impl<S: Stage, F: Frame<S>, E: FnOnce(&mut S, &mut F)> Row<S, F, E> {
+impl<S: Stage, F: Frame<S>, E: Effects<S, F>> Row<S, F, E> {
     /// Sequence in source order, including when destinations alias.
     #[inline(always)]
-    pub(crate) fn seq<G: FnOnce(&mut S, &mut F)>(
-        self,
-        next: Row<S, F, G>,
-    ) -> Row<S, F, impl FnOnce(&mut S, &mut F)> {
+    pub(crate) fn seq<G: Effects<S, F>>(self, next: Row<S, F, G>) -> Row<S, F, Seq<E, G>> {
         Row {
-            effects: move |stage: &mut S, frame: &mut F| {
-                (self.effects)(stage, frame);
-                (next.effects)(stage, frame);
-            },
+            effects: Seq(self.effects, next.effects),
             projection: PhantomData,
         }
     }
 
     #[inline(always)]
     pub(crate) fn commit(self, stage: &mut S, frame: &mut F) {
-        (self.effects)(stage, frame);
+        self.effects.run(stage, frame);
     }
 
     #[inline(always)]

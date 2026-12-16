@@ -60,7 +60,7 @@ fn meaning_row(
 /// The row of an instruction the staged operation it denotes names (`decoded`): the moves, jumps and Number
 /// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
 fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::meaning_facts::{is_move_operation, is_to_numeric_operation};
+    use quench_runtime::staged::meaning_facts::{counted_step_parts, is_move_operation, is_to_numeric_operation};
     let copy = || {
         Decoded::number(
             Kind::Move,
@@ -82,8 +82,20 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
             checked: true,
             ..copy()
         }))
+    } else if let Some((window, visible)) = counted_step_parts(op.as_ref()) {
+        Some(plain.then(|| counted_step(window, visible, instruction.jump_target())))
     } else {
         jump_row(op, instruction, numbers, plain)
+    }
+}
+
+/// The row of a counted loop's step: the window from its counter's frame slot (`a`), the visible register its
+/// destination, back to `target` while the count runs. It writes the window beside its destination (`also`).
+fn counted_step(window: quench_runtime::bytecode::LoopWindow, visible: Register, target: u32) -> Decoded {
+    let mut written = window.registers().into_iter();
+    Decoded {
+        also: std::array::from_fn(|_| written.next()),
+        ..Decoded::number(Kind::CountedStep, Some(visible), Some(Source::Register(window.counter())), None, Some(target))
     }
 }
 

@@ -233,7 +233,7 @@ impl FunctionCompiler<'_, '_> {
             let step = stream.next(
                 RUN_STATEMENTS,
                 RUN_BYTES,
-                &mut |statement| oxc_ast_visit::VisitMut::visit_statement(&mut shift, statement),
+                &mut |statement| super::ast_visit::mut_visit::visit_statement(&mut shift, statement),
                 &mut |statements, _| {
                     if let Some(last) = statements.last() {
                         last_end = oxc_span::GetSpan::span(last).end;

@@ -2,8 +2,8 @@
 //! obligations, never replacements for runtime callee identity or source guards.
 
 use super::{DynamicFunctionKind as Kind, NativeSourceKey};
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{Scoping, SymbolId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -319,8 +319,18 @@ impl crate::dataflow::Dataflow for Constraints<'_> {
     }
 }
 
-impl<'a> Visit<'a> for Discovery<'_> {
-    fn visit_variable_declarator(&mut self, declaration: &VariableDeclarator<'a>) {
+impl<'a> AstVisitor<'a> for Discovery<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::VariableDeclarator,
+            AstKind::AssignmentExpression,
+            AstKind::ForOfStatement,
+            AstKind::CallExpression,
+            AstKind::NewExpression,
+        ])
+    }
+
+    fn visit_variable_declarator(&mut self, declaration: &VariableDeclarator<'a>) -> WalkControl {
         if let BindingPattern::BindingIdentifier(name) = &declaration.id
             && let Some(binding) = name.symbol_id.get()
             && let Some(value) = declaration
@@ -330,9 +340,13 @@ impl<'a> Visit<'a> for Discovery<'_> {
         {
             self.constraints.push(Constraint { binding, value });
         }
-        walk::walk_variable_declarator(self, declaration);
+        WalkControl::Continue
     }
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
+
+    fn visit_assignment_expression(
+        &mut self,
+        assignment: &AssignmentExpression<'a>,
+    ) -> WalkControl {
         if assignment.operator == AssignmentOperator::Assign
             && let AssignmentTarget::AssignmentTargetIdentifier(name) = &assignment.left
             && let Some(binding) = self.symbol(name)
@@ -340,9 +354,10 @@ impl<'a> Visit<'a> for Discovery<'_> {
         {
             self.constraints.push(Constraint { binding, value });
         }
-        walk::walk_assignment_expression(self, assignment);
+        WalkControl::Continue
     }
-    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) -> WalkControl {
         let binding = match &statement.left {
             ForStatementLeft::VariableDeclaration(declaration) => {
                 match declaration.declarations.as_slice() {
@@ -364,15 +379,17 @@ impl<'a> Visit<'a> for Discovery<'_> {
                 value: Term::Iterated(Box::new(value)),
             });
         }
-        walk::walk_for_of_statement(self, statement);
+        WalkControl::Continue
     }
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         self.request(&call.callee, &call.arguments, call.span.start);
-        walk::walk_call_expression(self, call);
+        WalkControl::Continue
     }
-    fn visit_new_expression(&mut self, call: &NewExpression<'a>) {
+
+    fn visit_new_expression(&mut self, call: &NewExpression<'a>) -> WalkControl {
         self.request(&call.callee, &call.arguments, call.span.start);
-        walk::walk_new_expression(self, call);
+        WalkControl::Continue
     }
 }
 
@@ -386,7 +403,7 @@ pub(super) fn analyze(
         constraints: Vec::new(),
         requests: Vec::new(),
     };
-    discovery.visit_program(program);
+    ast_visit::visit_program(&mut discovery, program);
     let bindings = discovery.solve();
     let mut sources = BTreeSet::new();
     let mut dynamic = BTreeSet::new();

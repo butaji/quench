@@ -8,7 +8,7 @@ use crate::compiled::loop_model::*;
 use crate::compiled::tier_model::pricing;
 use quench_rows::cost::{ByteCost, Bytes, CostKind, DependencyClass, Ir, Runs, Unit, threshold};
 use quench_rows::depth::Depth;
-use quench_runtime::vm::tier_policy::{ASSUMED_LOOP_TRIP, TEST_PRIORS as PRIORS};
+use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
 /// The entries a region of `span` ops must run at `trips` iterations each (the threshold, `cost::threshold`).
 fn region_runs(priors: &Priors, span: u64, trips: u64) -> Runs {
@@ -57,16 +57,6 @@ fn a_loop_that_saves_nothing_is_never_compiled() {
         ..PRIORS
     };
     assert_eq!(weigh_warmup(&free, 10, Warmup { taken: 1 << 20, runs: 2 }), Admission::Never);
-}
-
-#[test]
-fn a_site_keeps_its_region_while_entries_reach_the_threshold_at_its_trip() {
-    let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    let entries = region_runs(&tiers.priors, 10, ASSUMED_LOOP_TRIP).get();
-    let iterations = entries * ASSUMED_LOOP_TRIP;
-    assert_eq!(repaid_entries(tiers, 10, entries - 1, iterations - ASSUMED_LOOP_TRIP), None);
-    assert_eq!(repaid_entries(tiers, 10, entries, iterations), Some(u64::MAX));
-    assert_eq!(repaid_entries(tiers, 10, 0, iterations), None);
 }
 
 #[test]

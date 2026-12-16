@@ -19,12 +19,6 @@ pub(crate) fn recompile(
     )
 }
 
-impl ShiftSpans {
-    pub(in crate::compile) fn shift(&self, span: &mut oxc_span::Span) {
-        oxc_ast_visit::VisitMut::visit_span(&mut Self(self.0), span);
-    }
-}
-
 impl Default for super::super::NameSharedSites<'_> {
     /// A load's, which has given out none yet.
     fn default() -> Self {

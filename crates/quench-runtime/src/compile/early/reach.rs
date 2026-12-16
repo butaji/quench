@@ -10,45 +10,55 @@ pub(in crate::compile) fn function_may_reference(
 ) -> bool {
     struct References<'n> {
         name: &'n str,
-        found: bool,
     }
-    impl<'a> Visit<'a> for References<'_> {
+    impl<'a> AstVisitor<'a> for References<'_> {
+        fn interests(&self) -> AstInterests {
+            AstInterests::visit(&[AstKind::IdentifierReference, AstKind::CallExpression])
+        }
+
         fn visit_identifier_reference(
             &mut self,
             identifier: &oxc_ast::ast::IdentifierReference<'a>,
-        ) {
-            self.found |= identifier.name == self.name;
+        ) -> WalkControl {
+            WalkControl::stop_if(identifier.name == self.name)
         }
-        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-            self.found |= is_direct_eval_call(call);
-            walk::walk_call_expression(self, call);
+
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
+            WalkControl::stop_if(is_direct_eval_call(call))
         }
     }
-    let mut references = References { name, found: false };
-    references.visit_formal_parameters(params);
-    for statement in body {
-        references.visit_statement(statement);
-    }
-    references.found
+    let mut references = References { name };
+    ast_visit::visit_formal_parameters(&mut references, params)
+        || body
+            .iter()
+            .any(|statement| ast_visit::visit_statement(&mut references, statement))
 }
 
 pub(super) struct Reach<'n> {
     pub(super) bound: &'n [String],
-    pub(super) reaches: bool,
 }
-impl<'a> Visit<'a> for Reach<'_> {
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
-        self.reaches |= identifier.name == ARGUMENTS
-            || self
-                .bound
-                .iter()
-                .any(|name| identifier.name == name.as_str());
+impl<'a> AstVisitor<'a> for Reach<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[AstKind::IdentifierReference, AstKind::CallExpression])
+            .with_stop(AstMask::NESTED_SCOPES)
     }
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        self.reaches |= is_direct_eval_call(call);
-        walk::walk_call_expression(self, call);
+
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> WalkControl {
+        WalkControl::stop_if(
+            identifier.name == ARGUMENTS
+                || self
+                    .bound
+                    .iter()
+                    .any(|name| identifier.name == name.as_str()),
+        )
     }
-    stop_at_nested_scopes!(reaches = true);
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
+        WalkControl::stop_if(is_direct_eval_call(call))
+    }
 }
 
 /// Whether a parameter list's patterns and defaults evaluate without reaching its parameter
@@ -60,25 +70,13 @@ pub(in crate::compile) fn parameters_reach_no_scope(
     params: &FormalParameters<'_>,
     bound: &[String],
 ) -> bool {
-    let mut reach = Reach {
-        bound,
-        reaches: false,
-    };
-    reach.visit_formal_parameters(params);
-    !reach.reaches
+    !ast_visit::visit_formal_parameters(&mut Reach { bound }, params)
 }
 
 /// Whether evaluating `expression` makes a function or class, whose closure captures the
 /// activation that runs it.
 pub(in crate::compile) fn expression_makes_function(expression: &Expression<'_>) -> bool {
-    probe_visitor!(Makes<'a> {
-        visit_function(function: &oxc_ast::ast::Function<'a>, flags: oxc_syntax::scope::ScopeFlags) => walk::walk_function, true;
-        visit_arrow_function_expression(arrow: &oxc_ast::ast::ArrowFunctionExpression<'a>) => walk::walk_arrow_function_expression, true;
-        visit_class(class: &oxc_ast::ast::Class<'a>) => walk::walk_class, true;
-    });
-    let mut makes = Makes(false);
-    makes.visit_expression(expression);
-    makes.0
+    ast_visit::any_kind_in_expression(expression, AstMask::NESTED_SCOPES)
 }
 
 /// The direct-eval facts of one function's own code: its parameters (when it has a list), body
@@ -111,14 +109,14 @@ pub(in crate::compile) fn direct_eval_facts(
         in_body: false,
     };
     if let Some(params) = params {
-        finder.visit_formal_parameters(params);
+        ast_visit::visit_formal_parameters(&mut finder, params);
     }
     finder.in_body = true;
     for statement in body {
-        finder.visit_statement(statement);
+        ast_visit::visit_statement(&mut finder, statement);
     }
     if let Some(expression) = expression {
-        finder.visit_expression(expression);
+        ast_visit::visit_expression(&mut finder, expression);
     }
     finder.facts
 }

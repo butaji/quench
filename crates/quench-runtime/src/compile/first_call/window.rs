@@ -84,7 +84,7 @@ impl<'a> ChunkWindow<'a> {
         prototype_unobservable: &mut StartSet,
     ) {
         let delta = self.start;
-        oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(delta), program);
+        crate::compile::ast_visit::mut_visit::visit_program(&mut ShiftSpans(delta), program);
         for comment in program.comments.iter_mut() {
             ShiftSpans(delta).shift(&mut comment.span);
         }

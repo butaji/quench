@@ -10,7 +10,7 @@ use crate::typed_ir::Type;
 
 #[path = "register_frame/row.rs"]
 mod row;
-pub(crate) use row::Row;
+pub(crate) use row::{Effects, Row};
 
 #[path = "register_frame/operands.rs"]
 mod operands;

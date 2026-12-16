@@ -9,8 +9,8 @@
 //! Lookup is by text length, then a hash that only narrows the candidates, then an exact text
 //! comparison, so a hash collision between two texts never gives one text the other's types.
 
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor, WalkControl};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 use oxc_syntax::scope::ScopeFlags;
 use std::hash::{Hash, Hasher};
@@ -113,8 +113,14 @@ pub(in crate::compile) fn lookup(text: &str) -> Option<Arc<CheckedParameters>> {
 pub(in crate::compile) fn parameter_sites(program: &Program<'_>) -> Vec<ParameterSite> {
     #[derive(Default)]
     struct Sites(Vec<ParameterSite>);
-    impl<'a> Visit<'a> for Sites {
-        fn visit_formal_parameters(&mut self, formals: &FormalParameters<'a>) {
+    impl<'a> AstVisitor<'a> for Sites {
+        fn interests(&self) -> AstInterests {
+            // Types and interfaces have parameter lists but no runtime function.
+            AstInterests::visit(&[AstKind::FormalParameters, AstKind::Function])
+                .with_skip(AstMask::of(&[AstKind::TSType, AstKind::TSInterfaceDeclaration]))
+        }
+
+        fn visit_formal_parameters(&mut self, formals: &FormalParameters<'a>) -> WalkControl {
             if !formals.items.is_empty() {
                 self.0.push(ParameterSite {
                     formals_start: formals.span.start,
@@ -125,20 +131,20 @@ pub(in crate::compile) fn parameter_sites(program: &Program<'_>) -> Vec<Paramete
                         .collect(),
                 });
             }
-            walk::walk_formal_parameters(self, formals);
+            WalkControl::Continue
         }
-        // Types and interfaces have parameter lists but no runtime function.
-        fn visit_ts_type(&mut self, _: &TSType<'a>) {}
-        fn visit_ts_interface_declaration(&mut self, _: &TSInterfaceDeclaration<'a>) {}
-        fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+
+        fn visit_function(&mut self, function: &Function<'a>, _flags: ScopeFlags) -> WalkControl {
             // A body-less signature (overload, declare) has no runtime function to inform.
             if function.body.is_some() {
-                walk::walk_function(self, function, flags);
+                WalkControl::Continue
+            } else {
+                WalkControl::Skip
             }
         }
     }
     let mut sites = Sites::default();
-    sites.visit_program(program);
+    ast_visit::visit_program(&mut sites, program);
     sites.0
 }
 

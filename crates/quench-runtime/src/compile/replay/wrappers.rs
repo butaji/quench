@@ -105,10 +105,23 @@ pub(in crate::compile) fn plain_function_wrapper(
 /// spans are offsets into the program's text again.
 pub(in crate::compile) struct ShiftSpans(pub(in crate::compile) u32);
 
-impl<'a> oxc_ast_visit::VisitMut<'a> for ShiftSpans {
-    fn visit_span(&mut self, span: &mut oxc_span::Span) {
+impl ShiftSpans {
+    pub(in crate::compile) fn shift(&self, span: &mut oxc_span::Span) {
         span.start = span.start.wrapping_add(self.0);
         span.end = span.end.wrapping_add(self.0);
+    }
+}
+
+impl<'a> crate::compile::ast_visit::mut_visit::AstMutVisitor<'a> for ShiftSpans {
+    fn mask(&self) -> crate::compile::ast_visit::mut_visit::MutMask {
+        crate::compile::ast_visit::mut_visit::MutMask::of(&[
+            crate::compile::ast_visit::mut_visit::MutKind::Span,
+        ])
+    }
+
+    fn visit_span(&mut self, span: &mut oxc_span::Span) -> crate::compile::ast_visit::WalkControl {
+        self.shift(span);
+        crate::compile::ast_visit::WalkControl::Continue
     }
 }
 

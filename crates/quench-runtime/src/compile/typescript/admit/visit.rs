@@ -2,18 +2,30 @@
 
 use super::*;
 
-impl<'a> VisitMut<'a> for Admit<'a, '_> {
-    fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) {
+impl<'a> AstMutVisitor<'a> for Admit<'a, '_> {
+    fn mask(&self) -> MutMask {
+        MutMask::of(&[
+            MutKind::Statements,
+            MutKind::Class,
+            MutKind::Expression,
+            MutKind::SimpleAssignmentTarget,
+            MutKind::BlockStatement,
+            MutKind::FunctionBody,
+        ])
+    }
+
+    fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) -> WalkControl {
         let input = std::mem::replace(statements, ArenaVec::new_in(&self.allocator));
         *statements = self.statements(input, None);
+        WalkControl::Skip
     }
 
-    fn visit_class(&mut self, class: &mut Class<'a>) {
+    fn visit_class(&mut self, class: &mut Class<'a>) -> WalkControl {
         self.class_members(class);
-        walk_mut::walk_class(self, class);
+        WalkControl::Continue
     }
 
-    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
+    fn visit_expression(&mut self, expression: &mut Expression<'a>) -> WalkControl {
         if !self.const_enums.is_empty()
             && let Some((enumeration, member)) = enum_member_read(expression)
             && let Some(value) = self
@@ -23,31 +35,36 @@ impl<'a> VisitMut<'a> for Admit<'a, '_> {
         {
             let span = expression.span();
             *expression = enum_ast::constant(self.allocator, span, value);
-            return;
+            return WalkControl::Skip;
         }
-        walk_mut::walk_expression(self, expression);
+        WalkControl::Continue
     }
 
     /// `x! = v`, `(x as T) = v`: the target is the expression the assertion wraps.
-    fn visit_simple_assignment_target(&mut self, target: &mut SimpleAssignmentTarget<'a>) {
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &mut SimpleAssignmentTarget<'a>,
+    ) -> WalkControl {
         if let Some(inner) = target.get_expression_mut() {
             match plain_target(inner.take_in(&self.allocator)) {
                 Ok(plain) => *target = plain,
                 Err(expression) => *inner = expression,
             }
         }
-        walk_mut::walk_simple_assignment_target(self, target);
+        WalkControl::Continue
     }
 
-    fn visit_block_statement(&mut self, block: &mut BlockStatement<'a>) {
+    fn visit_block_statement(&mut self, block: &mut BlockStatement<'a>) -> WalkControl {
         let lexical = std::mem::replace(&mut self.lexical, true);
-        walk_mut::walk_block_statement(self, block);
+        mut_visit::walk_block_statement(self, block);
         self.lexical = lexical;
+        WalkControl::Skip
     }
 
-    fn visit_function_body(&mut self, body: &mut FunctionBody<'a>) {
+    fn visit_function_body(&mut self, body: &mut FunctionBody<'a>) -> WalkControl {
         let lexical = std::mem::replace(&mut self.lexical, false);
-        walk_mut::walk_function_body(self, body);
+        mut_visit::walk_function_body(self, body);
         self.lexical = lexical;
+        WalkControl::Skip
     }
 }

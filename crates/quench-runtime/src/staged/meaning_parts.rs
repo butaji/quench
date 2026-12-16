@@ -114,6 +114,20 @@ pub fn define_element_parts<W, P>(
     }
 }
 
+/// The window and visible register of a decoded counted loop step (`CountedLoopStep`), where `operation` is one.
+#[allow(unreachable_patterns)]
+pub fn counted_step_parts<W, P>(
+    operation: Option<&Operation<W, P>>,
+) -> Option<(crate::bytecode::LoopWindow, Register)> {
+    match operation? {
+        Operation::CountedLoop(edge) => match edge.phase {
+            super::LoopPhase::Step { register } => Some((edge.window, register)),
+            super::LoopPhase::Prep => None,
+        },
+        _ => None,
+    }
+}
+
 /// The destination and constant of a decoded `LoadConst`, where `operation` is one.
 #[allow(unreachable_patterns)]
 pub fn load_const_parts<W, P>(
