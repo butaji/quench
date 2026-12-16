@@ -43,7 +43,7 @@ const fn linked_all<const N: usize>(callbacks: &[HostCallback]) -> [Option<HostC
 
 /// The host-operation catalog's projections. Each `family ROOT { .. }` names the module its
 /// operations' callbacks live in once; an entry is
-/// `SCOPE "NAME" (LENGTH[, beside]) => CALLBACK [row ..]`, with its callback path relative
+/// `SCOPE "NAME" (LENGTH[, beside|leaf]) => CALLBACK [row ..]` (`leaf`: beside, and no guest code),, with its callback path relative
 /// to the family's root. Entries keep catalog order, which is each operation's identity.
 macro_rules! node_bindings {
     (; $( family $root:path { $( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal $(, $beside:ident)?) => $($callback:ident)::+ $([row $kind:ident($($argument:expr),*)])? ),* $(,)? } )*) => {
@@ -57,6 +57,9 @@ macro_rules! node_bindings {
             );
         quench_runtime::host_functions!(@policies pub(in crate::host::shared_vm) BESIDE_OPERATIONS, OPERATION_DESCRIPTORS;
             $($($(#[$attribute])* quench_runtime::host_functions!(@beside $($beside)?)),*),*
+        );
+        quench_runtime::host_functions!(@policies pub(in crate::host::shared_vm) LEAF_OPERATIONS, OPERATION_DESCRIPTORS;
+            $($($(#[$attribute])* quench_runtime::host_functions!(@leaf $($beside)?)),*),*
         );
 
         /// Every operation's callback, by index. A constant, not a static: a table built from

@@ -116,7 +116,7 @@ macro_rules! util {
     family crate::modules::buffer_binding_shared_vm {
         method "bufferBindingAtob" (0) => atob,
         method "bufferBindingBtoa" (0) => btoa,
-        method "bufferBindingByteLengthUtf8" (0, beside) => byte_length_utf8,
+        method "bufferBindingByteLengthUtf8" (0, leaf) => byte_length_utf8,
         method "bufferBindingCopy" (0) => copy,
         method "bufferBindingCompare" (0) => compare,
         method "bufferBindingCompareOffset" (0) => compare_offset,
