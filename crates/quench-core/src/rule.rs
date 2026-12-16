@@ -141,10 +141,14 @@ impl Rules {
         at
     }
 
+    /// Quoted terms are data, not code: rules never rewrite inside `(quote ...)`.
     fn rewrite_children(&self, store: &mut Store, facts: &Facts, t: T, budget: &mut usize) -> T {
         let Some(items) = store.items(t).map(<[T]>::to_vec) else {
             return t;
         };
+        if items.first().is_some_and(|&h| store.is(h, "quote")) {
+            return t;
+        }
         let out: Vec<T> = items.into_iter().map(|i| self.rewrite(store, facts, i, budget)).collect();
         store.list(&out)
     }

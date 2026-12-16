@@ -48,6 +48,7 @@ impl Facts {
             Node::F64(_) => "f64",
             Node::Sym(_) if self.declared(kind, v) => return None,
             Node::Sym(_) => "sym",
+            Node::Bytes(_) => "bytes",
             Node::List(_) => "list",
         };
         let class = store.atom(class);
