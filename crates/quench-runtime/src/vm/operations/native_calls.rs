@@ -104,7 +104,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let route = self.native.routes[native as usize];
+        let route = native_dispatch::route(native);
         route(self, p, native, this, args).expect("a native's route lists it")
     }
 

@@ -28,17 +28,14 @@ struct ConcatParts {
 /// The atom `left + right` spells, by operand key (`Vm::concat_key`): a string's slot names
 /// the same immutable string until a collection (`Vm::finish_collection`), and atoms keep
 /// their text until the VM reassigns them, both of which clear it.
-pub(super) struct ConcatMemo(Box<[(u64, u64, Atom); CONCAT_MEMO_ENTRIES]>);
-
-impl Default for ConcatMemo {
-    fn default() -> Self {
-        Self(Box::new([(u64::MAX, u64::MAX, Atom::from_raw(0)); CONCAT_MEMO_ENTRIES]))
-    }
-}
+#[derive(Default)]
+pub(super) struct ConcatMemo(
+    super::shape_memo::DirectMappedTable<(u64, u64, Atom), CONCAT_MEMO_ENTRIES>,
+);
 
 impl ConcatMemo {
-    pub(super) fn clear(&mut self) {
-        self.0.fill((u64::MAX, u64::MAX, Atom::from_raw(0)));
+    pub(super) fn clear(&self) {
+        self.0.clear();
     }
 
     #[inline(always)]
@@ -68,7 +65,7 @@ impl Vm {
             return None;
         }
         let (left, right) = (self.concat_key(left)?, self.concat_key(right)?);
-        let (l, r, atom) = self.atom.concat_memo.0[ConcatMemo::index(left, right)];
+        let (l, r, atom) = self.atom.concat_memo.0.get(ConcatMemo::index(left, right))?;
         if l != left || r != right {
             return None;
         }
@@ -85,7 +82,7 @@ impl Vm {
             return;
         };
         if let (Some(l), Some(r)) = (self.concat_key(left), self.concat_key(right)) {
-            self.atom.concat_memo.0[ConcatMemo::index(l, r)] = (l, r, atom);
+            self.atom.concat_memo.0.set(ConcatMemo::index(l, r), (l, r, atom));
         }
     }
 
