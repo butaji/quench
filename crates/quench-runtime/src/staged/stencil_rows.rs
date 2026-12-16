@@ -13,9 +13,11 @@ mod flow;
 #[cfg(stencil_family = "numeric")]
 pub(crate) use flow::*;
 
-#[cfg(stencil_family = "heap")]
+#[cfg(stencil_family = "element")]
 #[path = "stencil_rows/elements.rs"]
 mod elements;
+#[cfg(stencil_family = "element")]
+pub(crate) use elements::*;
 #[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/environment.rs"]
 mod environment;
@@ -31,4 +33,4 @@ mod values;
 #[cfg(stencil_family = "staged")]
 pub(crate) use values::*;
 #[cfg(stencil_family = "heap")]
-pub(crate) use {elements::*, environment::*, heap::*, keys::*};
+pub(crate) use {environment::*, heap::*, keys::*};

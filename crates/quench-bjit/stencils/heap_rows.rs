@@ -1,24 +1,12 @@
-//! The heap rows: a captured value, a dense or typed array element read or replaced, an entry-record
-//! field, an array proof. Each is the shared staged row (`staged/{environment,elements,entry,
-//! value}.rs`) run on `StencilStage`, so the layout reads have one definition across the
-//! interpreter, the specializers and the stencils.
+//! Heap rows for environments, sites, fields, guards and allocation.
+//! Element operations have their own entry point in `element_rows.rs`.
+//! For inline-cache rows (`ic_rows.rs`), `ENTRY` is `CHAINED`.
 //!
-//! The inline-cache rows (`ic_rows.rs`) are dispatched from `run`; for them `ENTRY` is `CHAINED`.
-//!
-//! The `this` row, the plain local rows, the array proof, the array and typed-array lengths, the
-//! dense element read and store and the array append are the staged `Operation`s the interpreter
-//! decodes (`LoadThis`, `LoadLocalPlain`, `StoreLocalPlain`, `DirectArray`, `ArrayLength`,
-//! `TypedLength`, `ElementRead`, `ElementWrite`, `ArrayAppend`), run over the row's places
-//! (`places.rs`) with the frame answers of `places_heap.rs`. An entry element row (dense or typed)
-//! runs the same `ElementRead` / `ElementWrite` through `places_view.rs`, whose view is the one the
-//! loop's entry proved at the site its hole names; the entry-record field row reads that site too.
-//!
-//! Holes: 0 is the destination frame offset (the array's, for a store), 1 and 2 the operands'
+//! Holes: 0 is the destination frame offset, 1 and 2 the operands'
 //! (a field row's entry-record byte offset in 1); a capture's two per-site operands (the slot,
 //! and the slot's byte offset) are holes 1 and 2. A site field read (`SITE_ROW`) packs the
 //! object register's frame offset above the destination's in hole 0, takes the process's narrow
-//! upper-word table as hole 1 and its cache entry's byte offset as hole 2. An array length read
-//! (`LENGTH_ROW`, an array's or a string's) takes the destination in hole 0 and the base word's frame offset in hole 1. A
+//! upper-word table as hole 1 and its cache entry's byte offset as hole 2. A
 //! capture store (`CAPTURE_SET_ROW`) takes its value operand in hole 0 and the slot and its byte
 //! offset in holes 1 and 2. A field store (`SITE_STORE_ROW`) takes the object register's frame
 //! offset in hole 0, its value operand in hole 1 and the cache entry's byte offset in hole 2. A
@@ -35,7 +23,7 @@
 // rows build their writes `strict: false`.
 use crate::stage::bound_stage;
 use crate::codes::{
-    ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_PACKED_ROW, APPEND_ROW, ARRAY_ROW, CALLEE_CAPTURE_ROW,
+    ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_PACKED_ROW, CALLEE_CAPTURE_ROW,
     CAPTURE_IDENTITY_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, CHAR_CODE_AT_ROW, CONSTANT_ROW,
     DECLARED_ROW, EMPTY_ARRAY_ROW, EMPTY_OBJECT_ROW, ENV_DEFINE_ROW, ENV_ROW, ENV_SET_ROW,
     FIELD_ROW, FOR_IN_ROW, GLOBAL_READ_ROW, GLOBAL_STORE_ROW, HELD_LINK_AT, HELD_ROW,
@@ -43,13 +31,12 @@ use crate::codes::{
     IC_KNOWN_SET_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ROW,
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, IC_SET_ROW, IDENTITY_ROW,
-    INDEX_ROW, INSTANCEOF_ROW, KEY_ROW, LAST_INT_PIN, LENGTH_ROW, LEXICAL_READ_ROW,
+    INSTANCEOF_ROW, KEY_ROW, LAST_INT_PIN, LEXICAL_READ_ROW,
     LEXICAL_WRITE_ROW, LOAD_CHECKED_ROW, LOAD_LOCAL_ROW, MEM, MEMINT,
     OBJECT_ROW, PARSE_INT_ROW, PIN, PINF, PROTOTYPE_ROW, REALM_ROW,
     SHAPE_FLAT_ROW, SHAPE_ROW, SITE_ROW, SITE_STORE_ROW,
     STORE_CHECKED_ROW, STORE_LOCAL_ROW, STORES_ROW, THIS_ADD_ARENA_ROW, THIS_ADD_EITHER_ROW,
-    THIS_ADD_PACKED_ROW, THIS_ROW, THIS_SITE_ROW, THIS_STORE_ROW, TYPED_INDEX_LAST,
-    TYPED_INDEX_ROW, TYPED_LENGTH_ROW, TYPED_STORE_LAST, TYPED_STORE_ROW, TYPEOF_INDEX_ROW,
+    THIS_ADD_PACKED_ROW, THIS_ROW, THIS_SITE_ROW, THIS_STORE_ROW, TYPEOF_INDEX_ROW,
     TYPEOF_IS_ROW, TYPEOF_ISNOT_ROW, TYPEOF_STRING_ROW,
 };
 use crate::ic_rows;
@@ -64,25 +51,22 @@ use crate::layout::{
     NATIVE_RECORD_CURSOR_LAYOUT,
 };
 use crate::places::{deliver, index_of};
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
-use crate::places_view::{ELEMENT_SITES, Viewed, entry_dense, entry_typed, typed_kind};
+use crate::places::{DEST, LEFT, Places, finish, finish_fast};
 use crate::stage::StencilStage;
 pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{
     step_capture_identity_of, step_char_code_at_of, step_empty_allocation_of, step_parse_int_of,
-    step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
-    step_element_write_of, step_guard_declared_of, step_guard_identity_of, step_guard_prototype_of,
+    step_guard_declared_of, step_guard_identity_of, step_guard_prototype_of,
     step_guard_shape_of, step_guard_stores_of, step_load_checked_of, step_load_local_of,
-    step_store_checked_of, step_store_local_of, step_this_of, step_typed_length_of,
+    step_store_checked_of, step_store_local_of, step_this_of,
 };
-use crate::staged::{Frame, Stage, Step, op_kind, string_length};
+use crate::staged::{Frame, Stage, Step, op_kind};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, int_bits, payload, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, context_word, hole, hole64, int_bits, payload, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows};
 
-mod element_rows;
 mod families;
 mod guard_rows;
 mod value_rows;
@@ -197,7 +181,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
         Family::Ic => ic_rows::run::<KIND, ENTRY, D, A>(s),
         Family::Guard => guard_rows::run::<KIND>(s),
         Family::Heap => value_rows::run::<KIND, D, B>(s, payload),
-        Family::Element => element_rows::run::<KIND, ENTRY, D, A, B>(s, payload),
     }
 }
 

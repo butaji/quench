@@ -151,6 +151,9 @@ modules!(
 #[cfg(stencil_family = "numeric")]
 mod numeric;
 
+#[cfg(stencil_family = "element")]
+mod element_rows;
+
 #[cfg(stencil_family = "heap")]
 modules!(
     environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows,
