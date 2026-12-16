@@ -32,14 +32,12 @@ impl<'a> Quiet<'a> {
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.returns_from_frame() || ins.writes_current_this() { return false }
         match (ins.op(), row.effect) {
-            (Op::Call | Op::LoadCapture, _) => inherit(ins, row, |id| self.builds(id).then_some(())).is_some(),
             (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
                 ins.jump_target() as usize > pc && self.numeric(ins, row).is_some(),
-            (Op::Binary, Some(Effect::Constant(_))) => true,
             (Op::Binary, None) => self.numeric(ins, row).is_some(),
-            _ => false,
+            _ => inherit(ins, row, |id| self.builds(id).then_some(())).is_some(),
         }
     }
 
@@ -132,7 +130,11 @@ fn local(ins: WideInstruction, row: &Snapshot) -> bool {
 
 fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce(usize) -> Option<T>) -> Option<T> {
     match (ins.op(), row.effect) {
-        (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => Some(T::default()),
+        // A folded binary row already carries the interpreter's proof that
+        // the operation can be replaced by its constant. Its producers
+        // still have to pass the enclosing proof independently.
+        (Op::Binary, Some(Effect::Constant(_)))
+        | (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => Some(T::default()),
         (Op::Call, Some(Effect::Direct(id))) => target(id as usize),
         _ => None,
     }
