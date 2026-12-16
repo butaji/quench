@@ -2,8 +2,7 @@
 //! of a built object into it.
 
 use super::*;
-use quench_stack::lazy::{Block, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// Copies a completed artifact into the shared cache: beside its final name, then renamed, so a reader in another build
 /// never sees half an artifact. A failure leaves the cache without it. The copy to the cache runs after this script, from
@@ -51,25 +50,9 @@ pub(super) const SHARED_CACHE_DEFAULT: &str = "/mnt/project-files/research/stenc
 /// The shared object cache, if any. An object there was built from exactly the inputs its key names (the key covers
 /// the toolchain, the target, every argument and the IR its rows reach, `cache`), so any build with the same key may
 /// take it in place of running rustc. It is asked only for a shard this build's own store lacks.
-/// The shared cache directory, resolved once.
-struct SharedDir;
-
-impl Block for SharedDir {
-    type Source = ();
-    type Ready = Option<PathBuf>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Option<PathBuf>, Infallible> {
-        Ok(shared_cache_dir())
-    }
-}
-
 pub(super) fn shared_cache() -> Option<&'static Path> {
-    static DIR: SharedLazy<SharedDir> = SharedLazy::new(());
-    DIR.demand(())
-        .unwrap_or_else(|never| match *never {})
-        .as_deref()
+    static DIR: SharedLazy<Compute<Option<PathBuf>>> = SharedLazy::computed(shared_cache_dir);
+    DIR.get(()).as_deref()
 }
 
 pub(super) fn shared_cache_dir() -> Option<PathBuf> {

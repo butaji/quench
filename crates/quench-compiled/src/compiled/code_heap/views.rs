@@ -277,24 +277,12 @@ fn page_span(offset: usize, bytes: usize) -> (usize, usize) {
 
 /// The system page size, which every region and chunk is a multiple of.
 pub fn page_bytes() -> usize {
-    struct PageSize;
-
-    impl quench_stack::lazy::Block for PageSize {
-        type Source = ();
-        type Ready = usize;
-        type Ctx<'c> = ();
-        type Error = std::convert::Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<usize, Self::Error> {
+    static PAGE: quench_stack::lazy::SharedLazy<quench_stack::lazy::Compute<usize>> =
+        quench_stack::lazy::SharedLazy::computed(|| {
             // SAFETY: `sysconf` has no preconditions.
-            Ok(usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("page size"))
-        }
-    }
-
-    static PAGE: quench_stack::lazy::SharedLazy<PageSize> = quench_stack::lazy::SharedLazy::new(());
-    *PAGE
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
+            usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("page size")
+        });
+    *PAGE.get(())
 }
 
 /// Makes `bytes` just written at `code` visible to instruction fetch on this core. Data and

@@ -173,7 +173,7 @@ impl<'a> ProvenArgs<'a> {
 
     /// The mask of the call at `pc`.
     pub fn at(&self, pc: usize) -> u64 {
-        let Ok(masks) = self.masks.demand((
+        let masks = self.masks.get((
             self.function,
             self.constants,
             self.numbers.as_slice(),

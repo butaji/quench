@@ -118,9 +118,7 @@ fn callee<'f>(
 fn no_feedback() -> &'static Feedback {
     static NO_FEEDBACK: quench_stack::lazy::SharedLazy<quench_stack::lazy::Fresh<Feedback>> =
         quench_stack::lazy::SharedLazy::new(());
-    NO_FEEDBACK
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
+    NO_FEEDBACK.get(())
 }
 
 const HOMES: [(u16, Register); 2] = [(0, 0), (1, 1)];

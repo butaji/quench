@@ -4,9 +4,8 @@
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use crate::fnv::Fnv128;
-use quench_stack::lazy::{Block, SharedLazy};
+use quench_stack::lazy::{Derive, SharedLazy};
 use quench_stencil_key::tokens;
-use std::convert::Infallible;
 
 #[path = "leaf.rs"]
 mod leaf;
@@ -383,29 +382,17 @@ impl History {
 }
 
 /// `rustc -vV`, read once.
-struct RustcVersion;
-
-impl Block for RustcVersion {
-    type Source = ();
-    type Ready = Vec<u8>;
-    type Ctx<'c> = &'c Path;
-    type Error = Infallible;
-
-    fn materialize((): &(), rustc: &Path) -> Result<Vec<u8>, Infallible> {
-        Ok(Command::new(rustc)
-            .arg("-vV")
-            .output()
-            .map(|output| output.stdout)
-            .unwrap_or_default())
-    }
+fn rustc_version(rustc: &Path) -> Vec<u8> {
+    Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .map(|output| output.stdout)
+        .unwrap_or_default()
 }
 
 fn toolchain(rustc: &Path) -> &'static [u8] {
-    static VERSION: SharedLazy<RustcVersion> = SharedLazy::new(());
-    VERSION
-        .demand(rustc)
-        .unwrap_or_else(|never| match *never {})
-        .as_slice()
+    static VERSION: SharedLazy<Derive<Path, Vec<u8>>> = SharedLazy::new(rustc_version);
+    VERSION.get(rustc).as_slice()
 }
 
 #[cfg(test)]
