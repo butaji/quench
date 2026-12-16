@@ -160,7 +160,7 @@ fn reusable_handle(
     let (EndpointKind::Socket, Some(object)) = (kind, object) else {
         return Ok(None);
     };
-    let reusable = crate::host::shared_vm::static_operation("tlsReusableHandle");
+    let reusable = const { crate::host::shared_vm::static_operation("tlsReusableHandle") };
     Ok(
         crate::host::shared_vm::call_linked(context, reusable, &[object])?.filter(|&handle| {
             !context
