@@ -1,7 +1,7 @@
 //! What is known about one value: its type, representation and lifetime, and why it holds.
 
-use quench_lifetime::lifetime::{self, Lifetime, Regions};
-use quench_repr::repr::Repr;
+use crate::lifetime::{self, Lifetime, Regions};
+use crate::repr::Repr;
 
 use crate::{Basis, DepId, Deps, Interval, Kind, Kinds, Lattice, Ty};
 

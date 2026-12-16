@@ -9,8 +9,6 @@ description = "The new core: Term (one homoiconic term), Fact (what is known abo
 doctest = false
 
 [dependencies]
-quench-lifetime = { path = "../quench-lifetime" }
-quench-repr = { path = "../quench-repr" }
 
 [lints]
 workspace = true

@@ -3,7 +3,7 @@
 //! (marked dead, removed from the list). Nothing checks the layout on use: the retirement is the
 //! check.
 
-use crate::layout::LayoutId;
+use crate::repr::layout::LayoutId;
 
 /// A dependent: compiled code or a site's link that rests on a layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -93,8 +93,8 @@ pub fn leave(deps: &mut Dependents, from: LayoutId, to: LayoutId) -> LayoutId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{A, B, EMPTY, Layouts};
-    use crate::repr::Repr;
+    use crate::repr::layout::{A, B, EMPTY, Layouts};
+    use crate::repr::lattice::Repr;
 
     #[test]
     fn retire_kills_only_that_layouts_dependents() {

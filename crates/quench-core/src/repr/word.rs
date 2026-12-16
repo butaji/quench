@@ -6,7 +6,7 @@
 //! lives in the negative quiet-NaN space, as a 3-bit tag and a 48-bit payload. The canonical NaN
 //! is positive, so no tagged pattern is ever a double.
 
-use crate::repr::Repr;
+use crate::repr::lattice::Repr;
 
 /// The raw word of a value whose representation is proven.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

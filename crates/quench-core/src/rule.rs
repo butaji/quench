@@ -2,7 +2,7 @@
 //! the guard as their signatures, so a rule's fact guard is part of the term, checked by
 //! entailment when the rule is matched, never in the code it produces.
 
-use quench_lifetime::lifetime::Regions;
+use crate::lifetime::Regions;
 
 use crate::{Deps, Head, SigId, TermId, Terms};
 

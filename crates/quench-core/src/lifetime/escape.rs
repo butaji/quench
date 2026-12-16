@@ -7,7 +7,7 @@
 //! lived than what the object holds. The analysis is flow-insensitive: stores and loads of one
 //! object are one class.
 
-use crate::lifetime::{Lifetime, RegionId, Regions, join};
+use crate::lifetime::lattice::{Lifetime, RegionId, Regions, join};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValueId(pub u32);
@@ -227,7 +227,7 @@ fn find(link: &mut [u32], mut v: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lifetime::Lifetime::{Heap, Register, Static};
+    use crate::lifetime::lattice::Lifetime::{Heap, Register, Static};
 
     fn v(i: u32) -> ValueId {
         ValueId(i)

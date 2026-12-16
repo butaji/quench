@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use quench_lifetime::lifetime::Regions;
+use crate::lifetime::Regions;
 
 use crate::reactive::{Dependent, Graph};
 use crate::rule::{Bindings, instantiate, matches};

@@ -3,7 +3,7 @@
 //! index), so a lookup is O(1) amortized and no pointer is chased. Removal shifts the displaced
 //! run back instead of leaving tombstones, so probe lengths stay bounded by the load.
 
-use crate::repr::Repr;
+use crate::repr::lattice::Repr;
 
 /// Multiplier for Fibonacci hashing: spreads sparse, power-of-two-strided indices over the
 /// high bits.

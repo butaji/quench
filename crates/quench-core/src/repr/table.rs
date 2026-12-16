@@ -6,11 +6,11 @@
 //! Keys are resolved once by `Layouts::link` (a `SlotRef`); `read` and `write` on a `SlotRef` are
 //! O(1). `get_by_key` and `set_by_key` are the explicit slow path.
 
-use crate::deps::{Dependents, leave};
-use crate::layout::{ArrayKind, EMPTY, Key, LayoutId, Layouts, SlotRef};
-use crate::repr::Repr;
-use crate::sparse::Sparse;
-use crate::word::{Boxed, Unboxable, Word, try_box};
+use crate::repr::deps::{Dependents, leave};
+use crate::repr::layout::{ArrayKind, EMPTY, Key, LayoutId, Layouts, SlotRef};
+use crate::repr::lattice::Repr;
+use crate::repr::sparse::Sparse;
+use crate::repr::word::{Boxed, Unboxable, Word, try_box};
 
 /// The array part, one variant per storage kind. `Empty` is the kind of a never-written array.
 #[derive(Default)]
@@ -296,7 +296,7 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{A, B};
+    use crate::repr::layout::{A, B};
 
     fn set(t: &mut Table, l: &mut Layouts, d: &mut Dependents, key: Key, repr: Repr, word: u64) {
         t.set_by_key(l, d, key, repr, word).expect("representable");
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(layouts.slot_repr(t.layout(), 0), Repr::Any);
         assert_eq!(
             t.get_by_key(&layouts, A)
-                .map(|(r, w)| (r, crate::word::unbox(Boxed::from_bits(w)))),
+                .map(|(r, w)| (r, crate::repr::word::unbox(Boxed::from_bits(w)))),
             Some((Repr::Any, (Repr::F64, Word::from_f64(2.5))))
         );
         assert!(!deps.is_live(d_left));

@@ -53,8 +53,6 @@ members = [
     "crates/quench-wasm-test",
     "crates/quench-symbols",
     "crates/quench-analysis-test",
-    "crates/quench-repr",
-    "crates/quench-lifetime",
 ]
 
 

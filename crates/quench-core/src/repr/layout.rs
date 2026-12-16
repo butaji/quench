@@ -4,7 +4,7 @@
 //! content are the same layout, so the id is a fact, and code specialized on it reads no field
 //! that the layout does not declare.
 
-use crate::repr::Repr;
+use crate::repr::lattice::Repr;
 #[cfg(test)]
 use std::cell::Cell;
 use std::ops::Range;

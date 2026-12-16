@@ -2,11 +2,11 @@
 //! a dependent on the resolved layout, and then reads and writes in O(1) with no key. The layout
 //! being left (a widening or an added key) retires the dependent, and the next use relinks.
 
-use crate::deps::{DepId, Dependents};
-use crate::layout::{Key, LayoutId, Layouts, SlotRef};
-use crate::repr::Repr;
-use crate::table::{Table, stored_word};
-use crate::word::Unboxable;
+use crate::repr::deps::{DepId, Dependents};
+use crate::repr::layout::{Key, LayoutId, Layouts, SlotRef};
+use crate::repr::lattice::Repr;
+use crate::repr::table::{Table, stored_word};
+use crate::repr::word::Unboxable;
 
 /// The lifecycle of a site: unlinked, or linked to a proven slot while `dep` is live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,8 +105,8 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{A, B};
-    use crate::word::{Boxed, Word, unbox};
+    use crate::repr::layout::{A, B};
+    use crate::repr::word::{Boxed, Word, unbox};
 
     /// Small (48-bit) integers, the edge values of each raw representation, and every tagged one.
     const SMALL_MAX: i64 = (1 << 47) - 1;
