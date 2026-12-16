@@ -1,7 +1,8 @@
 //! A minimal ELF64 little-endian reader (x86-64 and AArch64 Linux): one function per section,
 //! `SHT_RELA` relocations, mapped to hole classes.
 
-use crate::bytes::{ObjectReloc, ObjectRow, is_row_name};
+use crate::bytes::{ObjectReloc, ObjectRow};
+use quench_stencil_key::is_row_name;
 use crate::class::{ABS32, ABS64, BRANCH14, BRANCH19, BRANCH26, MOVW, REL32};
 use object::LittleEndian as LE;
 use object::elf::{
