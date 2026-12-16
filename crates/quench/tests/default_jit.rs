@@ -129,7 +129,7 @@ fn run_fixture<'a>(flag: impl Into<Option<&'a str>>, fixture: &str) -> (bool, St
 /// recompiles, element and tag exits) leave the lane exactly as the interpreter has it.
 #[test]
 fn b_jit_exits_leave_the_interpreters_state() {
-    for fixture in ["base_jit_webs.js", "base_jit_exit_state.js"] {
+    for fixture in ["base_jit_webs.js", "base_jit_exit_state.js", "base_jit_equality.js"] {
         let expected = run_fixture("--no-jit", fixture);
         assert!(expected.0, "{fixture} under --no-jit");
         for _ in 0..3 {
