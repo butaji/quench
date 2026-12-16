@@ -479,3 +479,21 @@ fn shifted_xor_requires_exact_inputs_and_a_private_bound() {
     assert_eq!(count_js(&observed), 0);
     assert_eq!(count_js(&js.replace("console.log(total)", "console.log(total + n)")), 0);
 }
+
+#[test]
+fn captured_xor_needs_a_pure_callback_and_unchanged_index() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/captured.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/captured.js");
+    let count = |body: &Solved| effects(body).filter(|row| matches!(row, Effect::Align(_))).count();
+    let module = quench_runtime::Engine::specialize_module(js, "callback.mjs").unwrap();
+    assert_eq!(count(solve_js_body(&module, 0)[0].as_ref().unwrap()), 2);
+    assert_eq!(count(solve_js(js).1[1].as_ref().unwrap()), 2);
+    assert_eq!(count(project(lua)[0].as_ref().unwrap()), 2);
+    for (from, to) in [("callback(value)", "callback(value+1)"), ("return value", "print(value) return value"),
+                       ("return each(", "receiver.limit=i return each(")] {
+        assert_eq!(count(project(&lua.replace(from, to))[0].as_ref().unwrap()), 0, "{to}");
+    }
+    let write = js.replace("return each(", "receiver.limit=i; return each(");
+    assert_eq!(count(solve_js(&write).1[1].as_ref().unwrap()), 0);
+}
