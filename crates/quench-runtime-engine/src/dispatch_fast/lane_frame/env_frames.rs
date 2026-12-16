@@ -31,15 +31,6 @@ pub(super) unsafe fn environment_of(
         // SAFETY: the running environment activation's window starts `window` registers into its file.
         return Some(unsafe { window_environment(registers, window) });
     }
-    unsafe { frame_environment_of(cx, store) }
-}
-
-/// Captured-frame fallback for `environment_of` when the activation holds no window environment.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-unsafe fn frame_environment_of(
-    cx: *mut LaneContext,
-    store: Option<u16>,
-) -> Option<(*mut usize, Value)> {
     let frame = super::super::frame_storage_in_lane(cx, None)?;
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
     // A selective layout's environment records are its captured slots (`rewrite_local_ownership`), at their
@@ -325,17 +316,6 @@ pub(crate) unsafe fn window_slot_write(
             &mut stage, storage, slot, value,
         )
     }
-}
-
-/// `EnvironmentReads::read`: the storage `environment_of` finds for a read.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-pub(super) unsafe fn environment_read(
-    cx: *mut LaneContext,
-    window: Register,
-) -> Option<*mut usize> {
-    unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
 
 /// The read stage of the running lane's VM, which the staged environment reads and stores take beside a

@@ -11,11 +11,12 @@ pub(super) fn stencil_rows<'data>(
     rows: impl Iterator<Item = ObjectRow<'data>>,
 ) -> (Rows, Counts) {
     let mut counts = Counts::default();
+    let mut buffer = Vec::new();
     let rows = rows
         .filter_map(|row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                checked_row(arch, &row, &mut counts)
+                checked_row(arch, &row, &mut counts, &mut buffer)
             }));
             checked
                 .map_err(|failure| {
@@ -41,14 +42,17 @@ pub(super) fn stencil_rows<'data>(
 pub(super) static FAILED_ROWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Copy the original bytes only if layout did not produce a replacement.
-fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> TableRow {
-    let decoded = transfer::Instructions::read(arch, row.code);
+fn checked_row(
+    arch: Arch,
+    row: &ObjectRow,
+    counts: &mut Counts,
+    buffer: &mut Vec<iced_x86::Instruction>,
+) -> TableRow {
+    let decoded = transfer::Instructions::read(arch, row.code, buffer);
     let relocs = relocations(&decoded, row);
     let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
     let laid = match decoded {
-        transfer::Instructions::X86(instructions) if is_row => {
-            layout::reorder(row.code, instructions, &relocs)
-        }
+        transfer::Instructions::X86(row) if is_row => row.reorder(&relocs),
         _ => None,
     };
     let (code, relocs, hot_len) = laid.map_or_else(

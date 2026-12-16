@@ -124,11 +124,36 @@ fn leaves_row(instr: &Instruction) -> bool {
     instr.flow_control() != FlowControl::Next || instr.mnemonic() == Mnemonic::Hlt
 }
 
-/// Use one address space for validation, branch targets and block encoding.
-pub(crate) fn decode(code: &[u8]) -> Vec<Instruction> {
-    Decoder::with_ip(BITNESS, code, ORIGINAL_BASE, DecoderOptions::NONE)
-        .into_iter()
-        .collect()
+/// A row borrows the shard's instruction buffer until validation and layout finish.
+/// Only a decoded row can enter layout, which consumes it to reuse the storage.
+pub(crate) struct Decoded<'a> {
+    code: &'a [u8],
+    buffer: &'a mut Vec<Instruction>,
+}
+
+impl<'a> Decoded<'a> {
+    pub(crate) fn read(buffer: &'a mut Vec<Instruction>, code: &'a [u8]) -> Self {
+        buffer.clear();
+        let decoder = Decoder::with_ip(BITNESS, code, ORIGINAL_BASE, DecoderOptions::NONE);
+        buffer.extend(decoder);
+        Self { code, buffer }
+    }
+
+    pub(crate) fn instructions(&self) -> &[Instruction] {
+        self.buffer
+    }
+
+    /// Reuse the drained decoder storage for the encoder. Rows without a
+    /// unique continuation keep their built bytes.
+    pub(crate) fn reorder(self, relocs: &[Reloc]) -> Option<Layout> {
+        if !relocs.iter().any(continues) {
+            return None;
+        }
+        let mut fields = relocs.to_vec();
+        let mut ops = operations(self.code, self.buffer, &mut fields)?;
+        fold_trampolines(&mut ops);
+        assemble(&ops, placement(&ops)?, self.buffer)
+    }
 }
 
 /// A relocation fixes the instruction's bytes. One DeclareByte can hold
@@ -141,13 +166,13 @@ fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
 
 fn operations<'a>(
     code: &[u8],
-    decoded: Vec<Instruction>,
+    decoded: &mut Vec<Instruction>,
     mut fields: &'a mut [Reloc],
 ) -> Option<Vec<Op<'a>>> {
     // Object formats need not list relocations in instruction order.
     fields.sort_by_key(|r| r.0);
     let mut ops = Vec::with_capacity(decoded.len());
-    for instr in decoded {
+    for instr in decoded.drain(..) {
         if instr.is_invalid() {
             return None;
         }
@@ -249,19 +274,22 @@ fn placement(ops: &[Op]) -> Option<[Vec<usize>; 2]> {
     (continuing && start == ops.len()).then_some([hot, cold])
 }
 
-fn encode(ops: &[Op], placement: &[Vec<usize>; 2]) -> Option<Vec<BlockEncoderResult>> {
-    let parts = placement
-        .each_ref()
-        .map(|indexes| indexes.iter().map(|&k| ops[k].instr).collect::<Vec<_>>());
-    let blocks = parts
-        .iter()
-        .zip([HOT_BASE, COLD_BASE])
-        .filter(|(list, _)| !list.is_empty())
-        .map(|(list, base)| InstructionBlock::new(list, base))
-        .collect::<Vec<_>>();
+fn encode(
+    ops: &[Op],
+    placement: &[Vec<usize>; 2],
+    buffer: &mut Vec<Instruction>,
+) -> Option<Vec<BlockEncoderResult>> {
+    for indexes in placement {
+        buffer.extend(indexes.iter().map(|&k| ops[k].instr));
+    }
+    let (hot, cold) = buffer.split_at(placement[0].len());
+    let blocks = [
+        InstructionBlock::new(hot, HOT_BASE),
+        InstructionBlock::new(cold, COLD_BASE),
+    ];
     BlockEncoder::encode_slice(
         BITNESS,
-        &blocks,
+        &blocks[..if cold.is_empty() { 1 } else { 2 }],
         BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
     )
     .ok()
@@ -299,8 +327,8 @@ impl Layout {
 
 /// Encoder offsets correspond one-to-one to the ops of each part. Reject
 /// rewritten instruction sequences for which iced returns no unique offset.
-fn assemble(ops: &[Op], parts: [Vec<usize>; 2]) -> Option<Layout> {
-    let blocks = encode(ops, &parts)?;
+fn assemble(ops: &[Op], parts: [Vec<usize>; 2], buffer: &mut Vec<Instruction>) -> Option<Layout> {
+    let blocks = encode(ops, &parts, buffer)?;
     let hot_len = blocks.first()?.code_buffer.len();
     let mut address = vec![0; ops.len()];
     let mut code = Vec::new();
@@ -333,24 +361,12 @@ fn assemble(ops: &[Op], parts: [Vec<usize>; 2]) -> Option<Layout> {
     ends_in_next.then_some(layout)
 }
 
-/// The row with its cold exits folded and its code laid out hot part then cold part, or `None`
-/// where it is not of the shape this handles (it then keeps its built bytes).
-pub(crate) fn reorder(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) -> Option<Layout> {
-    if !relocs.iter().any(continues) {
-        return None;
-    }
-    let mut fields = relocs.to_vec();
-    let mut ops = operations(code, decoded, &mut fields)?;
-    fold_trampolines(&mut ops);
-    assemble(&ops, placement(&ops)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
-        super::reorder(code, decode(code), relocs)
+        Decoded::read(&mut Vec::new(), code).reorder(relocs)
     }
 
     const EXIT0: u8 = 2;
@@ -375,7 +391,9 @@ mod tests {
         ];
         let field = |offset| (offset, crate::class::ABS32, 0, 0);
         let mut fields = [successor(12, 0), field(7), field(3)];
-        let ops = operations(&code, decode(&code), &mut fields).unwrap();
+        let mut buffer = Vec::new();
+        let decoded = Decoded::read(&mut buffer, &code);
+        let ops = operations(decoded.code, decoded.buffer, &mut fields).unwrap();
         assert!(ops[0].relocs().is_empty());
         assert_eq!(ops[1].relocs(), [field(2), field(6)]);
         assert_eq!(ops[2].relocs(), [successor(1, 0)]);
@@ -453,6 +471,21 @@ mod tests {
                 successor(21, TAKEN)
             ]
         );
+    }
+
+    #[test]
+    fn a_shard_reuses_storage_across_rejected_and_encoded_rows() {
+        let mut buffer = Vec::new();
+        let next = [successor(1, 0)];
+        for _ in 0..2 {
+            let rejected = Decoded::read(&mut buffer, &[NOP, NOP, 0xc3]);
+            assert!(rejected.reorder(&[]).is_none());
+            let row = Decoded::read(&mut buffer, &HOLE_JMP);
+            assert_eq!(row.instructions().len(), 1);
+            let layout = row.reorder(&next).unwrap();
+            assert_eq!(layout.code, HOLE_JMP);
+            assert_eq!(layout.relocs, next);
+        }
     }
 
     /// A row that returns, or has no continuation jump, keeps its built bytes.

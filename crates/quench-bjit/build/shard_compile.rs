@@ -47,10 +47,7 @@ fn compile_in_workers(
                             return done;
                         };
                         let object = fs::read(compile(&jobs[shard], shard)).unwrap();
-                        done.push(stencil_rows(
-                            arch,
-                            shards::unpack(&object).into_iter().flat_map(read),
-                        ));
+                        done.push(stencil_rows(arch, shards::unpack(&object).flat_map(read)));
                     }
                 })
             })
@@ -258,21 +255,15 @@ pub(super) fn run_with_retries(
 pub(super) fn pack_objects(units: &Path, building: &Path) {
     let mut objects: Vec<PathBuf> = fs::read_dir(units)
         .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
+        .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "o"))
         .collect();
-    objects.sort();
-    fs::write(
-        building,
-        shards::pack(
-            &objects
-                .iter()
-                .map(|path| fs::read(path).unwrap())
-                .collect::<Vec<_>>(),
-        ),
-    )
-    .unwrap();
+    objects.sort_unstable();
+    let files = objects.into_iter().map(|path| {
+        let file = fs::File::open(path).unwrap();
+        (file.metadata().unwrap().len(), file)
+    });
+    shards::pack(fs::File::create(building).unwrap(), files).unwrap();
     let _ = fs::remove_dir_all(units);
 }
 
