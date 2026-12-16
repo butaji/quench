@@ -56,10 +56,13 @@ impl<V: View> Frame<Concrete> for Places<V> {
     fn write(
         &mut self,
         _stage: &mut Concrete,
-        _register: Register,
+        register: Register,
         value: u64,
         fact: Rep,
     ) {
+        if self.view.write_override(register, value) {
+            return;
+        }
         self.refused |= !at_place!(self.d, |P| put::<P>(&mut self.s, value, fact));
     }
 

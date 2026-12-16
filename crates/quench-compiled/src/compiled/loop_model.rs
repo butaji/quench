@@ -126,20 +126,6 @@ fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
     Admission::Wait(seen.taken.saturating_mul(2))
 }
 
-/// Whether a site whose native entries number `entries` and whose iterations number `iterations` keeps its region:
-/// at its mean trip (`iterations / entries`), its entries reach the region's threshold.
-#[quench_macros::test_visible]
-fn keeps_entering(priors: &Priors, span: u64, entries: u64, iterations: u64) -> bool {
-    let trips = Runs::measured(iterations.checked_div(entries).unwrap_or(0));
-    Runs::measured(entries) >= region_threshold(priors, span, trips)
-}
-
-/// Whether a site keeps entering its region at `entries` and `iterations`. Every entry is a run, so a kept site stays
-/// kept whatever entries follow: the entries it repays are unbounded (`u64::MAX`); a site not yet kept is `None`.
-pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -> Option<u64> {
-    keeps_entering(&tiers.priors, span, entries, iterations).then_some(u64::MAX)
-}
-
 /// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:
 /// the Ir the trips save exceed the entry's cost.
 pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {

@@ -42,6 +42,7 @@ fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
         _ if is_copy(kind) => (dst, a, MEM),
         _ if is_compare(kind) => (MEM, a, b),
         JUMP | JUMP_POLL | JUMP_WATCH | POLL | POLL_COUNT | TAG_INIT => (MEM, MEM, MEM),
+        COUNTED_STEP => (dst, MEM, MEM),
         GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, MEM),
         JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (MEM, a, MEM),
         BIT_TEST => (MEM, a, b),
@@ -253,6 +254,9 @@ fn control(places: &Places, rows: &mut BTreeSet<Code>) {
     }
     for dst in int_pins() {
         rows.insert(canonical((UNBOX_INT, dst, MEM, MEM, true)));
+    }
+    for dst in [MEM].into_iter().chain(int_pins()) {
+        rows.insert(canonical((COUNTED_STEP, dst, MEM, MEM, true)));
     }
     for dst in double_pins() {
         rows.insert(canonical((UNBOX, dst, MEM, MEM, true)));

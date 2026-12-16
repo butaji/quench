@@ -12,7 +12,7 @@
 
 use crate::staged::ArenaStage;
 use super::math::FloatUnary;
-use super::register_frame::{Frame, Row};
+use super::register_frame::{Effects, Frame, Row};
 use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Stage, Step};
 pub(crate) use crate::bytecode::LoopWindow;
@@ -317,9 +317,25 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window)
+    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window, Check::Known)
         .or_else(|| number_step(stage, frame, window))
     else {
+        return Step::Unresolved;
+    };
+    advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
+}
+
+/// `CountedLoopStep`'s integer arm alone, over a frame that keeps the window tagged (`Frame::tagged_number_fact`):
+/// the step `advance` takes for a counted integer window. `Unresolved` where the window counts no integers (a float
+/// loop, a count past the `i32` range), which the interpreter's own step makes.
+#[inline(always)]
+pub fn integer_advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    register: Register,
+    window: LoopWindow,
+) -> Step<S::Word, F::Control> {
+    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window, Check::Guarded) else {
         return Step::Unresolved;
     };
     advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
@@ -331,10 +347,28 @@ fn advance_effects<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     [next_bits, left_bits]: [S::Word; 2],
     fact: F::Fact,
-) -> Row<S, F, impl FnOnce(&mut S, &mut F)> {
+) -> Row<S, F, impl Effects<S, F>> {
     Row::write(window.counter(), next_bits, fact)
         .seq(Row::write(window.remaining(), left_bits, fact))
         .seq(Row::write(register, next_bits, fact))
+}
+
+/// How the integer arm takes its conditions: `Known` where a number arm follows it (a condition the stage cannot
+/// decide hands the step to that arm), `Guarded` where it runs alone (the condition guards, and a miss leaves).
+#[derive(Clone, Copy)]
+enum Check {
+    Known,
+    Guarded,
+}
+
+impl Check {
+    #[inline(always)]
+    fn holds<S: NumericStage>(self, stage: &mut S, cond: S::Cond, miss: S::Miss) -> Option<()> {
+        match self {
+            Self::Known => stage.known(cond)?.then_some(()),
+            Self::Guarded => stage.guard(cond, miss),
+        }
+    }
 }
 
 /// The prepared count already incorporates the bound. When the frame holds
@@ -345,16 +379,15 @@ fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     window: LoopWindow,
+    check: Check,
 ) -> Option<([S::Word; 2], F::Fact, S::Cond)> {
     frame.tagged_number_fact()?;
+    let miss = frame.miss();
     let mode = frame.tagged(stage, window.mode());
     let rem = stage.i32_constant(MODE_REM as i32);
     let tag = frame.int_result(stage, rem);
     let counted = stage.eq(mode, tag);
-    if !stage.known(counted)? {
-        return None;
-    }
-    let miss = frame.miss();
+    check.holds(stage, counted, miss)?;
     let mut int = |r| frame.int_register(stage, r, miss).map(super::Int32::word);
     let counter = int(window.counter())?;
     let step = int(window.step())?;
@@ -362,9 +395,8 @@ fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     let (next, overflow) = stage.int_arithmetic(NumberArithmetic::Add, counter, step);
     let negative = stage.i32_is_negative(remaining);
     let wide = stage.either(overflow, negative);
-    if stage.known(wide)? {
-        return None;
-    }
+    let narrow = stage.not(wide);
+    check.holds(stage, narrow, miss)?;
     let one = stage.i32_constant(1);
     let left = stage.int_wrapping(NumberArithmetic::Subtract, remaining, one);
     let done = stage.i32_is_zero(remaining);
