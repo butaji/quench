@@ -61,7 +61,7 @@ impl Vm {
         self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
         self.atom.runtime = self.intern_runtime_atoms();
         self.install_sites(program);
-        self.programs.reset(program.clone());
+        self.programs.insert_main(program.clone());
         self.install_main_layout(program);
         self.install_fresh_realm(program, scope)
     }
@@ -187,6 +187,7 @@ impl Vm {
     }
 
     fn discard_program_tables(&mut self) {
+        self.programs.discard_programs();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
         self.proof.instanceof_own_holders = std::array::from_fn(|_| None);
