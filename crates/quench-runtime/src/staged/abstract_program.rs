@@ -38,7 +38,7 @@ mod worklist;
 pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
-use super::abstract_bindings::Stored;
+use super::abstract_bindings::{Stored, StoredFacts};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
@@ -77,7 +77,7 @@ pub struct Calls {
     pub(super) abrupt_kinds: Vec<Caught>,
     pub(super) counts: Vec<Count>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
-    normal: Vec<Option<Vec<Stored>>>,
+    normal: Vec<Option<StoredFacts>>,
     rounds: crate::dataflow::Widening<usize>,
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
@@ -297,10 +297,10 @@ impl Calls {
         let index = body as usize;
         match &mut self.normal[index] {
             None => {
-                self.normal[index] = Some(Stored::shared(&frame.stored).collect());
+                self.normal[index] = Some(frame.stored.shared());
             }
             Some(cells) => {
-                if !Stored::intersect(cells, &frame.stored) {
+                if !cells.intersect(&frame.stored) {
                     return;
                 }
             }

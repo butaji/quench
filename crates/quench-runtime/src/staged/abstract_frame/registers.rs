@@ -91,7 +91,7 @@ impl super::AbstractFrame {
             grew = true;
         }
         // A binding is stored on every path here only where it is on each joined one.
-        grew |= crate::staged::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
+        grew |= self.stored.intersect(&other.stored);
         if self.present.is_some() && self.present != other.present {
             self.present = None;
             grew = true;

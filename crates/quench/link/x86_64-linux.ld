@@ -281,7 +281,7 @@ OVERWRITE_SECTIONS {
 .data.rel.ro..Lanon.b1f1c08281c254e5e72745c489af9412.168
 .data.rel.ro..Lanon.65ec28e2d3b9bef2785b1c673b134e55.1
 /* standalone .data.rel.ro */
-.data.rel.ro..Lanon.88a57e7446e2efd2b41f586422f9fb14.51
+.data.rel.ro..Lanon.ca2b1eec138d5bf01039f993e01710a1.17
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.10.llvm.*
 .data.rel.ro.anon.e76145180055856432713a0e8b24b05c.16.llvm.*
 .data.rel.ro._RNvNtNtCsl1a6KZtwt7V_10quench_lua5lexer7grammar7NUMERAL
@@ -297,31 +297,31 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.14.llvm.*
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.15.llvm.*
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.16.llvm.*
-.data.rel.ro..Lanon.ce156d1909558d385fd689f04c52dc0e.6
-.data.rel.ro.anon.0f299bc5c729c96bb6a49b96d78fb655.1.llvm.*
+.data.rel.ro..Lanon.c55d3f161c314ed7475305177dcdc918.4
+.data.rel.ro.anon.f4abe32e987876145ea8314906c39a1f.1.llvm.*
 .data.rel.ro..Lanon.3462360459c2f8edafa6c31f26a4eb7f.110
-.data.rel.ro.anon.ce156d1909558d385fd689f04c52dc0e.21.llvm.*
-.data.rel.ro..Lanon.95fecda753884c224f16c01eb601a564.7
-.data.rel.ro..Lanon.f45fc9acbb35f8e0727751896540aa0a.12
+.data.rel.ro.anon.c55d3f161c314ed7475305177dcdc918.19.llvm.*
+.data.rel.ro..Lanon.67b2e18fc3b84f4f2fe69ecd48489cda.5
+.data.rel.ro..Lanon.5da447f880033c4b61f8e3932e047497.1
 .data.rel.ro.anon.c4a22c72785b639c01a8e7c3589c3b2e.11.llvm.*
 .data.rel.ro..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.2
-.data.rel.ro.anon.e2ba265f01610cb03b8dab4b49e06410.13.llvm.*
+.data.rel.ro.anon.65ed2d2bf73e8ed0f7a837eb7bf94479.14.llvm.*
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.12.llvm.*
-.data.rel.ro.anon.7ae9fea44ec7e39f305a41d8d78d9e2e.4.llvm.*
+.data.rel.ro.anon.5c3e715353e8d09c8b3e8120ca3086cd.3.llvm.*
 .data.rel.ro..Lanon.0c6f49e3e396cdc37f8589b4a6d2126a.32
 .data.rel.ro.anon.a7ae5557154b3204f992d0a1e368a147.51.llvm.*
 ) *(
 .data.rel.ro.anon.cc06c57642caab2f7034f6be2489657e.3.llvm.*
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.1282
-.data.rel.ro.anon.dca9409f1f83ffc9e8e44844d97690b3.38.llvm.*
+.data.rel.ro.anon.365b5aa35131367b6b20abc763d76974.37.llvm.*
 .data.rel.ro.anon.373aecb69fc93846fb4d6350803d1d6d.47.llvm.*
-.data.rel.ro..Lanon.d39ed2df68535e1e5470a3a60e0ef09a.13
+.data.rel.ro..Lanon.36f7f20e4b22d540763b055d3606c1f1.13
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.38
 .data.rel.ro..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.0
 .data.rel.ro..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.62
 .data.rel.ro..Lanon.107a0592fdf9b9f81e2c6ddba8f21f10.98
-.data.rel.ro.anon.80a1d4be44ee4609d3093d4cef2aee2c.10.llvm.*
-.data.rel.ro.anon.80a1d4be44ee4609d3093d4cef2aee2c.20.llvm.*
+.data.rel.ro.anon.e0c396144383b9306b8117bcd92891bb.10.llvm.*
+.data.rel.ro.anon.e0c396144383b9306b8117bcd92891bb.20.llvm.*
 .data.rel.ro..Lanon.b34859c35cac78a743b57a1bd37468a1.31
 .data.rel.ro..Lanon.b34859c35cac78a743b57a1bd37468a1.150
 .data.rel.ro..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.20
@@ -330,14 +330,14 @@ OVERWRITE_SECTIONS {
 ) *(
 .data.rel.ro.anon.34bf3ac4454087075927e27e4a41c733.39.llvm.*
 .data.rel.ro..Lanon.34bf3ac4454087075927e27e4a41c733.84
-.data.rel.ro.anon.7ae9fea44ec7e39f305a41d8d78d9e2e.0.llvm.*
+.data.rel.ro.anon.5c3e715353e8d09c8b3e8120ca3086cd.0.llvm.*
 .data.rel.ro.anon.1ec1e071f507a1099aaaa98a208ab5f2.4.llvm.*
-.data.rel.ro.anon.0f299bc5c729c96bb6a49b96d78fb655.19.llvm.*
+.data.rel.ro.anon.f4abe32e987876145ea8314906c39a1f.32.llvm.*
 .data.rel.ro.anon.eeb24bad2175156593284b344246b4d4.1401.llvm.*
 .data.rel.ro._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10operations15native_dispatch6ROUTES
 .data.rel.ro..Lswitch.table._RNvMNtNtCsl1a6KZtwt7V_10quench_lua6parser4exprNtB4_6Parser13parse_subexpr
 .data.rel.ro.anon.d4e13a93ede7a65974c96e7e6071617f.1.llvm.*
-.data.rel.ro.anon.4ddab4038a680484498fc305ee8e1add.16.llvm.*
+.data.rel.ro.anon.ca2b1eec138d5bf01039f993e01710a1.51.llvm.*
 .data.rel.ro._RNvNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes13ALL_LANE_ROWS
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g03R11
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g02R8
@@ -363,7 +363,7 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.60377bf6ef37439ffaa8f4690fdf503e.4.llvm.*
 ) *(
 .data.rel.ro..Lanon.d1c1443344221d41b52a8bb9434da9ad.147
-.data.rel.ro..Lanon.fdb0fa2c4032e1287f1045e108e7e609.35
+.data.rel.ro..Lanon.71cfe02ebb34fa013c80606874814198.39
 .data.rel.ro.anon.d1c1443344221d41b52a8bb9434da9ad.110.llvm.*
 .data.rel.ro.anon.f0fbb218eb0340e72ae0aef537897ff7.1.llvm.*
 .data.rel.ro._RNvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame5fused6passes6chains17PLAIN_CHAIN_TABLE
@@ -379,11 +379,11 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.15.llvm.*
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.13.llvm.*
 ) *(
-.data.rel.ro..Lanon.dca9409f1f83ffc9e8e44844d97690b3.23
-.data.rel.ro.anon.dca9409f1f83ffc9e8e44844d97690b3.24.llvm.*
+.data.rel.ro..Lanon.365b5aa35131367b6b20abc763d76974.22
+.data.rel.ro.anon.365b5aa35131367b6b20abc763d76974.23.llvm.*
 .data.rel.ro..Lanon.899e12127c20bf3fa46e4d8a32f24523.4
 .data.rel.ro.anon.c82d97b46703374dd7b5fe9cb31fab7e.3.llvm.*
-.data.rel.ro.anon.f79d87c7816cde1f36c5ffd821798873.4.llvm.*
+.data.rel.ro.anon.ac7139baed95d9d470e4c06feb2aadc7.4.llvm.*
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.3362
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g02R9
 .data.rel.ro..Lanon.4f6a3bed85952e2ae6c34c2e7a1ca4b5.3
@@ -394,9 +394,9 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.cc890ab087bd28857b204e9d00562f52.4.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g52R4
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g52R2
-.data.rel.ro.anon.fdb0fa2c4032e1287f1045e108e7e609.37.llvm.*
+.data.rel.ro.anon.71cfe02ebb34fa013c80606874814198.41.llvm.*
 ) *(
-.data.rel.ro..Lanon.fdb0fa2c4032e1287f1045e108e7e609.36
+.data.rel.ro..Lanon.71cfe02ebb34fa013c80606874814198.40
 .data.rel.ro..Lswitch.table._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged7compare19by_vm_operator_code
 .data.rel.ro.anon.34bf3ac4454087075927e27e4a41c733.25.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g62R2
@@ -406,10 +406,10 @@ OVERWRITE_SECTIONS {
 .data.rel.ro..Lswitch.table._RNvMNtNtCsl1a6KZtwt7V_10quench_lua8compiler4exprNtB4_8Compiler19compile_expr_single
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.3511
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.3513
-.data.rel.ro..Lanon.06a22b598a7bc3aa60cab9f77ba89437.9
-.data.rel.ro..Lanon.06a22b598a7bc3aa60cab9f77ba89437.19
-.data.rel.ro.anon.319f92582e81d95b4482747b662cfb48.38.llvm.*
-.data.rel.ro.anon.c671b6505b1abb312ea752e1bd33385c.1.llvm.*
+.data.rel.ro..Lanon.4e1278e27f8a8fabd4c91a9a84e3a800.9
+.data.rel.ro..Lanon.4e1278e27f8a8fabd4c91a9a84e3a800.19
+.data.rel.ro.anon.a88aa0a5383b840268eb6a890f1c3868.38.llvm.*
+.data.rel.ro.anon.7b942f50b1f3ff221ebd870dc659b0c6.1.llvm.*
 .data.rel.ro..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.149
 .data.rel.ro..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.151
 ) *(
@@ -419,12 +419,12 @@ OVERWRITE_SECTIONS {
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g52R6
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g42R1
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.16.llvm.*
-.data.rel.ro.anon.929eaad8292359e7f939a90bda116cc2.12.llvm.*
+.data.rel.ro.anon.dcfbb8159828836c41c78faeaf749cb7.13.llvm.*
 .data.rel.ro..Lswitch.table._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm9exact_intNtB4_2Vm15extended_binary
 .data.rel.ro..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.144
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g02R4
 .data.rel.ro.anon.34bf3ac4454087075927e27e4a41c733.48.llvm.*
-.data.rel.ro.anon.6de6b331eccda580899c4616f563b796.2.llvm.*
+.data.rel.ro.anon.e39f13f1f0108dd37b50e64d3efb7766.2.llvm.*
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.1431
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.747
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g03R10
@@ -433,7 +433,7 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.842ceaddc63e259e93bc245974e2e36b.20.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g02R5
 .data.rel.ro..Lswitch.table._RNvNtNtCs775M2t0ENFJ_14quench_runtime15string_patterns21string_pattern_engine19match_bracket_class
-.data.rel.ro..Lanon.7381f339446da8ba6683d4340d2f4f23.32
+.data.rel.ro..Lanon.dd438355d9c18a4bb3ae4c9aa46b294a.393
 .data.rel.ro.anon.a7ae5557154b3204f992d0a1e368a147.6.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g02R1
 .data.rel.ro.anon.cad98ff0fee13dea9d1c3fb2ab69550f.0.llvm.*
@@ -449,10 +449,10 @@ OVERWRITE_SECTIONS {
 ) *(
 .data.rel.ro..Lanon.ae9b7184d76b508c757963df7feca3c7.112
 .data.rel.ro..Lanon.d488502d5d48495574a1283b9cca5c83.10
-.data.rel.ro.anon.0f299bc5c729c96bb6a49b96d78fb655.20.llvm.*
+.data.rel.ro.anon.f4abe32e987876145ea8314906c39a1f.33.llvm.*
 .data.rel.ro.anon.0c6f49e3e396cdc37f8589b4a6d2126a.76.llvm.*
 .data.rel.ro.anon.5647c3944c9bc4b1a93300ec0a08fd80.0.llvm.*
-.data.rel.ro.anon.3dfedc7f729eb7128895bd3df774406c.11.llvm.*
+.data.rel.ro.anon.ab4d05ce977fab8e88e8f43303e08167.11.llvm.*
 .data.rel.ro..Lanon.7252210d9585f9d7e54fd2dfd4ab74e5.9
 .data.rel.ro..Lanon.9615cecf54ed319730d2b0104b4c7d81.3
 .data.rel.ro.anon.641002ceb20f06fdbe3a7c8337b1b312.2.llvm.*
@@ -461,29 +461,28 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.cff984ed8fccc40e983eb750170fa0d6.18.llvm.*
 .data.rel.ro.anon.481a9f7c7ff265b723bf026fcf8c3aec.3.llvm.*
 .data.rel.ro.anon.1d19edf68011468fc4f058c8c3128806.6.llvm.*
-.data.rel.ro..Lanon.911c0c9ec3d9b7e9db2f4003deff672c.16
-.data.rel.ro..Lanon.c31de98c7a952058145e07a11c1d56ea.6
+.data.rel.ro..Lanon.b4e9fe11da0cdf42fd76f7890b911480.16
+.data.rel.ro..Lanon.ac192ac0615d31811895421d2bfb0d58.5
 ) *(
-.data.rel.ro..Lanon.12b9ded5a70773a554234a489a89769c.2
-.data.rel.ro..Lanon.12b9ded5a70773a554234a489a89769c.30
-.data.rel.ro..Lanon.1ad1c7975622d847c84ab24beb82cfbc.20
+.data.rel.ro..Lanon.5da447f880033c4b61f8e3932e047497.33
+.data.rel.ro..Lanon.9fdea4661fe0494214f206dcf516d36e.14
 .data.rel.ro..Lanon.5ef65ff837ead9bf82bbb5af1e5c66a3.2
-.data.rel.ro.anon.fc1e7a38ccc9012a1d4d4b71de66564c.137.llvm.*
-.data.rel.ro..Lanon.5c3126f780ff00bac86f4130fc3f6b11.1
+.data.rel.ro.anon.8dd153647272d226420315c4c4972549.138.llvm.*
+.data.rel.ro..Lanon.c55c0be1161c2a16b8fcd22ff4869eb0.1
 .data.rel.ro.anon.c4a22c72785b639c01a8e7c3589c3b2e.17.llvm.*
-.data.rel.ro..Lanon.f156f156c00693514f1e0172f0292b31.11
+.data.rel.ro..Lanon.d851f5d2c3e1361503d2e786c72e0c36.19
 .data.rel.ro.anon.1c95b898582f23f954a97906b88492ad.0.llvm.*
 .data.rel.ro..Lanon.1c95b898582f23f954a97906b88492ad.33
 .data.rel.ro..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.102
 .data.rel.ro.anon.fd136045bc3ed6cd0e65ce35c6b32363.341.llvm.*
-.data.rel.ro.anon.76d5ff188552b489038c2c9675eebc69.19.llvm.*
+.data.rel.ro.anon.3b3f32437f0bb3e97dd9831eb3ac42bc.19.llvm.*
 .data.rel.ro..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.103
 .data.rel.ro..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.304
 .data.rel.ro..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.104
-) *(
 .data.rel.ro..Lswitch.table._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast10expressionNtB4_16FunctionCompiler17member_expression
-.data.rel.ro.anon.be8ab4acad70bc35b63c06ae1e682fe8.5.llvm.*
-.data.rel.ro.anon.cac9aadbd24f61d575f888c8ab46d18f.23.llvm.*
+) *(
+.data.rel.ro.anon.e6907a50e28991218b0858703951d897.5.llvm.*
+.data.rel.ro.anon.cceaa60c6aff7b71f4453388f9ef277e.43.llvm.*
 .data.rel.ro..Lanon.18c8425d270f7e0d305fc63d8b7b0559.11
 .data.rel.ro..Lanon.18c8425d270f7e0d305fc63d8b7b0559.12
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.2384
@@ -497,25 +496,25 @@ OVERWRITE_SECTIONS {
 .data.rel.ro.anon.eeb24bad2175156593284b344246b4d4.109.llvm.*
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.1205
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.979
-) *(
 .data.rel.ro.anon.eeb24bad2175156593284b344246b4d4.1770.llvm.*
+) *(
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.2646
 .data.rel.ro.anon.a7ae5557154b3204f992d0a1e368a147.23.llvm.*
-.data.rel.ro..Lanon.0c7863d600559855b68bfac5074a9e18.15
+.data.rel.ro..Lanon.23d7a1de2b22fffcb955028ed92f61cd.15
 .data.rel.ro..Lanon.eeb24bad2175156593284b344246b4d4.3537
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g03R12
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.6.llvm.*
 .data.rel.ro.anon.839740215c435fb1600e0d237ba465b3.19.llvm.*
 .data.rel.ro.anon.53d4d87c8f6ed261c75ab42e221a32d2.11.llvm.*
 .data.rel.ro..Lanon.a7ae5557154b3204f992d0a1e368a147.16
-.data.rel.ro.anon.c31de98c7a952058145e07a11c1d56ea.0.llvm.*
+.data.rel.ro.anon.94897302fa98919360696333bfb4fa93.2.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g42R3
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.4.llvm.*
 .data.rel.ro.anon.32093cdb902508b89408115d5860c0e0.2.llvm.*
 .data.rel.ro.anon.a5dea213dd05874b5b35decce100d9ba.1148.llvm.*
 .data.rel.ro..Lanon.b744315ffaa9fd3d5d8c8a40a70d3936.5
-) *(
 .data.rel.ro..Lanon.2eae8c025cb9290ac3030c9f1434a050.4
+) *(
 .data.rel.ro..Lanon.0f0b9b3f6f9529a5bae65b22eea076d3.4
 .data.rel.ro..Lanon.d28c392bbad37030e153776d5fc88726.89
 .data.rel.ro.anon.94e08527682ea6865f68ad8abda2ca79.7.llvm.*
@@ -525,15 +524,15 @@ OVERWRITE_SECTIONS {
 .data.rel.ro..Lanon.d28c392bbad37030e153776d5fc88726.80
 .data.rel.ro.anon.94feca4bdad7ee943f15261ac5f2a931.57.llvm.*
 .data.rel.ro.anon.9f4f2a3f88e157cdfb354bb41917329e.4.llvm.*
-.data.rel.ro..Lanon.0f299bc5c729c96bb6a49b96d78fb655.25
+.data.rel.ro..Lanon.f4abe32e987876145ea8314906c39a1f.37
 .data.rel.ro.anon.d94200033434f4965c829406c2588ad2.1.llvm.*
 .data.rel.ro..Lanon.4c108dc916e6c328341dea9a730c41ca.0
 .data.rel.ro..Lanon.896596aac19d30a15a75d3305dd94f64.3
 .data.rel.ro..Lanon.529a878f9e1a2fde5360d6a151e8695d.14
 .data.rel.ro.anon.896596aac19d30a15a75d3305dd94f64.22.llvm.*
-) *(
 .data.rel.ro..Lanon.d5d998805dee7e13d28b82b648066401.2
-.data.rel.ro.anon.7ae9fea44ec7e39f305a41d8d78d9e2e.2.llvm.*
+) *(
+.data.rel.ro.anon.5da447f880033c4b61f8e3932e047497.7.llvm.*
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g93R11
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g63R10
 .data.rel.ro..Lanon.8034cc74746c0f700f1d2bb865899118.61
@@ -541,7 +540,7 @@ OVERWRITE_SECTIONS {
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g62R6
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g62R4
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows2g73R13
-.data.rel.ro..Lanon.85da89e41756f71fb24be07ad655151b.16
+.data.rel.ro..Lanon.594ade2034ee6ea6fc0d5a69e6920463.17
 .data.rel.ro._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows3g102R2
 ) *(.data.rel.ro .data.rel.ro.*) }
 .rodata : { *(
@@ -2860,10 +2859,10 @@ OVERWRITE_SECTIONS {
 ) *(
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime8bytecode12control_flow10is_bounded
 .rodata._RNvNvMNtNtCs775M2t0ENFJ_14quench_runtime8bytecode11opcode_rowsNtB4_2Op14operand_layout6COLUMN
-.rodata.anon.d2f533f7e616bc0826219ec54ab493d5.10.llvm.*
+.rodata.anon.9a629b05f9b91aa6ad31fc1a885944ad.17.llvm.*
 .rodata._RNvNvMNtNtCs775M2t0ENFJ_14quench_runtime8bytecode11opcode_rowsNtB4_2Op13result_layout6COLUMN
 .rodata..Lswitch.table._RNvMNtNtCs775M2t0ENFJ_14quench_runtime8bytecode8validateNtNtB4_16residual_program15ResidualProgram20validate_instruction
-.rodata..Lanon.4ddab4038a680484498fc305ee8e1add.11
+.rodata..Lanon.ca2b1eec138d5bf01039f993e01710a1.46
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode8validate7domains23field_domains_in_bounds
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode8validate7domains27immediate_domains_in_bounds
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode8validate7domains31packed_layout_domains_in_bounds
@@ -2871,22 +2870,22 @@ OVERWRITE_SECTIONS {
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtCsl1a6KZtwt7V_10quench_lua3ast4StmtEBF_.llvm.*
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtCsl1a6KZtwt7V_10quench_lua3ast4ExprEBF_.llvm.*
 .rodata.anon.107a0592fdf9b9f81e2c6ddba8f21f10.16.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.13.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.14.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.15.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.11.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.12.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.13.llvm.*
 ) *(
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.16.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.17.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.18.llvm.*
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.19.llvm.*
-.rodata..Lanon.95fecda753884c224f16c01eb601a564.5
-.rodata..Lanon.f45fc9acbb35f8e0727751896540aa0a.8
-.rodata..Lanon.f45fc9acbb35f8e0727751896540aa0a.9
-.rodata.anon.eb8c1d486b3df099f36c0b8cf5dfc3fa.10.llvm.*
-.rodata..Lanon.e2ba265f01610cb03b8dab4b49e06410.47
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.14.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.15.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.16.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.17.llvm.*
+.rodata..Lanon.67b2e18fc3b84f4f2fe69ecd48489cda.3
+.rodata..Lanon.5da447f880033c4b61f8e3932e047497.4
+.rodata..Lanon.5da447f880033c4b61f8e3932e047497.5
+.rodata.anon.256eb0707054a7b679242c58f7554723.7.llvm.*
+.rodata..Lanon.65ed2d2bf73e8ed0f7a837eb7bf94479.49
 .rodata..Lanon.0c6f49e3e396cdc37f8589b4a6d2126a.77
 .rodata..Lanon.373aecb69fc93846fb4d6350803d1d6d.24
-.rodata.anon.ce156d1909558d385fd689f04c52dc0e.10.llvm.*
+.rodata.anon.c55d3f161c314ed7475305177dcdc918.8.llvm.*
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.3
 .rodata..Lanon.0c6f49e3e396cdc37f8589b4a6d2126a.80
 .rodata.anon.3462360459c2f8edafa6c31f26a4eb7f.45.llvm.*
@@ -2953,11 +2952,11 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object11shape_editsNtB6_2Vm30append_cached_shape_transition
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object13shape_storageNtB6_2Vm12append_shape
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object12property_set12shape_writesNtB2_14VacantProperty4data
-.rodata..Lanon.0c906c5b43d98d71f27918f9b360ee9c.7
-.rodata..Lanon.0c906c5b43d98d71f27918f9b360ee9c.0
+.rodata..Lanon.7cd432ac3be818c928640f24d711152d.7
+.rodata..Lanon.7cd432ac3be818c928640f24d711152d.0
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.26
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.28
-.rodata..Lanon.b5dcbd551c9f2a9014dd414344983e0d.4
+.rodata..Lanon.8933eb5d74bd0f007df7ce0785ab65c5.4
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.30
 ) *(
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.32
@@ -3011,7 +3010,7 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime4heap8mutationNtNtB4_10heap_state4Heap21widened_object_arenas
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap6access20object_record_lookupNtNtB6_10heap_state4Heap17object_arenas_mut
 ) *(
-.rodata.anon.80a1d4be44ee4609d3093d4cef2aee2c.2.llvm.*
+.rodata.anon.e0c396144383b9306b8117bcd92891bb.2.llvm.*
 .rodata..Lanon.b34859c35cac78a743b57a1bd37468a1.4
 .rodata..Lanon.0c41226a6c2a0f0d6f2bca2be19228f1.18
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap6access13object_extrasNtNtB6_10heap_state4Heap22object_boxed_primitive
@@ -3132,7 +3131,6 @@ OVERWRITE_SECTIONS {
 ) *(
 .rodata..Lanon.117fb78606e45b504bb18846823260fc.45
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime8bytecode17internal_bindings21intrinsic_name_native
-.rodata.anon.fe8c3361afb085a643b2e82d6e672fe1.27.llvm.*
 .rodata.anon.e78e761932138196f03d5e1674ed3890.31.llvm.*
 .rodata._RNvNtNtCsd7AH1sF0TL4_15quench_compiled8compiled10lane_words18fields_fit_in_lane
 .rodata._RNvNvMNtNtCs775M2t0ENFJ_14quench_runtime8bytecode11opcode_rowsNtB4_2Op5class6COLUMN
@@ -3146,10 +3144,10 @@ OVERWRITE_SECTIONS {
 .rodata._RINvMNtCsevLNFiNqfJP_4core6optionINtB3_6OptionTNtNtNtCs775M2t0ENFJ_14quench_runtime6staged15protocol_values9ValueStepIBw_NtNtNtBP_8bytecode3ids8RegisterEAB1R_j2_EE7or_elseNCNvBL_6decodes0_0ECsRq6qqMKvoX_21quench_runtime_engine
 .rodata._RINvMNtCsevLNFiNqfJP_4core6optionINtB3_6OptionTNtNtNtCs775M2t0ENFJ_14quench_runtime6staged14protocol_owned12OwnedVarStepIBw_NtNtNtBP_8bytecode3ids8RegisterEAB1U_j2_EE7or_elseNCNvBL_6decode0ECsRq6qqMKvoX_21quench_runtime_engine
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged14protocol_owned12binding_step
-) *(
 .rodata.anon.3794a54cc902794078aa5f20781f36b8.11.llvm.*
+) *(
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime8bytecode12control_flow30for_each_instruction_successorNCNCINvMs2_B2_NtB2_10Successors4fillNCNvB1A_6refill0E0s_0EB6_
-.rodata..Lanon.f5cfc2fdeb496351c1315d44f092e53d.5
+.rodata..Lanon.71cfe02ebb34fa013c80606874814198.5
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime7compile8liveness10field_uses
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime7compile8liveness16call_result_dead
 .rodata._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast20lane_view_derivation11record_scan12scan_records
@@ -3158,20 +3156,20 @@ OVERWRITE_SECTIONS {
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime8bytecode12control_flow30for_each_instruction_successorNCNCINvMs2_B2_NtB2_10Successors4fillNCNvB1A_2of0E0s_0EB6_
 .rodata..Lanon.60377bf6ef37439ffaa8f4690fdf503e.0
 .rodata._RINvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged9operation8decodingINtNtB5_8variants9OperationNtNtNtB7_14abstract_stage6points13AbstractValueuE16decode_projectedNCNvNtNtB7_13abstract_flow4rows7decoded0EB9_
-.rodata.anon.2f219cf66ab100298d9e5b844bd2a72f.2.llvm.*
-.rodata..Lanon.f79d87c7816cde1f36c5ffd821798873.1
-.rodata.anon.fe8c3361afb085a643b2e82d6e672fe1.30.llvm.*
+.rodata.anon.01868940ab71c366af4a4a63974e4365.2.llvm.*
+.rodata..Lanon.ac7139baed95d9d470e4c06feb2aadc7.1
+.rodata.anon.de11741d6c14cb61232b301120bbafd2.35.llvm.*
 .rodata..Lanon.4bf2b6585f1a5f01ab8706dba2dad220.36
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps3run6run_opNtNtB6_14abstract_stage8AbstractNtNtB6_14abstract_frame13AbstractFrameEB8_
-) *(
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch13step_of_namesNtNtB2_3run10ProjectionNtB1B_8AbstractNtB2k_13AbstractFrameE0EB6_
+) *(
 .rodata._RNvXNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings10host_stepsNtNtB6_14abstract_frame13AbstractFrameINtNtNtB6_14register_frame15host_step_frame13HostStepFrameNtNtB6_14abstract_stage8AbstractE11global_nameB8_
 .rodata..Lanon.d1c1443344221d41b52a8bb9434da9ad.48
 .rodata._RNvXs2_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frameNtB5_13AbstractFrameINtNtB7_14register_frame5FrameNtNtB7_14abstract_stage8AbstractE5writeB9_
 .rodata._RNvXNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings10host_stepsNtNtB6_14abstract_frame13AbstractFrameINtNtNtB6_14register_frame15host_step_frame13HostStepFrameNtNtB6_14abstract_stage8AbstractE10local_stepB8_
 .rodata._RINvYNtNtNtCsgHYyB3hU8Ec_3std4hash6random11RandomStateNtNtCsevLNFiNqfJP_4core4hash11BuildHasher8hash_oneRNtNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_program7readers8LocationEB1N_
-.rodata..Lanon.a85c0d81cfaaf22aaea1df9f680cf4a5.16
-.rodata.anon.a85c0d81cfaaf22aaea1df9f680cf4a5.4.llvm.*
+.rodata..Lanon.79ababfb8cf56c2a136d806762a90156.24
+.rodata.anon.79ababfb8cf56c2a136d806762a90156.4.llvm.*
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged10allocationNtB2_10Allocation6decode
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_6values18value_heap_step_ofNtNtB2_3run10ProjectionNtB1B_8AbstractNtB2k_13AbstractFrameEs_0EB6_
 .rodata._RINvYNtNtNtCsgHYyB3hU8Ec_3std4hash6random11RandomStateNtNtCsevLNFiNqfJP_4core4hash11BuildHasher8hash_oneRNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_objects8PositionEB1L_
@@ -3180,43 +3178,42 @@ OVERWRITE_SECTIONS {
 .rodata._RNvXsf_NtNtCsevLNFiNqfJP_4core5slice3cmpNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings6StoredNtB5_13SliceContains14slice_containsBI_
 .rodata._RNvXNtNtCs1C1lLj4PWSY_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings7BindingEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsevLNFiNqfJP_4core4iter8adapters10filter_map9FilterMapINtNtNtB2N_5slice4iter4IterNtB13_6StoredENCNvMs_NtNtB15_16abstract_objects6escapeNtNtB15_14abstract_stage8Abstract13capture_slots0EE9from_iterB17_
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode6unfold7renames13renamed_field
+.rodata.anon.b37871cebdee7e01a13731688bb426b5.36.llvm.*
 ) *(
-.rodata.anon.fdb0fa2c4032e1287f1045e108e7e609.34.llvm.*
 .rodata..Lanon.af60fd92a4b91dbf7c0268c56ff7a309.11
 .rodata..Lanon.4bf2b6585f1a5f01ab8706dba2dad220.39
-.rodata..Lanon.2f219cf66ab100298d9e5b844bd2a72f.1
+.rodata..Lanon.01868940ab71c366af4a4a63974e4365.1
 .rodata._RNvXs_NtNtCs2w4BXvN3NQe_11quench_edge5types8semanticNtB4_4TypeNtNtB8_7lattice7Lattice4join
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame5slotsNtB4_4Slot11number_held
 .rodata..Lanon.d1c1443344221d41b52a8bb9434da9ad.125
-.rodata.anon.2f219cf66ab100298d9e5b844bd2a72f.5.llvm.*
+.rodata.anon.01868940ab71c366af4a4a63974e4365.5.llvm.*
 .rodata._RNvXs1_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arithNtNtB7_14abstract_frame13AbstractFrameINtNtNtB7_7numeric5frame10ArithFrameNtNtB7_14abstract_stage8AbstractE14number_operandB9_
 .rodata.anon.2efc7683f7fdfb5ca2369e6a9c3fb8a0.3.llvm.*
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch15step_of_numericNtNtB2_3run10ProjectionNtB1B_8AbstractNtB2k_13AbstractFrameE0EB6_
 .rodata..Lanon.af60fd92a4b91dbf7c0268c56ff7a309.14
 .rodata.unlikely._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arithNtNtB7_14abstract_stage8Abstract10time_value
 .rodata._RINvXs0_NtNtNtCsevLNFiNqfJP_4core4iter8adapters3mapINtB6_3MapINtNtB8_6filter6FilterINtNtB8_3zip3ZipINtNtNtBc_5array4iter8IntoIterNtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame4SlotKj2_EIB1A_NtNtNtCs2w4BXvN3NQe_11quench_edge5types8semantic4TypeKB36_EENCNvMs_NtB27_14abstract_arithNtNtB27_14abstract_stage8Abstract15converted_typess0_0ENCB4f_s1_0ENtNtNtBa_6traits8iterator8Iterator8try_folduNCINvNvB5K_4find5checkB23_QNCINvMs0_B4k_B4G_9convertedBN_E0E0INtNtNtBc_3ops12control_flow11ControlFlowB23_EEB29_
-.rodata..Lanon.526e53c70d9840ed2a026cbda5877662.309
+.rodata..Lanon.51cdaf1fdec90e94937e03b3d530f665.5
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged15operation_types9primitive
-) *(
 .rodata.anon.4c904d2fdceed63ee6fc038527710c6f.20.llvm.*
+) *(
 .rodata._RNvMNtNtCs2w4BXvN3NQe_11quench_edge5types8semanticNtB2_4Type16retain_languages
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.10.llvm.*
+.rodata.anon.51cdaf1fdec90e94937e03b3d530f665.3.llvm.*
 .rodata.unlikely._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged7numeric12binary_parts
 .rodata.unlikely._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged13abstract_keysNtNtB4_14abstract_stage8Abstract11string_keys
 .rodata.anon.d1c1443344221d41b52a8bb9434da9ad.40.llvm.*
 .rodata._RNvXs5_NtNtCs2w4BXvN3NQe_11quench_edge5types8semanticNtB5_8TypeKindNtNtCsevLNFiNqfJP_4core3cmp9PartialEq2eq.llvm.*
 .rodata.anon.0965debf8beda7a8663b1187eae85436.20.llvm.*
-.rodata..Lanon.b14dfef5fc5dc12d1ac0641409acc5e1.20
+.rodata..Lanon.44517c2dc67230b44c144b125f194012.20
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_objects7records
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile8liveness5masksNtB2_13RegisterMasks3get
 .rodata._RNvMs2_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame9registersNtB7_4Slot10join_delta
-.rodata._RINvNtCs775M2t0ENFJ_14quench_runtime8dataflow5solveNtNtNtB4_6staged13abstract_flow4FlowEB4_
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arithNtNtB7_14abstract_stage8Abstract5dates
 .rodata._RINvMsd_NtNtNtCs1C1lLj4PWSY_5alloc11collections5btree8navigateINtNtB8_4node7NodeRefNtNtB11_6marker5ImmutTmINtNtCs2w4BXvN3NQe_11quench_edge2id2IdNtB1J_4AtomEENtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame4SlotNtB1l_14LeafOrInternalE30find_leaf_edges_spanning_rangeB1E_INtNtNtCsevLNFiNqfJP_4core3ops5range14RangeInclusiveB1E_EEB2B_
 .rodata..Lanon.d1c1443344221d41b52a8bb9434da9ad.46
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame5slotsNtB4_4Slot13integer_range
 .rodata._RNvMs_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings11activationsNtNtB8_14abstract_stage8Abstract14allocated_once
+) *(
 .rodata._RINvMNtCsevLNFiNqfJP_4core6optionINtB3_6OptionTNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16protocol_classes9ClassStepIBw_NtNtNtBP_8bytecode3ids8RegisterEAB1S_j2_EE7or_elseNCNvBL_6decodes0_0EBP_
 .rodata..Lswitch.table._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged6spread11spread_callyuEB6_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged7callout8loweringINtNtNtB6_9operation8variants9OperationNtNtNtB6_14abstract_stage6points13AbstractValueuE8host_rowB8_
@@ -3231,26 +3228,26 @@ OVERWRITE_SECTIONS {
 .rodata.anon.32093cdb902508b89408115d5860c0e0.0.llvm.*
 .rodata._RINvMNtNtCs775M2t0ENFJ_14quench_runtime2vm15specializationsNtB3_15Specializations7installNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10quickening6NoFormNCNvMB1r_NtB1r_8SiteEdge7quicken0EB1v_
 .rodata._RNvXs_NtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10quickeningNtB4_10QuickeningINtNtCsjQPUQMtCoc6_11quench_rows4spec4SpecNtNtB1v_10combinator11GuardedLeafNtNtB1v_8snapshot8SnapshotE4spec
-) *(
 .rodata._RNvXs3_NtCsjQPUQMtCoc6_11quench_rows8snapshotNtB5_8SnapshotNtNtB7_10projection5Facts5holds
 .rodata.anon.6207fa82b26ba7d3e5475c5bbb36088c.2.llvm.*
+) *(
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged9frame_arm9frame_arm
 .rodata..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.232
 .rodata..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.233
 .rodata..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.234
-.rodata.anon.e2ba265f01610cb03b8dab4b49e06410.30.llvm.*
+.rodata.anon.65ed2d2bf73e8ed0f7a837eb7bf94479.34.llvm.*
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast22name_resolution_misses22load_name_resolve_missKh0_EB6_
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged7helpers9requicken6switch
-.rodata..Lanon.f79d87c7816cde1f36c5ffd821798873.0
+.rodata..Lanon.ac7139baed95d9d470e4c06feb2aadc7.0
 .rodata._RINvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged9operation8decodingINtNtB5_8variants9OperationNtNtNtB7_14abstract_stage6points13AbstractValueuE16decode_projectedNCINvNtB7_10op_summary9summarizeNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsE0EB9_
-.rodata.anon.2f219cf66ab100298d9e5b844bd2a72f.0.llvm.*
+.rodata.anon.01868940ab71c366af4a4a63974e4365.0.llvm.*
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps3run6run_opINtNtB6_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsENtNtB6_14abstract_frame13AbstractFrameEB8_
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch13step_of_namesNtNtB2_3run10ProjectionINtNtB4_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsENtB2k_13AbstractFrameE0EB6_
 .rodata._RNvXNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings10host_stepsNtNtB6_14abstract_frame13AbstractFrameINtNtNtB6_14register_frame15host_step_frame13HostStepFrameINtNtB6_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsEE11global_nameB8_
 .rodata..Lanon.b58c831f9bc2890f4edbbde278ec0cb9.5
-) *(
 .rodata..Lanon.1785e960fb4069dd05604625be4e47bc.6
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_2213generated_rowKt20_Kh3_Kh0_Kb0_EBa_
+) *(
 .rodata..Lanon.c4f516000d0fe844a33b6704ab9c8787.4
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_2213generated_rowKt19_Kh0_Khc_Kb0_EBa_
 .rodata._RNvNtNtNtNtCs775M2t0ENFJ_14quench_runtime2vm14dispatch_frame17interpreter_frame10allocation15make_allocation
@@ -3265,9 +3262,9 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.d1c1443344221d41b52a8bb9434da9ad.45
 .rodata._RNvXs2_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frameNtB5_13AbstractFrameINtNtB7_14register_frame5FrameINtNtB7_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsEE5writeB9_
 .rodata..Lanon.216c374fb3078642c998cca49df94d59.5
-) *(
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime2vm17shape_transitionsNtB4_20ShapeTransitionIndex6branch
 .rodata.anon.839740215c435fb1600e0d237ba465b3.20.llvm.*
+) *(
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKt2_Kb1_EB6_
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm14host_intrinsicNtB4_2Vm20host_intrinsic_value
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10meta_hooks10descriptorNtB6_2Vm19set_meta_descriptor
@@ -3282,9 +3279,9 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap6access13object_extrasNtNtB6_10heap_state4Heap21object_has_value_keys
 .rodata..Lanon.90ba55a779a8cd44e74eac0c7fb6c007.0
 .rodata..Lswitch.table._RNvMs2_NtNtCs775M2t0ENFJ_14quench_runtime4heap13element_arenaNtB5_12ElementArena16alloc_with_front.llvm.*
-) *(
 .rodata._RNvMs2_NtNtCs775M2t0ENFJ_14quench_runtime4heap13element_arenaNtB5_12ElementArena6resize
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime4heap12array_proofsNtB4_18ArrayStorageProofs12storage_span
+) *(
 .rodata..Lanon.90ba55a779a8cd44e74eac0c7fb6c007.2
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime4heap13element_arenaNtB5_10HeaderView8encoding
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm8coercion15unary_operatorsNtB6_2Vm19unary_runs_no_guest
@@ -3299,12 +3296,12 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object12holder_hintsNtB6_2Vm19hold_prototype_hint
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object12holder_hintsNtB6_2Vm12holder_rests
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap6access9subscribeNtNtB6_10heap_state4Heap14chain_subjects
-) *(
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKt3_Kb1_EB6_
 .rodata._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_
+) *(
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arith17number_and_absent
-.rodata.anon.a6046d0b432122d4324bc41d0ba99d17.6.llvm.*
-.rodata.anon.a6046d0b432122d4324bc41d0ba99d17.7.llvm.*
+.rodata.anon.4aafc6cadebd0fd62d567cd8b37e575c.4.llvm.*
+.rodata.anon.4aafc6cadebd0fd62d567cd8b37e575c.5.llvm.*
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arith17comparison_domain
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged7compare19by_vm_operator_code
 .rodata..Lswitch.table._RNvXs2_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frameNtB5_13AbstractFrameINtNtB7_14register_frame5FrameNtNtB7_14abstract_stage8AbstractE6branchB9_
@@ -3316,9 +3313,9 @@ OVERWRITE_SECTIONS {
 .rodata..Lswitch.table._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged12meaning_fast18is_compare_jump_ofyuECsRq6qqMKvoX_21quench_runtime_engine.5
 .rodata..Lswitch.table._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged12meaning_fast18is_compare_jump_ofyuECsRq6qqMKvoX_21quench_runtime_engine.6
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged12meaning_fast18is_compare_jump_ofyuECsRq6qqMKvoX_21quench_runtime_engine
-) *(
 .rodata..Lanon.347fec1fc104962dc068e3cf274f2bcb.2
 .rodata..Lanon.347fec1fc104962dc068e3cf274f2bcb.0
+) *(
 .rodata._RINvMNtNtCs775M2t0ENFJ_14quench_runtime6staged12affine_storeNtB3_11AffineStore11progressionNCINvB2_6repeatINtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame9LaneFrameKh0_KB2Z_ENCINvNtB1J_5fused12affine_storeKt40_E0E0B38_EB1N_
 .rodata._RINvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast11field_sites9own_forms18own_formed_handlerKb0_EB8_
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2554
@@ -3333,9 +3330,9 @@ OVERWRITE_SECTIONS {
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.7.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.8.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.9.llvm.*
-) *(
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.10.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.12.llvm.*
+) *(
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.13.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.14.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.16.llvm.*
@@ -3350,9 +3347,9 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.9ed4f06cb807e94ba7266071562b0413.33
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10object_get12proof_chainsNtB6_2Vm18prove_symbol_chain
 .rodata.unlikely._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10object_get12proof_chainsNtB6_2Vm17prove_symbol_load
-) *(
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged9host_rowsNtB2_10ExactUnary5apply
 .rodata..Lanon.eff1426e188b29a654c52b629864ab48.1
+) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged7callout8loweringINtNtNtB6_9operation8variants9OperationyuE8host_rowCsRq6qqMKvoX_21quench_runtime_engine
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm8dispatch20apply_argument_listsNtB6_2Vm17dense_list_length
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged7callout8loweringINtNtNtB6_9operation8variants9OperationyuE8host_rowB8_
@@ -3362,14 +3359,14 @@ OVERWRITE_SECTIONS {
 .rodata._RNvXs2_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_stage7numericNtB7_8AbstractNtNtNtB9_7numeric5stage12NumericStage8relation
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_stage6refine5reals
 .rodata.unlikely._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged13abstract_keysNtNtB4_14abstract_stage8Abstract8read_key
-.rodata.anon.b14dfef5fc5dc12d1ac0641409acc5e1.0.llvm.*
-.rodata.anon.2f219cf66ab100298d9e5b844bd2a72f.21.llvm.*
+.rodata.anon.44517c2dc67230b44c144b125f194012.0.llvm.*
+.rodata.anon.01868940ab71c366af4a4a63974e4365.21.llvm.*
 .rodata..Lanon.af60fd92a4b91dbf7c0268c56ff7a309.4
-.rodata..Lswitch.table._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch18step_of_wasm_jumpsNtNtB2_3run10ProjectionNtB1B_8AbstractNtB2k_13AbstractFrameE0EB6_.346
+.rodata..Lswitch.table._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch18step_of_wasm_jumpsNtNtB2_3run10ProjectionNtB1B_8AbstractNtB2k_13AbstractFrameE0EB6_.362
 .rodata._RINvMs1_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame9registersNtB6_9Registers6refineNCNvMs1_B8_NtB8_13AbstractFrame6narrow0EBc_
-) *(
 .rodata._RNvXs2_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_stage7numericNtB7_8AbstractNtNtNtB9_7numeric5stage12NumericStage14int_arithmetic
 .rodata..Lanon.af60fd92a4b91dbf7c0268c56ff7a309.16
+) *(
 .rodata.anon.2efc7683f7fdfb5ca2369e6a9c3fb8a0.4.llvm.*
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged13abstract_flow4rows4step
 .rodata._RINvMs1_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frame9registersNtB6_9Registers6refineNCNvMs_NtB8_5edgesNtB8_13AbstractFrame5bound0EBc_
@@ -3378,15 +3375,15 @@ OVERWRITE_SECTIONS {
 .rodata._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast13miss_handlers22get_index_miss_in_laneKb1_EB6_
 .rodata._RNvMs_NtNtNtCs775M2t0ENFJ_14quench_runtime2vm10meta_hooks7raw_opsNtB8_2Vm15probe_raw_value.llvm.*
 .rodata._RNvXs_NtNtCs775M2t0ENFJ_14quench_runtime8typed_ir12exact_rangesNtNtNtCs2w4BXvN3NQe_11quench_edge5types9int_range8IntRangeNtB4_18IntRangeArithmetic18integer_arithmetic
-.rodata.anon.fdfe6deefb9a88b414de58759b2c6711.9.llvm.*
-.rodata.anon.fdfe6deefb9a88b414de58759b2c6711.8.llvm.*
+.rodata.anon.8090988aeb044fed8a9ac1f628e732c1.11.llvm.*
+.rodata.anon.8090988aeb044fed8a9ac1f628e732c1.10.llvm.*
 .rodata._RNvXss_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_stage6pointsNtB5_13AbstractValueNtNtCsevLNFiNqfJP_4core3cmp9PartialEq2eq.llvm.*
 .rodata.unlikely._RNvMs_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_objects5storeNtNtB8_14abstract_stage8Abstract10store_cell.llvm.*
 .rodata._RINvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame5fused17fused_rows_shards2s510fused_rowsKt42_Kt53_Kb0_Kh0_KB22_EBc_
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3714
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10operations15operator_probesNtB6_2Vm22relation_without_guest
 .rodata..Lanon.2a7231fced44001dfcec7500006ec295.0
+) *(
 .rodata._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast15call_body_forms10leaf_readsNCNCNCNvXs4_NtB4_22call_target_resolutionNtNtCs775M2t0ENFJ_14quench_runtime2vm2VmNtB1A_23DispatchFastCallTargets17target_body_shape000EB6_
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKtffff_Kb0_EB6_
 .rodata._RNvXNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast12frame_pushesNtNtCs775M2t0ENFJ_14quench_runtime2vm2VmNtB2_23DispatchFastFramePushes21push_activation_frame
@@ -3401,16 +3398,16 @@ OVERWRITE_SECTIONS {
 .rodata._RINvMNtNtCs775M2t0ENFJ_14quench_runtime4heap10edge_walksNtNtB5_10heap_state4Heap17push_extras_rootsNtNtB5_12extras_arena11ExtrasArenaNtNtB5_13element_arena12ElementArenaEB7_
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime4heap4cell18environment_record19NO_DYNAMIC_BINDINGS
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime4heap17environment_trace4edge7reachedNtB4_7Reached9read_edge
-) *(
 .rodata._RNvMs2_NtNtCs775M2t0ENFJ_14quench_runtime4heap5sweepNtB5_11SerialSweep15sweep_all_slots
-.rodata.anon.ea85ab1aafa4d8cc9794adfb81e46ab6.5.llvm.*
-.rodata.anon.ea85ab1aafa4d8cc9794adfb81e46ab6.0.llvm.*
+.rodata.anon.ca9c45d673d383bcc6c77472ce225bc7.7.llvm.*
+) *(
+.rodata.anon.ca9c45d673d383bcc6c77472ce225bc7.0.llvm.*
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime4heap10compactionNtB2_19PropertyOwnerSpaces12owner_object
 .rodata..Lanon.107a0592fdf9b9f81e2c6ddba8f21f10.8
 .rodata..Lanon.107a0592fdf9b9f81e2c6ddba8f21f10.9
-.rodata.anon.177284fc1f6afc36c5d18152d7ea3391.0.llvm.*
+.rodata.anon.de5ad324d78571a4a039b3b66c34a217.0.llvm.*
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast11completions24complete_by_kind_in_lane
-.rodata.anon.52b350004672d708ce15f3ce5a2f1f19.0.llvm.*
+.rodata.anon.61287dfd1d7e3726a98da63c5e6019a9.0.llvm.*
 .rodata._RNvXsb_NtCs1C1lLj4PWSY_5alloc3vecINtB5_3VecNtNtCsl1a6KZtwt7V_10quench_lua3ast4StmtENtNtCsevLNFiNqfJP_4core5clone5Clone5cloneBJ_
 .rodata._RNvXsH_NtCsl1a6KZtwt7V_10quench_lua3astNtB5_4ExprNtNtCsevLNFiNqfJP_4core5clone5Clone5clone
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast19store_and_loop_rows16cell_receiver_of
@@ -3418,13 +3415,12 @@ OVERWRITE_SECTIONS {
 .rodata._RINvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object15set_field_pathsNtB7_2Vm21set_field_polymorphicNtNtNtB9_6staged10strictness6SloppyEB9_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object21literal_and_own_readsNtB6_2Vm14is_object_like.llvm.*
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime2vm10meta_hooksNtB7_2Vm19get_meta_descriptor
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object18property_set_entryNtB6_2Vm30prototype_chain_contains_proxy
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object18property_set_entryNtB6_2Vm17property_accessor
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2504
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object15set_field_pathsNtB6_2Vm15set_field_store
-.rodata.anon.869a0fec899c19c62affcdaab64a70e7.8.llvm.*
-.rodata._RNvNtNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_program6method5guard6target
+.rodata.anon.dcfbb8159828836c41c78faeaf749cb7.7.llvm.*
 .rodata._RNvNvMNtNtCs775M2t0ENFJ_14quench_runtime8bytecode11opcode_rowsNtB4_2Op12generic_step6COLUMN
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_2113generated_rowKt20_Kh0_KB27_Kb0_EBa_
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime4heap4cell13object_layout5protoNtNtB6_13object_record6Object18encode_other_proto.llvm.*
@@ -3435,10 +3431,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast7rewrite6region
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object12holder_hintsNtB6_2Vm10arm_holder
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm15specializationsNtB2_15Specializations12publish_fact
-) *(
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses21script_call_full_miss
 .rodata._RNvNtCs775M2t0ENFJ_14quench_runtime5value23NARROW_UPPER_WORD_TABLE
 .rodata._RNvMNtNtCsl1a6KZtwt7V_10quench_lua8compiler11stmt_assignNtB4_8Compiler15store_named_var
+) *(
 .rodata..Lanon.117fb78606e45b504bb18846823260fc.51
 .rodata..Lanon.117fb78606e45b504bb18846823260fc.48
 .rodata..Lanon.117fb78606e45b504bb18846823260fc.49
@@ -3449,15 +3445,14 @@ OVERWRITE_SECTIONS {
 .rodata._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine10jit_routes9lane_rows3g182R7
 .rodata._RNCINvMs6_NtCskibSv91bgl1_9hashbrown3rawINtB8_8RawTableTNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_objects8PositionmEE4findNCNvMNtBa_11rustc_entryINtNtBa_3map7HashMapBS_mNtNtNtCsgHYyB3hU8Ec_3std4hash6random11RandomStateE11rustc_entry0E0BY_.llvm.*
 .rodata._RNvXs_NtNtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_stage7operateNtB6_8AbstractNtNtB8_7machine7Machine7operate
-.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.394
-.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.395
-.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.396
-) *(
+.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.410
+.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.411
+.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.412
 .rodata.anon.4c904d2fdceed63ee6fc038527710c6f.3.llvm.*
-.rodata..Lanon.2f219cf66ab100298d9e5b844bd2a72f.3
+.rodata..Lanon.01868940ab71c366af4a4a63974e4365.3
 .rodata._RNvXsf_NtNtCsevLNFiNqfJP_4core5slice3cmpNtNtNtCs2w4BXvN3NQe_11quench_edge5types8semantic4TypeNtB5_13SliceContains14slice_containsCs775M2t0ENFJ_14quench_runtime
-.rodata.anon.2f219cf66ab100298d9e5b844bd2a72f.6.llvm.*
-.rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindingsNtB2_6Stored16unchecked_suffix
+) *(
+.rodata.anon.01868940ab71c366af4a4a63974e4365.6.llvm.*
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged6thrown9thrown_of
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object12property_setNtB6_2Vm26set_property_with_receiver
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap6access13object_extrasNtNtB6_10heap_state4Heap22object_deferred_module
@@ -3469,11 +3464,11 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm6object18property_set_entryNtB6_2Vm23inherited_write_blocked
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKt0_Kb1_EB6_
 .rodata._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast12indexed_rows14get_index_missKb1_EB6_
-) *(
 .rodata._RINvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame13operator_rows24operator_row_full_shards2s117operator_row_fullKt42_Kh0_Kh18_Kh1_EBc_
 .rodata._RINvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame13operator_rows24operator_row_full_shards2s017operator_row_fullKt42_Kh0_Kh18_KB2k_EBc_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm8dispatch13row_executionNtB6_2Vm27run_row_then_general_binary
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3698
+) *(
 .rodata._RINvNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps7run_armINtNtNtB4_14register_frame6values4StepNtNtNtB4_14abstract_stage6points13AbstractValueNtNtB4_14abstract_frame15AbstractControlENCINvNtB2_8dispatch15step_of_numericNtNtB2_3run10ProjectionINtNtB4_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsENtB2k_13AbstractFrameE0EB6_
 .rodata._RNvXs1_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_arithNtNtB7_14abstract_frame13AbstractFrameINtNtNtB7_7numeric5frame10ArithFrameINtNtB7_8sem_fold10SummarizedNtNtCsjQPUQMtCoc6_11quench_rows7effects7EffectsEE14number_operandB9_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10operations20equality_comparisonsNtB6_2Vm25value_equal_without_guest
@@ -3486,11 +3481,11 @@ OVERWRITE_SECTIONS {
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtNtCs775M2t0ENFJ_14quench_runtime2vm5wtf169FlatUnitsEBH_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10operations16string_relationsNtB6_2Vm11concatenate
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.395
-) *(
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKt4_Kb1_EB6_
 .rodata..Lanon.193ba874d89ec6dabb8176cc4cf04c2b.0
 .rodata.unlikely._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap14array_elements7replaceNtB4_13ArrayElements27replace_non_unique_in_place
 .rodata.unlikely._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap14array_elements7replaceNtB4_13ArrayElements24replace_encoded_in_place
+) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap14array_elements9ownershipNtB4_13ArrayElements7widened.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.41.llvm.*
 .rodata.anon.34bf3ac4454087075927e27e4a41c733.42.llvm.*
@@ -3503,11 +3498,11 @@ OVERWRITE_SECTIONS {
 .rodata._RNvNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame10row_frames21generic_binary_values
 .rodata._RINvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame5fused17fused_rows_shards2s410fused_rowsKt42_Kt40_Kb0_Kh0_KB22_EBc_
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm8call_outNtB4_2Vm17staged_value_step
-) *(
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm8call_outNtB4_2Vm13protocol_step
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm15call_out_valuesNtB4_2Vm20iteration_value_step
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10meta_hooks7raw_ops9iterationNtB8_2Vm15first_map_entry
 .rodata..Lanon.0cf264b142176a57c7b34f62f2d5d078.1
+) *(
 .rodata..Lanon.0cf264b142176a57c7b34f62f2d5d078.2
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile15program_profileNtB2_16ProgramFootprint2of
 .rodata..Lswitch.table._RNvNtNtCs775M2t0ENFJ_14quench_runtime15string_patterns13string_format15host_str_format
@@ -3520,11 +3515,11 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.156
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_1813generated_rowKt36_Kh0_Kh5f_Kb0_EBa_
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses15entry_call_form
-) *(
 .rodata._RNvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast16script_call_rows15script_call_row
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast18script_call_misses22script_call_prove_missKt2_Kb0_EB6_
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm9atom_keysNtB4_2Vm16atom_units_equal.llvm.*
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_1713generated_rowKt36_Kh0_Kh55_Kb0_EBa_
+) *(
 .rodata._RINvNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame16generated_shards17generated_rows_1713generated_rowKt36_Kh0_Kh67_Kb0_EBa_
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10leaf_calls27script_call_leaf_prove_missKh1_Kt1_EB6_
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm10object_get14ordinary_chainNtB6_2Vm26ordinary_chain_read_proved
@@ -3537,11 +3532,11 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.b82cbed26c77c0130e70c7109e23b075.0
 .rodata..Lanon.b82cbed26c77c0130e70c7109e23b075.47
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10leaf_calls27script_call_leaf_prove_missKh2_Kt1_EB6_
-) *(
 .rodata.unlikely._RINvNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10leaf_calls27script_call_leaf_prove_missKh1_Kt0_EB6_
 .rodata.anon.cc567dbf292a830a354dc7123ec15ea3.22.llvm.*
 .rodata._RINvMNtCsevLNFiNqfJP_4core6optionINtB3_6OptionmE6filterNCNvMs_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode14program_sourceNtBY_13ProgramSource11text_offset0EB12_.llvm.*
 .rodata.unlikely._RINvMNtNtCsevLNFiNqfJP_4core4cell4onceINtB3_8OnceCellINtNtCs1C1lLj4PWSY_5alloc4sync3ArcNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode13source_layout12SourceLayoutEE8try_initNCINvB2_11get_or_initNCNvMs_NtB1r_14program_sourceNtB3c_13ProgramSource6layout0E0zEB1t_.llvm.*
+) *(
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode14program_sourceNtB4_13ProgramSource11source_line
 .rodata..Lanon.654648d4c54eb5871a1a7d467dc0f516.0
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime15string_patterns21string_pattern_engineNtB2_10MatchState9match_pat
@@ -3550,14 +3545,15 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm14host_intrinsicNtB4_2Vm20collect_concat_range
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime4heap14array_elements6doubleNtB4_13ArrayElements11push_double
 .rodata._RNvMs2_NtNtCs775M2t0ENFJ_14quench_runtime2vm13field_entriesNtB5_15FieldFactTables17forget_resting_on
-.rodata.anon.ab4c2ff56b2e73d08a9e0cd21e9a5577.38.llvm.*
+.rodata.anon.b26281e0f873c24e8f697218335a12eb.38.llvm.*
+.rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindingsNtB2_6Stored16unchecked_suffix
 .rodata._RNvMNtCskibSv91bgl1_9hashbrown11rustc_entryINtNtB4_3map7HashMapNtNtNtNtCs775M2t0ENFJ_14quench_runtime6staged16abstract_program7readers8LocationINtNtCsevLNFiNqfJP_4core6option6OptionTjmEENtNtNtCsgHYyB3hU8Ec_3std4hash6random11RandomStateE11rustc_entryB17_
 .rodata.unlikely._RNvMs1_NtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindingsNtNtB7_14abstract_stage8Abstract4bind
 .rodata._RINvMs_NtCs1C1lLj4PWSY_5alloc3vecINtB5_3VecNtNtNtCs775M2t0ENFJ_14quench_runtime6staged17abstract_bindings7BindingE6retainNCNvMs_NtNtBJ_16abstract_objects6escapeNtNtBJ_14abstract_stage8Abstract13capture_slotss_0EBL_
-) *(
-.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.385
-.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.387
+.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.401
+.rodata..Lswitch.table._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime6staged5steps8dispatch15step_of_genericNtNtB6_3run10ProjectionNtNtB8_14abstract_stage8AbstractNtNtB8_14abstract_frame13AbstractFrameE0Ba_.403
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm18lazy_data_property10definitionNtB6_2Vm18lazy_data_accessor
+) *(
 .rodata..Lanon.fd237cccc165b84f96d5383b6519c1b4.8
 .rodata.anon.0fb16d1d8906ee3ae474c41432aff850.27.llvm.*
 .rodata.anon.0fb16d1d8906ee3ae474c41432aff850.28.llvm.*
@@ -3571,10 +3567,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.ef597c1922335016d45c630aa5f1a461.0
 .rodata.anon.f36950a5d45eebcec8ed74a1c42527e9.4.llvm.*
 .rodata..Lanon.ef597c1922335016d45c630aa5f1a461.1
-) *(
 .rodata..Lanon.ef597c1922335016d45c630aa5f1a461.3
 .rodata..Lanon.ef597c1922335016d45c630aa5f1a461.2
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.14
+) *(
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.16
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.18
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.20
@@ -3588,10 +3584,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.36
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.37
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.39
-) *(
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.40
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.41
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.43
+) *(
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.44
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.45
 .rodata..Lanon.d488502d5d48495574a1283b9cca5c83.48
@@ -3605,10 +3601,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMs6_NtCs1C1lLj4PWSY_5alloc2rcINtB5_2RcNtNtNtNtCs775M2t0ENFJ_14quench_runtime7compile8liveness5masks13RegisterMasksE9drop_slowBL_
 .rodata..Lswitch.table._RNvNtNtNtNtNtCsRq6qqMKvoX_21quench_runtime_engine13dispatch_fast10lane_frame5fused6passes5pairs9fuse_rows
 .rodata..Lanon.5d0660bf846720b84d5030bddeaa2fb9.198
-) *(
 .rodata..Lanon.5d0660bf846720b84d5030bddeaa2fb9.39
 .rodata..Lanon.5d0660bf846720b84d5030bddeaa2fb9.54
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile12source_parseNtB4_6Engine14compile_source
+) *(
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime7compile12data_literal6locate
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser2js9statementINtB6_10ParserImplNtNtB6_6config20NoTokensParserConfigE25parse_statement_list_itemB6_
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser5lexer10identifier27NOT_ASCII_ID_CONTINUE_TABLE
@@ -3622,10 +3618,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser2js10expressionINtB6_10ParserImplNtNtB6_6config20NoTokensParserConfigE24parse_literal_expressionB6_
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser5lexer6number9parse_int
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser2js8operator16PRECEDENCE_TABLE
-) *(
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser2js10expressionINtB6_10ParserImplNtNtB6_6config20NoTokensParserConfigE33parse_binary_expression_or_higherB6_
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser2js8operator19map_binary_operator
 .rodata._RINvNtNtCse45pPOLkcbJ_10oxc_parser5lexer13byte_handlers3L_CNtNtB6_6config19NoTokensLexerConfigEB6_
+) *(
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser2js10expressionINtB6_10ParserImplNtNtB6_6config20NoTokensParserConfigE42parse_assignment_expression_or_higher_implB6_
 .rodata._RNvXs_NtNtCse45pPOLkcbJ_10oxc_parser2js7grammarNtNtNtCsa0oO883xpAb_7oxc_ast3ast2js22SimpleAssignmentTargetINtB4_12CoverGrammarNtBL_10ExpressionNtNtB8_6config20NoTokensParserConfigE5coverB8_
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser5lexer6string29SINGLE_QUOTE_STRING_END_TABLE
@@ -3639,10 +3635,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvYNtNtCsdf4GB2N45R6_12oxc_semantic7builder15SemanticBuilderNtNtNtCsdml1cW47Gyl_13oxc_ast_visit9generated5visit5Visit17visit_declarationB6_
 .rodata..Lswitch.table._RNvXNtCsdf4GB2N45R6_12oxc_semantic6binderNtNtNtCsa0oO883xpAb_7oxc_ast3ast2js18VariableDeclaratorNtB2_6Binder4bind
 .rodata..Lswitch.table._RNvXNtCsdf4GB2N45R6_12oxc_semantic6binderNtNtNtCsa0oO883xpAb_7oxc_ast3ast2js18VariableDeclaratorNtB2_6Binder4bind.61
-) *(
 .rodata._RINvXNtCsezL8OekQfuX_14oxc_ecmascript11bound_namesNtNtNtCsa0oO883xpAb_7oxc_ast3ast2js14BindingPatternNtB3_10BoundNames11bound_namesNCNvXNtCsdf4GB2N45R6_12oxc_semantic6binderNtBO_18VariableDeclaratorNtB2a_6Binder4bind0EB2c_
 .rodata..Lanon.9f461648e64bf100a4194bb7e3869ec5.35
 .rodata._RNvXs0_NtCsdf4GB2N45R6_12oxc_semantic7builderNtB5_15SemanticBuilderNtNtNtCsdml1cW47Gyl_13oxc_ast_visit9generated5visit5Visit30visit_simple_assignment_target
+) *(
 .rodata._RINvNtNtNtCsdml1cW47Gyl_13oxc_ast_visit9generated5visit4walk14walk_statementNtNtNtCs775M2t0ENFJ_14quench_runtime7compile9ast_visit7AstWalkEB1i_
 .rodata._RINvNtNtNtCsdml1cW47Gyl_13oxc_ast_visit9generated5visit4walk15walk_expressionNtNtNtCs775M2t0ENFJ_14quench_runtime7compile9ast_visit7AstWalkEB1j_
 .rodata._RNvXse_NtNtCs775M2t0ENFJ_14quench_runtime7compile9ast_visitNtB5_7AstWalkNtNtNtCsdml1cW47Gyl_13oxc_ast_visit9generated5visit5Visit21visit_binding_pattern
@@ -3656,10 +3652,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile6locals4walkNtB2_10LocalsWalk7nesting.llvm.*
 .rodata..Lanon.5ef65ff837ead9bf82bbb5af1e5c66a3.42
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast9statementNtB4_16FunctionCompiler29statement_at_current_position
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast10expressionNtB4_16FunctionCompiler26expression_with_debug_name.llvm.*
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast10expressionNtB4_16FunctionCompiler17member_expression
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast4call17callee_resolutionNtB6_16FunctionCompiler6callee
+) *(
 .rodata..Lswitch.table._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast4call17callee_resolutionNtB6_16FunctionCompiler6callee
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile14compiler_namesNtNtB4_5state8Compiler7cursors.llvm.*
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5early9var_names13pattern_namesNCNCNvNtB4_7annex_b18push_lexical_names00EB8_
@@ -3673,10 +3669,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast11destructure16binding_patternsNtB6_16FunctionCompiler27bind_pattern_with_reference
 .rodata._RNCNvMs5_NtNtCs775M2t0ENFJ_14quench_runtime7compile6replayNtB7_13ConstantIndex3gets_0Bb_.llvm.*
 .rodata._RNvXs4_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode13constant_poolNtB5_11ConstantKeyNtNtCsevLNFiNqfJP_4core3cmp9PartialEq2eq
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast9statementNtB4_16FunctionCompiler14loop_statement
 .rodata._RNvMs_NtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast20instruction_emissionNtB6_16FunctionCompiler26clear_statement_completion
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5early9var_names13pattern_namesNCNvMs_NtNtB6_3ast11scope_stackNtB1o_16FunctionCompiler20map_pattern_lexicals0EB8_
+) *(
 .rodata..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.303
 .rodata..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.209
 .rodata..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.60
@@ -3690,32 +3686,32 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile16compiler_programNtNtB4_5state8Compiler12constant_run
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5early9var_names19collect_nested_vars
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile17compiler_loweringNtNtB4_5state8Compiler16rewrite_function.llvm.*
-) *(
-.rodata..Lanon.f5cfc2fdeb496351c1315d44f092e53d.34
+.rodata..Lanon.71cfe02ebb34fa013c80606874814198.33
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile7rewrite9transfers15fresh_transfersDNtNtB6_8liveness15MethodArgumentsEL_EB8_
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.37.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.60.llvm.*
+) *(
 .rodata._RNCINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile7rewrite6copies18scan_forwarding_atDNtNtB8_8liveness15MethodArgumentsEL_E0Ba_
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.33.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.23.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.25.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.26.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.24.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.34.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.28.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.27.llvm.*
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.31.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.56.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.46.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.48.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.49.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.47.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.57.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.51.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.50.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.54.llvm.*
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime7compile7rewrite12apply_recipe
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile17compiler_loweringNtNtB4_5state8Compiler14lower_function
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime7compile15lowering_passes19promote_specialized
-) *(
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime7compile16compiler_programNtNtB4_5state8Compiler6finish
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5state12CompileSitesEBH_
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5state8CompilerEBH_
+) *(
 .rodata._RNvXsc_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode16residual_programNtB5_15ResidualProgramNtNtCsevLNFiNqfJP_4core5clone5Clone5clone.llvm.*
 .rodata._RNvXs6_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode10append_vecINtB5_9AppendVecNtNtB7_7layouts8ConstantENtNtCsevLNFiNqfJP_4core5clone5Clone5cloneB9_
 .rodata._RNvXs2_NtNtCs775M2t0ENFJ_14quench_runtime8bytecode14function_slotsNtB5_11UnlowerCellNtNtCsevLNFiNqfJP_4core5clone5Clone5clone
-.rodata.anon.5d2e05020c2fc3f8c8bbdd79954efc04.38.llvm.*
-.rodata.anon.f5cfc2fdeb496351c1315d44f092e53d.2.llvm.*
+.rodata.anon.559e9ce99c52136fee71831a5a250e5b.61.llvm.*
+.rodata.anon.71cfe02ebb34fa013c80606874814198.2.llvm.*
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime6staged9operation7queriesINtNtB4_8variants9OperationyuE2of
 .rodata.anon.eeb24bad2175156593284b344246b4d4.860.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.866
@@ -3724,10 +3720,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime2vm10provenanceNtB7_2Vm22original_function_name
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime2vm10provenanceNtB7_2Vm26capture_function_name_atom
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.139
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2382
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2383
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1156
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1157
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1158
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1159
@@ -3741,10 +3737,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2349
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2350
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2351
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2352
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2353
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2426
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2425
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2420
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2377
@@ -3753,15 +3749,15 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm8builtins18builtin_propertiesNtB6_2Vm25set_builtin_function_name
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1037
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1038
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.28.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.31.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.816
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2900
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2901
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2906
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1155
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1923
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1924
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2887
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2888
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2889
@@ -3774,11 +3770,11 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2899
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.971
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1562
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.25.llvm.*
-) *(
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.28.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2819
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.529
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2848
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.326
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.938
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.939
@@ -3792,10 +3788,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.950
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.953
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.954
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.955
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.957
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.959
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.961
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.962
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.963
@@ -3805,14 +3801,14 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.976
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.977
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.978
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.22.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.25.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1675
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1676
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1677
-) *(
 .rodata.anon.eeb24bad2175156593284b344246b4d4.1668.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1678
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.802
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1671
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.808
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1672
@@ -3820,16 +3816,16 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1210
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.327
 .rodata..Lswitch.table._RNvMNtNtCs775M2t0ENFJ_14quench_runtime2vm19typed_array_installNtB4_2Vm21install_element_width
-.rodata.anon.324fc33fe2db6f403405c489f0253094.37.llvm.*
+.rodata.anon.79ababfb8cf56c2a136d806762a90156.10.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2957
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2958
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2960
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1624
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1625
-) *(
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.30.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.33.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2961
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2962
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.328
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.329
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.330
@@ -3841,12 +3837,12 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.336
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.337
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.338
-.rodata..Lanon.5e17734afe627c1cbbcf0f548259297f.20
+.rodata..Lanon.2f2c15bea06fc8929e0d695d27e5c568.20
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2854
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2855
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2856
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2857
+) *(
 .rodata.anon.eeb24bad2175156593284b344246b4d4.690.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1140
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2858
@@ -3860,10 +3856,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.384
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.383
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.381
-) *(
 .rodata.anon.eeb24bad2175156593284b344246b4d4.3124.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3192
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3189
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3190
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3191
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3387
@@ -3877,10 +3873,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2918
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2920
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2921
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2922
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2923
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2924
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2925
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2926
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2927
@@ -3894,10 +3890,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2936
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2937
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2938
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2939
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2941
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2942
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2943
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2944
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2945
@@ -3911,10 +3907,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2207
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2205
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2243
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2953
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2206
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2954
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2909
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2955
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2366
@@ -3928,10 +3924,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2615
 .rodata.anon.eeb24bad2175156593284b344246b4d4.2386.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3410
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3411
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3412
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3417
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3418
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3413
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3414
@@ -3945,10 +3941,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1189
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1190
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1191
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1192
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1193
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1195
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1198
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1199
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1200
@@ -3962,10 +3958,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.830
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.115
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2402
-) *(
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.27.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.30.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2196
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3737
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3739
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3740
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3741
@@ -3979,10 +3975,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1775
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1776
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1773
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1772
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.1774
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.435
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2624
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2625
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2626
@@ -3996,10 +3992,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2636
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2637
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2638
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2639
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2640
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2641
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2642
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2644
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2645
@@ -4013,13 +4009,13 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2663
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2664
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2665
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2668
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2623
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2673
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2674
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.552
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.23.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.26.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3199
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3200
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3201
@@ -4030,10 +4026,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime2vm18well_known_symbolsNtB4_16WellKnownSymbols5named
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3176
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3177
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.3178
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.732
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.733
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.734
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2372
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2408
@@ -4047,10 +4043,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2470
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2471
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2472
-) *(
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.24.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.27.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2405
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2406
+) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2403
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2404
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2413
@@ -4064,10 +4060,10 @@ OVERWRITE_SECTIONS {
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2970
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2971
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2972
-) *(
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2973
-.rodata.anon.526e53c70d9840ed2a026cbda5877662.29.llvm.*
+.rodata.anon.c2d9a227dd91a74ba4c809f4801995e5.32.llvm.*
 .rodata..Lanon.eeb24bad2175156593284b344246b4d4.2414
+) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm12construction16closure_creationNtB6_2Vm13closure_shape
 .rodata.unlikely._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime2vm12intact_fusesNtB6_2Vm21prove_iteration_fuses
 .rodata.unlikely._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime2vm12intact_fusesNtB6_2Vm10prove_fuse.llvm.*
@@ -4081,10 +4077,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvXs1_NtNtNtCs775M2t0ENFJ_14quench_runtime2vm5wtf1611conversionsNtNtCs1C1lLj4PWSY_5alloc6string6StringINtNtCsevLNFiNqfJP_4core7convert4FromNtB7_8JsStringE4from
 .rodata.unlikely._RNvMs_NtNtNtCs775M2t0ENFJ_14quench_runtime2vm10operations15native_dispatchNtB8_2Vm13console_write
 .rodata._RNvCs6bqOG2FuoIW_15primitive_probe4main
-) *(
 .rodata._RINvNtNtCse45pPOLkcbJ_10oxc_parser5lexer13byte_handlers3L_SNtNtB6_6config19NoTokensLexerConfigEB6_
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser5lexer7numericINtB4_5LexerNtNtB6_6config19NoTokensLexerConfigE9read_zeroB6_
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile5early9var_names13pattern_namesNCNCNCNvNtB4_7annex_b22collect_for_collisions000EB8_
+) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast11destructureNtB4_16FunctionCompiler25name_anonymous_assignment
 .rodata._RNvMNtNtNtNtCs775M2t0ENFJ_14quench_runtime7compile3ast11destructure21assignment_referencesNtB6_16FunctionCompiler25load_assignment_reference
 .rodata..Lswitch.table._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged7numeric12binary_parts.rel
@@ -4098,10 +4094,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvNtNtCse45pPOLkcbJ_10oxc_parser5lexer7comment16LINE_BREAK_TABLE
 .rodata._RNvMNtNtCse45pPOLkcbJ_10oxc_parser5lexer14trivia_builderNtB2_13TriviaBuilder11add_comment.llvm.*
 .rodata.unlikely._RNvMNtNtCse45pPOLkcbJ_10oxc_parser5lexer14trivia_builderNtB2_13TriviaBuilder32attach_pending_comments_to_token
-) *(
 .rodata._RINvNtNtCse45pPOLkcbJ_10oxc_parser5lexer13byte_handlers3L_TNtNtB6_6config19NoTokensLexerConfigEB6_
 .rodata..Lanon.9f461648e64bf100a4194bb7e3869ec5.23
 .rodata..Lanon.fd136045bc3ed6cd0e65ce35c6b32363.61
+) *(
 .rodata._RINvNtNtNtCs775M2t0ENFJ_14quench_runtime7compile7rewrite14loop_constants20hoist_loop_constantsDNtNtB6_8liveness15MethodArgumentsEL_EB8_
 .rodata._RNvXs2_NtNtCs775M2t0ENFJ_14quench_runtime6staged14abstract_frameNtB5_13AbstractFrameINtNtB7_14register_frame5FrameNtNtB7_14abstract_stage8AbstractE10truthinessB9_
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime6staged9inductionNtB4_13RelationalAdd7install
@@ -4115,10 +4111,10 @@ OVERWRITE_SECTIONS {
 .rodata.anon.539542edd159f2501918634acdcb6631.117.llvm.*
 .rodata._RNCNvXsI_NtNtCsiiwf49UzPft_4wast4core4exprNtB7_11InstructionNtNtBb_6parser5Parse5parse0Bb_.llvm.*
 .rodata._RNvNtNtNtCsiiwf49UzPft_4wast4core7resolve22deinline_import_export3run
-) *(
 .rodata._RNvNtNtCsiiwf49UzPft_4wast4core7resolve7resolve
 .rodata._RNvNtNtNtCsiiwf49UzPft_4wast4core7resolve5types6expand
 .rodata._RNvNtNtNtCsiiwf49UzPft_4wast4core7resolve5names7resolve
+) *(
 .rodata.anon.748d6ed4b15cd9c5fc4c53604d2977e4.2.llvm.*
 .rodata._RNvMNtNtNtCsiiwf49UzPft_4wast4core7resolve5namesNtB2_8Resolver7resolve
 .rodata._RNvMsK_NtNtCsiiwf49UzPft_4wast4core4exprNtB5_11Instruction10memarg_mut
@@ -4132,10 +4128,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvXsJ_NtNtCsiiwf49UzPft_4wast4core4exprNtB5_11InstructionNtNtB9_6encode6Encode6encode
 .rodata._RNvXsp_NtCs1C1lLj4PWSY_5alloc3vecINtB5_3VecNtNtNtCsiiwf49UzPft_4wast4core6module11ModuleFieldENtNtNtCsevLNFiNqfJP_4core3ops4drop4Drop4dropCsiEuxl6FLJnj_11quench_wasm
 .rodata._RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtNtNtCsiiwf49UzPft_4wast4core4expr10ExpressionECsiEuxl6FLJnj_11quench_wasm
-) *(
 .rodata._RNvMs2_NtCs3Vad2aHpXuP_10wasmparser9validatorNtB5_9Validator7payload
 .rodata._RNvMNtCs3Vad2aHpXuP_10wasmparser6parserNtB2_6Parser5parse
 .rodata._RNvMs2_NtCs3Vad2aHpXuP_10wasmparser9validatorNtB5_9Validator12type_section
+) *(
 .rodata._RNvNtNtNtCs3Vad2aHpXuP_10wasmparser7readers4core5types19read_composite_type
 .rodata._RNvXsy_NtNtNtCs3Vad2aHpXuP_10wasmparser7readers4core5typesNtB5_7ValTypeNtB9_10FromReader11from_reader
 .rodata._RNvMsa_NtNtNtCs3Vad2aHpXuP_10wasmparser7readers4core5typesNtB5_7SubType13remap_indices
@@ -4149,10 +4145,10 @@ OVERWRITE_SECTIONS {
 .rodata._RNvMs2_NtCs3Vad2aHpXuP_10wasmparser9validatorNtB5_9Validator18code_section_start
 .rodata._RNvMs2_NtCs3Vad2aHpXuP_10wasmparser9validatorNtB5_9Validator18code_section_entry
 .rodata._RNvMs1_NtCs3Vad2aHpXuP_10wasmparser9validatorNtNtB7_8features12WasmFeatures16check_value_type
-) *(
 .rodata._RINvMs4_NtCs3Vad2aHpXuP_10wasmparser13binary_readerNtB6_12BinaryReader14visit_operatorINtNtNtB8_9validator9operators21WasmProposalValidatorNtNtB1r_4core18ValidatorResourcesEECsiEuxl6FLJnj_11quench_wasm
 .rodata._RNvMNtNtNtCs3Vad2aHpXuP_10wasmparser7readers4core6customNtB2_19CustomSectionReader8as_known
 .rodata._RNvMs2_NtCs3Vad2aHpXuP_10wasmparser9validatorNtB5_9Validator3end
+) *(
 .rodata._RNvMNtNtCsiEuxl6FLJnj_11quench_wasm6shared4scanNtB2_14SharedSections4scan
 .rodata._RNvNtNtNtCs775M2t0ENFJ_14quench_runtime4wasm5types11fingerprint12group_shapes
 .rodata._RNvMs0_NtNtCs775M2t0ENFJ_14quench_runtime4wasm5typesNtB5_9WasmTypes19callable_value_type
@@ -4162,14 +4158,14 @@ OVERWRITE_SECTIONS {
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime4wasm17lowering_operator25selector_numeric_operator
 .rodata._RNvNtNtCs775M2t0ENFJ_14quench_runtime6staged9wasm_emit17is_i32_equal_zero
 .rodata._RNvMs_NtNtCs775M2t0ENFJ_14quench_runtime6staged14wasm_operationNtB4_13WasmOperation16integer_of_class
-.rodata..Lanon.3a5c4faf614b399eac4121d53e63bd5e.20
-.rodata..Lanon.2f1c19a6223e79484fbfb580deb283ab.51
+.rodata..Lanon.1feb9c5111d1365bc4cfb7ca89bdb764.20
+.rodata..Lanon.931ec19254a653e0026b2c642cb78cfe.45
 .rodata..Lanon.8f8c3f1ad118837f025426e391899114.0
 .rodata..Lanon.43683adb7d76e8174b6a96791793a948.17
-) *(
 .rodata._RNvMNtNtNtCs775M2t0ENFJ_14quench_runtime2vm4wasm13instantiationNtB6_2Vm18instantiate_linked
 .rodata._RINvXsw_CshbwP7Fl7hFG_8smallvecINtB6_8SmallVecANtNtNtCs775M2t0ENFJ_14quench_runtime5value4word5Valuej8_EINtNtNtNtCsevLNFiNqfJP_4core4iter6traits7collect6ExtendBJ_E6extendINtNtNtB1L_8adapters3map3MapINtNtB2N_6copied6CopiedINtNtNtB1N_5slice4iter4IterNtNtNtNtBP_4wasm6scalar5value9WasmValueEENCNvMNtNtNtBP_2vm4wasm9executionNtB4M_2Vm27encode_wasm_entry_arguments0EEBP_
 .rodata..Lanon.cb086319be4c5bcaa4a0a7d6d4f41e02.125
+) *(
 .rodata._RNvNtNtNtNtCs775M2t0ENFJ_14quench_runtime8bytecode8validate7domains4wasm24wasm_immediate_in_bounds
 .rodata._RNvMNtNtCs775M2t0ENFJ_14quench_runtime4wasm15lowering_valuesNtB4_8Lowering15scalar_constant
 ) *(.rodata .rodata.*) }

@@ -33,7 +33,7 @@ struct Call {
     known: Option<u32>,
     this: Option<Slot>,
     /// The bindings of one instance every path to the call stored (`AbstractFrame::stored`).
-    stored: Vec<super::abstract_bindings::Stored>,
+    stored: super::abstract_bindings::StoredFacts,
 }
 
 /// Writes the join of the call's returns and retains its resolved target for specialization. The
@@ -79,7 +79,7 @@ pub(super) fn realize(
 impl Call {
     fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_program::Origin>) {
         if let Some(origin) = origin && matches!(effect, Effect::Direct(_)) {
-            self.stored.push(origin.fact());
+            self.stored.extend([origin.fact()]);
         }
     }
 }
@@ -152,7 +152,7 @@ fn enter(
                 None => value,
             },
         );
-        entry.stored.extend_from_slice(&call.stored);
+        entry.stored = call.stored.clone();
         stage.closure_entry(call.callee, source, &mut entry);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
