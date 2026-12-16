@@ -21,7 +21,7 @@ pub struct Snapshot {
     /// A fused producer that never reads its destination gives that register
     /// exactly one read point in this row, after the write.
     pub(in crate::staged) output_only: Option<Register>,
-    /// An applied array proved equivalent to these original registers.
+    /// The call arguments after applying a packed array or composing a proven tail.
     pub arguments: Option<crate::staged::Arguments>,
 }
 

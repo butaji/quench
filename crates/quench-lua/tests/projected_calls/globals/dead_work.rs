@@ -161,12 +161,27 @@ fn receiver_cell(bodies: &[Option<super::super::Solved>], root: usize) -> bool {
     true
 }
 
+fn reaches_callback(bodies: &[Option<super::super::Solved>], root: usize) -> bool {
+    use super::super::Effect;
+    bodies[root].as_ref().unwrap().before.iter().flatten().any(|row| {
+        let Some(Effect::Direct(id)) = row.effect else { return false };
+        let callee = bodies[id as usize].as_ref().unwrap();
+        callee.source as usize == root + 3 && row.arguments.is_some_and(|args| args.count() == 1)
+    })
+}
+
 #[test]
 fn captured_receiver_needs_one_identity_across_activations() {
     let input = include_str!("../../../../../quench-bench/primitives/cd/captured.lua");
     let fresh = input.replace("if test(receiver,i)", "local r={} r.limit=i if test(r,i)");
     let assigned = input.replace("return each(", "receiver={} receiver.limit=1 return each(");
-    assert!(receiver_cell(&project(input), 0));
+    let bodies = project(input);
+    assert!(receiver_cell(&bodies, 0));
+    assert!(reaches_callback(&bodies, 0));
+    let write = input.replace("return each(", "receiver.limit=i return each(");
+    let change = input.replace("callback(value)", "callback(value+1)");
+    assert!(!reaches_callback(&project(&write), 0));
+    assert!(!reaches_callback(&project(&change), 0));
     assert!(!receiver_cell(&project(&fresh), 0));
     assert!(!receiver_cell(&project(&assigned), 0));
 }
@@ -187,6 +202,7 @@ fn captured_receiver_reaches_the_same_rows_from_js() {
     let entry = AbstractFrame::new(usize::from(program.function(1).registers), Slot::ANY);
     let bodies = abstract_program::solve(&mut stage, &program, context, (1, entry));
     assert!(receiver_cell(&bodies, 1));
+    assert!(reaches_callback(&bodies, 1));
 
     // The comparison overwrites a dead receiver temporary. Its fused return
     // reads the new boolean even though the incoming slot holds an object.

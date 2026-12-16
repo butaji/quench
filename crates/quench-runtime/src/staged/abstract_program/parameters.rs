@@ -37,6 +37,7 @@ impl Solution {
             let entry = self.entry as u32;
             let (program, _) = set.function(entry);
             place(stage, program, set.context(entry), &mut self);
+            super::tails::compose(stage, program, set.context(entry), &mut self);
         }
         self
     }
