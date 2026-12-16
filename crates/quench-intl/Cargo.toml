@@ -10,7 +10,7 @@ description = "Shared engine-independent internationalization algorithms for Que
 doctest = false
 
 [dependencies]
-chrono-tz = "0.10"
+chrono-tz = { workspace = true }
 fixed_decimal = "0.7.2"
 icu_calendar = { version = "2.3", features = ["compiled_data"] }
 icu_collator = { version = "2.3", features = ["compiled_data"] }

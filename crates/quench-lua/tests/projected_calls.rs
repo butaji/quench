@@ -677,6 +677,14 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
+#[test]
+fn allocation_helper_preserves_only_private_increment() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.lua");
+    check_private_increment(src);
+    let noisy = src.replace("return t", "print(1) return t").replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(noisy, true);
+}
+
 fn check_private_increment(lua: &str) {
     for (prefix, retained) in [
         ("", false),

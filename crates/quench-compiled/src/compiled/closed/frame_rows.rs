@@ -77,7 +77,19 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             let ty = self.homes.proven_type(register)?;
             return Some(staged::closed_words::truth(stage, operand.0, text_word(ty)));
         }
-        truthy(stage, operand)
+        // A boolean's byte; a word's (an object's address, 0 for `null`) and an int32's whether it is not 0; a
+        // binary64's whether it is neither 0 nor NaN, which a Number-or-undefined binary64 shares (`undefined`'s bits
+        // are a NaN); a value the build holds whole has no word here.
+        match operand {
+            (word, Rep::Byte) => Some(word),
+            (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
+            // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
+            (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
+            (number, Rep::Float64 | Rep::MaybeNumber) => {
+                Some(quench_runtime::staged::number_machine::number_truthy(stage, number))
+            }
+            (_, Rep::Static) => None,
+        }
     }
     fn truthiness_under(
         &mut self,

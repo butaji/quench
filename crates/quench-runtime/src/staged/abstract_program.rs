@@ -66,7 +66,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
-    scalars: quiet::Scalars,
+    proofs: quiet::Proofs,
     fresh: Vec<Option<fresh::Fresh>>,
     updates: Vec<Option<method::Update>>,
     fixed: Vec<(usize, Slot)>,
@@ -103,7 +103,7 @@ impl Calls {
     #[cold]
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
-            scalars: Default::default(),
+            proofs: Default::default(),
             fixed: Vec::new(),
             updates: vec![None; functions],
             fresh: (0..functions).map(|_| None).collect(),

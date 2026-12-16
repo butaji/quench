@@ -5,11 +5,21 @@ use super::*;
 use crate::modules::js::set;
 use crate::host::shared_vm::operation;
 
-/// `Module._extensions`' key in the builtin cache; each default handler is cached under the
-/// key with its extension appended.
-const EXTENSIONS_KEY: &str = "\0builtin:module/_extensions";
-/// The extensions Node's loader registers, each with its own default handler.
-const DEFAULT_EXTENSIONS: [&str; 3] = [".js", ".json", ".node"];
+/// The builtin-cache key of `Module._extensions` (`extension_key!("")`) and of each default
+/// handler, which is cached under the key with its extension appended.
+macro_rules! extension_key {
+    ($extension:literal) => {
+        concat!("\0builtin:module/_extensions", $extension)
+    };
+}
+const EXTENSIONS_KEY: &str = extension_key!("");
+/// The extensions Node's loader registers, each with its own default handler and the key that
+/// handler is cached under.
+const DEFAULT_EXTENSIONS: [(&str, &str); 3] = [
+    (".js", extension_key!(".js")),
+    (".json", extension_key!(".json")),
+    (".node", extension_key!(".node")),
+];
 /// The handler `findLongestRegisteredExtension` falls back to.
 const FALLBACK_EXTENSION: &str = ".js";
 
@@ -39,10 +49,10 @@ pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, Root
         return Ok(extensions);
     }
     let extensions = context.null_object_rooted()?;
-    for extension in DEFAULT_EXTENSIONS {
+    for (extension, key) in DEFAULT_EXTENSIONS {
         let handler = context.host_function_named(operation!("moduleExtensionDefault"), "")?;
         set(context, extensions, extension, handler)?;
-        cache(context, format!("{EXTENSIONS_KEY}{extension}"), handler)?;
+        cache(context, key.to_owned(), handler)?;
     }
     cache(context, EXTENSIONS_KEY.to_owned(), extensions)?;
     Ok(extensions)
@@ -77,7 +87,10 @@ pub(crate) fn replaced_extension_handler(
     let extensions = extensions(context)?;
     let extension = registered_extension(context, extensions, filename)?;
     let handler = get(context, extensions, &extension)?;
-    let default = cached(context, &format!("{EXTENSIONS_KEY}{extension}"));
+    let default = DEFAULT_EXTENSIONS
+        .iter()
+        .find(|(name, _)| *name == extension)
+        .and_then(|(_, key)| cached(context, key));
     match default {
         Some(default) if context.strict_equal_rooted(default, handler)? => Ok(None),
         _ => Ok(Some(handler)),

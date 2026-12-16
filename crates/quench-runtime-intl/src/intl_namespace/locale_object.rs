@@ -111,7 +111,7 @@ impl Vm {
             let Some(locales) = locales.filter(|value| !value.is_undefined()) else {
                 return Ok(Vec::new());
             };
-            if let Some(locale) = vm.hidden_string(locales, INTL_LOCALE_SLOT) {
+            if let Some(locale) = vm.hidden_string(locales, HiddenSlot::IntlLocale) {
                 return Ok(vec![vm.canonical_or_range_error(p, &locale)?]);
             }
             if vm.heap_reads().is_string(locales) {
@@ -169,7 +169,7 @@ impl Vm {
         if !self.heap_reads().is_string(value) && !self.is_object_like(value) {
             return Err(self.type_error(p, "locale tag must be a string or object".into()));
         }
-        match self.hidden_string(value, INTL_LOCALE_SLOT) {
+        match self.hidden_string(value, HiddenSlot::IntlLocale) {
             Some(locale) => Ok(locale),
             None => self.to_string(p, value),
         }
@@ -192,7 +192,7 @@ impl Vm {
         read: impl FnOnce(&mut Self, &ResidualProgram, &str, &LocaleFields) -> Result<T, JsError>,
     ) -> Result<T, JsError> {
         let locale = self
-            .hidden_string(this, INTL_LOCALE_SLOT)
+            .hidden_string(this, HiddenSlot::IntlLocale)
             .ok_or_else(|| self.type_error(p, "incompatible Intl.Locale receiver".into()))?;
         let base = locale_base_name(&locale);
         let fields = LocaleFields::of(&base);
@@ -357,7 +357,7 @@ impl Vm {
         locale: String,
     ) -> Result<Value, JsError> {
         let result = self.allocate_object(Self::empty_object(prototype));
-        self.set_hidden_string(result, INTL_LOCALE_SLOT, &locale)?;
+        self.set_hidden_string(result, HiddenSlot::IntlLocale, &locale)?;
         Ok(result)
     }
 

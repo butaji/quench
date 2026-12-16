@@ -58,14 +58,14 @@ pub(super) fn write_program(
     objects: &mut Vec<PathBuf>,
 ) -> Result<(PathBuf, String), String> {
     program.freeze_native_diagnostics();
-    let module = lower_native_js_module_for(program, &format!("quench_{name}"), target)?;
+    let module = lower_native_js_module(program, &format!("quench_{name}"), target)?;
     let symbol = module.entry_table_symbol().to_owned();
     for function in &module.functions {
         if let quench_layers::engine::NativeFunction::Import { name, .. } = function {
             required_exports.insert(name.clone());
         }
     }
-    let object = emit_native_module_for(name, module.functions, module.data, target)?;
+    let object = emit_native_module(name, module.functions, module.data, target, None)?;
     let object_path = directory.join(format!("{name}.o"));
     fs::write(&object_path, object).map_err(|error| error.to_string())?;
     objects.push(object_path);

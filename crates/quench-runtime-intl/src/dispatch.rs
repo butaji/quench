@@ -1,7 +1,7 @@
 //! The layer's entries the VM core calls (`quench_runtime::vm::layer_hooks`).
 use crate::intl_prelude::*;
+use quench_runtime::for_each_intl_hook;
 use quench_runtime::native_family;
-use quench_runtime::vm::layer_hooks::intl_signatures as signatures;
 
 pub(crate) mod constructors;
 pub(crate) mod intl;
@@ -111,7 +111,7 @@ impl IntlCall {
 #[quench_macros::ext(IntlTemporalDispatch)]
 impl Vm {
     /// The Intl and Temporal natives the core's `TABLE_ROUTES` hands over.
-    fn intl_temporal_native(
+    fn intl_temporal_call(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -194,7 +194,7 @@ impl Vm {
     }
 
     /// The Intl and Temporal constructors the core's `construct_native_with_new_target` hands over.
-    fn intl_temporal_constructor(
+    fn intl_temporal_construct(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -205,6 +205,11 @@ impl Vm {
             return Err(self.unclassified_native_error(p, native));
         };
         self.intl_constructor(p, call, args, new_target)
+    }
+
+    /// The realm's `Temporal.Instant` constructor, the intrinsic the `Instant` natives read.
+    fn temporal_instant_constructor(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
+        self.temporal_intrinsic(p, "Instant")
     }
 
     /// The installer and the Temporal `toLocaleString`, which answers a Duration itself.
@@ -247,25 +252,17 @@ impl Vm {
     }
 }
 
-macro_rules! define {
-    ($($symbol:ident: $name:ident = |$($arg:ident: $ty:ty),*| -> $ret:ty $body:block)*) => {
+/// Each entry's link-time symbol, which calls the `Vm` method of the entry's name.
+macro_rules! define_entries {
+    ($($(#[$meta:meta])* fn $name:ident($vm:ident: $vm_ty:ty, $p:ident: $p_ty:ty $(, $arg:ident: $ty:ty)*) -> Result<$ok:ty, $err:ty> => $symbol:ident;)*) => {
         $(
+            $(#[$meta])*
             #[unsafe(no_mangle)]
-            pub fn $symbol($($arg: $ty),*) -> $ret $body
-            const _: signatures::$name = $symbol;
+            pub fn $symbol($vm: $vm_ty, $p: $p_ty $(, $arg: $ty)*) -> Result<$ok, $err> {
+                $vm.$name($p $(, $arg)*)
+            }
         )*
     };
 }
 
-define! {
-    quench_layer_intl_temporal_call: intl_temporal_call = |vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]| -> Result<Value, JsError> { vm.intl_temporal_native(p, native, this, args) }
-    quench_layer_intl_temporal_construct: intl_temporal_construct = |vm: &mut Vm, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value| -> Result<Value, JsError> { vm.intl_temporal_constructor(p, native, args, new_target) }
-    quench_layer_intl_format_primitive: intl_format_primitive = |vm: &mut Vm, p: &ResidualProgram, value: Value, args: &[Value]| -> Result<Value, JsError> { vm.intl_format_primitive(p, value, args) }
-    quench_layer_install_intl_for_realm: install_intl_for_realm = |vm: &mut Vm, p: &ResidualProgram, global: Value, object_prototype: Value| -> Result<(), JsError> { vm.install_intl_for_realm(p, global, object_prototype) }
-    quench_layer_date_to_locale_string: date_to_locale_string = |vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]| -> Result<Value, JsError> { vm.intl_date_to_locale_string(p, native, this, args) }
-    quench_layer_temporal_instant_constructor: temporal_instant_constructor = |vm: &mut Vm, p: &ResidualProgram| -> Result<Value, JsError> { vm.temporal_intrinsic(p, "Instant") }
-    quench_layer_make_temporal_instant: make_temporal_instant = |vm: &mut Vm, p: &ResidualProgram, epoch: i128, new_target: Value| -> Result<Value, JsError> { vm.make_temporal_instant(p, epoch, new_target) }
-    quench_layer_canonical_locale_list: canonical_locale_list = |vm: &mut Vm, p: &ResidualProgram, locales: Option<Value>| -> Result<Vec<String>, JsError> { vm.canonical_locale_list(p, locales) }
-    quench_layer_locale_compare_collation: locale_compare_collation = |vm: &mut Vm, p: &ResidualProgram, locales: Value, options: Value| -> Result<std::rc::Rc<intl_core::Collation>, JsError> { vm.locale_compare_collation(p, locales, options) }
-    quench_layer_intl_segment_iterator_next: intl_segment_iterator_next = |vm: &mut Vm, p: &ResidualProgram, iterator: Value| -> Result<Value, JsError> { vm.intl_segment_iterator_next(p, iterator) }
-}
+for_each_intl_hook!(define_entries);

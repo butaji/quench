@@ -7,6 +7,8 @@
 //!
 //! `Lazy` is the single-thread cell (state per VM, program or function); `SharedLazy` is the
 //! process-wide one (`static`s), which runs `materialize` once and keeps its result, error included.
+//! A block the guest can observe keeps its state where its context does (`Holds`, a heap slot
+//! the collector traces) and is demanded through `demand_held`.
 
 use std::cell::UnsafeCell;
 use std::convert::Infallible;
@@ -303,6 +305,31 @@ impl<C: ?Sized + 'static, T> SharedLazy<Derive<C, T>> {
     pub const fn derived(derive: fn(&C) -> T) -> Self {
         Self::new(derive)
     }
+}
+
+/// The store of a block whose state its context keeps rather than a `Lazy` cell: a guest-visible
+/// block (a realm builtin family, a host module's members) lives in the guest heap, which the
+/// collector traces and a snapshot saves, so its stage is a heap slot. The block kind, its
+/// source and `materialize` are the same `Block` as every other lazy block; only the cell differs.
+pub trait Holds<B: Block> {
+    fn phase(&self, source: &B::Source) -> Phase;
+    fn set_phase(&mut self, source: &B::Source, phase: Phase);
+    /// The context `materialize` runs in, borrowed from the store.
+    fn ctx(&mut self) -> B::Ctx<'_>;
+}
+
+/// `Lazy::demand` for a held block: a cold block builds once, and finishes `Ready` whether or not
+/// building succeeded (a guest initializer that failed half way is not run again, as
+/// `SharedLazy` keeps its error). A demand while it is `Materializing` (its own initializer
+/// reading a member) leaves it as it is: the guest observes the member still pending.
+pub fn demand_held<B: Block, H: Holds<B>>(store: &mut H, source: &B::Source) -> Result<(), B::Error> {
+    if store.phase(source) != Phase::Cold {
+        return Ok(());
+    }
+    store.set_phase(source, Phase::Materializing);
+    let built = B::materialize(source, store.ctx());
+    store.set_phase(source, Phase::Ready);
+    built.map(drop)
 }
 
 /// A process-wide block, materialized once by its first demand from any thread. Its result,

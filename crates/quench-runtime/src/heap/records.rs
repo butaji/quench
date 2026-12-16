@@ -287,6 +287,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.range.as_ref().map_or(std::ptr::null_mut(), |range| range.base().as_ptr())
     }
 
+    /// Brings in record `id` for the visit that follows. A stray address before reservation is
+    /// harmless: a prefetch hint never faults.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(super) fn prefetch_record(&self, id: RecordId) {
+        crate::prefetch::read(self.base().wrapping_add(id as usize));
+    }
+
     #[inline]
     fn capacity(&self) -> usize {
         self.range.as_ref().map_or(0, Reserved::capacity)

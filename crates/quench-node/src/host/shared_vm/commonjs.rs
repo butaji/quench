@@ -16,6 +16,7 @@ pub const WRAPPER_PREFIX: &str =
 pub const WRAPPER_SUFFIX: &str = "\n});";
 
 mod builtin_modules;
+mod builtin_operations;
 mod builtins;
 mod esm_require;
 mod execute;
@@ -33,6 +34,7 @@ mod startup;
 pub(super) mod builders;
 
 use builtin_modules::*;
+use builtin_operations::*;
 use builtins::*;
 use esm_require::*;
 use execute::*;
@@ -53,16 +55,14 @@ pub(crate) use builtin_modules::{
     zlib_module_named,
 };
 pub(super) use builtins::refresh_module_paths;
-pub use builtins::{
-    binding_operations, builtin_operation_of, is_builtin_specifier, operation_name,
-};
-pub(crate) use builtins::{builtin, builtin_require, keyed_builtin, named_operation};
+pub use builtin_operations::{binding_operations, builtin_operation_of, operation_name};
+pub use builtins::is_builtin_specifier;
+pub(crate) use builtin_operations::named_operation;
+pub(crate) use builtins::{builtin, builtin_require, keyed_builtin};
 pub use execute::native_commonjs_source;
 pub(crate) use execute::{compile_public, execute_user_module};
 pub(super) use globals::initialize_process_release;
-pub use globals::{
-    FETCH_API_GLOBALS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS, replaceable_lazy_global_modules,
-};
+pub use globals::{FETCH_API_GLOBALS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS};
 pub(crate) use globals::{
     BUILTIN_EXPORT_VALUES, RELEASE_MEMBERS, builtin_export_values, initialize_console_global,
     lazy_global_get, lazy_global_set, navigator_get,

@@ -72,6 +72,18 @@ pub(super) fn object_roots_sink<'a>(
 }
 
 impl<'heap> ParallelMarkView<'heap> {
+    /// Brings in the record of `value` when it is an object, array or function, the record its
+    /// visit reads first (`Heap::prefetch_visit`).
+    #[inline(always)]
+    pub(super) fn prefetch_visit(&self, value: Value) {
+        match value.heap_reference() {
+            Some(HeapReference::ObjectRecord(id)) => self.objects.prefetch_record(id),
+            Some(HeapReference::ArrayRecord(id)) => self.arrays.prefetch_record(id),
+            Some(HeapReference::FunctionRecord(id)) => self.functions.prefetch_record(id),
+            _ => {}
+        }
+    }
+
     /// `Heap::mark_value` on a worker: marks `value` if new and pushes what it keeps alive,
     /// leaving to the batch what the collector must apply (see the module documentation). Objects,
     /// arrays, functions and strings are visited here; the rarer kinds by `mark_rare_value`.

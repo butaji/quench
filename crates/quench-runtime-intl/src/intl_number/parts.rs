@@ -96,17 +96,17 @@ impl Vm {
     fn parts_style(&self, formatter: Value) -> PartsStyle {
         PartsStyle {
             locale: self
-                .hidden_string(formatter, NUMBER_FORMAT_LOCALE_SLOT)
+                .hidden_string(formatter, HiddenSlot::NumberFormatLocale)
                 .unwrap_or_default(),
-            style: hidden_option(self, formatter, NUMBER_FORMAT_STYLE_SLOT)
+            style: hidden_option(self, formatter, HiddenSlot::NumberFormatStyle)
                 .unwrap_or(NumberStyle::Decimal),
             unit: self
-                .hidden_string(formatter, NUMBER_FORMAT_UNIT_SLOT)
+                .hidden_string(formatter, HiddenSlot::NumberFormatUnit)
                 .unwrap_or_default(),
             currency: self
-                .hidden_string(formatter, NUMBER_FORMAT_CURRENCY_SLOT)
+                .hidden_string(formatter, HiddenSlot::NumberFormatCurrency)
                 .unwrap_or_default(),
-            currency_display: hidden_option(self, formatter, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+            currency_display: hidden_option(self, formatter, HiddenSlot::NumberFormatCurrencyDisplay)
                 .unwrap_or(CurrencyDisplay::Symbol),
         }
     }

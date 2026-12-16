@@ -394,29 +394,16 @@ impl Vm {
         }
     }
 
-    /// The call-out row `i` (`ToPropertyKey`, `GetIterator`, `ForInStart`, `IteratorClose`,
-    /// `AppendArray`, `Delete`) at `site`, by its staged row on the interpreter's stage: the words
-    /// decide a string key, and the VM makes every other step.
-    pub(super) fn staged_value_step(
+    /// The call-out row `i` at `site`, by its staged row on the interpreter's stage: the words decide
+    /// a string key, a name read (`LoadName`) takes the VM's binding rules, and the VM makes every other step.
+    pub(super) fn staged_row_step(
         &mut self,
         p: &ResidualProgram,
         site: CallSite,
         i: WideInstruction,
     ) -> Result<(), JsError> {
-        let row = Operation::<u64, ()>::decode(i, crate::staged::DecodeContext::of(p))
-            .unwrap_or_else(|| panic!("a value step decodes: {:?}", i.op()));
-        self.staged_row(p, site, row, i.op())
-    }
-
-    /// The name read `i` (`LoadName`) at `site`, by its staged row on the interpreter's stage: the
-    /// interpreter proves nothing of a global, so the VM's binding rules read it.
-    pub(super) fn staged_load_name(
-        &mut self,
-        p: &ResidualProgram,
-        site: CallSite,
-        i: WideInstruction,
-    ) -> Result<(), JsError> {
-        let row = Operation::<u64, ()>::decode_load_name(i, ()).expect("a name read decodes");
+        let row = Operation::<u64, ()>::decode_routed(i, crate::staged::DecodeContext::of(p))
+            .unwrap_or_else(|| panic!("a call-out step decodes: {:?}", i.op()));
         self.staged_row(p, site, row, i.op())
     }
 
@@ -445,8 +432,9 @@ impl Vm {
         instruction: WideInstruction,
         mut registers: R,
     ) -> Result<Option<Edge>, JsError> {
-        let row = Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::of(p))
-            .expect("a call-out row decodes");
+        let row =
+            Operation::<u64, ()>::decode_routed(instruction, crate::staged::DecodeContext::of(p))
+                .expect("a call-out row decodes");
         let site = CallSite {
             owner: self.running_owner(),
             function,

@@ -65,11 +65,6 @@ const ENGLISH_LANGUAGE_NAMES: &[(&str, &str)] = &[
     ("zh", "Chinese"),
 ];
 
-const DISPLAY_NAMES_LOCALE_SLOT: &str = "\0quench:intl-display-names-locale";
-const DISPLAY_NAMES_TYPE_SLOT: &str = "\0quench:intl-display-names-type";
-const DISPLAY_NAMES_STYLE_SLOT: &str = "\0quench:intl-display-names-style";
-const DISPLAY_NAMES_FALLBACK_SLOT: &str = "\0quench:intl-display-names-fallback";
-const DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT: &str = "\0quench:intl-display-names-language-display";
 const DATE_TIME_FIELDS: &[&str] = &[
     "era",
     "year",
@@ -152,12 +147,12 @@ impl Vm {
                 let options = vm.display_names_options(p, args.get(1).copied())?;
                 let instance = vm.allocate_object(Self::empty_object(prototype));
                 for (slot, value) in [
-                    (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
-                    (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
-                    (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
-                    (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
+                    (HiddenSlot::DisplayNamesLocale, locale.as_str()),
+                    (HiddenSlot::DisplayNamesType, options.display_type.name()),
+                    (HiddenSlot::DisplayNamesStyle, options.style.name()),
+                    (HiddenSlot::DisplayNamesFallback, options.fallback.name()),
                     (
-                        DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+                        HiddenSlot::DisplayNamesLanguageDisplay,
                         options.language_display.name(),
                     ),
                 ] {
@@ -199,7 +194,7 @@ impl Vm {
         self.with_slots_checked(
             p,
             this,
-            (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"),
+            (HiddenSlot::DisplayNamesLocale, "DisplayNames"),
             |vm, locale| vm.display_name_of(p, this, args, &locale),
         )
     }
@@ -216,7 +211,7 @@ impl Vm {
             self,
             p,
             this,
-            DISPLAY_NAMES_TYPE_SLOT,
+            HiddenSlot::DisplayNamesType,
             "DisplayNames",
         )?;
         if !valid_display_name_code(&code, kind) {
@@ -226,7 +221,7 @@ impl Vm {
             self,
             p,
             this,
-            DISPLAY_NAMES_FALLBACK_SLOT,
+            HiddenSlot::DisplayNamesFallback,
             "DisplayNames",
         )?;
         Ok(display_name_value(&code, kind, locale, fallback)
@@ -241,7 +236,7 @@ impl Vm {
         self.with_slots_checked(
             p,
             this,
-            (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"),
+            (HiddenSlot::DisplayNamesLocale, "DisplayNames"),
             |vm, locale| {
                 let (style, display_type, fallback, language_display) =
                     display_names_options(vm, p, this)?;
@@ -278,23 +273,23 @@ fn display_names_options(
         vm,
         p,
         this,
-        DISPLAY_NAMES_STYLE_SLOT,
+        HiddenSlot::DisplayNamesStyle,
         "DisplayNames",
     )?;
     let display_type =
-        intl_slot_option::<DisplayNamesType>(vm, p, this, DISPLAY_NAMES_TYPE_SLOT, "DisplayNames")?;
+        intl_slot_option::<DisplayNamesType>(vm, p, this, HiddenSlot::DisplayNamesType, "DisplayNames")?;
     let fallback = intl_slot_option::<DisplayNamesFallback>(
         vm,
         p,
         this,
-        DISPLAY_NAMES_FALLBACK_SLOT,
+        HiddenSlot::DisplayNamesFallback,
         "DisplayNames",
     )?;
     let language_display = intl_slot_option::<LanguageDisplay>(
         vm,
         p,
         this,
-        DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+        HiddenSlot::DisplayNamesLanguageDisplay,
         "DisplayNames",
     )?;
     Ok((style, display_type, fallback, language_display))

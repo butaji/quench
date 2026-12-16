@@ -262,23 +262,6 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
     Some((closed_code::absent(builder, absent), Rep::Word))
 }
 
-/// The truthiness of an operand's `(word, representation)`: a boolean's byte, a word's (an object's address, 0 for `null`)
-/// and an int32's whether it is not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`),
-/// which a Number-or-undefined binary64 shares (`undefined`'s bits are a NaN); a value the build holds whole has no
-/// word here.
-fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Value> {
-    match operand {
-        (word, Rep::Byte) => Some(word),
-        (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
-        // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
-        (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
-        (number, Rep::Float64 | Rep::MaybeNumber) => Some(quench_runtime::staged::number_machine::number_truthy(
-            stage, number,
-        )),
-        (_, Rep::Static) => None,
-    }
-}
-
 /// The int32 word of an operand's `(word, representation)` by its fact: an int32 as itself, a binary64 by ToInt32 (the
 /// truncation alone where `truncated`, else the total conversion), an int32-or-absent by its low half, a
 /// Number-or-undefined binary64 as its Number's (`undefined`'s NaN converts to 0).

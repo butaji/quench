@@ -188,7 +188,7 @@ impl Vm {
         let is_plain_time = self
             .heap_reads()
             .object_record(changes)
-            .is_some_and(|object| object.proto() == self.proto.temporal_plain_time);
+            .is_some_and(|object| self.is_temporal_prototype(object.proto(), TemporalPrototype::PlainTime));
         if !self.is_object_like(changes)
             || self.heap_reads().array(changes).is_some()
             || is_plain_time

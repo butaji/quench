@@ -27,8 +27,9 @@ pub(crate) fn to_plain_year_month(
             )
         })
         .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);
+    let prototype = vm.temporal_prototype(p, TemporalPrototype::PlainYearMonth)?;
     Ok(vm.allocate_cell(Cell::TemporalPlainYearMonth {
-        object: Box::new(Vm::empty_object(vm.proto.temporal_plain_year_month)),
+        object: Box::new(Vm::empty_object(prototype)),
         year,
         month,
         calendar,

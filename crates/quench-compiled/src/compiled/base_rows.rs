@@ -366,11 +366,7 @@ impl HeapRow {
 pub fn stencil(row: HeapRow) -> Result<&'static Stencil, crate::compiled::Refusal> {
     static TABLE: quench_bjit::rustc::Memo<library::HeapCode> = quench_stack::lazy::SharedLazy::new(());
     let code = row.code();
-    // `memoized` builds in String errors (quench-bjit); the library lacking the row is the only build failure here.
-    quench_bjit::rustc::memoized(&TABLE, code, || {
-        quench_bjit::rustc::stencil(&library::heap_name(code))
-            .ok_or_else(|| format!("no stencil row {row:?}"))
-    })
-    .map_err(|_| crate::compiled::Refusal::Unlowered(None))
+    quench_bjit::rustc::memoized(&TABLE, code, |code| Ok(library::heap_name(code)))
+        .map_err(|_| crate::compiled::Refusal::Unlowered(None))
 }
 

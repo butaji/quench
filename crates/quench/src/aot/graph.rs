@@ -234,9 +234,8 @@ impl<'s> Requests<'s> {
                     .iter()
                     .copied(),
             )
-            .chain(crate::modules::util_lazy_shared_vm::lazy_global_names());
-        if name == "performance"
-            || name == "WebAssembly"
+            .chain(crate::host::shared_vm::lazy_global_names());
+        if name == "WebAssembly"
             || name == "crypto"
             || interfaces.into_iter().any(|global| global == name)
         {
