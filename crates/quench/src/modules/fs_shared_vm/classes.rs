@@ -130,22 +130,8 @@ fn define_accessor(
     setter: Option<RootId>,
     attrs: Attrs,
 ) -> Result<(), RootedError> {
-    let setter = match setter {
-        Some(setter) => setter,
-        None => c.undefined(),
-    };
     let key = c.string_rooted(name);
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        attrs,
-        &[getter, setter],
-    )
+    crate::modules::js::accessor(c, target, Key::Rooted(key), getter, setter, attrs)
 }
 
 /// `Symbol[name]` where the engine has it, else `Symbol.for(fallback)`.

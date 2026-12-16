@@ -18,7 +18,7 @@ pub(crate) mod reporters;
 pub(crate) mod run;
 pub(crate) mod wait_for;
 
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
@@ -258,18 +258,7 @@ fn accessor(
     getter: RootId,
 ) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::CONFIGURABLE,
-        &[getter],
-    )?;
-    Ok(())
+    crate::modules::js::accessor(c, target, Key::Rooted(key), getter, None, Attrs::CONFIGURABLE)
 }
 
 fn node_of(c: &mut Context<'_>, object: RootId) -> Result<Option<NodeId>, RootedError> {

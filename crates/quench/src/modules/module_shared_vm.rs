@@ -1,4 +1,4 @@
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -122,22 +122,8 @@ fn accessor(
     getter: RootId,
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let setter = match setter {
-        Some(setter) => setter,
-        None => context.undefined(),
-    };
     let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[]),
-        &[getter, setter],
-    )
+    crate::modules::js::accessor(context, object, Key::Rooted(key), getter, setter, Attrs::of(&[]))
 }
 
 pub(crate) fn construct(
