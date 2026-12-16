@@ -253,24 +253,29 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for pc in 2..source.code.len() {
             let read = source.code[pc];
-            if read.op() != Op::GetIndex { continue }
             let Some(row) = body.before[pc].as_ref() else { continue };
-            match row.effect {
-                Some(Effect::Constant(_)) => {}
-                Some(Effect::Alias(src)) if src != read.register_b()
-                    && read.operand_c().register_index() == Some(src) => {}
+            let (receiver, cell) = match (read.op(), row.effect) {
+                (Op::GetIndex, Some(Effect::Constant(_))) => (read.register_b(), ELEMENTS),
+                (Op::GetIndex, Some(Effect::Alias(src))) if src != read.register_b()
+                    && read.operand_c().register_index() == Some(src) => (read.register_b(), ELEMENTS),
+                (Op::GetField, Some(Effect::Constant(_))) => {
+                    let Some(crate::bytecode::FieldLookup::Atom { base, atom, .. }) = read.field_lookup() else { continue };
+                    let Some(reg) = base.register_index() else { continue };
+                    (reg, atom)
+                }
                 _ => continue,
-            }
-            let Some(child) = views::single(stage, row.slots[read.register_b().index()]) else { continue };
-            solution.readers.retire_read(child, ELEMENTS, (index, pc));
+            };
+            let Some(child) = views::single(stage, row.slots[receiver.index()]) else { continue };
+            if cell != ELEMENTS && Store::own_literal(stage, child, cell).is_none() { continue }
+            solution.readers.retire_read(child, cell, (index, pc));
             let load = if source.code[pc - 1].op() == Op::LoadConst {
-                if source.code[pc - 1].defined_register() == Some(read.register_b()) { continue }
+                if source.code[pc - 1].defined_register() == Some(receiver) { continue }
                 pc - 2
             } else { pc - 1 };
             let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
                 body.before[load].as_ref().and_then(|r| r.effect) else { continue };
             let Some(parent) = views::single(stage, base) else { continue };
-            if dst == read.register_b() && source.code[load].op() == Op::GetField
+            if dst == receiver && source.code[load].op() == Op::GetField
                 && Store::own_literal(stage, parent, atom).is_some()
                 && !(load + 1..=pc).any(|at| body.leaders.contains(at))
                 && source.dead_at(program, body.source, pc + 1, dst)
