@@ -132,6 +132,34 @@ impl Argument {
         view.or_else(|| Self::record(stage, args, boolean))
     }
 
+    /// Separate calls in one factory must not spend each other's context
+    /// budget. Group by lexical instruction, never by a recursive summary.
+    fn origin(self, sources: &[u32]) -> Option<(u32, u32)> {
+        match self {
+            Self::Origin { caller, pc } => Some((sources[caller as usize], pc)),
+            Self::Record { .. } | Self::Boolean { .. } | Self::Text { .. } => None,
+        }
+    }
+
+    pub(super) fn fits(self, versions: &[(Self, u32)], sources: &[u32]) -> bool {
+        use super::MAX_VARIANTS;
+        if versions.len() < MAX_VARIANTS {
+            return true;
+        }
+        let origin = self.origin(sources);
+        let mut groups = smallvec::SmallVec::<[_; MAX_VARIANTS]>::new();
+        let mut count = 0;
+        for &(key, _) in versions {
+            let group = key.origin(sources);
+            if group == origin {
+                count += 1;
+            } else if !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
+        count < MAX_VARIANTS && groups.len() < MAX_VARIANTS
+    }
+
     fn numeric_origin(args: &[Slot]) -> bool {
         match args {
             [] => true,

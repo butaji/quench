@@ -88,3 +88,40 @@ fn only_exact_integer_results_discharge_arithmetic() {
             "{expression} with {inputs} produced {effect:?}");
     }
 }
+
+#[test]
+fn storage_factories_keep_initial_and_growth_allocations_distinct() {
+    let bodies = project(
+        "local function alloc(n) local t={} t.n=n return t end
+         local function init(holder)
+             holder.data=alloc(10)
+             holder.more=alloc(20)
+         end
+         local a,b,c,d,e,f,g,h={},{},{},{},{},{},{},{}
+         init(a) init(b) init(c) init(d) init(e) init(f) init(g) init(h)
+         a.data[1]=arg[1] ~= nil
+         h.more[1]={x=13}
+         if a.data[1] then print(h.more[1].x) else print(3) end"
+    );
+    let factories = bodies.iter().flatten().filter(|body| body.source == 1);
+    let sites = factories.map(|body| body.returned.value.points).collect::<Vec<_>>();
+    assert_eq!(sites.len(), 16);
+    for (i, site) in sites.iter().enumerate() {
+        assert!(!sites[..i].contains(site));
+    }
+}
+
+#[test]
+fn excess_origins_join_the_general_summary() {
+    let bodies = project(
+        "local function alloc(x) local t={} t.x=x return t end
+         local a,b,c=alloc(1),alloc(2),alloc(3)
+         local d,e,f=alloc(4),alloc(5),alloc(6)
+         local g,h,i=alloc(7),alloc(8),alloc(9)
+         print(a.x+i.x)"
+    );
+    assert_eq!(bodies.iter().flatten().filter(|body| body.source == 1).count(), 8);
+    let general = bodies[1].as_ref().unwrap();
+    let range = general.entries[0].as_ref().unwrap().slots[0].ty.int_range().unwrap();
+    assert!(range.min <= 1 && range.max >= 9);
+}
