@@ -278,3 +278,40 @@ fn wide_instruction_side_table_executes_through_the_general_core() {
     runtime.execute(&decoded).unwrap();
     assert_eq!(view.lines().as_slice(), ["4097"]);
 }
+
+#[test]
+fn indexed_properties_follow_live_slot_order_and_latest_attributes() {
+    let source = r#"
+        function check(n) {
+            const object = {};
+            const order = [];
+            for (let i = 0; i < n; i++) {
+                const key = "p" + i;
+                object[key] = i;
+                order.push(key);
+            }
+            Object.defineProperty(object, "p1", {enumerable: false, writable: false});
+            Object.defineProperty(object, "p2", {enumerable: false});
+            Object.defineProperty(object, "p2", {enumerable: true});
+            delete object.p1;
+            object.p1 = 99;
+            order.splice(1, 1);
+            order.push("p1");
+            Object.defineProperty(object, "p3", {get() { return 7 }, enumerable: false});
+            for (let i = 0; i < 32; i++) {
+                if (object.p0 !== 0 || object.p1 !== 99 || object.p3 !== 7) throw Error("lookup");
+            }
+            if (Object.getOwnPropertyNames(object).join() !== order.join()) throw Error("order");
+            const keys = order.filter(k => k !== "p3");
+            if (Object.keys(object).join() !== keys.join()) throw Error("enumerability");
+            object.p1 = 100;
+            if (object.p1 !== 100) throw Error("stale attributes");
+        }
+        check(8);
+        check(96);
+    "#;
+    let program = Engine::specialize(source, "shape-slots.js").unwrap();
+    let mut runtime = Runtime::new(TestHost::default());
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+}
