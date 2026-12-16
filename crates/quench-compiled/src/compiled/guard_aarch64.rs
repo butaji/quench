@@ -71,31 +71,48 @@ unsafe extern "C" fn termination() {
 
 static PREVIOUS_SEGV: OnceLock<libc::sigaction> = OnceLock::new();
 static PREVIOUS_BUS: OnceLock<libc::sigaction> = OnceLock::new();
-static SUPPORT: OnceLock<Option<GuardSupport>> = OnceLock::new();
-
 pub fn support() -> Option<&'static GuardSupport> {
-    SUPPORT
-        .get_or_init(|| {
-            // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
-            #[cfg(target_os = "macos")]
-            let flags = libc::SA_SIGINFO;
-            #[cfg(target_os = "linux")]
-            let flags = libc::SA_SIGINFO | libc::SA_NODEFER;
-            super::install_guard_signals(
-                &[
-                    (libc::SIGSEGV, &PREVIOUS_SEGV),
-                    (libc::SIGBUS, &PREVIOUS_BUS),
-                ],
-                fault as *const () as usize,
-                flags,
-            )?;
-            Some(GuardSupport {
-                _code: None,
-                trampoline,
-                landing: resume as *const () as usize,
-                termination: termination as *const () as usize,
-            })
+    use quench_stack::lazy::{Block, SharedLazy};
+
+    struct Install;
+
+    impl Block for Install {
+        type Source = ();
+        type Ready = Option<GuardSupport>;
+        type Ctx<'c> = ();
+        type Error = std::convert::Infallible;
+
+        fn materialize((): &(), (): ()) -> Result<Self::Ready, Self::Error> {
+            Ok(install())
+        }
+    }
+
+    fn install() -> Option<GuardSupport> {
+        // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
+        #[cfg(target_os = "macos")]
+        let flags = libc::SA_SIGINFO;
+        #[cfg(target_os = "linux")]
+        let flags = libc::SA_SIGINFO | libc::SA_NODEFER;
+        super::install_guard_signals(
+            &[
+                (libc::SIGSEGV, &PREVIOUS_SEGV),
+                (libc::SIGBUS, &PREVIOUS_BUS),
+            ],
+            fault as *const () as usize,
+            flags,
+        )?;
+        Some(GuardSupport {
+            _code: None,
+            trampoline,
+            landing: resume as *const () as usize,
+            termination: termination as *const () as usize,
         })
+    }
+
+    static SUPPORT: SharedLazy<Install> = SharedLazy::new(());
+    SUPPORT
+        .demand(())
+        .unwrap_or_else(|never| match *never {})
         .as_ref()
 }
 
