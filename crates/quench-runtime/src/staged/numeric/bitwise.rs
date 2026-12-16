@@ -7,22 +7,33 @@ use super::*;
 /// Residual form of a proved int32 AND. Share the bitwise word and result rules.
 #[inline(always)]
 pub(super) fn masked<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S, frame: &mut F, destination: Register, source: Register, ceiling: Option<Register>, mask: i32,
+    stage: &mut S, frame: &mut F, destination: Register, source: Register, ceiling: Option<Ceiling>, mask: i32,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let Some(value) = int32_word(stage, frame, Operand::register(source), miss) else {
         return Step::Unresolved;
     };
-    let value = if let Some(reg) = ceiling {
-        let Some(limit) = int32_word(stage, frame, Operand::register(reg), miss) else {
-            return Step::Unresolved;
+    let value = if let Some(bound) = ceiling {
+        let limit = match bound {
+            Ceiling::Constant(n) => Int32::constant(stage, n),
+            Ceiling::Register(reg) => {
+                let Some(limit) = int32_word(stage, frame, Operand::register(reg), miss) else {
+                    return Step::Unresolved;
+                };
+                limit
+            }
         };
         super::super::math::int_extreme(stage, false, value.word(), limit.word())
     } else {
         value.word()
     };
     let bits = Int32::constant(stage, mask);
-    let result = stage.int_bitwise(NumberBitwise::And, value, bits.word());
+    let mut result = stage.int_bitwise(NumberBitwise::And, value, bits.word());
+    // Keep an empty loop empty when its guard reads a record.
+    if mask != !0 && matches!(ceiling, Some(Ceiling::Constant(_))) {
+        let one = Int32::constant(stage, 1);
+        result = super::super::math::int_extreme(stage, true, result, one.word());
+    }
     define_int(stage, frame, destination, result)
 }
 

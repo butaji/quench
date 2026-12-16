@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// A bound is either a live operand or an endpoint of a solved interval.
+#[derive(Clone, Copy, Debug)]
+pub enum Ceiling {
+    Register(Register),
+    Constant(i32),
+}
+
 /// A Number operation `step` runs, with the operands a tier decoded. Each payload is word-aligned
 /// (`repr(C, align(8))`): a row moves its payload by value into the step, and a payload copied
 /// at the decode's own word offsets stays forwarded from its stores, so the operator, domain and
@@ -13,7 +20,7 @@ pub enum NumberOperation {
     Relation(RelationOperation),
     RelationValue(RelationValueOperation),
     /// Mask a proven int32, optionally clipping it to an inclusive ceiling first.
-    Mask { destination: Register, source: Register, ceiling: Option<Register>, mask: i32 },
+    Mask { destination: Register, source: Register, ceiling: Option<Ceiling>, mask: i32 },
     Bitwise(BitwiseOperation),
     Remainder(RemainderOperation),
     IncDec(IncDecOperation),
