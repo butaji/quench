@@ -5,44 +5,62 @@ use super::property_key::PropertyKey;
 use super::*;
 use quench_edge::ShapeId;
 
+/// One slot's live property and attributes (`ShapeLookupIndex::slot_entries`).
+type SlotEntry = Option<(PropertyKey, ShapeAttributes)>;
+
 pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: ShapeId) -> ShapeLookupIndex {
-    let mut entries = Vec::new();
-    let mut seen_keys = FxHashSet::default();
-    let mut seen_slots = FxHashSet::default();
-    let mut attributes = vec![None; shapes[shape.index()].storage_len()];
-    let mut current = Some(shape);
-    while let Some(id) = current {
-        let shape = &shapes[id.index()];
-        match shape.transition {
+    ShapeLookupIndex::from_slots(&active_shape_attributes(shapes, shape))
+}
+
+/// The same slot sequence drives lookup, tracing and startup intrinsics.
+/// Adds append in definition order. Deleting a slot leaves a hole, so a
+/// later add of the same key has a new position and its own attributes.
+pub(super) fn active_shape_attributes(
+    shapes: &[Shape],
+    shape: ShapeId,
+) -> Vec<SlotEntry> {
+    owned_dictionary::owned_slots(shapes, shape)
+        .unwrap_or_else(|| chain_shape_attributes(shapes, shape))
+}
+
+fn chain_shape_attributes(
+    shapes: &[Shape],
+    shape: ShapeId,
+) -> Vec<SlotEntry> {
+    // Both vectors are sized exactly: collections call this for every rooted shape.
+    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id.index()].parent());
+    let mut chain = Vec::with_capacity(ancestors().count());
+    chain.extend(ancestors());
+    chain.reverse();
+
+    let mut entries = Vec::with_capacity(shapes[shape.index()].storage_len());
+    for id in chain {
+        match shapes[id.index()].transition {
             ShapeTransition::Add {
-                key,
-                slot,
-                attributes: value,
+                key, attributes, ..
             } => {
-                if seen_keys.insert(key) {
-                    entries.push((key, slot));
+                entries.push(Some((key, attributes.shape())));
+            }
+            ShapeTransition::Delete { slot, .. } => {
+                if let Some(entry) = entries.get_mut(slot as usize) {
+                    *entry = None;
                 }
-                if seen_slots.insert(slot) && value.shape() != DEFAULT_SHAPE_ATTRIBUTES {
-                    set_stored_attributes(&mut attributes, slot, Some(value.shape()));
+            }
+            ShapeTransition::Descriptor { slot, attributes } => {
+                if let Some(Some((_, current))) = entries.get_mut(slot as usize) {
+                    *current = attributes;
                 }
             }
-            ShapeTransition::Delete { key, slot } => {
-                seen_keys.insert(key);
-                seen_slots.insert(slot);
-            }
-            ShapeTransition::Descriptor {
-                slot,
-                attributes: value,
-            } if seen_slots.insert(slot) && value != DEFAULT_SHAPE_ATTRIBUTES => {
-                set_stored_attributes(&mut attributes, slot, Some(value));
-            }
-            _ => {}
+            ShapeTransition::Vacant => entries.push(None),
+            ShapeTransition::Root
+            | ShapeTransition::FunctionName { .. }
+            | ShapeTransition::FunctionNameReconfigured
+            | ShapeTransition::FunctionLengthReconfigured
+            | ShapeTransition::Constructed { .. }
+            | ShapeTransition::Dictionary { .. } => {}
         }
-        current = shape.parent();
     }
-    entries.reverse();
-    entries.shrink_to_fit();
-    ShapeLookupIndex::new(entries, attributes)
+    entries
 }
 
 /// Stores `attributes` for `slot` in a slot-indexed table (`ShapeLookupIndex::attributes`),
@@ -165,11 +183,11 @@ impl Vm {
 
 impl ShapeLookupIndex {
     /// Each of `storage_len` slots' live property and attributes, as a shape chain derives
-    /// them (`gc::active_shape_attributes`).
+    /// them (`active_shape_attributes`).
     pub(super) fn slot_entries(
         &self,
         storage_len: usize,
-    ) -> Vec<Option<(PropertyKey, ShapeAttributes)>> {
+    ) -> Vec<SlotEntry> {
         let mut slots = vec![None; storage_len];
         for &(key, slot) in self.live_entries() {
             slots[slot as usize] = Some((key, self.stored_attributes(slot)));
@@ -181,21 +199,18 @@ impl ShapeLookupIndex {
         (self.attributes.get(slot as usize).copied().flatten()).unwrap_or(DEFAULT_SHAPE_ATTRIBUTES)
     }
     /// The index `slot_entries` describes: the live properties in slot order, which is an
-    /// owned dictionary's definition order.
-    pub(super) fn from_slots(slots: &[Option<(PropertyKey, ShapeAttributes)>]) -> Self {
-        let entries = slots
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, entry)| Some(((*entry)?.0, slot as u32)))
-            .collect();
-        let attributes = slots
-            .iter()
-            .map(|entry| {
-                (*entry)
-                    .map(|(_, attributes)| attributes)
-                    .filter(|&attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES)
-            })
-            .collect();
+    /// object's definition order.
+    pub(super) fn from_slots(slots: &[SlotEntry]) -> Self {
+        let live = slots.iter().filter(|entry| entry.is_some()).count();
+        let mut entries = Vec::with_capacity(live);
+        let mut attributes = Vec::new();
+        for (slot, &entry) in slots.iter().enumerate() {
+            let Some((key, value)) = entry else { continue };
+            entries.push((key, slot as u32));
+            if value != DEFAULT_SHAPE_ATTRIBUTES {
+                set_stored_attributes(&mut attributes, slot as u32, Some(value));
+            }
+        }
         Self::new(entries, attributes)
     }
     /// The live properties in definition order, with their slots.
@@ -258,7 +273,7 @@ impl ShapeLookupIndex {
 
 mod owned_dictionary;
 pub(super) use owned_dictionary::{
-    owned_dictionaries, owned_slots, rebuild_owned_dictionary,
+    owned_dictionaries, rebuild_owned_dictionary,
     restore_owned_dictionaries,
 };
 

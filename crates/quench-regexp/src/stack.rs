@@ -1,7 +1,7 @@
 //! Protect recursive projections of OXC's RegExp AST before lowering.
 use crate::RegExpError;
-use oxc::regular_expression::{
-    ast::{CharacterClass, Pattern, Term},
+use oxc_regular_expression::{
+    ast::{BoundaryAssertionKind, CharacterClass, Pattern, Term},
     visit::{walk, Visit},
 };
 
@@ -31,9 +31,9 @@ impl<'a> Visit<'a> for Validator {
             Term::BoundaryAssertion(assertion)
                 if matches!(
                     assertion.kind,
-                    oxc::regular_expression::ast::BoundaryAssertionKind::StartBuffer
-                        | oxc::regular_expression::ast::BoundaryAssertionKind::EndBuffer
-                        | oxc::regular_expression::ast::BoundaryAssertionKind::EndBufferOptionalNewline
+                    BoundaryAssertionKind::StartBuffer
+                        | BoundaryAssertionKind::EndBuffer
+                        | BoundaryAssertionKind::EndBufferOptionalNewline
                 )
         ) {
             self.node_unsupported_escape = true;

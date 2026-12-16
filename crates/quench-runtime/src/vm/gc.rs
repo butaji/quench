@@ -1,5 +1,6 @@
 mod collection_boundary;
 use super::*;
+use super::shape_lookup::active_shape_attributes;
 use super::{module::ModuleRecord, promise::PromiseState};
 use std::sync::atomic::{AtomicU64, Ordering};
 use quench_edge::ShapeId;
@@ -12,7 +13,7 @@ mod shape_compaction;
 mod shape_trace;
 
 use owned_roots::OwnedRoots;
-use shape_trace::{ParallelShapeTrace, chain_shape_attributes, shape_trace_of};
+use shape_trace::{ParallelShapeTrace, shape_trace_of};
 
 // RayTrace's allocation trace shows about 40–43% of its shape table is
 // unreachable after each collection. Compact only once at least half the
@@ -57,14 +58,6 @@ const POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS: usize = 64;
 
 fn shape_reclaim_threshold_met(shape_count: usize, unreachable: usize) -> bool {
     unreachable >= shape_count.div_ceil(SHAPE_COMPACTION_MIN_RECLAIM_DENOMINATOR)
-}
-
-pub(super) fn active_shape_attributes(
-    shapes: &[Shape],
-    shape: ShapeId,
-) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
-    shape_lookup::owned_slots(shapes, shape)
-        .unwrap_or_else(|| chain_shape_attributes(shapes, shape))
 }
 
 mod root_gathering;

@@ -16,7 +16,7 @@ use quench_runtime::staged::{NumberOperation, Step};
 
 /// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
 /// form from the record's own operand kinds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn assert_form_operands<const FORM: u8>(i: &LaneInstruction) {
     // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
     unsafe {
@@ -38,7 +38,7 @@ fn assert_form_operands<const FORM: u8>(i: &LaneInstruction) {
 /// The guarded form: each register's int32 tag is tested here, once per execution. An int32 pair
 /// continues in the proven instance over the same record; any other pair requickens the record to its
 /// general form for good.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Registers, i: &LaneInstruction) -> RowOutcome {
     // SAFETY: both operands are registers (`assert_form_operands`).
     let (left, right) = unsafe {
@@ -53,7 +53,7 @@ fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Register
 }
 
 /// The twin a noting form requickens to after its note: the same step, which notes nothing.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn noted_twin<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
     const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
     const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
@@ -72,7 +72,7 @@ fn noted_twin<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
 
 /// The form a Number form's step widens to where its result left int32 or the step refused: `None`
 /// where the pair is no Number pair, which takes the general step.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn widened_row<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> Option<LaneRow> {
     if const { OperandForm::<FORM>::FACTS.widened == OPERANDS_REGISTERS } {
         Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS))
@@ -89,7 +89,7 @@ fn widened_row<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>
 
 /// The note of a value a noting form's step made: its operand pair's feedback, and the twin the site
 /// requickens to once the kinds settled. The record is still the one the step read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     cx: *mut LaneContext,
     ip: Ip,
@@ -126,7 +126,7 @@ fn widened_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM:
 }
 
 /// The frame of the Number step: the operator frame, with the form's general, int32 constant and proof facts.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -152,7 +152,7 @@ fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
 }
 
 /// The Number operation of `OPERATOR` over the record's operands, of the form's operation kind.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_operation<const OPERATOR: u8, const FORM: u8>(i: &LaneInstruction) -> Option<NumberOperation> {
     let (left, right) = (Operand(i.b), Operand(i.c));
     if const { OperandForm::<FORM>::FACTS.int32_operation } {
@@ -170,11 +170,23 @@ fn generic_outcome<const OP: u16, const ACC: u8>() -> RowOutcome {
     RowOutcome::Requicken(generic, Why::WIDEN, Then::Sibling(generic))
 }
 
-/// `operator_row_full`'s resolution: the Number step over the record's operands, which continues the record
-/// with its value; a value the form notes is noted, and the site requickens to its twin once settled. A step
-/// that refuses widens the record, and a pair no Number form takes runs the general step.
-#[inline(always)]
-pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+type OperatorResolveFn =
+    fn(*mut LaneContext, Registers, Ip, &LaneInstruction, Carried) -> RowOutcome;
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn resolve_operator_guarded<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+    _cx: *mut LaneContext,
+    r: Registers,
+    _ip: Ip,
+    i: &LaneInstruction,
+    _view: Carried,
+) -> RowOutcome {
+    assert_form_operands::<FORM>(i);
+    guarded_outcome::<OP, ACC, OPERATOR>(r, i)
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn resolve_operator_number<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
@@ -182,19 +194,15 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
     view: Carried,
 ) -> RowOutcome {
     assert_form_operands::<FORM>(i);
-    if const { OperandForm::<FORM>::FACTS.guarded() } {
-        return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
-    }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
         return generic_outcome::<OP, ACC>();
     };
     let mut stage = read_stage(cx);
     let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
-    let notes = const { OperandForm::<FORM>::FACTS.notes };
     let operands = noted_operands::<FORM>(cx, r, i);
     match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {
-            if notes {
+            if const { OperandForm::<FORM>::FACTS.notes } {
                 note_value::<OP, ACC, OPERATOR, FORM>(cx, ip, operands, value);
             }
             let acc = Slot::of(Value::from_bits(value));
@@ -202,6 +210,33 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
         }
         _ => widened_outcome::<OP, ACC, OPERATOR, FORM>(cx, r, ip, view),
     }
+}
+
+const fn select_operator_resolve<
+    const OP: u16,
+    const ACC: u8,
+    const OPERATOR: u8,
+    const FORM: u8,
+>() -> OperatorResolveFn {
+    if OperandForm::<FORM>::FACTS.guarded() {
+        resolve_operator_guarded::<OP, ACC, OPERATOR, FORM>
+    } else {
+        resolve_operator_number::<OP, ACC, OPERATOR, FORM>
+    }
+}
+
+/// `operator_row_full`'s resolution: the Number step over the record's operands, which continues the record
+/// with its value; a value the form notes is noted, and the site requickens to its twin once settled. A step
+/// that refuses widens the record, and a pair no Number form takes runs the general step.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> RowOutcome {
+    (const { select_operator_resolve::<OP, ACC, OPERATOR, FORM>() })(cx, r, ip, i, view)
 }
 
 /// The operand pair a noting form reads before its step writes its register: the record's operands where

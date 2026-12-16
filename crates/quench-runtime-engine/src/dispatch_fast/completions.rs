@@ -265,9 +265,24 @@ pub(crate) fn complete_plain_activation_in_lane<const LEAF: u8>(
     Some(resumed_script(cx, returned))
 }
 
+pub(crate) const fn select_complete_plain_activation(
+    leaf: u8,
+) -> fn(*mut LaneContext, Value) -> Option<Resumed> {
+    use quench_runtime::staged::call_leaf::{
+        CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF,
+    };
+    match leaf {
+        PLAIN_LEAF => complete_plain_activation_in_lane::<PLAIN_LEAF>,
+        CAPTURE_LEAF => complete_plain_activation_in_lane::<CAPTURE_LEAF>,
+        CONTEXT_LEAF => complete_plain_activation_in_lane::<CONTEXT_LEAF>,
+        THIS_LEAF => complete_plain_activation_in_lane::<THIS_LEAF>,
+        _ => complete_plain_activation_in_lane::<NOT_LEAF>,
+    }
+}
+
 /// The completion of a `Return` record of leaf form `LEAF` past its one op (`step_return_past_op_of`),
 /// from the running activation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_past_op_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,
@@ -277,6 +292,21 @@ pub(crate) fn complete_past_op_in_lane<const LEAF: u8>(
         value,
     )?;
     Some(resumed_script(cx, returned))
+}
+
+pub(crate) const fn select_complete_past_op(
+    leaf: u8,
+) -> fn(*mut LaneContext, Value) -> Option<Resumed> {
+    use quench_runtime::staged::call_leaf::{
+        CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF,
+    };
+    match leaf {
+        PLAIN_LEAF => complete_past_op_in_lane::<PLAIN_LEAF>,
+        CAPTURE_LEAF => complete_past_op_in_lane::<CAPTURE_LEAF>,
+        CONTEXT_LEAF => complete_past_op_in_lane::<CONTEXT_LEAF>,
+        THIS_LEAF => complete_past_op_in_lane::<THIS_LEAF>,
+        _ => complete_past_op_in_lane::<NOT_LEAF>,
+    }
 }
 
 /// The completion of a `Return` record of leaf form `LEAF` in the lane: its one op from the record's

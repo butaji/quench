@@ -21,9 +21,6 @@ const SHAPE_MAKING_EDITS: u8 = 8;
 /// the bound within a few deletes and edits a dictionary of its own.
 const SHARED_DELETIONS: usize = 8;
 
-/// One slot's live property and attributes (`ShapeLookupIndex::slot_entries`).
-type SlotEntry = Option<(PropertyKey, ShapeAttributes)>;
-
 pub(in crate::vm) fn is_owned(shape: &Shape) -> bool {
     shape.dictionary_trigger() == Some(DictionaryTrigger::DeletionPattern)
 }
