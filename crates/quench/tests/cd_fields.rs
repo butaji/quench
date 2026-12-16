@@ -290,20 +290,30 @@ fn nested_sum_requires_integer_steps_and_a_bounded_result() {
     }
 }
 
+fn solve_js(
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+) -> Vec<Option<quench_runtime::staged::abstract_flow::Solved>> {
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot},
+        abstract_program,
+        abstract_stage::Abstract,
+    };
+    let (program, local) = set.function(0);
+    let mut stage = Abstract::default();
+    stage.close_host(vec!["console".to_string(), "process".to_string()]);
+    let entry = AbstractFrame::entry(program.function(local as usize), Slot::ANY);
+    abstract_program::solve_set(&mut stage, set, (0, entry))
+}
+
 fn output_number(js: &str) -> quench_runtime::staged::closed_numbers::NumberHeld {
     use quench_runtime::staged::{
         Invocation,
-        abstract_frame::{AbstractFrame, Effect, Slot},
-        abstract_program,
-        abstract_stage::Abstract,
+        abstract_frame::Effect,
         program_set::ProgramSet,
     };
     let program = Engine::specialize_module(js, "nested.mjs").unwrap();
     let set = ProgramSet::new(vec![&program]).unwrap();
-    let mut stage = Abstract::default();
-    stage.close_host(vec!["console".to_string(), "process".to_string()]);
-    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
-    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let bodies = solve_js(&set);
     let rows = &bodies[0].as_ref().unwrap().before;
     for (ins, row) in program.function(0).instructions().zip(rows) {
         let Some(row) = row else { continue };
@@ -343,18 +353,13 @@ fn only_private_immutable_argument_reads_can_move_to_entry() {
 
 fn entry_arguments(js: &str) -> Vec<u32> {
     use quench_runtime::staged::{
-        abstract_frame::{AbstractFrame, Effect, Slot},
-        abstract_program,
-        abstract_stage::Abstract,
+        abstract_frame::Effect,
         program_set::ProgramSet,
         proofs::Input,
     };
     let program = Engine::specialize_module(js, "input.mjs").unwrap();
     let set = ProgramSet::new(vec![&program]).unwrap();
-    let mut stage = Abstract::default();
-    stage.close_host(vec!["console".to_string(), "process".to_string()]);
-    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
-    let bodies = abstract_program::solve_set(&mut stage, &set, (0, entry));
+    let bodies = solve_js(&set);
     let body = bodies[0].as_ref().unwrap();
     let mut indices = Vec::new();
     for (pc, row) in body.before.iter().enumerate() {
@@ -367,4 +372,48 @@ fn entry_arguments(js: &str) -> Vec<u32> {
     }
     indices.sort_unstable();
     indices
+}
+
+#[test]
+fn exact_integer_results_compose_through_callback_arguments() {
+    let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
+    assert_eq!(forwarded_arguments(js), 2);
+    let changed = js.replace("return f(x);", "return f(x+1);");
+    assert_eq!(forwarded_arguments(&changed), 0);
+    for value in ["i+0.5", "i*0.0*-1", "i+2147483647"] {
+        let variant = js.replace("return i+1;", &format!("return {value};"));
+        assert_ne!(js, variant);
+        assert_eq!(forwarded_arguments(&variant), 0, "{value}");
+    }
+}
+
+fn forwarded_arguments(js: &str) -> usize {
+    use quench_runtime::staged::{
+        Invocation,
+        abstract_frame::Effect,
+        program_set::ProgramSet,
+    };
+    let program = Engine::specialize_module(js, "forward.mjs").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let bodies = solve_js(&set);
+    let mut forwarded = 0;
+    for body in bodies.iter().flatten() {
+        let code = program.function(body.source as usize).instructions();
+        for (ins, row) in code.zip(&body.before) {
+            let Some(row) = row else { continue };
+            let (Some(Effect::Direct(_)), Some(args)) = (row.effect, row.arguments) else {
+                continue;
+            };
+            let site = Invocation::of(ins, set.context(body.source)).unwrap();
+            if !site.returns && site.arguments.count() == 2 && args.count() == 1 {
+                let mut original = site.arguments.registers(&program.method_arguments);
+                assert_eq!(
+                    args.registers(&program.method_arguments).next(),
+                    original.nth(1)
+                );
+                forwarded += 1;
+            }
+        }
+    }
+    forwarded
 }
