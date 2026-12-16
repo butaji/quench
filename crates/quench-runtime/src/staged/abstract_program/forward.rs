@@ -40,15 +40,8 @@ impl Write {
         if !stage.typed_table(site) || stage.objects.links.contains_key(&site) {
             // An own numeric field shadows an index redirect. Do not
             // generalize that fact to missing keys or computed stores.
-            if !matches!(op, Op::SetField { .. })
-                || !stage.private_fields(site)?.contains(&atom)
-                || !stage.objects.definite.contains(&(site, atom))
-            {
-                return None;
-            }
-            if stage.typed_table(site) {
-                super::reaching::Store::private_field(stage, site, atom)?;
-            }
+            if !matches!(op, Op::SetField { .. }) { return None }
+            super::reaching::Store::own_literal(stage, site, atom)?;
         }
         if stage.objects.released.contains(site as usize)
             || !stage.data_field(site, atom)

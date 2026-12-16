@@ -906,6 +906,45 @@ fn vector_size_method_across_depths() {
 }
 
 #[test]
+fn vector_size_update_across_depths() {
+    check_first_index!("vector_size_update", 7, 16);
+}
+
+#[test]
+fn vector_size_update_carries_the_written_range() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let js = Engine::specialize_module(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_update.js"), "update.mjs",
+    ).unwrap();
+    let lua = compiler::compile_chunk(
+        include_bytes!("../../../quench-bench/primitives/cd/vector_size_update.lua"), "update.lua",
+    ).unwrap();
+    let mut host = Abstract::default();
+    host.close_host(vec!["console".to_owned(), "process".to_owned()]);
+    for (program, mut stage) in [
+        (&js, host),
+        (&lua, Abstract::bare_host(&LuaHost::new("update.lua", Vec::new()), "_G")),
+    ] {
+        let set = ProgramSet::new(vec![program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, program, set.context(0), (0, entry));
+        let root = solved[0].as_ref().unwrap();
+        // The second addition reads the first store, before its own
+        // result is joined into the allocation site's field.
+        let (pc, add) = program.function(0).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::Binary).nth(1).unwrap();
+        let input = add.operand_b().register_index().unwrap();
+        let range = root.before[pc].as_ref().unwrap().slots[input.index()].ty.int_range().unwrap();
+        assert_eq!((range.min, range.max), (1, 18001));
+    }
+}
+
+#[test]
 fn vector_size_method_keeps_only_the_live_initializer() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;

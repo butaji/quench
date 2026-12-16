@@ -56,12 +56,14 @@ fn snapshot_free_lists_cover_the_reserved_extent() {
 fn empty_readers_do_not_reserve_and_address_publication_is_stable() {
     let arena = SideArena::<u64>::default();
     assert_eq!(arena.reader().run_raw(NO_PART, 0), &[]);
-    assert_eq!(arena.backing.ptr(), std::ptr::NonNull::dangling().as_ptr());
+    assert!(arena.live_base().is_null());
     let address = arena.base_ptr();
+    assert!(arena.live_base().is_null());
     let id = arena.alloc(2).unwrap();
     arena.write_fresh(id, &[17, 42]);
     assert_eq!(arena.reader().run(id, 2), &[17, 42]);
     assert_eq!(arena.base_ptr(), address);
+    assert_eq!(arena.live_base(), address);
     assert_eq!(arena.run(id, 2).as_ptr(), address.wrapping_add(1));
 }
 
@@ -75,4 +77,20 @@ fn empty_arena_image_round_trips_the_reserved_sentinel() {
         .map_image(ImagePages::copied(bytes), free.clone())
         .unwrap();
     assert_eq!(restored.alloc(1).unwrap().index, 1);
+}
+
+#[test]
+fn restore_activates_the_previously_published_range_without_an_allocation() {
+    let source = SideArena::<u16>::default();
+    let id = source.alloc(3).unwrap();
+    source.write_fresh(id, &[1, 0x100, 0xffff]);
+    let (bytes, free) = source.image();
+    let mut target = SideArena::<u16>::default();
+    let published = target.base_ptr();
+    assert!(target.live_base().is_null());
+    target
+        .map_image(ImagePages::copied(bytes), free.clone())
+        .unwrap();
+    assert_eq!(target.live_base(), published);
+    assert_eq!(target.reader().run(id, 3), &[1, 0x100, 0xffff]);
 }

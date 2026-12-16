@@ -267,9 +267,26 @@ impl Collect {
             Some(Effect::Element { base, write: Some(value), .. }) if stage.host_value(base).is_none() => {
                 self.element(stage, base, value);
             }
+            Some(Effect::EmptyRecord(site)) => self.literal(stage, at, site),
             _ => {}
         }
         Ok(())
+    }
+
+    /// A populated literal's record is made with its fields already stored: each key reserves the place its value's word
+    /// takes, as a store of that value does (`Proofs::literal_stores`). A static record keeps its fields in its image and
+    /// reserves none. A key whose value or property keeps no word is left out, so its row refuses where it reads the place.
+    fn literal(&mut self, stage: &Abstract, at: &RowAt<'_>, site: Site) {
+        let (Some(keys), Some(registers)) = (stage.private_literal(site), stage.literal_registers(site)) else { return };
+        if stage.closed() && stage.entry_edge((at.function, at.pc as u32)).is_some() {
+            return;
+        }
+        for (&key, register) in keys.iter().zip(registers) {
+            let rep = representation(stage, at.before.slots[register.index()]);
+            if let Ok(rep) = rep && stage.data_field(site, key) {
+                self.fields.push(((site, key), FieldUse::Place(rep)));
+            }
+        }
     }
 
     /// Only stores and optional reads reserve a place. Ordinary reads constrain
@@ -348,7 +365,8 @@ pub fn held_of(rep: ClosedRep) -> Option<Held> {
     match rep {
         ClosedRep::Int32 => Some(Held::Int32),
         ClosedRep::Float64 | ClosedRep::MaybeNumber => Some(Held::Float64),
-        ClosedRep::Word | ClosedRep::Optional | ClosedRep::MaybeByte => Some(Held::Word),
+        // A tagged Number keeps its `Value` word, which a `Word` place holds as a word (its reads take it as one).
+        ClosedRep::Word | ClosedRep::Optional | ClosedRep::MaybeByte | ClosedRep::Tagged => Some(Held::Word),
         ClosedRep::Byte => Some(Held::Byte),
         ClosedRep::Static => None,
     }

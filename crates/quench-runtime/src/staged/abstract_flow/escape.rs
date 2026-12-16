@@ -8,6 +8,7 @@ use crate::staged::thrown::raised;
 use crate::bitset::BitSet;
 use crate::bytecode::ControlEdge;
 use crate::compile::aot_facts::Blocks;
+use crate::staged::abstract_host::HostObject;
 
 /// What the solved effect of a call row says about the throws of the call. Every effect is classified explicitly,
 /// so a new effect cannot fall into the unresolved case by omission.
@@ -106,12 +107,33 @@ impl Flow<'_> {
         }
     }
 
-    /// The kinds a call at `pc` throws where its callee is a set of closures the solve names all of (`Effect::Callee`):
-    /// the join of the kinds of each of their bodies. Every other callee may throw any kind.
+    /// The kinds a call at `pc` throws where its callee is a host operation or a set of closures the solve names all of
+    /// (`Effect::Callee`): the operation's row throws (`host_kinds`), else the join of the kinds of each closure body.
+    /// Every other callee may throw any kind.
     fn callee_set_kinds(&self, pc: usize) -> Caught {
         match self.effect_at(pc) {
-            Some(Effect::Callee(slot)) => self.closure_kinds(slot).unwrap_or(Caught::ALL),
+            Some(Effect::Callee(slot)) => self
+                .host_kinds(slot)
+                .or_else(|| self.closure_kinds(slot))
+                .unwrap_or(Caught::ALL),
             _ => Caught::ALL,
+        }
+    }
+
+    /// The kinds a call of `slot` throws where the solve names it a host operation (`host_value`): what its row throws
+    /// (`HostRow::throws`). `None` for any other host value, or for a value the solve does not name.
+    fn host_kinds(&self, slot: Slot) -> Option<Caught> {
+        let stage = self.stage.borrow();
+        match stage.host_value(slot)? {
+            HostObject::Operation(_, row) => Some(row.throws()),
+            HostObject::Globals
+            | HostObject::Library(_)
+            | HostObject::Console
+            | HostObject::ConsoleLog
+            | HostObject::Process
+            | HostObject::Arguments
+            | HostObject::ArgumentSlice { .. }
+            | HostObject::ScriptArguments => None,
         }
     }
 

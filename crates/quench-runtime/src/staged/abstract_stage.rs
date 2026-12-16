@@ -70,6 +70,8 @@ pub struct Abstract {
     /// read of a name neither the program nor the host binds raises.
     pub(super) host_names: Option<Vec<Box<str>>>,
     pub(super) scalar_calls: bool,
+    /// Whether the program has a Lua-exact Number row (`proofs::tagged_number`).
+    exact_numbers: bool,
     pub(super) bare: Option<super::abstract_host::Bare>,
     /// Whether the stage is an open-world solve (`Abstract::open`): its program is not the whole world, so no
     /// entry edge proves a record is made once per run, and unknown code reaches what it hands out.
@@ -155,11 +157,13 @@ impl Abstract {
     #[cold]
     pub fn bind_program(&mut self, set: &super::program_set::ProgramSet<'_>) {
         self.scalar_calls = false;
+        self.exact_numbers = super::proofs::uses_exact_numbers(set);
         self.bind_globals(set);
         self.bindings = super::abstract_bindings::Bindings::of(set);
         self.objects = super::abstract_objects::Objects::of(set);
     }
 
+    pub fn exact_numbers(&self) -> bool { self.exact_numbers }
     /// Whether a step the stage does not run may have written any heap record.
     pub(super) fn escaped(&self) -> bool {
         self.escaped != Escape::None
