@@ -447,3 +447,35 @@ fn direct_xor_keeps_the_predicate_call_and_rejects_changed_comparisons() {
         check(solve_js(&changed).1[1].as_ref().unwrap(), 0);
     }
 }
+
+#[test]
+fn shifted_xor_requires_exact_inputs_and_a_private_bound() {
+    use super::super::{Effect, Solved, effects};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/constant.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/constant.js");
+    let aligned = |body: &Solved| effects(body).filter(|row| matches!(row, Effect::Align(_))).count();
+    let count_lua = |source: &str| aligned(project(source)[0].as_ref().unwrap());
+    let count_js = |source: &str| {
+        let module = quench_runtime::Engine::specialize_module(source, "offset.mjs").unwrap();
+        aligned(solve_js_body(&module, 0)[0].as_ref().unwrap())
+    };
+    assert_eq!(count_lua(lua), 2);
+    assert_eq!(count_js(js), 2);
+    assert_eq!(aligned(solve_js(js).1[1].as_ref().unwrap()), 2);
+    for (from, to) in [
+        ("i + offset", "i - offset"),
+        ("i + offset", "i + i"),
+        ("value < limit", "value <= limit"),
+        (" 5 ", " 1.5 "),
+        (" 5 ", " 2147483647 "),
+    ] {
+        assert_eq!(count_lua(&lua.replace(from, to)), 0, "{to}");
+        assert_eq!(count_js(&js.replace(from, to)), 0, "{to}");
+    }
+    // Reading the original input is safe. Reusing its temporary first
+    // forces the condition to observe the private copy instead.
+    assert_eq!(count_js(&js.replace("process.argv[3]", "n")), 2);
+    let observed = js.replace("const offset = process.argv[3]", "const other = process.argv[3]; const offset = n");
+    assert_eq!(count_js(&observed), 0);
+    assert_eq!(count_js(&js.replace("console.log(total)", "console.log(total + n)")), 0);
+}

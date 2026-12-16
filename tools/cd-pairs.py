@@ -124,13 +124,19 @@ def verify_guard_bounds(q, work, images, stem):
     """Cross the inclusive loop bound and strict guard in both orders."""
     for n, low, high, seed in ((7, 0, 1, -17), (8, 3, 4, 7), (9, 9, 10, -17),
                                (10, 11, 12, 0), (11, 7, 8, 29), (16, 15, 16, 0),
-                               (65, 5, 62, -23), (32, 4, 48, 13)):
+                               (65, 5, 62, -23), (32, 4, 48, 13),
+                               (12, 7, 7, 3), (13, 8, 7, 5)):
         directory = work / f"{stem}-{n}"
         directory.mkdir()
         for lang in images:
             name = f"{stem}.{lang}"
             source = (FIXTURES / name).read_text()
             text = source.replace("2000000", str(n)).replace("999998", str(low)).replace("1000003", str(high))
+            if stem == "constant":
+                # test(i + offset) with a captured high has strict bound high - offset.
+                offset = high - low
+                text = text.replace("? 5 : 0", f"? ({offset}) : 0")
+                text = text.replace("and 5 or 0", f"and ({offset}) or 0")
             text = text.replace("total = 0", f"total = {seed}").replace("total=0", f"total={seed}")
             (directory / name).write_text(text)
             image = directory / f"{stem}-{lang}"
@@ -175,7 +181,7 @@ def verify(q, stem, images, work, full, modes):
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
     if stem == "xor":
         verify_xor_remainders(q, work, images)
-    if stem in ("guard", "field", "direct"):
+    if stem in ("guard", "field", "direct", "constant"):
         verify_guard_bounds(q, work, images, stem)
     return failures
 
