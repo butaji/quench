@@ -9,6 +9,7 @@ pub(super) fn compile_shards(
     jobs: &mut [Shard],
     (arch, read): StencilTarget,
     aliases: &Aliases,
+    keep: &mut Retained,
 ) -> (Rows, Counts) {
     // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
@@ -18,11 +19,14 @@ pub(super) fn compile_shards(
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
     let order = compile_order(jobs);
-    let built = compile_in_workers(jobs, &order, parallelism, arch, read);
+    let (mut resolved, built) = compile_in_workers(jobs, &order, parallelism, arch, read);
     // Every shard is checked before the build fails, so one run names every row that breaks a check.
     assert_rows_pass();
     if let Some(plan) = pending {
-        plan.publish(jobs);
+        plan.publish(jobs[0].stem.parent().expect("OUT_DIR"), &mut resolved);
+    }
+    for stamp in resolved {
+        stamp.retain(keep);
     }
     let mut counts = total_counts(&built);
     let extra = aliases.expand(&built, arch, &mut counts);
@@ -34,13 +38,13 @@ pub(super) fn compile_shards(
 
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
 /// as `read` decodes them, and returns every worker's rows and counts.
-fn compile_in_workers(
-    jobs: &[Shard],
+fn compile_in_workers<'a>(
+    jobs: &'a [Shard],
     order: &[usize],
     parallelism: usize,
     arch: Arch,
     read: RowReader,
-) -> Vec<(Rows, Counts)> {
+) -> (Vec<Resolved<'a>>, Vec<(Rows, Counts)>) {
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {
         let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
@@ -51,8 +55,11 @@ fn compile_in_workers(
                         let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
                             return done;
                         };
-                        let object = fs::read(compile(&jobs[shard], shard)).unwrap();
-                        done.push(stencil_rows(arch, shards::unpack(&object).flat_map(read)));
+                        let job = &jobs[shard];
+                        let stamp = job.resolve(shard);
+                        let object = fs::read(compile(job, &stamp)).unwrap();
+                        let rows = stencil_rows(arch, shards::unpack(&object).flat_map(read));
+                        done.push((stamp, rows));
                     }
                 })
             })
@@ -60,7 +67,7 @@ fn compile_in_workers(
         workers
             .into_iter()
             .flat_map(|worker| worker.join().expect("a shard worker"))
-            .collect()
+            .unzip()
     })
 }
 
@@ -115,10 +122,11 @@ fn total_counts(built: &[(Rows, Counts)]) -> Counts {
 ///
 /// Every compile holds `MEMORY` for reading. A rustc the kernel killed (out of memory beside the other shards) is
 /// run once more holding it for writing, alone, once the shards in flight are done.
-pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
-    let key = job.key(shard);
+fn compile(job: &Shard, stamp: &Resolved) -> PathBuf {
+    let shard = stamp.index;
+    let key = &stamp.key;
     let out = job.stem.parent().expect("OUT_DIR");
-    let object = object(out, &key);
+    let object = object(out, key);
     if object.is_file() {
         return object;
     }
