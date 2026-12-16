@@ -121,8 +121,7 @@ pub fn note_retired() -> bool {
 pub fn direct_operation(
     instruction: quench_runtime::bytecode::WideInstruction,
 ) -> Option<quench_runtime::staged::Operation<(), ()>> {
-    quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)
-        .filter(|operation| operation.direct_helper())
+    quench_runtime::staged::meaning::decoded(instruction).filter(|operation| operation.direct_helper())
 }
 
 /// Array literal effects shared by the lane and the packed native helper.

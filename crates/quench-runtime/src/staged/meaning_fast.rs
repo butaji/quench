@@ -3,14 +3,9 @@
 //! the shared staged semantics) or a catalog trait, never the opcode's name.
 
 use super::protocol_values::ValueStep;
-use super::{Comparison, DecodeContext, Operation, Protocol};
+use super::meaning::decoded;
+use super::{Comparison, Operation, Protocol};
 use crate::bytecode::{Atom, FieldBase, FieldLookup, Operand, Register, WideInstruction};
-
-/// The staged operation of `instruction`, with no constants or sites resolved (`Operation::decode`).
-#[inline(always)]
-fn decoded(instruction: WideInstruction) -> Option<Operation<(), ()>> {
-    Operation::decode(instruction, DecodeContext::EMPTY)
-}
 
 /// The register an iterator result check reads (`RequireIteratorResult`, its second operand).
 #[inline(always)]
