@@ -1,6 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 use quench_temporal::RoundingMode;
+use crate::temporal_date_arithmetic::{DURATION_DAYS_FIELD, balance_time};
 
 use quench_runtime::units::{
     NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND,
@@ -115,21 +116,18 @@ fn increment_limit(unit: &str) -> i128 {
 }
 
 fn decompose(
-    mut delta: i128,
+    delta: i128,
     smallest: (&str, i128, usize),
     largest: (&str, i128, usize),
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
     let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-    for (_, scale, index) in UNITS
-        .iter()
-        .copied()
-        .filter(|unit| unit.1 <= largest.1 && unit.1 >= smallest.1)
-    {
-        fields[index] = (delta / scale) as f64;
-        delta %= scale;
-        if scale == smallest.1 {
-            break;
-        }
+    let balanced = balance_time(
+        delta,
+        largest.2 - DURATION_DAYS_FIELD,
+        smallest.2 - DURATION_DAYS_FIELD,
+    );
+    for (slot, value) in fields[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+        *slot = value as f64;
     }
     fields
 }

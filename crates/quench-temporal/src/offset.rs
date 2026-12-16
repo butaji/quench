@@ -1,3 +1,4 @@
+use crate::all_digits;
 use std::ops::Range;
 
 const OFFSET_HOUR_DIGITS: usize = 2;
@@ -185,10 +186,6 @@ fn valid_fraction(fraction: &str) -> bool {
 fn split_fraction(text: &str) -> (&str, Option<&str>) {
     text.split_once(['.', ','])
         .map_or((text, None), |(whole, fraction)| (whole, Some(fraction)))
-}
-
-fn all_digits(text: &str) -> bool {
-    text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn valid_hour_minute(hour: &str, minute: &str) -> bool {

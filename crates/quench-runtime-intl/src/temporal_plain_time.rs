@@ -2,8 +2,7 @@ use quench_temporal::Arithmetic;
 use crate::intl_prelude::*;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_date_arithmetic::{
-    DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, NANOS_PER_DAY, TIME_UNIT_NANOSECOND_SCALES,
-    join_time_nanos, split_time_nanos,
+    DURATION_DAYS_FIELD, NANOS_PER_DAY, duration_nanos_from, join_time_nanos, split_time_nanos,
 };
 
 mod difference;
@@ -44,9 +43,9 @@ const PLAIN_TIME_WITH_FIELDS: [(&str, i32); 6] = [
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
 pub(crate) const SECONDS_PER_MINUTE: i128 = 60;
-const HOUR_UNIT: usize = 0;
-const MINUTE_UNIT: usize = 1;
-const SECOND_UNIT: usize = 2;
+const HOUR_UNIT: usize = 1;
+const MINUTE_UNIT: usize = 2;
+const SECOND_UNIT: usize = 3;
 
 #[quench_macros::ext(TemporalPlainTimeVm)]
 impl Vm {
@@ -136,12 +135,7 @@ impl Vm {
         let duration = self.duration_record(p, argument_at(args, 0))?;
         self.validate_duration_fields(p, &duration)?;
         let direction = operation.sign();
-        let duration_nanoseconds = duration[DURATION_DAYS_FIELD] as i128 * NANOS_PER_DAY
-            + duration[DURATION_HOURS_FIELD..]
-                .iter()
-                .zip(TIME_UNIT_NANOSECOND_SCALES)
-                .map(|(value, scale)| *value as i128 * scale)
-                .sum::<i128>();
+        let duration_nanoseconds = duration_nanos_from(&duration, DURATION_DAYS_FIELD);
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let total =
             (join_time_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);

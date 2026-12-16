@@ -281,8 +281,8 @@ impl Vm {
                 let right = self.relative_duration_nanoseconds(p, date, right)?;
                 left.cmp(&right)
             } else {
-                self.duration_time_nanos(left)
-                    .cmp(&self.duration_time_nanos(right))
+                duration_nanos_from(left, DURATION_DAYS_FIELD)
+                    .cmp(&duration_nanos_from(right, DURATION_DAYS_FIELD))
             },
         )
     }

@@ -142,6 +142,16 @@ pub fn add_iso_date(
     civil_from_days(days_from_civil(IsoDate { year, month, day }).checked_add(days)?)
 }
 
+/// Whether `text` is made only of ASCII decimal digits (vacuously true when empty).
+pub fn all_digits(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Whether `text` is exactly `width` ASCII decimal digits.
+pub fn fixed_digits(text: &str, width: usize) -> bool {
+    text.len() == width && all_digits(text)
+}
+
 pub fn days_from_civil(date: IsoDate) -> i64 {
     let month = i64::from(date.month);
     let year = i64::from(date.year) - i64::from(month <= FEBRUARY);

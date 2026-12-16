@@ -9,7 +9,9 @@ pub(super) const DURATION_HOURS_FIELD: usize = 4;
 pub(super) const DURATION_RECORD_FIELDS: usize = 10;
 pub(super) use quench_runtime::units::DAYS_PER_WEEK;
 pub(super) const NANOS_PER_DAY: i128 = 86_400_000_000_000;
-pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
+/// Nanoseconds in one unit of each time field, from days (index 0) down to nanoseconds.
+pub(crate) const TIME_NANOSECOND_SCALES: [i128; 7] = [
+    86_400_000_000_000,
     3_600_000_000_000,
     60_000_000_000,
     1_000_000_000,
@@ -18,21 +20,44 @@ pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
     1,
 ];
 
-/// The six time fields of nanoseconds since midnight, largest unit first.
-pub(super) fn split_time_nanos(nanoseconds: i128) -> [i128; 6] {
-    let mut time = [0_i128; TIME_UNIT_NANOSECOND_SCALES.len()];
-    let mut remainder = nanoseconds;
-    for (slot, scale) in time.iter_mut().zip(TIME_UNIT_NANOSECOND_SCALES) {
-        *slot = remainder / scale;
-        remainder %= scale;
+/// Balances `nanos` into the time fields `first..=last` (indices into `TIME_NANOSECOND_SCALES`),
+/// largest first. The first field absorbs everything above its unit; fields outside the range are
+/// zero. Truncates toward zero, so every field carries the sign of `nanos`.
+pub(crate) fn balance_time(nanos: i128, first: usize, last: usize) -> [i128; 7] {
+    let mut fields = [0; 7];
+    let mut remainder = nanos;
+    for index in first..=last {
+        fields[index] = remainder / TIME_NANOSECOND_SCALES[index];
+        remainder %= TIME_NANOSECOND_SCALES[index];
     }
+    fields
+}
+
+/// Rounds `nanos` to a multiple of `quantum`, then balances it into the fields `first..=last`.
+pub(crate) fn round_then_balance(
+    nanos: i128,
+    quantum: i128,
+    mode: quench_temporal::RoundingMode,
+    first: usize,
+    last: usize,
+) -> [i128; 7] {
+    balance_time(
+        quench_temporal::round_temporal_nanoseconds(nanos, quantum, mode) * quantum,
+        first,
+        last,
+    )
+}
+
+/// The hour-through-nanosecond fields of nanoseconds since midnight, largest first.
+pub(super) fn split_time_nanos(nanoseconds: i128) -> [i128; 6] {
+    let [_, time @ ..] = balance_time(nanoseconds, 1, 6);
     time
 }
 
-/// The nanoseconds since midnight of six time fields, largest unit first.
+/// The nanoseconds since midnight of six time fields, largest first.
 pub(super) fn join_time_nanos<T: Copy + Into<i128>>(time: [T; 6]) -> i128 {
     time.into_iter()
-        .zip(TIME_UNIT_NANOSECOND_SCALES)
+        .zip(&TIME_NANOSECOND_SCALES[1..])
         .map(|(value, scale)| {
             let value: i128 = value.into();
             value * scale
@@ -40,13 +65,14 @@ pub(super) fn join_time_nanos<T: Copy + Into<i128>>(time: [T; 6]) -> i128 {
         .sum()
 }
 
-/// The sub-day part of a duration record (hours through nanoseconds), in nanoseconds.
-fn subday_nanos(duration: &[f64; 10]) -> i128 {
-    duration[DURATION_HOURS_FIELD..]
+/// The nanoseconds of the duration fields from `first` (a `DURATION_*_FIELD` index) through
+/// nanoseconds, each scaled by its unit.
+pub(crate) fn duration_nanos_from(fields: &[f64; 10], first: usize) -> i128 {
+    fields[first..]
         .iter()
-        .zip(TIME_UNIT_NANOSECOND_SCALES)
+        .zip(&TIME_NANOSECOND_SCALES[first - DURATION_DAYS_FIELD..])
         .map(|(value, scale)| *value as i128 * scale)
-        .sum::<i128>()
+        .sum()
 }
 
 #[quench_macros::ext(TemporalDateArithmeticVm)]
@@ -85,7 +111,8 @@ impl Vm {
         let overflow = self.plain_date_overflow(p, overflow)?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, this)?;
         let days = i64::try_from(
-            duration[DURATION_DAYS_FIELD] as i128 + subday_nanos(&duration) / NANOS_PER_DAY,
+            duration[DURATION_DAYS_FIELD] as i128
+                + duration_nanos_from(&duration, DURATION_HOURS_FIELD) / NANOS_PER_DAY,
         )
         .map_err(|_| self.range_error(p, "Invalid PlainDate".into()))?;
         let result = quench_intl::calendar_date_add(

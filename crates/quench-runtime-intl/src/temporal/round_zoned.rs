@@ -315,7 +315,7 @@ impl Vm {
 /// The length of the smallest unit a zoned rounding balances in, before the increment.
 fn rounding_unit_quantum(smallest: usize) -> i128 {
     if smallest < DURATION_HOURS_FIELD {
-        DURATION_TIME_NANOSECOND_SCALES[DURATION_TIME_NANOSECOND_SCALES.len() - 1]
+        TIME_NANOSECOND_SCALES[TIME_NANOSECOND_SCALES.len() - 1]
     } else {
         duration_round_unit_nanoseconds(smallest)
     }

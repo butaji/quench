@@ -1,7 +1,8 @@
 use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::temporal_date_arithmetic::{
-    DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES, join_time_nanos,
+    DURATION_DAYS_FIELD, DURATION_RECORD_FIELDS, TIME_NANOSECOND_SCALES, balance_time,
+    join_time_nanos,
 };
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 
@@ -78,7 +79,7 @@ impl Vm {
         largest_scale: i128,
         smallest_scale: i128,
     ) -> Result<[f64; DURATION_RECORD_FIELDS], JsError> {
-        let units = TIME_UNIT_NANOSECOND_SCALES;
+        let units = TIME_NANOSECOND_SCALES;
         let largest_index = units
             .iter()
             .position(|scale| *scale == largest_scale)
@@ -88,15 +89,9 @@ impl Vm {
             .position(|scale| *scale == smallest_scale)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?;
         let mut duration = [0.0; DURATION_RECORD_FIELDS];
-        let mut remainder = rounded;
-        for (index, scale) in units
-            .into_iter()
-            .enumerate()
-            .skip(largest_index)
-            .take(smallest_index - largest_index + 1)
-        {
-            duration[DURATION_HOURS_FIELD + index] = (remainder / scale) as f64;
-            remainder %= scale;
+        let balanced = balance_time(rounded, largest_index, smallest_index);
+        for (slot, value) in duration[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+            *slot = value as f64;
         }
         Ok(duration)
     }
