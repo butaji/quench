@@ -31,23 +31,22 @@ impl Vm {
         let function_code = program.function(function as usize);
         let interprets = self.execution.interprets();
         let admitted = lane && self.admits_in_lane(program_id, program);
+        // A script lane can borrow the expansion of this interpreted entry.
+        // Wasm decides first whether it will run entirely from lane records.
+        let wasm = program.kind == crate::bytecode::ProgramKind::Wasm;
+        let mut decoded = if interprets && !wasm {
+            function_code.interpreter_entry()
+        } else {
+            None
+        };
         let view = if admitted {
             self.entry_lane_view(program_id, function)
         } else {
             std::ptr::null()
         };
-        // Native transitions read only boundary metadata from packed code;
-        // they must not warm or allocate an interpreter dispatch expansion.
-        // A Wasm function its lane runs leaves the lane only at a rare operator: the general
-        // loop reads its packed code there, without a second, expanded copy.
-        let lane_runs_wasm = !view.is_null() && program.kind == crate::bytecode::ProgramKind::Wasm;
-        let decoded = if interprets && !lane_runs_wasm {
-            function_code
-                .decoded
-                .on_entry(&function_code.code, &function_code.wide)
-        } else {
-            None
-        };
+        if interprets && wasm && view.is_null() {
+            decoded = function_code.interpreter_entry();
+        }
         GeneralCodeCursor {
             program: program_id,
             function,
@@ -73,7 +72,10 @@ impl Vm {
             .saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
         let due = self
             .programs
-            .loop_back_edge_due(cursor.program, cursor.function, header as u32);
+            .loop_back_edge_due(cursor.program, TakenBackEdge {
+                function: cursor.function,
+                header: header as u32,
+            });
         if due && hot.work >= hot.due {
             cursor.back_edges = None;
             cursor.lane = self.hot_loop_lane_view(cursor.program, cursor.function);
@@ -247,8 +249,7 @@ impl Vm {
             decoded: if !view.is_null() && p.kind == crate::bytecode::ProgramKind::Wasm {
                 std::ptr::null()
             } else {
-                body.decoded
-                    .on_entry(&body.code, &body.wide)
+                body.interpreter_entry()
                     .map_or(std::ptr::null(), <[WideInstruction]>::as_ptr)
             },
             lane: view,

@@ -220,7 +220,7 @@ pub(crate) fn main() {
 }
 
 fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
-    let (linked, plans) = plan_shards(out, arch);
+    let (linked, plans, aliases) = plan_shards(out, arch);
     let variants = variants_for(arch, out);
     let built: Vec<_> = variants
         .iter()
@@ -230,7 +230,7 @@ fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
                 .enumerate()
                 .map(|(index, plan)| shard_job(out, index, plan, cpu, linked.for_family(plan.needs.family)))
                 .collect();
-            (name, compile_shards(&mut jobs, (arch, read)))
+            (name, compile_shards(&mut jobs, (arch, read), &aliases))
         })
         .collect();
     check_wasm_routines(&built);
@@ -278,8 +278,9 @@ fn project_shards(
     out: &Path,
     parts: &[Part<'_>],
     inputs: &BTreeMap<Family, cache::Inputs>,
-) -> Vec<ShardPlan> {
+) -> (Vec<ShardPlan>, Aliases) {
     use std::fmt::Write;
+    let mut aliases = Aliases::default();
     let mut plans = Vec::with_capacity(parts.len());
     let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
@@ -288,7 +289,7 @@ fn project_shards(
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
             let mut source = quench_stencil_key::RowSource(&mut rows);
             for member in *members {
-                member.body.emit(&mut source);
+                member.body.emit(&mut source, &mut aliases);
             }
             rows.push_str("}\n");
         }
@@ -305,12 +306,12 @@ fn project_shards(
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
-    plans
+    (plans, aliases)
 }
 
 /// Finish the CPU-independent work and release the row catalog and source
 /// buffers before any LLVM workers start.
-fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
+fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>, Aliases) {
     let mut files = cache::Sources::load(out);
     operations::write(out, &mut files);
     let (listed, _) = supernodes::load(manifest_dir());
@@ -322,8 +323,8 @@ fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
     files.save(out);
-    let plans = project_shards(out, &parts, &inputs);
-    (linked, plans)
+    let (plans, aliases) = project_shards(out, &parts, &inputs);
+    (linked, plans, aliases)
 }
 
 /// Cargo watches the union. Each family hashes just its dependencies.
@@ -403,6 +404,7 @@ type Rows = Vec<(String, TableRow)>;
 
 /// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
 /// (offset, class, index, addend).
+#[derive(Clone)]
 struct TableRow {
     code: Vec<u8>,
     hot_len: usize,

@@ -161,6 +161,15 @@ pub(super) fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const 
         let Some(expected) = frame.constant_operand(constant).and_then(nullish_of) else {
             continue;
         };
+        // A frame can prove an ordinary object distinct from absence even
+        // when its abstract word has no tag. A tagged test would lose that
+        // distinction. Leave nullable operands to the edge refinement below.
+        #[cfg(not(stencil_build))]
+        if !STRICT && known.is_subtype(Type::language(ValueType::Object))
+            && let Some(PairFact::Absent) = frame.static_operands(stage, [left, right])
+        {
+            return statically_equal::<S, F, STRICT, NEGATED>(stage, frame, [left, right], PairFact::Absent);
+        }
         return decide::<S, F, STRICT, NEGATED>(stage, frame, register, Some(known), expected, negate);
     }
     None

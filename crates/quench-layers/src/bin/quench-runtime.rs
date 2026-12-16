@@ -95,7 +95,7 @@ fn run() -> Result<(), String> {
     let program = if generic {
         Engine::specialize_unspecialized(&source, &name)
     } else {
-        Engine::specialize(&source, &name)
+        Engine::specialize_entry_script(&source, &name)
     }
     .map_err(|errors| format!("{errors:?}"))?;
     runtime

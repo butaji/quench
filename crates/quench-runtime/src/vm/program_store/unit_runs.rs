@@ -1,7 +1,7 @@
 //! ProgramStore: `runs(u)`, the one edge fact the tiers decide from.
 //!
 //! Each program keeps one column of run counts, indexed by unit (a function's index), and a
-//! second one of loop back edges, indexed by the loop's dense index in `loop_heads`. Counting
+//! sparse one keyed by the loop headers actually reached by a back edge. Counting
 //! happens at the edges that make a run: a function's activation (general or lane-resolved) and a
 //! loop's view-less back edge. The tiers read the columns through `Vm::runs` and `promotion_due`;
 //! no tier keeps a count of its own.
@@ -20,25 +20,6 @@ fn bump(runs: &Cell<u32>) -> u32 {
 /// A fresh run-count column of `len` units, all zero.
 pub(super) fn unit_run_counts(len: usize) -> Vec<Cell<u32>> {
     vec![Cell::new(0); len]
-}
-
-/// The loops of `residual` as sorted (function, header pc) keys: a loop's dense index is its
-/// position here, and `loop_runs` is parallel to it.
-pub(super) fn loop_heads(residual: &Residual) -> Box<[(u32, u32)]> {
-    let mut heads: Vec<(u32, u32)> = (0u32..)
-        .map_while(|function| {
-            residual
-                .function_get(function as usize)
-                .map(|code| (function, code))
-        })
-        .flat_map(|(function, code)| {
-            code.back_edges()
-                .map(move |(_, header)| (function, header as u32))
-        })
-        .collect();
-    heads.sort_unstable();
-    heads.dedup();
-    heads.into_boxed_slice()
 }
 
 impl ProgramStore {
@@ -70,20 +51,13 @@ impl ProgramStore {
         }
     }
 
-    /// Counts one back edge of the loop headed at `header` in `function` of program `id`, and
-    /// whether the loop's back edges are now due to derive its function's lane view. A loop the
-    /// program does not hold is never due.
-    pub(crate) fn loop_back_edge_due(&self, id: ProgramId, function: u32, header: u32) -> bool {
+    /// Only the interpreter's taken-jump edge can issue a counter key. No
+    /// function needs to be loaded to enumerate possible loop headers.
+    pub(in crate::vm) fn loop_back_edge_due(&self, id: ProgramId, edge: TakenBackEdge) -> bool {
         let Some(entry) = self.entry(id) else {
             return false;
         };
-        let Ok(index) = entry.loop_heads.binary_search(&(function, header)) else {
-            return false;
-        };
-        let Some(runs) = entry.loop_runs.get(index) else {
-            return false;
-        };
-        let runs = bump(runs);
+        let runs = bump(entry.loop_runs.borrow_mut().entry(edge).or_default());
         promotion_due(runs, Unit::Loop, Depth::Interpreter, Depth::Lane, self.tiers())
     }
 }

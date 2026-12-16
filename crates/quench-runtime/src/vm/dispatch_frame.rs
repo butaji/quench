@@ -25,6 +25,14 @@ pub struct GeneralCodeCursor {
     back_edges: Option<HotLoop>,
 }
 
+/// Issued only by the interpreter when a jump reaches its own or an earlier PC.
+/// All back edges to the same header in one function count toward one promotion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct TakenBackEdge {
+    function: u32,
+    header: u32,
+}
+
 /// A view-less JavaScript activation's loop work so far (`Vm::note_back_edge`). Its back edges are
 /// counted per loop in the program's `loop_runs`; the work is a budget, not a count.
 #[quench_macros::test_visible]

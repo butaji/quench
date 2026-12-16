@@ -74,8 +74,9 @@ impl Row {
         Instance { body: self, needs }
     }
 
-    pub(super) fn emit(&self, out: &mut impl Write) {
+    pub(super) fn emit(&self, out: &mut impl Write, aliases: &mut Aliases) {
         match self {
+            Self::Step(Node::Heap(code)) if aliases.bind(*code) => {}
             Self::Step(node) => stencil(out, std::slice::from_ref(node)),
             Self::Sequence(nodes) => stencil(out, nodes),
             Self::Wasm(c) => writeln!(
@@ -99,6 +100,55 @@ impl Row {
             .unwrap(),
             Self::Call(call) => call.emit(out),
         }
+    }
+}
+
+/// Both equality modes on proven Numbers reduce to the same relation. A fused
+/// step inlines that relation, a standalone step shares its checked object row.
+fn residual(code: library::HeapCode) -> library::HeapCode {
+    use library::*;
+    let (kind, entry, dst, a, b) = code;
+    let number = |p| holds_int(p) || p == IMM || (PINF..PLACE_CODE_COUNT).contains(&p);
+    let relation = match kind {
+        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
+        STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
+        _ => return code,
+    };
+    if number(a) && number(b) {
+        (relation, entry, dst, a, b)
+    } else {
+        code
+    }
+}
+
+/// Preserve the original slots for packing. Only the residual needs a wrapper.
+#[derive(Default)]
+pub(super) struct Aliases(rustc_hash::FxHashMap<String, Vec<String>>);
+
+impl Aliases {
+    fn bind(&mut self, code: library::HeapCode) -> bool {
+        let target = residual(code);
+        if target == code {
+            return false;
+        }
+        self.0.entry(library::heap_name(target)).or_default().push(library::heap_name(code));
+        true
+    }
+
+    /// Share the checked code and relocations before the usual unique-name merge.
+    pub(super) fn expand(&self, built: &[(Rows, Counts)], arch: Arch, counts: &mut Counts) -> Rows {
+        let mut aliases = Vec::new();
+        for (name, row) in built.iter().flat_map(|(rows, _)| rows) {
+            if let Some(names) = self.0.get(name) {
+                if arch == Arch::X86_64 {
+                    row.count(counts, names.len());
+                }
+                aliases.extend(names.iter().map(|alias| (alias.clone(), row.clone())));
+            }
+        }
+        let expected: usize = self.0.values().map(Vec::len).sum();
+        assert_eq!(aliases.len(), expected, "missing residual stencil");
+        aliases
     }
 }
 
@@ -129,7 +179,7 @@ impl Needs {
             _ => (HEAP_WEIGHT, UNIT_HEAP),
         };
         Self {
-            family: Family::heap(),
+            family: Family::heap(kind),
             weight,
             units,
         }
@@ -157,6 +207,9 @@ impl Node {
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
+            Self::Heap((kind, _, dst, a, b)) if Family::heap(kind).staged() => {
+                write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))")
+            }
             Self::Heap((kind, entry, dst, a, b)) => {
                 write!(
                     out,
@@ -173,7 +226,10 @@ fn stencil(out: &mut impl Write, nodes: &[Node]) {
     supernode_rules::write_name(out, nodes);
     out.write_str(", s").unwrap();
     for node in nodes {
-        node.emit(out);
+        match *node {
+            Node::Heap(code) if nodes.len() > 1 => Node::Heap(residual(code)).emit(out),
+            step => step.emit(out),
+        }
     }
     out.write_str(");\n").unwrap();
 }
@@ -215,12 +271,19 @@ fn fusion_and_packing_require_the_same_sources() {
     let code = library::library()[0];
     let numeric = Family::number(code.0);
     let number = Node::Number(code);
-    let heap = Node::Heap(library::heap_library()[0]);
+    use library::{FIELD_ROW, MEM, STAGED_FIRST};
+    let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
+    let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
+    let fields = Family::heap(FIELD_ROW);
+    let values = Family::heap(STAGED_FIRST);
     for (pair, required) in [
         ([number, number], numeric),
-        ([number, heap], numeric.join(Family::heap())),
-        ([heap, number], numeric.join(Family::heap())),
-        ([heap, heap], Family::heap()),
+        ([number, heap], numeric.join(fields)),
+        ([heap, number], numeric.join(fields)),
+        ([heap, heap], fields),
+        ([staged, staged], values),
+        ([heap, staged], fields.join(values)),
+        ([staged, number], numeric.join(values)),
     ] {
         let fused = Row::Sequence(pair).bind();
         assert_eq!(fused.needs.family, required);
@@ -229,5 +292,26 @@ fn fusion_and_packing_require_the_same_sources() {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0].needs.family, Family::Fixed);
         assert_eq!(parts[1].needs, fused.needs);
+    }
+}
+
+#[test]
+fn equality_residuals_are_closed_and_require_two_numbers() {
+    use library::*;
+    let catalog: std::collections::BTreeSet<_> = heap_library().into_iter().collect();
+    for &code @ (kind, entry, dst, a, b) in &catalog {
+        let target = residual(code);
+        assert!(catalog.contains(&target));
+        assert_eq!(residual(target), target);
+        let relation = match kind {
+            STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
+            STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
+            _ => kind,
+        };
+        if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
+            assert_eq!(target, code);
+        } else {
+            assert_eq!(target, (relation, entry, dst, a, b));
+        }
     }
 }

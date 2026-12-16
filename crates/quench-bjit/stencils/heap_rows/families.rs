@@ -4,7 +4,6 @@ use super::*;
 
 /// The module that runs a row kind: each family's rows keep their meaning in the module that owns it.
 pub(super) enum Family {
-    Staged,
     Environment,
     Site,
     Key,
@@ -16,12 +15,10 @@ pub(super) enum Family {
     Element,
 }
 
-/// The family of row `kind`: the staged codes first, then the rows of the object model's environment and sites, and the
+/// The family of row `kind`: the rows of the object model's environment and sites, and the
 /// rest by `keyed_family`. The families are disjoint, so the order only decides which test runs first.
 pub(super) const fn family(kind: u8) -> Family {
-    if matches!(kind, STAGED_FIRST..=STAGED_LAST) {
-        Family::Staged
-    } else if matches!(
+    if matches!(
         kind,
         CAPTURE_ROW
             | CAPTURE_SET_ROW

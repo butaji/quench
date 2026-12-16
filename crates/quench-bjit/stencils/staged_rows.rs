@@ -10,20 +10,17 @@
 //! guest call or a host callout (`Throw`, `Return`, `Await`, `Yield`, `Allocate`, ...): it writes
 //! nothing and leaves the registers as they came, as the call rows' exit does (`call_rows.rs`).
 //!
-//! The rows are heap rows: `row_catalog.rs` names their places (entry false), `build.rs` instantiates each as
-//! a `stencil_row!`, and `heap_rows::run` routes the `STAGED_FIRST..=STAGED_LAST` codes (`codes.rs`) to `run` below, a hit
-//! hopping past the helper step the planner lays behind the row. `staged_row!` is unused: it would define a second symbol
-//! for a row `heap_name` already names.
+//! The generator projects staged heap codes directly to `run` and hops past the helper
+//! step on a hit. They retain their original heap names and operand layout.
 
 use std::marker::PhantomData;
 use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
-    STAGED_RELVAL_EQ, STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
+    STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
     STAGED_VOID, any_double,
 };
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, rep_of};
-use crate::typed_ir::Rep;
+use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step};
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
     step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,
@@ -140,26 +137,11 @@ pub(crate) fn void_row(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
-const fn numeric_place(place: u8) -> bool {
-    matches!(rep_of(place), Rep::Int32 | Rep::Float64)
-}
-
 /// The value-form equality of the two operands, negated where `NEGATED`: the Boolean where the
 /// two words decide it (`generic::decide`); any other pair (a string, a BigInt, an object) leaves for the VM.
 /// The destination is a frame slot.
 #[inline(always)]
-fn equality_row<const STRICT: bool, const NEGATED: bool, const D: u8, const A: u8, const B: u8>(
-    s: S,
-) -> Out {
-    let mut frame = Places::new::<D, A, B>(s);
-    // With two proven Numbers, loose and strict equality have the same semantics.
-    if const { numeric_place(A) && numeric_place(B) } {
-        return if NEGATED {
-            relation_value_row::<STAGED_RELVAL_NE, D, A, B>(frame)
-        } else {
-            relation_value_row::<STAGED_RELVAL_EQ, D, A, B>(frame)
-        };
-    }
+pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: Places) -> Out {
     let done = matches!(
         step_equality_of::<op_kind::kind_types::Equality_, STRICT, NEGATED, _, _>(
             &mut Concrete::from_hole(0),
@@ -196,13 +178,13 @@ fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out
     } else if const { KIND == STAGED_VOID } {
         void_row(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_LOOSE_EQ } {
-        equality_row::<false, false, D, A, B>(s)
+        equality_row::<false, false>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_LOOSE_NE } {
-        equality_row::<false, true, D, A, B>(s)
+        equality_row::<false, true>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_STRICT_EQ } {
-        equality_row::<true, false, D, A, B>(s)
+        equality_row::<true, false>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_STRICT_NE } {
-        equality_row::<true, true, D, A, B>(s)
+        equality_row::<true, true>(Places::new::<D, A, B>(s))
     } else {
         exit_here(s)
     }

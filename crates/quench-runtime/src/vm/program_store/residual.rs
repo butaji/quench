@@ -48,7 +48,6 @@ impl Block for DecodedResidual {
             program.cache_site_counts(),
             sites
         );
-        program.prime_loop_decoding();
         Ok(Rc::new(program))
     }
 }

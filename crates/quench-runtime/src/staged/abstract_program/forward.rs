@@ -19,6 +19,11 @@ struct Write {
 
 type Op = Operation<(), ()>;
 
+enum Consumer {
+    Read(usize),
+    ReusedKey { load: usize, read: usize },
+}
+
 impl Write {
     fn at(stage: &Abstract, body: &Solved, pc: usize, op: Op) -> Option<Self> {
         let row = body.before[pc].as_ref()?;
@@ -32,9 +37,20 @@ impl Write {
         let site = views::single(stage, base)?;
         let value = row.slots[source.index()];
         let rep = rep_of_slot(stage, value).ok()??;
-        if !stage.typed_table(site)
-            || stage.objects.released.contains(site as usize)
-            || stage.objects.links.contains_key(&site)
+        if !stage.typed_table(site) || stage.objects.links.contains_key(&site) {
+            // An own numeric field shadows an index redirect. Do not
+            // generalize that fact to missing keys or computed stores.
+            if !matches!(op, Op::SetField { .. })
+                || !stage.private_fields(site)?.contains(&atom)
+                || !stage.objects.definite.contains(&(site, atom))
+            {
+                return None;
+            }
+            if stage.typed_table(site) {
+                super::reaching::Store::private_field(stage, site, atom)?;
+            }
+        }
+        if stage.objects.released.contains(site as usize)
             || !stage.data_field(site, atom)
             || !matches!(rep, ClosedRep::Byte | ClosedRep::Int32 | ClosedRep::Float64)
         {
@@ -65,19 +81,32 @@ impl Write {
     /// may disappear only if the forwarded read was its last use.
     fn consumer(
         &self,
+        stage: &Abstract,
         program: &ResidualProgram,
         context: DecodeContext<'_>,
         body: &Solved,
         source: &Body<'_>,
         pc: usize,
-    ) -> Option<(usize, Op)> {
+    ) -> Option<(Consumer, Op)> {
         let next = pc + 1;
         let ins = *source.code.get(next)?;
         if body.leaders.contains(next) || ins.returns_from_frame() {
             return None;
         }
+        // A field path must preserve both the receiver identity and
+        // the physical register containing this particular stored value.
+        if let Some((read, atom, _)) = super::reaching::Store::first_field(
+            stage, source, body, pc, self.receiver, self.site,
+        ) {
+            if atom != self.atom || source.code[next..read].iter().any(|ins|
+                ins.returns_from_frame() || ins.written_registers().any(|r| r == self.source)
+            ) {
+                return None;
+            }
+            return Some((Consumer::Read(read), Op::decode(source.code[read], context)?));
+        }
         let op = Op::decode(ins, context)?;
-        let Op::LoadConst { destination, .. } = op else { return Some((next, op)) };
+        let Op::LoadConst { destination, .. } = op else { return Some((Consumer::Read(next), op)) };
         let read = next + 1;
         if destination != self.source
             || destination == self.receiver
@@ -89,7 +118,7 @@ impl Write {
         }
         let op = Op::decode(source.code[read], context)?;
         let Op::ElementRead { key, .. } = op else { return None };
-        (key.register_index()? == destination).then_some((read, op))
+        (key.register_index()? == destination).then_some((Consumer::ReusedKey { load: next, read }, op))
     }
 }
 
@@ -113,14 +142,19 @@ pub(super) fn fields(
             let Some(write) = Op::decode(ins, context).and_then(|op| Write::at(stage, body, pc, op)) else {
                 continue;
             };
-            let Some((read, op)) = write.consumer(program, context, body, source, pc) else { continue };
+            let Some((consumer, op)) = write.consumer(stage, program, context, body, source, pc) else {
+                continue;
+            };
+            let read = match consumer {
+                Consumer::Read(read) | Consumer::ReusedKey { read, .. } => read,
+            };
             if source.code[read].returns_from_frame()
                 || write.matches(stage, body, source, read, op).is_none()
             {
                 continue;
             }
-            if read != pc + 1 {
-                body.before[pc + 1].as_mut().unwrap().effect = Some(Effect::Virtual);
+            if let Consumer::ReusedKey { load, .. } = consumer {
+                body.before[load].as_mut().unwrap().effect = Some(Effect::Virtual);
             }
             let row = body.before[read].as_mut().unwrap();
             row.slots[write.source.index()] = write.value;
