@@ -143,7 +143,7 @@ where
 /// can be a borrowed slice; the driver never allocates or copies the facts.
 // Inline before loop optimization so nested closures reduce like direct loops.
 #[inline(always)]
-fn converge<T, E>(mut state: T, mut step: impl FnMut(T) -> Result<(T, bool), E>) -> Result<T, E> {
+pub fn converge<T, E>(mut state: T, mut step: impl FnMut(T) -> Result<(T, bool), E>) -> Result<T, E> {
     loop {
         let (next, changed) = step(state)?;
         if !changed {

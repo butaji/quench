@@ -22,6 +22,10 @@ pub struct Piece {
 }
 
 impl Piece {
+    fn shifted(self, by: usize) -> Self {
+        Self { taken: self.taken.map(|index| index + by), ..self }
+    }
+
     pub fn new(stencil: &'static Stencil, hole: [u64; HOLES], taken: Option<usize>) -> Self {
         Self {
             stencil,
@@ -38,21 +42,24 @@ pub struct Fragment {
     pub pieces: Vec<Piece>,
 }
 
-impl Fragment {
-    fn one(piece: Piece) -> Self {
-        Self {
-            pieces: vec![piece],
-        }
+/// A leaf contributes one piece, so its relocation is exactly its prefix length.
+/// Result's collection uses this same fold and stops at the first refused row.
+impl FromIterator<Piece> for Fragment {
+    fn from_iter<I: IntoIterator<Item = Piece>>(rows: I) -> Self {
+        let pieces = rows.into_iter()
+            .enumerate()
+            .map(|(prefix, piece)| piece.shifted(prefix))
+            .collect();
+        Self { pieces }
     }
+}
 
+impl Fragment {
     /// `self`, then `next`: `next`'s branches move past the pieces of `self`.
     pub fn then(mut self, next: Fragment) -> Self {
         let shift = self.pieces.len();
         self.pieces
-            .extend(next.pieces.into_iter().map(|piece| Piece {
-                taken: piece.taken.map(|index| index + shift),
-                ..piece
-            }));
+            .extend(next.pieces.into_iter().map(|piece| piece.shifted(shift)));
         self
     }
 
@@ -70,65 +77,103 @@ impl Fragment {
     }
 }
 
-/// The stitch algebra over a family's planned pieces: a row names its piece by `RowRef::op`. `refused` is set by any
-/// composite form a straight line cannot place; its image is then meaningless and `place_term` refuses it.
-pub struct StencilAlgebra<'a> {
-    pub pieces: &'a [Piece],
-    refused: bool,
-}
+/// Each row names one piece. An unsupported form has no image in a straight line.
+struct StencilAlgebra<'a>(&'a [Piece]);
 
 impl Algebra for StencilAlgebra<'_> {
-    type Code = Fragment;
-    fn row(&mut self, row: RowRef) -> Fragment {
-        Fragment::one(self.pieces[usize::from(row.op)])
+    type Code = Result<Fragment, Refusal>;
+
+    fn row(&mut self, row: RowRef) -> Self::Code {
+        self.run(std::iter::once(row))
     }
-    fn id(&mut self) -> Fragment {
-        Fragment::default()
+
+    fn run(&mut self, rows: impl Iterator<Item = RowRef>) -> Self::Code {
+        rows.map(|row| self.0.get(usize::from(row.op)).copied().ok_or(Refusal::Layout))
+            .collect()
     }
-    fn seq(&mut self, first: Fragment, then: Fragment) -> Fragment {
-        first.then(then)
+
+    fn id(&mut self) -> Self::Code {
+        Ok(Fragment::default())
     }
-    fn leave(&mut self) -> Fragment {
-        Fragment::default()
+
+    fn seq(&mut self, first: Self::Code, then: Self::Code) -> Self::Code {
+        Ok(first?.then(then?))
     }
-    /// A fact test's taken arm is the line, its miss the empty `leave`. A pure test has no stencil, and a miss arm
-    /// that is code would be dropped: both are refused.
-    fn branch(&mut self, test: Test, taken: Fragment, other: Fragment) -> Fragment {
-        if matches!(test, Test::Pure) || !other.pieces.is_empty() {
-            self.refused = true;
+
+    fn leave(&mut self) -> Self::Code {
+        self.id()
+    }
+
+    /// A fact test is already proven at its edge. Its miss must be empty.
+    fn branch(&mut self, test: Test, taken: Self::Code, other: Self::Code) -> Self::Code {
+        let taken = taken?;
+        if matches!(test, Test::Pure) || !other?.pieces.is_empty() {
+            return Err(Refusal::Control);
         }
-        taken
+        Ok(taken)
     }
-    fn loop_(&mut self, _trip: Trip, body: Fragment) -> Fragment {
-        self.refused = true;
-        body
+
+    fn loop_(&mut self, _trip: Trip, _body: Self::Code) -> Self::Code {
+        Err(Refusal::Control)
     }
-    /// No callee is planned into a straight line yet.
-    fn call(&mut self, _function: FunctionId) -> Fragment {
-        self.refused = true;
-        Fragment::default()
+
+    fn call(&mut self, _function: FunctionId) -> Self::Code {
+        Err(Refusal::Control)
     }
 }
 
-/// The image of `term` over `pieces` as one straight line, or `Refusal::Control` if `term` holds a form the line
-/// cannot place (`StencilAlgebra`).
+/// Map a term through the same row fold used for straight runs.
 pub fn place_term(pieces: &[Piece], term: &Combinator) -> Result<Fragment, Refusal> {
-    let mut algebra = StencilAlgebra {
-        pieces,
-        refused: false,
-    };
-    let fragment = map(&mut algebra, term);
-    if algebra.refused {
-        return Err(Refusal::Control);
-    }
-    Ok(fragment)
+    map(&mut StencilAlgebra(pieces), term)
 }
 
 /// The fragment of `pieces` in order: piece `k` is the row `RowRef::new(k, 0)`, and the term is their sequence.
 pub fn straight(pieces: &[Piece]) -> Result<Fragment, Refusal> {
-    let rows = (0..pieces.len())
-        .map(|index| u16::try_from(index).map(|op| RowRef::new(op, 0)))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| Refusal::Layout)?;
-    place_term(pieces, &Combinator::sequence(rows.into_iter()))
+    if pieces.len() > usize::from(u16::MAX) + 1 {
+        return Err(Refusal::Layout);
+    }
+    let rows = (0..pieces.len()).map(|index| RowRef::new(index as u16, 0));
+    StencilAlgebra(pieces).run(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static EMPTY: Stencil = Stencil {
+        code: std::borrow::Cow::Borrowed(&[]),
+        relocs: Vec::new(),
+        imm32: Vec::new(),
+        tail: None,
+        hot_len: 0,
+    };
+
+    #[test]
+    fn direct_and_nested_runs_relocate_the_same_prefixes() {
+        let pieces = [
+            Piece::new(&EMPTY, [1; HOLES], Some(1)),
+            Piece::new(&EMPTY, [2; HOLES], Some(0)),
+            Piece::new(&EMPTY, [3; HOLES], None),
+        ];
+        let rows = [0, 1, 2].map(|op| RowRef::new(op, 0));
+        let nested = Combinator::Seq(
+            Box::new(Combinator::guard(5, Combinator::leaf(rows[0]))),
+            Box::new(Combinator::sequence(rows[1..].iter().copied())),
+        );
+        let stream: Fragment = pieces.into_iter().collect();
+        for block in [straight(&pieces).unwrap(), place_term(&pieces, &nested).unwrap(), stream] {
+            let actual: Vec<_> = block.rows().iter().map(|row| (row.hole[0], row.taken)).collect();
+            assert_eq!(actual, [(1, Some(1)), (2, Some(1)), (3, None)]);
+        }
+        let missing = Combinator::leaf(RowRef::new(3, 0));
+        assert!(matches!(place_term(&pieces, &missing), Err(Refusal::Layout)));
+    }
+
+    #[test]
+    fn a_refusal_does_not_request_the_next_stencil() {
+        let rows = [Ok(Piece::new(&EMPTY, [0; HOLES], None)), Err(Refusal::Layout)]
+            .into_iter()
+            .chain(std::iter::once_with(|| panic!("unreachable producer")));
+        assert!(matches!(rows.collect::<Result<Fragment, _>>(), Err(Refusal::Layout)));
+    }
 }

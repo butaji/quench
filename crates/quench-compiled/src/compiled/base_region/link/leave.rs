@@ -13,12 +13,14 @@ pub fn leave_chain(
     leave: [u64; HOLES],
 ) -> Result<Vec<u8>, Refusal> {
     let tail = Piece::new(routine(tail).map_err(|_| Refusal::Unlowered(None))?, leave, None);
-    let pieces: Vec<Piece> = spill_pieces(spills)?
-        .into_iter()
-        .chain(copy_pieces(copies)?)
-        .chain(std::iter::once(tail))
-        .collect();
-    let fragment = straight(&pieces)?;
+    let pieces = spill_pieces(spills)
+        .chain(copy_pieces(copies))
+        .chain(std::iter::once(Ok(tail)));
+    // The tail's index must still fit the shared row identifier.
+    if spills.len().saturating_add(copies.len()) > usize::from(u16::MAX) {
+        return Err(Refusal::Layout);
+    }
+    let fragment = pieces.collect::<Result<Fragment, _>>()?;
     let rows = fragment.rows();
     let mut code = vec![0u8; crate::compiled::stitcher::room(&rows)];
     let (len, _) = crate::compiled::stitcher::place_rows(&mut code, 0, &rows, |_, _| {
@@ -29,7 +31,7 @@ pub fn leave_chain(
 }
 
 /// The spill pieces of a leave chain: each place's register written back to its frame slot.
-pub(super) fn spill_pieces(spills: &[(Place, Register)]) -> Result<Vec<Piece>, Refusal> {
+fn spill_pieces(spills: &[(Place, Register)]) -> impl Iterator<Item = Result<Piece, Refusal>> {
     spills
         .iter()
         .map(|(place, register)| {
@@ -43,11 +45,10 @@ pub(super) fn spill_pieces(spills: &[(Place, Register)]) -> Result<Vec<Piece>, R
             let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
             Ok(Piece::new(stencil, padded_holes([frame_slot(*register)]), None))
         })
-        .collect()
 }
 
 /// The copy pieces of a leave chain: each copy's source word moved to its destination's frame slot.
-pub(super) fn copy_pieces(copies: &[(Register, Register)]) -> Result<Vec<Piece>, Refusal> {
+fn copy_pieces(copies: &[(Register, Register)]) -> impl Iterator<Item = Result<Piece, Refusal>> {
     copies
         .iter()
         .map(|(dst, src)| {
@@ -61,5 +62,4 @@ pub(super) fn copy_pieces(copies: &[(Register, Register)]) -> Result<Vec<Piece>,
             let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
             Ok(Piece::new(stencil, padded_holes([frame_slot(*dst), frame_slot(*src)]), None))
         })
-        .collect()
 }
