@@ -100,9 +100,9 @@ local list = {} do
 setmetatable(list, {__index = require'benchmark'})
 
 function list:benchmark ()
-    local result = self:tail(self:make_list(15),
-                             self:make_list(10),
-                             self:make_list(6))
+    local result = self:tail(self:make_list(15 * self.scale),
+                             self:make_list(10 * self.scale),
+                             self:make_list(6 * self.scale))
     return result:length()
 end
 
@@ -148,7 +148,9 @@ return list
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1500
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('list')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('List: incorrect result') end
 end

@@ -32,13 +32,15 @@ pub(super) unsafe fn environment_of(
         return Some(unsafe { window_environment(registers, window) });
     }
     let frame = super::super::frame_storage_in_lane(cx, None)?;
-    let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    // A selective layout's environment records are its captured slots (`rewrite_local_ownership`), at their
-    // local indices in the same storage, so it reads as a whole-environment one does.
-    if aliases_arguments(function)
-        || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
-    {
-        return None;
+    // A window record keeps the same slot when its activation materializes
+    // a frame. Window selection already excluded mapped arguments for reads.
+    if window.raw() == 0 || store.is_some() {
+        let function = unsafe { &*(*cx).code }.function(frame.function as usize);
+        if aliases_arguments(function)
+            || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
+        {
+            return None;
+        }
     }
     Some((frame.storage.as_ptr(), frame.env))
 }

@@ -11,7 +11,8 @@ class Mandelbrot final : public Benchmark {
   bool verify_result(std::any) override { return false; }
 
   bool inner_benchmark_loop(int32_t inner_iterations) override {
-    return verify_result(mandelbrot(inner_iterations), inner_iterations);
+    const int32_t size = inner_iterations * scale;
+    return verify_result(mandelbrot(size), size);
   }
 
  private:

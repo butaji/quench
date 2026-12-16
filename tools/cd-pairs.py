@@ -22,7 +22,7 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1}
+LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1}
 VECTORS = (*LOOKUPS, "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
@@ -77,7 +77,13 @@ def check_image(source, report):
             raise RuntimeError((source, "unexpected Wasm call graph"))
     elif source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
-        if source.stem in VECTORS:
+        if source.stem == "vector_return":
+            # A record crossing the constructor's return may need a home.
+            # Only the single constructor edge may remain.
+            if reachable_edges(report) > 1:
+                raise RuntimeError((source, "unexpected calls beyond the constructor"))
+            allowed = allowed | {"quench_arena_allocate"}
+        elif source.stem in VECTORS:
             if reachable_edges(report):
                 raise RuntimeError((source, "unexpected residual constructor call"))
         else:
@@ -248,7 +254,7 @@ def verify_vector(q, work, images, stem):
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem in ("vector_untouched", "vector_allocator"):
+            if stem in ("vector_untouched", "vector_allocator", "vector_allocator_protected", "vector_return"):
                 text = padding + source.replace("first_idx = 1", f"first_idx = {1 + seed}")
             elif stem == "vector_lookup_index":
                 text = padding + source.replace("storage[1]", "storage[4]").replace("] = 7", f"] = {7 + seed}")

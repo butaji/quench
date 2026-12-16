@@ -16,6 +16,25 @@ use crate::compile::liveness::RegisterMasks;
 use crate::staged::abstract_frame::NormalResults;
 use quench_facts::ids::TextId;
 
+impl Invocation {
+    /// The only consumer that reads just the first extra result.
+    pub(in crate::staged) fn first_extra(
+        self, stage: &Abstract, read: impl FnOnce(Register) -> Slot,
+    ) -> Option<Register> {
+        if self.forwards || self.receiver == Receiver::Allocated || self.arguments.count() != 0 {
+            return None;
+        }
+        let Callee::Register(reg) = self.callee else {
+            return None;
+        };
+        let host = stage.host_value(read(reg))?;
+        let HostObject::Operation(_, HostRow::TakeFirstExtraReturn) = host else {
+            return None;
+        };
+        Some(self.result)
+    }
+}
+
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
@@ -325,16 +344,7 @@ impl Flow<'_> {
         frame: &mut AbstractFrame,
         site: Invocation,
     ) -> Option<Effect> {
-        if site.forwards || site.receiver == Receiver::Allocated || site.arguments.count() != 0 {
-            return None;
-        }
-        let Callee::Register(reg) = site.callee else {
-            return None;
-        };
-        let host = self.stage.get_mut().host_value(frame.slot(reg))?;
-        let HostObject::Operation(_, HostRow::TakeFirstExtraReturn) = host else {
-            return None;
-        };
+        site.first_extra(self.stage.get_mut(), |reg| frame.slot(reg))?;
         let effect = match self.call_count(pc - 1) {
             Count::Pending => {
                 self.write_first(frame, site.result, Slot::UNSET);

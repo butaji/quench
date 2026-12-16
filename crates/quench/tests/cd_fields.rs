@@ -830,7 +830,20 @@ fn vector_lookup_index_across_depths() {
 }
 
 #[test]
+fn vector_return_across_depths() {
+    lookup!("vector_return", 1);
+    check_lookup(
+        "vector_return_loop",
+        include_str!("../../../quench-bench/primitives/cd/vector_return.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return_loop.wat"),
+        1,
+    );
+}
+
+#[test]
 fn vector_allocator_across_depths() {
+    lookup!("vector_allocator_protected", 1);
     lookup!("vector_allocator", 1);
 }
 
@@ -1252,6 +1265,42 @@ fn folded_arithmetic_keeps_the_producer_proof() {
 /// The lookup has no normal result while pending. Only the fallback can
 /// be created after the catch. The private receiver can then fold away.
 #[test]
+fn cd_keeps_only_referenced_call_versions() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let source = include_bytes!("../../../quench-bench/lua/awfy/cd.lua");
+    let program = compiler::compile_chunk(source, "cd.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("cd.lua", Vec::new()), "_G");
+    let entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+
+    // Dynamic calls can select any lexical function. A version, including
+    // a cycle of mutually recursive versions, needs a path from one.
+    let lexical = program.function_count();
+    let mut seen = vec![false; solved.len()];
+    let mut work: Vec<_> = (0..lexical).filter(|&i| solved[i].is_some()).collect();
+    while let Some(id) = work.pop() {
+        if std::mem::replace(&mut seen[id], true) {
+            continue;
+        }
+        let body = solved[id].as_ref().expect("missing direct target");
+        for row in body.before.iter().flatten() {
+            if let Some(Effect::Direct(target) | Effect::Super(target)) = row.effect {
+                work.push(target as usize);
+            }
+        }
+    }
+    assert!(seen[lexical..].contains(&true));
+    for (id, body) in solved.iter().enumerate().skip(lexical) {
+        assert_eq!(seen[id], body.is_some(), "version {id}");
+    }
+}
+
+#[test]
 fn protected_allocator_only_keeps_executable_creations() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::staged::{
@@ -1281,4 +1330,24 @@ fn protected_allocator_only_keeps_executable_creations() {
         ins.op() == quench_runtime::bytecode::Op::GetField
             && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(1))
     }));
+}
+
+#[test]
+fn protected_status_preserves_effects_before_throw_and_in_catch() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_allocator_protected.js");
+    for (input, fold) in [
+        (source.to_owned(), true),
+        (source.replace("throw 'missing'", "console.log('attempt'); throw 'missing'"), false),
+        (source.replace("return false", "console.log('caught'); return false"), false),
+    ] {
+        let program = Engine::specialize_module(&input, "protected.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let folded = root.before.iter().flatten().any(|row| {
+            matches!(row.effect, Some(Effect::Constant(value)) if value == quench_runtime::Value::FALSE)
+        });
+        assert_eq!(folded, fold, "{input}");
+    }
 }

@@ -15,6 +15,7 @@ use std::marker::PhantomData;
 pub trait Cfg {
     /// The number of instructions.
     fn count(&self) -> usize;
+    /// Repeated visits must enumerate the same edges.
     /// Visits each successor of the instruction at `pc`, with how control reaches it.
     fn successors(&self, pc: usize, visit: &mut dyn FnMut(usize, ControlEdge));
 }
@@ -95,19 +96,11 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
     analysis: &mut A,
 ) -> Vec<L> {
     let count = cfg.count();
-    let mut pairs = Vec::with_capacity(count);
-    for pc in 0..count {
-        cfg.successors(pc, &mut |successor, edge| {
-            if successor <= count {
-                pairs.push(if BACKWARD {
-                    (successor, pc, edge)
-                } else {
-                    (pc, successor, edge)
-                });
-            }
-        });
-    }
-    let edges = Csr::from_edges(count + 1, pairs);
+    let edges = if BACKWARD {
+        Csr::backward(cfg, count + 1)
+    } else {
+        Csr::forward(cfg, count + 1, |kind| kind)
+    };
     let mut flow = Flow::<L, A> {
         analysis,
         edges,
@@ -132,7 +125,7 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
     type State = L;
 
     fn blocks(&self) -> usize {
-        self.edges.starts.len() - 1
+        self.edges.nodes()
     }
 
     fn edges(&self, block: usize) -> &[usize] {
@@ -153,7 +146,7 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
     }
 
     fn transfer_edge_at(&self, block: usize, index: usize, out: &L) -> L {
-        let kind = self.edges.kinds[self.edges.starts[block] + index];
+        let kind = self.edges.kind(block, index);
         self.analysis.join_edge(kind, out)
     }
 }

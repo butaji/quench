@@ -225,10 +225,11 @@ setmetatable(nbody, {__index = require'benchmark'})
 
 function nbody:inner_benchmark_loop (inner_iterations)
     local system = NBodySystem.new()
-    for _ = 1, inner_iterations do
+    local steps = inner_iterations * self.scale
+    for _ = 1, steps do
         system:advance(0.01)
     end
-    return self:verify_result(system:energy(), inner_iterations)
+    return self:verify_result(system:energy(), steps)
 end
 
 function nbody:verify_result (result, inner_iterations)
@@ -249,7 +250,9 @@ return nbody
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 250000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('nbody')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('NBody: incorrect result') end
 end

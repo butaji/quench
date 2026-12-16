@@ -87,10 +87,11 @@ local function create_disk (size)
 end
 
 function towers:benchmark ()
+    local disks = 13 * self.scale
     self.piles = {}
-    self:build_tower_at(1, 13)
+    self:build_tower_at(1, disks)
     self.moves_done = 0
-    self:move_disks(13, 1, 2)
+    self:move_disks(disks, 1, 2)
     return self.moves_done
 end
 
@@ -143,7 +144,9 @@ return towers
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 600
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('towers')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Towers: incorrect result') end
 end

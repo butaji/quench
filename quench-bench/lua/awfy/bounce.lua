@@ -753,7 +753,7 @@ setmetatable(bounce, {__index = require'benchmark'})
 
 function bounce:benchmark ()
     local random     = Random.new()
-    local ball_count = 100
+    local ball_count = 100 * self.scale
     local bounces    = 0
     local balls      = {}
 
@@ -782,7 +782,9 @@ return bounce
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1500
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('bounce')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Bounce: incorrect result') end
 end

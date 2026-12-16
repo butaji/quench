@@ -328,8 +328,8 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
     ) -> Option<(u64, Boxing)> {
         self.out_of_line(|frame| frame.out_of_line_protocol(stage, step, operands))
     }
-    /// An environment slot or clone by the lane's own steps (`frame_local_step`), out of line as every host
-    /// step is.
+    /// Select the local operation before crossing into its out-of-line host.
+    /// Only the selected operands escape, so the row need not materialize a frame.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn local_step(
         &mut self,
@@ -337,7 +337,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(u64, Boxing)> {
-        self.out_of_line(|frame| frame.out_of_line_local_step(step, operand))
+        self.frame_local_step(step, operand)
     }
 
     /// The next key of a listed for-in snapshot (`listed_for_in_next`).
