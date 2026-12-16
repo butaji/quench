@@ -1,0 +1,16 @@
+[package]
+name = "quench-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The new core: Term (one homoiconic term), Fact (what is known about a term, rising and retired reactively) and Rule (pattern + fact guard + replacement, one rewrite engine)"
+
+[lib]
+doctest = false
+
+[dependencies]
+quench-lifetime = { path = "../quench-lifetime" }
+quench-repr = { path = "../quench-repr" }
+
+[lints]
+workspace = true
