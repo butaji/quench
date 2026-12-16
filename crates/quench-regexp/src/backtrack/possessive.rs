@@ -140,7 +140,7 @@ impl Beyond {
 /// Whether a class item admits no unit past ASCII: digits, and word units unless case-folded
 /// in Unicode mode (where U+017F and U+212A fold to `s` and `k`).
 fn class_item_ascii_only(item: &ClassItem, folded_unicode: bool) -> bool {
-    use oxc::regular_expression::ast::CharacterClassEscapeKind as Escape;
+    use crate::ast::CharacterClassEscapeKind as Escape;
     match item {
         ClassItem::Escape(Escape::D) => true,
         ClassItem::Escape(Escape::W) => !folded_unicode,

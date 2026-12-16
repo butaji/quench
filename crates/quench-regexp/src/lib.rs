@@ -6,7 +6,9 @@
 
 use std::{cell::OnceCell, ops::Range};
 
-use oxc::regular_expression::{ast, LiteralParser, Options};
+use oxc_allocator::Allocator;
+use oxc_diagnostics::OxcDiagnostic;
+use oxc_regular_expression::{ast, is_stack_exhaustion, LiteralParser, Options};
 
 mod ascii_search;
 
@@ -88,9 +90,9 @@ pub enum RegExpError {
     StackExhausted,
 }
 
-impl From<oxc::diagnostics::OxcDiagnostic> for RegExpError {
-    fn from(error: oxc::diagnostics::OxcDiagnostic) -> Self {
-        if oxc::regular_expression::is_stack_exhaustion(&error) {
+impl From<OxcDiagnostic> for RegExpError {
+    fn from(error: OxcDiagnostic) -> Self {
+        if is_stack_exhaustion(&error) {
             Self::StackExhausted
         } else {
             Self::Syntax(error.to_string())

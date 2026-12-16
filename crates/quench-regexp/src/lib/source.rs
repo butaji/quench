@@ -2,14 +2,14 @@
 use super::*;
 
 pub fn validate_property_escapes(source: &str, flags: RegExpFlags) -> Result<(), RegExpError> {
-    let allocator = oxc::allocator::Allocator::default();
+    let allocator = Allocator::default();
     let source = normalize_new_unicode_scripts(source);
     validated_pattern(&allocator, &source, flags).map(|_| ())
 }
 
 /// The parser and the tree walk report the same exhaustion, distinct from invalid syntax.
 pub(super) fn validated_pattern<'a>(
-    allocator: &'a oxc::allocator::Allocator,
+    allocator: &'a Allocator,
     source: &'a str,
     flags: RegExpFlags,
 ) -> Result<ast::Pattern<'a>, RegExpError> {

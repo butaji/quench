@@ -1,5 +1,6 @@
 //! The ASCII units a class, a case-folded range or a class escape admits, as bit masks.
 use super::*;
+use crate::ast::CharacterClassEscapeKind as Escape;
 
 /// The ASCII units of `min..=max`, one bit per unit.
 pub(super) fn range_ascii_mask(min: u32, max: u32) -> u128 {
@@ -79,8 +80,7 @@ pub(super) fn folded_range_ascii_mask(min: u32, max: u32, unicode: bool) -> u128
 }
 
 /// The class escapes, in `escape_ascii_mask`'s table order.
-pub(super) const CLASS_ESCAPES: [oxc::regular_expression::ast::CharacterClassEscapeKind; 6] = {
-    use oxc::regular_expression::ast::CharacterClassEscapeKind as Escape;
+pub(super) const CLASS_ESCAPES: [Escape; 6] = {
     [
         Escape::D,
         Escape::NegativeD,
@@ -118,11 +118,7 @@ pub(super) const ESCAPE_ASCII_MASKS: [FlagMasks; CLASS_ESCAPES.len()] = {
 };
 
 /// The ASCII units a class escape admits under the flags (`ESCAPE_ASCII_MASKS`).
-pub(super) fn escape_ascii_mask(
-    escape: oxc::regular_expression::ast::CharacterClassEscapeKind,
-    ignore_case: bool,
-    unicode: bool,
-) -> u128 {
+pub(super) fn escape_ascii_mask(escape: Escape, ignore_case: bool, unicode: bool) -> u128 {
     let index = CLASS_ESCAPES
         .iter()
         .position(|known| *known == escape)
