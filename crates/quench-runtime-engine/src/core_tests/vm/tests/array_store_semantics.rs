@@ -97,3 +97,29 @@ fn literal_index_stores_only_cache_named_slots() {
         "4294967295,10,11,12,1|4294967295,20,21,22,3"
     );
 }
+
+#[test]
+fn cached_appends_keep_class_fields_separate_from_elements() {
+    let source = r#"
+        class Row extends Array {
+            left = 3;
+            middle = { x: 5 };
+            right = 7;
+            extra = 9;
+        }
+        function extend(row, value) {
+            row.last = value;
+            return [row.left, row.middle.x, row.right, row.extra, row.last, row[0], row.length].join();
+        }
+        var result = "ok";
+        for (let i = 0; i < 20; ++i) {
+            const row = new Row(11, 13);
+            if (extend(row, i) !== "3,5,7,9," + i + ",11,2") throw Error("initial store");
+            delete row.middle;
+            Object.defineProperty(row, "middle", { value: { x: 17 } });
+            delete row.last;
+            if (extend(row, i + 1) !== "3,17,7,9," + (i + 1) + ",11,2") throw Error("re-add");
+        }
+    "#;
+    assert_eq!(global_text(source, "result"), "ok");
+}
