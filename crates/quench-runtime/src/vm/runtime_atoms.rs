@@ -21,7 +21,7 @@ pub struct RuntimeAtoms {
     pub regexp_flags: Atom,
     pub last_index: Atom,
     /// `regexp::REGEXP_FLAG_ACCESSORS` names, in that order.
-    pub regexp_flag_accessors: [Atom; regexp::REGEXP_FLAG_ACCESSORS.len()],
+    pub(in crate::vm) regexp_flag_accessors: Option<[Atom; regexp::REGEXP_FLAG_ACCESSORS.len()]>,
     /// Read by every promise resolution and species lookup.
     pub then: Atom,
     pub constructor: Atom,
@@ -54,5 +54,5 @@ pub struct RuntimeAtoms {
     /// The method an Emscripten `memcpy` import's view is copied with (`copy_shape`).
     pub copy_within: Atom,
     /// The names of a Proxy handler's traps (`proxy::ProxyTrap`).
-    pub proxy_traps: [Atom; proxy::PROXY_TRAP_COUNT],
+    pub(in crate::vm) proxy_traps: [Option<Atom>; proxy::PROXY_TRAP_COUNT],
 }

@@ -140,6 +140,8 @@ const SETUP: &str = r#"
         var counter = 0;
         function bump() { return ++counter; }
         var pattern = /a(b+)c/g;
+        var proxied = new Proxy({ key: 1 }, {});
+        if (!('key' in proxied)) throw Error('warm has trap');
         var Point = class Point {
             #x;
             constructor(x) { this.#x = x; }
@@ -174,6 +176,9 @@ const SETUP: &str = r#"
 
 /// The entry a restored runtime runs against the setup's realm.
 const ENTRY: &str = r#"
+        // The has trap was demanded before the snapshot, deleteProperty was not.
+        if (!('key' in proxied) || !delete proxied.key || 'key' in proxied)
+            throw Error('restored trap names');
         const branch = root(), again = root();
         branch.sibling = 3;
         again.original = 4;

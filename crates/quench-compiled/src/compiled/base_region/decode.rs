@@ -7,7 +7,7 @@ use quench_runtime::vm::operations::NumberArithmetic;
 use quench_runtime::vm::global_facts::LexicalSlot;
 pub mod fields;
 use fields::{field_row, field_store_row};
-pub use fields::{site_read_row, site_store_row, stores_field};
+pub use fields::{site_read_row, site_store_row, stores_field, this_store_rows};
 pub mod number_rows;
 pub use number_rows::{numeric_row, staged_binary, staged_unary};
 

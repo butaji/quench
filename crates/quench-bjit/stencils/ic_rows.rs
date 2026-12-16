@@ -7,7 +7,7 @@
 //! entry's operands in the order the staged ops name them: the receiver shape (2) and the slot's
 //! byte offset (3); a prototype-held read (`IC_GET_HOLDER_ROW`) names the holder's shape between
 //! them (2, 3 and the slot offset 4). A store: 0 is the receiver's frame offset, 1 the value
-//! (any Number place), then the atom (2), the shape (3) and the slot's byte offset (4). The shape
+//! (any place), then the atom (2), the shape (3) and the slot's byte offset (4). The shape
 //! ids and slot offsets are values the stitcher patches from the site's IC record
 //! (`base_rows::get_entry_holes`); nothing is read from the record at run time.
 //!
@@ -40,7 +40,10 @@ use crate::codes::{
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM,
 };
-use crate::places::{DEST, LEFT, Places, deliver, deliver_number, finish_chained, number_word, operand_object, site_object};
+use crate::places::{
+    DEST, LEFT, Places, deliver, deliver_number, finish_chained, number_word, operand_object, site_object,
+    tagged_place,
+};
 use crate::places_property::{Callout, planned_frame, planned_read};
 use crate::stage::StencilStage;
 use crate::staged::ic::{IcOp};
@@ -51,7 +54,7 @@ use crate::staged::stencil_rows::{
 };
 
 use crate::staged::{Stage, Step};
-use crate::typed_ir::Rep;
+use crate::typed_ir::{Rep, Type};
 use crate::words::{HOLE_A, Out, S, is_int_bits, payload};
 
 /// The first hole of an entry's own operands: the two before it are the row's frame operands.
@@ -102,8 +105,8 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 }
 
 /// A set: `SetField` of the value (`A`, hole 1) into the receiver (hole 0), through the entry's
-/// flat own slot (`FlatStore`); an int32 row takes int32 values only, so no compiled read of the
-/// slot's type is widened.
+/// flat own slot past the store gate (`FlatStore`); an int32 row takes int32 values only, so no
+/// compiled read of the slot's type is widened.
 #[inline(always)]
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
@@ -160,18 +163,25 @@ fn known_set<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: boo
     })
 }
 
-/// The store `known_set` makes: the Number of its value place into the flat slot the receiver proves. The word it stored,
-/// or `None` where the row leaves with nothing written.
+/// The store `known_set` makes: the word of its value place into the flat slot the receiver proves, a Number past the
+/// immediate gate, any other word past the barrier's. The word it stored, or `None` where the row leaves with nothing
+/// written.
 #[inline(always)]
 fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: bool>(
     s: &S,
     payload: usize,
 ) -> Option<u64> {
-    let word = number_word::<A, HOLE_A>(s).filter(|word| !INT || is_int_bits(*word))?;
+    let (word, fact) = match number_word::<A, HOLE_A>(s) {
+        Some(word) => (word, Type::NUMBER),
+        None => (tagged_place::<A, HOLE_A>(s), Type::ANY),
+    };
+    if INT && !is_int_bits(word) {
+        return None;
+    }
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // An admitted store's run-level test is the region's entry row (`STORES_ROW`), which held with no call since.
     let specialized = (!ADMITTED).then(|| stage.stores_specialized(payload as u64));
-    step_known_store_of::<INT, FLAT, _>(&mut stage, operand_object(s), specialized, word, ())?;
+    step_known_store_of::<INT, FLAT, _>(&mut stage, operand_object(s), specialized, (word, fact), ())?;
     Some(word)
 }
 

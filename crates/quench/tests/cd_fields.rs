@@ -777,6 +777,42 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 }
 
 #[test]
+fn independent_callee_lookup_preserves_the_indexed_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.js");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&format!("console.log = console.log;\n{src}"), false);
+}
+
+#[test]
+fn vector_lookup_index_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.wat");
+    let cases = [("", 0, 7), ("'run'", 18000, 18007), ("'run','alt'", 9, 16)];
+    across_depths(|cap| check_reduction(cap, "vector_lookup_index", js, lua, wasm, &cases));
+}
+
+#[test]
+fn independent_callee_lookup_preserves_the_receiver_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(format!("console.log = console.log;\n{changed}"), true);
+    check_increment_source(changed.replace("console.log(v.last_idx", "v.last_idx = 9; console.log(v.last_idx"), true);
+}
+
+#[test]
+fn vector_lookup_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup.wat");
+    let cases = [("", 0, 2), ("'run'", 18000, 18002), ("'run','alt'", 9, 11)];
+    across_depths(|cap| check_reduction(cap, "vector_lookup", js, lua, wasm, &cases));
+}
+
+#[test]
 fn allocation_helper_preserves_only_private_increment() {
     for src in [
         include_str!("../../../quench-bench/primitives/cd/vector_alloc_step.js"),

@@ -22,11 +22,14 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
+VECTORS = ("vector_lookup_index", "vector_lookup", "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
+    if stem in ("vector_lookup", "vector_lookup_index"):
+        offset = 7 if stem == "vector_lookup_index" else 2
+        return [(args, f"{int(value) + offset}\n") for args, value in cases("vector_storage", full)]
     if stem in SCALE:
         scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
@@ -231,13 +234,19 @@ def verify_vector(q, work, images, stem):
             values = [("shift", 1, 13), ("rekey", 3, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
+        if stem in ("vector_lookup", "vector_lookup_index"):
+            values = [("shift", 1, 13), ("negative", 1, -9)]
         if stem == "vector_own":
             values.extend([("zero", 0, 31), ("negative", -3, 15)])
         for case, own, seed in values:
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem in CAPACITY:
+            if stem == "vector_lookup_index":
+                text = padding + source.replace("storage[1]", "storage[4]").replace("] = 7", f"] = {7 + seed}")
+            elif stem == "vector_lookup":
+                text = padding + source.replace("last_idx = 1", f"last_idx = {1 + seed}")
+            elif stem in CAPACITY:
                 text = source.replace("10", str(10 * own))
             elif stem in INCREMENTS:
                 # The index contributes two per iteration. Keep the mean

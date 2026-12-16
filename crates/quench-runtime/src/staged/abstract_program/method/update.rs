@@ -1,4 +1,4 @@
-use super::{Abstract, Body, Register, Access, Effect, Element, InitialRead, Op, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, clobbers_receiver, quiet, views};
+use super::{Abstract, Access, Effect, Element, InitialRead, Op, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, clobbers_receiver, quiet, views};
 
 /// Private cell effects on a normal exit. An element belongs to a distinct
 /// allocation reached through a proven definition on that receiver.
@@ -110,16 +110,4 @@ fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot
     }
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
     (value.ty == super::super::Type::UNDEFINED || super::super::fresh::exact_int(value).is_some()).then_some(())
-}
-
-impl Update {
-    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
-        let (atom, value) = self.fields.single().or_else(|| {
-            let atom = Store::first_field(stage, source, body, pc, receiver)?;
-            Some((atom, self.fields.get(atom)?))
-        })?;
-        // The parent load belongs to the indexed projection if its child is read.
-        if self.element.is_some_and(|e| e.field == atom) { return None }
-        Some(Store::returned(pc, self.site, atom, receiver, value))
-    }
 }

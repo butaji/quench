@@ -119,9 +119,10 @@ pub enum Heap {
     /// hole 3, and the prototype's arena slot at byte offset hole 4 goes to the destination; any other receiver leaves.
     /// One arm of a polymorphic read (`base_region::plan::holder_arms`).
     IcGetHolder,
-    /// The inline-cache store of a Number (hole 1) into that slot of the object register (hole 0),
-    /// the atom, shape and slot byte offset in holes 2 to 4, where the slot's observed type holds
-    /// Number (`int`: only int32, which takes only int32 words), so no observation widens.
+    /// The inline-cache store of the value (hole 1) into that slot of the object register (hole 0),
+    /// the atom, shape and slot byte offset in holes 2 to 4, past the store gate (`int`: an int32
+    /// slot, which takes only int32 words), where the slot's observed type holds Number, so no Number
+    /// store widens an observation.
     IcSet {
         int: bool,
     },

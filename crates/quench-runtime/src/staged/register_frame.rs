@@ -73,6 +73,11 @@ pub trait Frame<S: Stage> {
     /// Define `register` with `value`, carrying `fact`.
     fn write(&mut self, stage: &mut S, register: Register, value: S::Word, fact: Self::Fact);
 
+    /// The selected row needs no storage for this private scratch register.
+    /// Forget any previous binding without emitting a write.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn discard_scratch(&mut self, _stage: &mut S, _register: Register) {}
+
     /// The fact a register's *tagged* word carries: a local holds the word `tagged` boxes, not
     /// the source's unboxed view, so a kept store's result is canonical where the stage can say.
     #[cfg_attr(not(quench_unoptimized), inline(always))]

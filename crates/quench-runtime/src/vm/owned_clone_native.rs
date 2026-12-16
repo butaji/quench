@@ -313,7 +313,7 @@ impl Vm {
             return Err(self.expected_error(p, Expected::UnknownOwnedViewKind));
         };
         self.embedding_clone_typed_fit(p, kind.width(), span)?;
-        let proto = self.typed_array_proto(kind);
+        let (proto, buffer) = self.typed_array_proto_over(kind, buffer);
         Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),

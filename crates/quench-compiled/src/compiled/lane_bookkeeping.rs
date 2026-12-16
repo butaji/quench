@@ -16,11 +16,6 @@ struct NestedEntry {
 #[quench_macros::ext(CompiledVm3)]
 impl Vm {
 
-    /// The field cache sites `unit` reads or writes, each with the exact shapes and slots its
-    /// entries prove now: a read's own or prototype-held (`Vm::native_field_read_descriptors`),
-    /// a store's own (`Vm::native_field_load_descriptors`); a nested lookup names one site
-    /// per read of its chain, and its sink's store.
-    /// The field cache sites `instruction` reads (`true`) or stores through (`false`).
     /// Counts a run of a lane body that left at the instruction `pc` of `function`, on each
     /// field site it has: the leave path's one write of a site's instability.
     pub fn note_field_leave(&mut self, program: &ResidualProgram, function: u32, pc: usize) {
@@ -43,106 +38,6 @@ impl Vm {
             *instruction,
             &program.field_sites,
         )
-    }
-
-    /// The proved shapes and slots of `unit`'s field sites, but those of the instructions at
-    /// `generic`, where a previous body left on its runs: their proofs did not hold for the
-    /// values they met (a function's own field, read through a plain object's proof), so
-    /// they take the VM's cached read, which answers them (`lane_region::field_probe`).
-    /// `view` is the lane view of `function`, whose own instructions' records hold the own-field
-    /// hints (`LaneView::own_field_hint`); each own read's hint becomes its loads' `formed` layout
-    /// id, which a load names only where it is the load's shape (`lane_region::field_plans`). An
-    /// inlined instruction's record belongs to another body's view, so it takes no hint.
-    fn unit_fields_in_lane(
-        &self,
-        program: &ResidualProgram,
-        unit: &lane_unit::Unit,
-        generic: &[usize],
-        view: Option<&crate::compiled::lane_interface::LaneView>,
-    ) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
-        let generic = Self::generic_field_sites(program, unit, generic);
-        let functions = self.heap_reads().function_shapes();
-        // Base regions read the live cache, whose entries name no form (`loop_tier::native_field_loads`).
-        let view = view.filter(|_| false);
-        let sites = unit
-            .instructions
-            .iter()
-            .enumerate()
-            .flat_map(|(pc, instruction)| {
-                Self::instruction_field_sites(program, instruction)
-                    .into_iter()
-                    .map(move |(site, read)| (pc, site, read))
-            })
-            .filter(|(_, site, _)| !generic.contains(site))
-            .map(|(pc, site, read)| {
-                (
-                    site,
-                    self.site_field_loads(unit, pc, site, read, view, &functions),
-                )
-            })
-            .filter(|(site, shapes)| self.site_speculates(*site, shapes))
-            .map(|(site, shapes)| (usize::from(site), shapes));
-        region_facts::flat_table(sites)
-    }
-
-    /// The field sites the instructions at `generic` read or store through, which a previous body's
-    /// runs left to the cached reads.
-    fn generic_field_sites(
-        program: &ResidualProgram,
-        unit: &lane_unit::Unit,
-        generic: &[usize],
-    ) -> Vec<u16> {
-        generic
-            .iter()
-            .flat_map(|pc| Self::instruction_field_sites(program, &unit.instructions[*pc]))
-            .map(|(site, _)| site)
-            .collect()
-    }
-
-    /// The loads of field site `site`, read (`read`) or stored through by the instruction at `pc`: each
-    /// names whether its receiver shape is a function's (`functions`) and the own-field hint of the
-    /// instruction's record in the lane `view` (`formed`).
-    fn site_field_loads(
-        &self,
-        unit: &lane_unit::Unit,
-        pc: usize,
-        site: u16,
-        read: bool,
-        view: Option<&crate::compiled::lane_interface::LaneView>,
-        functions: &quench_runtime::bitset::BitSet,
-    ) -> Vec<std::rc::Rc<NativeFieldLoad>> {
-        let formed = match (read, view, unit.origins.get(pc)) {
-            (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
-                crate::compiled::lane_interface::lane_view_own_field_hint(view, *caller as usize)
-            }
-            _ => None,
-        };
-        let loads = if read {
-            self.native_field_read_descriptors(site)
-        } else {
-            self.native_field_load_descriptors(site)
-        };
-        loads
-            .into_iter()
-            .map(|load| std::rc::Rc::new(NativeFieldLoad {
-                function_shape: load
-                    .shape()
-                    .is_some_and(|shape| functions.contains(shape.index())),
-                formed,
-                ..load
-            }))
-            .collect()
-    }
-
-    /// Whether field site `site` speculates on its `shapes` loads, by its evidence (`site_posterior`).
-    fn site_speculates(&self, site: u16, shapes: &[std::rc::Rc<NativeFieldLoad>]) -> bool {
-        !shapes.is_empty()
-            && site_posterior::SiteEvidence::of(
-                self.programs.tiers(),
-                self.field_site_leaves(self.field_cache_index(site)),
-                shapes.len(),
-            )
-            .speculates()
     }
 
     /// Runs a lane body entered as `kind` at `site` by `call`; the PC the lane continues at, or that it returned.

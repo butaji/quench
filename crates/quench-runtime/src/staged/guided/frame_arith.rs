@@ -94,11 +94,6 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
                 @stage stage: &mut Guided<S>,
                 constructor: Register,
             ) -> Option<GuidedWord<S>> => opt_word;
-            fn int_result(
-                &mut self,
-                @stage stage: &mut Guided<S>,
-                @word word: GuidedWord<S>,
-            ) -> GuidedWord<S> => word;
             fn store_numeric_local(
                 &mut self,
                 @stage stage: &mut Guided<S>,
@@ -148,6 +143,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
             fn miss(&self) -> S::Miss => pass;
             fn html_dda_possible(&self) -> bool => pass;
             fn local_miss(&self) -> Option<S::Miss> => pass;
+            fn boxes_ints(&self) -> bool => pass;
             fn int_fact(&self) -> Self::Fact => pass;
             fn number_fact(&self) -> Self::Fact => pass;
             fn tagged_number_fact(&self) -> Option<Self::Fact> => pass;

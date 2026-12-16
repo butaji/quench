@@ -75,15 +75,17 @@ const REGEXP_NEWLINE: u16 = b'\n' as u16;
 const REGEXP_CARRIAGE_RETURN: u16 = b'\r' as u16;
 const REGEXP_LINE_SEPARATOR: u16 = 0x2028;
 const REGEXP_PARAGRAPH_SEPARATOR: u16 = 0x2029;
-const REGEXP_LEGACY_CAPTURE_COUNT: usize = 9;
 const REPLACEMENT_CAPTURE_RADIX: usize = 10;
 const REGEXP_SEARCH_NOT_FOUND_INDEX: f64 = -1.0;
-const REGEXP_LEGACY_ACCESSOR_GROUPS: &[(&[&str], bool)] = &[
-    (&["input", "$_"], true),
-    (&["lastMatch", "$&"], false),
-    (&["lastParen", "$+"], false),
-    (&["leftContext", "$`"], false),
-    (&["rightContext", "$'"], false),
+/// The legacy statics of `RegExp`, in definition order, each with whether script may set it.
+const REGEXP_LEGACY_STATICS: [(&str, bool); 19] = [
+    ("$1", false), ("$2", false), ("$3", false), ("$4", false), ("$5", false),
+    ("$6", false), ("$7", false), ("$8", false), ("$9", false),
+    ("input", true), ("$_", true),
+    ("lastMatch", false), ("$&", false),
+    ("lastParen", false), ("$+", false),
+    ("leftContext", false), ("$`", false),
+    ("rightContext", false), ("$'", false),
 ];
 
 #[quench_macros::test_visible]

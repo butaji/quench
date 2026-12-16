@@ -4,8 +4,9 @@ use super::*;
 
 impl Vm {
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn typed_array_proto(&self, kind: TypedArrayKind) -> Value {
+    pub(in crate::vm) fn typed_array_proto(&mut self, kind: TypedArrayKind) -> Value {
         let native = kind.native();
+        self.demand_builtin_family(native);
         if let Some(prototype) = self
             .realm
             .intrinsics
@@ -15,6 +16,20 @@ impl Vm {
             return *prototype;
         }
         self.proto.typed_arrays[kind as usize]
+    }
+
+    /// `typed_array_proto(kind)` keeping `buffer` across the demand, which may build the kind
+    /// and collect: the prototype, and the buffer as it is after.
+    pub(in crate::vm) fn typed_array_proto_over(
+        &mut self,
+        kind: TypedArrayKind,
+        buffer: Value,
+    ) -> (Value, Value) {
+        let root = self.heap.root(buffer);
+        let prototype = self.typed_array_proto(kind);
+        let buffer = self.heap.root_value(root).unwrap_or(buffer);
+        self.heap.release_root(root);
+        (prototype, buffer)
     }
 
     pub(in crate::vm) fn install_typed_array_species(

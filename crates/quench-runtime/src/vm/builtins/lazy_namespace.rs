@@ -7,7 +7,9 @@ use super::*;
 pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<&'static str> {
     match native {
         Native::Date => Some("Date"),
-        _ => None,
+        _ => crate::heap::TypedArrayKind::of_constructor(native)
+            .filter(|&kind| kind != crate::heap::TypedArrayKind::Uint8)
+            .map(crate::heap::TypedArrayKind::name),
     }
 }
 
