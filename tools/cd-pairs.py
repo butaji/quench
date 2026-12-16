@@ -17,13 +17,14 @@ import proc
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method")
-VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_increment", *CAPACITY)
+INCREMENTS = ("vector_increment", "vector_step")
+VECTORS = ("vector_own", "vector_storage", "vector_empty", *INCREMENTS, *CAPACITY)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in CAPACITY or stem == "vector_increment":
-        scale = 2 if stem == "vector_increment" else 10
+    if stem in CAPACITY or stem in INCREMENTS:
+        scale = 2 if stem in INCREMENTS else 10
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
     if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
@@ -201,7 +202,7 @@ def verify_vector(q, work, images, stem):
         values = [("shift", 1, 0), ("positive", 7, 13)]
         if stem in CAPACITY:
             values = [("shift", 1, 13), ("double", 2, 31)]
-        if stem == "vector_increment":
+        if stem in INCREMENTS:
             values = [("shift", 1, 13), ("step", 5, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
@@ -213,7 +214,7 @@ def verify_vector(q, work, images, stem):
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
             if stem in CAPACITY:
                 text = source.replace("(10)", f"({10 * own})")
-            elif stem == "vector_increment":
+            elif stem in INCREMENTS:
                 # cases() already counts two per iteration. Keep the mean
                 # equal to own while exercising distinct initial and step values.
                 delta = 2 if case == "step" else 0

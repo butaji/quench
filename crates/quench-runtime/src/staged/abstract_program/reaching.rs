@@ -26,12 +26,17 @@ impl Store {
             return None;
         }
         let Effect::Field { base, atom, access: Access::Store(source) } = row.effect? else { return None };
-        let value = *row.slots.get(source.index())?;
-        if super::fresh::exact_int(value).is_none() { views::single(stage, value)?; }
+        let value = Self::value_at(stage, row, source)?;
         let receiver = ins.register_b();
         let site = views::single(stage, base)?;
         Self::private_field(stage, site, atom)?;
         Some(Self { pc, site, atom, receiver, value })
+    }
+
+    pub(super) fn value_at(stage: &Abstract, row: &Snapshot, source: Register) -> Option<Slot> {
+        let value = *row.slots.get(source.index())?;
+        if super::fresh::exact_int(value).is_none() { views::single(stage, value)?; }
+        Some(value)
     }
 
     pub(super) fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
