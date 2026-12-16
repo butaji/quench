@@ -91,6 +91,7 @@ pub(crate) trait ExtrasRead {
 }
 
 impl ExtrasRead for ExtrasArena {
+    #[inline]
     fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {
         ExtrasArena::record(self, id)
     }
@@ -164,6 +165,7 @@ impl ExtrasArena {
         self.records.base_ptr()
     }
 
+    #[inline]
     pub(crate) fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {
         &self.records.run(id, 1)[0]
     }

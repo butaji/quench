@@ -22,7 +22,7 @@ pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: ShapeId) -> Sha
                 if seen_keys.insert(key) {
                     entries.push((key, slot));
                 }
-                if seen_slots.insert(slot) && value != DEFAULT_DATA_ATTRIBUTES {
+                if seen_slots.insert(slot) && value.shape() != DEFAULT_SHAPE_ATTRIBUTES {
                     set_stored_attributes(&mut attributes, slot, Some(value.shape()));
                 }
             }

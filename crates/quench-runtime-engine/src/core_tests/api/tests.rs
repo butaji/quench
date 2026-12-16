@@ -94,6 +94,52 @@ fn scoped_entry_applies_policies_and_releases_the_host_on_return_and_error() {
 }
 
 #[test]
+fn accessor_slots_keep_per_object_functions_across_collection_and_restore() {
+    let program = Engine::specialize(
+        r#"
+        (function () {
+            function make(n) {
+                const o = {};
+                Object.defineProperty(o, "read", {get() {return n}, enumerable: true});
+                Object.defineProperty(o, "both", {
+                    get() {return n}, set(v) {n = v}, configurable: true
+                });
+                Object.defineProperty(o, "write", {set(v) {n = v + 1}});
+                return o;
+            }
+            if (!globalThis.saved) {
+                globalThis.saved = [make(1), make(2)];
+                return;
+            }
+            const [a, b] = globalThis.saved;
+            a.both = 11;
+            b.write = 24;
+            const d = Object.getOwnPropertyDescriptor(a, "both");
+            if (a.read !== 11 || b.both !== 25 || !d.configurable || d.enumerable ||
+                Object.keys(b).join() !== "read") throw Error("wrong descriptor");
+            delete a.both;
+            a.both = 37;
+            console.log(a.both, a.read, b.both);
+        })();
+    "#,
+        "accessor-slots.js",
+    )
+    .unwrap();
+    let mut runtime = Runtime::new(TestHost::default());
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+    let bytes = runtime.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let host = TestHost::default();
+    let mut restored = Runtime::new_restored(host.clone());
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    restored
+        .restore_snapshot(std::rc::Rc::new(bytes), &program, |_, _| Ok(()))
+        .unwrap();
+    restored.execute_restored(&program).unwrap();
+    assert_eq!(host.lines().as_slice(), ["37 11 25"]);
+}
+
+#[test]
 fn typeof_names_follow_the_heap_across_replacement_and_restore() {
     let source = r#"
         const values = [undefined, null, false, 1, 1n, "", Symbol(), function() {}];

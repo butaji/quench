@@ -24,6 +24,15 @@ impl Vm {
         key: PropertyKey,
         attributes: DataAttributes,
     ) -> ShapeId {
+        self.transition_slot_shape(shape, key, AddAttributes::data(attributes))
+    }
+
+    pub(super) fn transition_slot_shape(
+        &mut self,
+        shape: ShapeId,
+        key: PropertyKey,
+        attributes: AddAttributes,
+    ) -> ShapeId {
         debug_assert!(
             self.walked_property_shape_slot(shape, key).is_none(),
             "a shape gains only keys it lacks"
@@ -57,7 +66,7 @@ impl Vm {
     }
     /// The shape an object of `shape` had before `shape` added `key` at `slot`, its last slot,
     /// when deleting `key` can return the object to it: a plain add from an ordinary shape,
-    /// then only redefinitions of that slot (an accessor is added as data, then given its
+    /// then only redefinitions of that slot (a table accessor is added as data, then given its
     /// descriptor).
     fn shape_before_last_add(
         &self,

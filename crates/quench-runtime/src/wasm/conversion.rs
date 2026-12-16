@@ -60,6 +60,7 @@ impl ScalarConversionOperator {
 
     /// The integers a float-to-integer conversion produces, and whether it saturates instead of
     /// trapping outside them; `None` for every other conversion.
+    #[inline]
     pub(crate) fn float_to_integer(self) -> Option<(Truncation, bool)> {
         let (signed, saturating) = match self {
             Self::TruncateF32SignedI32

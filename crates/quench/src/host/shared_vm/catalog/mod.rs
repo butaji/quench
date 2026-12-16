@@ -61,7 +61,7 @@ macro_rules! node_bindings {
         pub(crate) const BOOTSTRAP_ABI: u64 = bootstrap_abi(&[
             crate::host::startup_snapshot::BOOTSTRAP_SCHEMA_VERSION,
             cfg!(quench_icu) as u64, cfg!(quench_openssl_provider) as u64,
-            $($($(#[$attribute])* const { operation_abi(stringify!($scope), $name, $length, concat!(stringify!($root) $(, "::", stringify!($callback))+)) }),*),*
+            $($($(#[$attribute])* operation_abi(stringify!($scope), $name, $length, concat!(stringify!($root) $(, "::", stringify!($callback))+))),*),*
         ]);
 
         /// Every operation's callback, by index. A constant, not a static: a table built from

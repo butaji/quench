@@ -25,6 +25,8 @@ impl Heap {
         environment: Value,
     ) -> Option<&mut Vec<(Atom, Value)>> {
         let owner = self.environment_binding_owner(environment)?;
+        // The bindings are traced with their environment: it passes its barrier, as a slot store's does.
+        self.remember_cell(owner);
         match &mut self.environment_scope_mut(owner)?.dynamic_bindings {
             EnvironmentBindings::Owned(bindings) => Some(bindings),
             EnvironmentBindings::Shared(_) => None,
@@ -117,8 +119,12 @@ impl Heap {
         }
     }
 
+    /// Slot `slot` of `environment`, in the owner a shared slot names, for a store: the owner passes its write
+    /// barrier first, so the store may leave a young value in an old environment (the only writable slot this
+    /// hands out is past the barrier; an unbarriered one let a minor collection free a value a slot still held).
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
         let owner = self.environment_slot_owner(environment, slot)?;
+        self.remember_cell(owner);
         self.environment_slot_mut_of(owner, slot)
     }
 

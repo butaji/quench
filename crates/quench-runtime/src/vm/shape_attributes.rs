@@ -19,7 +19,7 @@ pub(in crate::vm) enum ShapeTransition {
     Add {
         key: property_key::PropertyKey,
         slot: u32,
-        attributes: DataAttributes,
+        attributes: AddAttributes,
     },
     Delete {
         key: property_key::PropertyKey,
@@ -41,10 +41,10 @@ pub(in crate::vm) enum ShapeTransitionKey {
     FunctionNameReconfigured,
     FunctionLengthReconfigured,
     Constructed(Value, bool),
-    /// An added data property. A symbol key names a symbol a live shape keeps alive
+    /// An added slot-backed property. A symbol key names a symbol a live shape keeps alive
     /// (`append_shape_roots`); compaction rebuilds the index from live shapes only, so no
     /// entry outlives the symbol it names.
-    Add(property_key::PropertyKey, DataAttributes),
+    Add(property_key::PropertyKey, AddAttributes),
     /// A descriptor whose shape names no accessor function (`ShapeAttributes::table_accessors`
     /// is false).
     Descriptor {
@@ -81,17 +81,76 @@ pub struct DataAttributes {
     pub configurable: bool,
 }
 
+/// What an add can share across objects. A function is held by the new slot,
+/// never by the transition. Table-backed accessors require a descriptor.
+/// The low three bits of data adds retain the snapshot and hash encoding.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::vm) struct AddAttributes(u8);
+
+impl AddAttributes {
+    const WRITABLE_OR_PAIR: u8 = 1;
+    const ENUMERABLE: u8 = 2;
+    const CONFIGURABLE: u8 = 4;
+    const ACCESSOR: u8 = 8;
+
+    fn flags(enumerable: bool, configurable: bool) -> u8 {
+        (u8::from(enumerable) * Self::ENUMERABLE) | (u8::from(configurable) * Self::CONFIGURABLE)
+    }
+
+    pub(in crate::vm) fn data(data: DataAttributes) -> Self {
+        Self(u8::from(data.writable) | Self::flags(data.enumerable, data.configurable))
+    }
+
+    pub(in crate::vm) fn of(attributes: ShapeAttributes) -> Option<Self> {
+        if let Some(data) = attributes.data() {
+            return Some(Self::data(data));
+        }
+        if !attributes.accessor
+            || attributes.writable
+            || !(attributes.slot_getter() || attributes.slot_accessor_pair())
+        {
+            return None;
+        }
+        Some(Self(
+            Self::ACCESSOR
+                | u8::from(attributes.slot_accessor_pair())
+                | Self::flags(attributes.enumerable, attributes.configurable),
+        ))
+    }
+
+    pub(in crate::vm) fn shape(self) -> ShapeAttributes {
+        let accessor = self.0 & Self::ACCESSOR != 0;
+        let bit = self.0 & Self::WRITABLE_OR_PAIR != 0;
+        ShapeAttributes {
+            writable: !accessor && bit,
+            enumerable: self.0 & Self::ENUMERABLE != 0,
+            configurable: self.0 & Self::CONFIGURABLE != 0,
+            accessor,
+            accessors: match (accessor, bit) {
+                (false, _) => NO_SHAPE_ACCESSORS,
+                (true, false) => SLOT_GETTER,
+                (true, true) => SLOT_ACCESSOR_PAIR,
+            },
+        }
+    }
+
+    pub(in crate::vm) fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub(in crate::vm) fn from_bits(bits: u8) -> Self {
+        Self(
+            bits & (Self::ACCESSOR
+                | Self::CONFIGURABLE
+                | Self::ENUMERABLE
+                | Self::WRITABLE_OR_PAIR),
+        )
+    }
+}
+
 impl Hash for DataAttributes {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // A fixed-width, injective projection of the three flags. One hash write avoids
-        // mixing each bool separately; the fields remain the equality/snapshot authority.
-        const WRITABLE: u8 = 1 << 0;
-        const ENUMERABLE: u8 = 1 << 1;
-        const CONFIGURABLE: u8 = 1 << 2;
-        let flags = (u8::from(self.writable) * WRITABLE)
-            | (u8::from(self.enumerable) * ENUMERABLE)
-            | (u8::from(self.configurable) * CONFIGURABLE);
-        state.write_u8(flags);
+        AddAttributes::data(*self).hash(state);
     }
 }
 
@@ -104,16 +163,6 @@ impl DataAttributes {
             enumerable: attributes.enumerable,
             configurable: attributes.configurable,
         })
-    }
-
-    pub(in crate::vm) fn shape(self) -> ShapeAttributes {
-        ShapeAttributes {
-            writable: self.writable,
-            enumerable: self.enumerable,
-            configurable: self.configurable,
-            accessor: false,
-            accessors: NO_SHAPE_ACCESSORS,
-        }
     }
 }
 
@@ -324,6 +373,4 @@ pub(crate) enum DictionaryTrigger {
     ModuleNamespace,
 }
 
-impl DictionaryTrigger {
-
-}
+impl DictionaryTrigger {}
