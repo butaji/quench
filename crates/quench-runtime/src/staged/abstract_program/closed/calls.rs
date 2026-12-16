@@ -12,7 +12,7 @@ use crate::staged::{Allocation, CallOperation, Invocation};
 use std::ops::ControlFlow;
 
 /// A register call with no construction, method lookup or forwarding.
-pub(super) fn register_call(site: Invocation) -> Option<Register> {
+pub(in crate::staged::abstract_program) fn register_call(site: Invocation) -> Option<Register> {
     match (site.callee, site.receiver, site.forwards) {
         (crate::staged::Callee::Register(r), crate::staged::Receiver::Register(_), false) => {
             Some(r)

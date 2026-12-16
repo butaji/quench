@@ -316,7 +316,7 @@ impl Proof<'_, '_> {
         let target = self.solved.get(id as usize)?.as_ref()?.source;
         let home = self.stage.bindings().homes.get(&(target, position))?;
         let value = self.stage.captured_parameter(target, position)?;
-        (matches!(home, ParameterHome::Cell)
+        (matches!(home, ParameterHome::Cell(_))
             && single(self.stage, value)? == self.record.payload.site)
             .then_some(())
     }

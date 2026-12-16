@@ -2,8 +2,8 @@
 //! source staging, not permission to replace a call or its coercion behavior.
 
 use super::NativeSourceKey;
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::Scoping;
 
 pub(super) fn sources(
@@ -21,7 +21,7 @@ pub(super) fn sources(
         specialized,
         requests: Vec::new(),
     };
-    discovery.visit_program(program);
+    ast_visit::visit_program(&mut discovery, program);
     discovery.requests
 }
 
@@ -32,8 +32,12 @@ struct Discovery<'s> {
     requests: Vec<NativeSourceKey>,
 }
 
-impl<'a> Visit<'a> for Discovery<'_> {
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+impl<'a> AstVisitor<'a> for Discovery<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[AstKind::CallExpression])
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         if let Expression::StaticMemberExpression(member) = call.callee.get_inner_expression()
             && let Expression::Identifier(global) = member.object.get_inner_expression()
             && let Some(reference) = global.reference_id.get()
@@ -49,6 +53,6 @@ impl<'a> Visit<'a> for Discovery<'_> {
                 source.value.as_str(),
             ));
         }
-        walk::walk_call_expression(self, call);
+        WalkControl::Continue
     }
 }

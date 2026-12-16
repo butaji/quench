@@ -11,6 +11,7 @@ use crate::staged::{Concrete, NumberOperation, Operation, Step, step};
 use crate::typed_ir::IntRange;
 
 mod calls;
+pub(super) use calls::register_call;
 mod repeat;
 mod scalar;
 mod store;

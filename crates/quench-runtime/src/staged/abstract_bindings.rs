@@ -441,7 +441,7 @@ pub(super) fn read_capture(
 #[derive(Clone, Copy)]
 pub(super) enum ParameterHome {
     Register(Register),
-    Cell,
+    Cell(u16),
 }
 
 impl Abstract {

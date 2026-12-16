@@ -323,7 +323,7 @@ fn finish_reparse<'a>(
     if !parsed.diagnostics.is_empty() {
         return Err(ReparseFailure::Diagnostics);
     }
-    oxc_ast_visit::VisitMut::visit_program(
+    crate::compile::ast_visit::mut_visit::visit_program(
         &mut crate::compile::replay::ShiftSpans(delta),
         &mut parsed.program,
     );

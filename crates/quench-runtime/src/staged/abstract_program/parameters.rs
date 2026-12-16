@@ -48,6 +48,7 @@ impl Solution {
             place(stage, program, set.context(entry), &mut self);
             super::payload::replace_borrowed(stage, set, &mut self.solved);
             super::tails::compose(stage, program, set.context(entry), &mut self);
+            super::sums::compose(stage, program, set.context(entry), &mut self);
             // Reductions consume the same composed target and argument window as Emit.
             super::reduction::shorten(stage, program, set.context(entry), &mut self);
             inputs::place(stage, program, set.context(entry), &mut self);
@@ -272,7 +273,7 @@ impl Parameter {
             let row = s.solved[index].as_mut().unwrap().before[at].as_mut().unwrap();
             row.effect = Some(Effect::Environment { slot, value: self.value, write });
         }
-        Some(ParameterHome::Cell)
+        Some(ParameterHome::Cell(slot))
     }
 
     /// A packed final argument has the same register provenance as an
@@ -298,7 +299,7 @@ impl Parameter {
                 Some(Supply::Copy((index, at))),
             (Row::LoadEnvLocal { slot: local, destination }, Some(Effect::Environment { slot, write: false, .. }))
                 if destination == arg && matches!(stage.bindings().homes.get(&(body.source, local)),
-                    Some(ParameterHome::Cell)) => Some(Supply::Borrow(slot)),
+                    Some(ParameterHome::Cell(_))) => Some(Supply::Borrow(slot)),
             _ => None,
         }
     }
