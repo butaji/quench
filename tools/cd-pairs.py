@@ -502,11 +502,6 @@ def passes(result):
     )
 
 
-def cli_identity(q):
-    with q.open("rb") as binary:
-        return {"path": str(q), "sha256": hashlib.file_digest(binary, "sha256").hexdigest()}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("quench", type=Path)
@@ -522,8 +517,10 @@ def main():
         parser.error("--wasm requires a scalar lookup --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
-    q = args.quench.resolve(strict=True)
-    cli = cli_identity(q)
+    image = board.BenchmarkImage(args.quench)
+    image.require_combined_cli()
+    q = Path(image.path)
+    cli = {"path": image.path, "sha256": image.sha256}
     args.work.mkdir(parents=True)
     # Generated .js twins inherit the same module semantics as their originals.
     module_type = json.loads((ROOT / "package.json").read_text())["type"]
@@ -532,14 +529,14 @@ def main():
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
         results[stem] = measure(q, stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
-        if cli_identity(q) != cli:
-            raise RuntimeError(f"quench executable changed during {stem}")
+        image.check()
         results[stem]["quench"] = cli
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
     controls = [] if args.primitive else [verify_control(q, args.work, stem, scores, modes)
                 for stem, scores in CONTROLS.items()]
+    image.check()
     return int(not all(controls) or not all(map(passes, results.values())))
 
 
