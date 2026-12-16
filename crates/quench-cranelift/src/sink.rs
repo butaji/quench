@@ -1,6 +1,7 @@
 //! Where finished functions go. One trait, two instances: memory (u-jit) and object (AOT).
 
 use cranelift_codegen::ir::{FuncRef, Function, GlobalValue, Signature};
+use cranelift_codegen::isa::TargetIsa;
 
 /// Names functions, data and edges for the function being lowered, and receives finished functions.
 pub trait Sink {
@@ -13,4 +14,6 @@ pub trait Sink {
     /// Address, from `func`, of a fresh static data object of `bytes` (image data under AOT,
     /// an immortal cell under u-jit).
     fn data(&mut self, func: &mut Function, bytes: u32) -> GlobalValue;
+    /// Take the finished function of block `id` and compile it for `isa`.
+    fn define(&mut self, isa: &dyn TargetIsa, id: u32, func: Function);
 }
