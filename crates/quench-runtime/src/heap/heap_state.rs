@@ -5,6 +5,22 @@ use super::element_arena::ElementArena;
 use super::environment_arena::EnvironmentRuns;
 use super::*;
 use crate::vm::wtf16::Parts;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
+/// The one-unit ASCII strings table, all `UNDEFINED` until its first string is made.
+pub(super) struct UnitStrings;
+
+impl Block for UnitStrings {
+    type Source = ();
+    type Ready = Box<[Value; UNIT_STRINGS]>;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
+        Ok(Box::new([Value::UNDEFINED; UNIT_STRINGS]))
+    }
+}
 
 #[derive(Default)]
 pub struct Heap {
@@ -106,7 +122,7 @@ pub struct Heap {
     /// The string each one-unit ASCII text made since the last collection got
     /// (`alloc_string`): strings have no identity, so one record serves every such text, as
     /// V8's single-character string table does. A collection empties it.
-    pub(super) ascii_unit_strings: Option<Box<[Value; UNIT_STRINGS]>>,
+    pub(super) ascii_unit_strings: Lazy<UnitStrings>,
     /// What the last full collection kept, which the generational pacing grows from.
     pub(super) live_after_full: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads

@@ -56,7 +56,7 @@ impl Heap {
     /// empties it, so a reader takes the base again after any safepoint.
     pub fn ascii_unit_strings_base(&self) -> Option<*const Value> {
         self.ascii_unit_strings
-            .as_ref()
+            .peek()
             .map(|strings| strings.as_ptr())
     }
 }
