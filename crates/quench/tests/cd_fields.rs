@@ -565,6 +565,9 @@ fn assigned_capacity_across_depths() {
         ("vector_lazy_init", include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.wat")),
+        ("vector_child_load", include_str!("../../../quench-bench/primitives/cd/vector_child_load.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_load.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_load.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -752,6 +755,19 @@ fn receiver_and_child_reads_across_depths() {
             .replace("(i32.const 8))) (i32.const 1)", "(i32.const 8))) (i32.const 5)");
         check_reduction(cap, "changed_pair", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 207)]);
     });
+}
+
+#[test]
+fn assigned_child_reads_require_a_reaching_private_definition() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_load.js");
+    let changed = src.replace("10}", "6}");
+    let read = "this.last_idx = this.storage.n";
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace(read, &format!("this.first_idx = 4; {read}")), false);
+    check_increment_source(src.replace(read, &format!("this.storage = {{n: 6}}; {read}")), false);
+    check_increment_source(changed.replace(read, &format!("console.log(1); {read}")), true);
+    check_increment_source(changed.replace(read, &format!("this.storage.n = 3; {read}")), true);
+    check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
 fn check_private_increment(js: &str) {

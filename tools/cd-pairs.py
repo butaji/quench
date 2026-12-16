@@ -16,7 +16,7 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init")
+CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init", "vector_child_load")
 INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step", "vector_pair")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards")
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", *ADVANCING)

@@ -664,6 +664,19 @@ fn private_reads_commit_only_after_the_last_use_is_proven() {
     check_increment_source(changed.replace("v.storage.n", "v.storage.absent"), true);
 }
 
+#[test]
+fn assigned_child_reads_require_a_reaching_private_definition() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_load.lua");
+    let changed = src.replace("10}", "6}");
+    let read = "self.last_idx = self.storage.n";
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace(read, &format!("self.first_idx = 4 {read}")), false);
+    check_increment_source(src.replace(read, &format!("self.storage = {{n = 6}} {read}")), false);
+    check_increment_source(changed.replace(read, &format!("print(1) {read}")), true);
+    check_increment_source(changed.replace(read, &format!("self.storage.n = 3 {read}")), true);
+    check_increment_source(changed.replace("storage.n", "storage.missing"), true);
+}
+
 fn check_private_increment(lua: &str) {
     for (prefix, retained) in [
         ("", false),

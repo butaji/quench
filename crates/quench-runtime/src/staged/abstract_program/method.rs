@@ -104,8 +104,8 @@ pub(in crate::staged) fn entry(
 ) -> Option<(Register, Slot)> {
     let (ins, prefix) = path.code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
-    for (pc, prior) in path.prior(rows) {
-        field.preserves(stage, pc, prior, rows, stored)?;
+    if let leaf::Definition::Assigned(child) = field.definition(stage, path, rows, stored)? {
+        return Some((field.dst, child))
     }
     stage.watch(super::readers::Location::InitialFields(field.producer));
     let fresh = calls.fresh[field.producer as usize].as_ref()?;
@@ -150,7 +150,6 @@ impl InitialRead {
                 let slot = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
                 stage.plain_indexed_literal(views::single(stage, slot)?)
             }
-            (Op::SetField | Op::SetThisFieldStrict, _) => self.sibling(stage, ins, row),
             (Op::SetIndex, _) => {
                 let write = Store::indexed(stage, pc, ins, row)?;
                 (write.site != self.site).then_some(())
