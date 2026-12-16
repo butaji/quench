@@ -22,6 +22,7 @@ enum Gate {
     Calls,
     Numeric,
     Heap,
+    Staged,
     Leaf(Leaf),
 }
 
@@ -33,6 +34,7 @@ impl Gate {
             Self::Numeric => family.numeric(),
             Self::Leaf(leaf) => leaf.enabled(family),
             Self::Heap => family.uses_heap(),
+            Self::Staged => family.staged(),
         }
     }
 
@@ -42,6 +44,7 @@ impl Gate {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
                 "numeric" => Some(Self::Numeric),
                 "heap" => Some(Self::Heap),
+                "staged" => Some(Self::Staged),
                 _ => None,
             },
             Meta::List(list) => Self::compound(list),
@@ -249,11 +252,12 @@ fn every_projection_keeps_unknown_dependencies() {
     };
     check(Family::Fixed, &[0, 1, 5, 6]);
     check(Family::Call, &[1, 5, 6]);
-    check(Family::heap(), &[2, 5, 6]);
+    let fields = Family::heap(super::library::FIELD_ROW);
+    check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);
     check(Family::number(LT), &[5, 6, 8]);
     check(Family::number(ADD).join(Family::number(LT)), &[3, 5, 6, 8]);
-    check(Family::number(ADD).join(Family::heap()), &[2, 3, 5, 6]);
+    check(Family::number(ADD).join(fields), &[2, 3, 5, 6]);
     for family in [Family::Wasm, Family::Regexp] {
         assert_eq!(selection.project(family, &all), all.iter().collect());
     }
@@ -264,17 +268,23 @@ fn stencil_bindings_follow_their_family() {
     use super::library::ADD;
     let selection = Selection::new(&mut Sources::new());
     let rows = bindings(&manifest_dir().join(SOURCE));
-    let heap = ["heap", "elements", "environment", "keys", "values"]
+    let heap = ["heap", "elements", "environment", "keys"]
         .map(|name| rows.join(format!("{name}.rs")));
     let flow = rows.join("flow.rs");
     let property = rows.join("property.rs");
+    let staged = [rows.join("values.rs"), manifest_dir().join(SOURCE).with_file_name("staged_rows.rs")];
     let mut all = BTreeSet::from(heap.clone());
+    all.extend(staged.clone());
     all.extend([flow.clone(), property.clone()]);
     let (common, tail) = selection.split(all);
     assert_eq!(common, BTreeSet::from([property]));
     let numeric = Family::number(ADD);
     assert_eq!(selection.project(numeric, &tail), BTreeSet::from([&flow]));
-    assert_eq!(selection.project(Family::heap(), &tail), heap.iter().collect());
-    assert_eq!(selection.project(numeric.join(Family::heap()), &tail), tail.iter().collect());
+    let fields = Family::heap(super::library::FIELD_ROW);
+    assert_eq!(selection.project(fields, &tail), heap.iter().collect());
+    let values = Family::heap(super::library::STAGED_FIRST);
+    assert_eq!(selection.project(values, &tail), staged.iter().collect());
+    let mixed = numeric.join(fields).join(values);
+    assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
     assert!(selection.project(Family::Call, &tail).is_empty());
 }

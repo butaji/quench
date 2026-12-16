@@ -27,7 +27,7 @@
 //! zone and a declaration's first value, which define it. The storage is the window's own, so a store needs no barrier of its
 //! own beyond the interpreter's (the environment is young, or a resumed generator's, which joined the remembered
 //! set when its window opened). A body that runs in a frame holds storage with no slots, which every such row
-//! misses at; a loop region has no such storage and makes no such row.
+//! misses at; a loop region reads materialized storage and leaves on a miss.
 use super::*;
 use quench_runtime::bytecode::Function;
 
@@ -121,15 +121,29 @@ fn env_store_row(
 }
 
 /// The fast row of the local instruction `instruction` of `function` (index `id`), if it has one: a frame-owned
-/// slot's, or in a body an environment window's (`env_row`).
+/// slot's, or an environment window's (`env_row`).
 pub fn fast_row(
     function: &Function,
     id: u32,
     instruction: WideInstruction,
     ending: Ending,
 ) -> Option<Decoded> {
-    frame_row(function, id, instruction)
-        .or_else(|| env_row(function, id, instruction).filter(|_| ending == Ending::Body))
+    if ending == Ending::Body {
+        return frame_row(function, id, instruction).or_else(|| env_row(function, id, instruction));
+    }
+    // The storage proof lasts until a clone actually executes, even when
+    // the function contains clone plans for other scopes.
+    if quench_runtime::staged::clones_environment(instruction.op()) {
+        return Some(Decoded::step(Step::Leave, None));
+    }
+    if instruction.result_flags() != 0 || !quench_runtime::staged::reads_environment_slot(instruction.op()) {
+        return None;
+    }
+    let slot = owned_env_slot(function, id, instruction)?;
+    Some(Decoded::step(
+        Step::Guard(Heap::EnvLocal(slot)),
+        Some(instruction.result_register()),
+    ))
 }
 
 /// The fast row of a frame-owned slot's access by `instruction` of `function` (index `id`), if it has one: the

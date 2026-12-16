@@ -41,7 +41,7 @@ impl Write {
             // An own numeric field shadows an index redirect. Do not
             // generalize that fact to missing keys or computed stores.
             if !matches!(op, Op::SetField { .. })
-                || !super::scalarize::private_fields(stage, site)?.contains(&atom)
+                || !stage.private_fields(site)?.contains(&atom)
                 || !stage.objects.definite.contains(&(site, atom))
             {
                 return None;
