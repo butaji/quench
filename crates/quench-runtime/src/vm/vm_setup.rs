@@ -41,14 +41,28 @@ impl Vm {
         program: &Rc<ResidualProgram>,
         scope: builtins::RealmScope,
     ) -> Result<(), JsError> {
-        self.specialized = program.specialized;
         // Every intrinsic names a value of the heap the reset discards; a new realm can reuse
         // a discarded realm's identity, which must not find the old one's intrinsics.
         self.reset_realm_intrinsics();
         self.reset_shapes_and_proofs();
-        self.reset_atom_tables(program);
-        self.reset_call_and_field_caches(program);
-        self.reset_program_tables(program);
+        self.discard_atom_tables();
+        self.discard_call_and_field_caches();
+        self.discard_program_tables();
+        self.install_program(program, scope)
+    }
+
+    /// Construction and replacement both supply an empty realm with permanent string roots.
+    fn install_program(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+    ) -> Result<(), JsError> {
+        self.specialized = program.specialized;
+        self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
+        self.atom.runtime = self.intern_runtime_atoms();
+        self.install_sites(program);
+        self.programs.reset(program.clone());
+        self.install_main_layout(program);
         self.install_fresh_realm(program, scope)
     }
     /// A reset or restored heap can assign old object indices to unrelated values.
@@ -126,13 +140,10 @@ impl Vm {
         self.heap.dependencies_mut().retire_all();
         self.shape.enumerable_keys.clear();
         self.shape.enumerable_key_table.clear();
-        self.heap.clear_string_atoms();
         self.atom.concat_memo.clear();
     }
 
-    /// Resets the atom tables to the program's atoms and interns the runtime's own.
-    fn reset_atom_tables(&mut self, program: &Rc<ResidualProgram>) {
-        self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
+    fn discard_atom_tables(&mut self) {
         self.shape.json_parse_cache = Default::default();
         self.shape.json_plain = Default::default();
         self.regexp.subjects.clear();
@@ -143,21 +154,29 @@ impl Vm {
         self.atom.meta_hooks.atoms = None;
         self.clear_call_targets();
         self.lane_stack.clear_script_targets();
-        self.atom.runtime = self.intern_runtime_atoms();
     }
 
-    /// Resets the call target, field and method caches for the program's sites.
-    fn reset_call_and_field_caches(&mut self, program: &Rc<ResidualProgram>) {
-        self.reset_field_caches(program);
+    fn install_sites(&mut self, program: &Rc<ResidualProgram>) {
+        self.field
+            .replace_all(usize::from(program.cache_sites.capacity()));
+        self.field.cache_writes = Some(Vec::new());
+        program.prime_loop_decoding();
         self.atom.length = self.intern_atom("length");
         self.atom.prototype = self.intern_atom("prototype");
         self.atom.to_fixed = self.intern_atom("toFixed");
         self.atom.to_precision = self.intern_atom("toPrecision");
         *self.method.caches.borrow_mut() =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
+        self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
+    }
+
+    fn discard_call_and_field_caches(&mut self) {
+        self.field.clear_fact_entries();
+        self.field.megamorphic.clear();
+        self.specializations().borrow_mut().flush_field_stubs();
+        self.field.holder_hints.clear();
         self.method.megamorphic.borrow_mut().clear();
         self.method.facts.clear();
-        self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();
         self.module.functions.clear();
@@ -167,25 +186,11 @@ impl Vm {
         self.private.classes.clear();
     }
 
-    /// Resets the property-access caches of `program`'s sites and the inherited, accessor and add tables.
-    fn reset_field_caches(&mut self, program: &Rc<ResidualProgram>) {
-        self.field
-            .replace_all(usize::from(program.cache_sites.capacity()));
-        self.field.cache_writes = Some(Vec::new());
-        program.prime_loop_decoding();
-        self.field.clear_fact_entries();
-        self.field.megamorphic.clear();
-        self.specializations().borrow_mut().flush_field_stubs();
-        self.field.holder_hints.clear();
-    }
-
-    /// Installs the program's table and the first cache layout.
-    fn reset_program_tables(&mut self, program: &Rc<ResidualProgram>) {
-        self.programs.reset(program.clone());
+    fn discard_program_tables(&mut self) {
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
         self.proof.instanceof_own_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof =std::array::from_fn(|_| None);
+        self.proof.instanceof = std::array::from_fn(|_| None);
         *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.call.closure_templates.clear();
@@ -202,6 +207,9 @@ impl Vm {
         self.set_instanceof_has_instance_holder(Value::NULL);
         self.program.cache_layouts.clear();
         self.program.free_cache_layouts.clear();
+    }
+
+    fn install_main_layout(&mut self, program: &ResidualProgram) {
         self.programs.bump_context_epoch();
         self.program.cache_layouts.push(ProgramCacheLayout {
             shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
@@ -342,5 +350,18 @@ impl Vm {
         if id == self.active.program {
             self.set_active_program(id);
         }
+    }
+}
+
+impl<'a> crate::api::FirstRealm<'a> {
+    /// Consume the exclusive first entry before host code can observe or modify the VM.
+    pub(crate) fn install(
+        self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+    ) -> Result<&'a mut Vm, JsError> {
+        let vm = self.into_vm();
+        vm.install_program(program, scope)?;
+        Ok(vm)
     }
 }
