@@ -167,12 +167,6 @@ impl<P: ReadPlan> View for Planned<P> {
         self.lexical
     }
 
-    /// A property row's frame has no register file of its own (`CallFrame` is not reached through it).
-    #[inline(always)]
-    fn call_registers(&self, _s: &S) -> Option<u64> {
-        None
-    }
-
     /// The activation's bound receiver, from the payload (the `THIS_*` rows).
     #[inline(always)]
     fn field_this(&self, s: &S) -> Option<u64> {
@@ -317,3 +311,5 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
         (),
     )
 }
+
+impl<P: ReadPlan> crate::places::StepView for Planned<P> {}

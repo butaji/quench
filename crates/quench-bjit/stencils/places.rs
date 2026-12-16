@@ -15,7 +15,7 @@ use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
-    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
+    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericStage, Stage,
     Step, strings, value,
 };
 use crate::staged::op_kind::KindGroup;
@@ -404,3 +404,4 @@ fn local_slot(s: &S, slot: u16) -> Option<usize> {
 mod frame_impl;
 #[path = "places/numeric_frames.rs"]
 mod numeric_frames;
+pub(crate) use numeric_frames::StepView;

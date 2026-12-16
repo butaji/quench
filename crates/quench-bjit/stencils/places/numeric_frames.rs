@@ -121,4 +121,12 @@ impl<V: View> ArithFrame<Concrete> for Places<V> {
     }
 }
 
-impl<V: View> NumericFrame<Concrete> for Places<V> {}
+/// Ordinary rows have no direct call record. Only the direct frame
+/// implements the script protocol, independently of numeric dispatch.
+pub(crate) trait StepView: View {}
+
+impl<V: StepView> crate::staged::CallFrame<Concrete> for Places<V> {
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
+}
+
+impl<V: StepView> crate::staged::NumericFrame<Concrete> for Places<V> {}

@@ -144,7 +144,7 @@ macro_rules! modules {
 
 #[cfg(stencil_js)]
 modules!(
-    places, places_call, places_environment, places_guard, places_heap, places_names,
+    places, places_environment, places_guard, places_heap, places_names,
     places_proof, stage,
 );
 
