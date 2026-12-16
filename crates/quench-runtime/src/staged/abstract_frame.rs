@@ -71,10 +71,13 @@ impl Slot {
             (false, true) => value.reals = right.value.reals(),
             _ => {}
         }
-        Self {
-            value,
-            ty: self.ty.join(other.ty),
+        // Joining negative and nonnegative words spans every low bit.
+        // Keep their signed interval when a later row reads the word alone.
+        let ty = self.ty.join(other.ty);
+        if let Some(range) = ty.int_range().filter(IntRange::fits_int32) {
+            value.ints = value.ints.intersect(range).unwrap_or(range);
         }
+        Self { value, ty }
     }
 
     /// Whether the slot may hold a Number: its reals then describe it.

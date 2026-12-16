@@ -767,3 +767,22 @@ fn canonical_additive_proof_requires_a_fitting_result() {
         assert_eq!(result, expected, "{first} {op}");
     }
 }
+
+#[test]
+fn signed_join_preserves_the_range_for_word_consumers() {
+    use quench_runtime::staged::{abstract_frame::Slot, abstract_stage::{Abstract, AbstractValue, int_range}};
+    use quench_runtime::typed_ir::{IntRange, Type};
+    let immediate = |n: i32| Slot {
+        value: AbstractValue::constant(u64::from(n as u32)),
+        ty: Type::int(IntRange::singleton(i64::from(n))),
+    };
+    let mut stage = Abstract::default();
+    let (low, high) = (immediate(-3), immediate(17));
+    for (a, b) in [(low, high), (high, low)] {
+        let joined = a.join(&mut stage, b);
+        let expected = IntRange { min: -3, max: 17 };
+        assert_eq!(joined.ty.int_range(), Some(expected));
+        assert_eq!(int_range(joined.value), expected);
+        assert_eq!(joined.join(&mut stage, a), joined);
+    }
+}
