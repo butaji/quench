@@ -1,6 +1,7 @@
 //! Node's `CipherBase::InitIv`: fetch the cipher, check the IV, key and AEAD tag, then key the context.
 use super::operation::{CipherState, Lifecycle};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::CipherRef;
 use openssl::cipher_ctx::CipherCtx;
@@ -59,9 +60,9 @@ pub(super) fn initialize(
     if aead {
         aead_setup(c, &mut state, &mut context, &cipher, name, iv, tag_length)?;
     }
-    if !set_key_and_iv(&mut context, decrypt, key, iv) {
-        return Err(errors::throw(c, CryptoError::InvalidKeyLength));
-    }
+    ensure(!set_key_and_iv(&mut context, decrypt, key, iv), || {
+        errors::throw(c, CryptoError::InvalidKeyLength)
+    })?;
     state.lifecycle = Lifecycle::Active(context);
     Ok(state)
 }

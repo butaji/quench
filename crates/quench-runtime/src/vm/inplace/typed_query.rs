@@ -106,7 +106,7 @@ impl Vm {
         let view = self.typed_array_view(receiver)?;
         let length = view.plain_fixed_length(&self.heap)?;
         let search = args.first()?.as_number()?;
-        let from = relative_bound(args.get(1), 0, length)?;
+        let from = crate::integer_conversion::relative_value(args.get(1).copied(), 0, length)?;
         let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(view.buffer) else {
             return None;
         };
@@ -125,23 +125,10 @@ impl Vm {
     }
 }
 
-/// A bound of `fill` or of a search, resolved against `length`: `default` when absent or
-/// undefined, else the int32 relative index (`crate::units::relative_index`). `None` for any
-/// other value, whose ToIntegerOrInfinity may run guest code.
-fn relative_bound(bound: Option<&Value>, default: usize, length: usize) -> Option<usize> {
-    match bound.copied().filter(|value| !value.is_undefined()) {
-        Some(value) => Some(crate::units::relative_index(
-            f64::from(value.as_int()?),
-            length,
-        )),
-        None => Some(default),
-    }
-}
-
 /// The `[start, end)` range `fill` writes: `start` from the first bound (default 0) and `end`
 /// from the second (default `length`), with `end` never before `start`.
 fn fill_range(start: Option<&Value>, end: Option<&Value>, length: usize) -> Option<(usize, usize)> {
-    let start = relative_bound(start, 0, length)?;
-    let end = relative_bound(end, length, length)?.max(start);
+    let start = crate::integer_conversion::relative_value(start.copied(), 0, length)?;
+    let end = crate::integer_conversion::relative_value(end.copied(), length, length)?.max(start);
     Some((start, end))
 }

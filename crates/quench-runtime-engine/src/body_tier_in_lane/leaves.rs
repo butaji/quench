@@ -88,4 +88,32 @@ impl LaneView {
         }
         false
     }
+
+    /// Back pressure on the installed body: a run that left it pays its recovery (the leave's replay and the lane's
+    /// entry, `ExitReplay` + `BodyEntry`), a completed run saves what the body saves over the interpreter
+    /// (`entry_saving`). At each doubling of its leaves, a body whose leaves cost more than its completions saved is
+    /// withdrawn and held at the interpreter's depth (`declined`): it no longer pays. Whether it was withdrawn.
+    fn note_leave_pressure(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) -> bool {
+        // SAFETY: as `lane_body`; no lane body runs at a run's end.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        body.leaves = body.leaves.saturating_add(1);
+        if !body.leaves.is_power_of_two() {
+            return false;
+        }
+        let Some(live) = self.installed() else { return false };
+        let costs = &self.tiers.priors.costs;
+        let recovery = costs.ir(CostKind::ExitReplay) + costs.ir(CostKind::BodyEntry);
+        let saving = quench_rows::cost::entry_saving(costs, live.unit, Depth::Zero, Depth::Stencil).unwrap_or(quench_rows::cost::Ir::ZERO);
+        let (completions, _) = self.entry.evidence();
+        if recovery * Runs::measured(body.leaves) <= saving * Runs::measured(completions) {
+            return false;
+        }
+        let prologue = live.tier_prologue;
+        self.credit_runs();
+        // SAFETY: as `claim_for_tier`; the body's entry handler runs no more for this prologue.
+        unsafe { crate::dispatch_fast::rewrite::detached(&mut *self.prologue.get(), prologue, crate::dispatch_fast::proof::Why::RETIRE.rule()) };
+        self.withdraw_installed(codes, true);
+        self.release_from_tier();
+        true
+    }
 }

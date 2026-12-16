@@ -4,6 +4,7 @@ use crate::modules::js::number_option;
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 use crate::modules::string_decoder_codec::ENCODINGS;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The unit width `buf.swap16`-style methods assume when their data is missing.
 const SWAP_UNIT_WIDTH: f64 = 2.0;
@@ -66,12 +67,8 @@ fn copy_views(
     this: RootId,
     target: RootId,
 ) -> Result<(usize, usize), RootedError> {
-    if !crate::modules::fs_shared_vm::args::is_view(c, this)? {
-        return Err(not_a_buffer(c, this, "source")?);
-    }
-    if !crate::modules::fs_shared_vm::args::is_view(c, target)? {
-        return Err(not_a_buffer(c, target, "target")?);
-    }
+    ensure_built(!crate::modules::fs_shared_vm::args::is_view(c, this)?, || not_a_buffer(c, this, "source"))?;
+    ensure_built(!crate::modules::fs_shared_vm::args::is_view(c, target)?, || not_a_buffer(c, target, "target"))?;
     Ok((length_of(c, this), length_of(c, target)))
 }
 
@@ -127,16 +124,13 @@ pub(super) fn copy_view_bytes(
     offset: RootId,
     length: RootId,
 ) -> Result<RootId, RootedError> {
-    if !c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)? {
-        return Err(
+    ensure_built(!c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 view,
                 "view",
                 "an instance of TypedArray",
-            )?,
-        );
-    }
+            ),)?;
     let elements = get(c, view, "length")?;
     let elements = number_option(c, elements).unwrap_or_default() as usize;
     let Some((start, count)) = element_range(c, (offset, length), elements)? else {

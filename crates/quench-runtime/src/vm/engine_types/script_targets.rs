@@ -303,7 +303,7 @@ impl Admission {
     /// (`script_call_leaf_prove_miss`, leaf-keeping-c.md): its entry activates as its
     /// registers alone (`CallEntry::activates`), the leaf call form's entry checked too, and its
     /// cell body unpublished. Every entry is remembered with it (`ScriptTargets::remember`), and
-    /// publishing a body sets it again on every entry of the view (`LaneStack::retire_view_targets`).
+    /// publishing a body sets it again on every entry of the view (`LaneStack::clear_script_targets`).
     /// The lane's admission never carries it, so the proved call's one admission compare
     /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).

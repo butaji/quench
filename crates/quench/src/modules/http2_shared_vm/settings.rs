@@ -12,6 +12,7 @@ use quench_runtime::{RootId, RootedError};
 #[path = "settings/validation.rs"]
 mod validation;
 use validation::{assert_custom_settings, assert_field, invalid_setting};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Node's `MAX_ADDITIONAL_SETTINGS`.
 pub(super) const MAX_ADDITIONAL_SETTINGS: usize = 10;
@@ -361,9 +362,7 @@ pub(super) fn unpacked(c: &mut Context<'_>, buffer: RootId, options: RootId) -> 
             )?,
         );
     };
-    if !bytes.len().is_multiple_of(frame::SETTING_LENGTH) {
-        return Err(super::throw(c, Fault::InvalidPackedSettingsLength, &[]));
-    }
+    ensure(!bytes.len().is_multiple_of(frame::SETTING_LENGTH), || super::throw(c, Fault::InvalidPackedSettingsLength, &[]))?;
     let settings = c.object_rooted()?;
     let mut custom: Option<RootId> = None;
     for (id, value) in frame::settings_entries(&bytes) {

@@ -12,6 +12,7 @@ use super::threadsafe::{ThreadsafeFunction, run_threadsafe};
 use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, api, enter, js_api, out};
 use crate::host::NodeHost;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -337,9 +338,7 @@ node_api! {
         api(env, |_, _| {
             // SAFETY: a live item created by `napi_create_async_work`.
             let item = unsafe { work.as_ref() }.ok_or(Status::InvalidArg)?;
-            if !item.transition(WorkState::Queued, WorkState::Cancelled) {
-                return Err(Status::GenericFailure);
-            }
+            ensure(!item.transition(WorkState::Queued, WorkState::Cancelled), || Status::GenericFailure)?;
             push(&item.events, Event::WorkComplete(work));
             Ok(())
         })

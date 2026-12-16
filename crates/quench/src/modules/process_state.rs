@@ -185,13 +185,11 @@ pub(crate) fn change_directory_cwd(cwd: &ProcessCwd, destination: &str) -> Resul
     let requested = lexical_cwd(&previous, destination_path);
     let metadata = std::fs::metadata(&requested)
         .map_err(|error| chdir_error(&previous, destination, error))?;
-    if !metadata.is_dir() {
-        return Err(chdir_error(
+    ensure(!metadata.is_dir(), || chdir_error(
             &previous,
             destination,
             std::io::Error::from_raw_os_error(libc::ENOTDIR),
-        ));
-    }
+        ))?;
     cwd.set_path(requested)
         .map_err(|error| chdir_error(&previous, destination, error))?;
     Ok(())
@@ -417,6 +415,7 @@ mod child_cwd;
 #[path = "process_state/process_control.rs"]
 mod process_control;
 pub(crate) use process_control::ProcessControl;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Derive linkage from loaded images, without guessing from a library name or
 /// a build environment that may differ from the executable being run.

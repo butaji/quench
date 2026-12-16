@@ -2,14 +2,14 @@
 //! program's functions under AOT). A region is a graph of blocks, each a combinator, with branch and join edges; a
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
-use quench_edge::SiteId;
+use quench_edge::id::Block;
+use quench_edge::{Id, SiteId};
 
 use crate::row::RowTable;
 use crate::{Combinator, Ir, Effects};
 
 /// A block of a region: its index in `Region::blocks`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct BlockId(pub u32);
+pub type BlockId = Id<Block>;
 
 /// A function of a program: its index in `Program::regions` (`quench_edge::FunctionId`).
 pub use quench_edge::FunctionId;
@@ -52,12 +52,12 @@ impl Region {
     pub fn push(&mut self, block: Combinator, edge: Edge) -> BlockId {
         self.blocks.push(block);
         self.edges.push(edge);
-        BlockId((self.blocks.len() - 1) as u32)
+        BlockId::from_raw((self.blocks.len() - 1) as u32)
     }
 
     /// The blocks control reaches from `block`.
     pub fn successors(&self, block: BlockId) -> Vec<BlockId> {
-        match &self.edges[block.0 as usize] {
+        match &self.edges[block.index()] {
             Edge::Goto(to) => vec![*to],
             Edge::Branch { taken, other } => vec![*taken, *other],
             Edge::Switch { targets, default } => {
@@ -145,8 +145,8 @@ mod tests {
         let head = region.push(
             leaf(1),
             Edge::Branch {
-                taken: BlockId(1),
-                other: BlockId(2),
+                taken: BlockId::from_raw(1),
+                other: BlockId::from_raw(2),
             },
         );
         let body = region.push(

@@ -1,7 +1,7 @@
 //! The instructions a lookbehind body runs (the spec's `direction` of -1), each the forward
 //! instruction's meaning read backward over the same `Machine`, and backreferences, read
 //! either way. The interpreter and a native compiler run these functions, as the parent's.
-use super::{run_start, same_units, set_capture, start_register, At, Machine, Next, Step};
+use super::{same_units, set_capture, start_register, At, Machine, Next, Step};
 
 /// `unit` read backward: one unit before the position that passes `test`, which the position
 /// moves onto.
@@ -32,59 +32,6 @@ pub fn capture_close_back<M: Machine>(
     let end = machine.load(temporary);
     set_capture(machine, capture, (at.position, end));
     Step::Continue(at.next())
-}
-
-/// `unit_repeat` read backward: the run of units ends at the position; greedy takes the most
-/// and keeps a frame to give units back toward the position, lazy takes the fewest and keeps
-/// a frame to take more away from it.
-#[inline(always)]
-pub fn unit_repeat_back<M: Machine>(
-    machine: &mut M,
-    (test, min, max, greedy): (M::Test, u32, u32, bool),
-    at: At<M>,
-) -> Next<M> {
-    let least = machine.constant(min as usize);
-    let short = machine.before(at.position, least);
-    let fits = machine.not(short);
-    if !machine.require(fits) {
-        return Step::Fail;
-    }
-    let floor = machine.offset(at.position, -(min as isize));
-    let deepest = machine.reach_back(at.position, max);
-    let end = run_start(machine, test, at.position, if greedy { deepest } else { floor });
-    let over = machine.before(floor, end);
-    let enough = machine.not(over);
-    if !machine.require(enough) {
-        return Step::Fail;
-    }
-    repeat_frame_back(machine, at.pc + 1, (test, greedy), (floor, deepest, end));
-    Step::Continue(at.then_at(end))
-}
-
-/// The choice frame of a backward repeat that ended at `end`: greedy keeps the units to give
-/// back toward `floor`, lazy the units to take more of, up to `deepest`.
-#[inline(always)]
-fn repeat_frame_back<M: Machine>(
-    machine: &mut M,
-    pc: u32,
-    (test, greedy): (M::Test, bool),
-    (floor, deepest, end): (M::Pos, M::Pos, M::Pos),
-) {
-    if greedy {
-        let more = machine.before(end, floor);
-        machine.when(
-            more,
-            #[inline(always)]
-            |machine| machine.push_greedy_back(pc, floor, end),
-        );
-    } else {
-        let more = machine.before(deepest, end);
-        machine.when(
-            more,
-            #[inline(always)]
-            |machine| machine.push_lazy_back(pc, test, deepest, end),
-        );
-    }
 }
 
 /// A backreference to the first set capture of the list `Program::lists[first..first + count]`:

@@ -1,5 +1,6 @@
 //! The validation `parseArgs` makes of its arguments and option configs, with Node's messages.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::modules::util_shared_vm::{
     argument_type_error_with_expected, argument_value_error, validate_boolean, validate_object,
     validator_type_error,
@@ -10,9 +11,8 @@ pub(super) fn validate_array(
     value: RootId,
     name: &[u16],
 ) -> Result<(), RootedError> {
-    if !c.is_array_rooted(value)? {
-        return Err(validator_type_error(c, value, name, "Array")?);
-    }
+    ensure_built(!c.is_array_rooted(value)?, || {
+        validator_type_error(c, value, name, "Array")})?;
     Ok(())
 }
 

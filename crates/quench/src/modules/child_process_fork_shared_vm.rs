@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.
@@ -45,9 +45,7 @@ fn array(
     value: RootId,
     name: &str,
 ) -> Result<Vec<RootId>, RootedError> {
-    if !context.is_array_rooted(value)? {
-        return Err(invalid(context, value, name, "an instance of Array")?);
-    }
+    ensure_built(!context.is_array_rooted(value)?, || invalid(context, value, name, "an instance of Array"))?;
     let length = get(context, value, "length")?;
     let length = context
         .rooted_value(length)

@@ -19,6 +19,7 @@ use crate::modules::native_task_pool::Completion;
 use crate::modules::js::{Context, get, node_state, type_error};
 use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
+use crate::modules::node_errors_shared_vm::ensure;
 const CACHE: &str = "\0binding:zlib/native";
 #[derive(Default)]
 pub(crate) struct State {
@@ -145,9 +146,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
 }
 fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), RootedError> {
     let data = payload(c, api, handle)?;
-    if !c.is_object_rooted(data)? {
-        return Err(type_error(c, "Invalid compression handle"));
-    }
+    ensure(!c.is_object_rooted(data)?, || type_error(c, "Invalid compression handle"))?;
     let Some(i) = find_index(c, handle)? else {
         return Ok(());
     };

@@ -1,6 +1,7 @@
 //! Signals: `process.kill` and listening for process signals.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 /// Integer `pid` and `signal` after the shared bitwise coercion, as Linux's
@@ -172,11 +173,8 @@ pub(crate) fn kill(
     let pid = args.first().copied().unwrap_or(undefined);
     let zero = context.number(0.0);
     let integer = context.bitwise_or_rooted(pid, zero)?;
-    if !context.equal_rooted(pid, integer)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
-            context, pid, "pid", "number",
-        )?);
-    }
+    ensure_built(!context.equal_rooted(pid, integer)?, || {
+        super::super::util_shared_vm::argument_type_error(context, pid, "pid", "number")})?;
     let signal = args.get(1).copied().unwrap_or(undefined);
     let signal = resolve_kill_signal(context, signals, signal, zero)?;
     let key = context.string_rooted("_kill");
@@ -216,9 +214,8 @@ fn resolve_kill_signal(
         context.string_rooted("SIGTERM")
     };
     let number = context.get_property_rooted(signals, signal)?;
-    if !context.truthy_rooted(number)? {
-        return Err(unknown_signal_error(context, signal)?);
-    }
+    ensure_built(!context.truthy_rooted(number)?, || {
+        unknown_signal_error(context, signal)})?;
     Ok(KillSignal::Name(signal))
 }
 

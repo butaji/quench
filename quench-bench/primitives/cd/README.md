@@ -1,6 +1,6 @@
 # CD receiver and callback controls
 
-Each triplet uses a C++ oracle and the same XOR reduction in JavaScript and Lua.
+Each timed triplet uses a C++ oracle and the same XOR reduction in JavaScript and Lua.
 The direct and captured cases differ in how the receiver reaches the comparison.
 The constant case isolates a simpler capture and moves the varying offset to the input.
 
@@ -9,6 +9,8 @@ The constant case isolates a simpler capture and moves the varying offset to the
 | direct | Read the threshold from a record passed to a function |
 | constant | Read an exact integer argument captured by a returned closure |
 | captured | Read the threshold through a nested callback capturing a record parameter |
+
+Two untimed controls use the same three languages and check the interpreter, both JIT tiers and each admitted standalone image. The nested case forwards one receiver through synchronous callbacks, then replaces it between rounds. Three and nine rounds produce 36 and 270. The optional case exercises a vector with absent or preallocated storage. Thirteen visits grow its capacity to 20 or 24. Adding the length yields 33 or 37. A refused control fails the coverage check.
 
 Run both binaries against the same checkout of these fixtures on an otherwise idle machine.
 

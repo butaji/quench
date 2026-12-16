@@ -1,6 +1,7 @@
 //! Real incremental EVP contexts. No recorded input/chunks and no guest roots.
 //! Arc<Digest> keeps the fetched implementation alive beyond registry refresh.
 use super::crypto_digest::{Digest, DigestError};
+use crate::modules::node_errors_shared_vm::ensure;
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, md_ctx::MdCtx};
 use openssl_sys::{EVP_MD_CTX, HMAC_CTX};
@@ -42,12 +43,12 @@ impl HashState {
         ctx.digest_init(digest.native_md())?;
         let default = digest.size();
         let length = length.unwrap_or(default);
-        if !digest.is_xof() && length != default {
-            return Err(DigestError::InvalidLength {
+        ensure(!(digest.is_xof() && length != default), || {
+            DigestError::InvalidLength {
                 expected: default,
                 actual: length,
-            });
-        }
+            }
+        })?;
         Ok(Self {
             ctx,
             digest,
@@ -149,9 +150,7 @@ impl HmacState {
         // Native Node resets the actual HMAC context on both success/failure.
         self.ctx = None;
         unsafe { openssl_sys::HMAC_CTX_free(ctx.as_ptr()) };
-        if !ok {
-            return Err(DigestError::OpenSsl(ErrorStack::get()));
-        }
+        ensure(!ok, || DigestError::OpenSsl(ErrorStack::get()))?;
         out.truncate(length as usize);
         Ok(out)
     }

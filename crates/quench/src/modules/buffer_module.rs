@@ -6,7 +6,7 @@ use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, number_option};
-use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure, ensure_built};
 use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
@@ -187,13 +187,11 @@ fn zeroed(c: &mut Context<'_>, size: usize) -> Result<RootId, RootedError> {
 /// `validateNumber(size, 'size', 0, kMaxLength)`.
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
-    if !(0.0..=MAX_LENGTH).contains(&number) {
-        return Err(out_of_range(
+    ensure(!(0.0..=MAX_LENGTH).contains(&number), || out_of_range(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            size, Decoration::Shown));
-    }
+            size, Decoration::Shown))?;
     Ok(number as usize)
 }
 
@@ -324,9 +322,7 @@ pub(crate) fn compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
-    if !is_uint8_array(c, target)? {
-        return Err(not_a_buffer(c, target, "target")?);
-    }
+    ensure_built(!is_uint8_array(c, target)?, || not_a_buffer(c, target, "target"))?;
     let missing = c.undefined();
     if args.len() <= 1 {
         return binding::compare(c, missing, &[this, target]);

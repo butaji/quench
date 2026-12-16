@@ -1,7 +1,7 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
 use crate::host::NodeHost;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded, ensure};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -96,9 +96,9 @@ impl Input {
     }
     /// True means the caller can complete synchronously and retains no callback.
     pub(crate) fn write(&mut self, bytes: Vec<u8>, callback: RootId) -> std::io::Result<bool> {
-        if !matches!(self.phase, Phase::Open(_)) {
-            return Err(std::io::Error::from_raw_os_error(libc::EPIPE));
-        }
+        ensure(!matches!(self.phase, Phase::Open(_)), || {
+            std::io::Error::from_raw_os_error(libc::EPIPE)
+        })?;
         let mut offset = 0;
         if self.pending.is_empty() {
             while offset < bytes.len() {

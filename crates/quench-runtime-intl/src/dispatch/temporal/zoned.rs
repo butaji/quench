@@ -144,7 +144,7 @@ impl Vm {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
             _ => match getter_row(ZONED_MORE_CLOCK_ROWS, call) {
-                Some(field) => self.zoned_clock_field(p, this, field),
+                Some(field) => self.clock_field(p, this, field, Self::temporal_zoned_date_time_clock),
                 None => self.calendar_route(
                     p,
                     ZONED_MORE_CALENDAR_ROWS,

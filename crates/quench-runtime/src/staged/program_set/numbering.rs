@@ -61,7 +61,7 @@ pub(super) fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, 
                 Pool::StringUnits(_) => (None, true),
                 _ => (None, false),
             };
-            let id = TextId::new(table.add(text, file > 0));
+            let id = TextId::from_raw(table.add(text, file > 0));
             map.push(string.then_some(id));
         }
         maps.push(map);

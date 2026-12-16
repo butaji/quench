@@ -3,7 +3,7 @@
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish};
-use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure_built};
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
@@ -342,11 +342,9 @@ pub(crate) fn sync_options(
     let options = if is_nullish(context, original) {
         context.null_object_rooted()?
     } else {
-        if !context.is_object_rooted(original)? || context.is_array_rooted(original)? {
-            return Err(super::util_shared_vm::argument_type_error(
+        ensure_built(!(context.is_object_rooted(original)? || context.is_array_rooted(original)?), || super::util_shared_vm::argument_type_error(
                 context, original, "options", "object",
-            )?);
-        }
+            ))?;
         snapshot(context, original)?
     };
     let force_shell = is_true_arg(context, args, 1);

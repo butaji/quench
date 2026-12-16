@@ -1,6 +1,7 @@
 //! OpenSSL EVP_PKEY KEM operations used by Node's KEM jobs.
 use super::super::crypto_asymmetric::OwnedKey;
 use super::super::crypto_secret_material::Material;
+use crate::modules::node_errors_shared_vm::ensure;
 use std::sync::Arc;
 
 pub(crate) struct Result {
@@ -50,9 +51,9 @@ impl Request {
 
     pub(crate) fn run(self) -> std::result::Result<Result, openssl::error::ErrorStack> {
         let ctx = PkeyContext::new(self.key.raw())?;
-        if !self.init_operation(ctx.0) {
-            return Err(openssl::error::ErrorStack::get());
-        }
+        ensure(!self.init_operation(ctx.0), || {
+            openssl::error::ErrorStack::get()
+        })?;
         match &self.ciphertext {
             Some(ciphertext) => decapsulate_shared(ctx.0, ciphertext),
             None => encapsulate_shared(ctx.0),

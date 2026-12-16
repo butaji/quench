@@ -125,25 +125,12 @@ fn runaway_call_indirect_exhausts_the_stack_in_both_modes() {
       (type $t (func))
       (table funcref (elem $runaway))
       (func $runaway (export "runaway") (call_indirect (type $t) (i32.const 0))))"#;
-    std::thread::Builder::new()
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(|| {
-            let engine = crate::Engine::new().compile_wat(RUNAWAY).unwrap();
-            for mode in [
-                quench_runtime::ExecutionMode::Interpreted,
-                quench_runtime::ExecutionMode::Compiled,
-            ] {
-                let module = engine.lower_shared_module_for(mode).unwrap();
-                let mut runtime = Runtime::new(TestHost::default());
-                runtime.set_execution_mode(mode);
-                let instance = runtime.instantiate_wasm_module(&module).unwrap();
-                let trap = runtime
-                    .invoke_wasm(&instance, 0, &[])
-                    .map_err(|error| error.wasm_trap());
-                assert_eq!(trap, Err(Some(WasmTrap::CallStackExhausted)), "{mode:?}");
-            }
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_worker_thread(|| {
+        for_each_mode(RUNAWAY, |mode, runtime, instance| {
+            let trap = runtime
+                .invoke_wasm(instance, 0, &[])
+                .map_err(|error| error.wasm_trap());
+            assert_eq!(trap, Err(Some(WasmTrap::CallStackExhausted)), "{mode:?}");
+        });
+    });
 }

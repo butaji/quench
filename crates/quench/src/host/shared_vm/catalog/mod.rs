@@ -2,7 +2,7 @@
 //! passes the catalog on (`stream!` through `fs!`); `node_bindings!` projects the whole.
 
 use super::marked_operation;
-use super::operation_index::{self, bootstrap_abi, operation_abi};
+use super::operation_index;
 use quench_runtime::{HostCallback, HostFunctionDescriptor};
 
 mod crypto;
@@ -58,11 +58,6 @@ macro_rules! node_bindings {
         quench_runtime::host_functions!(@policies pub(in crate::host::shared_vm) BESIDE_OPERATIONS, OPERATION_DESCRIPTORS;
             $($($(#[$attribute])* quench_runtime::host_functions!(@beside $($beside)?)),*),*
         );
-        pub(crate) const BOOTSTRAP_ABI: u64 = bootstrap_abi(&[
-            crate::host::startup_snapshot::BOOTSTRAP_SCHEMA_VERSION,
-            cfg!(quench_icu) as u64, cfg!(quench_openssl_provider) as u64,
-            $($($(#[$attribute])* const { operation_abi(stringify!($scope), $name, $length, concat!(stringify!($root) $(, "::", stringify!($callback))+)) }),*),*
-        ]);
 
         /// Every operation's callback, by index. A constant, not a static: a table built from
         /// it (`NodeHost::with_capabilities`) names only the callbacks it copies, so an image's
@@ -82,9 +77,18 @@ macro_rules! node_bindings {
             quench_runtime::host_functions!(@global_descriptors OPERATION_DESCRIPTORS)
         }
 
-        /// Each operation's callback path, by index: the module that implements it.
-        pub const OPERATION_CALLBACK_PATHS: &[&str] = &[$($($(#[$attribute])* concat!(stringify!($root) $(, "::", stringify!($callback))+)),*),*];
+        const CALLBACK_PATHS: [&str; OPERATION_DESCRIPTORS.len()] = [
+            $($($(#[$attribute])* concat!(stringify!($root) $(, "::", stringify!($callback))+)),*),*
+        ];
     };
 }
 
 stream! { events, process, module, util, net, crypto, fs, node_bindings; }
+
+/// Each operation's callback path, by index: the module that implements it.
+pub const OPERATION_CALLBACK_PATHS: &[&str] = &CALLBACK_PATHS;
+
+pub(crate) const BOOTSTRAP_ABI: u64 = operation_index::bootstrap_abi(
+    crate::host::startup_snapshot::BOOTSTRAP_SCHEMA_VERSION,
+    &CALLBACK_PATHS,
+);

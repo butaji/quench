@@ -60,6 +60,12 @@ families! {
     FieldSet,
     /// Alternative texts of an abstract string.
     TextSet,
+    /// A string's id in a program set's text table.
+    Text,
+    /// A constant's id in a program set's constant table.
+    Constant,
+    /// A block of a region: its index in the region's blocks.
+    Block,
     /// A program-wide fact.
     Global,
 }

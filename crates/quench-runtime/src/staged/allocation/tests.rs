@@ -78,7 +78,7 @@ fn constant_and_literal_arrays_decode_to_rows() {
         Some((
             3,
             Allocation::ConstArray {
-                constant: ConstantId::new(5),
+                constant: ConstantId::from_raw(5),
                 count: 2
             }
         ))

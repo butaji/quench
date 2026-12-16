@@ -12,6 +12,7 @@ mod dispatch;
 #[path = "crypto_key_shared_vm/stored.rs"]
 mod stored;
 pub(crate) use dispatch::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 // Node crypto_keys.cc's native key type and slot tuple ABI.
 const KEY_TYPE_SECRET: f64 = super::crypto_key_layout::Kind::Secret as u32 as f64;
 const KEY_TYPE_PUBLIC: f64 = super::crypto_key_layout::Kind::Public as u32 as f64;
@@ -271,9 +272,7 @@ pub(crate) fn generated_secret(
     define_data(c, record, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        if !c.is_callable_rooted(constructor)? {
-            return Err(RootedError::host("SDK InternalCryptoKey not initialized"));
-        }
+        ensure(!c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,
@@ -322,9 +321,7 @@ pub(crate) fn generated_asymmetric(
     super::crypto_asymmetric_shared_vm::register(c, handle, key)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        if !c.is_callable_rooted(constructor)? {
-            return Err(RootedError::host("SDK InternalCryptoKey not initialized"));
-        }
+        ensure(!c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,

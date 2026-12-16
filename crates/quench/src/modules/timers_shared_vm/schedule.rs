@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use quench_runtime::NativeArithmetic;
 use std::time::Duration;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn set_timeout(
     context: &mut NativeContext<'_>,
@@ -58,9 +59,7 @@ fn new_timeout_handle(
     let live = context.boolean(false);
     define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
-    if !context.set_prototype_rooted(handle, api.timeout_prototype)? {
-        return Err(RootedError::host("cannot install Timeout prototype"));
-    }
+    ensure(!context.set_prototype_rooted(handle, api.timeout_prototype)?, || RootedError::host("cannot install Timeout prototype"))?;
     Ok(handle)
 }
 

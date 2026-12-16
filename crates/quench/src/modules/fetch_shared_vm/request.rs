@@ -60,6 +60,7 @@ pub(crate) mod field {
     pub(crate) const DUPLEX: &str = "duplex";
 }
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The getters' order on the prototype, which is also inspection's.
 /// The getters inspection prints: the first entries of `MEMBERS`, which precede its methods.
@@ -144,12 +145,10 @@ pub(crate) fn construct(
     input: RootId,
     init: RootId,
 ) -> Result<RootId, RootedError> {
-    if !is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(
+    ensure(!(is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
             c,
             "Request constructor: Expected init (\"Argument 2\") to be an object.",
-        ));
-    }
+        ))?;
     let input_state = private_slot::read(c, input, Slot::Request)?;
     let state = record(c, &[], &[])?;
     let (url, parent_signal) = init::seed(c, input, input_state, state)?;

@@ -2,7 +2,6 @@
 //! map that `Type::language`, `Type::languages` and declared TypeScript types share.
 
 use super::super::ValueType;
-use crate::lattice::Lattice;
 
 /// Every language type: the set `Type::ANY` holds, and the declared set of a type with no
 /// closed set of language types.
@@ -37,34 +36,10 @@ impl Languages {
     pub const fn contains(self, kind: ValueType) -> bool {
         self.0 & Self::of(kind).0 != 0
     }
-
-    #[inline]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
-impl core::ops::BitOr for Languages {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        self.union(other)
-    }
-}
-
-/// A set of language types is a lattice by bit order: `join` is the union, `meet` the intersection.
-impl Lattice for Languages {
-    const TOP: Self = Self(ANY_LANGUAGES);
-    const BOTTOM: Self = Self::EMPTY;
-
-    fn join(self, other: Self) -> Self {
-        self.union(other)
-    }
-
-    fn meet(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-}
+// A set of language types is a lattice by bit order: `join` is the union, `meet` the intersection.
+crate::bit_lattice!(Languages, top = Languages(ANY_LANGUAGES), bottom = Languages::EMPTY);
 
 /// The language bit of `kind` in a language set: `Languages::of(kind).bits()`.
 #[inline(always)]

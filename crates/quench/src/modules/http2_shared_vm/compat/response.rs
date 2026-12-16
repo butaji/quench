@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::http2_shared_vm::faults::Fault;
 use crate::modules::http2_shared_vm::{closure, number_text, throw};
 use crate::modules::stream_shared_vm::on;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The response members that answer its state, its status, its socket and the stream
 /// properties it forwards.
@@ -86,9 +87,7 @@ fn set_status_code(c: &mut Context<'_>, response: RootId, code: RootId) -> Resul
     if INFORMATIONAL.contains(&code) {
         return Err(throw(c, Fault::InfoStatusNotAllowed, &[]));
     }
-    if !STATUS_RANGE.contains(&code) {
-        return Err(throw(c, Fault::StatusInvalid, &[&number_text(code)]));
-    }
+    ensure(!STATUS_RANGE.contains(&code), || throw(c, Fault::StatusInvalid, &[&number_text(code)]))?;
     let code = c.number(code);
     set_state(c, response, "statusCode", code)
 }

@@ -2,6 +2,7 @@
 //! algorithm, and the `alg` an exported key declares.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The JWK `use` an algorithm's keys declare.
 fn jwk_use(algorithm: Algorithm) -> &'static str {
@@ -138,12 +139,10 @@ fn check_jwk_key_ops(
 
 fn check_jwk_ext(c: &mut Context<'_>, jwk: RootId, extractable: bool) -> Result<(), RootedError> {
     let ext = get(c, jwk, "ext")?;
-    if !is_undefined(c, ext) && !c.truthy_rooted(ext)? && extractable {
-        return Err(data_error(
-            c,
-            "JWK \"ext\" Parameter and extractable mismatch",
-        ));
-    }
+    ensure(
+        !(is_undefined(c, ext) && !c.truthy_rooted(ext)? && extractable),
+        || data_error(c, "JWK \"ext\" Parameter and extractable mismatch"),
+    )?;
     Ok(())
 }
 
@@ -160,12 +159,9 @@ fn check_jwk_alg(
         return Ok(());
     };
     let alg = c.to_string(alg)?;
-    if !expected.contains(&alg) {
-        return Err(data_error(
-            c,
-            "JWK \"alg\" does not match the requested algorithm",
-        ));
-    }
+    ensure(!expected.contains(&alg), || {
+        data_error(c, "JWK \"alg\" does not match the requested algorithm")
+    })?;
     Ok(())
 }
 

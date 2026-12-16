@@ -1,6 +1,7 @@
 //! `ReadableStream.from(iterable)`: the async iterator record, its pulls and its cancel.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// An iterator record: `{ iterator, next }`, and whether it wraps a sync iterator.
 mod iterator_record {
@@ -42,12 +43,15 @@ fn get_async_iterator(c: &mut Context<'_>, iterable: RootId) -> Outcome {
         (method, false)
     };
     let iterator = c.call_rooted(method, iterable, &[])?;
-    if !c.is_object_rooted(iterator)? || is_nullish(c, iterator) {
-        return Err(throw(
-            c,
-            WebError::InvalidState("The iterator method must return an object"),
-        ));
-    }
+    ensure(
+        !(c.is_object_rooted(iterator)? || is_nullish(c, iterator)),
+        || {
+            throw(
+                c,
+                WebError::InvalidState("The iterator method must return an object"),
+            )
+        },
+    )?;
     let next = get(c, iterator, iterator_record::NEXT)?;
     let sync = c.boolean(sync);
     record(
@@ -67,12 +71,15 @@ fn iterator_next(c: &mut Context<'_>, iterator: RootId) -> Outcome {
     let target = get(c, iterator, iterator_record::ITERATOR)?;
     let next = get(c, iterator, iterator_record::NEXT)?;
     let result = c.call_rooted(next, target, &[])?;
-    if !c.is_object_rooted(result)? || is_nullish(c, result) {
-        return Err(throw(
-            c,
-            WebError::InvalidState("The iterator.next() method must return an object"),
-        ));
-    }
+    ensure(
+        !(c.is_object_rooted(result)? || is_nullish(c, result)),
+        || {
+            throw(
+                c,
+                WebError::InvalidState("The iterator.next() method must return an object"),
+            )
+        },
+    )?;
     if !flag(c, iterator, iterator_record::SYNC)? {
         return Ok(result);
     }
@@ -96,14 +103,17 @@ pub(super) fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: Root
 }
 
 pub(super) fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outcome {
-    if !c.is_object_rooted(result)? || is_nullish(c, result) {
-        return Err(throw(
-            c,
-            WebError::InvalidState(
-                "The promise returned by the iterator.next() method must fulfill with an object",
-            ),
-        ));
-    }
+    ensure(
+        !(c.is_object_rooted(result)? || is_nullish(c, result)),
+        || {
+            throw(
+                c,
+                WebError::InvalidState(
+                    "The promise returned by the iterator.next() method must fulfill with an object",
+                ),
+            )
+        },
+    )?;
     let stream = get(c, stream_cell, STREAM)?;
     let controller = get(c, stream, CONTROLLER)?;
     let done = get(c, result, "done")?;
@@ -137,13 +147,16 @@ pub(super) fn from_cancel(c: &mut Context<'_>, iterator: RootId, reason: RootId)
 
 /// The `return()` result a cancel's reaction receives: it must be an object.
 pub(super) fn from_canceled(c: &mut Context<'_>, result: RootId) -> Outcome {
-    if !c.is_object_rooted(result)? || is_nullish(c, result) {
-        return Err(throw(
-            c,
-            WebError::InvalidState(
-                "The promise returned by the iterator.return() method must fulfill with an object",
-            ),
-        ));
-    }
+    ensure(
+        !(c.is_object_rooted(result)? || is_nullish(c, result)),
+        || {
+            throw(
+                c,
+                WebError::InvalidState(
+                    "The promise returned by the iterator.return() method must fulfill with an object",
+                ),
+            )
+        },
+    )?;
     Ok(c.undefined())
 }

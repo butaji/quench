@@ -1,5 +1,6 @@
 //! One cipher or decipher operation: its lifecycle, AEAD tag state and the output it streams.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::string_decoder_codec::DecoderState;
 use openssl::cipher_ctx::CipherCtx;
 
@@ -87,9 +88,7 @@ impl CipherState {
     }
 
     pub(super) fn update(&mut self, input: &[u8]) -> Result<Vec<u8>, UpdateError> {
-        if !self.is_active() {
-            return Err(UpdateError::State);
-        }
+        ensure(!self.is_active(), || UpdateError::State)?;
         if self.mode == mode::CCM && input.len() > self.max_message_size {
             return Err(UpdateError::MessageSize);
         }

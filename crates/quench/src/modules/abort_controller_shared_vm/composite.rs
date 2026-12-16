@@ -1,6 +1,7 @@
 //! `AbortSignal.any`: the composite signal that follows a sequence of source signals.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 fn append(
     c: &mut Context<'_>,
@@ -47,16 +48,15 @@ pub(crate) fn static_any(
 
 /// The signals of a `sequence<AbortSignal>` argument, read through its iterator.
 fn signal_sequence(c: &mut Context<'_>, signals: RootId) -> Result<Vec<RootId>, RootedError> {
-    if !crate::modules::event_target_shared_vm::is_object_like(c, signals)? {
-        return Err(not_a_sequence(c));
-    }
+    ensure(
+        !crate::modules::event_target_shared_vm::is_object_like(c, signals)?,
+        || not_a_sequence(c),
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator_key = get(c, symbol, "iterator")?;
     let method = c.get_property_rooted(signals, iterator_key)?;
-    if !c.is_callable_rooted(method)? {
-        return Err(not_a_sequence(c));
-    }
+    ensure(!c.is_callable_rooted(method)?, || not_a_sequence(c))?;
     let iterator = c.iterator_rooted(signals)?;
     let mut sources = Vec::new();
     while let Some(signal) = c.iterator_step_rooted(&iterator)? {

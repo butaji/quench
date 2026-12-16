@@ -114,14 +114,6 @@ pub(crate) fn relative_index(index: i64, length: usize, from_end: bool) -> Optio
     inside.then_some(position as usize)
 }
 
-/// The unit index that `String.prototype.at` (`from_end`) or `codePointAt` reads for the relative
-/// `index` of `units` (`relative_index_row`); `None` where it lies outside.
-#[cfg(not(stencil_build))]
-#[inline]
-pub(crate) fn relative_unit(units: Units<'_>, index: i64, from_end: bool) -> Option<usize> {
-    relative_index(index, units.len(), from_end)
-}
-
 /// `code_point_units_row` on `Concrete`: `point`'s units pushed to `units`.
 #[cfg(not(stencil_build))]
 #[inline(always)]

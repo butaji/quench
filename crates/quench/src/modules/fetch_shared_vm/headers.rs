@@ -79,6 +79,7 @@ pub(crate) use crate::modules::keys::SET_COOKIE;
 const VALUE_SEPARATOR: &str = ", ";
 use crate::modules::fetch_shared_vm::form_data::KEYS;
 use crate::modules::fetch_shared_vm::form_data::VALUES;
+use crate::modules::node_errors_shared_vm::ensure;
 const ENTRIES: f64 = 2.0;
 /// A name and a value: the arguments of `append` and `set`, and the length of a HeadersInit
 /// pair.
@@ -181,19 +182,15 @@ fn checked(
         Some(value) => Some(normalize(&usv_or_byte_string(c, value)?).to_owned()),
         None => None,
     };
-    if !is_token(&name) {
-        return Err(type_error(
+    ensure(!is_token(&name), || type_error(
             c,
             &format!("{operation}: \"{name}\" is an invalid header name."),
-        ));
-    }
+        ))?;
     if let Some(value) = &value {
-        if !is_valid_value(value) {
-            return Err(type_error(
+        ensure(!is_valid_value(value), || type_error(
                 c,
                 &format!("{operation}: \"{value}\" is an invalid header value."),
-            ));
-        }
+            ))?;
     }
     Ok((name, value))
 }

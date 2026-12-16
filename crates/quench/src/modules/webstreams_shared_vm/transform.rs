@@ -56,6 +56,7 @@ mod field {
     pub(super) const IDENTITY: &str = "identity";
 }
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// What a finish reaction completes: the sink's close or abort, or the source's cancel.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -153,9 +154,7 @@ fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
 fn enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Done {
     let stream = get(c, controller, STREAM)?;
     let readable_controller = readable_controller(c, stream)?;
-    if !can_close_or_enqueue(c, readable_controller)? {
-        return Err(throw(c, WebError::InvalidState("Unable to enqueue")));
-    }
+    ensure(!can_close_or_enqueue(c, readable_controller)?, || throw(c, WebError::InvalidState("Unable to enqueue")))?;
     if super::attempt(default_controller_enqueue(c, readable_controller, chunk))?.is_err() {
         let readable = get(c, stream, READABLE)?;
         let stored = get(c, readable, STORED_ERROR)?;
@@ -336,9 +335,7 @@ fn reject_type_members(c: &mut Context<'_>, transformer: RootId) -> Done {
         ("writableType", "transformer.writableType"),
     ] {
         let value = optional(c, transformer, member)?;
-        if !is_undefined(c, value) {
-            return Err(throw(c, WebError::ArgValueRange(name, value)));
-        }
+        ensure(!is_undefined(c, value), || throw(c, WebError::ArgValueRange(name, value)))?;
     }
     Ok(())
 }

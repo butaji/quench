@@ -112,6 +112,6 @@ pub(crate) fn host_str_upper(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     edited_string_arg(cx, args, "upper", <[u8]>::make_ascii_uppercase)
 }
 
-fn resolve_pos(pos: i64, len: i64) -> i64 {
+pub(super) fn resolve_pos(pos: i64, len: i64) -> i64 {
     if pos >= 0 { pos } else { len + pos + 1 }
 }

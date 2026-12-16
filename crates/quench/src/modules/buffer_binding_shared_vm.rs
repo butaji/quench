@@ -4,7 +4,7 @@ use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg, is_undefined};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded, ensure};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -86,14 +86,12 @@ const INDEX_OF_NUMBER_END_ARG: usize = 4;
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
-    if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
-        return Err(throw_plain_coded(
+    ensure(!c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "argument must be a buffer",
-        ));
-    }
+        ))?;
     Ok(byte_length(c, value))
 }
 
