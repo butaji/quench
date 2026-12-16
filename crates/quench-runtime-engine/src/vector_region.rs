@@ -263,14 +263,6 @@ impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     ) -> Option<staged::Float64<u64>> {
         None
     }
-    fn prove_number(
-        &mut self,
-        _stage: &mut staged::Concrete<Arenas>,
-        _register: Register,
-        _miss: (),
-    ) -> Option<Self::Number> {
-        None
-    }
     fn miss(&self) {}
     fn int_fact(&self) {}
     fn number_fact(&self) {}
