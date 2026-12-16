@@ -41,6 +41,152 @@ pub const HOST_READ_GLOBALS: &[&str] = &[
     "DOMException",
 ];
 
+/// How a host global is defined on the global object.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlobalDefinition {
+    /// Node's `defineLazyProperties`: a lazy data property whose value is `export` of `module`,
+    /// read on first access.
+    LazyData {
+        module: &'static str,
+        export: &'static str,
+    },
+    /// Node's `defineReplaceableLazyAttribute`: an accessor that reads `export` of `module` on
+    /// first read, which assignment replaces.
+    Replaceable {
+        module: &'static str,
+        export: &'static str,
+    },
+    /// Defined by a host initializer of its own; its enumerable flag is set on its descriptor
+    /// at startup.
+    Plain,
+}
+
+/// One host global: its name, how it is defined, and whether it is enumerable.
+#[derive(Clone, Copy)]
+pub(crate) struct HostGlobal {
+    pub(crate) name: &'static str,
+    pub(crate) definition: GlobalDefinition,
+    pub(crate) enumerable: bool,
+}
+
+impl HostGlobal {
+    /// The module and export a lazy global reads, `None` for a plain global.
+    pub(crate) const fn lazy_source(&self) -> Option<(&'static str, &'static str)> {
+        match self.definition {
+            GlobalDefinition::LazyData { module, export }
+            | GlobalDefinition::Replaceable { module, export } => Some((module, export)),
+            GlobalDefinition::Plain => None,
+        }
+    }
+}
+
+const fn lazy_data(
+    name: &'static str,
+    module: &'static str,
+    export: &'static str,
+    enumerable: bool,
+) -> HostGlobal {
+    HostGlobal {
+        name,
+        definition: GlobalDefinition::LazyData { module, export },
+        enumerable,
+    }
+}
+
+const fn replaceable(
+    name: &'static str,
+    module: &'static str,
+    export: &'static str,
+    enumerable: bool,
+) -> HostGlobal {
+    HostGlobal {
+        name,
+        definition: GlobalDefinition::Replaceable { module, export },
+        enumerable,
+    }
+}
+
+const fn plain(name: &'static str, enumerable: bool) -> HostGlobal {
+    HostGlobal {
+        name,
+        definition: GlobalDefinition::Plain,
+        enumerable,
+    }
+}
+
+/// Every host global the bootstrap defines, in definition order within each kind. Each list of
+/// host globals is derived from this table.
+pub(crate) const HOST_GLOBALS: &[HostGlobal] = &[
+    // The `buffer` and `internal/url` exports. The `__node*` names are the host's own aliases of
+    // the URL interfaces.
+    lazy_data("atob", "buffer", "atob", true),
+    lazy_data("btoa", "buffer", "btoa", true),
+    lazy_data("URL", "internal/url", "URL", false),
+    lazy_data("URLSearchParams", "internal/url", "URLSearchParams", false),
+    lazy_data("__nodeURL", "internal/url", "URL", false),
+    lazy_data(
+        "__nodeURLSearchParams",
+        "internal/url",
+        "URLSearchParams",
+        false,
+    ),
+    // The `perf_hooks` exports, the `performance` global and the timeline classes.
+    replaceable("performance", "perf_hooks", "performance", true),
+    replaceable("PerformanceEntry", "perf_hooks", "PerformanceEntry", false),
+    replaceable("PerformanceMark", "perf_hooks", "PerformanceMark", false),
+    replaceable(
+        "PerformanceMeasure",
+        "perf_hooks",
+        "PerformanceMeasure",
+        false,
+    ),
+    replaceable(
+        "PerformanceObserver",
+        "perf_hooks",
+        "PerformanceObserver",
+        false,
+    ),
+    replaceable(
+        "PerformanceObserverEntryList",
+        "perf_hooks",
+        "PerformanceObserverEntryList",
+        false,
+    ),
+    replaceable(
+        "PerformanceResourceTiming",
+        "perf_hooks",
+        "PerformanceResourceTiming",
+        false,
+    ),
+    // The web and timer globals Node defines enumerable.
+    plain("queueMicrotask", true),
+    plain("clearImmediate", true),
+    plain("clearInterval", true),
+    plain("clearTimeout", true),
+    plain("setImmediate", true),
+    plain("setInterval", true),
+    plain("setTimeout", true),
+    plain("structuredClone", true),
+    plain("crypto", true),
+];
+
+/// The names of the lazily defined host globals, lazy data and replaceable alike.
+pub fn lazy_global_names() -> impl Iterator<Item = &'static str> {
+    HOST_GLOBALS
+        .iter()
+        .filter(|global| global.lazy_source().is_some())
+        .map(|global| global.name)
+}
+
+/// Each lazily defined host global and the module it reads.
+pub fn lazy_global_modules() -> impl Iterator<Item = (&'static str, &'static str)> {
+    HOST_GLOBALS.iter().filter_map(|global| {
+        global
+            .lazy_source()
+            .map(|(module, _)| (global.name, module))
+    })
+}
+
 /// An operation marked as one the code that names it makes (`operation!`): a static named
 /// `QUENCH_OPERATION_MARK` holding its index, which only that code refers to. Each static has a
 /// section of its own, so a linked image holds the mark exactly when it links the code

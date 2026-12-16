@@ -17,6 +17,7 @@ use crate::{modules::js::{memo, node_state}, modules::keys::STDOUT};
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
 /// non-string argument to the SDK.
 const INSPECT_LOADED: &str = "\0node/console/inspect-loaded";
+const WRITE_NAME: &str = "\0node/console/write-name";
 /// The variable that makes Node's console colorize output that is not a terminal
 /// (`internal/util/colors.js` `shouldColorize`).
 const FORCE_COLOR: &str = "FORCE_COLOR";
@@ -347,6 +348,17 @@ pub(crate) fn note_inspect_loaded(context: &mut NativeContext<'_>) -> Result<(),
     cache(context, INSPECT_LOADED, marker)
 }
 
+/// The `write` property name, rooted once: the stream's `write` is still read per line, since
+/// user code may reassign it.
+fn write_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    if let Some(name) = cached(context, WRITE_NAME) {
+        return Ok(name);
+    }
+    let name = context.string_rooted("write");
+    cache(context, WRITE_NAME, name)?;
+    Ok(name)
+}
+
 /// Writes `text` to `process[stream]`, the stream cached once first written, as the SDK
 /// console does, which ignores write errors.
 pub(super) fn write_stream(
@@ -363,7 +375,7 @@ pub(super) fn write_stream(
         let key = context.string_rooted(stream.property());
         context.get_property_rooted(process, key)
     })?;
-    let key = context.string_rooted("write");
+    let key = write_name(context)?;
     let write = context.get_property_rooted(stream, key)?;
     let text = context.string_rooted(text);
     let _ = context.call_rooted(write, stream, &[text]);

@@ -3,7 +3,7 @@
 //! resumes a runtime saved at rest (`Vm::new_at_rest`) never names them, so it links no
 //! Cranelift. Without them every route declines and the interpreter runs, as under `--no-jit`.
 //! The lane's handlers are installed the same way: every opcode's by `Vm::new`
-//! (`install_all_lane_rows`), a saved program's own by its image (`install_lane_rows`).
+//! (`install_all_lane_rows`).
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -50,16 +50,11 @@ use quench_runtime::vm::engine_types::LoopRows;
 /// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
 /// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
 /// which this crate instantiated, so naming it compiles nothing again.
-pub struct JitLaneRow(u16, LaneHandlers, Option<LoopRows>);
+pub struct JitLaneRow(LaneHandlers, Option<LoopRows>);
 
 impl JitLaneRow {
     const fn of<const OP: u16>() -> Self {
-        Self(OP, lane_handlers::<OP>(), loop_rows::<OP>())
-    }
-
-    /// The bytecode opcode index this lane row belongs to.
-    pub const fn opcode(&self) -> u16 {
-        self.0
+        Self(lane_handlers::<OP>(), loop_rows::<OP>())
     }
 }
 
@@ -70,7 +65,7 @@ type LaneRows = [LaneGroup; TABLE_ROWS];
 #[cfg(feature = "lane")]
 macro_rules! lane_rows {
     ($($group:ident = $index:literal),*) => {
-        /// Each opcode's row (`JitLaneRow`): opcode `LANE_ROW_GROUP * g + r` is `g{g}::R{r}`.
+        /// Each opcode's row (`JitLaneRow`): opcode `TABLE_ROW * g + r` is `g{g}::R{r}`.
         pub mod lane_rows {
             $(pub mod $group {
                 use super::super::{JitLaneRow, LaneGroup, TABLE_ROW};
@@ -107,10 +102,6 @@ lane_rows!(
     g17 = 17,
     g18 = 18
 );
-/// An execution-only support names no opcode's handlers (`quench_layer_enable_jit`).
-#[cfg(not(feature = "lane"))]
-pub mod lane_rows {}
-
 static LANE_ROWS: std::sync::OnceLock<&'static LaneRows> = std::sync::OnceLock::new();
 
 /// Installs every opcode's lane handlers; the first installation holds.
@@ -136,12 +127,12 @@ pub fn install_lane_fusion() {
 #[inline]
 pub(crate) fn loop_rows_in_lane(op: usize) -> Option<LoopRows> {
     let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.2
+    group[op % usize::from(TABLE_ROW)]?.1
 }
 
 /// The installed handler of opcode `op` for one key rule (`typed`), jump direction and accumulator field.
 #[inline]
 pub(crate) fn handler_in_lane(typed: bool, backward: bool, acc: u8, op: usize) -> Option<LaneHandler> {
     let group = LANE_ROWS.get()?.get(op / usize::from(TABLE_ROW))?;
-    group[op % usize::from(TABLE_ROW)]?.1[usize::from(typed)][usize::from(backward)][usize::from(acc)]
+    group[op % usize::from(TABLE_ROW)]?.0[usize::from(typed)][usize::from(backward)][usize::from(acc)]
 }
