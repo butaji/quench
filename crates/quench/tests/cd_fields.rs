@@ -756,6 +756,9 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_payload", include_str!("../../../quench-bench/primitives/cd/vector_payload.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_payload.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_payload.wat")),
+        ("vector_guard", include_str!("../../../quench-bench/primitives/cd/vector_guard.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_guard.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_guard.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 162000), ("'run','alt'", 9, 81)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
@@ -834,6 +837,10 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(stored, true);
     check_push(&stored.replace("storage[1]", "storage[2]"), false);
     check_push(&stored.replace("v.storage[1]", "v.storage[1]; console.log(v.last_idx)"), false);
+    let guarded = include_str!("../../../quench-bench/primitives/cd/vector_guard.js");
+    check_push(guarded, true);
+    check_push(&guarded.replace("this.storage == null", "this.storage != null"), false);
+    check_push(&guarded.replace("this.storage[", "console.log(1); this.storage["), false);
 }
 
 fn check_push(source: &str, folded: bool) {

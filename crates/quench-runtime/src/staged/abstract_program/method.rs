@@ -92,15 +92,19 @@ impl Origin {
     }
 }
 
+mod guard;
+pub(in crate::staged) use guard::EntryPath;
+
 /// The origin is stable before the producer has a summary. Subscribe at
 /// the consumer so later refinement never gets lost at the entry join.
 pub(in crate::staged) fn entry(
     calls: &Calls, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
+    path: EntryPath,
 ) -> Option<(Register, Slot)> {
     let (ins, prefix) = code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
-    for (pc, &prior) in prefix.iter().enumerate() {
-        field.preserves(stage, pc, prior, rows[pc].as_ref()?, stored)?;
+    for pc in path.prefix(prefix.len(), rows)? {
+        field.preserves(stage, pc, prefix[pc], rows[pc].as_ref()?, stored)?;
     }
     stage.watch(super::readers::Location::InitialFields(field.producer));
     let fresh = calls.fresh[field.producer as usize].as_ref()?;

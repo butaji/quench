@@ -9,7 +9,7 @@ use super::abstract_calls::{realize, realize_super};
 use super::abstract_frame::{
     AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries,
 };
-use super::abstract_program::Calls;
+use super::abstract_program::{Calls, EntryPath};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::exits::Exits;
@@ -79,6 +79,7 @@ pub(super) struct Open {
 pub(super) struct Body<'code> {
     pub(super) code: Cow<'code, [WideInstruction]>,
     pub(super) blocks: Blocks,
+    guarded: Option<EntryPath>,
     pub(super) constants: Constants,
     pub(super) demand: Demand<'code>,
     masks: LiveMasks,
@@ -93,6 +94,9 @@ impl<'code> Body<'code> {
         code: Cow<'code, [WideInstruction]>,
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
+        let guarded = if function.handlers.is_empty() {
+            EntryPath::guarded(&blocks, &code, context)
+        } else { None };
         let constants = Constants::collect(&code, context);
         let induction = induction::Induction::discover(
             &blocks,
@@ -104,6 +108,7 @@ impl<'code> Body<'code> {
         Self {
             code,
             blocks,
+            guarded,
             constants,
             demand: Demand::Frame,
             masks: LiveMasks::new(),
@@ -186,6 +191,7 @@ struct Flow<'a> {
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
     blocks: &'a Blocks,
+    guarded: Option<EntryPath>,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
     /// The driver consumes every edge of a transfer before running another.
@@ -243,6 +249,7 @@ impl<'a> Flow<'a> {
             code,
             context,
             blocks,
+            guarded: body.guarded,
             stage: RefCell::new(stage),
             entry: entry_frame(body, index, entry),
             edges: Vec::new(),
@@ -333,9 +340,10 @@ impl<'a> Flow<'a> {
 
     fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
         let (_, _, calls) = self.program.as_ref()?;
-        if self.blocks.block_of[pc] == 0
+        let start = self.blocks.ranges[self.blocks.block_of[pc]].start;
+        if let Some(path) = EntryPath::at(start, self.guarded)
             && let Some(read) = super::abstract_program::entry_field(
-                calls, self.stage.get_mut(), &self.code[..=pc], &self.before, &frame.stored,
+                calls, self.stage.get_mut(), &self.code[..=pc], &self.before, &frame.stored, path,
             )
         { return Some(read) }
         if pc == 0 || self.blocks.leaders.contains(pc) { return None }

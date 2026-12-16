@@ -718,6 +718,10 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(stored, true);
     check_push(&stored.replace("storage[1]", "storage[2]"), false);
     check_push(&stored.replace("v.storage[1]", "v.storage[1] print(v.last_idx)"), false);
+    let guarded = include_str!("../../../quench-bench/primitives/cd/vector_guard.lua");
+    check_push(guarded, true);
+    check_push(&guarded.replace("self.storage == nil", "self.storage ~= nil"), false);
+    check_push(&guarded.replace("self.storage[", "print(1) self.storage["), false);
 }
 
 fn check_push(source: &str, folded: bool) {
