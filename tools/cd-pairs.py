@@ -37,7 +37,13 @@ def check_image(source, report):
     functions = report["residual"]["compiled"]["functions"]
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
-    extra = {edge for f in functions for edge in f["support_edges"]} - SUPPORT
+    allowed = SUPPORT
+    if source.stem == "nested":
+        # Each round allocates a receiver. JS prints its result as a Number.
+        allowed = allowed | {"quench_arena_allocate"}
+        if source.suffix == ".js":
+            allowed = allowed | {"quench_line_number"}
+    extra = {edge for f in functions for edge in f["support_edges"]} - allowed
     if "main" not in symbols or missing or extra:
         raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
 
@@ -103,6 +109,27 @@ def verify(q, stem, images, work, full):
                 checked([images[lang], *args], expected)
                 if not full:
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
+
+
+def verify_nested(q, work):
+    """Check repeated activations separately from the timed two-million-step loops."""
+    admitted = True
+    for lang in ("cpp", "js", "lua"):
+        image = work / f"nested-{lang}"
+        source = FIXTURES / f"nested.{lang}"
+        seconds, reason = build(q, "nested", lang, image)
+        for args, expected in [((), "36\n"), (("run",), "270\n")]:
+            if lang != "cpp":
+                for mode in MODES:
+                    checked([q, mode, source, *args], expected)
+            if seconds is not None:
+                checked([image, *args], expected)
+        if seconds is None:
+            print("nested", lang, "refused", reason, flush=True)
+            admitted = False
+        else:
+            print("nested", lang, "verified", flush=True)
+    return admitted
 
 
 def compile_all(q, stem, work, samples):
@@ -204,7 +231,8 @@ def main():
         if baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
-    return int(not all(map(passes, results.values())))
+    nested = verify_nested(args.quench.resolve(), args.work)
+    return int(not nested or not all(map(passes, results.values())))
 
 
 if __name__ == "__main__":

@@ -38,20 +38,22 @@ where
     }
 }
 
-/// The body of a dispatcher's arm. Unoptimized (`cfg(quench_unoptimized)`), each arm is a frame of
-/// its own: LLVM keeps every always-inlined row's locals apart without optimization, so one frame
-/// holding them all would take megabytes, and a guest call nested in a host call would overflow
-/// the stack. Optimized, the arm is pasted in place.
-#[cfg(quench_unoptimized)]
-macro_rules! arm_frame {
-    ($body:expr) => {
-        (|| $body)()
-    };
+/// Keep dynamic projections from paging in unrelated families. In
+/// unoptimized builds a separate frame also bounds the stack used by
+/// always-inlined row locals across nested guest and host calls.
+#[cfg_attr(not(stencil_build), inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn run_arm<T>(arm: impl FnOnce() -> T) -> T {
+    arm()
 }
-#[cfg(not(quench_unoptimized))]
+
 macro_rules! arm_frame {
-    ($body:expr) => {
-        $body
+    ($kind:ty, $body:expr) => {
+        if const { cfg!(quench_unoptimized) || <$kind as super::op_kind::KindGroup>::OUTLINE_ARMS } {
+            super::run_arm(|| $body)
+        } else {
+            $body
+        }
     };
 }
 
@@ -60,7 +62,7 @@ macro_rules! arm_frame {
 macro_rules! admitted_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
         if const { super::op_kind::admits::<$KIND, $group>() } {
-            arm_frame!($body)
+            arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }
@@ -72,7 +74,7 @@ macro_rules! admitted_arm {
 macro_rules! excluded_arm {
     ($KIND:ident, $group:ty, $body:expr) => {
         if const { super::op_kind::outside::<$KIND, $group>() } {
-            arm_frame!($body)
+            arm_frame!($KIND, $body)
         } else {
             Step::Unresolved
         }

@@ -276,6 +276,7 @@ impl<'a> Flow<'a> {
         let owner = self.owner();
         let mut control = None;
         for pc in range {
+            self.induction.refine_sum(pc, frame);
             self.begin_pc(frame, pc);
             control = step(
                 self.stage.get_mut(),

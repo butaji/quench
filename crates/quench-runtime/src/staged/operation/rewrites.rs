@@ -107,7 +107,8 @@ impl<W, P> Operation<W, P> {
                 Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
                 | Self::Call(CallOperation::Site(Invocation { result: destination, .. }))
                 | Self::Allocate { destination, .. } | Self::GetField { destination, .. }
-                | Self::ElementRead { destination, .. },
+                | Self::ElementRead { destination, .. }
+                | Self::LoadEnvLocal { destination, .. } | Self::LoadLocalPlain { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
             (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
