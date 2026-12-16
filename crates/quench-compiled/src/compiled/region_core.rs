@@ -12,7 +12,7 @@ pub(super) struct Termination<'b>(PhantomData<Builder<'b>>);
 impl<'b> Block for Termination<'b> {
     type Source = ();
     type Ready = ir::Block;
-    type Ctx<'c> = &'c mut Builder<'b>;
+    type Ctx<'c> = &'c mut Builder<'b> where Self: 'c;
     type Error = Infallible;
 
     fn materialize((): &(), builder: &mut Builder<'b>) -> Result<ir::Block, Infallible> {

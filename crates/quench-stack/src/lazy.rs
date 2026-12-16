@@ -20,16 +20,17 @@ pub trait Block {
     /// The materialized block.
     type Ready;
     /// The ambient state materializing needs (`()`, `&mut Vm`, a program).
-    type Ctx<'c>;
+    type Ctx<'c> where Self: 'c;
     /// Why materializing can fail (`Infallible` when it cannot).
     type Error;
 
     fn materialize(source: &Self::Source, ctx: Self::Ctx<'_>) -> Result<Self::Ready, Self::Error>;
 }
 
+/// Two states, so a `Ready` value whose type has a niche (a non-null pointer) carries the
+/// state with no tag word: `Lazy<Fresh<Box<T>>>` is one word.
 enum State<B: Block> {
     Cold(B::Source),
-    Materializing,
     Ready(B::Ready),
 }
 
@@ -54,7 +55,8 @@ impl<B: Block> Lazy<B> {
     }
 
     /// The ready block, materializing it on first use. A failure leaves the source in place, so a
-    /// later demand retries. Demanding a block from inside its own `materialize` is a bug and panics.
+    /// later demand retries. A demand from inside the block's own `materialize` builds a second
+    /// copy; the first copy to finish stays, and the other is dropped.
     #[inline]
     pub fn demand(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
         match self.peek() {
@@ -75,7 +77,7 @@ impl<B: Block> Lazy<B> {
         // SAFETY: a `Ready` state is never replaced through `&self`, so the borrow outlives no write.
         match unsafe { &*self.state.get() } {
             State::Ready(ready) => Some(ready),
-            State::Cold(_) | State::Materializing => None,
+            State::Cold(_) => None,
         }
     }
 
@@ -83,7 +85,7 @@ impl<B: Block> Lazy<B> {
     pub fn peek_mut(&mut self) -> Option<&mut B::Ready> {
         match self.state.get_mut() {
             State::Ready(ready) => Some(ready),
-            State::Cold(_) | State::Materializing => None,
+            State::Cold(_) => None,
         }
     }
 
@@ -106,7 +108,7 @@ impl<B: Block> Lazy<B> {
     pub fn release(&mut self, source: B::Source) -> Option<B::Ready> {
         match std::mem::replace(self.state.get_mut(), State::Cold(source)) {
             State::Ready(ready) => Some(ready),
-            State::Cold(_) | State::Materializing => None,
+            State::Cold(_) => None,
         }
     }
 
@@ -114,28 +116,22 @@ impl<B: Block> Lazy<B> {
     #[inline(never)]
     fn materialize(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
         let state = self.state.get();
-        // SAFETY: no reference into the state is live: `peek` saw no `Ready`, and a `Cold` or
-        // `Materializing` state hands out no borrow.
-        let State::Cold(source) = (unsafe { std::ptr::replace(state, State::Materializing) })
-        else {
-            panic!("a lazy block was demanded while it materialized");
+        // SAFETY: the state is `Cold` (`demand` saw no `Ready`) and is only read while the block
+        // builds, so the source stays in place for a retry after a failure.
+        let State::Cold(source) = (unsafe { &*state }) else {
+            unreachable!("demand materializes only a cold block")
         };
-        let built = B::materialize(&source, ctx);
-        // SAFETY: as above; `materialize` could not borrow this cell's state.
-        let state = unsafe { &mut *state };
-        match built {
-            Ok(ready) => {
-                *state = State::Ready(ready);
-                let State::Ready(ready) = state else {
-                    unreachable!("just made ready")
-                };
-                Ok(ready)
-            }
-            Err(error) => {
-                *state = State::Cold(source);
-                Err(error)
-            }
+        let built = B::materialize(source, ctx)?;
+        if let Some(ready) = self.peek() {
+            return Ok(ready);
         }
+        // SAFETY: the borrow of `source` ended with `materialize`, and no `Ready` exists to be
+        // replaced: the state is still `Cold`, so the write drops only the source.
+        unsafe { *state = State::Ready(built) };
+        let State::Ready(ready) = (unsafe { &*state }) else {
+            unreachable!("just made ready")
+        };
+        Ok(ready)
     }
 }
 
@@ -168,7 +164,6 @@ where
         let state = match unsafe { &*self.state.get() } {
             State::Cold(source) => State::Cold(source.clone()),
             State::Ready(ready) => State::Ready(ready.clone()),
-            State::Materializing => panic!("a lazy block was cloned while it materialized"),
         };
         Self {
             state: UnsafeCell::new(state),
@@ -191,7 +186,7 @@ pub struct Fresh<T>(std::marker::PhantomData<T>);
 impl<T: Default> Block for Fresh<T> {
     type Source = ();
     type Ready = T;
-    type Ctx<'c> = ();
+    type Ctx<'c> = () where Self: 'c;
     type Error = Infallible;
 
     fn materialize((): &(), (): ()) -> Result<T, Self::Error> {
@@ -205,7 +200,7 @@ pub struct Compute<T>(std::marker::PhantomData<T>);
 impl<T> Block for Compute<T> {
     type Source = fn() -> T;
     type Ready = T;
-    type Ctx<'c> = ();
+    type Ctx<'c> = () where Self: 'c;
     type Error = Infallible;
 
     fn materialize(build: &fn() -> T, (): ()) -> Result<T, Infallible> {
@@ -220,7 +215,7 @@ pub struct Derive<C: ?Sized, T>(std::marker::PhantomData<(fn(&C), T)>);
 impl<C: ?Sized + 'static, T> Block for Derive<C, T> {
     type Source = fn(&C) -> T;
     type Ready = T;
-    type Ctx<'c> = &'c C;
+    type Ctx<'c> = &'c C where Self: 'c;
     type Error = Infallible;
 
     fn materialize(derive: &fn(&C) -> T, context: &C) -> Result<T, Infallible> {

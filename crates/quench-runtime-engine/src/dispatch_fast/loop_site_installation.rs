@@ -14,7 +14,7 @@ struct LiveRegisterMasks<'live>(std::marker::PhantomData<&'live ()>);
 impl<'live> Block for LiveRegisterMasks<'live> {
     type Source = ();
     type Ready = Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>;
-    type Ctx<'c> = &'c dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>;
+    type Ctx<'c> = &'c dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>> where Self: 'c;
     type Error = Infallible;
 
     fn materialize((): &(), live: Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {

@@ -54,7 +54,7 @@ impl Block for BundledRoots {
 }
 
 static BUNDLED_ROOTS: SharedLazy<BundledRoots> =
-    SharedLazy::new(include_bytes!("bundled-roots.pem"));
+    SharedLazy::new(include_bytes!("bundled-roots.pem") as &[u8]);
 
 fn bundled_roots() -> Result<&'static [openssl::x509::X509], openssl::error::ErrorStack> {
     BUNDLED_ROOTS

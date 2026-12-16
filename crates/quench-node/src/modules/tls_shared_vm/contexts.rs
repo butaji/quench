@@ -34,17 +34,17 @@ pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
 /// An OpenSSL type whose ex-data indices the process makes once.
 pub(crate) trait ExOwner: Sized {
-    fn new_ex_index<T: 'static>() -> Result<openssl::ex_data::Index<Self, T>, ErrorStack>;
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Self, T>, ErrorStack>;
 }
 
 impl ExOwner for Ssl {
-    fn new_ex_index<T: 'static>() -> Result<openssl::ex_data::Index<Ssl, T>, ErrorStack> {
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Ssl, T>, ErrorStack> {
         Ssl::new_ex_index::<T>()
     }
 }
 
 impl ExOwner for openssl::ssl::SslContext {
-    fn new_ex_index<T: 'static>()
+    fn new_ex_index<T: Send + Sync + 'static>()
     -> Result<openssl::ex_data::Index<openssl::ssl::SslContext, T>, ErrorStack> {
         openssl::ssl::SslContext::new_ex_index::<T>()
     }
@@ -53,10 +53,10 @@ impl ExOwner for openssl::ssl::SslContext {
 /// The process's OpenSSL ex-data index for `T` on the owner `O`, made on first use.
 pub(crate) struct ExIndex<O, T>(PhantomData<fn() -> (O, T)>);
 
-impl<O: ExOwner, T: 'static> Block for ExIndex<O, T> {
+impl<O: ExOwner, T: Send + Sync + 'static> Block for ExIndex<O, T> {
     type Source = ();
     type Ready = openssl::ex_data::Index<O, T>;
-    type Ctx<'c> = ();
+    type Ctx<'c> = () where Self: 'c;
     type Error = ErrorStack;
 
     fn materialize((): &(), (): ()) -> Result<Self::Ready, ErrorStack> {

@@ -23,7 +23,6 @@ use rustc_hash::FxHashMap;
     all(target_arch = "aarch64", target_vendor = "apple")
 )))]
 use std::cell::UnsafeCell;
-use std::hash::BuildHasherDefault;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -117,7 +116,7 @@ unsafe impl Sync for Table {}
 )))]
 static TABLE: Table = unsafe { std::mem::zeroed() };
 static NEXT: AtomicU32 = AtomicU32::new(1);
-static MAP: Mutex<FxHashMap<u64, u32>> = Mutex::new(FxHashMap::with_hasher(BuildHasherDefault::new()));
+static MAP: Mutex<FxHashMap<u64, u32>> = Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
 
 const CACHE_BITS: u32 = 12;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
