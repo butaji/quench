@@ -210,14 +210,14 @@ impl Calls {
     /// Only an own index read, an immediate return, or one private child
     /// store followed by the common recurrence can occur on a visit.
     pub(in crate::staged) fn guarded_store(
-        &self, stage: &mut Abstract, code: &[WideInstruction], row: &Snapshot,
+        &self, stage: &mut Abstract, code: &[WideInstruction], entry: usize, row: &Snapshot,
         stored: &[Stored], set: &crate::staged::program_set::ProgramSet<'_>, source: u32,
     ) -> Option<GuardedStore> {
         use crate::staged::{Comparison, Operation};
-        let guard = *code.first()?;
+        let guard = *code.get(entry)?;
         if guard.op() != Op::GetField { return None }
         let context = set.context(source);
-        let branch = code.iter().take(4).position(|ins| ins.op() != Op::GetField)?;
+        let branch = entry + code[entry..].iter().take(4).position(|ins| ins.op() != Op::GetField)?;
         let test = code[branch];
         if test.op() != Op::JumpBinaryFalse { return None }
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
@@ -244,7 +244,7 @@ impl Calls {
         if parent != owner || receiver != owner || field == atom || index != atom
             || store.op() != Op::SetIndex || store.register_b() != load.register_a()
             || store.register_c() != key.register_a() || store.register_b() == store.register_c()
-            || code[..start + 3].iter().any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins))
+            || code[entry..start + 3].iter().any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins))
         { return None }
         Store::own_literal(stage, site, field)?;
         stage.watch(super::readers::Location::InitialFields(producer));
@@ -255,7 +255,7 @@ impl Calls {
         if child == site { return None }
         // Normalize a fused field site and two separate reads to the
         // same own property of the child receiving the indexed writes.
-        let reads = &code[1..branch];
+        let reads = &code[entry + 1..branch];
         let bound = if let Some(last) = reads.last() {
             let program = set.function(source).0;
             if set.programs().count() != 1 || right.register_index()? != last.register_a()

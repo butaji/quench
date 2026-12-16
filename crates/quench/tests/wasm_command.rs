@@ -404,3 +404,25 @@ fn nested_guard_requires_an_invariant_word() {
         compile(&format!("nested-{name}"), &changed, false);
     }
 }
+
+#[test]
+fn presence_guard_requires_a_proven_nonzero_receiver() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.wat");
+    let guard = "(if (i32.eqz (local.get $this)) (then (return)))";
+    assert!(source.contains(guard));
+    let repeated = source.replace(guard, &format!("{guard}\n    {guard}"));
+    for (name, code) in [("dual", source), ("repeated", repeated.as_str())] {
+        let image = compile(name, code, true);
+        for n in [0, 1, 18000, 18001, 65515] {
+            check(&image, n, Some(if n <= 18000 { n & 255 } else { 0 }));
+        }
+        check(&image, 65516, None);
+    }
+    let variable = source.replace(guard, &guard.replace("$this", "$elem"));
+    compile("variable-presence", &variable, false);
+    let zero = source.replace("(i32.const 4)", "(i32.const 0)")
+        .replace("(i32.const 8)", "(i32.const 4)")
+        .replace("(i32.const 12)", "(i32.const 8)")
+        .replace("offset=20", "offset=16");
+    compile("missing-receiver", &zero, false);
+}

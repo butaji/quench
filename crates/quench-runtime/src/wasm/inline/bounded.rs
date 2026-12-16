@@ -497,6 +497,7 @@ pub(super) fn isolated<'a>(
     // An inlined call can pass the ascending counter as a local.
     // Keep its origin until the prefix establishes both initial values.
     let bound;
+    let mut requires_base = false;
     let (body, argument, ceiling) = if let [
         _, LocalGet { local_index: count }, _, _, LocalGet { local_index: arg },
         LocalGet { local_index: saved }, LocalGet { local_index: remaining },
@@ -504,6 +505,15 @@ pub(super) fn isolated<'a>(
         LocalSet { local_index: elem }, LocalSet { local_index: param }, Block { .. },
         callee @ ..
     ] = body {
+        // Delay the nonzero proof until the caller prefix resolves the base.
+        let mut callee = callee;
+        while let [LocalGet { local_index }, I32Eqz, If { blockty: BlockType::Empty },
+            Br { relative_depth: 1 }, End, rest @ ..] = callee
+        {
+            if local_index != param { return Ok(false) }
+            requires_base = true;
+            callee = rest;
+        }
         // A unit counter starting at one visits every unsigned key
         // exactly once. A return above a fixed ceiling selects a prefix.
         let (write, ceiling) = match callee {
@@ -613,6 +623,7 @@ pub(super) fn isolated<'a>(
     let Some(&Address::Fixed(base)) = addresses.locals.get(arg) else {
         return Ok(false);
     };
+    if requires_base && base == 0 { return Ok(false) }
     if load
         .offset
         .checked_add(u64::from(base) + 4)
