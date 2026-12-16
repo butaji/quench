@@ -40,7 +40,7 @@ pub fn call(
     let native = math_call(region, sites, &shape).or_else(|| native_call(region, sites, &shape));
     if native.is_none()
         && let Some(arms) = sites.callees.inlined_calls(
-            (sites.known.reads, sites.targets),
+            (sites.known, sites.targets),
             region,
             &mut sites.context,
             &shape,
@@ -121,7 +121,7 @@ pub fn method_call_inlined(
     let mut context = sites.context.clone();
     context.above(method.scratch);
     let arms = sites.callees.inlined_calls(
-        (sites.known.reads, sites.targets),
+        (sites.known, sites.targets),
         region,
         &mut context,
         &shape,

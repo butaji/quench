@@ -383,12 +383,12 @@ impl Callees {
             })
     }
 
-    /// The call `shape` planned as its callees' rows, one site per callee it reached (`targets`: what each site recorded,
-    /// `reads`: what its field sites prove), in `context`, which it spends from where every callee inlines; none where
-    /// the call stays a call. A callee its register holds by a Stable fact (`Proof::Held`) is the only one.
+    /// The call `shape` planned as its callees' rows, one site per callee it reached (`targets`: what each site recorded),
+    /// over the program's field sites (`known`), in `context`, which it spends where every callee inlines; none where the
+    /// call stays a call. A callee its register holds by a Stable fact (`Proof::Held`) is the only one.
     pub fn inlined_calls(
         &self,
-        (reads, targets): (super::Reads<'_>, &[Vec<DirectFacts>]),
+        (known, targets): (Known<'_>, &[Vec<DirectFacts>]),
         region: &LoopRegion,
         context: &mut Context,
         shape: &CallShape,
@@ -403,7 +403,7 @@ impl Callees {
             .zip(reached)
             .take(count)
             .map(|(target, at)| {
-                self.inlined_callee(at, (target, shape), (reads, stable), region, &mut trial)
+                self.inlined_callee(at, (target, shape), (known, stable), region, &mut trial)
             })
             .collect::<Option<Vec<_>>>()
             .filter(|sites| !sites.is_empty())?;
@@ -411,13 +411,13 @@ impl Callees {
         Some(sites)
     }
 
-    /// The owned callee `at` inlined at `shape`'s call to `target` in `context` (`plan_inline`), its sites proving `reads`
-    /// and its register held by `stable`.
+    /// The owned callee `at` inlined at `shape`'s call to `target` in `context` (`plan_inline`), its sites the program's
+    /// in `known` and its register held by `stable`.
     fn inlined_callee(
         &self,
         at: usize,
         (target, shape): (&DirectFacts, &CallShape),
-        (reads, stable): (super::Reads<'_>, Option<GlobalFact>),
+        (known, stable): (Known<'_>, Option<GlobalFact>),
         region: &LoopRegion,
         context: &mut Context,
     ) -> Option<InlineSite> {
@@ -429,6 +429,7 @@ impl Callees {
                 .flatten()
                 .or_else(|| region.number_constant(index))
         };
+        let field_site = |index: usize| known.program.field_sites.get(index).copied();
         let inlinable = Callee {
             feedback: body.feedback.clone(),
             function: callee.target.function,
@@ -441,7 +442,8 @@ impl Callees {
             live: &body.live,
             stable,
             captures: (callee.capture_values.addr(), callee.capture_len),
-            reads,
+            reads: known.reads,
+            field_site: &field_site,
         };
         plan_inline(shape, target, &inlinable, context)
     }
