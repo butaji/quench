@@ -14,7 +14,6 @@ mod graph;
 mod host_operations;
 pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
-mod builtin_families;
 mod closed_world;
 mod compiler;
 mod image_link;
