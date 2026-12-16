@@ -26,7 +26,11 @@ pub(super) fn digest(hash: Fnv128) -> String {
 }
 
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
-pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
+pub fn object_key<'a>(
+    rustc: &Path,
+    args: impl IntoIterator<Item = &'a String>,
+    closure: &[&str],
+) -> String {
     let mut hash = Fnv128::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
     hash.field(toolchain(rustc));
@@ -66,9 +70,11 @@ impl Prefix {
     }
 }
 
+pub(super) type ContentHash = [u8; size_of::<u128>()];
+
 struct Source {
-    raw: [u8; size_of::<u128>()],
-    dependency: [u8; size_of::<u128>()],
+    raw: ContentHash,
+    dependency: ContentHash,
     body: Body,
     // Consecutive families share most of their sorted source prefix.
     transition: Option<(Fnv128, Fnv128)>,
@@ -123,6 +129,12 @@ impl Sources {
                 })
             }
         })
+    }
+
+    pub(super) fn content_hash(&mut self, path: &Path) -> ContentHash {
+        self.read(path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+            .raw
     }
 
     pub(super) fn source(&mut self, path: &Path) -> Option<&str> {
@@ -294,7 +306,11 @@ impl Inputs {
         self.0.field(bytes);
     }
 
-    pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
+    pub(super) fn fingerprint<'a>(
+        self,
+        rustc: &Path,
+        args: impl IntoIterator<Item = &'a String>,
+    ) -> String {
         object_key(rustc, args, &[&digest(self.0)])
     }
 }
