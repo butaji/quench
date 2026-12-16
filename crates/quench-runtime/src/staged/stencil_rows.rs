@@ -1,31 +1,32 @@
-//! The stencil projection of the staged rows: each row with its operands bound to a stencil's places
-//! and holes, run as the row's own step. A b-jit stencil names these steps and never builds a row,
-//! so which operands a stencil instantiates a row over has this one home beside the rows.
+//! Bind the staged rows to stencil places and holes. The planner reads the
+//! same family gates as rustc, including both sets for a fused shard.
 #![cfg(stencil_build)]
 
-#[path = "stencil_rows/elements.rs"]
-mod elements;
+// Every JS frame implements planned property reads.
 #[path = "stencil_rows/property.rs"]
 mod property;
-pub(crate) use elements::*;
 pub(crate) use property::*;
-#[path = "stencil_rows/environment.rs"]
-mod environment;
-#[allow(unused_imports)]
-pub(crate) use environment::*;
-#[path = "stencil_rows/heap.rs"]
-mod heap;
-#[allow(unused_imports)]
-pub(crate) use heap::*;
+
+#[cfg(stencil_family = "numeric")]
 #[path = "stencil_rows/flow.rs"]
 mod flow;
-#[allow(unused_imports)]
+#[cfg(stencil_family = "numeric")]
 pub(crate) use flow::*;
+
+#[cfg(stencil_family = "heap")]
+#[path = "stencil_rows/elements.rs"]
+mod elements;
+#[cfg(stencil_family = "heap")]
+#[path = "stencil_rows/environment.rs"]
+mod environment;
+#[cfg(stencil_family = "heap")]
+#[path = "stencil_rows/heap.rs"]
+mod heap;
+#[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/keys.rs"]
 mod keys;
-#[allow(unused_imports)]
-pub(crate) use keys::*;
+#[cfg(stencil_family = "heap")]
 #[path = "stencil_rows/values.rs"]
 mod values;
-#[allow(unused_imports)]
-pub(crate) use values::*;
+#[cfg(stencil_family = "heap")]
+pub(crate) use {elements::*, environment::*, heap::*, keys::*, values::*};

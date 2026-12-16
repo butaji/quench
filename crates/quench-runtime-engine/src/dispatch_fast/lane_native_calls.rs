@@ -84,7 +84,7 @@ pub(super) fn in_place_lane_native(
     match native {
         Native::HostFunction => {
             let vm = unsafe { vm(cx) };
-            let value = vm.try_host_intrinsic(callee, args)?;
+            let value = vm.host_value_in_place(callee, receiver, args)?;
             note_allocation(vm);
             Some(value)
         }
