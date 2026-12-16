@@ -33,7 +33,9 @@ impl Dataflow for Flow<'_> {
         // A mask describes the input of the destination, including uses on
         // subsequent iterations. Never project the edge's non-register facts.
         let live = match self.demand {
-            super::Demand::LiveOperands(masks) => masks.get(self.blocks.ranges[target].start),
+            super::Demand::LiveOperands(masks) | super::Demand::ReactiveOperands(masks) => {
+                masks.get(self.blocks.ranges[target].start)
+            }
             _ => None,
         };
         into.join_round(&mut self.stage.borrow_mut(), &self.outgoing.frames[index], target <= from, live.as_ref())
