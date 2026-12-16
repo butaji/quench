@@ -1,7 +1,6 @@
 //! The activation-variable (local, var binding, TDZ, argument) opcodes as staged call-out rows (`Operation::Protocol`): each is one
 //! definition every tier runs, and its step is the interpreter's own helper over the running
 //! activation (`Vm::owner_step`), which the host makes (`Vm::call_out` -> `Vm::owned_var_step`).
-use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{InstructionField, ProtocolOwnedRoute, WideInstruction};
@@ -36,10 +35,8 @@ type Row = (OwnedVarStep, Option<Register>, [Option<Register>; 2]);
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
-) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
-    let (step, destination, operands) =
-        binding_step(instruction).or_else(|| tdz_and_argument_step(instruction))?;
-    Some((Protocol::Owned(step), destination, operands))
+) -> Option<Row> {
+    binding_step(instruction).or_else(|| tdz_and_argument_step(instruction))
 }
 
 #[cfg(not(stencil_build))]

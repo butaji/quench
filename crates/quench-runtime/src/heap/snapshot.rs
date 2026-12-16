@@ -3,12 +3,11 @@
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
-use super::box_slab::BoxSlab;
 use super::cell::{
     read_environment_scope, read_promise_rare, read_rare_table, write_environment_scope,
     write_promise_rare, write_rare_table,
 };
-use super::slab::{read_slab, write_slab};
+use super::slab::{read_compact, read_slab, write_compact, write_slab};
 use super::side_arena::ArenaKind;
 use super::*;
 use crate::snapshot::{ArenaSection, Reader, Snap, SnapshotError, SnapshotResult, Writer};
@@ -109,10 +108,8 @@ impl Heap {
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         // The slabs of the iterators' helper states and generator records come first: the
         // iterator records name them by id.
-        self.iterator_helpers
-            .write_snapshot(writer, |writer, helper| helper.snap(writer))?;
-        self.generators
-            .write_snapshot(writer, |writer, record| record.snap(writer))?;
+        write_compact(writer, &self.iterator_helpers, |writer, helper| helper.snap(writer))?;
+        write_compact(writer, &self.generators, |writer, record| record.snap(writer))?;
         write_image_index(writer, &self.iterator_records);
         write_image_index(writer, &self.collection_records);
         write_slab(writer, &self.environment_scopes, write_environment_scope)?;
@@ -230,19 +227,15 @@ impl Heap {
         read_image_index(reader, &mut heap.array_records, &images.arrays)?;
         read_image_index(reader, &mut heap.function_records, &images.functions)?;
         read_image_index(reader, &mut heap.promise_records, &images.promises)?;
-        heap.iterator_helpers = BoxSlab::read_snapshot(reader, |reader| {
-            <IteratorHelper as Snap>::unsnap(reader)
-        })?;
-        heap.generators = BoxSlab::read_snapshot(reader, |reader| {
-            <GeneratorRecord as Snap>::unsnap(reader)
-        })?;
+        heap.iterator_helpers = read_compact(reader, <Box<IteratorHelper> as Snap>::unsnap)?;
+        heap.generators = read_compact(reader, <Box<GeneratorRecord> as Snap>::unsnap)?;
         read_image_index(reader, &mut heap.iterator_records, &images.iterators)?;
         read_image_index(reader, &mut heap.collection_records, &images.collections)?;
         heap.environment_scopes = read_slab(reader, read_environment_scope, "environment scopes")?;
         read_image_index(reader, &mut heap.environment_records, &images.environments)?;
         heap.clear_restored_environment_links();
         read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
-        heap.string_parts.get_mut().clear();
+        *heap.string_parts.get_mut() = Slab::default();
         read_image_index(reader, &mut heap.string_records, &images.strings)?;
         read_image_index(reader, &mut heap.small_strings, &images.small)?;
         Ok(())

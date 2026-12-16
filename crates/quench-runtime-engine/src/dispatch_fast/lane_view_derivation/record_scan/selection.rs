@@ -299,7 +299,7 @@ fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> LaneRow {
         None => protocol_handler::<
             { quench_runtime::bytecode::index::CALL },
             ACC_NONE,
-            { protocol_family::ITERATION | protocol_misses::iteration::STEP as u16 },
+            { protocol_family::ITERATION },
         >(),
     }
 }

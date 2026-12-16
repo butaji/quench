@@ -1,9 +1,10 @@
 //! The reads and owned writes of an environment run's slots: what each holds, a sparse run's
 //! listing, the heap roots it names, and the clearing of the slots no code reads. Every query names
 //! its run; the environment record holds the id. The queries are `EnvironmentRead`'s default methods,
-//! so the arena and a round's reader (`EnvironmentReader`) answer them the same way.
+//! so the arena and a round's reader (an `ArenaReader<u64>`) answer them the same way.
 
 use super::{EnvironmentRun, EnvironmentRunHeader, EnvironmentRuns};
+use crate::heap::side_arena::{ArenaReader, RunRead};
 use crate::heap::cell::{EnvironmentSlot, EnvironmentSlotState, SlotUse};
 use crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE;
 use crate::value::Value;
@@ -36,23 +37,17 @@ pub(super) fn as_slots_mut(body: &mut [u64]) -> &mut [EnvironmentSlot] {
     unsafe { std::slice::from_raw_parts_mut(body.as_mut_ptr().cast::<EnvironmentSlot>(), body.len()) }
 }
 
-/// The read side of an environment arena: a run's header and body, from the arena itself or from a
-/// round's snapshot of it. Every slot query is a default method over these two.
-pub(crate) trait EnvironmentRead {
-    /// The run's header, as this reader sees it.
-    fn run_header(&self, run: EnvironmentRun) -> EnvironmentRunHeader;
-
-    /// The run's slot words, its sparse listing included.
-    fn run_body(&self, run: EnvironmentRun) -> &[u64];
-
+/// The slot queries of an environment arena, from the arena itself or from a round's snapshot. Each
+/// is a default method over the run's header and body (`RunRead`).
+pub(crate) trait EnvironmentRead: RunRead<EnvironmentRunHeader> {
     /// Whether the run is dense: its body holds one slot per slot of the environment.
     fn is_dense(&self, run: EnvironmentRun) -> bool {
-        self.run_header(run).flags & ENVIRONMENT_RUN_SPARSE == 0
+        self.header(run).flags & ENVIRONMENT_RUN_SPARSE == 0
     }
 
     /// The logical length of the run's environment.
     fn len(&self, run: EnvironmentRun) -> usize {
-        self.sparse(run).map_or_else(|| self.run_body(run).len(), |(length, _)| length)
+        self.sparse(run).map_or_else(|| self.body(run).len(), |(length, _)| length)
     }
 
     fn is_empty(&self, run: EnvironmentRun) -> bool {
@@ -64,7 +59,7 @@ pub(crate) trait EnvironmentRead {
         if self.is_dense(run) {
             return None;
         }
-        let body = as_slots(self.run_body(run));
+        let body = as_slots(self.body(run));
         let length = body.first()?.0.as_environment_index()?;
         let owner = body.get(1)?.0.shared_environment_owner()?;
         Some((length as usize, owner))
@@ -73,7 +68,7 @@ pub(crate) trait EnvironmentRead {
     /// The body position of the listed sparse entry for `slot`: the word after its index.
     fn sparse_position(&self, run: EnvironmentRun, slot: usize) -> Option<usize> {
         let slot = u32::try_from(slot).ok()?;
-        let body = as_slots(self.run_body(run));
+        let body = as_slots(self.body(run));
         let entries = body.len().saturating_sub(SPARSE_ENTRIES_START) / SPARSE_ENTRY_WORDS;
         let position = |entry: usize| SPARSE_ENTRIES_START + entry * SPARSE_ENTRY_WORDS;
         let (mut low, mut high) = (0, entries);
@@ -93,7 +88,7 @@ pub(crate) trait EnvironmentRead {
         if !self.is_dense(run) {
             return self.sparse_state(run, slot);
         }
-        Some(as_slots(self.run_body(run)).get(slot)?.state())
+        Some(as_slots(self.body(run)).get(slot)?.state())
     }
 
     /// `state` of a sparse run, kept out of the dense read's line.
@@ -104,7 +99,7 @@ pub(crate) trait EnvironmentRead {
             return None;
         }
         Some(match self.sparse_position(run, slot) {
-            Some(position) => as_slots(self.run_body(run))[position].state(),
+            Some(position) => as_slots(self.body(run))[position].state(),
             None => EnvironmentSlotState::Shared(owner),
         })
     }
@@ -114,7 +109,7 @@ pub(crate) trait EnvironmentRead {
     #[inline(always)]
     fn dense_plain(&self, run: EnvironmentRun, slot: usize) -> Option<Value> {
         debug_assert!(self.is_dense(run));
-        let value = as_slots(self.run_body(run)).get(slot)?.0;
+        let value = as_slots(self.body(run)).get(slot)?.0;
         (!value.is_internal_marker()).then_some(value)
     }
 
@@ -135,7 +130,7 @@ pub(crate) trait EnvironmentRead {
             out.extend(self.roots(run).filter(|value| value.is_heap()));
             return;
         }
-        let slots = as_slots(self.run_body(run));
+        let slots = as_slots(self.body(run));
         out.reserve(slots.len());
         let start = out.len();
         let mut kept = 0;
@@ -153,7 +148,7 @@ pub(crate) trait EnvironmentRead {
     /// The values a run's slots name, sparse listing's index words excluded.
     fn roots(&self, run: EnvironmentRun) -> impl Iterator<Item = Value> + '_ {
         let sparse = !self.is_dense(run);
-        as_slots(self.run_body(run))
+        as_slots(self.body(run))
             .iter()
             .filter(move |slot| !sparse || slot.0.as_environment_index().is_none())
             .map(|slot| match slot.state() {
@@ -168,7 +163,7 @@ pub(crate) trait EnvironmentRead {
 
     /// The indexes a sparse run lists, ascending; none for a dense run.
     fn sparse_indexes(&self, run: EnvironmentRun) -> impl Iterator<Item = usize> + '_ {
-        let body = as_slots(self.run_body(run));
+        let body = as_slots(self.body(run));
         let entries = if self.is_dense(run) {
             0
         } else {
@@ -183,15 +178,9 @@ pub(crate) trait EnvironmentRead {
     }
 }
 
-impl EnvironmentRead for EnvironmentRuns {
-    fn run_header(&self, run: EnvironmentRun) -> EnvironmentRunHeader {
-        self.header(run)
-    }
+impl EnvironmentRead for EnvironmentRuns {}
 
-    fn run_body(&self, run: EnvironmentRun) -> &[u64] {
-        self.body(run)
-    }
-}
+impl EnvironmentRead for ArenaReader<u64> {}
 
 impl EnvironmentRuns {
     /// The owned slot `slot` of `run`, writable (`None` for a shared or absent slot).

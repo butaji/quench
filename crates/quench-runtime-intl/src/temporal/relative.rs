@@ -25,7 +25,7 @@ impl Vm {
                 .all(|value| *value == 0.0)
                 && zoned
                     .epoch_nanoseconds
-                    .checked_add(self.duration_time_nanos(fields))
+                    .checked_add(duration_nanos_from(fields, DURATION_DAYS_FIELD))
                     .is_none_or(|target| {
                         target.unsigned_abs()
                             >= crate::temporal_zoned_date_time::MAX_EPOCH_NANOSECONDS as u128
@@ -73,7 +73,7 @@ impl Vm {
         };
         let date_endpoint = self.zoned_date_endpoint(p, zoned, fields)?;
         date_endpoint
-            .checked_add(duration_clock_nanoseconds(fields))
+            .checked_add(duration_nanos_from(fields, DURATION_HOURS_FIELD))
             .and_then(|endpoint| endpoint.checked_sub(zoned.epoch_nanoseconds))
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))
     }
@@ -162,8 +162,8 @@ impl Vm {
             crate::temporal_zoned_date_time::zoned_date_time_fields(target_epoch, &zoned.time_zone)
                 .ok_or_else(|| self.range_error(p, "Invalid relativeTo range".into()))?;
         let mut days = i128::from(
-            crate::temporal_date::days_from_iso_date(zoned_iso_date(&target_fields))
-                - crate::temporal_date::days_from_iso_date(zoned_iso_date(&start_fields)),
+            quench_temporal::days_from_civil(zoned_iso_date(&target_fields))
+                - quench_temporal::days_from_civil(zoned_iso_date(&start_fields)),
         );
         let direction = actual.signum();
         loop {

@@ -28,32 +28,9 @@ pub(super) struct Pending {
     pub(super) channel: u64,
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        _: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            pending,
-            channels,
-            completions,
-        } = self;
-        require_quiescent(
-            pending.is_empty()
-                && channels.is_empty()
-                && completions
-                    .lock()
-                    .is_ok_and(|completions| completions.is_empty()),
-            "a DNS channel",
-        )
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        _: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.pending.clear();
-        self.channels.clear();
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    pending,
+    channels,
+    completions,
+} quiescent(pending.is_empty() && channels.is_empty() && completions.lock().is_ok_and(|completions| completions.is_empty()), "a DNS channel") cleared(pending, channels));
+

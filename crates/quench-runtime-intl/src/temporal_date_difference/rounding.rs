@@ -85,8 +85,8 @@ fn rounded_year_scalar(
     ) else {
         return fields[DURATION_YEARS_FIELD];
     };
-    let remainder = (temporal_date::days_from_iso_date(end)
-        - temporal_date::days_from_iso_date(anchor))
+    let remainder = (quench_temporal::days_from_civil(end)
+        - quench_temporal::days_from_civil(anchor))
     .unsigned_abs() as f64;
     let year_step = if date_sign < 0.0 {
         -MONTHS_PER_YEAR
@@ -96,8 +96,8 @@ fn rounded_year_scalar(
     let Some(next_year) = temporal_date::shift_iso_months(anchor, year_step) else {
         return fields[DURATION_YEARS_FIELD];
     };
-    let year_length = (temporal_date::days_from_iso_date(next_year)
-        - temporal_date::days_from_iso_date(anchor))
+    let year_length = (quench_temporal::days_from_civil(next_year)
+        - quench_temporal::days_from_civil(anchor))
     .unsigned_abs() as f64;
     (years + remainder / year_length) * duration_sign
 }
@@ -114,15 +114,15 @@ fn rounded_month_scalar(
     let Some(anchor) = temporal_date::shift_iso_months(start, (months * date_sign) as i128) else {
         return fields[DURATION_MONTHS_FIELD];
     };
-    let remainder = (temporal_date::days_from_iso_date(end)
-        - temporal_date::days_from_iso_date(anchor))
+    let remainder = (quench_temporal::days_from_civil(end)
+        - quench_temporal::days_from_civil(anchor))
     .unsigned_abs() as f64;
     let neighbor = temporal_date::shift_iso_months(anchor, if date_sign < 0.0 { -1 } else { 1 });
     let Some(neighbor) = neighbor else {
         return fields[DURATION_MONTHS_FIELD];
     };
-    let month_length = (temporal_date::days_from_iso_date(neighbor)
-        - temporal_date::days_from_iso_date(anchor))
+    let month_length = (quench_temporal::days_from_civil(neighbor)
+        - quench_temporal::days_from_civil(anchor))
     .unsigned_abs() as f64;
     (months + remainder / month_length) * duration_sign
 }

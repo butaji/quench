@@ -342,7 +342,7 @@ pub(super) fn parse_iso_zoned_date_fields(value: &str) -> Option<crate::temporal
         );
     } else if value.contains('-') {
         let (year, remainder) = value.split_once('-')?;
-        if year.len() != ISO_YEAR_DIGITS || !year.bytes().all(|byte| byte.is_ascii_digit()) {
+        if !quench_temporal::fixed_digits(year, ISO_YEAR_DIGITS) {
             return None;
         }
         let (month, day) = parse_extended_month_day(remainder)?;
@@ -379,11 +379,6 @@ pub(super) fn parse_extended_month_day(value: &str) -> Option<(&str, &str)> {
     let value = value.strip_prefix('-').unwrap_or(value);
     let (month, day) = value.split_once('-')?;
     (month.len() == ISO_MONTH_DIGITS && day.len() == ISO_DAY_DIGITS).then_some((month, day))
-}
-
-pub(super) fn parse_two_digits(value: &str) -> Option<u32> {
-    (value.len() == ISO_TIME_FIELD_DIGITS && value.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| value.parse().ok())?
 }
 
 pub(super) fn parse_fraction_nanoseconds(value: &str) -> Option<u32> {

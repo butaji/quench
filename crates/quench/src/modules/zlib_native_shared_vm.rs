@@ -15,10 +15,10 @@ use super::zlib_constants::{Mode, ZlibMode};
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
+use crate::modules::native_task_pool::Completion;
 use crate::modules::js::{Context, get, node_state, type_error};
 use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
 #[derive(Default)]
 pub(crate) struct State {
@@ -42,7 +42,7 @@ enum Closing {
 enum Phase {
     New,
     Ready(Engine),
-    Busy(Receiver<transfer::Completed>),
+    Busy(Completion<transfer::Completed>),
 }
 fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {

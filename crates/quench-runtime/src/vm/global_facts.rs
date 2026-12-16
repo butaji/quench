@@ -122,7 +122,7 @@ pub enum GlobalRead {
 }
 
 /// The natives whose call a loop or body runs in place on scalar arguments and whose result allocates nothing: they
-/// run no guest code, change no array and observe no frame (`dispatch_fast::in_place_natives::primitive_leaf`, with a
+/// run no guest code, change no array and observe no frame (`dispatch_fast::in_place_natives::families::PRIMITIVE_LEAF`, with a
 /// Number or Boolean result), and the Math functions of Numbers (`number::math_call`), which a loop calling one
 /// (`sin`, `cos`, ...) otherwise declines to run natively. A global cell holding one of them is read as a `GlobalRead::NativeSlot`.
 pub fn scalar_native(native: super::Native) -> bool {

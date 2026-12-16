@@ -181,7 +181,7 @@ fn parse_calendar_time(text: &str) -> Option<()> {
         if fraction.is_some_and(|fraction| {
             fraction.is_empty()
                 || fraction.len() > MAX_FRACTION_DIGITS
-                || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+                || !quench_temporal::all_digits(fraction)
         }) {
             return None;
         }
@@ -199,8 +199,8 @@ fn parse_calendar_time(text: &str) -> Option<()> {
     Some(())
 }
 
-fn parse_two_digits(value: &str) -> Option<u32> {
-    (value.len() == ISO_MONTH_DIGITS && value.bytes().all(|byte| byte.is_ascii_digit()))
+pub(crate) fn parse_two_digits(value: &str) -> Option<u32> {
+    quench_temporal::fixed_digits(value, TIME_FIELD_DIGITS)
         .then(|| value.parse().ok())
         .flatten()
 }
@@ -241,14 +241,14 @@ fn has_invalid_offset(text: &str) -> bool {
 }
 
 fn parse_iso_date_part(date: &str) -> Option<IsoDate> {
-    if date.len() == ISO_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS
-        && date.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if quench_temporal::fixed_digits(date, ISO_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS) {
         return parse_basic_iso_date(date);
     }
-    if date.len() == 1 + EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS
-        && date.starts_with(['+', '-'])
-        && date[1..].bytes().all(|byte| byte.is_ascii_digit())
+    if date.starts_with(['+', '-'])
+        && quench_temporal::fixed_digits(
+            &date[1..],
+            EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS,
+        )
     {
         return parse_signed_extended_iso_date(date);
     }
@@ -357,9 +357,7 @@ fn parse_calendar_partial_date(date: &str) -> Option<()> {
 }
 
 fn parse_iso_month_day_part(date: &str) -> Option<(u32, u32)> {
-    if date.len() == ISO_MONTH_DIGITS + ISO_DAY_DIGITS
-        && date.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if quench_temporal::fixed_digits(date, ISO_MONTH_DIGITS + ISO_DAY_DIGITS) {
         return Some((
             date[..ISO_MONTH_DIGITS].parse().ok()?,
             date[ISO_MONTH_DIGITS..].parse().ok()?,
@@ -377,17 +375,20 @@ fn parse_iso_month_day_part(date: &str) -> Option<(u32, u32)> {
 
 fn parse_iso_month_day_from_full_date(date: &str) -> Option<(i32, u32, u32)> {
     let fields = date.split('-').collect::<Vec<_>>();
-    let (year, month, day) = if date.len() == ISO_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS
-        && date.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    let (year, month, day) = if quench_temporal::fixed_digits(
+        date,
+        ISO_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS,
+    ) {
         (
             date[..ISO_YEAR_DIGITS].parse().ok()?,
             &date[ISO_YEAR_DIGITS..ISO_YEAR_DIGITS + ISO_MONTH_DIGITS],
             &date[ISO_YEAR_DIGITS + ISO_MONTH_DIGITS..],
         )
-    } else if date.len() == EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS + 1
-        && date.starts_with(['+', '-'])
-        && date[1..].bytes().all(|byte| byte.is_ascii_digit())
+    } else if date.starts_with(['+', '-'])
+        && quench_temporal::fixed_digits(
+            &date[1..],
+            EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS,
+        )
     {
         (
             date[..=EXTENDED_YEAR_DIGITS].parse().ok()?,

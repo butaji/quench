@@ -44,7 +44,7 @@ fn install(
     records: &mut [RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
-    row: LaneRow,
+    mut row: LaneRow,
     mut mode: u64,
 ) {
     use quench_runtime::staged::{element_write_family, loads_constant};
@@ -57,6 +57,13 @@ fn install(
     {
         mode |= quench_runtime::staged::affine_store::AffineStore::install(decoded, pc).unwrap_or(0);
         mode |= u64::from(kind.join(OperandKinds::DENSE).0) << STORE_SHIFT;
+    }
+    if decoded[pc].op() == Op::IncDec && decoded[pc + 1].op() == Op::Jump
+        && let Some(plan) = quench_runtime::staged::induction::RelationalAdd::install(decoded, pc)
+    {
+        mode |= plan;
+        row = lane_row!(fused_rows; Op::IncDec as u16, Op::Jump as u16, false,
+            quench_runtime::staged::FUSED_PLAIN, true);
     }
     rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
     records[pc].mode = mode;

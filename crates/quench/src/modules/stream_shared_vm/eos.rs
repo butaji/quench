@@ -59,11 +59,7 @@ pub(crate) fn eos(
     callback: RootId,
 ) -> Outcome {
     let options = eos_options(c, options)?;
-    if !c.is_callable_rooted(callback)? {
-        return Err(super::super::util_shared_vm::argument_type_error(
-            c, callback, "callback", "function",
-        )?);
-    }
+    super::super::util_shared_vm::validate_function(c, callback, "callback")?;
     let signal = get(c, options, "signal")?;
     super::super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
     let record = new_record(c, stream, callback)?;

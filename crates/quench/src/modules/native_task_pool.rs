@@ -1,10 +1,11 @@
-//! Per-environment native workers: bounded workers, unbounded owned FIFO.
+//! Native worker pools: bounded workers, unbounded owned FIFO. A process-wide pool and each
+//! environment's own pool share this implementation.
 //! No guest roots or runtime callbacks may cross this boundary.
 use std::{
     collections::VecDeque,
     ffi::{CString, c_char, c_int},
     io,
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex, mpsc},
     thread,
 };
 const LIBUV_DEFAULT_WORKERS: usize = 4;
@@ -160,6 +161,44 @@ impl Drop for Pool {
     }
 }
 
+/// A worker's result, polled from the thread that submitted the work.
+pub(crate) struct Completion<T>(mpsc::Receiver<T>);
+
+/// The worker ended without delivering its result.
+pub(crate) struct Disconnected;
+
+impl<T> Completion<T> {
+    /// The sending half a worker delivers its result through, and the completion that polls it.
+    pub(crate) fn channel() -> (mpsc::Sender<T>, Self) {
+        let (sender, receiver) = mpsc::channel();
+        (sender, Self(receiver))
+    }
+
+    /// The result once delivered, `None` while the worker still runs, or `Disconnected` when the
+    /// worker dropped the result without sending it.
+    pub(crate) fn poll(&self) -> Option<Result<T, Disconnected>> {
+        match self.0.try_recv() {
+            Ok(result) => Some(Ok(result)),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(Disconnected)),
+        }
+    }
+}
+
+impl Pool {
+    /// Queues `job` and returns the completion that receives its result.
+    pub(crate) fn submit_completion<T: Send + 'static>(
+        &mut self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> io::Result<Completion<T>> {
+        let (sender, completion) = Completion::channel();
+        self.submit(move || {
+            let _ = sender.send(job());
+        })?;
+        Ok(completion)
+    }
+}
+
 impl Pool {
     /// A pool whose workers have not started holds no work (`startup_snapshot`).
     pub(crate) fn snapshot_quiescent(&self) -> bool {
@@ -195,10 +234,7 @@ fn run_worker(shared: &Shared) {
 mod tests {
     use super::*;
     use std::{
-        sync::{
-            atomic::{AtomicUsize, Ordering},
-            mpsc,
-        },
+        sync::atomic::{AtomicUsize, Ordering},
         time::Duration,
     };
     #[test]

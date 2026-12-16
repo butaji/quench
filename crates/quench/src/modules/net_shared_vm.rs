@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use crate::modules::native_task_pool::{Completion, Disconnected};
 
 pub(crate) mod encrypted;
 pub(crate) mod transport_poll;

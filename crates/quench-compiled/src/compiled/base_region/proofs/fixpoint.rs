@@ -67,20 +67,7 @@ struct Proofs<'a> {
 
 impl<'a> Proofs<'a> {
     fn new(rows: &'a [Decoded], span: &Span, seed: Proved) -> Self {
-        let count = rows.len();
-        let edges = rows
-            .iter()
-            .enumerate()
-            .map(|(k, row)| {
-                row.successors(k, count, span)
-                    .filter_map(|next| match next {
-                        Next::Row(next) => Some(next),
-                        Next::Leave(_) => None,
-                    })
-                    .collect()
-            })
-            .collect();
-        Self { rows, seed, edges }
+        Self { rows, seed, edges: region_edges(span, rows) }
     }
 }
 

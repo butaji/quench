@@ -17,11 +17,7 @@ pub(crate) fn callbackify(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let original = args.first().copied().unwrap_or_else(|| context.undefined());
-    if !context.is_callable_rooted(original)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, original, "original", "function",
-        )?);
-    }
+    super::util_shared_vm::validate_function(context, original, "original")?;
     let function = context.host_function_named_with_data(
         operation!("utilCallbackified"),
         "callbackified",
@@ -59,14 +55,7 @@ pub(crate) fn callbackified(
 ) -> Result<RootId, RootedError> {
     let original = context.host_function_data()?;
     let callback = args.last().copied().unwrap_or_else(|| context.undefined());
-    if !context.is_callable_rooted(callback)? {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            callback,
-            "last argument",
-            "function",
-        )?);
-    }
+    super::util_shared_vm::validate_function(context, callback, "last argument")?;
     let promise = context.call_rooted(original, receiver, &args[..args.len() - 1])?;
     let then = get(context, promise, "then")?;
     let mut handlers = Vec::with_capacity(SETTLEMENT_HANDLERS);

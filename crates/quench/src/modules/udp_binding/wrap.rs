@@ -3,7 +3,7 @@
 //! method table that installs them on the native prototype.
 
 use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::{define_data, define_table};
+use crate::modules::host_members::{define_constants, wrap_class};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
@@ -154,23 +154,20 @@ pub(super) fn install_fd_accessor(
 
 /// The `SendWrap` class, inheriting the native async wrap prototype.
 pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    let send = c.host_constructor_named(
-        operation!("udpSendWrap"),
+    wrap_class(
+        c,
+        binding,
         "SendWrap",
-    )?;
-    let send_prototype = get(c, send, "prototype")?;
-    let async_prototype = crate::modules::native_async_wrap::prototype(c)?;
-    c.set_prototype_rooted(send_prototype, async_prototype)?;
-    define_data(c, binding, &[(Key::Name("SendWrap"), send)], Attrs::ENUMERABLE)?;
-    Ok(())
+        operation!("udpSendWrap"),
+        crate::modules::native_async_wrap::prototype,
+    )
 }
 
 /// The `UV_UDP_*` flags exported as `binding.constants`.
 pub(super) fn install_constants(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    let constants = c.object_rooted()?;
-    define_table(
+    define_constants(
         c,
-        constants,
+        binding,
         &[
             ("UV_UDP_IPV6ONLY", crate::modules::udp_transport::IPV6_ONLY),
             (
@@ -182,8 +179,5 @@ pub(super) fn install_constants(c: &mut Context<'_>, binding: RootId) -> Result<
                 crate::modules::udp_transport::REUSE_PORT,
             ),
         ],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
-    Ok(())
+    )
 }

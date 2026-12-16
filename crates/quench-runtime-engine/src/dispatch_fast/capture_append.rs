@@ -64,7 +64,7 @@ fn loads_own_capture(load: WideInstruction) -> bool {
 
 /// `binding + chunk`, in that order.
 fn appends_chunk(add: WideInstruction, load: WideInstruction) -> bool {
-    quench_runtime::staged::binary(add.op())
+    quench_runtime::staged::computes_binary(add.op())
         && add.result_flags() == 0
         && add.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
         && add.operand_b().register_index() == Some(load.result_register())

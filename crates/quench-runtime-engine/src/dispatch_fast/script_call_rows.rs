@@ -8,9 +8,6 @@ use crate::dispatch_fast::rewrite;
 
 /// The argument copies the cross-plain handlers assume (`FIXED_ARGUMENT_COPIES`).
 const COPY_COUNT_ASSERTED: u16 = 4;
-/// The two- and three-argument cross-plain call rows (`cross_plain_handler`).
-const CROSS_PLAIN_ARGC_2: u16 = 2;
-const CROSS_PLAIN_ARGC_3: u16 = 3;
 
 /// Whether the lane run calls script functions: the lane's admission holds the fact
 /// (`Admission::NO_SCRIPT_HOST` is clear), the one representation of it.
@@ -333,23 +330,12 @@ pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTa
 /// `FIXED_ARGUMENT_COPIES`.
 pub(super) fn cross_plain_handler(argc: u16) -> LaneRow {
     const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-    match argc {
-        0 => call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_0 as u16 },
-        >(),
-        1 => call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_1 as u16 },
-        >(),
-        CROSS_PLAIN_ARGC_2 => call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_2 as u16 },
-        >(),
-        CROSS_PLAIN_ARGC_3 => call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_3 as u16 },
-        >(),
-        _ => call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_4 as u16 },
-        >(),
+    macro_rules! at {
+        ($n:expr) => {
+            call_row::<{ protocol_family::SCRIPT_CALL | (protocol_misses::script_call::CROSS_PLAIN_0 as u16 + $n) }>()
+        };
     }
+    by_argc!(argc, at, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_4 as u16 }>())
 }
 
 /// The resolution of the by-name load of `atom` in the function `cx` runs. A native an internal

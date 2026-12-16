@@ -1,5 +1,6 @@
 //! Specialize a counted body after one successful scalar traversal.
 //! The last iteration stays scalar, including any widening of its post-counter.
+use super::super::induction::UnitPrefix;
 use super::super::{Arenas, Concrete, Operation, elements};
 use super::super::{NumberOperation, register_frame::Row};
 use super::{
@@ -15,8 +16,7 @@ use std::num::NonZeroU32;
 struct UnitRun {
     window: LoopWindow,
     visible: Register,
-    first: u32,
-    count: NonZeroU32,
+    prefix: UnitPrefix,
     remaining: u32,
 }
 
@@ -36,14 +36,13 @@ impl UnitRun {
         if read(window.mode()).as_int()? != MODE_REM as i32 || read(window.step()).as_int()? != 1 {
             return None;
         }
-        let first = u32::try_from(read(window.counter()).as_int()?).ok()?;
+        let first = read(window.counter()).as_int()?;
         let remaining = u32::try_from(read(window.remaining()).as_int()?).ok()?;
-        let count = remaining.min(fuel).min(i32::MAX as u32 - first);
+
         Some(Self {
             window,
             visible,
-            first,
-            count: NonZeroU32::new(count)?,
+            prefix: UnitPrefix::new(first, remaining, fuel)?,
             remaining,
         })
     }
@@ -55,8 +54,8 @@ impl UnitRun {
         frame: &mut F,
         spent: u32,
     ) -> Option<u32> {
-        debug_assert!(spent <= self.count.get());
-        let words = [self.first + spent, self.remaining - spent]
+        debug_assert!(spent <= self.prefix.count());
+        let words = [self.prefix.first() + spent, self.remaining - spent]
             .map(|n| frame.int_result(stage, u64::from(n)));
         advance_effects(self.window, self.visible, words, frame.int_fact()).commit(stage, frame);
         Some(spent)
@@ -117,7 +116,8 @@ impl Operation<u64, ()> {
         let run = UnitRun::admit(window, register, &[base, value], fuel, |r| {
             Value::from_bits(frame.tagged(stage, r))
         })?;
-        let range = elements::FillRange::new(run.first, run.count.get(), NonZeroU32::MIN)?;
+        let range =
+            elements::FillRange::new(run.prefix.first(), run.prefix.count(), NonZeroU32::MIN)?;
         let done = range.store(stage, frame, base, element)?;
         run.advance(stage, frame, done.count())
     }
@@ -157,10 +157,10 @@ impl Operation<u64, ()> {
         let mut read = |r| Value::from_bits(frame.tagged(stage, r));
         let start = read(sum).as_int()?;
         let run = UnitRun::admit(window, register, &[sum], fuel, read)?;
-        let spent = run.count.get();
-        let end = i64::from(start) + i64::from(delta) * i64::from(spent);
-        let result = frame.int_result(stage, u64::from(i32::try_from(end).ok()? as u32));
-        Row::write(sum, result, frame.int_fact()).commit(stage, frame);
+        let result = run.prefix.sum(start, delta)?;
+        let word = frame.int_result(stage, u64::from(result as u32));
+        Row::write(sum, word, frame.int_fact()).commit(stage, frame);
+        let spent = run.prefix.count();
         run.advance(stage, frame, spent)
     }
 }

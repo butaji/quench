@@ -12,7 +12,7 @@ pub(crate) use views::{EntriesView, EntriesViewMut};
 
 use super::{CollectionEntry, HOLE, index};
 use quench_facts::collection::ArenaEntries;
-use crate::heap::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
+use crate::heap::side_arena::{ArenaReader, NO_PART, Relocatable, SideArena, default_from_new};
 use crate::heap::{ArenaImage, ArenaKind};
 use crate::value::Value;
 
@@ -83,17 +83,15 @@ impl CollectionArenas {
     }
 
     fn key_run(&self, entries: &ArenaEntries) -> &[Value] {
-        run_of(&self.keys, entries.keys, entries.capacity)
+        self.keys.run_raw(entries.keys, entries.capacity)
     }
 
     fn hash_run(&self, entries: &ArenaEntries) -> &[u32] {
-        run_of(&self.hashes, entries.hashes, entries.capacity)
+        self.hashes.run_raw(entries.hashes, entries.capacity)
     }
 
     fn iterator_run(&self, entries: &ArenaEntries) -> &[Value] {
-        run_of(
-            &self.iterators,
-            entries.iterators,
+        self.iterators.run_raw(entries.iterators,
             entries.iterator_capacity,
         )
     }
@@ -112,39 +110,29 @@ pub(crate) struct CollectionReader {
 
 impl CollectionReader {
     pub(crate) fn key_run(&self, entries: &ArenaEntries) -> &[Value] {
-        read_run(&self.keys, entries.keys, entries.capacity)
+        self.keys.run_raw(entries.keys, entries.capacity)
     }
 
     pub(crate) fn value_run(&self, entries: &ArenaEntries) -> &[Value] {
-        read_run(&self.values, entries.values, entries.capacity)
+        self.values.run_raw(entries.values, entries.capacity)
     }
 
     pub(crate) fn hash_run(&self, entries: &ArenaEntries) -> &[u32] {
-        read_run(&self.hashes, entries.hashes, entries.capacity)
+        self.hashes.run_raw(entries.hashes, entries.capacity)
     }
 
     pub(crate) fn tag_run(&self, entries: &ArenaEntries) -> &[u8] {
-        read_run(&self.tags, entries.index_tags, entries.buckets)
+        self.tags.run_raw(entries.index_tags, entries.buckets)
     }
 
     pub(crate) fn slot_run(&self, entries: &ArenaEntries) -> &[u32] {
-        read_run(&self.slots, entries.index_slots, entries.buckets)
+        self.slots.run_raw(entries.index_slots, entries.buckets)
     }
 
 }
 
-/// The run `raw` names in a snapshot, `len` elements; empty where no run is held.
-fn read_run<T: Relocatable>(reader: &ArenaReader<T>, raw: u32, len: u32) -> &[T] {
-    match ArenaId::from_raw(raw) {
-        Some(id) => reader.run(id, len),
-        None => &[],
-    }
-}
-
-impl Default for CollectionArenas {
-    fn default() -> Self {
-        Self::new().expect("the system reserves the collection arenas")
-    }
+default_from_new! {
+    CollectionArenas => "the system reserves the collection arenas",
 }
 
 
@@ -164,28 +152,6 @@ fn alloc_run<T: Relocatable>(arena: &mut SideArena<T>, len: u32) -> u32 {
         .raw()
 }
 
-/// Returns the run `raw` names, `len` elements, to `arena` for reuse; nothing for `NO_PART`.
-fn release_run<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) {
-    if let Some(id) = ArenaId::from_raw(raw) {
-        arena.release(id, len);
-    }
-}
-
-/// The run `raw` names in `arena`, `len` elements; empty where no run is held.
-fn run_of<T: Relocatable>(arena: &SideArena<T>, raw: u32, len: u32) -> &[T] {
-    match ArenaId::from_raw(raw) {
-        Some(id) => arena.run(id, len),
-        None => &[],
-    }
-}
-
-fn run_of_mut<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) -> &mut [T] {
-    match ArenaId::from_raw(raw) {
-        Some(id) => arena.run_mut(id, len),
-        None => &mut [],
-    }
-}
-
 /// The arena bytes the entries own, which allocation and live weight charge
 /// (`Cell::payload_bytes`).
 pub(crate) fn payload_bytes_of(entries: &ArenaEntries) -> usize {
@@ -201,14 +167,12 @@ pub(crate) fn payload_bytes_of(entries: &ArenaEntries) -> usize {
 /// Returns every run this record holds to its arenas, for the record's sweep or for a copy
 /// it is replaced by. The record is not used afterwards.
 pub(crate) fn release_entries(entries: &ArenaEntries, arenas: &mut CollectionArenas) {
-    release_run(&mut arenas.keys, entries.keys, entries.capacity);
-    release_run(&mut arenas.values, entries.values, entries.capacity);
-    release_run(&mut arenas.hashes, entries.hashes, entries.capacity);
-    release_run(&mut arenas.tags, entries.index_tags, entries.buckets);
-    release_run(&mut arenas.slots, entries.index_slots, entries.buckets);
-    release_run(
-        &mut arenas.iterators,
-        entries.iterators,
+    arenas.keys.release_raw(entries.keys, entries.capacity);
+    arenas.values.release_raw(entries.values, entries.capacity);
+    arenas.hashes.release_raw(entries.hashes, entries.capacity);
+    arenas.tags.release_raw(entries.index_tags, entries.buckets);
+    arenas.slots.release_raw(entries.index_slots, entries.buckets);
+    arenas.iterators.release_raw(entries.iterators,
         entries.iterator_capacity,
     );
 }
@@ -231,7 +195,7 @@ impl ArenaEntry for Value {
     }
 
     fn store(self, arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize) {
-        run_of_mut(&mut arenas.keys, entries.keys, entries.capacity)[slot] = self;
+        arenas.keys.run_raw_mut(entries.keys, entries.capacity)[slot] = self;
     }
 }
 
@@ -247,15 +211,15 @@ impl ArenaEntry for (Value, Value) {
 
     fn store(self, arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize) {
         let (key, value) = self;
-        run_of_mut(&mut arenas.keys, entries.keys, entries.capacity)[slot] = key;
-        run_of_mut(&mut arenas.values, entries.values, entries.capacity)[slot] = value;
+        arenas.keys.run_raw_mut(entries.keys, entries.capacity)[slot] = key;
+        arenas.values.run_raw_mut(entries.values, entries.capacity)[slot] = value;
     }
 }
 
 /// Writes a hole at `slot`: the deleted key, and an undefined value where the entries hold values.
 fn write_hole(arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize) {
-    run_of_mut(&mut arenas.keys, entries.keys, entries.capacity)[slot] = HOLE;
-    let values = run_of_mut(&mut arenas.values, entries.values, entries.capacity);
+    arenas.keys.run_raw_mut(entries.keys, entries.capacity)[slot] = HOLE;
+    let values = arenas.values.run_raw_mut(entries.values, entries.capacity);
     if let Some(value) = values.get_mut(slot) {
         *value = Value::UNDEFINED;
     }

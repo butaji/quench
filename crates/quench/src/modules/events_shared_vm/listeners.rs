@@ -101,11 +101,7 @@ fn validate_abort_listener_arguments(
         )?);
     }
     crate::modules::util_shared_vm::validate_abort_signal(context, signal, "signal")?;
-    if !context.is_callable_rooted(listener)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            context, listener, "listener", "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(context, listener, "listener")?;
     Ok(())
 }
 

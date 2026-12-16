@@ -30,6 +30,7 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
+mod span;
 pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, owns_dump};
 pub use fixed_thread::run_fixed as run_on_fixed_stack;
 mod large;
@@ -238,6 +239,17 @@ impl QuenchAlloc {
         granule_class_of(layout.size())
     }
 
+    /// A block of `layout`'s small class, or null when the layout is not small or no page can
+    /// serve it.
+    #[inline(always)]
+    unsafe fn allocate_small(layout: Layout) -> *mut u8 {
+        match Self::small_class(layout) {
+            // SAFETY: a small class.
+            Some(class) => unsafe { allocate(class) },
+            None => ptr::null_mut(),
+        }
+    }
+
     /// Whether a block this allocator does not own stays the system allocator's when resized to
     /// `new_layout`: no small class takes it and no scratch region does.
     fn system_keeps(block: *mut u8, new_layout: Layout) -> bool {
@@ -249,12 +261,10 @@ impl QuenchAlloc {
     /// page can serve) from the system allocator, which then frees it (`owns`).
     #[inline(never)]
     unsafe fn alloc_enabled(layout: Layout) -> *mut u8 {
-        if let Some(class) = Self::small_class(layout) {
-            // SAFETY: a small class.
-            let block = unsafe { allocate(class) };
-            if !block.is_null() {
-                return block;
-            }
+        // SAFETY: a small class, or none.
+        let block = unsafe { Self::allocate_small(layout) };
+        if !block.is_null() {
+            return block;
         }
         // SAFETY: forwarded unchanged.
         unsafe { large::alloc(layout) }
@@ -355,20 +365,17 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if ENABLED.load(Ordering::Acquire) {
-            let block = scratch::alloc_for(layout);
+            let scratch_block = scratch::alloc_for(layout);
+            // SAFETY: a small class, or none.
+            let block = if scratch_block.is_null() {
+                unsafe { Self::allocate_small(layout) }
+            } else {
+                scratch_block
+            };
             if !block.is_null() {
                 // SAFETY: the block holds at least `layout.size()` bytes.
                 unsafe { block.write_bytes(0, layout.size()) };
                 return block;
-            }
-            if let Some(class) = Self::small_class(layout) {
-                // SAFETY: a small class.
-                let block = unsafe { allocate(class) };
-                if !block.is_null() {
-                    // SAFETY: the block holds at least `layout.size()` bytes.
-                    unsafe { block.write_bytes(0, layout.size()) };
-                    return block;
-                }
             }
         }
         // The system allocator's zeroed allocation: a large one maps fresh zero pages

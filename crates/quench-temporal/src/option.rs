@@ -150,4 +150,16 @@ impl TemporalUnit {
             Self::Nanosecond => 1,
         })
     }
+
+    /// The largest rounding increment of a time unit, from a day down to a nanosecond: its coarser
+    /// neighbour's length over its own length. `None` for calendar units.
+    pub fn increment_limit(self) -> Option<i128> {
+        Some(match self {
+            Self::Year | Self::Month | Self::Week => return None,
+            Self::Day => 1,
+            Self::Hour => 24,
+            Self::Minute | Self::Second => 60,
+            Self::Millisecond | Self::Microsecond | Self::Nanosecond => 1_000,
+        })
+    }
 }

@@ -104,7 +104,7 @@ impl StringRecordHead {
         Self::flat(StringText::rope(len, left, right), ascii)
     }
 
-    /// The record of the string of parts, unwritten: its parts sit in `StringParts` at slab
+    /// The record of the string of parts, unwritten: its parts sit in a `Slab<Parts>` at slot
     /// index `slot`, and its flat text replaces it on first read.
     pub const fn parts(slot: u32) -> Self {
         Self::flat(StringText::parts(slot), false)
@@ -120,7 +120,7 @@ impl StringRecordHead {
         self.text.kind == KIND_PARTS
     }
 
-    /// The `StringParts` slab slot of an unwritten string of parts.
+    /// The `Slab<Parts>` slot of an unwritten string of parts.
     pub const fn parts_slot(&self) -> Option<u32> {
         if self.text.kind == KIND_PARTS {
             Some(self.text.left)

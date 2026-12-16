@@ -46,6 +46,14 @@ macro_rules! protocol_row {
     };
 }
 
+/// The protocol row of opcode `$op` at the miss `protocol_family::$family | protocol_misses::$module::$code`
+/// (`protocol_row`'s `ACC_NONE` record, completed by the family's table).
+macro_rules! family_row {
+    ($op:expr, $family:ident, $module:ident :: $code:ident) => {
+        lane_row!(protocol_row; $op as u16, ACC_NONE, protocol_family::$family | protocol_misses::$module::$code as u16)
+    };
+}
+
 /// The instance of `returning_row` with these const parameters (`sharded_handler!`).
 macro_rules! returning_row {
     ($($param:expr),+ $(,)?) => {
@@ -273,5 +281,34 @@ macro_rules! leaf_return_rows {
                 returning_operator_row_of!($relation, $leaf, false),
             )*
         ]
+    };
+}
+
+/// The `room` and `no_room` methods of an `ActivationCall` impl over a `LaneActivation`: the admission words of
+/// the activation's room and the frame a call without room grows into (`LaneActivation::room_in_lane`).
+macro_rules! lane_room_calls {
+    () => {
+        fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
+            self.room_in_lane(argc)
+        }
+
+        fn no_room(&mut self, argc: u16) -> Ip {
+            self.no_room_in_lane(argc)
+        }
+    };
+}
+
+/// `$instance!(N)` for the argument count `$argc`, where `N` is each count the rows name as an instance of
+/// their own (0 to 4), and `$other` for any other count.
+macro_rules! by_argc {
+    ($argc:expr, $instance:ident, $other:expr) => {
+        match $argc {
+            0 => $instance!(0),
+            1 => $instance!(1),
+            2 => $instance!(2),
+            3 => $instance!(3),
+            4 => $instance!(4),
+            _ => $other,
+        }
     };
 }

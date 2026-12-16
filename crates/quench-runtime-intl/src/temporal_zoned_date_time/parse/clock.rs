@@ -1,5 +1,6 @@
 //! The clock and offset splitting of ISO zoned date-time text: the time, its fraction and its offset.
 use super::*;
+use crate::temporal_date_parse::parse_two_digits;
 
 /// Splits the time part from its trailing offset, returning the offset text and whether the
 /// time was marked with a `Z` designator.
@@ -21,7 +22,7 @@ pub(super) fn split_clock_and_fraction(time: &str) -> Option<(&str, Option<&str>
     if fraction.is_some_and(|fraction| {
         fraction.is_empty()
             || fraction.len() > MAX_FRACTION_DIGITS
-            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+            || !quench_temporal::all_digits(fraction)
     }) {
         return None;
     }
@@ -59,7 +60,7 @@ pub(super) fn parse_basic_clock_fields(clock: &str, fraction: Option<&str>) -> O
     let second_end = minute_end + ISO_TIME_FIELD_DIGITS;
     let valid_length =
         clock.len() == hour_end || clock.len() == minute_end || clock.len() == second_end;
-    if !clock.bytes().all(|byte| byte.is_ascii_digit())
+    if !quench_temporal::all_digits(clock)
         || !valid_length
         || fraction.is_some() && clock.len() != second_end
     {

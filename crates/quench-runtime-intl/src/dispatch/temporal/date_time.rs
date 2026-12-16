@@ -98,17 +98,7 @@ impl Vm {
         call: PlainDateTimeFieldNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        let getter = match call {
-            PlainDateTimeFieldNative::CalendarId => CalendarGetter::CalendarId,
-            PlainDateTimeFieldNative::Year => CalendarGetter::Year,
-            PlainDateTimeFieldNative::Month => CalendarGetter::Month,
-            PlainDateTimeFieldNative::MonthCode => CalendarGetter::MonthCode,
-            PlainDateTimeFieldNative::Day => CalendarGetter::Day,
-            PlainDateTimeFieldNative::Era => CalendarGetter::Era,
-            PlainDateTimeFieldNative::EraYear => CalendarGetter::EraYear,
-            _ => temporal_plain_date_time_week_getter(call),
-        };
-        self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
+        self.calendar_route(p, PLAIN_DATE_TIME_FIELD_ROWS, call, this, Self::temporal_plain_date_time_view)
     }
 
     fn temporal_plain_date_time_more_route(
@@ -122,51 +112,16 @@ impl Vm {
             PlainDateTimeMoreNative::Equals => {
                 self.temporal_plain_date_time_equals(p, this, args)
             }
-            _ => self.temporal_plain_date_time_more_route_getters(p, call, this),
+            _ => match getter_row(PLAIN_DATE_TIME_CLOCK_ROWS, call) {
+                Some(field) => self.temporal_plain_date_time_clock_getter(p, this, field),
+                None => self.calendar_route(
+                    p,
+                    PLAIN_DATE_TIME_MORE_CALENDAR_ROWS,
+                    call,
+                    this,
+                    Self::temporal_plain_date_time_view,
+                ),
+            },
         }
     }
-
-    fn temporal_plain_date_time_more_route_getters(
-        &mut self,
-        p: &ResidualProgram,
-        call: PlainDateTimeMoreNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        if let Some(field) = temporal_plain_date_time_clock_field(call) {
-            return self.temporal_plain_date_time_clock_getter(p, this, field);
-        }
-        let getter = match call {
-            PlainDateTimeMoreNative::DaysInWeekGetter => CalendarGetter::DaysInWeek,
-            PlainDateTimeMoreNative::DaysInMonthGetter => CalendarGetter::DaysInMonth,
-            PlainDateTimeMoreNative::DaysInYearGetter => CalendarGetter::DaysInYear,
-            PlainDateTimeMoreNative::MonthsInYearGetter => CalendarGetter::MonthsInYear,
-            PlainDateTimeMoreNative::InLeapYearGetter => CalendarGetter::InLeapYear,
-            _ => unreachable!("the route families before this one route their natives"),
-        };
-        self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
-    }
-}
-
-/// The calendar getter of a week-based field, routed from the field family.
-fn temporal_plain_date_time_week_getter(call: PlainDateTimeFieldNative) -> CalendarGetter {
-    match call {
-        PlainDateTimeFieldNative::DayOfWeek => CalendarGetter::DayOfWeek,
-        PlainDateTimeFieldNative::DayOfYear => CalendarGetter::DayOfYear,
-        PlainDateTimeFieldNative::WeekOfYear => CalendarGetter::WeekOfYear,
-        PlainDateTimeFieldNative::YearOfWeek => CalendarGetter::YearOfWeek,
-        _ => unreachable!("the field getters before this one route their natives"),
-    }
-}
-
-/// The wall-clock field of a PlainDateTime clock getter, or `None` for a calendar getter.
-fn temporal_plain_date_time_clock_field(call: PlainDateTimeMoreNative) -> Option<ClockField> {
-    Some(match call {
-        PlainDateTimeMoreNative::HourGetter => ClockField::Hour,
-        PlainDateTimeMoreNative::MinuteGetter => ClockField::Minute,
-        PlainDateTimeMoreNative::SecondGetter => ClockField::Second,
-        PlainDateTimeMoreNative::MillisecondGetter => ClockField::Millisecond,
-        PlainDateTimeMoreNative::MicrosecondGetter => ClockField::Microsecond,
-        PlainDateTimeMoreNative::NanosecondGetter => ClockField::Nanosecond,
-        _ => return None,
-    })
 }

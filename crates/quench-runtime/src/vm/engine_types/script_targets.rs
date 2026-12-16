@@ -41,7 +41,7 @@ pub const NOTED_SITE_CALLEES: usize = 64;
 
 /// A call site's memo of its read (`MemoRead`). It is live while the site's row is its memo row:
 /// every event that makes it stale (a collection, a realm switch, a generation change, a condition
-/// that refuses cached calls) retires the table at that event (`retire_read_memos`), which
+/// that refuses cached calls) retires the table at that event (`retire_requickens`), which
 /// requickens each site back to its full row, so no use checks it.
 #[derive(Clone, Copy)]
 pub struct ReadMemo {

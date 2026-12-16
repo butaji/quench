@@ -1,6 +1,7 @@
 //! The sweep's borrowed state and results: slot slabs, parallel results, stopped strings.
 
 use super::*;
+use crate::vm::wtf16::Parts;
 
 pub(crate) struct Slot {
     pub(super) cell: Option<Cell>,
@@ -65,7 +66,7 @@ pub(super) struct ParallelSweepResult {
 /// to its arena (`StringArenas::release`) once the sweep joins, so no worker writes an arena.
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
-    pub(super) parts: &'a mut string_parts::StringParts,
+    pub(super) parts: &'a mut Slab<Parts>,
     pub(super) small: &'a mut small_strings::SmallStringSpace,
     pub(super) atoms: &'a mut string_atoms::StringAtoms,
     pub(super) full: bool,
@@ -102,7 +103,7 @@ impl StoppedStringSweep<'_> {
                     out.dead_bytes += record.payload_bytes();
                     out.dead_texts.push(record.text());
                     if let Some(slot) = record.parts_slot() {
-                        parts.forget(slot);
+                        parts.remove(slot);
                     }
                 }
             });

@@ -157,14 +157,11 @@ fn apply_tls_defaults(
         set(context, options, "checkServerIdentity", check)?;
     }
     let check = get(context, options, "checkServerIdentity")?;
-    if !context.is_callable_rooted(check)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            context,
-            check,
-            "options.checkServerIdentity",
-            "function",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_function(
+        context,
+        check,
+        "options.checkServerIdentity",
+    )?;
     Ok(())
 }
 

@@ -64,11 +64,7 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
         return Err(c.throw(error));
     }
     if !is_undefined(c, callback) {
-        if !c.is_callable_rooted(callback)? {
-            return Err(crate::modules::util_shared_vm::argument_type_error(
-                c, callback, "callback", "function",
-            )?);
-        }
+        crate::modules::util_shared_vm::validate_function(c, callback, "callback")?;
         // `setStreamTimeout`: a zero timeout removes the callback instead of adding it.
         let event = c.string_rooted("timeout");
         let method = if milliseconds == 0.0 {

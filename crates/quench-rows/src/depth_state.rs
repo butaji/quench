@@ -266,7 +266,7 @@ mod tests {
     use crate::cost::{CALIBRATED, DependencyClass, Gate, IrPerByte, PER_MILLE, Prices, Unit};
 
     fn prices() -> Prices {
-        Prices { lambda: IrPerByte::measured_milli(43 * PER_MILLE), mu_milli: PER_MILLE, p_permille: [0; DependencyClass::COUNT] }
+        Prices { lambda: IrPerByte::measured(43 * PER_MILLE), mu_milli: PER_MILLE, p_permille: [0; DependencyClass::COUNT] }
     }
 
     #[test]

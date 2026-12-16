@@ -1,12 +1,13 @@
 //! Fusion of a literal store with the affine progression around it. Install
 //! proves the dataflow. Execution only proves the changing operand values
 //! and backing. The scalar update after the last store is never consumed.
-use super::{Arenas, Comparison, Concrete, NumberOperation, NumericFrame, Operation, elements};
+use super::{Arenas, Concrete, NumberOperation, NumericFrame, Operation, elements};
 use super::meaning_facts::jump_destination;
 use super::register_frame::Row;
 use crate::Value;
 use crate::bytecode::{Operand, Register, WideInstruction};
-use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use crate::vm::operations::NumberArithmetic;
+use super::induction;
 use core::num::NonZeroU32;
 
 type Op = Operation<u64, ()>;
@@ -27,10 +28,6 @@ impl AffineStore {
     // latch follow it. No other effects may occur between traversals.
     const BEFORE: usize = 2;
     const LINKS: usize = Self::BEFORE + 2 + 2;
-    const PRESENT: u8 = 1 << 2;
-    const SUBTRACT: u8 = 1 << 3;
-    const STRICT: u8 = 1 << 4;
-
     /// The pair installer already established that the literal reaches
     /// this store. The jump must return exactly to the guarding comparison.
     pub fn install(code: &[WideInstruction], literal: usize) -> Option<u64> {
@@ -42,7 +39,7 @@ impl AffineStore {
         let Op::ElementWrite { key, base, value, .. } = Op::decode_element(store)? else {
             return None;
         };
-        let (counter, bound, strict_bound) = guard(test)?;
+        let (counter, bound, strict_bound) = induction::bounds(test)?;
         let (offset, subtract) = address(index, counter, key)?;
         let stride = increment(update, counter)?;
         let written = [counter, key, value];
@@ -51,33 +48,15 @@ impl AffineStore {
         {
             return None;
         }
-        Self { counter, bound, stride, offset, subtract, strict_bound }.encode()
-    }
-
-    fn encode(self) -> Option<u64> {
-        let [lo, hi] = self.offset.0.to_le_bytes();
-        let mut flags = Self::PRESENT;
-        if self.subtract { flags |= Self::SUBTRACT; }
-        if self.strict_bound { flags |= Self::STRICT; }
-        Some(u64::from_le_bytes([
-            flags, 0, 0, self.counter.raw().try_into().ok()?, self.bound.raw().try_into().ok()?,
-            self.stride.raw().try_into().ok()?, lo, hi,
-        ]))
+        induction::encode([counter, bound, stride], offset, strict_bound, subtract)
     }
 
     /// # Safety
     /// The mode must belong to the installed literal pair in the active frame.
     #[inline(always)]
     pub unsafe fn installed(mode: u64) -> Option<Self> {
-        let [flags, _, _, counter, bound, stride, lo, hi] = mode.to_le_bytes();
-        (flags & Self::PRESENT != 0).then_some(Self {
-            counter: Register::from_raw(u16::from(counter)),
-            bound: Register::from_raw(u16::from(bound)),
-            stride: Register::from_raw(u16::from(stride)),
-            offset: Operand(u16::from_le_bytes([lo, hi])),
-            subtract: flags & Self::SUBTRACT != 0,
-            strict_bound: flags & Self::STRICT != 0,
-        })
+        let ([counter, bound, stride], offset, strict_bound, subtract) = induction::decode(mode)?;
+        Some(Self { counter, bound, stride, offset, strict_bound, subtract })
     }
 
     /// A prefix of additional taken edges. Both the counter and the
@@ -125,18 +104,6 @@ impl AffineStore {
             .commit(stage, frame);
         Some(done.count())
     }
-}
-
-fn guard(test: WideInstruction) -> Option<(Register, Register, bool)> {
-    let Op::CompareJump {
-        comparison: Comparison::Relation { relation, .. }, left, right, negate: true,
-    } = Op::decode_generic(test)? else { return None };
-    let strict = match relation {
-        NumberRelation::LessThan => true,
-        NumberRelation::LessEqual => false,
-        _ => return None,
-    };
-    Some((left.register_index()?, right.register_index()?, strict))
 }
 
 fn address(index: WideInstruction, counter: Register, key: Register) -> Option<(Operand, bool)> {

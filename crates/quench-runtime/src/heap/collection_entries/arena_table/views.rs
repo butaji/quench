@@ -5,7 +5,7 @@
 use super::super::{
     Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count,
 };
-use super::{ArenaEntry, CollectionArenas, CollectionReader, run_of_mut, write_hole};
+use super::{ArenaEntry, CollectionArenas, CollectionReader, write_hole};
 use quench_facts::collection::ArenaEntries;
 use crate::value::Value;
 use std::marker::PhantomData;
@@ -159,9 +159,7 @@ impl<'a, T: ArenaEntry> EntriesViewMut<'a, T> {
         }
         let slot = self.entries.len as usize;
         entry.store(&mut *self.arenas, &self.entries, slot);
-        let hashes = run_of_mut(
-            &mut self.arenas.hashes,
-            self.entries.hashes,
+        let hashes = self.arenas.hashes.run_raw_mut(self.entries.hashes,
             self.entries.capacity,
         );
         hashes[slot] = folded_hash(key_hash);
@@ -236,9 +234,7 @@ impl<'a, T: ArenaEntry> EntriesViewMut<'a, T> {
 impl EntriesViewMut<'_, (Value, Value)> {
     /// Replaces the value of the live Map entry at `slot`, keeping its key.
     pub(crate) fn set_value(&mut self, slot: usize, value: Value) {
-        let values = run_of_mut(
-            &mut self.arenas.values,
-            self.entries.values,
+        let values = self.arenas.values.run_raw_mut(self.entries.values,
             self.entries.capacity,
         );
         values[slot] = value;

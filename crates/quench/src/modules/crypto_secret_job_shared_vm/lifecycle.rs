@@ -58,32 +58,12 @@ fn prune_running(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
     weak_entries::prune(&mut shared.borrow_mut().modules.crypto_secret_jobs.running, runtime);
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        _: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            running,
-            resources,
-            #[cfg(quench_openssl_provider)]
-            configured,
-            #[cfg(quench_openssl_provider)]
-            digests,
-        } = self;
-        require_quiescent(running.is_empty() && resources.is_empty(), "a crypto job")?;
-        #[cfg(quench_openssl_provider)]
-        require_quiescent(
-            configured.is_empty() && digests.snapshot_quiescent(),
-            "a crypto digest",
-        )?;
-        Ok(())
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        _: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    running,
+    resources,
+    #[cfg(quench_openssl_provider)]
+    configured,
+    #[cfg(quench_openssl_provider)]
+    digests,
+} quiescent(running.is_empty() && resources.is_empty(), "a crypto job") #[cfg(quench_openssl_provider)] quiescent(configured.is_empty() && digests.snapshot_quiescent(), "a crypto digest"));
+

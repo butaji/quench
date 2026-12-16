@@ -78,10 +78,10 @@ const fn defines_nothing(op: Op) -> bool {
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
-) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+) -> Option<(WasmHostStep, Option<Register>, [Option<Register>; 2])> {
     let step = WasmHostStep::of(instruction)?;
     let destination = (!defines_nothing(instruction.op())).then(|| instruction.result_register());
-    Some((Protocol::Wasm(step), destination, operands(instruction)))
+    Some((step, destination, operands(instruction)))
 }
 
 #[cfg(not(stencil_build))]

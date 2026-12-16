@@ -97,7 +97,7 @@ fn quote_for(totals: &Totals) -> Prices {
         lambda: totals
             .resident_bytes
             .and_then(|bytes| IrPerByte::of(totals.executed_ir, bytes))
-            .unwrap_or(IrPerByte::measured_milli(LAMBDA_PRIOR * PER_MILLE)),
+            .unwrap_or(IrPerByte::measured(LAMBDA_PRIOR * PER_MILLE)),
         mu_milli: match totals.first_result {
             true => PER_MILLE,
             false => STARTUP_PRIOR_MU * PER_MILLE,
@@ -116,9 +116,9 @@ mod tests {
     fn every_price_input_invalidates_the_cached_quote() {
         let initial = prices();
         note_epoch(Bytes::measured(100));
-        assert_eq!(prices().lambda, IrPerByte::measured_milli(0));
+        assert_eq!(prices().lambda, IrPerByte::measured(0));
         note_executed(Ir::measured(125));
-        assert_eq!(prices().lambda, IrPerByte::measured_milli(1250));
+        assert_eq!(prices().lambda, IrPerByte::measured(1250));
         note_startup();
         assert_ne!(prices().mu_milli, initial.mu_milli);
         note_specialization();

@@ -200,6 +200,18 @@ pub(crate) fn validate_function(
     Err(argument_type_error(context, value, name, "function")?)
 }
 
+/// `ERR_INVALID_ARG_TYPE` unless `value` is an array.
+pub(crate) fn validate_array<N: ArgName>(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: N,
+) -> Result<(), RootedError> {
+    if context.is_array_rooted(value)? {
+        return Ok(());
+    }
+    Err(argument_type_error(context, value, name, "Array")?)
+}
+
 /// Node's `ERR_INVALID_ARG_TYPE` for `name` holding `root`, which must be `expected`
 /// (`Object` names the object type). Thrown.
 pub(crate) fn argument_type_error<N: ArgName>(

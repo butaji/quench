@@ -131,13 +131,12 @@ unsafe fn call_import_guarded(
     args: *const u64,
     out: *mut u64,
 ) -> std::thread::Result<Result<(), JsError>> {
-    // The VM's own code runs outside compiled code: no guard fault is ours.
-    let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
     let program = context.program;
     let env = context.env;
     let current_memory = context.memory;
     let memcpy_fast_path_hits = context.emscripten_memcpy_fast_path_hits;
-    let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // The VM's own code runs outside compiled code: no guard fault is ours.
+    outside_native(|| {
         // SAFETY: compiled code passes one word per parameter and a result
         // word.
         unsafe {
@@ -151,7 +150,5 @@ unsafe fn call_import_guarded(
                 out,
             )
         }
-    }));
-    ACTIVE_CONTEXT.with(|current| current.set(active));
-    called
+    })
 }
