@@ -155,6 +155,22 @@ codegen-units = 1024
 [profile.experiment.package.quench-compiled]
 codegen-units = 1024
 
+# rustc infers cross-crate inlining of small leaf functions only for a crate built without incremental
+# compilation: incremental, every call from the engine's rows into the fact, row and layout crates' one-line
+# accessors (`Specialization::fact`, `Lattice::join`, `StringRecordHead::is_rope`) stayed a call and made its
+# row spill. These crates are small and edited rarely, so a full rebuild of one costs seconds.
+[profile.experiment.package.quench-edge]
+incremental = false
+
+[profile.experiment.package.quench-facts]
+incremental = false
+
+[profile.experiment.package.quench-layout]
+incremental = false
+
+[profile.experiment.package.quench-rows]
+incremental = false
+
 [profile.aot-compact]
 inherits = "experiment"
 opt-level = "z"
