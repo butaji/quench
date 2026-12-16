@@ -117,16 +117,29 @@ fn project(input: syn::parse::ParseStream<'_>) -> syn::Result<u128> {
     hash.field(between(start, input.cursor()).to_string().as_bytes());
     while !input.is_empty() {
         let start = input.cursor();
-        let item = input.parse::<syn::Item>()?;
+        let candidate = computation(input)?;
         let tokens = between(start, input.cursor());
-        if matches!(item, syn::Item::Fn(_) | syn::Item::Const(_))
-            && local(tokens.clone(), Scope::Plain)
-        {
+        if candidate && local(tokens.clone(), Scope::Plain) {
             continue;
         }
         hash.field(tokens.to_string().as_bytes());
     }
     Ok(hash.0)
+}
+
+/// Only the item's boundary matters. Keep every token for the dependency
+/// check, but avoid building a statement tree for a function body.
+fn computation(input: syn::parse::ParseStream<'_>) -> syn::Result<bool> {
+    use syn::parse::discouraged::Speculative;
+    let head = input.fork();
+    head.call(syn::Attribute::parse_outer)?;
+    head.parse::<syn::Visibility>()?;
+    if head.parse::<syn::Signature>().is_ok() && head.peek(syn::token::Brace) {
+        head.parse::<proc_macro2::Group>()?;
+        input.advance_to(&head);
+        return Ok(true);
+    }
+    Ok(matches!(input.parse::<syn::Item>()?, syn::Item::Const(_)))
 }
 
 fn between<'a>(mut start: syn::buffer::Cursor<'a>, end: syn::buffer::Cursor<'a>) -> TokenStream {
@@ -200,9 +213,9 @@ fn punct(token: &TokenTree, ch: char) -> bool {
 }
 
 fn inert(stream: TokenStream) -> bool {
-    let mut tokens = stream.clone().into_iter();
+    let mut tokens = stream.into_iter();
     match tokens.next() {
-        Some(TokenTree::Ident(id)) if id == "cfg_attr" => conditional_inline(stream),
+        Some(TokenTree::Ident(id)) if id == "cfg_attr" => conditional_inline(tokens),
         Some(TokenTree::Ident(id)) if id == "doc" => {
             tokens.next().is_some_and(|t| punct(&t, '='))
                 && matches!(tokens.next(), Some(TokenTree::Literal(_)))
@@ -217,15 +230,22 @@ fn inert(stream: TokenStream) -> bool {
 
 /// A conditional inline hint cannot add inputs. Keep every other conditional
 /// attribute open, including additional attributes after the hint.
-fn conditional_inline(stream: TokenStream) -> bool {
-    use syn::{Meta, MetaList, Token, punctuated::Punctuated};
-    let Ok(attr) = syn::parse2::<MetaList>(stream) else {
+fn conditional_inline(mut tokens: impl Iterator<Item = TokenTree>) -> bool {
+    let (Some(TokenTree::Group(group)), None) = (tokens.next(), tokens.next()) else {
         return false;
     };
-    let Ok(args) = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+    // Nested commas belong to their own group. Only one hint may follow
+    // the predicate, and its arguments still undergo the local token check.
+    let args = group.stream();
+    let mut terms = args.clone().into_iter().peekable();
+    if !terms.any(|t| punct(&t, ','))
+        || !matches!(terms.next(), Some(TokenTree::Ident(id)) if id == "inline")
+    {
         return false;
-    };
-    args.len() == 2 && args[1].path().is_ident("inline") && local(attr.tokens, Scope::Plain)
+    }
+    terms.next_if(|t| matches!(t, TokenTree::Group(_)));
+    terms.next_if(|t| punct(t, ','));
+    terms.next().is_none() && local(args, Scope::Plain)
 }
 
 #[test]
@@ -240,12 +260,18 @@ fn expansion_and_external_modules_require_discovery() {
         "#[derive(Custom)] struct S;",
         "#[cfg_attr(test, custom)] fn f() {}",
         "#[cfg_attr(test, inline, custom)] fn f() {}",
+        "#[cfg_attr(any(a, b), inline(always), custom)] fn f() {}",
+        "#[cfg_attr(any(a, include!()), inline)] fn f() {}",
         "#[cfg_attr(test, inline(include_str!(\"x\")))] fn f() {}",
         "macro_rules! make { () => {} }",
         "fn broken(",
     ] {
         assert!(!closed(source.as_bytes(), Scope::Numeric), "{source}");
     }
+    assert!(closed(
+        b"#[cfg_attr(any(a, b), inline(always),)] fn f() {}",
+        Scope::Plain
+    ));
     assert!(closed(
         b"//! local\n#[inline(always)] fn f() { if D != X {} }",
         Scope::Plain
@@ -306,6 +332,24 @@ fn discovery_residual_binds_open_items_only() {
     }
     assert_ne!(shape("include!(\"x.rs\");"), shape("include!(\"y.rs\");"));
     assert!(residual(b"mod child; #[inline] fn f(").is_none());
+}
+
+#[test]
+fn signature_projection_preserves_nested_and_adjacent_dependencies() {
+    let project = |body: &str, child: &str| {
+        let source = format!(
+            "mod before; #[inline] pub(crate) unsafe fn f<T>() where T: Copy {{ {body} }} mod {child};"
+        );
+        residual(source.as_bytes()).unwrap()
+    };
+    let base = project("let _ = 1;", "after");
+    assert_eq!(base, project("if true { return; }", "after"));
+    assert_ne!(base, project("let _ = 1;", "another"));
+    assert_ne!(base, project("if true { mod nested; }", "after"));
+    assert_ne!(
+        project(r#"if true { include!("a"); }"#, "after"),
+        project(r#"if true { include!("b"); }"#, "after"),
+    );
 }
 
 #[test]
