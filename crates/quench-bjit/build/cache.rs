@@ -65,7 +65,7 @@ pub(super) struct Sources {
 
 struct Source {
     raw: [u8; size_of::<u128>()],
-    closed: bool,
+    dependency: [u8; size_of::<u128>()],
     normalized: Vec<u8>,
     // Consecutive families share most of their sorted source prefix.
     transition: Option<(Fnv128, Fnv128)>,
@@ -111,7 +111,10 @@ impl Sources {
                 raw.field(&bytes);
                 entry.insert(Source {
                     raw: raw.0.to_le_bytes(),
-                    closed: self.proofs.certified(&self.root, path, &bytes, raw.0),
+                    dependency: self
+                        .proofs
+                        .dependency(&self.root, path, &bytes, raw.0)
+                        .to_le_bytes(),
                     normalized: normalize(path, bytes),
                     transition: None,
                 })
@@ -163,8 +166,14 @@ impl Sources {
         }
         for path in files {
             let source = self.read(path).ok()?;
-            let closed = generated.is_some() && source.closed;
-            inputs.field(path, if closed { &[] } else { &source.raw });
+            inputs.field(
+                path,
+                if generated.is_some() {
+                    &source.dependency
+                } else {
+                    &source.raw
+                },
+            );
         }
         for EnvFile(_, path) in generated.unwrap_or_default() {
             self.bind(&mut inputs, path)?;
