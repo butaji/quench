@@ -1,8 +1,19 @@
 //! The element rows of the heap rows: dense and typed array reads and stores, the array and typed-array lengths, the
-//! array append, and the dispatch of the element family (`heap_rows.rs`).
+//! array append, and the dispatch of the element family.
 
 use crate::stage::{StencilStage, bound_stage};
-use super::*;
+use crate::codes::{
+    APPEND_ROW, ARRAY_ROW, INDEX_ROW, LENGTH_ROW, MEM, TYPED_INDEX_LAST, TYPED_INDEX_ROW,
+    TYPED_LENGTH_ROW, TYPED_STORE_LAST, TYPED_STORE_ROW,
+};
+use crate::places::{DEST, LEFT, Places, RIGHT, deliver, finish, finish_fast};
+use crate::places_view::{ELEMENT_SITES, Viewed, entry_dense, entry_typed, typed_kind};
+use crate::staged::stencil_rows::{
+    step_array_append_of, step_array_length_of, step_direct_array_of, step_element_read_of,
+    step_element_write_of, step_typed_length_of,
+};
+use crate::staged::{Frame, op_kind, string_length};
+use crate::words::{HOLE_A, Out, S, canonical, payload};
 
 /// `DirectArray`: continues where the register at hole 1 holds a direct array.
 #[inline(always)]
@@ -215,8 +226,8 @@ fn append_row<const A: u8>(s: S) -> Out {
 #[inline(always)]
 pub(super) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
-    payload: usize,
 ) -> Out {
+    let payload = payload(&s);
     if const { KIND == ARRAY_ROW } {
         array_row(s)
     } else if const { KIND == LENGTH_ROW } {

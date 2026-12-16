@@ -22,6 +22,7 @@ enum Gate {
     Calls,
     Numeric,
     Heap,
+    Element,
     Staged,
     Leaf(Leaf),
 }
@@ -33,6 +34,7 @@ impl Gate {
             Self::Calls => matches!(family, Family::Fixed | Family::Call),
             Self::Numeric => family.numeric(),
             Self::Leaf(leaf) => leaf.enabled(family),
+            Self::Element => family.element(),
             Self::Heap => family.uses_heap(),
             Self::Staged => family.staged(),
         }
@@ -43,6 +45,7 @@ impl Gate {
         match cfg.parse_args::<Meta>().ok()? {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
                 "numeric" => Some(Self::Numeric),
+                "element" => Some(Self::Element),
                 "heap" => Some(Self::Heap),
                 "staged" => Some(Self::Staged),
                 _ => None,
@@ -268,12 +271,14 @@ fn stencil_bindings_follow_their_family() {
     use super::library::ADD;
     let selection = Selection::new(&mut Sources::new());
     let rows = bindings(&manifest_dir().join(SOURCE));
-    let heap = ["heap", "elements", "environment", "keys"]
+    let heap = ["heap", "environment", "keys"]
         .map(|name| rows.join(format!("{name}.rs")));
     let flow = rows.join("flow.rs");
     let property = rows.join("property.rs");
     let staged = [rows.join("values.rs"), manifest_dir().join(SOURCE).with_file_name("staged_rows.rs")];
+    let elements = [rows.join("elements.rs"), manifest_dir().join(SOURCE).with_file_name("element_rows.rs")];
     let mut all = BTreeSet::from(heap.clone());
+    all.extend(elements.clone());
     all.extend(staged.clone());
     all.extend([flow.clone(), property.clone()]);
     let (common, tail) = selection.split(all);
@@ -284,7 +289,9 @@ fn stencil_bindings_follow_their_family() {
     assert_eq!(selection.project(fields, &tail), heap.iter().collect());
     let values = Family::heap(super::library::STAGED_FIRST);
     assert_eq!(selection.project(values, &tail), staged.iter().collect());
-    let mixed = numeric.join(fields).join(values);
+    let arrays = Family::heap(super::library::TYPED_INDEX_ROW);
+    assert_eq!(selection.project(arrays, &tail), elements.iter().collect());
+    let mixed = numeric.join(fields).join(values).join(arrays);
     assert_eq!(selection.project(mixed, &tail), tail.iter().collect());
     assert!(selection.project(Family::Call, &tail).is_empty());
 }

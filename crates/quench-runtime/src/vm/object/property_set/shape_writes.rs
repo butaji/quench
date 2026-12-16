@@ -31,9 +31,9 @@ impl VacantProperty<'_> {
         attributes: DataAttributes,
     ) -> (ShapeId, SlotIndex) {
         let Self { vm, object, key, shape } = self;
-        let next_shape = vm.transition_data_property_shape(shape, key, attributes);
+        let (next_shape, slot) = vm.transition_slot_shape(shape, key, AddAttributes::data(attributes));
         let before = vm.prototype_mutations_before_add();
-        let slot = vm.heap.append_property_slot(object, value, next_shape);
+        vm.heap.record_property_add_at(object, slot, value, next_shape);
         vm.note_meta_descriptor_write(object, key);
         vm.sync_prototype_nil_invalidation(key, before);
         (next_shape, slot)
@@ -41,10 +41,10 @@ impl VacantProperty<'_> {
 
     fn accessor(self, attributes: PropertyAttributes) {
         let Self { vm, object, key, shape } = self;
-        let (next_shape, recorded) = vm.accessor_add_transition(shape, key, attributes);
+        let ((next_shape, slot), recorded) = vm.accessor_add_transition(shape, key, attributes);
         let value = vm.slot_accessor_value(attributes, recorded);
         let before = vm.prototype_mutations_before_add();
-        vm.heap.property_add(object, value, next_shape);
+        vm.heap.record_property_add_at(object, slot, value, next_shape);
         // A getter and setter pair is held by the shape's accessor table, not by the slot, so
         // the add's store passes no barrier for it: the owner is logged as a descriptor
         // transition logs it, or a minor collection frees the young functions.
@@ -212,20 +212,19 @@ impl Vm {
         shape: ShapeId,
         key: PropertyKey,
         attributes: PropertyAttributes,
-    ) -> (ShapeId, ShapeAttributes) {
+    ) -> ((ShapeId, SlotIndex), ShapeAttributes) {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         if let Some(add) = AddAttributes::of(recorded) {
             return (self.transition_slot_shape(shape, key, add), recorded);
         }
-        let slot = self.next_shape_slot(shape).word();
-        let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
+        let (added, slot) = self.transition_slot_shape(shape, key, AddAttributes::data(DEFAULT_DATA_ATTRIBUTES));
         let next_shape = self.append_cached_shape_transition(
             added,
             ShapeTransition::Descriptor {
-                slot,
+                slot: slot.word(),
                 attributes: recorded,
             },
         );
-        (next_shape, recorded)
+        ((next_shape, slot), recorded)
     }
 }

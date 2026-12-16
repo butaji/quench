@@ -8,7 +8,7 @@
 
 use quench_rows::SlotIndex;
 use super::property_key::PropertyKey;
-use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
+use super::{AddAttributes, Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;
 use quench_edge::ShapeId;
 
@@ -137,8 +137,8 @@ impl Vm {
 
     /// Adds private `key` with `value` to `object` of `shape`, which lacks it.
     pub(in crate::vm) fn append_private_slot(&mut self, object: Value, shape: ShapeId, key: PropertyKey, value: Value) {
-        let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
-        self.heap.property_add(object, value, next);
+        let (next, slot) = self.transition_slot_shape(shape, key, AddAttributes::data(PRIVATE_ATTRIBUTES));
+        self.heap.record_property_add_at(object, slot, value, next);
     }
 
     /// The slot of `object`'s private field `atom` at private-name site `site` of `function`,

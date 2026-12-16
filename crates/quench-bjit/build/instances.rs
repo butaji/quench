@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::Write;
 use supernode_rules::Node;
+use family::HeapRoot;
 
 /// Facts that compose the same way at a fusion edge and a shard boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,10 +125,35 @@ fn number_residual(code: library::Code) -> library::Code {
     }
 }
 
+/// Entry already proved the array kind. Reading a byte ignores clamping,
+/// and storing the low bits of an integer ignores signedness. Other rows
+/// still need their original kind for the view guard and fallback.
+fn entry_element(kind: u8) -> u8 {
+    use library::typed_array_catalog::TypedArrayKind as K;
+    use library::{TYPED_INDEX_ROW, TYPED_STORE_LAST, TYPED_STORE_ROW};
+    if kind == TYPED_INDEX_ROW + K::Uint8Clamped as u8 {
+        return TYPED_INDEX_ROW + K::Uint8 as u8;
+    }
+    if !(TYPED_STORE_ROW..=TYPED_STORE_LAST).contains(&kind) {
+        return kind;
+    }
+    let element = K::ALL[usize::from(kind - TYPED_STORE_ROW)];
+    let stored = match element {
+        K::Int8 => K::Uint8,
+        K::Int16 => K::Uint16,
+        K::Int32 => K::Uint32,
+        _ => element,
+    };
+    TYPED_STORE_ROW + stored as u8
+}
+
 /// Both equality modes on proven Numbers reduce to the same relation.
 fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
+    if entry {
+        return (entry_element(kind), entry, dst, a, b);
+    }
     let number = |p| int_source(p) || (PINF..PLACE_CODE_COUNT).contains(&p);
     let relation = match kind {
         STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
@@ -245,14 +271,16 @@ impl Node {
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
-            Self::Heap((kind, _, dst, a, b)) if Family::heap(kind).staged() => {
-                write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))")
-            }
             Self::Heap((kind, entry, dst, a, b)) => {
-                write!(
-                    out,
-                    ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"
-                )
+                let module = match HeapRoot::of(kind) {
+                    HeapRoot::Heap => "heap_rows",
+                    HeapRoot::Element => "element_rows",
+                    HeapRoot::Staged => {
+                        write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))").unwrap();
+                        return;
+                    }
+                };
+                write!(out, ", {module}::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)")
             }
         }
         .unwrap();
@@ -296,7 +324,9 @@ fn fusion_and_packing_require_the_same_sources() {
     let code = library::library()[0];
     let numeric = Family::number(code.0);
     let number = Node::Number(code);
-    use library::{FIELD_ROW, MEM, STAGED_FIRST};
+    use library::{FIELD_ROW, MEM, STAGED_FIRST, INDEX_ROW};
+    let element = Node::Heap((INDEX_ROW, false, MEM, MEM, MEM));
+    let arrays = Family::heap(INDEX_ROW);
     let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
     let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
     let fields = Family::heap(FIELD_ROW);
@@ -306,6 +336,8 @@ fn fusion_and_packing_require_the_same_sources() {
         ([number, heap], numeric.join(fields)),
         ([heap, number], numeric.join(fields)),
         ([heap, heap], fields),
+        ([element, heap], arrays.join(fields)),
+        ([number, element], numeric.join(arrays)),
         ([staged, staged], values),
         ([heap, staged], fields.join(values)),
         ([staged, number], numeric.join(values)),
@@ -321,13 +353,23 @@ fn fusion_and_packing_require_the_same_sources() {
 }
 
 #[test]
-fn equality_residuals_are_closed_and_require_two_numbers() {
+fn heap_residuals_are_closed_and_idempotent() {
     use library::*;
-    let catalog: std::collections::BTreeSet<_> = heap_library().into_iter().collect();
+    use std::collections::BTreeSet;
+    use typed_array_catalog::TypedArrayKind as K;
+    let catalog: BTreeSet<_> = heap_library().into_iter().collect();
+    let mut aliases = BTreeSet::new();
     for &code @ (kind, entry, dst, a, b) in &catalog {
         let target = heap_residual(code);
         assert!(catalog.contains(&target));
         assert_eq!(heap_residual(target), target);
+        if entry {
+            assert_eq!(target, (target.0, entry, dst, a, b));
+            if target != code {
+                aliases.insert((kind, target.0));
+            }
+            continue;
+        }
         let relation = match kind {
             STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
             STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
@@ -339,6 +381,14 @@ fn equality_residuals_are_closed_and_require_two_numbers() {
             assert_eq!(target, (relation, entry, dst, a, b));
         }
     }
+    let load = |k: K| TYPED_INDEX_ROW + k as u8;
+    let store = |k: K| TYPED_STORE_ROW + k as u8;
+    assert_eq!(aliases, BTreeSet::from([
+        (load(K::Uint8Clamped), load(K::Uint8)),
+        (store(K::Int8), store(K::Uint8)),
+        (store(K::Int16), store(K::Uint16)),
+        (store(K::Int32), store(K::Uint32)),
+    ]));
 }
 
 #[test]

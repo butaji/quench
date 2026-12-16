@@ -353,3 +353,35 @@ fn accessor_descriptors_share_get_and_set_property_semantics() {
         }
     }
 }
+
+#[test]
+fn data_and_accessor_slots_follow_wide_dictionary_edits() {
+    let source = r#"
+        class Cell {
+            #id = 17;
+            read() { return this.#id; }
+        }
+        for (const target of [new Cell(), new Cell(), {}, [], function () {}]) {
+            for (let i = 0; i < 96; i++) target["k" + i] = i;
+            for (let i = 0; i < 80; i++) delete target["k" + i];
+            const sym = Symbol("key");
+            target[sym] = 40;
+            Object.defineProperty(target, "a", { get() { return this[sym] + 2; },
+                set(x) { this[sym] = x; }, enumerable: true });
+            target.b = 99;
+            target.a = 7;
+            console.log(target.k80, target.k95, target.a, target.b,
+                target instanceof Cell ? target.read() : 0, Object.keys(target).slice(-2).join(","));
+        }
+    "#;
+    assert_eq!(
+        printed(source, "shape.js"),
+        [
+            "80 95 9 99 17 a,b",
+            "80 95 9 99 17 a,b",
+            "80 95 9 99 0 a,b",
+            "80 95 9 99 0 a,b",
+            "80 95 9 99 0 a,b",
+        ]
+    );
+}

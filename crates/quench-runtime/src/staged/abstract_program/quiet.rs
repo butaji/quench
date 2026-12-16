@@ -91,10 +91,10 @@ fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option
     if ins.returns_from_frame() {
         return (ins.op() == Op::MakeObjectLiteral && row.effect.is_none()).then_some(());
     }
-    if ins.op() != Op::MakeArray || !matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == site) {
+    if !matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == site) {
         return None;
     }
-    if !stage.typed_table(site) || stage.objects.links.contains_key(&site) { return None }
+    if !stage.initially_empty_table(site) || stage.objects.links.contains_key(&site) { return None }
     stores(stage, program, body, site, at as usize)
 }
 
