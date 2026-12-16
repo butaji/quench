@@ -61,25 +61,25 @@ impl EntryPath {
     /// and its arguments. Share the selected start with the exit proof.
     pub(in crate::staged) fn start(stage: &super::Abstract, context: DecodeContext<'_>, rows: &[Option<Snapshot>],
         code: impl Iterator<Item = WideInstruction>) -> Option<usize> {
-        let mut live = selected(context, rows, code);
+        let mut start = 0;
         // A chain of own reads into temporary registers is transparent
-        // only up to the first decided transfer. Keep the argument live.
+        // through each decided transfer. Keep the argument live.
         let mut end = 0;
-        for (pc, ins) in &mut live {
-            if pc != end { return Some(pc) }
+        for (pc, ins) in selected(context, rows, code) {
+            if pc != end { start = pc }
             if ins.op() != Op::GetField || ins.register_a().index() <= usize::from(stage.bare.is_some()) {
-                return Some(0)
+                break
             }
             match rows.get(pc).and_then(Option::as_ref).and_then(|row| row.effect) {
                 Some(Effect::Constant(_)) => {}
                 Some(Effect::Field { base, atom, access: super::Access::Read(..) })
                     if super::views::single(stage, base)
                         .and_then(|site| super::Store::own_literal(stage, site, atom)).is_some() => {}
-                _ => return Some(0),
+                _ => break,
             }
-            end += 1;
+            end = pc + 1;
         }
-        None
+        Some(start)
     }
 
     #[cold]
@@ -118,6 +118,11 @@ impl Prefix<'_> {
     }
 }
 
+pub(super) fn successor(context: DecodeContext<'_>, ins: WideInstruction, row: &Snapshot, pc: usize) -> Option<usize> {
+    let taken = Transfer::decode(context, ins)?.decision(row)?;
+    Some(if taken { ins.jump_target() as usize } else { pc + 1 })
+}
+
 /// Both packed function bodies and already widened prefixes seek directly
 /// to the next proven row. No decoding or cache hints for a skipped arm.
 pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapshot>],
@@ -126,9 +131,7 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
     let mut skip = 0;
     std::iter::from_fn(move || loop {
         let (pc, ins) = code.nth(std::mem::take(&mut skip))?;
-        if let Some(transfer) = Transfer::decode(context, ins)
-            && let Some(taken) = rows[pc].as_ref().and_then(|row| transfer.decision(row)) {
-            let target = if taken { ins.jump_target() as usize } else { pc + 1 };
+        if let Some(target) = rows[pc].as_ref().and_then(|row| successor(context, ins, row, pc)) {
             if (pc + 1..=rows.len()).contains(&target) {
                 skip = target - (pc + 1);
                 if skip != 0 && let Some(next) = rows.get(target) { crate::prefetch::read(next) }

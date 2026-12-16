@@ -81,6 +81,13 @@ impl Flow<'_> {
         }
     }
 
+    // Restrict selection to the observed prefix, even on a revisit.
+    pub(super) fn selected_start(&mut self, pc: usize) -> Option<usize> {
+        abstract_program::EntryPath::start(
+            self.stage.get_mut(), self.context, &self.before, self.code[..=pc].iter().copied(),
+        )
+    }
+
     #[cold]
     fn receiver_field(
         &mut self,
@@ -88,11 +95,12 @@ impl Flow<'_> {
         frame: &AbstractFrame,
     ) -> Option<(crate::bytecode::Register, Slot)> {
         let path = self.guarded.at(pc, self.code, self.context)?;
+        let start = self.selected_start(pc)?;
         let (set, _, calls) = self.program.as_ref()?;
         let stage = self.stage.get_mut();
-        if (1..=2).contains(&pc)
-            && let Some(entry) = self.before.first()?.as_ref()
-            && let Some(proof) = calls.guarded_store(stage, self.code, entry, &frame.stored, set, self.entry.at.0)
+        if (1..=2).contains(&(pc - start))
+            && let Some(entry) = self.before[start].as_ref()
+            && let Some(proof) = calls.guarded_store(stage, self.code, start, entry, &frame.stored, set, self.entry.at.0)
             && let Some((at, value)) = proof.bound
             && at == pc
         {

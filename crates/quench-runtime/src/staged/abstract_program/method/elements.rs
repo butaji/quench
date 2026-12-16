@@ -245,15 +245,36 @@ impl ChildWrite {
 
 // Keep live operand producers. Only the plain write and dead reads vanish. Whole-object observers and aliases subscribe to the same site.
 #[cold]
-pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
+pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::ELEMENTS;
     // Release forwarded readers before testing writes in any body.
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        for pc in 2..source.code.len() {
+        for pc in 1..source.code.len() {
             let read = source.code[pc];
             let Some(row) = body.before[pc].as_ref() else { continue };
+            // A silent transfer consumes no register in the residual.
+            // Check liveness on its selected edge, including fallthrough.
+            if read.op() == Op::JumpBinaryFalse && !body.leaders.contains(pc)
+                && let Some(next) = super::guard::successor(context, read, row, pc)
+                && (pc + 1..source.code.len()).contains(&next)
+                && source.code[pc - 1].op() == Op::GetField
+                && let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
+                    body.before[pc - 1].as_ref().and_then(|r| r.effect)
+                && let Some(parent) = views::single(stage, base)
+                && Store::own_literal(stage, parent, atom).is_some()
+                // A missing Lua key can expose an inherited value through __index.
+                // Require the selected value itself to be a private record.
+                && let Some(child) = views::single(stage, row.slots[dst.index()])
+                && stage.plain_indexed_literal(child).is_some()
+                && source.dead_at(program, body.source, next, dst)
+            {
+                body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Virtual);
+                solution.readers.retire_read(parent, atom, (index, pc - 1));
+                continue
+            }
+            if pc < 2 { continue }
             let (receiver, cell) = match (read.op(), row.effect) {
                 (Op::GetIndex, Some(Effect::Constant(_))) => (read.register_b(), ELEMENTS),
                 (Op::GetIndex, Some(Effect::Alias(src))) if src != read.register_b()

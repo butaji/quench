@@ -309,14 +309,12 @@ impl super::super::Flow<'_> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
         // The same receiver field can supply the key before the update.
         // Match the update once and carry its prior range to either read.
-        let start = if pc == 0 { 0 } else { crate::staged::abstract_program::EntryPath::start(
-            self.stage.get_mut(), self.context, &self.before, self.code.iter().copied(),
-        )? };
+        let start = self.selected_start(pc)?;
         let offset = pc.checked_sub(start)?;
-        let guard = pc == 0 && self.code.iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse);
+        let guard = offset == 0 && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse);
         let at = if guard {
             let (set, _, calls) = self.program.as_ref()?;
-            calls.guarded_store(self.stage.get_mut(), self.code, self.before[pc].as_ref()?, &frame.stored, set, self.entry.at.0)?.update
+            calls.guarded_store(self.stage.get_mut(), self.code, start, self.before[pc].as_ref()?, &frame.stored, set, self.entry.at.0)?.update
         } else if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
             && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
             start + 4

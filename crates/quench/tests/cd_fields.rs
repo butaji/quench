@@ -1978,3 +1978,31 @@ fn vector_nested_guard_across_depths() {
     let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
     across_depths(|cap| check_reduction(cap, "vector_nested_guard", js, lua, wasm, &cases));
 }
+
+#[test]
+fn vector_dual_guard_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("n: 18000", "n: 17999", false),
+        ("advance(i)", "advance(n)", false),
+        ("last_idx + 1", "last_idx + 2", false),
+    ]);
+    let repeat = |source: &str, guard: &str| source.replace(guard, &format!("{guard}\n    {guard}"));
+    check_index_forwarding(
+        &repeat(js, "if (this.storage == null) return;"),
+        &repeat(lua, "if self.storage == nil then return end"),
+        &[("storage[n]", "storage[n]", true)],
+    );
+}
+
+#[test]
+fn vector_dual_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_dual_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_dual_guard", js, lua, wasm, &cases));
+}

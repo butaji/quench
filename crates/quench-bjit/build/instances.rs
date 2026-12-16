@@ -129,31 +129,31 @@ fn number_residual(code: library::Code) -> library::Code {
     match kind {
         COPY => return (MOVE, dst, a, b, spec),
         CEIL | TRUNC if int_source(a) => return (FLOOR, dst, a, b, spec),
+        // Numbers never match nullish or Boolean identity tests. Even zero
+        // and NaN are truthy under NullishOrFalse.
+        NULLISH_EQ..=NOT_NF if number_source(a) => return (kind, dst, PIN, b, spec),
         _ => {}
-    }
-    // A Number is never nullish or a Boolean, and even zero and NaN are
-    // truthy under NullishOrFalse. Use one hole-free Number per test.
-    if matches!(kind, NULLISH_EQ..=BOOL_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | NOT_NF)
-        && number_source(a)
-    {
-        return (kind, dst, PIN, b, spec);
     }
     // A mixed pinned AND test has one fallible conversion. Its integer
     // operand needs no guard, so either order has the same miss edge.
     if kind == BIT_TEST && a >= PINF && (PIN..PINF).contains(&b) {
         return (kind, dst, b, a, spec);
     }
-    // Bitwise dispatch consumes no speculation flag.
+    // Bitwise dispatch ignores speculation. For comparisons and exact
+    // arithmetic two Int32 sources prove the speculative guard.
+    let guarded = spec || (int_source(a) && int_source(b));
     if is_bitwise(kind) {
         return (kind, dst, a, b, true);
     }
-    if matches!(kind, GT | GE) && reversible_pins(a, b) {
-        return (if kind == GT { LT } else { LE }, dst, b, a, spec);
+    if is_compare(kind) {
+        return match kind {
+            GT | GE if reversible_pins(a, b) => (if kind == GT { LT } else { LE }, dst, b, a, guarded),
+            _ => (kind, dst, a, b, guarded),
+        };
     }
-    // Both modes exit on Int32 overflow and negative zero. Two int
-    // sources always pass the guard, and exact arithmetic never widens.
+    // Both Int32 modes exit on overflow and negative zero.
     let base = arithmetic_base(kind);
-    if base != kind && !any_double(dst, a, b) && (spec || (int_source(a) && int_source(b))) {
+    if base != kind && !any_double(dst, a, b) && guarded {
         (base, dst, a, b, true)
     } else {
         code
@@ -464,9 +464,16 @@ fn number_residuals_are_closed_and_idempotent() {
             assert_eq!(target, (kind, dst, b, a, spec));
         } else if is_bitwise(kind) {
             assert_eq!(target, (kind, dst, a, b, true));
-        } else if matches!(kind, GT | GE) {
-            let less = if kind == GT { LT } else { LE };
-            assert_eq!(target, expected_order(code, (less, dst, b, a, spec), a, b));
+        } else if matches!(kind, LT..=NE) {
+            let int = |p| matches!(p, MEMINT | IMM | PIN..=LAST_INT_PIN);
+            let bound = spec || (int(a) && int(b));
+            let direct = (kind, dst, a, b, bound);
+            let expected = match kind {
+                GT => expected_order(direct, (LT, dst, b, a, bound), a, b),
+                GE => expected_order(direct, (LE, dst, b, a, bound), a, b),
+                _ => direct,
+            };
+            assert_eq!(target, expected);
         } else if !matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL)
             || (!spec && (matches!(a, MEM | CONST) || matches!(b, MEM | CONST)))
         {
