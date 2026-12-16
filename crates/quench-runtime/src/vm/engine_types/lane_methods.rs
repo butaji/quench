@@ -235,12 +235,14 @@ pub struct LaneBody {
     /// it plans generically.
     pub recompiles: u8,
     pub stuck: LaneLeaves,
+    /// Runs of the installed body that left it rather than completing (`LaneView::note_leave_pressure`).
+    pub leaves: u64,
 }
 
 impl LaneBody {
     /// A body that has taken no entries, carrying `recompiles` and `stuck` on.
     pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
-        Self { entries: 0, next_decision_at: 0, recompiles, stuck }
+        Self { entries: 0, next_decision_at: 0, recompiles, stuck, leaves: 0 }
     }
 
     /// Whether the cost layer holds the body at its depth: no count of entries moves its next decision
