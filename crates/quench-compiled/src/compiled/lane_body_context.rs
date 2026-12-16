@@ -121,7 +121,7 @@ impl BodyRunContext {
     /// payload, whose address is the frame's, bind once per interrupt owner. The lane stack's storage addresses (`storage`)
     /// bind with the run: no reallocation moves them.
     /// Whether the entry bound a different run than the last one's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bind_run(
         &mut self,
         run: LaneRun,

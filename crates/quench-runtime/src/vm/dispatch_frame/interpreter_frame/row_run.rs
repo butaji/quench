@@ -32,7 +32,7 @@ impl<'a> InterpreterFrame<'a> {
     }
 
     /// The running VM, which the frame's calls answer through.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn vm<'v>(&self) -> &'v mut Vm {
         // SAFETY: `vm` is the running VM, live for the row (`step_row`), and the row holds no other
         // reference into it while its calls run.
@@ -40,7 +40,7 @@ impl<'a> InterpreterFrame<'a> {
     }
 
     /// The register `register` of the file.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn slot(&self, register: Register) -> *mut Value {
         // SAFETY: validated bytecode bounds every register by the frame's register count, which
         // sized the file this frame borrows.

@@ -37,7 +37,7 @@ impl Operand {
     }
 
     /// The operand of `kind` at `payload`. Built from a kind the caller knows statically, its kind reads fold.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn new(kind: OperandKind, payload: u16) -> Self {
         debug_assert!(payload <= Self::PAYLOAD_MASK);
         Self(((kind as u16) << Self::TAG_SHIFT) | payload)
@@ -74,14 +74,14 @@ impl Operand {
         self.0 & Self::PAYLOAD_MASK
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn register_index(self) -> Option<Register> {
         (self.kind() == Some(OperandKind::Register)).then(|| Register::from_raw(self.payload()))
     }
 
     /// The operand's kind and payload read together as one `OperandRef`. `constant_index`,
     /// `field_index` and `local_index` project it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn decode(self) -> Option<OperandRef> {
         let payload = self.0 & Self::PAYLOAD_MASK;
         match self.kind() {
@@ -93,7 +93,7 @@ impl Operand {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn constant_index(self) -> Option<u16> {
         match self.decode() {
             Some(OperandRef::Constant(index)) => Some(index),
@@ -101,7 +101,7 @@ impl Operand {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn field_index(self) -> Option<u16> {
         match self.decode() {
             Some(OperandRef::Field(index)) => Some(index),
@@ -109,7 +109,7 @@ impl Operand {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn local_index(self) -> Option<u16> {
         match self.decode() {
             Some(OperandRef::Local(index)) => Some(index),
@@ -136,23 +136,23 @@ impl FieldBase {
     pub const NESTED: u16 = u16::MAX - 1;
     const LOCAL_FLAG: u16 = 0x4000;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn register(value: Register) -> Self {
         debug_assert!(value.raw() <= REGISTER_MASK);
         Self(value.raw())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn register_index(self) -> Option<Register> {
         (self.0 <= REGISTER_MASK).then(|| Register::from_raw(self.0))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn local(value: u16) -> Option<Self> {
         (value <= REGISTER_MASK).then_some(Self(Self::LOCAL_FLAG | value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn local_index(self) -> Option<u16> {
         (self.0 & Self::LOCAL_FLAG != 0 && self.0 & !(Self::LOCAL_FLAG | REGISTER_MASK) == 0)
             .then_some(self.0 & REGISTER_MASK)
@@ -195,37 +195,37 @@ impl LoopWindow {
     }
 
     /// The exclusive end must fit the register file.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn new(base: Register) -> Option<Self> {
         base.raw().checked_add(LOOP_WINDOW_LEN).map(|_| Self(base))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_base(base: Register) -> Self {
         Self(base)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn counter(self) -> Register {
         self.0.offset(LoopSlot::Counter as u16)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn limit(self) -> Register {
         self.0.offset(LoopSlot::Limit as u16)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn step(self) -> Register {
         self.0.offset(LoopSlot::Step as u16)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn remaining(self) -> Register {
         self.0.offset(LoopSlot::Remaining as u16)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn mode(self) -> Register {
         self.0.offset(LoopSlot::Mode as u16)
     }

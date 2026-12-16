@@ -60,7 +60,7 @@ impl Vm {
     /// BigInt operator `op` of two BigInt values: the result, or the error it raises. `None`
     /// when an operand is not a BigInt or the operator has no BigInt meaning. Inline, so the
     /// result is written where its caller allocates it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bigint_operation(
         &self,
         op: u32,

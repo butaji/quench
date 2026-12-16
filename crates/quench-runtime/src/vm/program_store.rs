@@ -411,7 +411,7 @@ impl ProgramStore {
         self.programs.is_empty()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry(&self, id: ProgramId) -> Option<&ProgramEntry> {
         self.programs.get(id.index())?.as_deref()
     }

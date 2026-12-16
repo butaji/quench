@@ -16,7 +16,7 @@ impl<T> Default for RealmTable<T> {
 
 impl<T> RealmTable<T> {
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get(&self, realm: &Value) -> Option<&T> {
         self.0
             .iter()
@@ -24,7 +24,7 @@ impl<T> RealmTable<T> {
             .map(|(_, value)| value)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get_mut(&mut self, realm: &Value) -> Option<&mut T> {
         self.0
             .iter_mut()

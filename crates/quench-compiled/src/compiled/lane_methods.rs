@@ -23,7 +23,7 @@ impl Admission {
     /// admission is `lane`: the generation and conditions in one compare (a link carries no
     /// condition bit, so a run that calls no script functions or has a construction pending
     /// refuses it, as it refuses its own program's links), and a program other than the lane's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn admits_across(self, lane: Admission) -> bool {
         (self.0 ^ lane.0) & Self::RUN == 0 && self.program() != lane.program()
     }
@@ -31,13 +31,13 @@ impl Admission {
     /// Whether `self` was made in the lane's current generation and program, whatever the lane's
     /// conditions and diagnostics: what a plan built now may rely on (`direct_callee_in_lane`).
     /// Diagnostics only observe; `UNPROVEN` only gates the plain call, never a direct one (via the cell).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn current(self, lane: Admission) -> bool {
         (self.0 ^ lane.0) & !(Self::CONDITIONS | Self::DIAGNOSED | Self::UNPROVEN) == 0
     }
 
     /// Whether `self` was made in the lane's current generation, whatever its program.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn of_generation(self, lane: Admission) -> bool {
         self.generation() == lane.generation()
     }
@@ -45,7 +45,7 @@ impl Admission {
     /// Whether an entry made under `self` admits a call under the lane's `lane`, proved or
     /// not: every unproved path's test (`Vm::script_call_admits`, the relinks). The proved
     /// call compares the words whole.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn admits(self, lane: Admission) -> bool {
         self.0 & !Self::UNPROVEN == lane.0
     }
@@ -100,7 +100,7 @@ impl OperandKinds {
 
     /// Whether no operand pair can change what a reader decides from the byte, its class (`Any`
     /// already) and whether it met a string (`has_string`): a note past this classifies nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) const fn settled(self) -> bool {
         self.intersects(Self::BEYOND_NUMBER) && self.has_string()
     }
@@ -112,7 +112,7 @@ impl OperandKinds {
 
     /// The kind of one operand: int32 and double by their tags, a string or record by its handle's
     /// family, the rest out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
         match Self::of_word(value) {
             Some(kind) => kind,
@@ -128,7 +128,7 @@ impl OperandKinds {
     /// The kind of one operand its word decides: int32 and double by their tags, an object or array
     /// record by its handle's family, and `null`, `undefined` or a Boolean outside the heap. `None`
     /// for a string or a cell, which `of` reads.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of_word(value: Value) -> Option<Self> {
         if value.as_int().is_some() {
             Some(Self::INT32)
@@ -156,7 +156,7 @@ impl OperandKinds {
     }
 
     /// The kinds of an execution's two operands; two int32s that reach here widened.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of_pair(
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
         left: Value,
@@ -175,7 +175,7 @@ impl OperandKinds {
 impl CallEntry {
     /// Whether a call that does not answer it otherwise activates the target as its registers
     /// alone (`activate_in_lane`): a leaf's every call but the plain one does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn activates(self) -> bool {
         matches!(
             self,
@@ -195,7 +195,7 @@ impl CallEntry {
     }
 
     /// The form of a leaf entry, `NOT_LEAF` for any other.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn leaf_form(self) -> LeafForm {
         match self {
             Self::Leaf => PLAIN_LEAF,
@@ -221,7 +221,7 @@ impl Vm {
     }
 
     /// The index of `script_call_entry`'s entry in `LaneStack::resolved.script_targets`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script_call_index(&self, callee: Value) -> Option<usize> {
         let set = self.lane_stack.resolved.script_targets.set(callee)?;
         // The set's two ways, tested in turn: an array iterator here compiled to an
@@ -236,7 +236,7 @@ impl Vm {
 
     /// Whether `LaneStack::resolved.script_targets` entry `index` holds `callee`'s target for this
     /// generation and the running program: the search's test, which a link makes once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script_call_admits(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
             .resolved
@@ -251,7 +251,7 @@ impl Vm {
     /// Whether entry `index` holds `callee`'s target: the one identity compare a linked call makes. Every
     /// entry is a fact of its callee's identity (program included), and the event that breaks a fact
     /// empties the cache (`LaneStack::clear_script_targets`), so no admission compare is needed here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn script_call_holds(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
             .resolved
@@ -268,7 +268,7 @@ impl quench_runtime::vm::engine_types::ScriptTargets {
     /// follows it (`| 1`). The set is the shared direct-mapped index of the heap index
     /// (`shape_memo::direct_mapped_index`): a family's closures take indices at a fixed
     /// stride, which a multiplicative hash of the index alone crowds into a few sets.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn set(&self, callee: Value) -> Option<usize> {
         Some(
             quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(

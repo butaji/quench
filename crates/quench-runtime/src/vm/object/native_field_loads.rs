@@ -11,7 +11,7 @@ use quench_rows::SlotIndex;
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
     /// which generated code reads from inline or arena storage without a VM helper.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn native_field_load_descriptor(
         &self,
         site: u16,

@@ -6,7 +6,7 @@ impl Object {
 
     /// Where the values of an object outside dictionary storage live, decoded from its
     /// payload word once (`ExactStorage`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn exact_storage(&self) -> ExactStorage {
         // The auxiliary word's form bits, which the shape compare already loaded, stand for
         // the header's inline flag and the payload's extras tag (`storage_form`).
@@ -25,7 +25,7 @@ impl Object {
     /// Stores a value's narrow form `narrow` (`Value::to_narrow`) into inline `slot` of a
     /// `PackedInline` object (`exact_storage`), that half of the payload word; `false` for a
     /// value without one, changing nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_packed_narrow(&mut self, slot: usize, narrow: Option<u32>) -> bool {
         debug_assert!(matches!(self.exact_storage(), ExactStorage::PackedInline));
         narrow
@@ -35,7 +35,7 @@ impl Object {
 
     /// Stores `value` into inline `slot` of an `Extended` object (`exact_storage`), whose
     /// extras hold its inline values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_extended_inline(
         &mut self,
         extras: &mut ExtrasArena,

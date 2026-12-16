@@ -31,7 +31,7 @@ impl NameAtomMemo {
     }
 
     /// The atom last recorded for text at `name`'s address and length, to be confirmed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn candidate(&self, name: &str) -> Option<Atom> {
         let entry = self.entries.get(Self::index(name))?;
         (entry.address == name.as_ptr() as usize && entry.len == name.len()).then_some(entry.atom)

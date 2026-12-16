@@ -40,19 +40,19 @@ impl ExecutionState {
     }
 
     /// Fact: the program may interpret or compile source (not a closed native image).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn interprets(&self) -> bool {
         self.mode.allows_dynamic_execution()
     }
 
     /// Fact: the tiers may compile hot code while the program runs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn compiles(&self) -> bool {
         self.mode.compiles()
     }
 
     /// Fact: some native code runs, linked ahead or compiled on demand.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn runs_native(&self) -> bool {
         self.mode.runs_native()
     }

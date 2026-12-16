@@ -10,7 +10,7 @@ impl Vm {
     }
 
     /// Equality of two string operands, without guest conversion.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn string_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         let equal = self.heap.strings_equal(left, right)?;
         let negated = op == BINARY_OP_VALUE_NOT_EQUAL || equality_operator(op).is_some_and(|(_, negated)| negated);

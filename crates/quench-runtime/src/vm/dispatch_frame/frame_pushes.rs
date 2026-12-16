@@ -63,7 +63,7 @@ impl Vm {
     /// instructions. Once the loop's back edges are due (`ProgramStore::loop_back_edge_due`) and
     /// their spans repay a view (`HotLoop`), its function's lane view is derived, which the lane
     /// enters at the loop's next instruction.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, header: usize, span: usize) {
         let Some(hot) = cursor.back_edges.as_mut() else {
             return;
@@ -259,7 +259,7 @@ impl Vm {
     /// Retire the innermost frame, a user activation that ran to `result` on the native
     /// stack, and yield its outcome; a constructor's with its receiver when
     /// `capture_constructor_this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn complete_user_frame(
         &mut self,
         result: Result<FrameOutcome, JsError>,
@@ -414,7 +414,7 @@ impl Vm {
     }
 
     /// Pushes the `with` objects an activation of `function` inherits from its environment `env`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn push_inherited_with_scopes(
         &mut self,
         env: Value,

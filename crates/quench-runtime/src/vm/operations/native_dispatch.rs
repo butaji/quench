@@ -1,8 +1,33 @@
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use super::*;
 use super::native_table::{Routed, TABLE_ROUTES};
 
 /// A route: answers `Some` for the natives it lists and `None` for the rest, by `native` alone.
 pub(in crate::vm) type Route = fn(&mut Vm, &ResidualProgram, Native, Value, &[Value]) -> Routed;
+
+/// Route membership depends only on the native, never the realm or host. Racing
+/// first calls execute independently and publish the same ordinal. No VM data
+/// crosses threads, so relaxed ordering suffices.
+static SELECTED: [AtomicU8; Native::COUNT as usize] = [const { AtomicU8::new(0) }; Native::COUNT as usize];
+
+const TABLE_START: usize = 1 + FAMILY_ROUTES.len();
+const END: usize = TABLE_START + TABLE_ROUTES.len();
+/// A byte indexes this table by construction. Zero invokes discovery. The two
+/// copies fail at compile time if the route catalog outgrows its ordinal.
+static ROUTES: [Route; 1 << u8::BITS] = {
+    let mut routes = [Vm::resolve_native_route as Route; 1 << u8::BITS];
+    let (_, candidates) = routes.split_at_mut(1);
+    let (families, tables) = candidates.split_at_mut(FAMILY_ROUTES.len());
+    families.copy_from_slice(FAMILY_ROUTES);
+    tables.split_at_mut(TABLE_ROUTES.len()).0.copy_from_slice(TABLE_ROUTES);
+    routes
+};
+
+#[inline(always)]
+pub(super) fn route(native: Native) -> Route {
+    ROUTES[usize::from(SELECTED[native as usize].load(Ordering::Relaxed))]
+}
 
 /// A route over a family of natives: `$member` lists them, `$body` runs one.
 macro_rules! family {
@@ -126,10 +151,10 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Routed {
-        let families: &[Route] = if native.is_string_regexp_or_math() { &[] } else { FAMILY_ROUTES };
-        for &route in families.iter().chain(TABLE_ROUTES) {
+        let start = if native.is_string_regexp_or_math() { TABLE_START } else { 1 };
+        for (offset, route) in ROUTES[start..END].iter().enumerate() {
             if let Some(result) = route(self, p, native, this, args) {
-                self.native.routes[native as usize] = route;
+                SELECTED[native as usize].store((start + offset) as u8, Ordering::Relaxed);
                 return Some(result);
             }
         }

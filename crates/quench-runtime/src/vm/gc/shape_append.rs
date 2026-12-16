@@ -6,7 +6,7 @@ use quench_edge::ShapeId;
 impl ParallelShapeTrace<'_> {
     // Called once per marked object: a shape already seen with no owned roots to add is the
     // common visit, answered by two loads here; the rest is out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn append(
         &self,
         trace_kind: GcTraceKind,

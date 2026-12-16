@@ -14,7 +14,7 @@ impl Vm {
     /// tries, stores and answers here without building a `SteadyRead`, whose moves cost more
     /// than the decision. `None` leaves the call to `regexp_steady_state`, which decides every
     /// other case and fills the `lastIndex` layout cache.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn steady_ascii_direct(
         &mut self,
         receiver: Value,
@@ -76,7 +76,7 @@ impl Vm {
     /// writable data `lastIndex` slot (`steady_index_store`), the compiled program cached on
     /// the regexp's record, and the search over the subject's bytes. `None` leaves the call
     /// to `regexp_steady_state`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_ascii_plan(
         &self,
         receiver: Value,
@@ -100,7 +100,7 @@ impl Vm {
     /// `steady_ascii_find` of the flat ASCII `subject`'s bytes, the search of `steady_ascii_plan`.
     /// `None` where the subject is not flat ASCII. The realm's RegExp record is read only for
     /// a match (`RegExpIntrinsics::legacy_pending_holds`): a failed search needs none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_ascii_subject_find(
         &self,
         meta: &crate::heap::RegExpMeta,
@@ -132,7 +132,7 @@ impl Vm {
     /// proof names the shape and its chain cell still holds (no own `exec`, the prototype's
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
         self.regexp_record().is_some_and(|intrinsics| {
             proto == intrinsics.prototype && intrinsics.exec_proof.find(shape).is_some()
@@ -144,7 +144,7 @@ impl Vm {
     /// where it is stored (`IndexStore`), whether the search is sticky, and where it starts.
     /// A global or sticky regexp stores it; any other only reads it. `None` leaves the call to
     /// `regexp_steady_state`, which fills the layout cache.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_index_store(
         &self,
         object: &crate::heap::Object,
@@ -174,7 +174,7 @@ impl Vm {
 
     /// A steady match ending at `end` that the legacy statics already hold: `true` (`undefined`
     /// for an exec whose result is unused), a stateful regexp's `lastIndex` stored.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_ascii_held(
         &mut self,
         receiver: Value,
@@ -187,7 +187,7 @@ impl Vm {
 
     /// A steady search that failed: `null` (`false` for `test`), a stateful regexp's
     /// `lastIndex` reset through its slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn steady_ascii_failed(
         &mut self,
         receiver: Value,
@@ -199,7 +199,7 @@ impl Vm {
 
     /// Stores `stored` (`exec_finish`'s value, `None` where nothing is stored) in the RegExp
     /// `receiver`'s `lastIndex` slot where `store` says the store changes it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_store_index(&mut self, receiver: Value, store: IndexStore, stored: Option<usize>) {
         if let Some(value) = stored
             && store.changes(value)
@@ -258,7 +258,7 @@ impl Vm {
 
     /// A match nothing reads but the legacy statics: `lastIndex` stored, and the match recorded
     /// to be found again from its start if a static is read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_ascii_record(
         &mut self,
         receiver: Value,
@@ -324,7 +324,7 @@ struct PendingMatch {
 /// needs no record: only where nothing reads the captures (`steady_ascii_bounds`). Only a match
 /// to record clones the program and the subject. `None` where the pattern has no matcher over
 /// bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn steady_ascii_find(
     search: AsciiSearch<'_>,
     captures: bool,
@@ -362,7 +362,7 @@ fn steady_ascii_find(
 /// The bounds of a match whose captures nothing reads (`Regex::find_range_ascii`): a search
 /// from 0 of a regexp that matches at every start, with no `lastIndex` to store, matches there,
 /// its bounds found again from that start if read.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn steady_ascii_bounds(
     regex: &quench_regexp::Regex,
     bytes: &[u8],

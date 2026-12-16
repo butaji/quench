@@ -122,7 +122,7 @@ const CACHE_BITS: u32 = 12;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
 
 /// The base address of the table, entry `id` at `id * 8` past it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn table_base() -> *const u64 {
     #[cfg(any(
         all(target_arch = "x86_64", target_os = "linux"),
@@ -137,7 +137,7 @@ pub fn table_base() -> *const u64 {
 }
 
 /// The header word of layout `id`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn word(id: LayoutId) -> u64 {
     debug_assert!(id.index() < LAYOUT_CAPACITY);
     // SAFETY: every id came from `intern`, below the capacity, and its entry was written
@@ -149,7 +149,7 @@ pub(crate) fn word(id: LayoutId) -> u64 {
 /// (`NATIVE_OBJECT_AUXILIARY_OFFSET`). A specializer reads it at compile time from an id it
 /// guards, so the residual tests none of its bits. A word past the table (a cleared hint's
 /// sentinel) names no layout: its auxiliary word is 0.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn auxiliary(id: LayoutId) -> u32 {
     if id.index() >= LAYOUT_CAPACITY {
         return 0;
@@ -158,7 +158,7 @@ pub fn auxiliary(id: LayoutId) -> u32 {
 }
 
 /// The layout id of the header `word`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn intern(word: u64) -> LayoutId {
     if word == 0 {
         return LayoutId::from_raw(0);

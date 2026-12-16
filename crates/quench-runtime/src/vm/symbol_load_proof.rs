@@ -68,15 +68,15 @@ pub(super) const KIND_GETTER_PAIR: u64 = 7;
 pub(super) struct FactWord(u64);
 
 impl FactWord {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn kind(self) -> u64 {
         (self.0 >> ANSWER_KIND_SHIFT) & ANSWER_FIELD_MASK
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn slot(self) -> usize {
         (self.0 & u64::from(SLOT_LIMIT - 1)) as usize
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn hops(self) -> u8 {
         ((self.0 >> ANSWER_HOPS_SHIFT) & ANSWER_FIELD_MASK) as u8
     }
@@ -93,13 +93,13 @@ const ANSWER_FIELD_MASK: u64 = 0xf;
 const TAG_KEY_SHIFT: u32 = 32;
 
 impl FactEntry {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn tag(layout: LayoutId, key32: u32) -> u64 {
         u64::from(layout.raw()) | u64::from(key32) << TAG_KEY_SHIFT
     }
 
     /// The table index of `key32` on a receiver of `layout`: the layout's raw word hashed as a shape key.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(layout: LayoutId, key32: u32) -> usize {
         shape_key_index(ShapeId::from_raw(layout.raw()), key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros())
     }
@@ -117,7 +117,7 @@ impl FactEntry {
     }
 
     /// The answer this entry's word holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn decode(word: u64) -> Option<SymbolLoadAnswer> {
         let slot = (word & u64::from(SLOT_LIMIT - 1)) as u32;
         let hops = ((word >> ANSWER_HOPS_SHIFT) & ANSWER_FIELD_MASK) as u8;
@@ -146,13 +146,13 @@ struct FactEntries {
 type FactTable = ZeroedEntries<Cell<FactEntry>, Cell<u32>>;
 
 impl FactEntries {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn slot(&self, index: usize) -> Option<&Cell<FactEntry>> {
         self.base.get().map(|entries| entries.at(index))
     }
 
     /// The holder word of entry `index`, beside the entries in the same mapping.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn holder(&self, index: usize) -> Option<&Cell<u32>> {
         self.base
             .get()
@@ -160,7 +160,7 @@ impl FactEntries {
     }
 
     /// The entries, mapped at the first record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn table(&self) -> &FactTable {
         match self.base.get() {
             Some(entries) => entries,
@@ -202,7 +202,7 @@ struct SiteOwnRead {
 
 impl SymbolLoadProofs {
     /// The answer a proof for `key` on a receiver of `layout` holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn answer(&self, layout: LayoutId, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
         let index = FactEntry::index(layout, key32);
@@ -215,7 +215,7 @@ impl SymbolLoadProofs {
 
     /// The answer word of the entry for `key32` on a receiver of `layout`: the one probe a
     /// generic load makes, an own slot answered from it at once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn word(&self, layout: LayoutId, key32: u32) -> Option<FactWord> {
         let index = FactEntry::index(layout, key32);
         let entry = self.entries.slot(index)?.get();
@@ -224,7 +224,7 @@ impl SymbolLoadProofs {
 
     /// The record id of the holder the entry for `key32` on `layout` names, where its answer
     /// (checked by the caller) is an inherited one or a getter.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn holder(&self, layout: LayoutId, key32: u32) -> Option<u32> {
         self.entries
             .holder(FactEntry::index(layout, key32))
@@ -303,7 +303,7 @@ impl SymbolLoadProofs {
     }
 
     /// The own data slot site `site` last read `key` from on a receiver of `layout`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn site_own_slot(&self, site: usize, layout: LayoutId, key: Value) -> Option<u32> {
         self.sites
             .get(site_index(site))
@@ -375,7 +375,7 @@ impl Vm {
     /// receiver record `data`. The subjects the answer's entry is held under fix every link,
     /// which may be any object whose shape answers the key (`Vm::prove_load`), an array's
     /// among them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn proof_holder<'a>(
         &'a self,
         data: &'a crate::heap::Object,

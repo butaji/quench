@@ -53,13 +53,13 @@ pub struct PrivateSiteHomes {
 }
 
 impl PrivateSiteHomes {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(site: usize) -> usize {
         super::super::shape_memo::direct_mapped_index(site, PRIVATE_SITE_HOME_ENTRIES)
     }
 
     /// The home site `site` found for `environment`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn home(&self, site: usize, environment: Value) -> Option<Value> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.environment == environment).then_some(entry.home)
@@ -92,7 +92,7 @@ impl PrivateSiteHomes {
 
     /// The private method or accessor site `site` found for its name under `home`
     /// (`record_element`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn element(&self, site: usize, home: Value) -> Option<PrivateElement> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.home == home)
@@ -122,7 +122,7 @@ impl PrivateSiteHomes {
 
     /// The slot of the private field site `site` reads, under the home it found for
     /// `environment`, in an object of `shape` (`record_field_slot`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn field_slot(
         &self,
         site: usize,
@@ -140,7 +140,7 @@ impl PrivateSiteHomes {
     /// `field_slot` under any environment, for an entry recorded under its class's home
     /// (`SiteHome::unique`), which only a site whose private name stays unique may take
     /// (`PrivateClasses::unique_name`): the shape names the field's key with that home.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<SlotIndex> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT)
@@ -150,7 +150,7 @@ impl PrivateSiteHomes {
     /// The private method or accessor site `site` reads of an object of `shape`, which
     /// carries its brand (`record_brand_shape`), under any environment: as `unique_field_slot`,
     /// only for a site whose home is one value for good.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn unique_element(&self, site: usize, shape: ShapeId) -> Option<PrivateElement> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.shape == shape && entry.unique && entry.slot == BRAND_SLOT)

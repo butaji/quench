@@ -69,7 +69,7 @@ impl ResidualProgram {
     }
     /// The record of function `index`, compiled again from source on its first read when
     /// the program released it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn function(&self, index: usize) -> &Function {
         let slot = &self.functions[index];
         match slot.record() {
@@ -79,7 +79,7 @@ impl ResidualProgram {
     }
 
     /// `function`, for an index that may lie outside the table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn function_get(&self, index: usize) -> Option<&Function> {
         (index < self.functions.len()).then(|| self.function(index))
     }

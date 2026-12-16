@@ -202,7 +202,7 @@ impl Vm {
     }
 
     /// Marks the array iterator `iterator` done, past its array's end.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn finish_array_iterator(&mut self, iterator: Value) {
         if let Some(record) = self.heap.iterator_mut(iterator) {
             record.set_done(true);
@@ -249,7 +249,7 @@ impl Vm {
 
     /// The kind, source and position of `iterator` while it is not done; `None` for a done
     /// iterator or any other value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn live_iterator_position(&self, iterator: Value) -> Option<(IteratorKind, Value, usize)> {
         let record = self.heap.iterator(iterator)?;
         if record.is_done() {

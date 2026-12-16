@@ -50,7 +50,7 @@ impl Mutation<'_> {
     }
 
     /// Overwrites the present dense element `index` with `value`, copying a shared backing first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn replace_dense_element<const ARRAY: bool>(&mut self, index: usize, value: Value) {
         if self.object.replace_element_in_place_where(
             ARRAY,

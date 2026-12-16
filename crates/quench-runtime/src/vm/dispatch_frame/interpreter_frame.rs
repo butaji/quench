@@ -38,7 +38,7 @@ impl<'a> InterpreterFrame<'a> {
     /// The general call `form` of the call-family record `instruction` at resume PC `pc` on frame `frame`, run
     /// after the record's staged row declined (`CallFrame::call_general`). Its completion is `Done` where the
     /// call completed its result, else the step the VM's call ends in (`Stop`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn call_row(
         vm: *mut Vm,
         program: &'a ResidualProgram,
@@ -65,7 +65,7 @@ impl<'a> InterpreterFrame<'a> {
     /// `operation` run on frame `frame`'s registers and locals and the VM's own answers, where it
     /// decides it (`RowRun::Declined` where it does not). `pc` is the resume PC of `instruction`,
     /// which a `Yield` takes its destination from.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn step_row(
         vm: *mut Vm,
         program: &'a ResidualProgram,
@@ -100,19 +100,19 @@ impl<'a> InterpreterFrame<'a> {
 impl crate::staged::Slots for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load(&mut self, register: Register) -> Value {
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store(&mut self, register: Register, value: Value) {
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) = value };
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn value_of(&self, fact: InterpreterFact, word: u64) -> Value {
         match fact {
             InterpreterFact::Value => Value::from_bits(word),
@@ -130,13 +130,13 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         InterpreterFact::Value
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) }.to_bits()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn write(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -148,13 +148,13 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// The interpreter's `this` is the frame's own, which the rows this frame decides never read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
 
     /// The running activation's bound `this`; an unbound one raises, which the runner throws.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn this_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, InterpreterFact)> {
         let (program, site) = (self.program, self.site);
         let this = self.vm().owner_this(program, site.owner)?;
@@ -162,7 +162,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
             .map(|this| (this.to_bits(), InterpreterFact::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn callee_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, InterpreterFact)> {
         let site = self.site;
         Some((
@@ -171,19 +171,19 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         self.write(stage, destination, this, InterpreterFact::Value);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, InterpreterFact) {
         (constant.value.to_bits(), InterpreterFact::Value)
     }
 
     /// ToBoolean of the register's value: an immediate's by its tag, a heap value's by its cell (`Vm::truthy`,
     /// which runs no guest code).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn truthiness(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         let value = Value::from_bits(self.read(stage, register));
         Some(
@@ -212,7 +212,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         ))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> InterpreterControl {
         InterpreterControl::Edge(if condition {
             Edge::Target
@@ -228,7 +228,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
 
     /// The entry a branch table's selector picks, the last one past the cases (`branch_table_case`): `step_row`
     /// leaves the table at it as `Edge::Entry`, and `run_row` takes it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn branch_table(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -240,12 +240,12 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         )))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, InterpreterFact) {
         (Value::boolean(condition).to_bits(), InterpreterFact::Value)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -260,7 +260,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         Some((value.to_bits(), InterpreterFact::Value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_local(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -278,7 +278,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
 
     /// Read the capture `slot`, `depth` scopes out, by the VM's binding rules. A raise (a binding in
     /// its temporal dead zone) is stashed for the runner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn capture_slot(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -297,7 +297,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// Store `value` to the capture `slot`, `depth` scopes out, by the VM's binding rules.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store_capture(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -320,7 +320,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// The frame's return of the register `register`: the completion the general loop makes of a `Return`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ret(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<InterpreterControl> {
         Some(InterpreterControl::Return(Value::from_bits(
             self.read(stage, register),
@@ -328,7 +328,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// `Throw` of the value in `source`: the frame's completion, which the runner raises.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn raise(&mut self, stage: &mut Concrete<Arenas>, source: Register) -> Option<InterpreterControl> {
         Some(InterpreterControl::Throw(Value::from_bits(
             self.read(stage, source),
@@ -337,7 +337,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
 
     /// `StringCaseIndex`: the case the VM's table selects for `source` among the `count` program
     /// constants from `start` (`Vm::string_case_index`). Constants outside the program raise.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn case_index(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -352,7 +352,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     vm_frame_checks!();
 
     /// `IteratorCleanupPush`: the running frame's cleanup stack takes `iterator` with its `done` register.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn iterator_push(
         &mut self,
         _stage: &mut Concrete<Arenas>,
@@ -370,7 +370,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
 
     /// `IteratorCleanupPop`: the running frame's innermost cleanup entry is removed. An empty stack is
     /// the interpreter's underflow error, which the runner throws.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn iterator_pop(&mut self, _stage: &mut Concrete<Arenas>) -> Option<()> {
         let VarOwner::Frame(frame) = self.site.owner else {
             return None;
@@ -386,7 +386,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
 impl crate::staged::AllocationFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// The heap value `allocation` makes, defined into `destination`: the VM's own allocation of each literal,
     /// closure, regexp, template and concatenation (the Allocate row). A raise is stashed for the runner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn allocate_value(
         &mut self,
         stage: &mut Concrete<Arenas>,
@@ -412,7 +412,7 @@ impl crate::staged::AllocationFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     /// An array literal's element definition: the VM's definition into the fresh hole (`define_array_literal_element`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn define_element(
         &mut self,
         _stage: &mut Concrete<Arenas>,

@@ -24,7 +24,7 @@ impl Vm {
     /// storage (`JsString::from_ascii_filled`) unless a Latin-1 part holds a unit past U+007F, in
     /// which case it is Latin-1 storage (`JsString::from_latin1_filled`). `None` for any other
     /// part, which `converted_string_concat` converts, or for a result past `STRING_CONCAT_MAX_BYTES`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn ascii_string_concat(
         &self,
         count: usize,
@@ -102,7 +102,7 @@ impl Vm {
     /// The byte length `write_narrow_part` writes for the part `value`, which is not a Number, and
     /// whether that text holds a unit past U+007F (Latin-1 text that is not ASCII); `None` for a
     /// part that is not flat ASCII or Latin-1 text, which the concatenation does not join.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn narrow_part_len(&self, value: Value) -> Option<(usize, bool)> {
         if let Some(boolean) = value.as_bool() {
             return Some((
@@ -135,7 +135,7 @@ impl Vm {
     /// Writes the text of the part `value`, which is not a Number, into `out` at `at`, returning
     /// the offset past it, one byte per unit. The part was measured by `narrow_part_len`, so it
     /// is flat ASCII or Latin-1 text.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn write_narrow_part(
         &self,
         value: Value,
@@ -163,7 +163,7 @@ impl Vm {
 }
 
 /// The length of an int32's decimal text, its sign included.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn int_text_len(int: i32) -> usize {
     let digits = int
         .unsigned_abs()
@@ -173,7 +173,7 @@ fn int_text_len(int: i32) -> usize {
 }
 
 /// Number::toString(10) of `number` as ASCII text, held on the stack.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_text(number: f64) -> crate::number_to_string::Short {
     let mut text = crate::number_to_string::Short::new();
     crate::number_to_string::write(number, &mut text);
@@ -181,7 +181,7 @@ fn number_text(number: f64) -> crate::number_to_string::Short {
 }
 
 /// Copies `bytes` into `out` at `at`, returning the offset past them.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn put_text(out: &mut [std::mem::MaybeUninit<u8>], at: usize, bytes: &[u8]) -> usize {
     let target = &mut out[at..at + bytes.len()];
     // SAFETY: `target` has exactly `bytes.len()` slots, which `bytes` cannot overlap (it is a

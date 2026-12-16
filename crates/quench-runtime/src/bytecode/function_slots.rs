@@ -18,7 +18,7 @@ impl PackedHeader {
         word
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn option(word: u32) -> Option<u32> {
         (word != NO_WORD).then_some(word)
     }
@@ -43,7 +43,7 @@ impl PackedHeader {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn unpack(self) -> FunctionHeader {
         let flag = |bit: u8| self.flags & bit != 0;
         FunctionHeader {
@@ -258,14 +258,14 @@ impl FunctionSlot {
             && self.tier0.get().is_none()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn header(&self) -> FunctionHeader {
         self.header.unpack()
     }
 
     /// The compiled record, when it exists: the lowered one, else the one its first runs
     /// execute unlowered (`tier0`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record(&self) -> Option<&Function> {
         self.record
             .get()
@@ -285,7 +285,7 @@ impl FunctionSlot {
 impl std::ops::Deref for FunctionSlot {
     type Target = Function;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &Function {
         self.record()
             .expect("a function's record is read only once it is compiled")
@@ -293,7 +293,7 @@ impl std::ops::Deref for FunctionSlot {
 }
 
 impl std::ops::DerefMut for FunctionSlot {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut Function {
         // A change to a record still running unlowered makes it the compiled one.
         self.settle_tier0();

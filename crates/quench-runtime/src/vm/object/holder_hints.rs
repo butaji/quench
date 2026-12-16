@@ -11,7 +11,7 @@ impl Vm {
     /// The data field of a direct object, or of its immediate prototype held in an object
     /// record, among the site's megamorphic entries, which include the primary entry:
     /// `cached_field_hit` and its holder tier for a site past one shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn polymorphic_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -49,7 +49,7 @@ impl Vm {
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own
     /// shape and prototype link a prototype-held hint tests (`holder_hint_hit`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn hinted_receiver(&self, object: Value) -> Option<&crate::heap::Object> {
         let data = if let Some(record_id) = object.direct_object_index() {
             Some(self.heap.object_record_by_id(record_id))
@@ -145,7 +145,7 @@ impl Vm {
 
     /// `polymorphic_field_hit` with which entry answered, whose own one a lane record keeps as
     /// its hint (`LaneInstruction::field_hint`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn polymorphic_field_entry_hit(
         &mut self,
         p: &ResidualProgram,
@@ -159,7 +159,7 @@ impl Vm {
     /// entries moved to the hash, which the general cached read (`probed_field_miss_value`)
     /// answers. Its probe keeps few values live, so a lane handler inlining it saves no
     /// registers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn inline_polymorphic_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -173,7 +173,7 @@ impl Vm {
     /// `inline_polymorphic_field_hit` that tests `hint`, an own entry of the site a lane
     /// record keeps (`LaneInstruction::field_hint`), before the site's entries; with which
     /// entry answered.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hinted_polymorphic_field_hit(
         &mut self,
         p: &ResidualProgram,

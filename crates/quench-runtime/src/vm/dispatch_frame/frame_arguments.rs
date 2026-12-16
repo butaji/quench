@@ -46,7 +46,7 @@ fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_cal
 impl Vm {
     /// Binds an activation's locals to its call: fixed parameters, the rest array, the
     /// function's own name, the `arguments` object and the legacy invocation record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bind_activation_arguments(
         &mut self,
         p: &ResidualProgram,
@@ -79,7 +79,7 @@ impl Vm {
     /// Binds an activation's parameter locals: its fixed parameters, its rest array and its own name.
     /// Promoted parameters live in registers; `place_parameters` clears their local slots once the frame
     /// is set up, so every fixed parameter is copied here. Every other local starts undefined.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bind_parameter_locals(
         &mut self,
         frame: &mut Frame,

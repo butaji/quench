@@ -22,7 +22,7 @@ impl JsString {
     /// comparison (relational operators, the default sort, JIT helpers) takes. Two inline
     /// ASCII texts compare in place; two strings already flat compare their views in place
     /// (`Units::cmp`), never flattening a rope; only a rope not yet flat is flattened first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn order(&self, other: &Self) -> std::cmp::Ordering {
         if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) =
             (&self.repr, &other.repr)

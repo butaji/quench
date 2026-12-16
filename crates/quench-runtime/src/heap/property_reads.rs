@@ -11,7 +11,7 @@ impl Heap {
     }
     /// The length an object's sparse elements give it, if it has any: one past their highest
     /// index, or an array's length past its dense part.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     #[quench_macros::test_visible]
     pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
         self.object(object)?.sparse(&self.extras_arena).map(|sparse| sparse.length)
@@ -64,7 +64,7 @@ impl Heap {
             })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
         let value = match object
             .properties(&self.extras_arena)
@@ -83,7 +83,7 @@ impl Heap {
     ///
     /// # Safety
     /// As for `property_get_unchecked`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn property_get_shaped(&self, object: &Object, slot: usize) -> Option<Value> {
         // As `property_get_flat`, for an object outside dictionary storage.
         if let Some(start) = object.plain_shaped_start() {
@@ -105,7 +105,7 @@ impl Heap {
     ///
     /// # Safety
     /// The slot exists and the object is not in dictionary storage.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
         unsafe { read_exact_slot(object, crate::staged::Concrete::reading(self), slot) }
@@ -113,7 +113,7 @@ impl Heap {
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
     /// As for `property_get_flat`, where the shape matches.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn own_field_hit(
         &self,
         object: &Object,
@@ -134,7 +134,7 @@ impl Heap {
     /// (`staged::concrete_global_field_hit`).
     /// # Safety
     /// As for `own_field_hit`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn global_field_hit(
         &self,
         object: &Object,
@@ -154,7 +154,7 @@ impl Heap {
     /// on another exact shape or storage form.
     /// # Safety
     /// As for `own_field_hit`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn own_field_hint_hit<const FORM: u32>(
         &self,
         object: &Object,
@@ -176,7 +176,7 @@ impl Heap {
     ///
     /// # Safety
     /// As for `property_get_flat`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn holder_property_get_flat(&self, holder: &Object, slot: usize) -> Value {
         if let Some(start) = holder.extras_storage_start(&self.extras_arena) {
             debug_assert!(
@@ -189,7 +189,7 @@ impl Heap {
         // SAFETY: as the caller guarantees.
         unsafe { self.property_get_flat(holder, slot) }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn property_get_unchecked(&self, object: &Object, slot: usize) -> Value {
         if let Some(value) = object.inline_property(&self.extras_arena, slot) {
             value
@@ -210,7 +210,7 @@ impl Heap {
     /// object rooted and prevent allocation, collection, reentry, storage changes, or type
     /// re-admission while using the pointer. Every stored value must fit `writes`. Direct stores must not install
     /// a heap reference without the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn flat_property_mut_ptr_unchecked(
         &mut self,
         object: Value,

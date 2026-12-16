@@ -173,7 +173,7 @@ impl Vm {
     /// (`for_in_snapshot_current`), whose keys are all still own enumerable properties; `None`
     /// where each key needs its enumerability checked (`for_in_next`), which may reach a
     /// proxy's traps.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn for_in_step_listed(&mut self, state: Value) -> Option<Option<Value>> {
         if let Some(key) = self.for_in_staged_step(state) {
             return Some(Some(key));
@@ -196,14 +196,14 @@ impl Vm {
     /// the object still has the snapshot's keys: its key, the cursor moved past it, with no lookup.
     /// `None` leaves the step to the walk, which a deleted or non-enumerable key, another kind of
     /// object and the last key's exhaustion take.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn for_in_staged_step(&self, state: Value) -> Option<Value> {
         concrete_for_in_next(&self.heap, state, crate::vm::for_in_valid::base())
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
     /// The loop becomes the active one (`ForInMemo::active`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn for_in_peek(&mut self, state: Value) -> Option<(Value, Value, Value, usize)> {
         let cursor = self
             .heap
@@ -267,7 +267,7 @@ impl Vm {
     }
 
     /// Moves the state's cursor past `cursor`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn for_in_advance(&mut self, state: Value, cursor: usize) {
         self.for_in_store_cursor(state, cursor + 1);
     }
@@ -275,7 +275,7 @@ impl Vm {
     /// Whether the memo of `state` still holds (`vm::for_in_valid`): its listed snapshot is current for `object`,
     /// whose keys are then each still an own enumerable property, as a step asks, without a lookup. `object` must
     /// store no attributes beside its shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn for_in_snapshot_current(&self, object: Value, state: Value) -> bool {
         let memo = self.heap.array(state).and_then(|array| {
             array
@@ -290,7 +290,7 @@ impl Vm {
 
     /// `object` as an ordinary object whose own keys and attributes its shape alone decides:
     /// indexed storage can differ between receivers of the same shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
         self.heap.ordinary_object(object).filter(|data| {
             !data.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena())

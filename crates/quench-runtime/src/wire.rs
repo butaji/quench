@@ -199,7 +199,7 @@ impl<'a> WireReader<'a> {
     }
 
     /// The next `N` bytes, read without a call when they are all present.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N], WireError> {
         match self.bytes.get(self.at..).and_then(<[u8]>::first_chunk::<N>) {
             Some(bytes) => {

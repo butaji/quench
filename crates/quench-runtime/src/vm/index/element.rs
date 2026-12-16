@@ -8,13 +8,13 @@ impl Vm {
     /// The data element an object's indexed store holds at `index` (present, not a hole), which a
     /// read takes with no guest code and no allocation. Accessor indices are stored as holes, so a
     /// present dense element is a data property. `None` leaves the read to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn dense_element(&self, object: Value, index: usize) -> Option<Value> {
         self.heap.indexed_present_element(object, index)
     }
 
     /// `element_read_fast` with the element kind it read (`DENSE` or `TYPED`), for the site's feedback.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn element_read_kind(&self, object: Value, key: Value) -> Option<(Value, OperandKinds)> {
         let index = usize::try_from(key.as_int()?).ok()?;
         if let Some(value) = self.dense_element(object, index) {
@@ -27,7 +27,7 @@ impl Vm {
     /// `get_index` of `object` at the array index `index` (the key `key`): the value or error
     /// of the read where the element storage, a Proxy, a typed array, a string or an accessor
     /// index decides it; `None` leaves the read to the named-key walk.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn indexed_element_get(
         &mut self,
         p: &ResidualProgram,

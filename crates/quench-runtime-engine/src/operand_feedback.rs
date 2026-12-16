@@ -75,7 +75,7 @@ fn admits(held: &OperandKinds, joined: &OperandKinds) -> bool {
 ///
 /// # Safety
 /// The active region collects feedback for the row at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn feedback_site(cx: *mut LaneContext, ip: Ip) -> u32 {
     // SAFETY: the current record belongs to the active region.
     let base = unsafe { (*cx).base };
@@ -84,7 +84,7 @@ unsafe fn feedback_site(cx: *mut LaneContext, ip: Ip) -> u32 {
 
 /// # Safety
 /// The active region collects feedback for the row at `ip`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell<OperandKinds> {
     // SAFETY: the current record belongs to the active region.
     unsafe {
@@ -99,7 +99,7 @@ unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell
 /// # Safety
 /// `ip` is a record of the running view, an arithmetic or comparison record
 /// (`has_operand_feedback`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
@@ -124,7 +124,7 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
 ///
 /// # Safety
 /// `ip` is a record of the running view that has a feedback byte (`has_operand_feedback`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
     // SAFETY: the lane owns the VM and the feedback byte is in the region.
     let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).join(element);
@@ -135,7 +135,7 @@ pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: Operand
 ///
 /// # Safety
 /// As `note_element`. The kinds must describe the completed access.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: OperandKinds) {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
@@ -150,7 +150,7 @@ pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: Ope
 /// The operand pair of an arithmetic or comparison record as `note_unless_int32` reads it, before
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn row_operands(
     cx: *mut LaneContext,
     r: Registers,
@@ -168,7 +168,7 @@ pub(crate) fn row_operands(
 ///
 /// # Safety
 /// As `note_operands`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_unless_int32(
     cx: *mut LaneContext,
     ip: Ip,
@@ -190,7 +190,7 @@ pub(crate) unsafe fn note_unless_int32(
 ///
 /// # Safety
 /// As `note_operands`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (Value, Value)) {
     // SAFETY: the caller's contract.
     if !unsafe { noted_by_words(cx, ip, left, right) } {
@@ -205,7 +205,7 @@ pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (
 ///
 /// # Safety
 /// As `note_operands`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool {
     // SAFETY: the caller's contract.
     let kinds = unsafe { feedback_cell(cx, ip) }.get();
@@ -222,7 +222,7 @@ pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool
 ///
 /// # Safety
 /// As `note_operands`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) unsafe fn noted_by_words(
     cx: *mut LaneContext,
     ip: Ip,

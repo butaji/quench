@@ -16,7 +16,7 @@ pub(crate) enum DistinctHeapPair {
 impl Value {
     /// Whether the value names an object or array record, which holds only an ordinary
     /// object or an array: never a string, a BigInt or a function.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_record(self) -> bool {
         // The whole reference code: a symbol's code shares the object bit.
         self.is_heap()
@@ -31,7 +31,7 @@ impl Value {
     /// value that is no heap value differs from every heap family): only strings and BigInts
     /// (legacy slot cells) are equal by contents; every other value equals only itself, which
     /// distinctness decided.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn distinct_heap_pair(self, other: Self) -> DistinctHeapPair {
         debug_assert!(self.is_heap() && other.is_heap() && self != other);
         // Both words carry the heap tag, so their families agree when the xor of their

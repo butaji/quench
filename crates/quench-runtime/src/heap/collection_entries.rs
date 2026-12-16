@@ -67,7 +67,7 @@ impl Compaction {
 }
 
 /// A key hash folded to the 32 bits an index entry keeps.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn folded_hash(hash: u64) -> u32 {
     (hash ^ (hash >> u32::BITS)) as u32
 }
@@ -79,14 +79,14 @@ const FX_MULTIPLIER: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 /// The hash of a key's 64-bit word: the word's high half folded into its low half, then one
 /// multiply. The fold brings a value's tag bits into the bits the multiply spreads, so small
 /// integers' doubles, whose low bits are zero, still spread over the index's buckets.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn word_key_hash(word: u64) -> u64 {
     (word ^ (word >> u32::BITS)).wrapping_mul(FX_MULTIPLIER)
 }
 
 /// The SameValueZero hash of a number key: both zeros and every NaN hash alike, and every
 /// other number by its bits (`word_key_hash`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn number_key_hash(number: f64) -> u64 {
     let bits = if number == 0.0 {
         0

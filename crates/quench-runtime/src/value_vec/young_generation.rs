@@ -7,7 +7,7 @@ impl ValueArena {
     /// Append `value` past `vector`'s values, which an add of one property makes. Inline: an append
     /// that fits its range is the store alone; growing is out of line.
     /// `want` is the capacity the run takes if the add moves it (`grow`), or zero for the next class.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push(&mut self, vector: &mut ValueVec, value: Value, want: usize) {
         debug_assert!(!vector.has_inline_property_storage());
         assert!(!vector.is_narrow(), "an add widens a narrow vector first");
@@ -69,7 +69,7 @@ impl ValueArena {
     /// The start of a new arena run holding `values`, of the capacity their count derives
     /// (`ordered_capacity`); `None` once the arena's positions are spent, where storage takes
     /// a dictionary.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn run_of(&mut self, values: &[Value]) -> Option<u32> {
         let start = self.allocate(capacity_class(values.len()), MAX_ARENA_START)?;
         self.values[start..start + values.len()].copy_from_slice(values);
@@ -82,7 +82,7 @@ impl ValueArena {
     /// the sweep shows. The run's whole capacity is copied, as the smallest class and then the
     /// pairs of values each larger class adds (`capacity_class`), moves of fixed size rather
     /// than a copy of variable length, which is a call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn young_run_padded<const N: usize>(
         &mut self,
         values: &[Value; N],
@@ -120,7 +120,7 @@ impl ValueArena {
     /// every other young run never starts a range, and refusing there made every receiver move
     /// its values class by class instead (a constructor of ten fields: 4 moves per receiver, a
     /// fifth of its loop's instructions). `None`, taking nothing, where it cannot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn young_reserved_run(&mut self, slots: usize) -> Option<u32> {
         let capacity = capacity_class(slots);
         let start = self.nursery.top;
@@ -142,7 +142,7 @@ impl ValueArena {
     /// values in place, past the capacity its current length gives it: its reservation
     /// (`young_reserved_run`) still holds, from its start, the whole capacity of `len` values
     /// (`ordered_capacity`), which every later reader takes as the run's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn reserved_room(&self, vector: ValueVec, len: usize) -> bool {
         if vector.is_narrow()
             || vector.is_dictionary()
@@ -159,13 +159,13 @@ impl ValueArena {
     }
 
     /// Ends every reservation (`Reservation`): the young runs they name may move or be reused.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn forget_reservations(&mut self) {
         self.reservation_cycle = self.reservation_cycle.wrapping_add(1);
     }
 
     /// A young run of `capacity`, bumped from the nursery's range.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn young_run(&mut self, capacity: usize) -> Option<usize> {
         let start = self.nursery.top;
         if capacity <= self.nursery.end - start {
@@ -223,7 +223,7 @@ impl ValueArena {
 
     /// The young runs taken since the last collection, as a sweep reads them beside its
     /// releases.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn young_runs(&self) -> YoungRuns {
         YoungRuns {
             floor: self.nursery.floor,
@@ -232,7 +232,7 @@ impl ValueArena {
     }
 
     /// Whether `vector` holds a young run (`Nursery`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds_young_run(&self, vector: ValueVec) -> bool {
         self.young_runs().hold(vector)
     }
@@ -346,7 +346,7 @@ impl ValueArena {
     /// other immediates and deleted slots are not references. An empty vector without a range,
     /// as every array without named properties has, is answered inline: a mark visit makes
     /// this call per array (V8-v7 Splay: 2.75M calls a run, ~31 Ir each).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn append_heap_references(&self, vector: ValueVec, output: &mut Vec<Value>) {
         if vector.holds_no_values() {
             return;

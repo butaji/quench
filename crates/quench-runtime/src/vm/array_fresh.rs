@@ -20,7 +20,7 @@ impl Vm {
     ///
     /// An element inside the array's storage is one store (`Mutation::write_element`), inlined into
     /// each step; only the growth past the end (`grow_fresh_array_element`) is out of line.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn store_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
         let Some(len) = self.heap.indexed_element_len(array) else {
             unreachable!("fresh array owner remains an array");

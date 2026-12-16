@@ -53,7 +53,7 @@ pub(in crate::vm::json) const JSON_CACHE_STRING_BYTES: usize = 1 << 18;
 impl JsonParseState {
     /// Readies this cache for a parse in `epoch` of the realm of `object_prototype`, whose
     /// empty object takes `empty_shape()`: emptied of other epochs' layouts and strings.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn prepare(
         &mut self,
         epoch: u64,

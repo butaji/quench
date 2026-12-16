@@ -6,7 +6,7 @@ use super::*;
 pub(crate) const NARROW_VALUES_PER_WORD: usize = 2;
 
 /// The words a narrow run of `len` values fills.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn narrow_words(len: usize) -> usize {
     len.div_ceil(NARROW_VALUES_PER_WORD)
 }
@@ -14,7 +14,7 @@ pub(super) const fn narrow_words(len: usize) -> usize {
 ///
 /// # Safety
 /// `words` addresses a narrow run holding `slot`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) unsafe fn narrow_slot(words: *const Value, slot: usize) -> u32 {
     let half = if cfg!(target_endian = "little") {
         slot % NARROW_VALUES_PER_WORD

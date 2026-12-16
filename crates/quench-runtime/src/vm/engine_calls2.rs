@@ -38,11 +38,11 @@ pub trait EngineAheadImages {
     ) -> Result<AheadImages, String>;
 }
 impl EngineAheadImages for AheadImages {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn compile(program: &ResidualProgram) -> Result<AheadImages, String> {
         quench_engine2_aheadimages_compile(program)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn compile_wasm(
         vm: &Vm,
         id: ProgramId,
@@ -58,33 +58,33 @@ pub trait EngineLaneView {
     fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) -> ();
 }
 impl EngineLaneView for LaneView {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) {
         quench_engine2_laneview_invalidate_shape_bindings(self, codes)
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn function_candidate(function: &Function, program: &ResidualProgram) -> bool {
     quench_engine2_fn_function_candidate(function, program)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn pays_native_entry(body: &crate::bytecode::Function) -> bool {
     quench_engine2_fn_pays_native_entry(body)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn ahead_program_fingerprint(program: &ResidualProgram) -> u64 {
     quench_engine2_fn_ahead_program_fingerprint(program)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn reserve_lane_scratch(width: usize) {
     quench_engine2_fn_reserve_lane_scratch(width)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn is_call_rejection(opcode: u16) -> bool {
     quench_engine2_fn_is_call_rejection(opcode)
 }

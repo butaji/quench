@@ -42,7 +42,7 @@ impl TypedArrayView {
     /// The elements an attached buffer of `byte_length` bytes holds, as
     /// `Vm::typed_array_length` derives them: a length-tracking view covers the buffer past its
     /// offset, a fixed one covers none of it once the buffer shrank below its end.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn length_within(self, byte_length: usize) -> usize {
         self.length
             .within(self.offset, self.kind.width(), byte_length)
@@ -51,7 +51,7 @@ impl TypedArrayView {
 
     /// The byte offset of element `index` in an attached buffer of `byte_length` bytes, or
     /// `None` past the array's length (`length_within`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn element(self, index: usize, byte_length: usize) -> Option<usize> {
         (index < self.length_within(byte_length)).then(|| self.offset + index * self.kind.width())
     }
@@ -81,7 +81,7 @@ impl TypedArrayView {
 
 /// Writes the first `width` bytes of `encoded` at `start` of `store`, as fixed-width moves:
 /// a slice copy of the element's runtime width is a `memcpy` call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn store_element(
     store: &mut [u8],
     start: usize,
@@ -144,7 +144,7 @@ impl TypedViewEntry {
 }
 
 impl TypedViewCache {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry(&self, view: Value) -> &TypedViewEntry {
         &self.0[view.to_bits() as usize % TYPED_VIEW_ENTRIES]
     }
@@ -154,7 +154,7 @@ impl Vm {
     /// The element count of the typed array `object` from its current cached entry
     /// (`TypedViewCache`): what its intrinsic `length` getter answers, where the entry holds,
     /// since every event that could detach, resize or move its buffer ends the view epoch.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn typed_cached_length(&self, object: Value) -> Option<Value> {
         let entry = self.native.typed_views.entry(object);
         // `fill_typed_view` clamps the count to `i32::MAX`: a longer view takes the full read.

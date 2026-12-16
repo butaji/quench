@@ -10,18 +10,18 @@ pub(super) trait JsonUnit: Copy {
     /// are ASCII, which every form spells as its UTF-16 unit.
     fn unit(self) -> u16;
     /// `ends_string_run` of this unit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ends_string_run(self) -> bool {
         ends_string_run(self.unit())
     }
     /// The units of `units` before the first that `ends_string_run`; `None` when none does. A
     /// length returned is the index of the ending unit, which lies within `units`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn string_run_length(units: &[Self]) -> Option<usize> {
         units.iter().position(|unit| unit.ends_string_run())
     }
     /// The units of `units` at its start that are JSON whitespace.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn whitespace_run_length(units: &[Self]) -> usize {
         units
             .iter()
@@ -29,7 +29,7 @@ pub(super) trait JsonUnit: Copy {
             .count()
     }
     /// Whether `units` start with the ASCII `text`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
         units.len() >= text.len()
             && units
@@ -39,7 +39,7 @@ pub(super) trait JsonUnit: Copy {
     }
     /// Whether `units` start with `key`, an ASCII key whose text needs no escape, and then
     /// the quote that closes it: the source of a string whose units are `key`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn starts_key(units: &[Self], key: &[u8]) -> bool {
         units
             .get(key.len())
@@ -59,7 +59,7 @@ pub(super) trait JsonUnit: Copy {
 }
 
 impl JsonUnit for u8 {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn unit(self) -> u16 {
         u16::from(self)
     }
@@ -67,13 +67,13 @@ impl JsonUnit for u8 {
     fn ascii_bytes(units: &[Self]) -> Option<&[u8]> {
         Some(units)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ends_string_run(self) -> bool {
         STRING_RUN_ENDS.contains(usize::from(self))
     }
     /// Sixteen bytes at a time where SSE2 is the baseline (`sse2_run_blocks`), with the tail
     /// as one padded block (`sse2_run_tail`); elsewhere a word at a time (`word_run_length`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn string_run_length(units: &[u8]) -> Option<usize> {
         #[cfg(target_arch = "x86_64")]
         {
@@ -90,7 +90,7 @@ impl JsonUnit for u8 {
     /// The whitespace run's first `SIMD_BLOCK_BYTES` bytes by one table load each; from a
     /// whole block of whitespace, the rest in SSE2 blocks (`sse2_whitespace_blocks`), then by
     /// one table load per byte again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn whitespace_run_length(units: &[u8]) -> usize {
         let head = scalar_whitespace_run(&units[..units.len().min(SIMD_BLOCK_BYTES)]);
         if head < SIMD_BLOCK_BYTES {
@@ -103,11 +103,11 @@ impl JsonUnit for u8 {
         let offset = SIMD_BLOCK_BYTES + blocks;
         offset + scalar_whitespace_run(&units[offset..])
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn starts_with_ascii(units: &[u8], text: &[u8]) -> bool {
         units.get(..text.len()) == Some(text)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn starts_key(units: &[u8], key: &[u8]) -> bool {
         units.get(key.len()) == Some(&b'"') && same_ascii(&units[..key.len()], key)
     }
@@ -127,7 +127,7 @@ impl JsonUnit for u16 {
     }
     /// Eight units at a time where SSE2 is the baseline (`sse2_wide_run_blocks`), with the
     /// tail as one padded block (`sse2_wide_run_tail`); elsewhere one unit at a time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn string_run_length(units: &[u16]) -> Option<usize> {
         #[cfg(target_arch = "x86_64")]
         {
@@ -157,27 +157,27 @@ impl JsonUnit for u16 {
 macro_rules! byte_unit_form {
     ($form:ident { $($body:item)* }) => {
         impl JsonUnit for $form {
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn unit(self) -> u16 {
                 u16::from(self.0)
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn ends_string_run(self) -> bool {
                 STRING_RUN_ENDS.contains(usize::from(self.0))
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn string_run_length(units: &[Self]) -> Option<usize> {
                 u8::string_run_length(Self::bytes(units))
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn whitespace_run_length(units: &[Self]) -> usize {
                 u8::whitespace_run_length(Self::bytes(units))
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
                 u8::starts_with_ascii(Self::bytes(units), text)
             }
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn starts_key(units: &[Self], key: &[u8]) -> bool {
                 u8::starts_key(Self::bytes(units), key)
             }
@@ -204,7 +204,7 @@ impl Utf8Byte {
     }
 
     /// The bytes of `units`, which are a `str`'s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bytes(units: &[Self]) -> &[u8] {
         // SAFETY: `Utf8Byte` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len()) }
@@ -254,7 +254,7 @@ impl Latin1 {
     }
 
     /// The bytes of `units`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bytes(units: &[Self]) -> &[u8] {
         // SAFETY: `Latin1` is a transparent `u8`.
         unsafe { std::slice::from_raw_parts(units.as_ptr().cast::<u8>(), units.len()) }
@@ -264,12 +264,12 @@ impl Latin1 {
 byte_unit_form!(Latin1 {
     /// The bytes themselves when they are ASCII, which a number literal reads as digits;
     /// `None` past ASCII, where the caller narrows each unit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn ascii_bytes(units: &[Self]) -> Option<&[u8]> {
         let bytes = Self::bytes(units);
         bytes.is_ascii().then_some(bytes)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn run(units: &[Self]) -> JsonStringUnits<'_> {
         JsonStringUnits::Run(Units::Latin1(Self::bytes(units)))
     }

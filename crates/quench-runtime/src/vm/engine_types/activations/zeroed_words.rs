@@ -21,7 +21,7 @@ impl ZeroedWords {
 
 impl std::ops::Deref for ZeroedWords {
     type Target = [usize];
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[usize] {
         // SAFETY: `base` maps `len` words, zero or written, which this table owns.
         unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
@@ -29,7 +29,7 @@ impl std::ops::Deref for ZeroedWords {
 }
 
 impl std::ops::DerefMut for ZeroedWords {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [usize] {
         // SAFETY: as `deref`, borrowed uniquely.
         unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }

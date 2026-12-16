@@ -34,7 +34,7 @@ impl Tier0 {
 pub(crate) struct Tier0Cell(std::cell::UnsafeCell<Option<Box<Tier0>>>);
 
 impl Tier0Cell {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self) -> Option<&Tier0> {
         // SAFETY: the cell is written only while empty (`get_or_init`), or emptied when no
         // reference from here is live (`release`).

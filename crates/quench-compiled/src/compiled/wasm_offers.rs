@@ -166,7 +166,7 @@ impl Vm {
     /// that runs it natively, after the entry's counters and the compiles it makes due (the
     /// program's first decision, a selective module's whole compile, a hot root's tier). `None`
     /// where no tier holds it, which is noted as the function's interpreter fallback.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn offer_compiled_in(
         &mut self,
         program: ProgramId,

@@ -24,7 +24,7 @@ impl Vm {
     /// collection, date, regexp, promise, iterator or generator), whose shape answers every
     /// name but the exotic ones (`inherited_entry_answers`), as `shape_property_lookup`
     /// reads them.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn inherited_receiver(&self, value: Value) -> Option<(&Object, InheritedReceiver)> {
         if let Some(record_id) = value.direct_object_index() {
             return Some((
@@ -53,7 +53,7 @@ impl Vm {
     /// Whether inherited entry `index` answers a receiver of `kind`: a builtin's own lookup of
     /// a private, virtual-field, index or canonical numeric name (a typed array's element) is not
     /// its shape's (`shape_answers`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
             || self
@@ -67,7 +67,7 @@ impl Vm {
 
     /// Whether a builtin receiver's own lookup of `atom` is its shape's (`inherited_entry_answers`),
     /// the fact an inherited entry records as `InheritedFieldCache::builtin_answers`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn builtin_answers_atom(&self, atom: Atom) -> bool {
         !self.atom_class(atom).intersects(
             AtomClass::PRIVATE
@@ -112,7 +112,7 @@ impl Vm {
     /// (`dispatch_fast::lane_load_root_lexical`, `lane_load_name_lexical`): the binding there while
     /// it is `atom`'s and initialized. The index is only a locator, so a stale one, or a binding
     /// in its temporal dead zone, gives `None` and the caller takes its walk or refresh.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn global_lexical_at(&self, atom: Atom, index: u16) -> Option<Value> {
         self.realm
             .binding_at(usize::from(index))
@@ -139,7 +139,7 @@ impl Vm {
         true
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn field_cache_atom_eligible(&self, atom: Atom) -> bool {
         !self
             .atom_class(atom)
@@ -149,7 +149,7 @@ impl Vm {
     /// `field_cache_atom_eligible` for a cached add, whose every hit first proves an ordinary
     /// receiver: an ordinary object stores the virtual field names like any other property
     /// (`shape_answers`), so only a private name stays out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn field_add_atom_eligible(&self, atom: Atom) -> bool {
         !self.is_private_name(atom)
     }

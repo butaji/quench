@@ -60,7 +60,7 @@ pub(crate) struct ChainCell {
 impl ChainCell {
     /// Whether every prototype of the cell's chain keeps the layout it was made under.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds(self) -> bool {
         self.word.load(Ordering::Relaxed) == self.id
     }

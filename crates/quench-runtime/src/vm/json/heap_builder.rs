@@ -83,7 +83,7 @@ pub(super) enum JsonBuildError {
 
 /// A hash of ASCII run `bytes` from its length and its first and last words: runs the
 /// table holds are compared whole, so the hash need not read every byte.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn ascii_run_hash(bytes: &[u8]) -> u64 {
     let ends = if bytes.len() < WORD_BYTES {
         short_run_ends(bytes)
@@ -98,7 +98,7 @@ fn ascii_run_hash(bytes: &[u8]) -> u64 {
 /// The bytes of a run shorter than a word, as two values that together with its length
 /// determine it, read without a loop (as wyhash reads short keys): its first and last four
 /// bytes, which overlap below eight, else its first, middle and last bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn short_run_ends(bytes: &[u8]) -> (u64, u64) {
     const HALF_WORD: usize = WORD_BYTES / 2;
     let length = bytes.len();
@@ -160,7 +160,7 @@ impl<'v> JsonHeapBuilder<'v> {
 
     /// The first key of a nested object is predicted by its parent member.
     /// The empty path predicts the first key at the root. Later keys use their own path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn prediction(&mut self, object: &JsonObjectLayout) -> &mut EdgeId {
         if object.layout == JSON_EMPTY_LAYOUT && object.context != NO_EDGE {
             &mut self.cache.edges[object.context.index()].first
@@ -325,7 +325,7 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     fn integer(&mut self, value: i32) -> Value {
         Value::integer(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn string(&mut self, units: JsonStringUnits<'_>) -> Value {
         match units {
             JsonStringUnits::Run(Units::Ascii(bytes)) => self.ascii_string(bytes),
@@ -342,7 +342,7 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
             context: parent.map_or(NO_EDGE, |parent| parent.last),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn expected_key(
         &mut self,
         object: &mut JsonObjectLayout,

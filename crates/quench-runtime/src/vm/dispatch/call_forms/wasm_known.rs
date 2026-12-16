@@ -58,7 +58,7 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
 
     /// Never set aside: every call asks the tiers, and `offer_compiled` is where an interpreted run
     /// is answered `Interpret`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn returns_to_register(&self) -> bool {
         false
     }
@@ -66,7 +66,7 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
     /// The tiers' answer to this entry (`Vm::offer_compiled`, which runs `offer_entry` over the
     /// general loop's tiers and makes the compiles the entry makes due in place, a compile the
     /// lane left for included); never `Leave`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn offer(&mut self, function: u32) -> crate::staged::wasm_activation::EntryOffer<()> {
         use crate::staged::wasm_activation::EntryOffer;
         self.vm
@@ -75,7 +75,7 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
             .keep(&mut self.offered)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn enter_compiled(&mut self, function: u32) -> crate::staged::wasm_activation::NativeCall {
         use crate::staged::wasm_activation::NativeCall;
         let offered = self
@@ -95,12 +95,12 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn left(&mut self) -> Self::Resume {
         Err(self.raised.take().expect("a native run that left raised"))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn complete_call(&mut self, word: u64) -> Self::Resume {
         self.vm
             .write(self.f, self.i.result_register(), Value::from_bits(word));

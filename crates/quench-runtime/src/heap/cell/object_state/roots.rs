@@ -4,7 +4,7 @@ use super::*;
 
 impl Object {
     /// Visit internal primitive data, private-name homes and captured stack roots.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn visit_extras_roots(&self, extras: &impl ExtrasRead, visit: impl FnMut(Value)) {
         if self.has_extras() {
             self.visit_extras_values(extras, visit)

@@ -36,7 +36,7 @@ pub(super) struct FieldStubs {
 
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, shape: ShapeId, atom: Atom) -> Option<FieldCache> {
         self.table.get(shape, atom)
     }
@@ -99,7 +99,7 @@ impl Vm {
     /// or prototype hit is recorded for the reads that follow, this site's or another reading
     /// `atom`. A private name is never recorded: its key is the class's brand too, which a
     /// shape and an atom do not name.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn megamorphic_field_entry_hit(
         &mut self,
         p: &ResidualProgram,
@@ -120,7 +120,7 @@ impl Vm {
     }
 
     /// `megamorphic_field_entry_hit`'s value alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn megamorphic_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -137,7 +137,7 @@ impl Vm {
     /// its immediate prototype, which must be a record of the entry's holder shape. `None`
     /// where no entry of the receiver's exact shape and `atom` is recorded or the prototype
     /// differs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn field_stub_hit(&mut self, object: Value, atom: Atom) -> Option<(Value, PolymorphicHit)> {
         let receiver = self.heap.record_object_value(object)?;
         let entry = self

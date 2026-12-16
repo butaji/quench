@@ -86,7 +86,7 @@ impl EnvironmentRuns {
     }
 
     /// The runs' base address, fixed for the arena's life: the base native code adds `run * stride` to.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn base(&self) -> *const u64 {
         self.words.base_ptr()
     }

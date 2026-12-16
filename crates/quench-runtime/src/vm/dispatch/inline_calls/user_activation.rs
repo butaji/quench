@@ -78,7 +78,7 @@ impl CallActivation<Concrete<Arenas>> for UserActivation<'_> {
 impl Vm {
     /// The run-time activation of the call record `i` of frame `f` at resume PC `pc`: the staged
     /// activation row over the interpreter's primitives; `None` leaves the call to the VM's call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn user_call_activation(
         &mut self,
         p: &ResidualProgram,

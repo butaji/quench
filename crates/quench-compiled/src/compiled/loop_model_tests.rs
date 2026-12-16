@@ -64,11 +64,20 @@ fn a_run_of_iterations_repays_its_entry_once_its_saving_exceeds_it() {
     // At the seeds one iteration of a 10-op span saves 20 x 10 = 200 Ir, and RegionEntry is 560 Ir:
     // two trips save 400 < 560, three save 600 > 560.
     let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    assert!(trip_repays_entry(tiers, 10, 3, 0));
-    assert!(!trip_repays_entry(tiers, 10, 2, 0));
+    use quench_runtime::vm::engine_types::Crossing;
+    let pays = |trip, probes, crossing| {
+        let mut unit = Unit::region(10, Runs::measured(trip));
+        unit.entry = crossing_cost(crossing);
+        trip_repays_entry(tiers, unit, probes)
+    };
+    assert!(pays(3, 0, Crossing::Bare));
+    assert!(!pays(2, 0, Crossing::Bare));
     // One probe per trip costs 3 x 24 Ir, more than the 40 Ir left after entry.
-    assert!(!trip_repays_entry(tiers, 10, 3, 1));
-    assert!(trip_repays_entry(tiers, 10, 4, 1));
+    assert!(!pays(3, 1, Crossing::General));
+    assert!(pays(4, 1, Crossing::General));
+    // The same work amortizes a reusable dispatch before a fresh activation.
+    assert!(!pays(4, 1, Crossing::Lean));
+    assert!(pays(8, 1, Crossing::Lean));
 }
 
 #[test]
