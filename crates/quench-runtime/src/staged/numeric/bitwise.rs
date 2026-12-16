@@ -3,7 +3,7 @@
 //! int32 by the integer rule: it must be integral and in i64 range, else it raises through the frame.
 
 use super::super::math::FloatUnary;
-use super::super::host_rows::{I64_BOUND_F64, I64_MIN_F64};
+use super::{I64_BOUND_F64, I64_MIN_F64};
 use super::super::{Float64, Int32};
 use super::*;
 use crate::staged::steps::Row;

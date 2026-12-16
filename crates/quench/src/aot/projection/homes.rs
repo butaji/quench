@@ -190,9 +190,8 @@ pub(super) fn define(
         }
     }
     // A Number a register also keeps tagged is written into its tagged word too, so each reader of either home sees it.
-    if let Some((other, target)) = tagged_home(vars).filter(|&(other, _)| other != variable)
-        && matches!(rep, Rep::Int32 | Rep::Float64)
-    {
+    let numeric = matches!(rep, Rep::Int32 | Rep::Float64);
+    if let Some((other, target)) = tagged_home(vars).filter(|&(other, _)| numeric && other != variable) {
         let converted = convert(builder, value, rep, target)?;
         builder.def_var(other, converted);
     }

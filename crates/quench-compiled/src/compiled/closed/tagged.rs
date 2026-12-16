@@ -5,7 +5,8 @@ use super::{Builder, ir};
 use crate::compiled::object_slots::Emit;
 use quench_edge::{Held, Pinned};
 use quench_runtime::staged::closed_numbers;
-use quench_runtime::staged::value::{self, Kind};
+use quench_runtime::staged::value;
+use quench_runtime::value::Kind;
 use quench_runtime::staged::{Float64, NumericStage as _, Stage as _};
 
 /// The closed frame's stage over `builder`, with no property arena and no gate: the stage the tagged rules run on.
