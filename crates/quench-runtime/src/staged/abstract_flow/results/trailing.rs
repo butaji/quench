@@ -98,7 +98,7 @@ impl Flow<'_> {
             return None;
         }
         match producer {
-            Count::Pending => return Some((Effect::Callee(Slot::UNSET), Slot::UNSET)),
+            Count::Pending => return Some((Effect::PendingCall, Slot::UNSET)),
             Count::Zero => return Some((Effect::Constant(crate::Value::UNDEFINED), undefined())),
             Count::One => stage.writing(frame.at.1, |s| s.keyed_store(target, key, value)),
             Count::Dynamic | Count::Multiple(_) => return None,

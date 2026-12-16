@@ -58,7 +58,7 @@ pub(super) fn realize(
     }
     if awaits_operand(&call, &passed) {
         frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
-        return Effect::Callee(Slot::UNSET);
+        return Effect::PendingCall;
     }
     if non_callable(&call) {
         // No code runs: the call raises a TypeError (its text, the `Text` kind) before any argument is read.
