@@ -109,7 +109,7 @@ fn install_collections(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsE
 }
 
 fn install_date(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    vm.install_date(program)
+    vm.install_lazy_builtin_namespace(program, "Date", Native::DateInitialize)
 }
 
 fn install_json(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
@@ -171,9 +171,6 @@ impl Vm {
         }
         if self.builtins.shadow_realm.is_some() {
             self.install_shadow_realm_tag(self.proto.shadow_realm)?;
-        }
-        if self.builtins.date.is_some() {
-            self.install_date_to_primitive(program)?;
         }
         Ok(())
     }

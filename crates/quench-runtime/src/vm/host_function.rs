@@ -80,6 +80,16 @@ impl Vm {
         self.native_environment_from(slots.iter().copied())
     }
 
+    /// A native environment of `head`'s slots then `tail`'s, without collecting them first.
+    pub(super) fn native_environment_joined(
+        &mut self,
+        head: &[Value],
+        tail: impl ExactSizeIterator<Item = Value>,
+    ) -> Value {
+        let len = head.len() + tail.len();
+        self.native_environment_from(Joined(head.iter().copied().chain(tail), len))
+    }
+
     fn native_environment_from(&mut self, slots: impl ExactSizeIterator<Item = Value>) -> Value {
         let run = self.heap.environment_runs.copy_from_values(slots);
         let scope = crate::heap::EnvironmentScopeRef::shared(None);
@@ -472,3 +482,22 @@ impl Vm {
         context.finish(result)
     }
 }
+
+/// An iterator of a known length (`Chain` states none, though both its halves do).
+struct Joined<I>(I, usize);
+
+impl<I: Iterator<Item = Value>> Iterator for Joined<I> {
+    type Item = Value;
+
+    fn next(&mut self) -> Option<Value> {
+        let next = self.0.next();
+        self.1 -= usize::from(next.is_some());
+        next
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.1, Some(self.1))
+    }
+}
+
+impl<I: Iterator<Item = Value>> ExactSizeIterator for Joined<I> {}

@@ -2,6 +2,23 @@
 
 use super::*;
 use quench_runtime::staged::emitted_words;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+use std::marker::PhantomData;
+
+/// The block a flag check that finds termination requested leaves to, created on first need.
+pub(super) struct Termination<'b>(PhantomData<Builder<'b>>);
+
+impl<'b> Block for Termination<'b> {
+    type Source = ();
+    type Ready = ir::Block;
+    type Ctx<'c> = &'c mut Builder<'b> where Self: 'c;
+    type Error = Infallible;
+
+    fn materialize((): &(), builder: &mut Builder<'b>) -> Result<ir::Block, Infallible> {
+        Ok(builder.create_block())
+    }
+}
 
 /// The common native region core: builder, call context, interrupt check and its
 /// termination block. Frontends keep their own state representation and exit semantics.
@@ -12,7 +29,7 @@ pub struct RegionCore<'b> {
     pub(super) poll: Option<ir::Value>,
     /// Where a flag check that finds termination requested goes; the frontend fills it with
     /// the terminated status (`TERMINATED_STATUS`).
-    pub(super) termination_block: Option<ir::Block>,
+    pub(super) termination_block: Lazy<Termination<'b>>,
 }
 
 impl<'b> RegionCore<'b> {
@@ -32,7 +49,7 @@ impl<'b> RegionCore<'b> {
             builder,
             context,
             poll,
-            termination_block: None,
+            termination_block: Lazy::new(()),
         }
     }
 
@@ -59,9 +76,7 @@ impl<'b> RegionCore<'b> {
         }
         let context = self.context;
         let flag = native_interrupt_pointer(&mut self.builder, context, false);
-        let termination = *self
-            .termination_block
-            .get_or_insert_with(|| self.builder.create_block());
+        let Ok(&mut termination) = self.termination_block.demand_mut(&mut self.builder);
         quench_runtime::staged::poll::back_edge_poll(
             &mut object_slots::emit(&mut self.builder),
             flag,

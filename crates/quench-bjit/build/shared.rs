@@ -2,6 +2,7 @@
 //! of a built object into it.
 
 use super::*;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// Copies a completed artifact into the shared cache: beside its final name, then renamed, so a reader in another build
 /// never sees half an artifact. A failure leaves the cache without it. The copy to the cache runs after this script, from
@@ -50,8 +51,8 @@ pub(super) const SHARED_CACHE_DEFAULT: &str = "/mnt/project-files/research/stenc
 /// the toolchain, the target, every argument and the IR its rows reach, `cache`), so any build with the same key may
 /// take it in place of running rustc. It is asked only for a shard this build's own store lacks.
 pub(super) fn shared_cache() -> Option<&'static Path> {
-    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    DIR.get_or_init(shared_cache_dir).as_deref()
+    static DIR: SharedLazy<Compute<Option<PathBuf>>> = SharedLazy::computed(shared_cache_dir);
+    DIR.get(()).as_deref()
 }
 
 pub(super) fn shared_cache_dir() -> Option<PathBuf> {

@@ -12,6 +12,8 @@ use super::plan::Homes;
 use super::span::Span;
 use super::webs::Webs;
 use quench_runtime::bytecode::{Constant, Function, Register, WideInstruction};
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 use quench_runtime::typed_ir::Type;
 
 /// The frame registers of the pinned int32 and double webs the body's entry guards at its header (`entry_rows`'s pin
@@ -113,7 +115,39 @@ pub struct ProvenArgs<'a> {
     pub constants: &'a [Constant],
     pub numbers: Vec<Register>,
     pub ints: Vec<Register>,
-    masks: std::cell::OnceCell<std::rc::Rc<[u64]>>,
+    masks: Lazy<ProvenMasks>,
+}
+
+/// The proven-argument masks of one call-site set (`ProvenArgs::at`), from the function's seed cache or
+/// the analysis.
+struct ProvenMasks;
+
+impl Block for ProvenMasks {
+    type Source = ();
+    type Ready = std::rc::Rc<[u64]>;
+    type Ctx<'c> = (&'c Function, &'c [Constant], &'c [Register], &'c [Register]);
+    type Error = Infallible;
+
+    fn materialize((): &(), (function, constants, numbers, ints): Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        let cache = &function.caches().proven_args;
+        let key = (numbers, ints);
+        if let Some(hit) = cache
+            .borrow()
+            .iter()
+            .find(|(n, i, _)| (&n[..], &i[..]) == key)
+        {
+            return Ok(hit.2.clone());
+        }
+        let masks: std::rc::Rc<[u64]> = proven_arguments(function, constants, numbers, ints)
+            .unwrap_or_default()
+            .into();
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= quench_runtime::bytecode::PROVEN_ARGS_SEEDS {
+            cache.remove(0);
+        }
+        cache.push((numbers.into(), ints.into(), masks.clone()));
+        Ok(masks)
+    }
 }
 
 impl<'a> ProvenArgs<'a> {
@@ -133,40 +167,18 @@ impl<'a> ProvenArgs<'a> {
             constants,
             numbers,
             ints,
-            masks: std::cell::OnceCell::new(),
+            masks: Lazy::new(()),
         }
     }
 
     /// The mask of the call at `pc`.
     pub fn at(&self, pc: usize) -> u64 {
-        self.masks
-            .get_or_init(|| {
-                let cache = &self.function.caches().proven_args;
-                let key = (self.numbers.as_slice(), self.ints.as_slice());
-                if let Some(hit) = cache
-                    .borrow()
-                    .iter()
-                    .find(|(n, i, _)| (&n[..], &i[..]) == key)
-                {
-                    return hit.2.clone();
-                }
-                let masks: std::rc::Rc<[u64]> =
-                    proven_arguments(self.function, self.constants, &self.numbers, &self.ints)
-                        .unwrap_or_default()
-                        .into();
-                let mut cache = cache.borrow_mut();
-                if cache.len() >= quench_runtime::bytecode::PROVEN_ARGS_SEEDS {
-                    cache.remove(0);
-                }
-                cache.push((
-                    self.numbers.clone().into(),
-                    self.ints.clone().into(),
-                    masks.clone(),
-                ));
-                masks
-            })
-            .get(pc)
-            .copied()
-            .unwrap_or(0)
+        let masks = self.masks.get((
+            self.function,
+            self.constants,
+            self.numbers.as_slice(),
+            self.ints.as_slice(),
+        ));
+        masks.get(pc).copied().unwrap_or(0)
     }
 }

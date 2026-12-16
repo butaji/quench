@@ -46,7 +46,7 @@ pub(super) fn install_callbacks(configuration: &mut SslContextBuilder, indices: 
     });
     configuration.set_keylog_callback(|ssl, line| {
         with_announcements(ssl, |announcements| {
-            if let Some(keylog) = &mut announcements.keylog {
+            if let Some(keylog) = announcements.keylog.peek_mut() {
                 // Node's key log lines end with their newline.
                 keylog.push(format!("{line}\n").into_bytes());
             }

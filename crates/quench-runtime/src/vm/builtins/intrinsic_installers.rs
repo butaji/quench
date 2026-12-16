@@ -42,17 +42,6 @@ impl Vm {
         self.global(program, "console", console)
     }
 
-    /// `Date.prototype[@@toPrimitive]`, the method every `Date`'s conversion starts at.
-    pub(in crate::vm) fn install_date_to_primitive(
-        &mut self,
-        program: &ResidualProgram,
-    ) -> Result<(), JsError> {
-        let date = self.native_value(Native::Date);
-        let prototype_atom = self.prototype_atom();
-        let prototype = self.get_property(program, date, prototype_atom)?;
-        self.install_to_primitive(prototype, Native::DateToPrimitive, None)
-    }
-
     /// `prototype[@@toPrimitive]`: the built-in `native`, of the realm of `global` when given.
     /// Nothing while the realm lacks the symbol.
     pub(in crate::vm) fn install_to_primitive(

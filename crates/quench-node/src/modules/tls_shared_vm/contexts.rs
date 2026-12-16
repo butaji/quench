@@ -6,9 +6,11 @@ use crate::{
     modules::weak_entries,
 };
 use foreign_types::ForeignTypeRef;
+use openssl::error::ErrorStack;
 use openssl::ssl::{NameType, Ssl, SslContextBuilder, SslOptions, SslSessionCacheMode};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
-use std::sync::OnceLock;
+use quench_stack::lazy::{Block, Fresh, Lazy, SharedLazy};
+use std::marker::PhantomData;
 #[path = "contexts/alpn.rs"]
 mod alpn;
 #[path = "contexts/callbacks.rs"]
@@ -25,23 +27,50 @@ type AlpnProtocols = Vec<u8>;
 #[derive(Default)]
 pub(crate) struct Announcements {
     pub(crate) sessions: Vec<Vec<u8>>,
-    pub(crate) keylog: Option<Vec<Vec<u8>>>,
+    pub(crate) keylog: Lazy<Fresh<Vec<Vec<u8>>>>,
 }
 
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
+
+/// An OpenSSL type whose ex-data indices the process makes once.
+pub(crate) trait ExOwner: Sized {
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Self, T>, ErrorStack>;
+}
+
+impl ExOwner for Ssl {
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Ssl, T>, ErrorStack> {
+        Ssl::new_ex_index::<T>()
+    }
+}
+
+impl ExOwner for openssl::ssl::SslContext {
+    fn new_ex_index<T: Send + Sync + 'static>()
+    -> Result<openssl::ex_data::Index<openssl::ssl::SslContext, T>, ErrorStack> {
+        openssl::ssl::SslContext::new_ex_index::<T>()
+    }
+}
+
+/// The process's OpenSSL ex-data index for `T` on the owner `O`, made on first use.
+pub(crate) struct ExIndex<O, T>(PhantomData<fn() -> (O, T)>);
+
+impl<O: ExOwner, T: Send + Sync + 'static> Block for ExIndex<O, T> {
+    type Source = ();
+    type Ready = openssl::ex_data::Index<O, T>;
+    type Ctx<'c> = () where Self: 'c;
+    type Error = ErrorStack;
+
+    fn materialize((): &(), (): ()) -> Result<Self::Ready, ErrorStack> {
+        O::new_ex_index::<T>()
+    }
+}
 
 /// `fn $name()`: the process's one OpenSSL ex-data index for `$ty` on an `Ssl`, made on first use.
 macro_rules! ssl_ex_index {
     ($name:ident, $ty:ty) => {
         pub(crate) fn $name()
         -> Result<&'static openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack> {
-            static INDEX: OnceLock<
-                Result<openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack>,
-            > = OnceLock::new();
-            INDEX
-                .get_or_init(Ssl::new_ex_index::<$ty>)
-                .as_ref()
-                .map_err(Clone::clone)
+            static INDEX: SharedLazy<ExIndex<Ssl, $ty>> = SharedLazy::new(());
+            INDEX.demand(()).map_err(Clone::clone)
         }
     };
 }

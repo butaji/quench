@@ -1,6 +1,7 @@
 //! The packed function header and the function slot a program stores per record.
 
 use super::*;
+use quench_stack::lazy::Lazy;
 
 impl PackedHeader {
     /// The kind's code (`FunctionKind::code`) in the low four bits.
@@ -86,7 +87,7 @@ pub struct FunctionSlot {
     pub(super) record: std::cell::OnceCell<std::rc::Rc<Function>>,
     pub(super) unlowered: UnlowerCell,
     /// The unlowered record its first runs execute until it lowers (`tier0`).
-    pub(super) tier0: tier0::Tier0Cell,
+    pub(super) tier0: Lazy<tier0::Tier0Block>,
 }
 
 /// A slot's unlowered record: as compiled, for a function about to run (a first-call chunk's),
@@ -198,7 +199,7 @@ impl FunctionSlot {
             header: PackedHeader::pack(&header),
             record,
             unlowered: UnlowerCell::new(unlowered),
-            tier0: Default::default(),
+            tier0: Lazy::default(),
         }
     }
 
@@ -255,7 +256,7 @@ impl FunctionSlot {
     pub(crate) fn is_released(&self) -> bool {
         self.record.get().is_none()
             && self.unlowered.with(|held| held.is_none())
-            && self.tier0.get().is_none()
+            && self.tier0.peek().is_none()
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -270,7 +271,7 @@ impl FunctionSlot {
         self.record
             .get()
             .map(|function| &**function)
-            .or_else(|| self.tier0.get().map(|tier0| tier0.record()))
+            .or_else(|| self.tier0.peek().map(|tier0| tier0.record()))
     }
 
     /// Drops the record, which its program compiles again on the function's next read.
@@ -278,7 +279,7 @@ impl FunctionSlot {
     pub(super) fn release(&mut self) {
         self.record.take();
         self.unlowered.take();
-        self.tier0.take();
+        self.tier0.release(());
     }
 }
 

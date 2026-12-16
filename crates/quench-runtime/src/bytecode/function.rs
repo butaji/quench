@@ -1,6 +1,8 @@
 //! The compiled function record: its fields, rare fields and header.
 
 use super::*;
+use quench_stack::lazy::{Block, Fresh, Lazy};
+use std::convert::Infallible;
 
 #[quench_macros::test_visible]
 #[derive(Clone, Debug, Default)]
@@ -85,11 +87,11 @@ pub struct Function {
     /// proof, else derived on the first read (`plain_local`). The binary codec writes them for a
     /// lowered record. Read on every interpreter local operand, so it stays inline rather than
     /// behind `caches`.
-    pub(crate) plain_locals: std::cell::OnceCell<crate::heap::ThinBoxSlice<u64>>,
+    pub(crate) plain_locals: PlainLocals,
     /// The lazily derived booleans (`LazyFlag`), each a known bit and a value bit; never serialized.
     pub(crate) lazy_flags: std::cell::Cell<u32>,
     /// The caches a call or a collection fills, boxed by the first fill (`caches`); never serialized.
-    pub(crate) caches: std::cell::OnceCell<Box<FunctionCaches>>,
+    pub(crate) caches: Lazy<Fresh<Box<FunctionCaches>>>,
     /// Lazily derived `call_plan`; never serialized.
     /// `CallPlan::to_bits`, packed: the plan's flags are one word, not a byte each.
     pub(crate) call_plan: std::cell::OnceCell<u16>,
@@ -211,3 +213,20 @@ const _: () = assert!(size_of::<PackedHeader>() == 24);
 const _: () = assert!(size_of::<FunctionSlot>() == 56);
 
 pub(super) const NO_WORD: u32 = u32::MAX;
+
+/// A function's `plain_local_slots` words, derived on the first read unless its lowering or a
+/// snapshot stored them (`Function::plain_local`).
+pub(crate) type PlainLocals = Lazy<PlainLocalWords>;
+
+pub(crate) struct PlainLocalWords;
+
+impl Block for PlainLocalWords {
+    type Source = ();
+    type Ready = crate::heap::ThinBoxSlice<u64>;
+    type Ctx<'c> = (&'c Function, &'c [Superinstruction]);
+    type Error = Infallible;
+
+    fn materialize((): &(), (function, superinstructions): Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        Ok(function.plain_local_slots(superinstructions).words().to_vec().into())
+    }
+}

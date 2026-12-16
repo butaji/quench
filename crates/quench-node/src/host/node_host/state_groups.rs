@@ -1,6 +1,7 @@
 //! The groups of `SharedNodeState` whose fields all start at their defaults.
 
-use super::{Armed, CommonJsCache, LazyState};
+use super::{Armed, CommonJsCache};
+use quench_stack::lazy::{Fresh, Lazy};
 
 /// The per-module states that start empty and fill as the program loads each module.
 #[derive(Default)]
@@ -9,8 +10,8 @@ pub(crate) struct ModuleStates {
     pub(crate) dns: crate::modules::cares_binding::State,
     pub(crate) fs_watch: crate::modules::fs_watch_shared_vm::State,
     pub(crate) tls_contexts: Armed<crate::modules::tls_shared_vm::contexts::State>,
-    /// The `node:sqlite` engine's handles (`sqlite_shared_vm::State`).
-    pub(crate) sqlite: LazyState,
+    /// The `node:sqlite` engine's handles, made on the module's first use.
+    pub(crate) sqlite: Lazy<Fresh<crate::modules::sqlite_shared_vm::State>>,
     #[cfg(quench_icu)]
     pub(crate) icu_converters: crate::modules::icu_binding_shared_vm::State,
     pub(crate) fs_classes: crate::modules::fs_shared_vm::classes::State,

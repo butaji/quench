@@ -101,7 +101,7 @@ impl ResidualProgram {
             function.plain_local_slots(&self.superinstructions)
         };
         // The compiler records its plain-local proof (`lower_settled`); it must be the final code's.
-        if let Some(recorded) = function.plain_locals.get()
+        if let Some(recorded) = function.plain_locals.peek()
             && recorded[..] != *plain_local_slots.words()
         {
             return Err(format!(

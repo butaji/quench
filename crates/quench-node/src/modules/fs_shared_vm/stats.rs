@@ -307,7 +307,11 @@ pub(crate) fn time_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outco
     } else {
         c.to_number(milliseconds)?
     };
-    let date = classes::root(c, Root::Date)?;
+    // The realm's own `Date`, built on a stat time's first read rather than with `fs`.
+    let date = c.with_startup_intrinsics(|c| {
+        let global = c.global_root()?;
+        get(c, global, "Date")
+    })?;
     let time = c.number(round_half_up(milliseconds));
     let value = c.construct_rooted(date, date, &[time])?;
     define_time(c, this, name, value)?;
