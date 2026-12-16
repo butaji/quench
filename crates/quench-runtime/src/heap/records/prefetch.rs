@@ -14,11 +14,5 @@ pub(super) fn next_free_record<T>(
 ) {
     let bit = (OCCUPANCY_WORD_BITS - 1).wrapping_sub(free_word.leading_zeros() as usize);
     let record = base.wrapping_add((free_word_base as usize).wrapping_add(bit));
-    #[cfg(target_arch = "x86_64")]
-    // SAFETY: a prefetch hint reads nothing and never faults.
-    unsafe {
-        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(record.cast());
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    let _ = record;
+    crate::prefetch::read(record);
 }
