@@ -20,5 +20,5 @@ function round(n) {
     return total;
 }
 let total=0;
-for(let n=1;n<=(process.argv[2] ? 9 : 3);++n) total+=round(n);
+for(let n=1;n<=(process.argv[3] ? (process.argv[4] ? 18000 : 0) : (process.argv[2] ? 9 : 3));++n) total+=round(n);
 console.log(total);

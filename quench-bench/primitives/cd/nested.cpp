@@ -25,6 +25,6 @@ static int run_round(int n) {
 
 int main(int argc, char**) {
     int total=0;
-    for (int n=1; n<=(argc>1 ? 9 : 3); ++n) total+=run_round(n);
+    for (int n=1; n<=(argc>2 ? (argc>3 ? 18000 : 0) : (argc>1 ? 9 : 3)); ++n) total+=run_round(n);
     std::printf("%d\n",total);
 }
