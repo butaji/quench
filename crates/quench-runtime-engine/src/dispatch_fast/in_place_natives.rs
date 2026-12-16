@@ -98,9 +98,25 @@ impl Vm {
     }
 }
 
+/// The body of one family of `in_place_family_value`, answering `native` or declining with `None`.
+type FamilyAnswer = fn(&mut Vm, &ResidualProgram, Native, Value, Value, &[Value]) -> Option<Value>;
+
+/// The families other than `STEADY` and `ROW`, each with its body, in the order `in_place_family_value`
+/// tries them. Each family's body takes the same arguments: a body that needs fewer ignores the rest.
+const FAMILY_ANSWERS: &[(u16, FamilyAnswer)] = &[
+    (MATH, |_, _, native, _, _, args| math_value(native, args)),
+    (PURE_STRING, |vm, code, native, _, receiver, args| vm.pure_string_method_call(code, native, receiver, args)),
+    (OBJECT, |vm, code, native, _, receiver, args| object_value(vm, code, native, receiver, args)),
+    (COLLECTION, |vm, code, native, _, receiver, args| collection_value(vm, code, native, receiver, args)),
+    (ARRAY, |vm, code, native, callee, receiver, args| array_value(vm, code, native, callee, receiver, args)),
+    (INTERNAL_SLOT, |vm, _, native, callee, receiver, _| internal_slot_value(vm, native, callee, receiver)),
+    (PRIMITIVE, |vm, _, native, _, receiver, args| primitive_value(vm, native, receiver, args)),
+    (PRIMITIVE_LEAF, |vm, code, native, _, receiver, args| primitive_leaf_value(vm, code, native, receiver, args)),
+];
+
 /// `in_place_native_value` after its steady case: a native's in-place row (`in_place_row_value`),
-/// else the families of `families` other than `STEADY`, in order, each answering or declining.
-/// Out of line, so the steady case inlined into the caller does not carry this cascade's frame.
+/// else the families of `families` other than `STEADY`, in `FAMILY_ANSWERS` order, the first that
+/// answers deciding. Out of line, so the steady case inlined into the caller does not carry this cascade's frame.
 #[inline(never)]
 fn in_place_family_value(
     vm: &mut Vm,
@@ -115,78 +131,12 @@ fn in_place_family_value(
     if families & ROW != 0 {
         return super::native_calls::in_place_row_value(vm, code, native, receiver, args);
     }
-    if let Some(value) = reads_family_value(vm, code, native, receiver, args, families) {
-        return Some(value);
-    }
-    if let Some(value) = element_family_value(vm, code, native, callee, receiver, args, families) {
-        return Some(value);
-    }
-    if families & PRIMITIVE_LEAF != 0 {
-        return primitive_leaf_value(vm, code, native, receiver, args);
-    }
-    None
-}
-
-/// The families of `in_place_family_value` that read values, in order: MATH, PURE_STRING,
-/// OBJECT and COLLECTION, each answering or declining.
-fn reads_family_value(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    native: Native,
-    receiver: Value,
-    args: &[Value],
-    families: u16,
-) -> Option<Value> {
-    let tries = |family: u16| families & family != 0;
-    if tries(MATH)
-        && let Some(value) = math_value(native, args)
-    {
-        return Some(value);
-    }
-    if tries(PURE_STRING)
-        && let Some(value) = vm.pure_string_method_call(code, native, receiver, args)
-    {
-        return Some(value);
-    }
-    if tries(OBJECT)
-        && let Some(value) = object_value(vm, code, native, receiver, args)
-    {
-        return Some(value);
-    }
-    if tries(COLLECTION)
-        && let Some(value) = collection_value(vm, code, native, receiver, args)
-    {
-        return Some(value);
-    }
-    None
-}
-
-/// The families of `in_place_family_value` that work on arrays, internal slots and primitives,
-/// in order: ARRAY, INTERNAL_SLOT and PRIMITIVE, each answering or declining.
-fn element_family_value(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    native: Native,
-    callee: Value,
-    receiver: Value,
-    args: &[Value],
-    families: u16,
-) -> Option<Value> {
-    let tries = |family: u16| families & family != 0;
-    if tries(ARRAY)
-        && let Some(value) = array_value(vm, code, native, callee, receiver, args)
-    {
-        return Some(value);
-    }
-    if tries(INTERNAL_SLOT)
-        && let Some(value) = internal_slot_value(vm, native, callee, receiver)
-    {
-        return Some(value);
-    }
-    if tries(PRIMITIVE)
-        && let Some(value) = primitive_value(vm, native, receiver, args)
-    {
-        return Some(value);
+    for &(family, answer) in FAMILY_ANSWERS {
+        if families & family != 0
+            && let Some(value) = answer(vm, code, native, callee, receiver, args)
+        {
+            return Some(value);
+        }
     }
     None
 }
@@ -204,7 +154,7 @@ fn pure_string_value(
     vm.pure_string_method_call(code, native, receiver, args)
 }
 
-/// A `primitive_leaf` or `string_leaf` native's call made straight into its body, without the
+/// A `PRIMITIVE_LEAF` native's call made straight into its body, without the
 /// general path's native activation and roots: none is observable, since the body runs no guest
 /// code and no collection. A call that fails had no effect, so the general path repeats it to
 /// raise its error under its activation.

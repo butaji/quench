@@ -89,20 +89,10 @@ const fn generated_handler<const OP: u16, const ACC: u8, const TYPED: bool>(op: 
 /// definition, a method's brand, and the brand checks of a read and of `#x in`.
 pub(super) const fn private_element_handler(opcode: Op) -> Option<LaneRow> {
     match opcode {
-        _ if quench_runtime::staged::private_field_definition_family(opcode) => Some(
-            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_FIELD_DEFINE as u16, ACC_NONE, {
-               protocol_family::PRIVATE | protocol_misses::private::DEFINE_PRIVATE_FIELD as u16
-            }),
-        ),
-        _ if quench_runtime::staged::private_name_family(opcode) => Some(
-            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_NAME_MARK as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::MARK_PRIVATE_NAME as u16),
-        ),
-        _ if quench_runtime::staged::private_check_family(opcode) => Some(
-            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_CHECK as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::CHECK_PRIVATE as u16),
-        ),
-        _ if quench_runtime::staged::private_in_family(opcode) => Some(
-            lane_row!(protocol_row; quench_runtime::bytecode::PRIVATE_IN as u16, ACC_NONE, protocol_family::PRIVATE | protocol_misses::private::PRIVATE_IN as u16),
-        ),
+        _ if quench_runtime::staged::private_field_definition_family(opcode) => Some(family_row!(quench_runtime::bytecode::PRIVATE_FIELD_DEFINE, PRIVATE, private::DEFINE_PRIVATE_FIELD)),
+        _ if quench_runtime::staged::private_name_family(opcode) => Some(family_row!(quench_runtime::bytecode::PRIVATE_NAME_MARK, PRIVATE, private::MARK_PRIVATE_NAME)),
+        _ if quench_runtime::staged::private_check_family(opcode) => Some(family_row!(quench_runtime::bytecode::PRIVATE_CHECK, PRIVATE, private::CHECK_PRIVATE)),
+        _ if quench_runtime::staged::private_in_family(opcode) => Some(family_row!(quench_runtime::bytecode::PRIVATE_IN, PRIVATE, private::PRIVATE_IN)),
         _ => None,
     }
 }
