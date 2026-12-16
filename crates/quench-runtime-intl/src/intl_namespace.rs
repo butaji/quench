@@ -53,6 +53,15 @@ const LOCALE_GETTERS: &[(&str, Native)] = &[
     ("numeric", Native::IntlLocaleNumericGetter),
 ];
 
+/// `Intl.NumberFormat.prototype`'s members in key order.
+const NUMBER_FORMAT_MEMBERS: [(&str, Native); 5] = [
+    ("resolvedOptions", Native::IntlNumberFormatResolvedOptions),
+    ("format", Native::IntlNumberFormatFormatGetter),
+    ("formatToParts", Native::IntlNumberFormatFormatToParts),
+    ("formatRange", Native::IntlNumberFormatFormatRange),
+    ("formatRangeToParts", Native::IntlNumberFormatFormatRangeToParts),
+];
+
 #[quench_macros::ext(IntlNamespaceVm)]
 impl Vm {
     /// The layer's `Intl` initializer. The namespace's own initializer (no environment) builds the
@@ -200,48 +209,27 @@ impl Vm {
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
 
-    fn install_number_format_getter(
-        &mut self,
-        global: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        let format_getter =
-            self.native_in(Native::IntlNumberFormatFormatGetter, global, Some(global));
-        self.set_builtin_function_name(format_getter, "get format")?;
-        let format_atom = self.intern_atom("format");
-        self.set_builtin_value_named(prototype, "format", format_getter)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(format_atom),
-            PropertyAttributes::builtin_accessor(Some(format_getter), None),
-        );
-        Ok(())
-    }
-
+    /// The prototype members in key order; `format` is a getter, the rest are methods.
     fn install_number_format_methods(
         &mut self,
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let resolved_options =
-            self.native_in(Native::IntlNumberFormatResolvedOptions, global, Some(global));
-        self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
-        self.install_number_format_getter(global, prototype)?;
-        let format_to_parts =
-            self.native_in(Native::IntlNumberFormatFormatToParts, global, Some(global));
-        self.set_builtin_function_name(format_to_parts, "formatToParts")?;
-        self.set_builtin_value_named(prototype, "formatToParts", format_to_parts)?;
-        for (name, native) in [
-            ("formatRange", Native::IntlNumberFormatFormatRange),
-            (
-                "formatRangeToParts",
-                Native::IntlNumberFormatFormatRangeToParts,
-            ),
-        ] {
-            let method = self.native_in(native, global, Some(global));
-            self.set_builtin_function_name(method, name)?;
-            self.set_builtin_value_named(prototype, name, method)?;
+        for (name, native) in NUMBER_FORMAT_MEMBERS {
+            let function = self.native_in(native, global, Some(global));
+            if native != Native::IntlNumberFormatFormatGetter {
+                self.set_builtin_function_name(function, name)?;
+                self.set_builtin_value_named(prototype, name, function)?;
+                continue;
+            }
+            self.set_builtin_function_name(function, "get format")?;
+            self.set_builtin_value_named(prototype, name, function)?;
+            let atom = self.intern_atom(name);
+            self.set_property_attributes(
+                prototype,
+                PropertyKey::string(atom),
+                PropertyAttributes::builtin_accessor(Some(function), None),
+            );
         }
         Ok(())
     }
