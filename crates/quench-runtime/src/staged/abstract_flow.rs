@@ -295,7 +295,7 @@ impl<'a> Flow<'a> {
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
-            self.initial_field(pc, frame);
+            self.initial_field(pc, frame, &reaching);
             if let Some(proof) = reaching.step(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
             {
                 proof.apply(&mut frame.slots);
@@ -308,9 +308,11 @@ impl<'a> Flow<'a> {
         control
     }
 
-    fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame) {
+    fn initial_field(&mut self, pc: usize, frame: &mut AbstractFrame, reaching: &super::abstract_program::Reaching) {
         if self.code[pc].op() != crate::bytecode::Op::GetField || self.stage.get_mut().escaped() { return }
-        if let Some((dst, value)) = self.fresh_field(pc, frame) {
+        let value = reaching.initial(self.stage.get_mut(), self.entry.at.0, pc, self.code, &self.before)
+            .or_else(|| self.fresh_field(pc, frame));
+        if let Some((dst, value)) = value {
             frame.slots[dst.index()] = value;
             frame.present = None;
         }

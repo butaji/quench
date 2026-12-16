@@ -15,10 +15,6 @@ struct Own {
     cell: Slot,
 }
 
-pub(super) fn own_integer(stage: &Abstract, row: &Snapshot) -> Option<crate::Value> {
-    super::fresh::exact_int(Own::read(stage, row, None)?.cell)
-}
-
 impl Own {
     fn read(stage: &Abstract, row: &Snapshot, known: Option<Slot>) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };

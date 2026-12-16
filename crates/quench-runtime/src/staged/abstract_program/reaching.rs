@@ -10,6 +10,7 @@ use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::Site;
 
 mod path;
+mod initial;
 use path::Path;
 
 /// Only a matched store and read may supply a scalar. Keep the proof
@@ -49,7 +50,7 @@ impl Store {
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
         if ins.returns_from_frame() { return None }
         if ins.op() == Op::SetIndex { return Self::indexed(stage, pc, ins, row) }
-        if !matches!(ins.op(), Op::SetField | Op::SetFieldStrict) {
+        if !Self::field_write(ins.op()) {
             return None;
         }
         let Effect::Field { base, atom, access: Access::Store(source) } = row.effect? else { return None };
@@ -68,6 +69,14 @@ impl Store {
         super::fresh::exact_int(value)?;
         let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })
+    }
+
+    fn field_write(op: Op) -> bool {
+        matches!(op, Op::SetField | Op::SetFieldStrict)
+    }
+
+    fn may_project(&self, op: Op) -> bool {
+        self.indexed_cell() && (matches!(op, Op::GetField | Op::Binary) || Self::field_write(op))
     }
 
     fn indexed_cell(&self) -> bool {
@@ -131,7 +140,12 @@ impl Store {
 
     #[cold]
     fn preserved(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
-        if ins.written_registers().any(|r| r == self.receiver) { return false }
+        Self::preserves(self.receiver, stage, ins, row)
+    }
+
+    #[cold]
+    fn preserves(receiver: Register, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+        if ins.written_registers().any(|r| r == receiver) { return false }
         match (ins.op(), row.effect) {
             (Op::LoadConst | Op::Move, None)
             | (Op::LoadEnvLocal | Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
@@ -140,6 +154,12 @@ impl Store {
             _ => false,
         }
     }
+}
+
+fn allocation(stage: &Abstract, site: Site, owner: u32, block: std::ops::Range<usize>) -> Option<usize> {
+    let Position::Allocation(source, at) = stage.sites[site as usize].0 else { return None };
+    let pc = at as usize;
+    (source == owner && block.contains(&pc)).then_some(pc)
 }
 
 impl Reaching {
@@ -164,7 +184,7 @@ impl Reaching {
             }
             // A field projection can provide a different register for the
             // same object. Path::prove checks every intervening use.
-            if store.preserved(stage, ins, row) || (store.indexed_cell() && ins.op() == Op::GetField) {
+            if store.preserved(stage, ins, row) || store.may_project(ins.op()) {
                 self.pending = Some(store);
                 return None;
             }
