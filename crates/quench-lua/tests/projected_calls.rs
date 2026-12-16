@@ -612,25 +612,38 @@ fn receiver_entry_facts_expire_on_aliases_and_repeat_calls() {
 #[test]
 fn scalar_replacement_requires_a_private_increment() {
     let lua = include_str!("../../../quench-bench/primitives/cd/vector_increment.lua");
+    check_private_increment(lua);
+    let method = include_str!("../../../quench-bench/primitives/cd/vector_step.lua");
+    check_private_increment(method);
+    let changed = method.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.replace("v:step()", "v:step() v:step()"), true);
+    check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
+}
+
+fn check_private_increment(lua: &str) {
     for (prefix, retained) in [
         ("", false),
         ("local alias = v alias.last_idx = 7", true),
         ("print(v)", true),
     ] {
         let source = lua.replace("last_idx + 1", "last_idx + 5").replace("total = total", &format!("{prefix} total = total"));
-        let bodies = project(&source);
-        let root = bodies[0].as_ref().unwrap();
-        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
-        let pc = program.function(0).instructions().position(|i| i.op() == quench_runtime::bytecode::Op::Call).unwrap();
-        let call = root.before[pc].as_ref().unwrap().effect;
-        assert_eq!(matches!(call, Some(Effect::Virtual)), !retained, "{source}");
-        if retained {
-            assert!(matches!(call, Some(Effect::Direct(_) | Effect::Callee(_))), "{source}");
-        }
-        let reads_six = program.function(0).instructions().zip(&root.before).any(|(ins, row)| {
-            ins.op() == quench_runtime::bytecode::Op::GetField
-                && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
-        });
-        assert_eq!(reads_six, !retained, "{source}");
+        check_increment_source(source, retained);
     }
+}
+
+fn check_increment_source(source: String, retained: bool) {
+    let bodies = project(&source);
+    let root = bodies[0].as_ref().unwrap();
+    let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+    let pc = program.function(0).instructions().position(|i| i.op() == quench_runtime::bytecode::Op::Call).unwrap();
+    let call = root.before[pc].as_ref().unwrap().effect;
+    assert_eq!(matches!(call, Some(Effect::Virtual)), !retained, "{source}");
+    if retained {
+        assert!(matches!(call, Some(Effect::Direct(_) | Effect::Callee(_))), "{source}");
+    }
+    let reads_six = program.function(0).instructions().zip(&root.before).any(|(ins, row)| {
+        ins.op() == quench_runtime::bytecode::Op::GetField
+            && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
+    });
+    assert_eq!(reads_six, !retained, "{source}");
 }
