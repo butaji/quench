@@ -2,7 +2,7 @@
 """The benchmark and AOT tools' shared core: the clean run environment, the stock and K-run programs of the V8 v7
 suite, the peak-RSS launcher, the image compile with its refusal reading, and callgrind runs of a program at fixed env.
 Driver scripts import it from here (tools/lib is on their sys.path)."""
-import json, os, shutil, tempfile
+import hashlib, json, os, shutil, tempfile
 from collections import namedtuple
 
 import callgrind
@@ -16,6 +16,41 @@ CLEAN_ENV_UNSET = ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in CLEAN_ENV_UNSET}
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 Profile = namedtuple("Profile", "collected cg")
+
+
+class BenchmarkImage:
+    """Identify a benchmark executable and detect replacement between runs."""
+
+    def __init__(self, path):
+        self.path = os.path.realpath(path)
+        with open(self.path, "rb") as binary:
+            self.identity = self._identity(os.fstat(binary.fileno()))
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+                digest.update(chunk)
+            self.sha256 = digest.hexdigest()
+        self.check()
+
+    def require_combined_cli(self):
+        # Use the same unscored GCD in each guest, outside the measured cache.
+        corpus = os.path.join(ROOT, "tools", "layout-corpus")
+        with tempfile.TemporaryDirectory() as cache:
+            env = dict(CLEAN_ENV, XDG_CACHE_HOME=cache)
+            for guest, script in (("Lua", "embedding/gcd.lua"), ("JS", "embedding/gcd.js"),
+                                  ("Wasm", "rt-wasm.js")):
+                result = run([self.path, os.path.join(corpus, script), "462", "1071"], env=env, timeout=30)
+                if result.status or result.out.strip() != "21":
+                    raise ValueError(f"{self.path} failed the combined quench CLI check for {guest}: "
+                                     f"{(result.err or result.out)[:180]}")
+        self.check()
+
+    @staticmethod
+    def _identity(stat):
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+    def check(self):
+        if self._identity(os.stat(self.path)) != self.identity:
+            raise ValueError(f"quench executable changed during measurement: {self.path}")
 
 
 def fresh_copy(image, work):

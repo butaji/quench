@@ -10,7 +10,7 @@ from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV
+from board import CLEAN_ENV, BenchmarkImage
 from proc import launcher, run
 from tiers import modes
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
@@ -443,7 +443,10 @@ def main():
     if a.suite == "primitives" and a.iterations != 1:
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
-    a.quench = os.path.abspath(a.quench)
+    cli = BenchmarkImage(a.quench) if a.quench_mode == "default" else None
+    if cli:
+        cli.require_combined_cli()
+    a.quench = cli.path if cli else os.path.abspath(a.quench)
     if a.trace_core:
         if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
             ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
@@ -478,10 +481,14 @@ def main():
     uname = os.uname()
     header = (f"Quench `{a.quench}` (checkout {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
+    if cli:
+        header += f"\nCLI SHA-256 `{cli.sha256}`"
     print(header, flush=True)
     exported = {}
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp, exported)
     (startup_line, startup_ok), startup_res = run_startup(a, suite, hello)
+    if cli:
+        cli.check()
     print(startup_line, flush=True)
     table = board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok)
     print("\n".join(table), flush=True)
