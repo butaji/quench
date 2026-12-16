@@ -437,7 +437,7 @@ impl Vm {
                 OptionValue::Undef => Value::UNDEFINED,
                 OptionValue::Absent => continue,
             };
-            self.set_hidden_value(object, key, value)?;
+            self.set_hidden_value(object, *key, value)?;
         }
         Ok(object)
     }

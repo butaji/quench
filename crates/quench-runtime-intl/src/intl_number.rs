@@ -152,7 +152,7 @@ pub(crate) fn intl_slot_string(
 
 /// A key the Intl object helpers read and write: a hidden slot, whose atom is cached per VM, or a
 /// property name, which is interned as it is written.
-pub(crate) trait SlotName: Copy {
+pub trait SlotName: Copy {
     fn intern(self, vm: &mut Vm) -> Atom;
     fn find(self, vm: &Vm) -> Option<Atom>;
 }

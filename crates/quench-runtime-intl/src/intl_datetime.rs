@@ -1,6 +1,7 @@
 use crate::intl_prelude::*;
 use quench_runtime::vm::collections::Brand;
 use crate::dispatch::DateLocaleNative;
+use crate::intl_number::SlotName;
 
 mod fields;
 mod format;
@@ -216,13 +217,13 @@ impl Vm {
         self.date_time_option(options, name).is_some()
     }
 
-    fn date_time_option(&self, options: Value, name: &str) -> Option<Value> {
-        self.lookup_atom(name)
+    fn date_time_option(&self, options: Value, name: impl SlotName) -> Option<Value> {
+        name.find(self)
             .and_then(|atom| self.own_property(options, atom))
     }
 
-    fn date_time_slot(&self, object: Value, name: &str) -> Option<Value> {
-        self.lookup_atom(name)
+    fn date_time_slot(&self, object: Value, name: impl SlotName) -> Option<Value> {
+        name.find(self)
             .and_then(|atom| self.own_property(object, atom))
     }
 

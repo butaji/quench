@@ -76,7 +76,7 @@ impl Vm {
         style: NumberStyle,
         compact: bool,
     ) -> Vec<(&'static str, OptionValue)> {
-        let number = |vm: &Self, slot: &str, fallback: f64| {
+        let number = |vm: &Self, slot: HiddenSlot, fallback: f64| {
             vm.hidden_value(this, slot)
                 .and_then(Value::as_number)
                 .unwrap_or(fallback)
