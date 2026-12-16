@@ -23,19 +23,45 @@ pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> quench_runtime::
     }
 }
 
+/// Snapshot methods for a state written field by field. Each `quiescent` clause must hold at
+/// the snapshot point, checked in order, each with its own error text. Each `snapped` field is
+/// written, and restored, by its `Snap`, in order; each `cleared` field is emptied on restore.
+/// Any other field is the restoring process's own; `field: _` names a field the snapshot skips.
+macro_rules! snap_fields {
+    (
+        $ty:ty { $($(#[$field_attr:meta])* $field:ident $(: $skipped:tt)?),* $(,)? }
+        $($(#[$clause_attr:meta])* quiescent($quiescent:expr, $what:literal))*
+        $(snapped($($snapped:ident),* $(,)?))?
+        $(cleared($($cleared:ident),* $(,)?))?
+    ) => {
+        impl $ty {
+            pub(crate) fn write_snapshot(
+                &self,
+                _writer: &mut quench_runtime::snapshot::Writer<'_>,
+            ) -> quench_runtime::snapshot::SnapshotResult<()> {
+                let Self { $($(#[$field_attr])* $field $(: $skipped)?),* } = self;
+                $($(#[$clause_attr])* $crate::host::startup_snapshot::require_quiescent($quiescent, $what)?;)*
+                $($(quench_runtime::snapshot::Snap::snap($snapped, _writer)?;)*)?
+                Ok(())
+            }
+            pub(crate) fn read_snapshot(
+                &mut self,
+                _reader: &mut quench_runtime::snapshot::Reader<'_>,
+            ) -> quench_runtime::snapshot::SnapshotResult<()> {
+                $($(self.$cleared.clear();)*)?
+                $($(self.$snapped = quench_runtime::snapshot::Snap::unsnap(_reader)?;)*)?
+                Ok(())
+            }
+        }
+    };
+}
+pub(crate) use snap_fields;
+
 /// Snapshot methods for a state each of whose fields must be empty at the snapshot point:
 /// the snapshot writes nothing for it, and a restored process keeps its own, fresh one.
 macro_rules! snap_empty {
     ($ty:ty { $($field:ident),* $(,)? } $what:literal) => {
-        impl $ty {
-            pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
-                let Self { $($field),* } = self;
-                $crate::host::startup_snapshot::require_quiescent(true $(&& $field.is_empty())*, $what)
-            }
-            pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
-                Ok(())
-            }
-        }
+        $crate::host::startup_snapshot::snap_fields!($ty { $($field),* } quiescent(true $(&& $field.is_empty())*, $what));
     };
 }
 pub(crate) use snap_empty;
@@ -56,27 +82,6 @@ macro_rules! snap_state {
     };
 }
 pub(crate) use snap_state;
-
-/// Snapshot methods for a state written field by field: `quiescent` must hold at the snapshot
-/// point, and each `snapped` field is written, and restored, by its `Snap`, in order. The
-/// other fields are the restoring process's own.
-macro_rules! snap_fields {
-    ($ty:ty { $($field:ident),* $(,)? } quiescent($quiescent:expr, $what:literal) snapped($($snapped:ident),* $(,)?)) => {
-        impl $ty {
-            pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
-                let Self { $($field),* } = self;
-                $crate::host::startup_snapshot::require_quiescent($quiescent, $what)?;
-                $(quench_runtime::snapshot::Snap::snap($snapped, writer)?;)*
-                Ok(())
-            }
-            pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
-                $(self.$snapped = quench_runtime::snapshot::Snap::unsnap(reader)?;)*
-                Ok(())
-            }
-        }
-    };
-}
-pub(crate) use snap_fields;
 
 /// Environment variables that give the process a channel of its own (an IPC descriptor): a
 /// native image's bootstrap is built and restored without them.
