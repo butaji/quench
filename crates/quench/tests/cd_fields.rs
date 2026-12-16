@@ -1851,7 +1851,7 @@ fn check_index_forwarding(js: &str, lua: &str, mutations: &[(&str, &str, bool)])
             if from != to { assert_ne!(source, changed, "mutation {from} -> {to}"); }
             changed
         };
-        let lua_field = |text: &str| text.replace("this", "self").replace("last_idx: ", "last_idx = ");
+        let lua_field = |text: &str| text.replace("this", "self").replace("last_idx: ", "last_idx = ").replace("n: ", "n = ");
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
         let lua = mutate(lua, &lua_field(from), &lua_field(to));
@@ -1952,4 +1952,29 @@ fn vector_index_guard_across_depths() {
     let wasm = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.wat");
     let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
     across_depths(|cap| check_reduction(cap, "vector_index_guard", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_nested_guard_projection_requires_nested_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("n: 18000", "n: 17999", false),
+        ("n: 18000", "n: 18001", true),
+        ("advance(i)", "advance(n)", false),
+        ("this.last_idx > this.storage.n", "this.last_idx >= this.storage.n", false),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("this.last_idx > this.storage.n", "this.first_idx > 0", false),
+    ]);
+}
+
+#[test]
+fn vector_nested_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_nested_guard", js, lua, wasm, &cases));
 }

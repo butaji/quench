@@ -384,3 +384,23 @@ fn guarded_index_must_read_the_updated_cell() {
     assert_ne!(source, other);
     compile("index-guard-other-cell", &other, false);
 }
+
+#[test]
+fn nested_guard_requires_an_invariant_word() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_nested_guard.wat");
+    let image = compile("nested-guard", source, true);
+    for n in [0, 1, 255, 256, 17999, 18000, 18001, 65515] {
+        check(&image, n, Some(if n <= 18000 { n & 255 } else { 0 }));
+    }
+    check(&image, 65516, None);
+    let short = source.replace("i32.const 18000", "i32.const 7");
+    let short_image = compile("nested-short", &short, true);
+    check(&short_image, 7, Some(7));
+    check(&short_image, 8, Some(0));
+    for (name, offset) in [("index", 8), ("overlap", 7), ("bytes", 16), ("outside", 65536)] {
+        let changed = source.replace("(i32.load (local.get $this))",
+            &format!("(i32.load offset={offset} (local.get $this))"));
+        assert_ne!(source, changed);
+        compile(&format!("nested-{name}"), &changed, false);
+    }
+}

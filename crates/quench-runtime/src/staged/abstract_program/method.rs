@@ -200,16 +200,26 @@ impl InitialRead {
     }
 }
 
+pub(in crate::staged) struct GuardedStore {
+    pub(in crate::staged) update: usize,
+    pub(in crate::staged) bound: Option<(usize, Slot)>,
+}
+
 impl Calls {
     /// Establish independence before either branch has been visited.
     /// Only an own index read, an immediate return, or one private child
     /// store followed by the common recurrence can occur on a visit.
     pub(in crate::staged) fn guarded_store(
         &self, stage: &mut Abstract, code: &[WideInstruction], row: &Snapshot,
-        stored: &[Stored], context: DecodeContext<'_>,
-    ) -> Option<usize> {
+        stored: &[Stored], set: &crate::staged::program_set::ProgramSet<'_>, source: u32,
+    ) -> Option<GuardedStore> {
         use crate::staged::{Comparison, Operation};
-        let [guard, test, ..] = code else { return None };
+        let guard = *code.first()?;
+        if guard.op() != Op::GetField { return None }
+        let context = set.context(source);
+        let branch = code.iter().take(4).position(|ins| ins.op() != Op::GetField)?;
+        let test = code[branch];
+        if test.op() != Op::JumpBinaryFalse { return None }
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let producer = stored.iter().find_map(|fact| match *fact {
@@ -218,12 +228,11 @@ impl Calls {
         })?;
         let FieldLookup::Atom { base: owner, .. } = guard.field_lookup()? else { return None };
         let Operation::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
-            Operation::<(), ()>::decode(*test, context)? else { return None };
-        if test.op() != Op::JumpBinaryFalse || left.register_index()? != dst
+            Operation::<(), ()>::decode(test, context)? else { return None };
+        if left.register_index()? != dst
             || dst.index() <= usize::from(stage.bare.is_some()) { return None }
-        context.constant(usize::from(right.constant_index()?))?.immediate()?.as_int()?;
         let start = test.jump_target() as usize;
-        match code.get(2..start)? {
+        match code.get(branch + 1..start)? {
             [ret] if ret.op() == Op::Return => {}
             [load, ret] if load.op() == Op::LoadConst && ret.op() == Op::Return => {}
             _ => return None,
@@ -240,9 +249,45 @@ impl Calls {
         Store::own_literal(stage, site, field)?;
         stage.watch(super::readers::Location::InitialFields(producer));
         let fresh = self.fresh[producer as usize].as_ref()?;
-        let child = views::single(stage, fresh.field(stage, site, field)?)?;
+        let storage = fresh.field(stage, site, field)?;
+        let child = views::single(stage, storage)?;
         stage.plain_indexed_literal(child)?;
-        (child != site).then_some(start + 3)
+        if child == site { return None }
+        // Normalize a fused field site and two separate reads to the
+        // same own property of the child receiving the indexed writes.
+        let reads = &code[1..branch];
+        let bound = if let Some(last) = reads.last() {
+            let program = set.function(source).0;
+            if set.programs().count() != 1 || right.register_index()? != last.register_a()
+                || reads.iter().any(|r| r.register_a() == dst
+                    || r.register_a().index() <= usize::from(stage.bare.is_some())) { return None }
+            let key = match reads {
+                [nested] => {
+                    let FieldLookup::Site(i) = nested.field_lookup()? else { return None };
+                    let path = program.field_sites.get(i)?;
+                    if path.base != owner || path.first.0 != field || path.sink.is_some() { return None }
+                    path.second?.0
+                }
+                [outer, inner] => {
+                    let FieldLookup::Atom { base, atom, .. } = outer.field_lookup()? else { return None };
+                    if base != owner || atom != field { return None }
+                    let FieldLookup::Atom { base, atom, .. } = inner.field_lookup()? else { return None };
+                    if base.register_index()? != outer.register_a() { return None }
+                    atom
+                }
+                _ => return None,
+            };
+            // A JS integer property can alias the indexed write.
+            if program.atoms.get(key.index())?.parse::<i32>().is_ok() { return None }
+            leaf::own(stage, storage, key)?;
+            let value = stage.read_field(storage, key, &[]);
+            super::fresh::exact_int(value)?;
+            Some((branch - 1, value))
+        } else {
+            context.constant(usize::from(right.constant_index()?))?.immediate()?.as_int()?;
+            None
+        };
+        Some(GuardedStore { update: start + 3, bound })
     }
 
     pub(in crate::staged) fn counted_seed(

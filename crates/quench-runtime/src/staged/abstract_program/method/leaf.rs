@@ -3,7 +3,7 @@
 use super::{Abstract, Access, Atom, Effect, FieldBase, FieldLookup, Slot, Snapshot, Store, Stored, views};
 use crate::staged::program_set::ProgramSet;
 
-fn own(stage: &Abstract, base: Slot, atom: Atom) -> Option<()> {
+pub(super) fn own(stage: &Abstract, base: Slot, atom: Atom) -> Option<()> {
     let site = views::single(stage, base)?;
     stage.plain_indexed_literal(site)?;
     (stage.literal_keys(site)?.contains(&atom) && stage.data_field(site, atom)).then_some(())
