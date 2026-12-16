@@ -1,4 +1,5 @@
 use super::{Imm32, Reloc, Stencil, class, trailing_jump};
+use quench_stack::lazy::{Compute, Fresh, SharedLazy};
 
 /// One CPU variant's stencils, and what `build.rs` counted over them (`build/checks.rs`).
 #[doc(hidden)]
@@ -52,11 +53,13 @@ thread_local! {
 /// Whether stencils come from the x86-64-v3 library: the ahead compile's target's choice
 /// (`with_library`), else this CPU's, probed once at first use.
 pub(crate) fn uses_v3() -> bool {
-    static HOST_V3: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     TARGET_V3
         .get()
-        .unwrap_or_else(|| *HOST_V3.get_or_init(super::runs_x86_64_v3))
+        .unwrap_or_else(|| *HOST_V3.get(()))
 }
+
+/// This CPU's x86-64-v3 support, probed once at first use.
+static HOST_V3: SharedLazy<Compute<bool>> = SharedLazy::computed(super::runs_x86_64_v3);
 
 /// The library stencils come from (`uses_v3`).
 fn library() -> &'static RawLibrary {
@@ -159,7 +162,7 @@ pub fn stencil(name: &str) -> Option<Stencil> {
 /// Stencils memoized by library (`uses_v3`) and key (`memoized`): each is built once and leaked, so it
 /// lives for the life of the process.
 pub type Memo<K> =
-    std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>;
+    SharedLazy<Fresh<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>>;
 
 /// The stencil memoized under `key` in `memo`, built by `build` on the key's first use; a build that
 /// fails is an error, and the next use builds again.
@@ -169,10 +172,7 @@ pub fn memoized<K: std::hash::Hash + Eq + Copy>(
     build: impl FnOnce() -> Result<Stencil, String>,
 ) -> Result<&'static Stencil, String> {
     let key = (uses_v3(), key);
-    let mut table = memo
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|e| e.to_string())?;
+    let mut table = memo.get(()).lock().map_err(|e| e.to_string())?;
     if let Some(&found) = table.get(&key) {
         return Ok(found);
     }

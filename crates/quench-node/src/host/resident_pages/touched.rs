@@ -6,16 +6,24 @@ use super::segments::{loaded_segments, ReleasedSegment};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::*;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use quench_stack::lazy::{Compute, SharedLazy};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 /// One registration per process. Keeping the descriptor alive preserves the
 /// kernel's registrations. A failed probe is cached too.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static REGISTRATION: std::sync::OnceLock<Option<OwnedFd>> = std::sync::OnceLock::new();
+static REGISTRATION: SharedLazy<Compute<Option<OwnedFd>>> = SharedLazy::computed(|| {
+    let fd = open_touched_pages_only()?;
+    for (start, end) in loaded_segments(ReleasedSegment::Registered) {
+        register(&fd, start, end - start);
+    }
+    Some(fd)
+});
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn registration() -> Option<&'static OwnedFd> {
-    REGISTRATION.get()?.as_ref()
+    REGISTRATION.peek()?.as_ref()
 }
 
 /// Faults on the read-only file mappings map only the touched page. A read fault on a file
@@ -28,13 +36,7 @@ pub(super) fn registration() -> Option<&'static OwnedFd> {
 /// without the feature the mappings keep fault-around.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn map_touched_pages_only() {
-    REGISTRATION.get_or_init(|| {
-        let fd = open_touched_pages_only()?;
-        for (start, end) in loaded_segments(ReleasedSegment::Registered) {
-            register(&fd, start, end - start);
-        }
-        Some(fd)
-    });
+    REGISTRATION.prefetch(());
 }
 
 /// Opens a descriptor only if the kernel supports asynchronous write protection.

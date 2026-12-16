@@ -4,7 +4,7 @@
 //! guarded compiled backend is retained for supported patterns, with the
 //! repository-owned matcher as the complete semantic fallback.
 
-use std::{cell::OnceCell, ops::Range};
+use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
@@ -170,7 +170,10 @@ pub use backtrack::Assertion;
 // The projection seal, which the rows' stages name as `crate::projection` in every build that mounts them.
 use backtrack::{FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
 
-use quench_stack::projection;
+use quench_stack::{
+    lazy::{Block, Lazy},
+    projection,
+};
 
 mod canonical;
 
@@ -179,7 +182,7 @@ use canonical::{canonical, ASCII_MAX};
 pub struct Regex {
     /// The complete matcher's program, lowered when it first runs. A pattern the byte
     /// backend serves matches ASCII subjects without it, so it may never be needed.
-    complete: OnceCell<CompleteMatcher>,
+    complete: Lazy<CompleteMatcherBlock>,
     /// The normalized source `complete` and its tree lower from.
     source: Box<str>,
     flags: RegExpFlags,
@@ -210,7 +213,7 @@ struct CompleteMatcher {
     /// unit lies past UTF-16, where it occurs in no code-unit text. Built by the first such
     /// search (`CompleteMatcher::required_wide`): most programs search only ASCII subjects,
     /// and a finder is several hundred bytes (110 of V8-v7 RegExp's 237 patterns had one).
-    required_wide: OnceCell<Option<LiteralFinder>>,
+    required_wide: Lazy<WideLiteralFinder>,
     /// The finder of a pattern that is its literal alone (`range_search::literal_run`).
     literal_run: range_search::LiteralRun,
     /// The fewest code points any match consumes (`min_length`). A code point is at least
@@ -220,6 +223,19 @@ struct CompleteMatcher {
     /// no assertion, lookaround or backreference on it. A search from any position then
     /// succeeds at that position (`Regex::matches_at_every_start`).
     empty_everywhere: bool,
+}
+
+struct WideLiteralFinder;
+
+impl Block for WideLiteralFinder {
+    type Source = ();
+    type Ready = Option<LiteralFinder>;
+    type Ctx<'c> = &'c [u32];
+    type Error = std::convert::Infallible;
+
+    fn materialize((): &(), required: &[u32]) -> Result<Self::Ready, Self::Error> {
+        Ok(code_unit_bytes(required).map(|bytes| literal_finder(&bytes)))
+    }
 }
 
 /// A searcher for a literal byte run. The searcher is several hundred bytes, so it is boxed:
@@ -241,11 +257,7 @@ impl CompleteMatcher {
 
     /// `required_wide`, built on first use.
     fn required_wide(&self) -> Option<&LiteralFinder> {
-        self.required_wide
-            .get_or_init(|| {
-                code_unit_bytes(&self.required_literal).map(|bytes| literal_finder(&bytes))
-            })
-            .as_ref()
+        self.required_wide.get(&self.required_literal).as_ref()
     }
 
     /// Lowers a parsed pattern whose capture names are `names`.
@@ -276,11 +288,32 @@ impl CompleteMatcher {
             backtracking,
             bounds,
             required_bytes,
-            required_wide: OnceCell::new(),
+            required_wide: Lazy::default(),
             literal_run,
             min_length,
             empty_everywhere,
         }
+    }
+}
+
+struct CompleteMatcherBlock;
+
+impl Block for CompleteMatcherBlock {
+    type Source = ();
+    type Ready = CompleteMatcher;
+    type Ctx<'c> = (&'c str, &'c [String], RegExpFlags);
+    type Error = std::convert::Infallible;
+
+    fn materialize(
+        (): &(),
+        (source, names, flags): (&str, &[String], RegExpFlags),
+    ) -> Result<CompleteMatcher, Self::Error> {
+        let allocator = Allocator::default();
+        let flags_text = flags.to_source_string();
+        let parsed = LiteralParser::new(&allocator, source, Some(&flags_text), Options::default())
+            .parse()
+            .expect("a constructed pattern parses again");
+        Ok(CompleteMatcher::lower(&parsed, source, names, flags))
     }
 }
 

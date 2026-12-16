@@ -120,7 +120,6 @@ pub mod compiled_prelude {
     pub use quench_runtime::vm::well_known_symbols::{WellKnownSymbol, WellKnownSymbols};
     pub use quench_runtime::vm::wtf16::JsString;
     pub use rustc_hash::{FxHashMap, FxHashSet};
-    pub use std::cell::OnceCell;
     pub use std::hash::{Hash, Hasher};
     pub use std::rc::Rc;
 }

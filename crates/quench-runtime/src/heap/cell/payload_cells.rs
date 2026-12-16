@@ -1,6 +1,7 @@
 //! Payloads of cells that box their fields: dates, regular expressions and symbols.
 
 use super::*;
+use quench_stack::lazy::Lazy;
 use crate::staged::string_layout::{KIND_LATIN1, NO_RUN, StringText};
 
 /// A PlainDateTime's ISO year, month and day with its hour-through-nanosecond fields, boxed
@@ -36,12 +37,15 @@ pub(crate) struct RegExpMeta {
 /// create, which a run seldom executes; compiling them all was 5% of restoring the preloaded
 /// startup snapshot (x86_64, 2026-10-22).
 #[derive(Clone, Default)]
-pub(crate) struct RegExpMatcher(pub(crate) std::cell::OnceCell<Rc<quench_regexp::Regex>>);
+pub(crate) struct RegExpMatcher(pub(crate) Lazy<CompiledMatcher>);
+
+/// A RegExp's matcher, compiled from its record's source and flags on first use (`Vm::regexp_matcher`).
+pub(crate) struct CompiledMatcher;
 
 impl RegExpMatcher {
     #[inline]
     pub(crate) fn compiled(matcher: Rc<quench_regexp::Regex>) -> Self {
-        Self(std::cell::OnceCell::from(matcher))
+        Self(Lazy::ready(matcher))
     }
 }
 

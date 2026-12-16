@@ -323,16 +323,16 @@ fn read_plain_locals(
     input: &mut BinaryReader<'_>,
     packed: bool,
     locals: u16,
-) -> Result<std::cell::OnceCell<crate::heap::ThinBoxSlice<u64>>, String> {
+) -> Result<crate::bytecode::function::PlainLocals, String> {
     if packed {
-        return Ok(std::cell::OnceCell::new());
+        return Ok(Default::default());
     }
     let bytes = (0..usize::from(locals).div_ceil(u8::BITS as usize))
         .map(|_| input.u8())
         .collect::<Result<Vec<_>, _>>()?;
     let words: crate::heap::ThinBoxSlice<u64> =
         crate::bitset::words_from_le_bytes(usize::from(locals), &bytes).into();
-    Ok(std::cell::OnceCell::from(words))
+    Ok(quench_stack::lazy::Lazy::ready(words))
 }
 
 /// The rare fields of a function record: its declared parameters, its global declarations, and
@@ -431,7 +431,7 @@ fn assemble(
     frame: Frame,
     mut scope: Scope,
     body: Body,
-    plain_locals: std::cell::OnceCell<crate::heap::ThinBoxSlice<u64>>,
+    plain_locals: crate::bytecode::function::PlainLocals,
 ) -> crate::bytecode::Function {
     let identity = function_identity(head, signature.instance_initializer, &mut scope);
     let identity = function_signature(identity, signature);

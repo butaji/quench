@@ -158,7 +158,7 @@ impl Emitter<'_, '_> {
             .plan
             .result
             .map(|ty| Kind::of(ty).expect("planned").lane());
-        if let Some(block) = self.body.termination_block {
+        if let Some(block) = self.body.termination_block.peek().copied() {
             self.body.core.builder.switch_to_block(block);
             emitted_words::exit_with_status(self.machine(), TERMINATED_STATUS, result);
         }

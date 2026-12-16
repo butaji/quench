@@ -1,6 +1,8 @@
 //! The residual program’s queries: root masks, source positions, binary encodings, and snapshots.
 
 use super::*;
+use quench_stack::lazy::Block;
+use std::convert::Infallible;
 
 impl ResidualProgram {
     /// Compiles every released record again. // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Remove this recompile pass; released records load from their stored header and are not compiled again in validation.
@@ -73,19 +75,7 @@ impl ResidualProgram {
         if !function.register_roots.covered {
             return None;
         }
-        let masks = function.caches().register_masks.get_or_init(|| {
-            // The masks the lowering or the entry bound's derivation solved, when kept, else a solve.
-            let masks = function.register_roots.take_solved().unwrap_or_else(|| {
-                crate::compile::liveness::RegisterMasks::of(
-                    function,
-                    self,
-                    &self.field_sites,
-                    &self.superinstructions,
-                )
-                .expect("a covered function's liveness is derivable")
-            });
-            std::rc::Rc::new(masks)
-        });
+        let masks = function.caches().register_masks.get((function, self));
         Some(masks)
     }
 
@@ -299,5 +289,30 @@ impl ResidualProgram {
         text: SourceText,
     ) -> Result<Self, String> {
         binary::decode_compact_program(bytes, intern, text)
+    }
+}
+
+/// A covered function's live register masks: the lowering's solve when it kept one, else a fresh
+/// solve (`ResidualProgram::shared_register_root_masks`).
+pub(crate) struct LiveRegisterMasks;
+
+impl Block for LiveRegisterMasks {
+    type Source = ();
+    type Ready = std::rc::Rc<crate::compile::liveness::RegisterMasks>;
+    type Ctx<'c> = (&'c Function, &'c ResidualProgram);
+    type Error = Infallible;
+
+    fn materialize((): &(), (function, program): Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        // The masks the lowering or the entry bound's derivation solved, when kept, else a solve.
+        let masks = function.register_roots.take_solved().unwrap_or_else(|| {
+            crate::compile::liveness::RegisterMasks::of(
+                function,
+                program,
+                &program.field_sites,
+                &program.superinstructions,
+            )
+            .expect("a covered function's liveness is derivable")
+        });
+        Ok(std::rc::Rc::new(masks))
     }
 }
