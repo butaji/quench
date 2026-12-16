@@ -1,6 +1,6 @@
 //! A program's residual: its decoded form, or a restored snapshot's encoding.
 use crate::bytecode::ResidualProgram;
-use quench_stack::lazy::{Block, Lazy};
+use quench_stack::lazy::{Block, Lazy, Owned};
 use std::convert::Infallible;
 use std::rc::Rc;
 
@@ -24,13 +24,13 @@ pub(super) struct EncodedResidual {
 struct DecodedResidual;
 
 impl Block for DecodedResidual {
-    type Source = EncodedResidual;
+    type Source = Owned<EncodedResidual>;
     type Ready = Rc<ResidualProgram>;
     type Ctx<'c> = crate::bytecode::CacheSiteCounts;
     type Error = Infallible;
 
     fn materialize(
-        encoded: &EncodedResidual,
+        encoded: &Owned<EncodedResidual>,
         sites: crate::bytecode::CacheSiteCounts,
     ) -> Result<Rc<ResidualProgram>, Infallible> {
         let program = ResidualProgram::decode_snapshot(
@@ -67,7 +67,7 @@ impl Residual {
     ) -> Self {
         Self {
             sites,
-            decoded: Lazy::new(encoded),
+            decoded: Lazy::new(Owned::new(encoded)),
         }
     }
 

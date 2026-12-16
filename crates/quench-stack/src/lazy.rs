@@ -7,10 +7,15 @@
 //!
 //! `Lazy` is the single-thread cell (state per VM, program or function); `SharedLazy` is the
 //! process-wide one (`static`s), which runs `materialize` once and keeps its result, error included.
+//! A block the guest can observe keeps its state where its context does (`Holds`, a heap slot
+//! the collector traces) and is demanded through `demand_held`.
 
 use std::cell::UnsafeCell;
 use std::convert::Infallible;
 use std::sync::OnceLock;
+
+mod source;
+pub use source::{Owned, Snapshot};
 
 /// A block kind: what its source is, what it materializes into, and how.
 pub trait Block {
@@ -51,7 +56,10 @@ pub struct Lazy<B: Block> {
     state: UnsafeCell<State<B>>,
 }
 
-impl<B: Block> Lazy<B> {
+impl<B: Block> Lazy<B>
+where
+    B::Source: Snapshot,
+{
     /// A block that materializes from `source` on its first demand.
     pub const fn new(source: B::Source) -> Self {
         Self {
@@ -106,7 +114,7 @@ impl<B: Block> Lazy<B> {
     /// No reference from `peek`, `demand` or `demand_mut` into the block is live.
     pub unsafe fn release_shared(&self, source: B::Source) {
         // SAFETY: per the contract; the write drops the block the state held.
-        unsafe { *self.state.get() = State::Cold(source) };
+        drop(unsafe { self.state.get().replace(State::Cold(source)) });
     }
 
     /// The ready block for mutation, materializing it on first use.
@@ -127,18 +135,19 @@ impl<B: Block> Lazy<B> {
     #[inline(never)]
     fn materialize(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
         let state = self.state.get();
-        // SAFETY: the state is `Cold` (`demand` saw no `Ready`) and is only read while the block
-        // builds, so the source stays in place for a retry after a failure.
+        // SAFETY: snapshot cannot call user code. End the borrow before handing
+        // control to the block. No reference into the cell escapes to user code.
         let State::Cold(source) = (unsafe { &*state }) else {
             unreachable!("demand materializes only a cold block")
         };
         let mark = Materializing::enter(state.cast());
-        let built = B::materialize(source, ctx);
+        let source = source.snapshot();
+        let built = B::materialize(&source, ctx);
         drop(mark);
         let built = built?;
-        // SAFETY: the borrow of `source` ended with `materialize`, and no other demand of this
-        // block ran meanwhile (`Materializing` refuses one), so the write drops only the source.
-        unsafe { *state = State::Ready(built) };
+        // SAFETY: no outstanding source reference. Publish before dropping
+        // the old recipe, so a destructor also sees the ready value.
+        drop(unsafe { state.replace(State::Ready(built)) });
         let State::Ready(ready) = (unsafe { &*state }) else {
             unreachable!("just made ready")
         };
@@ -147,7 +156,7 @@ impl<B: Block> Lazy<B> {
 }
 
 /// The blocks this thread is materializing. A demand of one of them from inside its own
-/// `materialize` would replace the source that `materialize` still reads, so it panics instead.
+/// `materialize` creates a dependency cycle, so reject it before building again.
 /// Two block states keep `Lazy` one word for niche-carrying blocks, so the mark lives here.
 struct Materializing(*const ());
 
@@ -174,7 +183,10 @@ impl Drop for Materializing {
     }
 }
 
-impl<B: Block<Error = Infallible>> Lazy<B> {
+impl<B: Block<Error = Infallible>> Lazy<B>
+where
+    B::Source: Snapshot,
+{
     /// The ready block of an infallible block, materialized on first use.
     #[inline]
     pub fn get(&self, ctx: B::Ctx<'_>) -> &B::Ready {
@@ -185,7 +197,7 @@ impl<B: Block<Error = Infallible>> Lazy<B> {
 
 impl<B: Block> Default for Lazy<B>
 where
-    B::Source: Default,
+    B::Source: Default + Snapshot,
 {
     fn default() -> Self {
         Self::new(B::Source::default())
@@ -194,14 +206,13 @@ where
 
 impl<B: Block> Clone for Lazy<B>
 where
-    B::Source: Clone,
+    B::Source: Snapshot,
     B::Ready: Clone,
 {
     fn clone(&self) -> Self {
-        // SAFETY: no reference into the state is live across this read, and a clone is never
-        // taken while the block materializes.
+        // SAFETY: snapshot cannot reenter and a published ready value is stable.
         let state = match unsafe { &*self.state.get() } {
-            State::Cold(source) => State::Cold(source.clone()),
+            State::Cold(source) => State::Cold(source.snapshot()),
             State::Ready(ready) => State::Ready(ready.clone()),
         };
         Self {
@@ -212,6 +223,7 @@ where
 
 impl<B: Block> std::fmt::Debug for Lazy<B>
 where
+    B::Source: Snapshot,
     B::Ready: std::fmt::Debug,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -293,6 +305,31 @@ impl<C: ?Sized + 'static, T> SharedLazy<Derive<C, T>> {
     pub const fn derived(derive: fn(&C) -> T) -> Self {
         Self::new(derive)
     }
+}
+
+/// The store of a block whose state its context keeps rather than a `Lazy` cell: a guest-visible
+/// block (a realm builtin family, a host module's members) lives in the guest heap, which the
+/// collector traces and a snapshot saves, so its stage is a heap slot. The block kind, its
+/// source and `materialize` are the same `Block` as every other lazy block; only the cell differs.
+pub trait Holds<B: Block> {
+    fn phase(&self, source: &B::Source) -> Phase;
+    fn set_phase(&mut self, source: &B::Source, phase: Phase);
+    /// The context `materialize` runs in, borrowed from the store.
+    fn ctx(&mut self) -> B::Ctx<'_>;
+}
+
+/// `Lazy::demand` for a held block: a cold block builds once, and finishes `Ready` whether or not
+/// building succeeded (a guest initializer that failed half way is not run again, as
+/// `SharedLazy` keeps its error). A demand while it is `Materializing` (its own initializer
+/// reading a member) leaves it as it is: the guest observes the member still pending.
+pub fn demand_held<B: Block, H: Holds<B>>(store: &mut H, source: &B::Source) -> Result<(), B::Error> {
+    if store.phase(source) != Phase::Cold {
+        return Ok(());
+    }
+    store.set_phase(source, Phase::Materializing);
+    let built = B::materialize(source, store.ctx());
+    store.set_phase(source, Phase::Ready);
+    built.map(drop)
 }
 
 /// A process-wide block, materialized once by its first demand from any thread. Its result,
