@@ -2,8 +2,8 @@ use crate::intl_prelude::*;
 use crate::option_read::read_string_option;
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
-    DIFFERENCE_UNITS, DifferenceOptions, read_difference_increment, read_difference_rounding_mode,
-    strip_unit_plural,
+    DifferenceOptions, canonical_unit, read_difference_increment, read_difference_rounding_mode,
+    strip_unit_plural, unit_nanos, unit_rank,
 };
 use quench_temporal::{DifferenceDirection, RoundingMode};
 
@@ -196,14 +196,10 @@ impl Vm {
         let Some(value) = read_string_option(self, p, options, name)? else {
             return Ok(None);
         };
-        let value = strip_unit_plural(&value);
-        if allow_auto && value == "auto" {
+        if allow_auto && strip_unit_plural(&value) == "auto" {
             return Ok(Some("auto"));
         }
-        DIFFERENCE_UNITS
-            .iter()
-            .copied()
-            .find(|unit| *unit == value)
+        canonical_unit(&value)
             .map(Some)
             .ok_or_else(|| self.range_error(p, format!("Invalid {name}")))
     }
@@ -214,7 +210,7 @@ impl Vm {
         options: &DifferenceOptions,
         fields: &mut [f64; DURATION_RECORD_FIELDS],
     ) -> Result<(), JsError> {
-        let quantum = unit_nanos(options.smallest) * options.increment;
+        let quantum = unit_nanos(options.smallest).unwrap_or(1) * options.increment;
         let rounded =
             quench_temporal::round_temporal_nanoseconds(total, quantum, options.rounding_mode)
                 * quantum;
@@ -278,23 +274,6 @@ impl Default for DifferenceOptions {
             increment: 1,
             rounding_mode: RoundingMode::Trunc,
         }
-    }
-}
-
-fn unit_rank(unit: &str) -> usize {
-    DIFFERENCE_UNITS
-        .iter()
-        .position(|candidate| *candidate == unit)
-        .unwrap_or(usize::MAX)
-}
-
-fn unit_nanos(unit: &str) -> i128 {
-    match unit {
-        "day" => NANOS_PER_DAY,
-        "hour" | "minute" | "second" | "millisecond" | "microsecond" | "nanosecond" => {
-            TIME_UNIT_NANOSECOND_SCALES[unit_rank(unit) - unit_rank("hour")]
-        }
-        _ => 1,
     }
 }
 

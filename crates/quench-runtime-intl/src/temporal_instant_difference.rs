@@ -1,25 +1,10 @@
 use crate::intl_prelude::*;
-use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
-use quench_temporal::RoundingMode;
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values};
+use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
 
-use quench_runtime::units::{
-    NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND,
-    NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
-};
-const UNITS: [(&str, i128, usize); 6] = [
-    ("hour", NANOSECONDS_PER_HOUR, 4),
-    ("minute", NANOSECONDS_PER_MINUTE, 5),
-    ("second", NANOSECONDS_PER_SECOND, 6),
-    ("millisecond", NANOSECONDS_PER_MILLISECOND, 7),
-    ("microsecond", NANOSECONDS_PER_MICROSECOND, 8),
-    ("nanosecond", 1, 9),
-];
 const DEFAULT_SMALLEST_UNIT: &str = "nanosecond";
 const DEFAULT_LARGEST_UNIT: &str = "second";
 pub(crate) const TEMPORAL_DURATION_FIELDS: usize = 10;
-const MAX_HOUR_INCREMENT: i128 = 24;
-const MAX_MINUTE_OR_SECOND_INCREMENT: i128 = 60;
-const MAX_SUBSECOND_INCREMENT: i128 = 1_000;
 
 pub(super) fn since(vm: &mut Vm, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
     difference(vm, p, this, args, |left, right| left - right)
@@ -64,8 +49,8 @@ fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f6
         }
     });
     (
-        strip_unit_plural(&smallest).into(),
-        strip_unit_plural(&largest).into(),
+        smallest,
+        largest,
         options
             .increment
             .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc),
@@ -73,63 +58,48 @@ fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f6
     )
 }
 
-fn unit(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    value: &str,
-) -> Result<(&'static str, i128, usize), JsError> {
-    UNITS
-        .iter()
-        .find(|(name, _, _)| *name == value)
-        .copied()
+/// A time unit from an hour down to a nanosecond, with its length and largest rounding increment.
+fn unit(vm: &mut Vm, p: &ResidualProgram, value: &str) -> Result<(TemporalUnit, i128, i128), JsError> {
+    TemporalUnit::from_spelling(value)
+        .filter(|unit| *unit >= TemporalUnit::Hour)
+        .and_then(|unit| Some((unit, unit.nanoseconds()?, unit.increment_limit()?)))
         .ok_or_else(|| vm.range_error(p, "Invalid time unit".into()))
 }
 
 fn validate_units(
     vm: &mut Vm,
     p: &ResidualProgram,
-    smallest: (&str, i128, usize),
-    largest: (&str, i128, usize),
+    smallest: (TemporalUnit, i128, i128),
+    largest: (TemporalUnit, i128, i128),
     increment: f64,
 ) -> Result<(), JsError> {
-    let maximum = increment_limit(smallest.0);
+    let maximum = smallest.2;
     if !increment.is_finite() || increment < 1.0 || increment as i128 >= maximum {
         return Err(vm.range_error(p, "Invalid roundingIncrement".into()));
     }
     if maximum % increment as i128 != 0 {
         return Err(vm.range_error(p, "Invalid roundingIncrement".into()));
     }
-    if largest.1 < smallest.1 {
+    if largest.0 > smallest.0 {
         return Err(vm.range_error(p, "Invalid unit relationship".into()));
     }
     Ok(())
 }
 
-fn increment_limit(unit: &str) -> i128 {
-    match unit {
-        "hour" => MAX_HOUR_INCREMENT,
-        "minute" | "second" => MAX_MINUTE_OR_SECOND_INCREMENT,
-        "millisecond" | "microsecond" | "nanosecond" => MAX_SUBSECOND_INCREMENT,
-        _ => 0,
-    }
-}
-
 fn decompose(
     mut delta: i128,
-    smallest: (&str, i128, usize),
-    largest: (&str, i128, usize),
+    smallest: (TemporalUnit, i128, i128),
+    largest: (TemporalUnit, i128, i128),
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
     let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-    for (_, scale, index) in UNITS
+    for (unit, scale) in TemporalUnit::VARIANTS
         .iter()
         .copied()
-        .filter(|unit| unit.1 <= largest.1 && unit.1 >= smallest.1)
+        .filter_map(|unit| Some((unit, unit.nanoseconds()?)))
+        .filter(|(unit, _)| (largest.0..=smallest.0).contains(unit))
     {
-        fields[index] = (delta / scale) as f64;
+        fields[unit as usize] = (delta / scale) as f64;
         delta %= scale;
-        if scale == smallest.1 {
-            break;
-        }
     }
     fields
 }

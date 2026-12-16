@@ -273,8 +273,11 @@ impl Vm {
         {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
-        if let Some(index) = smallest.filter(|index| *index >= DURATION_HOURS_FIELD) {
-            let maximum = DURATION_ROUNDING_INCREMENT_LIMITS[index - DURATION_HOURS_FIELD];
+        if let Some(maximum) = smallest
+            .filter(|index| *index >= DURATION_HOURS_FIELD)
+            .and_then(|index| TemporalUnit::VARIANTS.get(index)?.increment_limit())
+        {
+            let maximum = maximum as f64;
             if increment >= maximum || maximum % increment != 0.0 {
                 return Err(self.range_error(p, "Invalid roundingIncrement".into()));
             }

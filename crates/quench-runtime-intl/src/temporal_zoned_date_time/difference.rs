@@ -1,5 +1,6 @@
 use quench_temporal::DifferenceDirection;
 use super::*;
+use crate::temporal_difference_options::{unit_nanos, unit_rank};
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceVm)]
 impl Vm {
@@ -22,7 +23,7 @@ impl Vm {
         if left.calendar != other.calendar {
             return Err(self.range_error(p, "ZonedDateTime calendars do not match".into()));
         }
-        if zoned_date_time_unit_rank(options.largest) >= zoned_date_time_unit_rank("hour") {
+        if unit_rank(options.largest) >= unit_rank("hour") {
             return self.zoned_date_time_time_difference(p, direction, &left, &other, &options);
         }
         if !zoned_time_zones_equivalent(&left.time_zone, &other.time_zone) {
@@ -260,11 +261,11 @@ fn elapsed_time_is_authoritative(
     right: &ZonedDateTimeRecord,
     options: &DifferenceOptions,
 ) -> bool {
-    if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
+    if unit_rank(options.smallest) < unit_rank("hour") {
         return false;
     }
     let sign = direction.sign();
-    let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
+    let quantum = unit_nanos(options.smallest)
         .expect("validated time rounding unit")
         * options.increment;
     let rounded_delta = quench_temporal::round_temporal_nanoseconds(

@@ -174,7 +174,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let parsed = crate::temporal_instant_round::read_options(self, p, argument_at(args, 0))?;
-        let (_, scale) = crate::temporal_instant_round::parse_unit(
+        let (unit, scale) = crate::temporal_instant_round::parse_unit(
             self,
             p,
             parsed.smallest_unit.as_deref(),
@@ -184,7 +184,7 @@ impl Vm {
             self,
             p,
             parsed.increment,
-            scale,
+            (unit, scale),
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
         let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);

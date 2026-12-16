@@ -4,6 +4,7 @@ use crate::temporal_date_arithmetic::{
     DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES, join_time_nanos,
 };
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
+use quench_temporal::TemporalUnit;
 
 #[quench_macros::ext(TemporalPlainTimeDifferenceVm)]
 impl Vm {
@@ -27,10 +28,18 @@ impl Vm {
             self.plain_time_unit(p, &plain_time_largest_unit(&options))?;
         let (smallest_unit, smallest_scale) =
             self.plain_time_unit(p, &plain_time_smallest_unit(&options))?;
-        if largest_unit == "day" || smallest_unit == "day" || largest_scale < smallest_scale {
+        if largest_unit == TemporalUnit::Day
+            || smallest_unit == TemporalUnit::Day
+            || largest_scale < smallest_scale
+        {
             return Err(self.range_error(p, "Invalid time unit relationship".into()));
         }
-        self.round_plain_time_difference(p, delta, &options, (largest_scale, smallest_scale))
+        self.round_plain_time_difference(
+            p,
+            delta,
+            &options,
+            (largest_scale, (smallest_unit, smallest_scale)),
+        )
     }
 
     /// Rounds a PlainTime difference of `delta` nanoseconds to its smallest unit, as a duration.
@@ -39,13 +48,13 @@ impl Vm {
         p: &ResidualProgram,
         delta: i128,
         options: &DifferenceOptionValues,
-        (largest_scale, smallest_scale): (i128, i128),
+        (largest_scale, (smallest_unit, smallest_scale)): (i128, (TemporalUnit, i128)),
     ) -> Result<Value, JsError> {
         let increment = crate::temporal_instant_round::validate_increment(
             self,
             p,
             options.increment,
-            smallest_scale,
+            (smallest_unit, smallest_scale),
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
         let rounding_mode = options.rounding_mode.unwrap_or(DEFAULT_ROUNDING_MODE);
@@ -61,7 +70,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         unit: &str,
-    ) -> Result<(&'static str, i128), JsError> {
+    ) -> Result<(TemporalUnit, i128), JsError> {
         crate::temporal_instant_round::parse_unit(
             self,
             p,
