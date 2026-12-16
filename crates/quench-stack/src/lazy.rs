@@ -1,0 +1,243 @@
+//! One lazy block. Every on-demand value in Quench (a parsed body, a decoded residual, a lowered
+//! Wasm function, a compiled matcher, a stencil, a builtin module, a process-wide table) is a
+//! `Lazy<B>`: it starts as `B::Source`, becomes `B::Ready` the first time something demands it,
+//! and can be prefetched before that when the next use is known. Laziness is a property of the
+//! block's type: `B: Block` says how its source materializes, and `demand` and `prefetch` are the
+//! only ways to reach the ready value, so no caller re-implements the cold/ready ladder.
+//!
+//! `Lazy` is the single-thread cell (state per VM, program or function); `SharedLazy` is the
+//! process-wide one (`static`s), which runs `materialize` once and keeps its result, error included.
+
+use std::cell::UnsafeCell;
+use std::sync::OnceLock;
+
+/// A block kind: what its source is, what it materializes into, and how.
+pub trait Block {
+    /// The recipe kept until the first demand: bytes, a span, a key, or `()` when the context
+    /// alone builds the block.
+    type Source;
+    /// The materialized block.
+    type Ready;
+    /// The ambient state materializing needs (`()`, `&mut Vm`, a program).
+    type Ctx<'c>;
+    /// Why materializing can fail (`Infallible` when it cannot).
+    type Error;
+
+    fn materialize(source: &Self::Source, ctx: Self::Ctx<'_>) -> Result<Self::Ready, Self::Error>;
+}
+
+enum State<B: Block> {
+    Cold(B::Source),
+    Materializing,
+    Ready(B::Ready),
+}
+
+/// A block materialized on first demand, owned by one thread.
+pub struct Lazy<B: Block> {
+    state: UnsafeCell<State<B>>,
+}
+
+impl<B: Block> Lazy<B> {
+    /// A block that materializes from `source` on its first demand.
+    pub const fn new(source: B::Source) -> Self {
+        Self {
+            state: UnsafeCell::new(State::Cold(source)),
+        }
+    }
+
+    /// A block that is ready from the start (built eagerly, or restored).
+    pub const fn ready(ready: B::Ready) -> Self {
+        Self {
+            state: UnsafeCell::new(State::Ready(ready)),
+        }
+    }
+
+    /// The ready block, materializing it on first use. A failure leaves the source in place, so a
+    /// later demand retries. Demanding a block from inside its own `materialize` is a bug and panics.
+    #[inline]
+    pub fn demand(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
+        match self.peek() {
+            Some(ready) => Ok(ready),
+            None => self.materialize(ctx),
+        }
+    }
+
+    /// Materializes the block ahead of its first demand, where the next use is known and
+    /// materializing now is cheaper than on the demand path.
+    pub fn prefetch(&self, ctx: B::Ctx<'_>) -> Result<(), B::Error> {
+        self.demand(ctx).map(drop)
+    }
+
+    /// The ready block, without materializing it.
+    #[inline]
+    pub fn peek(&self) -> Option<&B::Ready> {
+        // SAFETY: a `Ready` state is never replaced through `&self`, so the borrow outlives no write.
+        match unsafe { &*self.state.get() } {
+            State::Ready(ready) => Some(ready),
+            State::Cold(_) | State::Materializing => None,
+        }
+    }
+
+    /// The ready block for mutation, without materializing it.
+    pub fn peek_mut(&mut self) -> Option<&mut B::Ready> {
+        match self.state.get_mut() {
+            State::Ready(ready) => Some(ready),
+            State::Cold(_) | State::Materializing => None,
+        }
+    }
+
+    /// The ready block for mutation, materializing it on first use.
+    pub fn demand_mut(&mut self, ctx: B::Ctx<'_>) -> Result<&mut B::Ready, B::Error> {
+        self.demand(ctx)?;
+        Ok(self.peek_mut().expect("a demanded block is ready"))
+    }
+
+    /// Releases a ready block back to `source`, returning what it held.
+    pub fn release(&mut self, source: B::Source) -> Option<B::Ready> {
+        match std::mem::replace(self.state.get_mut(), State::Cold(source)) {
+            State::Ready(ready) => Some(ready),
+            State::Cold(_) | State::Materializing => None,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn materialize(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
+        let state = self.state.get();
+        // SAFETY: no reference into the state is live: `peek` saw no `Ready`, and a `Cold` or
+        // `Materializing` state hands out no borrow.
+        let State::Cold(source) = (unsafe { std::ptr::replace(state, State::Materializing) })
+        else {
+            panic!("a lazy block was demanded while it materialized");
+        };
+        let built = B::materialize(&source, ctx);
+        // SAFETY: as above; `materialize` could not borrow this cell's state.
+        let state = unsafe { &mut *state };
+        match built {
+            Ok(ready) => {
+                *state = State::Ready(ready);
+                let State::Ready(ready) = state else {
+                    unreachable!("just made ready")
+                };
+                Ok(ready)
+            }
+            Err(error) => {
+                *state = State::Cold(source);
+                Err(error)
+            }
+        }
+    }
+}
+
+impl<B: Block> Default for Lazy<B>
+where
+    B::Source: Default,
+{
+    fn default() -> Self {
+        Self::new(B::Source::default())
+    }
+}
+
+/// The block a `Default` value materializes into: tables and side records allocated on first use.
+pub struct Fresh<T>(std::marker::PhantomData<T>);
+
+impl<T: Default> Block for Fresh<T> {
+    type Source = ();
+    type Ready = T;
+    type Ctx<'c> = ();
+    type Error = std::convert::Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<T, Self::Error> {
+        Ok(T::default())
+    }
+}
+
+/// A process-wide block, materialized once by its first demand from any thread. Its result,
+/// failure included, stays for the life of the process.
+pub struct SharedLazy<B: Block> {
+    source: B::Source,
+    cell: OnceLock<Result<B::Ready, B::Error>>,
+}
+
+impl<B: Block> SharedLazy<B> {
+    pub const fn new(source: B::Source) -> Self {
+        Self {
+            source,
+            cell: OnceLock::new(),
+        }
+    }
+
+    /// The ready block, materializing it on first use; every later demand sees the same result.
+    #[inline]
+    pub fn demand(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, &B::Error> {
+        self.cell
+            .get_or_init(|| B::materialize(&self.source, ctx))
+            .as_ref()
+    }
+
+    /// Materializes the block ahead of its first demand.
+    pub fn prefetch(&self, ctx: B::Ctx<'_>) {
+        let _ = self.demand(ctx);
+    }
+
+    /// The ready block, without materializing it.
+    pub fn peek(&self) -> Option<&B::Ready> {
+        self.cell.get().and_then(|built| built.as_ref().ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Block, Lazy, SharedLazy};
+    use std::cell::Cell;
+    use std::convert::Infallible;
+
+    struct Square;
+    impl Block for Square {
+        type Source = u32;
+        type Ready = u32;
+        type Ctx<'c> = &'c Cell<u32>;
+        type Error = Infallible;
+        fn materialize(source: &u32, calls: &Cell<u32>) -> Result<u32, Infallible> {
+            calls.set(calls.get() + 1);
+            Ok(source * source)
+        }
+    }
+
+    struct Parse;
+    impl Block for Parse {
+        type Source = &'static str;
+        type Ready = u32;
+        type Ctx<'c> = ();
+        type Error = std::num::ParseIntError;
+        fn materialize(source: &&'static str, (): ()) -> Result<u32, Self::Error> {
+            source.parse()
+        }
+    }
+
+    #[test]
+    fn demand_materializes_once_and_prefetch_is_a_demand() {
+        let calls = Cell::new(0);
+        let block = Lazy::<Square>::new(7);
+        assert_eq!(block.peek(), None);
+        block.prefetch(&calls).unwrap();
+        let Ok(ready) = block.demand(&calls);
+        assert_eq!((*ready, calls.get()), (49, 1));
+    }
+
+    #[test]
+    fn a_failed_demand_keeps_the_source_and_release_returns_the_block() {
+        let mut block = Lazy::<Parse>::new("x");
+        assert!(block.demand(()).is_err());
+        assert!(block.demand(()).is_err());
+        assert_eq!(block.release("12"), None);
+        assert_eq!(block.demand(()), Ok(&12));
+        assert_eq!(block.release("1"), Some(12));
+        let mut table = Lazy::<super::Fresh<Vec<u8>>>::default();
+        let Ok(rows) = table.demand_mut(());
+        rows.push(1);
+        assert_eq!(table.peek(), Some(&vec![1]));
+        static SHARED: SharedLazy<Parse> = SharedLazy::new("5");
+        assert_eq!(SHARED.demand(()), Ok(&5));
+    }
+}
