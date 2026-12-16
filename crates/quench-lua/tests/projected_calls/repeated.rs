@@ -503,3 +503,21 @@ fn register_records_initialize_fields_from_the_original_registers() {
         assert_eq!(sources, expected, "{fields}");
     }
 }
+
+#[test]
+fn changing_a_sibling_preserves_only_the_untouched_literal_field() {
+    let input = include_str!("../../../../quench-bench/primitives/cd/vector_literal.lua");
+    for (write, folded) in [
+        ("v.last_idx = n", true),
+        ("local a=v a.last_idx=n", true),
+        ("v.first_idx = n", false),
+        ("local a=v a.first_idx=n", false),
+        ("v[arg[1]] = n", false),
+    ] {
+        let source = input.replace("v.last_idx = n", write);
+        let bodies = project(&source);
+        let constants = super::effects(bodies[0].as_ref().unwrap())
+            .any(|effect| matches!(effect, Effect::Constant(v) if v == Value::number(1.0)));
+        assert_eq!(constants, folded, "{write}");
+    }
+}
