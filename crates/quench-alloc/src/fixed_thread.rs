@@ -152,9 +152,9 @@ fn spawn_on_stack(
         let mut attributes: libc::pthread_attr_t = std::mem::zeroed();
         libc::pthread_attr_init(&mut attributes);
         libc::pthread_attr_setstack(&mut attributes, stack, length - GUARD_BYTES);
-        let mut thread: libc::pthread_t = 0;
+        let mut thread = std::mem::MaybeUninit::<libc::pthread_t>::uninit();
         let local = local_start::hold();
-        let created = libc::pthread_create(&mut thread, &attributes, thread_start, argument);
+        let created = libc::pthread_create(thread.as_mut_ptr(), &attributes, thread_start, argument);
         local_start::restore(local);
         libc::pthread_attr_destroy(&mut attributes);
         if created != 0 {
@@ -163,6 +163,8 @@ fn spawn_on_stack(
             unmap_stack(length);
             return Err(*body);
         }
+        // Successful pthread_create initializes the opaque handle on both GNU and musl.
+        let thread = thread.assume_init();
         libc::pthread_setname_np(thread, name.as_ptr());
         let mut finished: *mut libc::c_void = std::ptr::null_mut();
         libc::pthread_join(thread, &mut finished);

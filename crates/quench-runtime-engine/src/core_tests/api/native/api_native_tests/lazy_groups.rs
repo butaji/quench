@@ -328,3 +328,29 @@ if (keys.length !== 3 || keys[0] !== 'α' || keys[1] !== '0' || keys[2] !== symb
     .unwrap();
     Runtime::new(host).execute(&program).unwrap();
 }
+
+#[test]
+fn remaining_lazy_member_keeps_the_initializer_across_collection() {
+    let mut runtime = Runtime::new(lazy_host());
+    let program = Engine::specialize(
+        r#"
+        delete globalThis.A;
+        globalThis.C = 7;
+        if (globalThis.inits !== undefined) throw Error("eager group");
+        globalThis.readRemaining = () => {
+            if (B !== "b" || C !== 7 || "A" in globalThis || inits !== 1)
+                throw Error("lost lazy group");
+        };
+        "#,
+        "lazy-survivor.js",
+    )
+    .unwrap();
+    runtime.execute(&program).unwrap();
+    let global = runtime.global_root().unwrap();
+    let key = runtime.string_rooted("readRemaining");
+    let read = runtime.get_property_rooted(global, key).unwrap();
+    for _ in 0..2 {
+        runtime.collect(&program).unwrap();
+        runtime.call_rooted(read, global, &[]).unwrap();
+    }
+}
