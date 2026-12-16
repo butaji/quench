@@ -18,6 +18,13 @@ impl Flow<'_> {
             frame.slots[dst.index()] = value;
             frame.present = None;
         }
+        if self.code[pc].op() == crate::bytecode::Op::GetIndex
+            && let Some((slot, value)) = self.counted_element(pc)
+        {
+            frame.slots[self.code[pc].register_a().index()] = slot;
+            frame.present = None;
+            self.before[pc].as_mut().unwrap().effect = Some(Effect::Constant(value));
+        }
         self.initial_field(pc, frame, reaching);
         self.method_effects(pc, frame, post);
         if let Some(proof) = reaching.step(

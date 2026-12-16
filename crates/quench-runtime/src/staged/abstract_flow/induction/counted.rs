@@ -350,3 +350,62 @@ impl super::super::Flow<'_> {
         Some((self.code[pc].register_a(), Slot::of_ints(prior)))
     }
 }
+
+impl super::super::Flow<'_> {
+    /// A lower bound on the original limit at the read proves that the
+    /// first visit took place. Never use the widened counter at loop exit.
+    #[cold]
+    pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::Value)> {
+        use crate::bytecode::Op;
+        use crate::staged::{Invocation, abstract_frame::Effect};
+        let load = pc.checked_sub(2)?;
+        let exit = self.blocks.ranges[self.blocks.block_of[load]].start.checked_sub(1)?;
+        if self.blocks.block_of[load] != self.blocks.block_of[pc]
+            || self.code[exit].op() != Op::JumpBinaryFalse
+            || self.blocks.ranges[self.blocks.block_of[exit]].start != exit { return None }
+        let latch = exit.checked_sub(1)?;
+        let (call, bound, start, test, begin) = if let Some(step) = CountedLoop::decode(self.code[latch]) {
+            let head = step.target as usize;
+            let prep = head.checked_sub(COUNTED_ROWS)?;
+            let before = self.before.get(prep)?.as_ref()?;
+            let start = before.slots[step.window.counter().index()].ty.int_range()?.max;
+            let begin = prep.checked_sub(2)?;
+            let copy = *self.code.get(begin)?;
+            if copy.op() != Op::Move || copy.register_a() != step.window.limit() { return None }
+            (latch.checked_sub(1)?, copy.register_b(), start, prep, begin)
+        } else {
+            let header = self.code[latch];
+            if header.op() != Op::Jump { return None }
+            let test = header.jump_target() as usize;
+            let (_, bound, strict) = crate::staged::induction::bounds(*self.code.get(test)?)?;
+            let init = self.code[test.checked_sub(1)?];
+            let index = crate::staged::meaning_facts::loaded_constant_index(init)?;
+            let start = self.context.constant(index)?.immediate()?.as_int()?.checked_add(i32::from(strict))?;
+            (latch.checked_sub(2)?, bound, i64::from(start), test, test)
+        };
+        let invocation = Invocation::of(self.code[call], self.context)?;
+        let origin = self.counted_receiver(call, invocation)?;
+        let receiver = self.code[call - 2].register_b();
+        let Effect::Direct(id) = self.before[call].as_ref()?.effect? else { return None };
+        let inputs = &self.before[pc].as_ref()?.slots;
+        if inputs[bound.index()].ty.int_range()?.min < start { return None }
+        // No side entrance into the exit test or its fallthrough, and
+        // neither the limit nor the receiver may have been rebound.
+        let test_block = self.blocks.block_of[exit];
+        let read_block = self.blocks.block_of[load];
+        for (from, targets) in self.blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+                if to == read_block && (from != test_block || kind != ControlEdge::Normal)
+                    || to == test_block && (kind != ControlEdge::Normal
+                        || ![latch, test].contains(&(self.blocks.ranges[from].end - 1)))
+                { return None }
+            }
+        }
+        if self.code[begin..pc].iter().flat_map(|op| op.written_registers()).any(|r| r == bound)
+            || self.code[exit..load].iter().any(|op| op.written_registers().any(|r| r == receiver)
+                || !matches!(op.op(), Op::JumpBinaryFalse | Op::LoadName | Op::LoadEnvLocal | Op::GetField))
+        { return None }
+        let (_, _, calls) = self.program.as_ref()?;
+        calls.first_element(self.stage.get_mut(), id, origin, receiver, &self.code[load..=pc], &self.before[load..=pc])
+    }
+}

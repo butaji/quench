@@ -253,7 +253,7 @@ fn isolated_byte_range_preserves_bounds_and_observers() {
     check(&trap, 0, Some(65515));
     check(&trap, 1, None);
     for (name, variant) in [
-        ("index-read", source.replace("(call $size (local.get $v))", "(i32.load8_u (i32.const 21))")),
+        ("index-second", source.replace("(call $size (local.get $v))", "(i32.load8_u (i32.const 22))")),
         ("index-overlap", source.replace("store8 offset=16", "store8 offset=11")),
         ("index-stride", source.replace("offset=8 (local.get $this)) (i32.const 1)", "offset=8 (local.get $this)) (i32.const 2)")),
         ("index-export", source.replace("(memory 1)", "(memory (export \"bytes\") 1)")),
@@ -274,4 +274,18 @@ fn byte_forwarding_requires_the_same_address_and_unsigned_width() {
     check(&compile("low-byte", &truncated, true), 9, Some(9));
     compile("other-byte", &source.replace("load8_u offset=16", "load8_u offset=17"), false);
     compile("other-width", &source.replace("load8_u", "load16_u"), false);
+}
+
+#[test]
+fn first_written_byte_is_observable_only_after_a_visit() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_first_write.wat");
+    let image = compile("first-write", source, true);
+    for n in [0, 1, 9, 18000, 65515] {
+        check(&image, n, Some(if n == 0 { 0 } else { 7 }));
+    }
+    check(&image, 65516, None);
+    let moved = source.replace("const 12) (i32.const 1)", "const 12) (i32.const 3)");
+    compile("wrong-first", &moved, false);
+    let moved = moved.replace("const 21)", "const 23)").replace("const 7)", "const 269)");
+    check(&compile("moved-first", &moved, true), 9, Some(13));
 }

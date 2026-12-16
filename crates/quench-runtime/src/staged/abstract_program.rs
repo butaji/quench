@@ -68,7 +68,7 @@ const MAX_VARIANTS: usize = 8;
 pub struct Calls {
     proofs: quiet::Proofs,
     fresh: Vec<Option<fresh::Fresh>>,
-    updates: Vec<Option<method::Update>>,
+    updates: Vec<method::Summary>,
     fixed: Vec<(usize, Slot)>,
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
@@ -105,7 +105,7 @@ impl Calls {
         Self {
             proofs: Default::default(),
             fixed: Vec::new(),
-            updates: vec![None; functions],
+            updates: vec![method::Summary::default(); functions],
             fresh: (0..functions).map(|_| None).collect(),
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
@@ -184,7 +184,7 @@ impl Calls {
         self.origins.push(source);
         self.entries.push(None);
         self.fresh.push(None);
-        self.updates.push(None);
+        self.updates.push(method::Summary::default());
         self.returned.push(Slot::UNSET);
         self.abrupt.push(Slot::UNSET);
         self.abrupt_kinds.push(Caught::NONE);

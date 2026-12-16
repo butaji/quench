@@ -4,10 +4,19 @@ use super::{Abstract, Calls, DecodeContext, Element, Invocation, Origin, Registe
 use crate::staged::abstract_frame::AbstractFrame;
 use crate::staged::program_set::ProgramSet;
 
+#[derive(Clone, Default, PartialEq)]
+pub(in crate::staged::abstract_program) struct Summary {
+    update: Option<Update>,
+    pub(super) first: Option<super::elements::FirstWrite>,
+}
+
 impl Calls {
     pub(in crate::staged::abstract_program) fn summarize_update(&mut self, stage: &Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
         if !stage.closed() || set.programs().count() != 1 { return }
-        let next = self.receiver_update(stage, set, body);
+        let next = Summary {
+            update: self.receiver_update(stage, set, body),
+            first: super::elements::FirstWrite::prove(stage, set, body),
+        };
         if self.updates[id] != next {
             self.updates[id] = next;
             self.wake_callers(id);
@@ -25,7 +34,7 @@ impl Calls {
 
     pub(in crate::staged) fn post(&self, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, context: DecodeContext<'_>, id: u32) -> Option<Post> {
-        let update = self.updates[id as usize].as_ref()?;
+        let update = self.updates[id as usize].update.as_ref()?;
         let call = Invocation::of(code[pc], context)?;
         let origin = Origin::bind(stage, code, rows, leaders, pc, call)?;
         if origin.site != update.site { return None }
@@ -68,7 +77,7 @@ impl Post {
             frame.present = None;
             return (dst != self.receiver).then_some(self)
         }
-        let update = calls.updates[self.id as usize].as_ref()?;
+        let update = calls.updates[self.id as usize].update.as_ref()?;
         let initial = calls.fresh[self.producer as usize].as_ref();
         update.advance(stage, self.pc, self.receiver, ins, row, frame, initial)?;
         Some(self)
