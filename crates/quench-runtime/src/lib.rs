@@ -121,6 +121,7 @@ pub use number_format::inspect_number;
 pub mod number_to_string;
 #[doc(hidden)]
 pub mod proc_maps;
+mod prefetch;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;

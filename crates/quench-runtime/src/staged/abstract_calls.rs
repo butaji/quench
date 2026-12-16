@@ -56,6 +56,10 @@ pub(super) fn realize(
         frame.write(stage, site.result, record.value, record.ty);
         return effect;
     }
+    if awaits_operand(&call, &passed) {
+        frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
+        return Effect::Callee(Slot::UNSET);
+    }
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct
@@ -74,6 +78,15 @@ pub(super) fn realize(
     });
     frame.write(stage, site.result, result.value, result.ty);
     site::constructed_effect(stage, &site, array, effect, result)
+}
+
+/// Whether an operand the call reads is NEVER: a value no path has produced yet, as a call still
+/// waiting on its callee's summary or an earlier call's result. Such a call has no effect yet and
+/// yields NEVER; releasing its operands would be wrong, and the solve revisits it once they change.
+fn awaits_operand(call: &Call, passed: &Passed) -> bool {
+    (call.known.is_none() && call.callee.ty == Type::NEVER)
+        || call.this.is_some_and(|this| this.ty == Type::NEVER)
+        || passed.values().any(|slot| slot.ty == Type::NEVER)
 }
 
 impl Call {

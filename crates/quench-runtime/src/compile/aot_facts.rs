@@ -27,7 +27,7 @@ pub use truncation::{may_read, truncated};
 
 use std::collections::BTreeMap;
 
-use quench_rows::spec::{Analysis, Learn, Staged, fix};
+use quench_rows::spec::{Fixed, Refine, Spec, Staged};
 
 use crate::dense_map::DenseMap;
 
@@ -195,7 +195,7 @@ fn solve_types(
     census: &Census,
 ) -> Option<types::Types> {
     let start = types::Types::of(flows, facts, census).bottom();
-    let mut pass = Analysis(TypePass {
+    let mut pass = Fixed(TypePass {
         program,
         scope,
         resolved,
@@ -203,13 +203,13 @@ fn solve_types(
         census,
         passes: 0,
     });
-    fix(&mut pass, Staged::new((), start))
+    pass.spec(Staged::new((), start))
         .ok()
         .map(|settled| settled.facts)
 }
 
-/// One pass of the type solve as an arrow: the types the whole program's flows find under `found`, the types of
-/// the pass before. Its facts are replaced rather than raised; `fix` stops at the first pass that changes nothing.
+/// Borrow the previous pass to compute its replacement. The comparison at
+/// publication supplies the convergence signal without copying type tables.
 struct TypePass<'a> {
     program: &'a ResidualProgram,
     scope: &'a Scope,
@@ -222,17 +222,17 @@ struct TypePass<'a> {
 /// A type solve that does not settle within `TYPE_PASSES`.
 struct Unsettled;
 
-impl Learn<(), types::Types> for TypePass<'_> {
-    type Facts = types::Types;
+impl Refine<(), types::Types> for TypePass<'_> {
     type Refusal = Unsettled;
 
-    fn learn(&mut self, _code: &(), found: types::Types) -> Result<types::Types, Unsettled> {
+    fn refine(&mut self, _code: &(), found: &mut types::Types) -> Result<bool, Unsettled> {
         self.passes += 1;
         if self.passes > types::TYPE_PASSES {
             return Err(Unsettled);
         }
-        let flows = analyze_typed(self.program, self.scope, self.resolved, Some(&found));
-        Ok(types::Types::of(&flows, self.facts, self.census))
+        let flows = analyze_typed(self.program, self.scope, self.resolved, Some(found));
+        let next = types::Types::of(&flows, self.facts, self.census);
+        Ok(crate::dataflow::set_joined(found, next))
     }
 }
 

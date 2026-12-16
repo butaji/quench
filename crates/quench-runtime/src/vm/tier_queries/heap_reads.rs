@@ -55,8 +55,6 @@ heap_reads! {
     fn function_record_base() -> Option<*const FunctionRecord>;
     /// The Latin-1 and wide unit arenas' bases native code reads a string's units by (`Heap::string_unit_bases`).
     fn string_unit_bases() -> Option<(u64, u64)>;
-    /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
-    fn ascii_unit_strings_base() -> Option<*const Value>;
     /// The native object allocation cursor (`Heap::native_object_cursor`).
     fn native_object_cursor() -> usize;
     /// The native array allocation cursor (`Heap::native_array_cursor`).

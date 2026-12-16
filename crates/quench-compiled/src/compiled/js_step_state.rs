@@ -140,7 +140,6 @@ fn idle_head() -> JsStepHead<Value> {
     // which the all-zero bit pattern is the unbound value.
     let unbound: JsStepHead<Value> = unsafe { std::mem::zeroed() };
     JsStepHead {
-        empty_string: Value::DELETED.to_bits(),
         environment_storage: quench_runtime::tier_surface::absent_environment_storage(),
         armed_array_proofs: quench_runtime::tier_surface::armed_proofs_address(),
         array_chain_index_free_address: quench_runtime::tier_surface::index_free_chain_link_address(

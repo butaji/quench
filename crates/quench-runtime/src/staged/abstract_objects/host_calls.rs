@@ -32,7 +32,7 @@ impl AbstractFrame {
             HostRow::Raise => raise(stage, args),
             HostRow::ReturnMulti | HostRow::ReturnTrailing => return_window(stage, program, site, args, (callee, row)),
             HostRow::LiteralChunk => self.chunk(stage, set, source, args),
-            HostRow::ReturnMultiIfFirstHolds => returned_argument(program, site, args),
+            HostRow::ReturnMultiIfFirstHolds => returned_argument(stage, program, site, args),
             HostRow::ParseNumber(parser) => stage.parsed_number((callee, parser), site, args, program),
             HostRow::AppendTrailing |
             HostRow::PackTrailingReturns |
@@ -101,18 +101,27 @@ fn return_window(
     Some((effect, first))
 }
 
-/// The intrinsic returns the whole argument window. An alias accounts
-/// for both channels only when the window contains exactly one value.
+/// `assert(first, ...)` returns its whole argument window when `first` holds. An alias accounts
+/// for both channels only when the window contains exactly one value; a longer window keeps its
+/// first two positions as a return window, and releases the rest as `return_window` does.
 fn returned_argument(
+    stage: &mut Abstract,
     program: &ResidualProgram,
     site: &Invocation,
     args: &[Slot],
 ) -> Option<(Effect, Slot)> {
-    let [arg] = args else { return None };
-    let source = site.arguments.registers(&program.method_arguments).next()?;
-    arg.presence()
-        .known()?
-        .then_some((Effect::Alias(source), *arg))
+    let (first, rest) = args.split_first()?;
+    if !first.presence().known()? {
+        return None;
+    }
+    let mut regs = site.arguments.registers(&program.method_arguments);
+    let source = regs.next()?;
+    let effect = match rest.first() {
+        Some(_) => Effect::ReturnWindow { primary: source, second: regs.next()? },
+        None => Effect::Alias(source),
+    };
+    stage.release(rest.iter().copied());
+    Some((effect, *first))
 }
 
 impl AbstractFrame {
