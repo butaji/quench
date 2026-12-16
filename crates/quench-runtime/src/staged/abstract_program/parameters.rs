@@ -51,6 +51,7 @@ impl Solution {
                 super::observers::discard(stage, program, &mut self);
                 super::method::fold(stage, program, set.context(entry), &mut self);
                 super::nested::fold(stage, program, &mut self);
+                super::scalarize::literals(stage, &mut self);
                 super::observers::discard_private(stage, program, set.context(entry), &mut self);
                 super::receivers::unread_defaults(stage, program, &mut self);
             }

@@ -130,9 +130,31 @@ pub(super) fn unobserved(
     super::forward::fields(stage, program, context, solution);
     super::method::fold(stage, program, context, solution);
     super::nested::fold(stage, program, solution);
+    literals(stage, solution);
+    super::observers::discard_private(stage, program, context, solution);
+}
+
+/// Resolve the reads before retiring any initializer. Both steps require
+/// the same private shape proof, even for a record with no remaining reads.
+#[cold]
+pub(super) fn literals(stage: &mut Abstract, solution: &mut super::Solution) {
     literal_reads(stage, solution);
     unread_literals(stage, solution);
-    super::observers::discard_private(stage, program, context, solution);
+}
+
+fn private_fields(
+    stage: &Abstract, site: crate::staged::abstract_stage::Site,
+) -> Option<&[crate::bytecode::Atom]> {
+    let keys = stage.literal_keys(site)?;
+    if !stage.typed_table(site) {
+        // An ordinary object must have only data properties and no
+        // prototype hooks. Typed tables use the solver's redirect lookup.
+        stage.plain_indexed_literal(site)?;
+        if !keys.iter().all(|&key| stage.data_field(site, key)) {
+            return None;
+        }
+    }
+    Some(keys)
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only
@@ -148,7 +170,7 @@ fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
             continue;
         };
         let id = index as u32;
-        let Some(atoms) = stage.private_literal(id) else {
+        let Some(atoms) = private_fields(stage, id) else {
             continue;
         };
         let observed = |key| solution.readers.observers(id, key).any(live);
@@ -225,7 +247,7 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
             let Some(row) = &mut body.before[pc] else {
                 continue;
             };
-            let Some(PrivateRead { site, atom, reg }) = PrivateRead::of(stage, row) else {
+            let Some(PrivateRead { site, atom, reg, .. }) = PrivateRead::of(stage, row) else {
                 continue;
             };
             if !stage.objects.links.contains_key(&site)
@@ -243,6 +265,7 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
 /// A lookup on a private literal. Each consumer must rule out delegation
 /// before retiring the read.
 struct PrivateRead {
+    base: Slot,
     site: crate::staged::abstract_stage::Site,
     atom: crate::bytecode::Atom,
     reg: crate::bytecode::Register,
@@ -255,19 +278,20 @@ impl PrivateRead {
             return None;
         };
         let site = super::views::single(stage, base)?;
-        stage.private_literal(site)?;
-        stage.data_field(site, atom).then_some(Self { site, atom, reg })
+        private_fields(stage, site)?;
+        stage.data_field(site, atom).then_some(Self { base, site, atom, reg })
     }
 
     /// A nil cell does not shadow an index redirect. Ask the same lookup
     /// that solved the row for its result after all parent writes converged.
-    fn initializer(&self, stage: &mut Abstract, row: &Snapshot) -> Option<crate::Value> {
+    fn initializer(&self, stage: &mut Abstract) -> Option<crate::Value> {
         let key = (self.site, self.atom);
-        if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
+        // A sibling write changes the shape, not this cell. The converged
+        // lookup joins all writes to this atom, including unknown keys.
+        if !stage.objects.definite.contains(&key) {
             return None;
         }
-        let Effect::Field { base, .. } = row.effect? else { return None };
-        scalar_value(stage.named_load(base, self.atom))
+        scalar_value(stage.named_load(self.base, self.atom))
     }
 }
 
@@ -288,7 +312,7 @@ fn literal_reads(stage: &mut Abstract, solution: &mut super::Solution) {
         for (pc, row) in body.before.iter_mut().enumerate() {
             let Some(row) = row else { continue };
             let Some(read) = PrivateRead::of(stage, row) else { continue };
-            let Some(value) = read.initializer(stage, row) else { continue };
+            let Some(value) = read.initializer(stage) else { continue };
             row.effect = Some(Effect::Constant(value));
             solution.readers.retire_read(read.site, read.atom, (index, pc));
         }
