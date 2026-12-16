@@ -115,11 +115,11 @@ miss_projection! {
 /// (`Vm::string_length`), whose site takes the string row. Any other receiver `length_read`
 /// answers (an arguments object's or a user function's own `length`, a typed view's geometry)
 /// takes the host read row (`TYPED_LENGTH_SITE`), a plain object's own `length` the own-field row.
-fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
+fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> bool {
     let vm = unsafe { vm(cx) };
     let receiver = r.get(Register::from_raw(i.b));
     if vm.array_length_value(receiver).is_some() {
-        return;
+        return true;
     }
     if let Some(proof) = prove_string_length(vm, receiver) {
         // A site that reads a string's length mostly reads strings, as a scan over one does.
@@ -131,16 +131,27 @@ fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
         // A plain object's own `length` data slot (`{ length: n }`): a site that read one
         // mostly reads such objects, so it takes the own-field handler.
         requicken(cx, ip, own_formed_handler::<false>(None), Why::quicken(proof));
+    } else {
+        return false;
     }
+    true
+}
+
+/// `row_length_other`'s outcome: a receiver with a `length` form keeps or takes its length row and reads by the
+/// general step; any other receiver (an inherited `length` method, a getter) names an ordinary field, which the
+/// field-read miss moves to the row its site's tier calls for and reads through the caches.
+fn length_other_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    if requicken_length_other(cx, r, ip, i) {
+        return general_step(cx, r, ip, Carried::script_in(cx, view));
+    }
+    get_field_miss_resumed(cx, r, ip, i, view)
 }
 
 miss_projection! {
-    /// The generated `length` row's miss (`ARRAY_LENGTH_SITE`, `STRING_LENGTH_SITE`), whose requicken is
-    /// `requicken_length_other`; the general step reads the `length`.
+    /// The generated `length` row's miss (`ARRAY_LENGTH_SITE`, `STRING_LENGTH_SITE`): `length_other_resumed`.
     #[inline(never)]
     pub(super) fn row_length_other<>(cx, r, ip, i, view) chain [
-        step requicken_length_other(cx, r, ip, i);
-        general
+        resume length_other_resumed(cx, r, ip, i, view)
     ]
 }
 

@@ -3,23 +3,33 @@
 
 use super::*;
 
-/// Copies a built object into the shared cache: beside its final name, then renamed, so a reader in another build
-/// never sees half an object. A failure leaves the cache without it. The copy to the cache runs after this script, from
+/// Copies a completed artifact into the shared cache: beside its final name, then renamed, so a reader in another build
+/// never sees half an artifact. A failure leaves the cache without it. The copy to the cache runs after this script, from
 /// a local copy named by the cache entry (which a later build cannot overwrite with other contents): a write to the
 /// cache's network mount can block for tens of seconds, which held the shard's worker and the build's tail.
-pub(super) fn publish(object: &Path, out: &Path, shared: &Path) {
-    let Some(name) = shared.file_name() else {
+pub(super) fn publish(
+    out: &Path,
+    targets: &[&Path],
+    stage: impl FnOnce(&Path) -> std::io::Result<()>,
+) {
+    let Some(name) = targets.first().and_then(|path| path.file_name()) else {
         return;
     };
+    let mut name = name.to_owned();
+    name.push(format!(".{}", std::process::id()));
     let staged = out.join("publish").join(name);
-    if fs::create_dir_all(staged.parent().unwrap()).is_err() || fs::copy(object, &staged).is_err() {
+    if fs::create_dir_all(staged.parent().unwrap()).is_err() || stage(&staged).is_err() {
         return;
     }
-    let script = r#"part="$2.$$.part"; cp "$1" "$part" && mv "$part" "$2"; rm -f "$part" "$1""#;
+    let script = r#"
+        src="$1"; part="$2.$$.part"; shift
+        for dest do cp "$src" "$part" && mv "$part" "$dest"; done
+        rm -f "$part" "$src"
+    "#;
     let detached = Command::new("sh")
         .args(["-c", script, "publish"])
         .arg(&staged)
-        .arg(shared)
+        .args(targets)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

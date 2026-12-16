@@ -1,6 +1,13 @@
-//! The generated row shards: `generated_row_handler` picks each row's shard module, whose body is `generated_row.rs`.
+//! The generated row shards: `generated_row_handler` picks each row's shard module, whose body is
+//! specialized to its shard family so unrelated opcode families never instantiate dead CTFE branches.
 
 use super::*;
+
+include!("../generated_row_ordinary.rs");
+include!("../generated_row_flag.rs");
+include!("../generated_row_element.rs");
+include!("../generated_row_store.rs");
+include!("../generated_row_property.rs");
 
 /// Whether a view can select accumulator field `acc` for opcode `op`'s record
 /// (`accumulator_field`): a register field it reads, or the first register of its register pair.
@@ -136,29 +143,185 @@ pub(crate) const fn select_property_read_step<const ACC: u8, const FLAG: u8>()
     }
 }
 
+macro_rules! define_property_shard {
+    ($name:ident, $trusts_this:expr) => {
+        define_ordinary_row!(inline ordinary_row, $trusts_this);
+        define_store_row!(property_store_row, $trusts_this);
+        define_property_rows!(
+            property_read_private_row,
+            property_read_general_row,
+            property_read_cached_row,
+            property_read_planned_row,
+            $trusts_this
+        );
+        const fn select_row<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>() -> Handler {
+            if is_property_read_row::<OP, FLAG>() {
+                if crate::dispatch_fast::private_field_site(FLAG) {
+                    property_read_private_row::<OP, ACC, FLAG, TYPED>
+                } else if crate::dispatch_fast::general_site(FLAG) {
+                    property_read_general_row::<OP, ACC, FLAG, TYPED>
+                } else if crate::dispatch_fast::cached_field_site(FLAG) {
+                    property_read_cached_row::<OP, ACC, FLAG, TYPED>
+                } else {
+                    property_read_planned_row::<OP, ACC, FLAG, TYPED>
+                }
+            } else if is_store_row::<OP, FLAG>() {
+                property_store_row::<OP, ACC, FLAG, TYPED>
+            } else {
+                ordinary_row::<OP, ACC, FLAG, TYPED>
+            }
+        }
+        view_handler! {
+            pub(crate) fn $name<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(_cx, r, ip, _i, view) {
+                sibling!(const { select_row::<OP, ACC, FLAG, TYPED>() }, r, ip, view)
+            }
+        }
+    };
+}
+
+macro_rules! define_numeric_shard {
+    ($name:ident) => {
+        define_ordinary_row!(inline ordinary_row, false);
+        define_flag_unread_row!(flag_unread_row);
+        const fn select_row<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>() -> Handler {
+            if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
+                flag_unread_row::<OP, ACC, FLAG, TYPED>
+            } else {
+                ordinary_row::<OP, ACC, FLAG, TYPED>
+            }
+        }
+        view_handler! {
+            pub(crate) fn $name<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(_cx, r, ip, _i, view) {
+                sibling!(const { select_row::<OP, ACC, FLAG, TYPED>() }, r, ip, view)
+            }
+        }
+    };
+}
+
+macro_rules! define_keyed_shard {
+    ($name:ident) => {
+        define_ordinary_row!(inline ordinary_row, false);
+        define_flag_unread_row!(flag_unread_row);
+        define_element_rows!(element_span_store_row, element_access_row, false);
+        const fn select_row<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>() -> Handler {
+            let op = LaneFields::<OP, FLAG>::OPCODE;
+            if FLAG == FLAG_SET && ACC == ACC_NONE && quench_runtime::staged::element_write_family(op) {
+                element_span_store_row::<OP, ACC, FLAG, TYPED>
+            } else if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
+                flag_unread_row::<OP, ACC, FLAG, TYPED>
+            } else if element_row(op) {
+                element_access_row::<OP, ACC, FLAG, TYPED>
+            } else {
+                ordinary_row::<OP, ACC, FLAG, TYPED>
+            }
+        }
+        view_handler! {
+            pub(crate) fn $name<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(_cx, r, ip, _i, view) {
+                sibling!(const { select_row::<OP, ACC, FLAG, TYPED>() }, r, ip, view)
+            }
+        }
+    };
+}
+
 /// The generated rows of the `this` sites the lane trusts (`trusted_this_row`): the same body, whose frame
 /// trusts the activation's `this` as a direct object, which every lane binding of `this` checked once
 /// (`dispatch_fast::note_lane_this`). Any requicken or sibling it takes is an untrusted row's.
 pub(crate) mod trusted_this_rows {
+    #[allow(unused_imports)]
     use super::super::*;
-    const TRUSTS_THIS: bool = true;
-    include!("../generated_row.rs");
+    define_property_shard!(generated_row, true);
 }
-// One codegen unit per shard: each module is the same body over the activation's untrusted `this`, and
-// `generated_row_handler` names the instance of the shard `row_shard` picks.
+
+handler_modules!([
+    generated_rows_0 generated_rows_1 generated_rows_2 generated_rows_3
+    generated_rows_4 generated_rows_5 generated_rows_6 generated_rows_7
+    generated_rows_8
+] {
+    #[allow(unused_imports)]
+    use super::super::*;
+    define_numeric_shard!(generated_row);
+});
+
+handler_modules!([
+    generated_rows_9 generated_rows_10 generated_rows_11 generated_rows_12
+    generated_rows_13 generated_rows_14 generated_rows_15
+    generated_rows_21 generated_rows_22 generated_rows_23 generated_rows_24
+    generated_rows_25 generated_rows_26 generated_rows_27 generated_rows_28
+    generated_rows_29 generated_rows_30 generated_rows_31 generated_rows_32
+    generated_rows_33 generated_rows_34 generated_rows_35 generated_rows_36
+    generated_rows_37 generated_rows_38 generated_rows_39
+] {
+    #[allow(unused_imports)]
+    use super::super::*;
+    define_ordinary_row!(pub generated_row, false);
+});
+
+handler_modules!([generated_rows_16 generated_rows_17 generated_rows_18] {
+    #[allow(unused_imports)]
+    use super::super::*;
+    define_property_shard!(generated_row, false);
+});
+
+handler_modules!([generated_rows_19 generated_rows_20] {
+    #[allow(unused_imports)]
+    use super::super::*;
+    define_keyed_shard!(generated_row);
+});
+
+// Verify at compile time that `row_shard` routes every opcode with specialized behavior to a shard
+// group that carries its specialized handler.
+const _: () = {
+    let mut index = 0usize;
+    while index < Op::COUNT {
+        let Some(op) = Op::from_index(index) else {
+            panic!("valid op index")
+        };
+        let shard = crate::dispatch_fast::row_shard(&[index as u16], &[0]);
+        let is_prop = matches!(
+            shard,
+            crate::dispatch_fast::RowShard::s16
+                | crate::dispatch_fast::RowShard::s17
+                | crate::dispatch_fast::RowShard::s18
+        );
+        let is_keyed = matches!(
+            shard,
+            crate::dispatch_fast::RowShard::s19 | crate::dispatch_fast::RowShard::s20
+        );
+        let is_numeric = matches!(
+            shard,
+            crate::dispatch_fast::RowShard::s0
+                | crate::dispatch_fast::RowShard::s1
+                | crate::dispatch_fast::RowShard::s2
+                | crate::dispatch_fast::RowShard::s3
+                | crate::dispatch_fast::RowShard::s4
+                | crate::dispatch_fast::RowShard::s5
+                | crate::dispatch_fast::RowShard::s6
+                | crate::dispatch_fast::RowShard::s7
+                | crate::dispatch_fast::RowShard::s8
+        );
+        assert!(
+            !(index as u16 == crate::dispatch_fast::FIELD_LEAF_READ || op.field_store().is_some())
+                || is_prop,
+            "property read and store ops map to Property shards"
+        );
+        assert!(!element_row(op) || is_keyed, "element ops map to Keyed shards");
+        assert!(
+            !matches!(
+                op.immediate_role(),
+                quench_runtime::bytecode::ImmediateRole::BooleanFlag
+            ) || (is_numeric || is_keyed),
+            "BooleanFlag ops map to Numeric or Keyed shards"
+        );
+        index += 1;
+    }
+};
+
+// One codegen unit per shard: `generated_row_handler` picks the shard module by opcode family.
 macro_rules! untrusted_row_shards {
     (@all [$($key:ident $shard:ident)*]) => {
-        handler_modules!([$($shard)*] {
-            use super::super::*;
-            include!("../generated_row.rs");
-        });
         /// The lane handler of opcode `OP`'s staged row at accumulator field `ACC` and site fact `FLAG`
-        /// (`generated_row!`, `generated_row.rs`). Its instances are many and large, and rustc keeps all
-        /// instances of one function in its module's codegen unit, so the body lives in `ROW_SHARDS` shard
-        /// modules, a run of them per staged step family (`row_shard`). Only constant evaluation may call this
-        /// (`generated_row!`): a compiled call would name every shard's instance.
-        /// `TYPED` is the program's key rule (`KeyRule::TypedValue`), fixed per installed row; the row's shard
-        /// (`row_shard`) leaves it out, so both instances share one shard module.
+        /// (`generated_row!`). Its instances are partitioned by staged step family across `ROW_SHARDS` shard
+        /// modules (`row_shard`), and each family compiles only its own opcode handlers.
         pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>() -> Handler {
             // LaneRow keeps the requested RowKind. Select only the code that can run:
             // an unread accumulator used to instantiate a handler that just jumped here.

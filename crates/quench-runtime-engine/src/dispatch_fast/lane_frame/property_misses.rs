@@ -8,7 +8,7 @@ use super::*;
 
 /// The handler the read of site `FLAG` in row `OP` (accumulator field `ACC`) continues at where its
 /// plan misses.
-pub(crate) const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(
+const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u8>(
     this: bool,
 ) -> LaneRow {
     if let Some(row) = general_miss_of::<FLAG>() {
@@ -20,9 +20,32 @@ pub(crate) const fn property_miss_of<const OP: u16, const ACC: u8, const FLAG: u
     receiver_miss_of::<OP, ACC, FLAG>(this)
 }
 
+/// The `(this, other)` miss pair of site `FLAG`, resolved purely in CTFE so `property_miss_of` is
+/// never monomorphized as a runtime function and untaken site arms never evaluate their `lane_row!` constants.
+const fn property_miss_pair<const OP: u16, const ACC: u8, const FLAG: u8>() -> (LaneRow, LaneRow) {
+    if crate::dispatch_fast::runtime_base(FLAG) {
+        (
+            property_miss_of::<OP, ACC, FLAG>(true),
+            property_miss_of::<OP, ACC, FLAG>(false),
+        )
+    } else {
+        let row = property_miss_of::<OP, ACC, FLAG>(crate::dispatch_fast::own_site_this(FLAG));
+        (row, row)
+    }
+}
+
+/// The handler a missed property read of site `FLAG` continues at.
+#[inline(always)]
+pub(crate) fn property_miss_dispatch<const OP: u16, const ACC: u8, const FLAG: u8>(
+    i: &LaneInstruction,
+) -> Handler {
+    let (if_this, if_other) = const { property_miss_pair::<OP, ACC, FLAG>() };
+    (if reads_this::<FLAG>(i) { if_this } else { if_other }).dispatch()
+}
+
 /// Whether the read record `i` of site `FLAG` reads the activation's `this`: a `this` site, or a
 /// runtime base that names `this`.
-pub(crate) fn reads_this<const FLAG: u8>(i: &LaneInstruction) -> bool {
+fn reads_this<const FLAG: u8>(i: &LaneInstruction) -> bool {
     (const { crate::dispatch_fast::own_site_this(FLAG) })
         || (const { crate::dispatch_fast::runtime_base(FLAG) }
             && i.b == quench_runtime::bytecode::FieldBase::THIS.0)
