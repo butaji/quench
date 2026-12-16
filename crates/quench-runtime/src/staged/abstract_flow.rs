@@ -462,16 +462,10 @@ impl<'a> Flow<'a> {
         let kinds = self.blocks.targets[block]
             .iter()
             .zip(&self.blocks.kinds[block]);
-        let handlers: Vec<usize> = kinds
-            .filter(|(_, kind)| **kind == ControlEdge::Handler)
-            .map(|(&target, _)| target)
-            .collect();
         let thrown = self.caught[block];
-        for target in handlers {
-            let mut raised = input.clone();
+        for (&target, _) in kinds.filter(|(_, kind)| **kind == ControlEdge::Handler) {
+            let mut raised = input.successor();
             raised.join(self.stage.get_mut(), out);
-            raised.refinements.clear();
-            raised.bounds.clear();
             self.bind_caught(target, thrown, &mut raised);
             push(target, raised);
         }

@@ -96,14 +96,7 @@ pub(super) fn unknown(
     frame: &mut AbstractFrame,
     instruction: WideInstruction,
 ) {
-    let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
-        Ok(registers) => registers
-            .into_iter()
-            .map(|register| frame.slot(register))
-            .collect(),
-        Err(_) => frame.slots.iter().copied().chain([frame.this]).collect(),
-    };
-    stage.release(read);
+    stage.release_reads(frame, instruction);
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
