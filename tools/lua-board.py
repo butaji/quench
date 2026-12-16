@@ -76,7 +76,8 @@ with open(os.path.join(SUITES["primitives"].dir, "list", "cases.tsv")) as cases:
         primitive, rounds, scale = line.split()
         PRIMITIVES["list_" + primitive] = ("list/kernel", [rounds, primitive], int(rounds) * int(scale))
 SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
-RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
+NO_JIT_RSS = {"lua": 0.75, "js": 0.25}
+RSS_GOALS = {"default": 0.25, "no-jit": NO_JIT_RSS["lua"]}
 
 
 def next_sieve_step(rows):
@@ -85,7 +86,8 @@ def next_sieve_step(rows):
     for name in SIEVE_STEPS:
         row = evidence.get(name, {})
         twins = ("q.lua Ir/iter", "q.js Ir/iter", "q.wasm Ir/iter")
-        if row.get("CLI status") != "PASS" or row.get("output") != "OK" or any(row.get(k) in (None, "") for k in twins):
+        if (row.get("CLI status") != "PASS" or row.get("probe status") != "PASS"
+                or row.get("output") != "OK" or any(row.get(k) in (None, "") for k in twins)):
             return name
     return None
 
