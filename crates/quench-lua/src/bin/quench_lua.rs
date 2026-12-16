@@ -8,9 +8,8 @@
 
 use std::process::ExitCode;
 
-#[cfg(unix)]
-#[global_allocator]
-static GLOBAL_ALLOCATOR: quench_alloc::QuenchAlloc = quench_alloc::QuenchAlloc::new();
+#[path = "../../executable.rs"]
+mod executable;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", not(test)))]
 #[path = "../../../cli_entry.rs"]
@@ -53,5 +52,3 @@ fn run() -> ExitCode {
         }
     }
 }
-
-include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
