@@ -214,17 +214,12 @@ impl<'a> Chain<'a> {
         readers: &mut super::Readers, index: usize) -> Option<()> {
         // Either write may be unobserved. Require a proven consumer for
         // at least one, then prove the receiver dies at the last such read.
-        let pc = self.pc;
-        let reads = self.projections(stage, program, source, body)?;
+        let projections::Reads { named: reads, indexed: path } = self.projections(stage, program, source, body)?;
         let named = reads.last().map(super::nested::Projection::end);
-        let path = self.update.element.and_then(|child| {
-            let pair = child.consumer(stage, source, body, self.origin.receiver, named.unwrap_or(pc))?;
-            Some((child, pair))
-        });
-        let last = path.map(|(_, (_, end))| end).or(named)?;
+        let last = path.as_ref().map(elements::IndexedRead::end).or(named)?;
         self.private_uses(program, source, body, last)?;
-        if let Some((child, pair)) = path {
-            child.retire(stage, readers, (program, source), body, index, pair)?;
+        if let Some(child) = path {
+            child.retire(stage, readers, (program, source), body, index)?;
         }
         for read in reads { read.retire(readers, body, index); }
         self.retire(stage, body, readers, index);

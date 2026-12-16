@@ -696,6 +696,14 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 }
 
 #[test]
+fn independent_callee_lookup_preserves_the_indexed_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.lua");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
 fn independent_callee_lookup_preserves_the_receiver_read() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
     let changed = src.replace("last_idx + 1", "last_idx + 5");
