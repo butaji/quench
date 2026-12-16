@@ -437,3 +437,36 @@ fn vector_own_field_shadows_default_across_depths() {
         check_reduction(cap, "vector_zero", &js_zero, &lua_zero, &wasm_zero, &[("'run','alt'", 9, 0)]);
     });
 }
+
+/// The implicit prototype and the fresh instance have distinct observers.
+#[test]
+fn constructor_and_default_require_independent_proofs() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_own.js");
+    for (change, replacement, call, store) in [
+        ("this.first_idx = 1;", "this.first_idx = 1;", false, false),
+        ("Vector.prototype.first_idx = 79;", "Vector.prototype.first_idx = 79; Object.freeze(Vector.prototype);", true, true),
+        ("Vector.prototype.first_idx = 79;", "Vector.prototype.first_idx = 79; Vector.prototype[process.argv[2]] = 21;", true, true),
+        ("Vector.prototype.first_idx = 79;", "Object.defineProperty(Vector.prototype, 'first_idx', {set(x){console.log(x)}});", true, false),
+        ("console.log(total)", "console.log(Vector.prototype.first_idx)", false, true),
+        ("console.log(total)", "console.log(Vector.prototype[process.argv[2]])", false, true),
+        ("this.last_idx = 1;", "if (process.argv[2]) throw 42;", true, false),
+        ("this.first_idx = 1;", "", true, true),
+        ("this.first_idx = 1;", "this.first_idx = 0;", false, false),
+        ("this.last_idx = 1;", "console.log(3);", true, false),
+        ("this.last_idx = 1;", "return {first_idx: 23};", true, false),
+        ("total += v.first_idx;", "total += v.first_idx; console.log(v === Vector);", true, false),
+    ] {
+        let source = js.replace(change, replacement);
+        let program = Engine::specialize_module(&source, "vector.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let rows = root.before.iter().flatten().filter_map(|row| row.effect);
+        let direct = rows.clone().any(|e| matches!(e, Effect::Direct(_)));
+        let writes = rows.clone().any(|e| matches!(e, Effect::Field {
+            access: quench_runtime::staged::abstract_frame::Access::Store(_), ..
+        }));
+        assert_eq!((direct, writes), (call, store), "{source}");
+    }
+}

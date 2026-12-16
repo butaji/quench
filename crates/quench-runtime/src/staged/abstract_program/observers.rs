@@ -2,7 +2,7 @@
 //! its exception payload is dynamic. Elide it only when all its steps
 //! are quiet and the consumer discards that payload.
 use super::*;
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
 use crate::staged::abstract_stage::Site;
 use crate::staged::abstract_frame::Snapshot;
 use crate::staged::abstract_frame::{Access, TextPart};
@@ -158,12 +158,18 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
 
 /// The only identity that leaves this straight-line call is its fresh result.
 /// The caller must separately prove that the result has no remaining uses.
-struct PrivateResult(Site);
+enum PrivateResult {
+    Literal(Site),
+    Constructed(receivers::Initializer),
+}
 
 impl PrivateResult {
     fn prove(
         stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, body: &Solved,
     ) -> Option<Self> {
+        if stage.bare.is_none() {
+            return receivers::Initializer::prove(stage, program, body).map(Self::Constructed);
+        }
         if !tails::transparent(program, body) || body.exits.abrupt.is_some() {
             return None;
         }
@@ -176,7 +182,7 @@ impl PrivateResult {
             let ins = function.instruction_at(pc);
             if ins.op() == Op::Return || ins.returns_from_frame() {
                 let result = quiet_return(stage, context, ins, row)?;
-                return fresh.contains(result.index()).then_some(Self(site));
+                return fresh.contains(result.index()).then_some(Self::Literal(site));
             }
             let dest = ins.defined_register()?.index();
             if quiet_step(stage, ins, row.effect, site, &fresh)? {
@@ -229,20 +235,18 @@ const CALL_AND_READ: usize = 2;
 pub(super) fn discard_private(
     stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solution: &mut Solution,
 ) {
-    let results: Vec<_> = solution.solved.iter().map(|body| {
-        PrivateResult::prove(stage, program, context, body.as_ref()?)
-    }).collect();
+    let results = PrivateResult::summaries(stage, program, context, &solution.solved);
     if results.iter().all(Option::is_none) { return }
     let mut changed = false;
-    for body in solution.solved.iter_mut().flatten() {
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for (pc, pair) in source.code.windows(CALL_AND_READ).enumerate() {
             let Some(Effect::Direct(target)) = body.before[pc].as_ref().and_then(|r| r.effect)
             else { continue };
             let Some(result) = &results[target as usize] else { continue };
-            if let Some(reg) = result.unused(stage, program, source, body, pc, pair) {
-                body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
-                body.before[pc + 1].as_mut().unwrap().slots[reg.index()] = Slot::UNSET;
+            let Some(reg) = result.unused(stage, program, source, body, pc, pair) else { continue };
+            if result.retire(stage, &mut solution.readers, body, (index, pc), reg).is_some() {
                 changed = true;
             }
         }
@@ -253,17 +257,44 @@ pub(super) fn discard_private(
 }
 
 impl PrivateResult {
+    #[cold]
+    fn summaries(
+        stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solved: &[Option<Solved>],
+    ) -> Vec<Option<Self>> {
+        solved.iter().map(|body| Self::prove(stage, program, context, body.as_ref()?)).collect()
+    }
+
+    fn retire(
+        &self, stage: &Abstract, readers: &mut Readers, body: &mut Solved,
+        (index, pc): (usize, usize), reg: Register,
+    ) -> Option<()> {
+        let [Some(call), Some(read)] = &mut body.before[pc..pc + CALL_AND_READ] else { return None };
+        if let Self::Constructed(receiver) = self {
+            let (value, parent, atom) = receiver.read(stage, body.source, pc, reg, read)?;
+            read.effect = Some(Effect::Constant(value));
+            readers.retire_read(parent, atom, (index, pc + 1));
+        }
+        call.effect = Some(Effect::Virtual);
+        read.slots[reg.index()] = Slot::UNSET;
+        Some(())
+    }
+
     fn unused(
         &self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>,
         body: &Solved, pc: usize, pair: &[WideInstruction],
     ) -> Option<crate::bytecode::Register> {
-        if !plain_call(pair[0]) || pair[1].op() != Op::GetField || body.leaders.contains(pc + 1) {
+        if pair[1].op() != Op::GetField || body.leaders.contains(pc + 1) {
             return None;
         }
         let result = pair[0].defined_register()?;
         let read = body.before[pc + 1].as_ref()?;
-        (matches!(read.effect, Some(Effect::Constant(_)))
-            && views::single(stage, read.slots[result.index()]) == Some(self.0)
-            && source.dead_at(program, body.source, pc + CALL_AND_READ, result)).then_some(result)
+        let eligible = match self {
+            Self::Literal(site) => plain_call(pair[0]) && matches!(read.effect, Some(Effect::Constant(_)))
+                && views::single(stage, read.slots[result.index()]) == Some(*site),
+            Self::Constructed(_) => pair[0].op() == Op::Construct
+                && matches!(pair[1].field_lookup()?, FieldLookup::Atom { base, .. }
+                    if base.register_index() == Some(result)),
+        };
+        (eligible && source.dead_at(program, body.source, pc + CALL_AND_READ, result)).then_some(result)
     }
 }

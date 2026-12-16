@@ -57,9 +57,8 @@ def check_image(source, report):
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
     if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
-        # An own-field checksum must consume the scalar without allocating
-        # the returned Lua record, even when the register layout changes.
-        if source.name == "vector_own.lua":
+        # A fresh receiver used only for its own scalar field needs no runtime storage.
+        if source.stem == "vector_own":
             if reachable_edges(report):
                 raise RuntimeError((source, "unexpected residual constructor call"))
         else:
@@ -189,22 +188,24 @@ def verify_nested(q, work, images):
 
 def verify_vector_own(q, work, images):
     """Vary the accumulator register, sign and own value independently of the timed source."""
-    if "lua" not in images:
-        return
-    source = (FIXTURES / "vector_own.lua").read_text()
-    for name, own, seed, padding in (("shift", 1, 0, "local pad = 2\n"), ("zero", 0, 31, ""),
-                                     ("positive", 7, 13, ""), ("negative", -3, 15, "")):
-        directory = work / f"vector-{name}"
-        directory.mkdir()
-        text = source.replace("first_idx = 1", f"first_idx = {own}")
-        text = text.replace("local total = 0", f"{padding}local total = {seed}")
-        (directory / "vector_own.lua").write_text(text)
-        image = directory / "vector"
-        seconds, reason = build(q, "vector_own", "lua", image, directory)
-        if seconds is None:
-            raise RuntimeError((image, reason))
-        for args, count in cases("vector_own"):
-            checked([image, *args], f"{seed + own * int(count)}\n")
+    for lang, local in (("js", "let"), ("lua", "local")):
+        if lang not in images:
+            continue
+        name = f"vector_own.{lang}"
+        source = (FIXTURES / name).read_text()
+        for case, own, seed in (("shift", 1, 0), ("zero", 0, 31), ("positive", 7, 13), ("negative", -3, 15)):
+            directory = work / f"vector-{lang}-{case}"
+            directory.mkdir()
+            padding = f"{local} pad = 2;\n" if case == "shift" else ""
+            text = source.replace("first_idx = 1", f"first_idx = {own}")
+            text = text.replace(f"{local} total = 0", f"{padding}{local} total = {seed}")
+            (directory / name).write_text(text)
+            image = directory / "vector"
+            seconds, reason = build(q, "vector_own", lang, image, directory)
+            if seconds is None:
+                raise RuntimeError((image, reason))
+            for args, count in cases("vector_own"):
+                checked([image, *args], f"{seed + own * int(count)}\n")
 
 
 def verify(q, stem, images, work, full, modes):
@@ -369,6 +370,9 @@ def main():
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
+    # Generated .js twins inherit the same module semantics as their originals.
+    module_type = json.loads((ROOT / "package.json").read_text())["type"]
+    (args.work / "package.json").write_text(json.dumps({"type": module_type}))
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
