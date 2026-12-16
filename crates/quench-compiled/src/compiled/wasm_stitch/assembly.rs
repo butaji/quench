@@ -28,8 +28,8 @@ pub fn stitch_naming(
     {
         return None;
     }
-    let stencils = stencils_of(&flat)?;
-    let placed = place_rows(&flat, &stencils, &first);
+    let stencils = stitcher::stencils(&flat)?;
+    let placed = stitcher::planned_rows(&flat, &stencils, first.as_slice());
     let trap = stitcher::library("leave_wasm_trap")?;
     let (entry, entry_holes) = entry_frame(function, params, &instructions, world)?;
     // Every row's exit is the trap leave, the routine behind the entry.
@@ -55,13 +55,6 @@ pub(super) fn instructions_of(function: &Function) -> Vec<WideInstruction> {
         .iter()
         .map(|packed| function.widened(*packed))
         .collect()
-}
-
-/// The stencil of each row of `flat`, or `None` where a row names no library stencil.
-pub(super) fn stencils_of(flat: &[Planned]) -> Option<Vec<Stencil>> {
-    flat.iter()
-        .map(|planned| stitcher::library(planned.stencil))
-        .collect::<Option<_>>()
 }
 
 /// The entry stencil of `function`'s frame and its holes: the parameters, the registers past
@@ -176,29 +169,4 @@ pub(super) fn flatten_rows(planned: Vec<Vec<Planned>>) -> (Vec<Planned>, Vec<usi
         })
         .collect();
     (flat, first)
-}
-
-/// The rows to stitch, each with its stencil and the row its target names (`row_index`).
-pub(super) fn place_rows<'a>(
-    flat: &'a [Planned],
-    stencils: &'a [Stencil],
-    first: &[usize],
-) -> Vec<Row<'a>> {
-    flat.iter()
-        .zip(stencils)
-        .map(|(planned, stencil)| Row {
-            stencil,
-            hole: &planned.holes,
-            taken: planned.taken.map(|target| row_index(target, first)),
-            cold: false,
-        })
-        .collect()
-}
-
-/// The index of the row `target` is, a row target already being one (`stitch`).
-pub(super) fn row_index(target: Target, first: &[usize]) -> usize {
-    match target {
-        Target::Pc(pc) => first[pc],
-        Target::Row(row) => row,
-    }
 }
