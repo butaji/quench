@@ -7,43 +7,13 @@ use super::*;
 impl Heap {
     /// Push the values `object` keeps alive. Objects that share a prototype push it once:
     /// `last_proto`, the prototypes pushed last in this walk, are already on the work list or
-    /// marked, so a second push would only be popped again.
+    /// marked, so a second push would only be popped again. Each child `mark_leaf` may mark
+    /// where the trace finds it (`TraceSpace::mark_leaf`): a string's only edges are its parts,
+    /// which the leaf marks too, so it never enters the work list (V8-v7 Splay: a string per
+    /// leaf object, a sixth of a full collection's pops). A walk that marks no leaves passes
+    /// `|_, _| false`.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn object_children(
-        owner: Value,
-        object: &Object,
-        properties: &ValueArena,
-        extras: &impl ExtrasRead,
-        elements: &impl RunRead<HeaderView>,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        let mut parts = VisitParts {
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
-            shape_roots: None,
-        };
-        Self::object_children_marking(
-            owner,
-            object,
-            properties,
-            extras,
-            elements,
-            &mut parts,
-            |_, _| false,
-        );
-    }
-
-    /// `object_children`, with each child `mark_leaf` may mark where the trace finds it
-    /// (`TraceSpace::mark_leaf`): a string's only edges are its parts, which the leaf marks
-    /// too, so it never enters the work list (V8-v7 Splay: a string per leaf object, a sixth
-    /// of a full collection's pops).
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn object_children_marking(
         owner: Value,
         object: &Object,
         properties: &ValueArena,
@@ -71,14 +41,18 @@ impl Heap {
             object.inline_properties(extras)
         };
         if let Some(values) = inline {
-            Self::push_inline_values(values, parts, &mut mark_leaf);
+            Self::push_heap_values(values, parts, &mut |value, parts| {
+                if !mark_leaf(value, parts) {
+                    parts.work.push(value);
+                }
+            });
         } else {
             properties.append_heap_references(object.properties(extras), parts.work);
         }
     }
 
     /// The roots of an object the inline walk does not take: its prototype, its shape roots and
-    /// the values its extras hold (`object_children_marking`'s extras branch).
+    /// the values its extras hold (`object_children`'s extras branch).
     pub(super) fn push_extras_roots(
         owner: Value,
         object: &Object,
@@ -116,16 +90,32 @@ impl Heap {
         }
     }
 
-    /// Pushes each inline value of an object that is a heap value and not deleted, unless
-    /// `mark_leaf` marks it where the trace finds it (`object_children_marking`).
-    pub(super) fn push_inline_values(
+    /// Passes each heap value of `values`, in order, to `push` with `state`: the loop the
+    /// heap-value walks share. A deleted value is not a heap value, so it is skipped too.
+    #[inline(always)]
+    fn push_heap_values<S>(
         values: impl IntoIterator<Item = Value>,
-        parts: &mut VisitParts<'_>,
-        mark_leaf: &mut impl FnMut(Value, &mut VisitParts<'_>) -> bool,
+        state: &mut S,
+        push: &mut impl FnMut(Value, &mut S),
     ) {
         for value in values {
-            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, parts) {
-                parts.work.push(value);
+            if value.is_heap() {
+                push(value, state);
+            }
+        }
+    }
+
+    /// `push_heap_values` over narrow words: a word is decoded only when `narrow_is_heap` says
+    /// it names a heap value.
+    #[inline(always)]
+    fn push_heap_words<S>(
+        words: impl IntoIterator<Item = u32>,
+        state: &mut S,
+        push: &mut impl FnMut(Value, &mut S),
+    ) {
+        for word in words {
+            if Value::narrow_is_heap(word) {
+                push(Value::from_narrow(word), state);
             }
         }
     }
@@ -172,16 +162,21 @@ impl Heap {
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
+        let mut parts = VisitParts {
+            work,
+            object_roots,
+            trace_kind,
+            last_proto,
+            shape_roots: None,
+        };
         Self::object_children(
             owner,
             array,
             properties,
             extras,
             elements,
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
+            &mut parts,
+            |_, _| false,
         );
         let mut last = Value::UNDEFINED;
         let mut push = |value: Value, work: &mut Vec<Value>| {
@@ -202,7 +197,7 @@ impl Heap {
         mut push: impl FnMut(Value, &mut Vec<Value>),
     ) {
         if array.is_inline_elements() {
-            Self::push_inline_heap_elements(array, work, &mut push);
+            Self::push_heap_words(array.inline_narrow_elements(), work, &mut push);
             return;
         }
         let backing = array.elements(extras);
@@ -215,18 +210,6 @@ impl Heap {
         Self::push_heap_elements(backing, elements, work, &mut push);
     }
 
-    fn push_inline_heap_elements(
-        array: &ArrayObject,
-        work: &mut Vec<Value>,
-        push: &mut impl FnMut(Value, &mut Vec<Value>),
-    ) {
-        for word in array.inline_narrow_elements() {
-            if Value::narrow_is_heap(word) {
-                push(Value::from_narrow(word), work);
-            }
-        }
-    }
-
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
     pub(super) fn push_heap_elements(
         elements: &ArrayElements,
@@ -235,23 +218,11 @@ impl Heap {
         push: &mut impl FnMut(Value, &mut Vec<Value>),
     ) {
         if let Some(values) = elements.wide_values(arena) {
-            for &value in values {
-                if value.is_heap() {
-                    push(value, work);
-                }
-            }
+            Self::push_heap_values(values.iter().copied(), work, push);
         } else if let Some(words) = elements.narrow_words(arena) {
-            for &word in words {
-                if Value::narrow_is_heap(word) {
-                    push(Value::from_narrow(word), work);
-                }
-            }
+            Self::push_heap_words(words.iter().copied(), work, push);
         } else {
-            for value in elements.iter(arena) {
-                if value.is_heap() {
-                    push(value, work);
-                }
-            }
+            Self::push_heap_values(elements.iter(arena), work, push);
         }
     }
 
