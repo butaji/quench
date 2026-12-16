@@ -14,24 +14,11 @@ use quench_runtime::vm::cost_facts;
 const SINGLE_CORE: usize = 1;
 
 pub fn compile_wall_permille(priors: &Priors) -> u64 {
-    struct SecondCore;
-
-    impl quench_stack::lazy::Block for SecondCore {
-        type Source = ();
-        type Ready = bool;
-        type Ctx<'c> = ();
-        type Error = std::convert::Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<bool, Self::Error> {
-            Ok(std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE))
-        }
-    }
-
-    static SECOND_CORE: quench_stack::lazy::SharedLazy<SecondCore> =
-        quench_stack::lazy::SharedLazy::new(());
-    let second_core = *SECOND_CORE
-        .demand(())
-        .unwrap_or_else(|never| match *never {});
+    static SECOND_CORE: quench_stack::lazy::SharedLazy<quench_stack::lazy::Compute<bool>> =
+        quench_stack::lazy::SharedLazy::computed(|| {
+            std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
+        });
+    let second_core = *SECOND_CORE.get(());
     if second_core {
         priors.costs.compile_wall_share()
     } else {

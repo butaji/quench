@@ -117,11 +117,7 @@ pub(super) fn leak(name: String) -> &'static str {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static NAMES: SharedLazy<Fresh<Mutex<HashMap<String, &'static str>>>> = SharedLazy::new(());
-    let mut names = NAMES
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
-        .lock()
-        .expect("the name table");
+    let mut names = NAMES.get(()).lock().expect("the name table");
     if let Some(name) = names.get(&name) {
         return name;
     }

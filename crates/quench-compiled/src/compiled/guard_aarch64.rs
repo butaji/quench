@@ -72,20 +72,7 @@ unsafe extern "C" fn termination() {
 static PREVIOUS_SEGV: OnceLock<libc::sigaction> = OnceLock::new();
 static PREVIOUS_BUS: OnceLock<libc::sigaction> = OnceLock::new();
 pub fn support() -> Option<&'static GuardSupport> {
-    use quench_stack::lazy::{Block, SharedLazy};
-
-    struct Install;
-
-    impl Block for Install {
-        type Source = ();
-        type Ready = Option<GuardSupport>;
-        type Ctx<'c> = ();
-        type Error = std::convert::Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<Self::Ready, Self::Error> {
-            Ok(install())
-        }
-    }
+    use quench_stack::lazy::{Compute, SharedLazy};
 
     fn install() -> Option<GuardSupport> {
         // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
@@ -109,11 +96,8 @@ pub fn support() -> Option<&'static GuardSupport> {
         })
     }
 
-    static SUPPORT: SharedLazy<Install> = SharedLazy::new(());
-    SUPPORT
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
-        .as_ref()
+    static SUPPORT: SharedLazy<Compute<Option<GuardSupport>>> = SharedLazy::computed(install);
+    SUPPORT.get(()).as_ref()
 }
 
 extern "C" fn fault(signal: i32, info: *mut libc::siginfo_t, raw_context: *mut libc::c_void) {

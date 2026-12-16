@@ -191,24 +191,7 @@ pub(super) unsafe fn forward_guard_fault(
 /// use; `None` where guard faults cannot be resumed.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub(super) fn guard_support() -> Option<&'static GuardSupport> {
-    use quench_stack::lazy::{Block, SharedLazy};
-
-    struct Install;
-
-    impl Block for Install {
-        type Source = ();
-        type Ready = Option<GuardSupport>;
-        type Ctx<'c> = ();
-        type Error = std::convert::Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<Self::Ready, Self::Error> {
-            GUARD_OUT_OF_BOUNDS_STATUS.store(
-                trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
-                std::sync::atomic::Ordering::Release,
-            );
-            Ok(install())
-        }
-    }
+    use quench_stack::lazy::{Compute, SharedLazy};
 
     fn install() -> Option<GuardSupport> {
         // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
@@ -230,11 +213,14 @@ pub(super) fn guard_support() -> Option<&'static GuardSupport> {
         })
     }
 
-    static SUPPORT: SharedLazy<Install> = SharedLazy::new(());
-    SUPPORT
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
-        .as_ref()
+    static SUPPORT: SharedLazy<Compute<Option<GuardSupport>>> = SharedLazy::computed(|| {
+        GUARD_OUT_OF_BOUNDS_STATUS.store(
+            trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
+            std::sync::atomic::Ordering::Release,
+        );
+        install()
+    });
+    SUPPORT.get(()).as_ref()
 }
 
 #[cfg(any(

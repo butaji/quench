@@ -273,11 +273,7 @@ pub fn supernode_stencil(nodes: [supernodes::Node; supernodes::NODES]) -> Option
     type Table =
         Mutex<HashMap<(bool, [supernodes::Node; supernodes::NODES]), Option<&'static Stencil>>>;
     static TABLE: SharedLazy<Fresh<Table>> = SharedLazy::new(());
-    let mut table = TABLE
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
-        .lock()
-        .ok()?;
+    let mut table = TABLE.get(()).lock().ok()?;
     *table
         .entry((crate::rustc::uses_v3(), nodes))
         .or_insert_with(|| {

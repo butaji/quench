@@ -1,6 +1,5 @@
 use super::{Imm32, Reloc, Stencil, class, trailing_jump};
-use quench_stack::lazy::{Block, Fresh, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, Fresh, SharedLazy};
 
 /// One CPU variant's stencils, and what `build.rs` counted over them (`build/checks.rs`).
 #[doc(hidden)]
@@ -56,24 +55,11 @@ thread_local! {
 pub(crate) fn uses_v3() -> bool {
     TARGET_V3
         .get()
-        .unwrap_or_else(|| *HOST_V3.demand(()).unwrap_or_else(|never| match *never {}))
+        .unwrap_or_else(|| *HOST_V3.get(()))
 }
 
 /// This CPU's x86-64-v3 support, probed once at first use.
-struct HostV3;
-
-impl Block for HostV3 {
-    type Source = ();
-    type Ready = bool;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<bool, Infallible> {
-        Ok(super::runs_x86_64_v3())
-    }
-}
-
-static HOST_V3: SharedLazy<HostV3> = SharedLazy::new(());
+static HOST_V3: SharedLazy<Compute<bool>> = SharedLazy::computed(super::runs_x86_64_v3);
 
 /// The library stencils come from (`uses_v3`).
 fn library() -> &'static RawLibrary {
@@ -186,11 +172,7 @@ pub fn memoized<K: std::hash::Hash + Eq + Copy>(
     build: impl FnOnce() -> Result<Stencil, String>,
 ) -> Result<&'static Stencil, String> {
     let key = (uses_v3(), key);
-    let mut table = memo
-        .demand(())
-        .unwrap_or_else(|never| match *never {})
-        .lock()
-        .map_err(|e| e.to_string())?;
+    let mut table = memo.get(()).lock().map_err(|e| e.to_string())?;
     if let Some(&found) = table.get(&key) {
         return Ok(found);
     }
