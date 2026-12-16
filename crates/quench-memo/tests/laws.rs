@@ -25,7 +25,7 @@ fn built() {
 }
 
 /// Square: the value is `source * factor`, and the factor is the facts the block was built under.
-struct Square;
+pub struct Square;
 
 impl Block for Square {
     type Source = u64;
@@ -386,15 +386,15 @@ fn prefetch_order_persists_and_is_read_back_as_first_use() {
     Lazy::<Memo<Square>>::new(3).get((&store, &factor));
     Lazy::<Memo<Square>>::new(1).get((&store, &factor));
     Lazy::<Memo<Square>>::new(2).get((&store, &factor));
+    // Publishing renumbers entries by key, so the ids are read from the reopened store.
+    let store = reopen(dir.path(), store);
+    let store = store.borrow();
     let id = |value: u64| {
         store
-            .borrow()
             .get(&Square::key(&value, &&factor), Square::KIND)
             .expect("stored")
     };
     let (c, a, b) = (id(3), id(1), id(2));
-    let store = reopen(dir.path(), store);
-    let store = store.borrow();
     assert_eq!(store.order().head(3), &[c, a, b][..]);
     assert_eq!(store.order().note(c), Some(a));
 }

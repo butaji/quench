@@ -83,6 +83,11 @@ impl Store {
         Self::load(None, program, engine)
     }
 
+    /// The first-use order: the last run's, and this run's as it is demanded.
+    pub fn order(&self) -> &FirstUse {
+        &self.order
+    }
+
     pub fn len(&self) -> usize {
         self.live
     }
@@ -93,10 +98,10 @@ impl Store {
 
     /// The live entry of `key` and `kind`, if any.
     pub fn get(&self, key: &MemoKey, kind: Kind) -> Option<EntryId> {
-        if let Some(&id) = self.by_key.get(&(*key, kind.0)) {
-            if !self.fresh_entry(id).retired {
-                return Some(id);
-            }
+        if let Some(&id) = self.by_key.get(&(*key, kind.0))
+            && !self.fresh_entry(id).retired
+        {
+            return Some(id);
         }
         let stored = self.stored.as_ref()?;
         let index = stored.find(&key.to_bytes(), kind.0)?;
@@ -159,6 +164,8 @@ impl Store {
             retired,
         });
         self.by_key.insert((key, kind.0), id);
+        // A miss is the block's first demand too: it ranks in this run's first-use order.
+        self.order.note(id);
         id
     }
 

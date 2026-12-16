@@ -26,7 +26,6 @@ const MAGIC: [u8; 4] = *b"QMEM";
 const END: [u8; 4] = *b"QEND";
 const HEADER: usize = 40;
 const TRAILER: usize = 32;
-const ENTRY_HEADER: usize = 44;
 const INDEX_RECORD: usize = 44;
 const KEY: usize = MemoKey::BYTES;
 const ASSUMPTION: usize = 16;
@@ -124,15 +123,19 @@ impl Layout {
     /// The first-use order the last run recorded, as entry ids.
     pub fn order(&self, bytes: &[u8]) -> Vec<EntryId> {
         body(bytes, self.order, 4)
-            .chunks_exact(4)
-            .map(|c| EntryId(le_u32(c)))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| EntryId(u32::from_le_bytes(c)))
             .collect()
     }
 
     pub fn tombstones(&self, bytes: &[u8]) -> Vec<DepId> {
         body(bytes, self.tombs, 8)
-            .chunks_exact(8)
-            .map(|c| DepId(le_u64(c)))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&c| DepId(u64::from_le_bytes(c)))
             .collect()
     }
 
@@ -194,13 +197,15 @@ impl Layout {
 /// The keys of an entry's children, as its `children` bytes lay them out.
 pub fn keys(bytes: &[u8]) -> impl Iterator<Item = MemoKey> + '_ {
     bytes
-        .chunks_exact(KEY)
-        .map(|c| MemoKey::from_bytes(c.try_into().unwrap_or_default()))
+        .as_chunks::<KEY>()
+        .0
+        .iter()
+        .map(|&c| MemoKey::from_bytes(c))
 }
 
 /// The assumptions of an entry, as its `assumptions` bytes lay them out.
 pub fn assumptions(bytes: &[u8]) -> impl Iterator<Item = Assumption> + '_ {
-    bytes.chunks_exact(ASSUMPTION).map(|c| Assumption {
+    bytes.as_chunks::<ASSUMPTION>().0.iter().map(|c| Assumption {
         dep: DepId(le_u64(&c[..8])),
         observed: le_u64(&c[8..]),
     })
@@ -324,10 +329,6 @@ fn counted(bytes: &[u8], at: usize, unit: usize, limit: usize) -> Option<usize> 
 fn body(bytes: &[u8], at: usize, unit: usize) -> &[u8] {
     let len = Reader { bytes, at }.u32().unwrap_or(0) as usize;
     bytes.get(at + 4..at + 4 + len * unit).unwrap_or_default()
-}
-
-fn le_u32(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes(bytes.try_into().unwrap_or_default())
 }
 
 fn le_u64(bytes: &[u8]) -> u64 {

@@ -21,14 +21,14 @@ impl Digest {
     /// the length folded in last so prefixes differ.
     pub fn of(bytes: &[u8]) -> Self {
         let (mut low, mut high) = (SEED_LOW, SEED_HIGH);
-        let mut words = bytes.chunks_exact(8);
-        for word in &mut words {
-            let word = u64::from_le_bytes(word.try_into().expect("an 8-byte chunk"));
+        let (words, remainder) = bytes.as_chunks::<8>();
+        for &word in words {
+            let word = u64::from_le_bytes(word);
             low = mix(low, word, MUL_LOW);
             high = mix(high, word.rotate_left(29), MUL_HIGH);
         }
         let mut tail = [0u8; 8];
-        tail[..words.remainder().len()].copy_from_slice(words.remainder());
+        tail[..remainder.len()].copy_from_slice(remainder);
         let tail = u64::from_le_bytes(tail);
         low = mix(low, tail ^ bytes.len() as u64, MUL_LOW);
         high = mix(high, tail.rotate_left(29) ^ (bytes.len() as u64), MUL_HIGH);
