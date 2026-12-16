@@ -139,11 +139,7 @@ fn host_port_server(text: &str) -> Option<(f64, String, f64)> {
 
 pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let servers = arg(c, args, 0);
-    if !c.is_array_rooted(servers)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, servers, "servers", "Array",
-        )?);
-    }
+    crate::modules::util_shared_vm::validate_array(c, servers, "servers")?;
     let handle = handle(c, this)?;
     let original = call_method(c, handle, "getServers", &[])?;
     let list = server_list(c, servers)?;

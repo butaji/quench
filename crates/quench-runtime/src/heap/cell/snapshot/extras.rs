@@ -1,4 +1,4 @@
-//! The side arena's rare extras in a snapshot: the `RareTable` slots, each with an object's rare fields
+//! The side arena's rare extras in a snapshot: the rare slab's slots, each with an object's rare fields
 //! (addresses excluded), and the free list. An object's record is in the arena section, which a
 //! restore maps verbatim, so an object writes only the record's id.
 
@@ -6,18 +6,22 @@ use super::stack::write_stack_data;
 use super::*;
 use crate::bitset::{BitSet, words_contain, words_for};
 use crate::heap::extras_arena::ExtrasArena;
+use crate::heap::side_arena::NO_PART;
+use crate::heap::slab::Slab;
 
-/// The rare table: its slot count, each slot's rare fields in slot order, then the free slots.
+/// The rare table: its slot count, each slot's rare fields in slot order (an empty slot writes the
+/// default), then the free slots.
 pub(in crate::heap) fn write_rare_table(
     writer: &mut Writer,
     table: &ExtrasArena,
 ) -> SnapshotResult<()> {
-    let slots = table.rare_slots();
+    let slots = table.rare.slots();
+    let default = RareExtras::default();
     writer.len(slots.len());
     for rare in slots {
-        write_rare_slot(writer, rare)?;
+        write_rare_slot(writer, rare.as_ref().unwrap_or(&default))?;
     }
-    writer.u32s(table.rare_free());
+    writer.u32s(table.rare.free());
     Ok(())
 }
 
@@ -27,13 +31,20 @@ pub(in crate::heap) fn read_rare_table(
     extras: &mut ExtrasArena,
 ) -> SnapshotResult<()> {
     let count = reader.len()?;
-    let slots = (0..count)
+    let values = (0..count)
         .map(|_| read_rare_slot(reader))
         .collect::<SnapshotResult<Vec<RareExtras>>>()?;
     let free = reader.u32s()?;
-    extras
-        .restore_rare(slots, free)
-        .ok_or_else(|| SnapshotError("snapshot rare extras do not fit".into()))
+    // Slot 0 and the free slots hold no value, as `Slab` keeps them.
+    let mut slots: Vec<Option<RareExtras>> = values.into_iter().map(Some).collect();
+    for index in free.iter().copied().chain(std::iter::once(NO_PART)) {
+        if let Some(slot) = slots.get_mut(index as usize) {
+            *slot = None;
+        }
+    }
+    extras.rare = Slab::restore(slots, free)
+        .ok_or_else(|| SnapshotError("snapshot rare extras do not fit".into()))?;
+    Ok(())
 }
 
 /// One rare slot's fields, in the order `read_rare_slot` reads them.

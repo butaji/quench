@@ -2,7 +2,7 @@ use quench_temporal::Arithmetic;
 use super::*;
 
 pub(super) fn duration_total_time_out_of_range(values: &[f64]) -> bool {
-    let total = values.iter().zip(DURATION_TIME_NANOSECOND_SCALES).try_fold(
+    let total = values.iter().zip(TIME_NANOSECOND_SCALES).try_fold(
         0_i128,
         |total, (value, scale)| {
             let value = *value as i128;
@@ -24,14 +24,6 @@ pub(super) fn normalize_zero_fields(fields: &mut [f64; TEMPORAL_DURATION_FIELDS]
     });
 }
 
-pub(super) fn duration_clock_nanoseconds(fields: &[f64; TEMPORAL_DURATION_FIELDS]) -> i128 {
-    fields[DURATION_HOURS_FIELD..]
-        .iter()
-        .zip(DURATION_TIME_NANOSECOND_SCALES[DURATION_HOURS_FIELD - DURATION_DAYS_FIELD..].iter())
-        .map(|(value, scale)| *value as i128 * scale)
-        .sum()
-}
-
 pub(super) fn balance_duration_time(
     left: &[f64; TEMPORAL_DURATION_FIELDS],
     right: &[f64; TEMPORAL_DURATION_FIELDS],
@@ -39,34 +31,23 @@ pub(super) fn balance_duration_time(
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
     let direction = operation.sign();
     let mut result = [0.0; TEMPORAL_DURATION_FIELDS];
-    for (index, value) in result.iter_mut().enumerate().take(DURATION_DAYS_FIELD) {
-        *value = left[index];
-    }
+    result[..DURATION_DAYS_FIELD].copy_from_slice(&left[..DURATION_DAYS_FIELD]);
     let days = left[DURATION_DAYS_FIELD] + direction as f64 * right[DURATION_DAYS_FIELD];
     let total = left[DURATION_HOURS_FIELD..]
         .iter()
         .zip(&right[DURATION_HOURS_FIELD..])
-        .zip(
-            DURATION_TIME_NANOSECOND_SCALES[DURATION_HOURS_FIELD - DURATION_DAYS_FIELD..]
-                .iter()
-                .copied(),
-        )
+        .zip(&TIME_NANOSECOND_SCALES[1..])
         .map(|((left, right), scale)| (*left as i128 + direction * *right as i128) * scale)
         .sum::<i128>();
-    let sign = total.signum();
-    let mut remainder = total.unsigned_abs();
-    let day_nanos = DURATION_TIME_NANOSECOND_SCALES[0] as u128;
     let largest = largest_balanced_unit(left, right, direction, days);
-    if largest == DURATION_DAYS_FIELD {
-        result[DURATION_DAYS_FIELD] = days + sign as f64 * (remainder / day_nanos) as f64;
-        remainder %= day_nanos;
-    } else {
-        result[DURATION_DAYS_FIELD] = days;
-    }
-    for index in largest.max(DURATION_HOURS_FIELD)..TEMPORAL_DURATION_FIELDS {
-        let scale = DURATION_TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD] as u128;
-        result[index] = (remainder / scale) as f64 * sign as f64;
-        remainder %= scale;
+    let balanced = balance_time(
+        total,
+        largest - DURATION_DAYS_FIELD,
+        TIME_NANOSECOND_SCALES.len() - 1,
+    );
+    result[DURATION_DAYS_FIELD] = days;
+    for (slot, value) in result[DURATION_DAYS_FIELD..].iter_mut().zip(balanced) {
+        *slot += value as f64;
     }
     normalize_zero_fields(&mut result);
     result
@@ -120,9 +101,9 @@ pub(super) fn parse_duration_unit(unit: &str) -> Option<usize> {
 
 pub(super) fn duration_round_unit_nanoseconds(unit: usize) -> i128 {
     match unit {
-        DURATION_WEEKS_FIELD => DURATION_TIME_NANOSECOND_SCALES[0] * DURATION_DAYS_PER_WEEK,
+        DURATION_WEEKS_FIELD => TIME_NANOSECOND_SCALES[0] * DURATION_DAYS_PER_WEEK,
         DURATION_DAYS_FIELD..=DURATION_NANOSECONDS_FIELD => {
-            DURATION_TIME_NANOSECOND_SCALES[unit - DURATION_DAYS_FIELD]
+            TIME_NANOSECOND_SCALES[unit - DURATION_DAYS_FIELD]
         }
         _ => 0,
     }
@@ -133,25 +114,17 @@ pub(super) fn balance_duration_time_units(
     largest: usize,
     fields: &mut [f64; TEMPORAL_DURATION_FIELDS],
 ) {
-    let sign = nanoseconds.signum();
-    let mut remainder = nanoseconds.unsigned_abs();
-    for unit in largest.max(DURATION_HOURS_FIELD)..=DURATION_NANOSECONDS_FIELD {
-        let scale = DURATION_TIME_NANOSECOND_SCALES[unit - DURATION_DAYS_FIELD] as u128;
-        fields[unit] = (remainder / scale) as f64 * sign as f64;
-        remainder %= scale;
-    }
-}
-
-pub(super) fn balance_duration_time_units_into(
-    nanoseconds: i128,
-    fields: &mut [f64; TEMPORAL_DURATION_FIELDS],
-) {
-    let sign = nanoseconds.signum();
-    let mut remainder = nanoseconds.unsigned_abs();
-    for unit in DURATION_HOURS_FIELD..=DURATION_NANOSECONDS_FIELD {
-        let scale = DURATION_TIME_NANOSECOND_SCALES[unit - DURATION_DAYS_FIELD] as u128;
-        fields[unit] += (remainder / scale) as f64 * sign as f64;
-        remainder %= scale;
+    let first = largest.max(DURATION_HOURS_FIELD);
+    let balanced = balance_time(
+        nanoseconds,
+        first - DURATION_DAYS_FIELD,
+        TIME_NANOSECOND_SCALES.len() - 1,
+    );
+    for (slot, value) in fields[first..]
+        .iter_mut()
+        .zip(&balanced[first - DURATION_DAYS_FIELD..])
+    {
+        *slot = *value as f64;
     }
 }
 

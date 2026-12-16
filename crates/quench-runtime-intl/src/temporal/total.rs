@@ -28,9 +28,9 @@ impl Vm {
                 relative_date.iso_date,
             );
         }
-        let divisor = DURATION_TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD];
+        let divisor = TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD];
         Ok(Value::number(divide_duration_nanos(
-            self.duration_time_nanos(&fields),
+            duration_nanos_from(&fields, DURATION_DAYS_FIELD),
             divisor,
         )))
     }
@@ -121,7 +121,7 @@ impl Vm {
         }
         if index >= DURATION_HOURS_FIELD {
             let nanoseconds = self.relative_duration_nanoseconds(p, relative, fields)?;
-            let divisor = DURATION_TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD];
+            let divisor = TIME_NANOSECOND_SCALES[index - DURATION_DAYS_FIELD];
             return Ok(Some(divide_duration_nanos(nanoseconds, divisor)));
         }
         Ok(None)

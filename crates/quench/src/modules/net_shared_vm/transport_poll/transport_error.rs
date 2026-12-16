@@ -129,9 +129,7 @@ fn queue_tls_transport_error(
     // Only an encrypted socket fails with a TLS stack, and encrypting one
     // marks this operation (`net_shared_vm::encrypt`).
     let callback = runtime
-        .host_function(crate::host::shared_vm::static_operation(
-            "tlsSocketTransportError",
-        ))
+        .host_function(const { crate::host::shared_vm::static_operation("tlsSocketTransportError") })
         .map_err(|error| error.to_string())?;
     let receiver = runtime.root(
         runtime

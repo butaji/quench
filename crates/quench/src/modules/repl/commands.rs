@@ -91,14 +91,7 @@ pub(crate) fn define_command(
         } else {
             undefined
         };
-        if !c.is_callable_rooted(action)? {
-            return Err(crate::modules::util_shared_vm::argument_type_error(
-                c,
-                action,
-                "cmd.action",
-                "function",
-            )?);
-        }
+        crate::modules::util_shared_vm::validate_function(c, action, "cmd.action")?;
         command
     };
     let commands = get(c, this, "commands")?;

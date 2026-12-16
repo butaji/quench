@@ -58,38 +58,65 @@ pub fn fold_code<A: Algebra>(code: &[WideInstruction], mut alg: A) -> A::Out {
     alg.finish()
 }
 
+/// A graph's edges in compressed sparse row form: node `n`'s edges are the `targets` and `kinds`
+/// at `starts[n]..starts[n + 1]`, in the order they were given for `n`.
+pub(crate) struct Csr<K> {
+    pub(crate) starts: Vec<usize>,
+    pub(crate) targets: Vec<usize>,
+    pub(crate) kinds: Vec<K>,
+}
+
+impl<K> Csr<K> {
+    /// The graph of `nodes` nodes whose edges are `(from, to, kind)`, grouped by `from`.
+    pub(crate) fn from_edges(nodes: usize, mut edges: Vec<(usize, usize, K)>) -> Self {
+        edges.sort_by_key(|&(from, _, _)| from);
+        let mut starts = vec![0; nodes + 1];
+        for &(from, _, _) in &edges {
+            starts[from + 1] += 1;
+        }
+        for node in 0..nodes {
+            starts[node + 1] += starts[node];
+        }
+        let (targets, kinds) = edges.into_iter().map(|(_, to, kind)| (to, kind)).unzip();
+        Self {
+            starts,
+            targets,
+            kinds,
+        }
+    }
+
+    /// The targets of `node`'s edges.
+    pub(crate) fn of(&self, node: usize) -> &[usize] {
+        &self.targets[self.starts[node]..self.starts[node + 1]]
+    }
+}
+
 /// The successors of each pc of a body, as the one-block-per-pc graph `dataflow::Dataflow` reads.
 /// A pc's edges are the successors inside the body: the end of the code has no block.
-pub struct PcEdges {
-    starts: Vec<usize>,
-    targets: Vec<usize>,
-}
+pub struct PcEdges(Csr<()>);
 
 impl PcEdges {
     /// The successors of the `len` pcs of a body whose control flow is `successors`.
     pub(crate) fn of(successors: &Successors, len: usize) -> Self {
-        let mut starts = Vec::with_capacity(len + 1);
-        let mut targets = Vec::new();
+        let mut edges = Vec::new();
         for pc in 0..len {
-            starts.push(targets.len());
             for (target, _) in successors.at(pc) {
                 if target < len {
-                    targets.push(target);
+                    edges.push((pc, target, ()));
                 }
             }
         }
-        starts.push(targets.len());
-        Self { starts, targets }
+        Self(Csr::from_edges(len, edges))
     }
 
     /// The number of blocks: one per pc.
     pub(crate) fn blocks(&self) -> usize {
-        self.starts.len() - 1
+        self.0.starts.len() - 1
     }
 
     /// The successors of the pc `pc`.
     pub(crate) fn of_pc(&self, pc: usize) -> &[usize] {
-        &self.targets[self.starts[pc]..self.starts[pc + 1]]
+        self.0.of(pc)
     }
 }
 

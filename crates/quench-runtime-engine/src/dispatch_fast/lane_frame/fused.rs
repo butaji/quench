@@ -236,6 +236,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
 }
 
 sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
+    /// Only a proved relational recurrence installs `REPEAT`.
     /// Two adjacent rows as one record, generated from their staged rows (`staged::FUSED_ROWS`):
     /// `seq(A, B)` run as `Then<A, Last<B>>` (`run_seq`), with no dispatch between them. Neither row is written
     /// for the pair: each is its own row's decode and step. A miss of `A` takes `A`'s miss here; a miss of `B` takes
@@ -245,7 +246,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
     /// its settings are bits of the record's `mode` word, read at run time (`MODE_DEAD_FIRST`, `raw_bit(0)`,
     /// `MODE_RAW_OUT`).
     #[inline(never)]
-    pub(crate) fn fused_rows<A: u16, B: u16, BACKWARD: bool, FAMILY: u8>(cx, r, ip, i, view) {
+    pub(crate) fn fused_rows<A: u16, B: u16, BACKWARD: bool, FAMILY: u8, REPEAT: bool>(cx, r, ip, i, view) {
         let head = Head { cx: row_context::<A>(cx), r, view, mode: i.mode, first: ip };
         match run_seq::<Then<A, Last<B>>, FAMILY, BACKWARD>(&head, ip) {
             SeqFlow::Next(next, carried) => {
@@ -261,7 +262,8 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 next!(head.cx, r, next, carried)
             },
             SeqFlow::Resumed(Resumed::At(registers, target, carried))
-                if B == Op::CountedLoopStep as u16 && target == ip =>
+                if (B == Op::CountedLoopStep as u16 && target == ip)
+                    || REPEAT =>
             {
                 repeat_add::<A, B>(head.cx, registers, ip, carried);
                 next!(head.cx, registers, target, carried)
@@ -318,8 +320,8 @@ fn stored_kind(head: &Head, ip: Ip) -> Option<crate::dispatch_fast::operand_feed
     if ip == following(head.first) { passes::stored_kind(head.mode) } else { None }
 }
 
-/// The pair has taken its own back edge. Every extra traversal consumes
-/// one credit and returns to the same record with no carried result.
+/// Both induction forms debit one credit per additional taken edge.
+/// The comparison at the target remains responsible for the exit.
 #[inline]
 fn repeat_add<const BODY: u16, const LATCH: u16>(
     cx: *mut LaneContext,
@@ -329,11 +331,18 @@ fn repeat_add<const BODY: u16, const LATCH: u16>(
 ) {
     // SAFETY: the installed pair owns both adjacent records in this lane.
     let (body, latch, fuel) = unsafe { (&*ip, &*following(ip), (*cx).fuel) };
-    let Some(update) = LaneFields::<BODY>(body).decode() else { return };
-    let Some(jump) = LaneFields::<LATCH>(latch).decode() else { return };
     let mut frame = row_frame::<BODY, ACC_NONE, FLAG_UNREAD>(cx, r, ip, body, view);
     let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
-    if let Some(spent) = jump.repeat_add(&mut read_stage(cx), &mut frame, update, constant, fuel) {
+    let spent = if const { LATCH == Op::CountedLoopStep as u16 } {
+        let Some(update) = LaneFields::<BODY>(body).decode() else { return };
+        let Some(jump) = LaneFields::<LATCH>(latch).decode() else { return };
+        jump.repeat_add(&mut read_stage(cx), &mut frame, update, constant, fuel)
+    } else {
+        // SAFETY: only the increment/jump installer binds this mode.
+        let plan = unsafe { quench_runtime::staged::induction::RelationalAdd::installed(body.mode) };
+        plan.and_then(|p| p.repeat(&mut read_stage(cx), &mut frame, constant, fuel))
+    };
+    if let Some(spent) = spent {
         // SAFETY: the proved prefix cannot call out or exceed the lane's credit.
         unsafe { (*cx).fuel = fuel - spent };
     }
@@ -410,12 +419,12 @@ pub(crate) const fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(
 ) -> LaneRow {
     if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } {
         if backward {
-            lane_row!(fused_rows; A, B, true, FAMILY)
+            lane_row!(fused_rows; A, B, true, FAMILY, false)
         } else {
-            lane_row!(fused_rows; A, B, false, FAMILY)
+            lane_row!(fused_rows; A, B, false, FAMILY, false)
         }
     } else {
-        lane_row!(fused_rows; A, B, false, FAMILY)
+        lane_row!(fused_rows; A, B, false, FAMILY, false)
     }
 }
 

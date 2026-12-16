@@ -57,6 +57,13 @@ pub trait Dataflow {
     }
 }
 
+/// Sets `into` to `joined`, the join of its old value with an incoming one; true when `into` changed.
+pub fn set_joined<S: PartialEq>(into: &mut S, joined: S) -> bool {
+    let changed = joined != *into;
+    *into = joined;
+    changed
+}
+
 /// Solves `analysis` to its fixpoint and returns each block's input state, `None` where no
 /// seed or output reaches the block. The queue is a bitset, so
 /// a block waits in it at most once.

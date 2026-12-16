@@ -192,8 +192,8 @@ impl Vm {
         }
         let mut fields = iso_date_difference(start, end, settings.largest)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
-        let date_sign = (temporal_date::days_from_iso_date(end)
-            - temporal_date::days_from_iso_date(start))
+        let date_sign = (quench_temporal::days_from_civil(end)
+            - quench_temporal::days_from_civil(start))
         .signum() as f64;
         let sign = direction.sign() as f64;
         fields
@@ -334,7 +334,7 @@ fn iso_date_difference(
     largest: DateUnit,
 ) -> Option<[f64; DURATION_RECORD_FIELDS]> {
     let difference =
-        temporal_date::days_from_iso_date(end) - temporal_date::days_from_iso_date(start);
+        quench_temporal::days_from_civil(end) - quench_temporal::days_from_civil(start);
     let sign = difference.signum();
     let mut cursor = start;
     let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -355,14 +355,14 @@ fn iso_date_difference(
         cursor = next;
     }
     let remaining_days =
-        temporal_date::days_from_iso_date(end) - temporal_date::days_from_iso_date(cursor);
+        quench_temporal::days_from_civil(end) - quench_temporal::days_from_civil(cursor);
     if matches!(largest, DateUnit::Week) {
         let weeks = remaining_days / DAYS_PER_WEEK;
         fields[DURATION_WEEKS_FIELD] = weeks as f64;
         cursor = temporal_date::shift_iso_days(cursor, weeks * DAYS_PER_WEEK)?;
     }
     fields[DURATION_DAYS_FIELD] =
-        (temporal_date::days_from_iso_date(end) - temporal_date::days_from_iso_date(cursor)) as f64;
+        (quench_temporal::days_from_civil(end) - quench_temporal::days_from_civil(cursor)) as f64;
     Some(fields)
 }
 
@@ -372,8 +372,8 @@ fn fit_largest(
     estimate: i128,
     month_scale: i128,
 ) -> Option<(i128, IsoDate)> {
-    let direction = (temporal_date::days_from_iso_date(end)
-        - temporal_date::days_from_iso_date(start))
+    let direction = (quench_temporal::days_from_civil(end)
+        - quench_temporal::days_from_civil(start))
     .signum();
     let mut count = estimate;
     let mut candidate = temporal_date::shift_iso_months(start, count * month_scale)?;

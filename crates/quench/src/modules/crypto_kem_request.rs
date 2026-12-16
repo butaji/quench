@@ -14,14 +14,6 @@ pub(crate) struct Request {
     pub(crate) ciphertext: Option<Vec<u8>>,
 }
 
-unsafe extern "C" {
-    fn OSSL_PARAM_construct_utf8_string(
-        key: *const std::ffi::c_char,
-        buf: *mut std::ffi::c_char,
-        bsize: usize,
-    ) -> openssl_sys::OSSL_PARAM;
-}
-
 fn set_operation(ctx: *mut openssl_sys::EVP_PKEY_CTX, key: &OwnedKey) -> bool {
     let operation = match key.public_ref().id() {
         openssl::pkey::Id::RSA => c"RSASVE",
@@ -30,9 +22,8 @@ fn set_operation(ctx: *mut openssl_sys::EVP_PKEY_CTX, key: &OwnedKey) -> bool {
     };
     let key_name = c"operation";
     // `EVP_PKEY_CTX_set_params` copies provider parameters during the call.
-    let parameter = unsafe {
-        OSSL_PARAM_construct_utf8_string(key_name.as_ptr(), operation.as_ptr() as *mut _, 0)
-    };
+    let parameter =
+        crate::modules::crypto_kdf::utf8_param(key_name, operation.as_ptr().cast_mut(), 0);
     let end = unsafe { openssl_sys::OSSL_PARAM_construct_end() };
     let params = [parameter, end];
     unsafe { openssl_sys::EVP_PKEY_CTX_set_params(ctx, params.as_ptr()) > 0 }

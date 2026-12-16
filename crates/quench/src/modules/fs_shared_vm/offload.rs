@@ -7,9 +7,10 @@ use super::failure::{self, Syscall};
 use super::ops::{abortable, read_opened, read_value};
 use crate::modules::js::{get, node_state, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
-use std::io;
-use std::sync::mpsc::{self, TryRecvError};
+use crate::handle_table::HandleTable;
 use crate::host::shared_vm::operation;
+use crate::modules::native_task_pool::{Completion, Disconnected};
+use std::io;
 
 /// What a deferred call starts: its reply now, or a read a worker finishes.
 pub(crate) enum Started {
@@ -32,42 +33,22 @@ pub(crate) enum Delivery {
     Promise,
 }
 
-/// Running or finished worker reads by slot; a slot frees when its reply delivers.
-#[derive(Default)]
-pub(crate) struct Table {
-    slots: Vec<Option<Pending>>,
-    free: Vec<usize>,
-}
-
-struct Pending {
+/// A worker read in flight, or finished and awaiting delivery.
+pub(crate) struct Pending {
     delivery: Delivery,
     encoding: Encoding,
-    receiver: mpsc::Receiver<io::Result<Vec<u8>>>,
+    completion: Completion<io::Result<Vec<u8>>>,
 }
 
-impl Table {
-    fn insert(&mut self, pending: Pending) -> usize {
-        let Some(slot) = self.free.pop() else {
-            self.slots.push(Some(pending));
-            return self.slots.len() - 1;
-        };
-        self.slots[slot] = Some(pending);
-        slot
-    }
-
-    /// The finished read of `slot`, freeing it, or `None` while the worker still reads.
-    fn take_finished(&mut self, slot: usize) -> Option<(Delivery, Encoding, io::Result<Vec<u8>>)> {
-        let pending = self.slots.get(slot)?.as_ref()?;
-        let result = match pending.receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(io::Error::from(io::ErrorKind::BrokenPipe)),
-        };
-        let finished = (pending.delivery, pending.encoding, result);
-        self.slots[slot] = None;
-        self.free.push(slot);
-        Some(finished)
-    }
+/// The finished read of `handle`, freeing it, or `None` while the worker still reads.
+fn take_finished(
+    table: &mut HandleTable<Pending>,
+    handle: u64,
+) -> Option<(Delivery, Encoding, io::Result<Vec<u8>>)> {
+    let result = table.get(handle)?.completion.poll()?;
+    let pending = table.remove(handle)?;
+    let result = result.unwrap_or_else(|Disconnected| Err(io::Error::from(io::ErrorKind::BrokenPipe)));
+    Some((pending.delivery, pending.encoding, result))
 }
 
 /// Reads `offload`'s file on a native worker and queues the poll that delivers the reply to
@@ -78,27 +59,18 @@ pub(crate) fn submit(
     delivery: Delivery,
     target: RootId,
 ) -> Result<(), RootedError> {
-    let (sender, receiver) = mpsc::channel();
     let file = offload.file;
-    crate::modules::native_work::submit(move || {
-        let _ = sender.send(read_opened(&file));
-    })
-    .map_err(RootedError::host)?;
+    let completion = crate::modules::native_work::submit_completion(move || read_opened(&file))
+        .map_err(|error| RootedError::host(error.to_string()))?;
     let pending = Pending {
         delivery,
         encoding: offload.encoding,
-        receiver,
+        completion,
     };
     let slot = node_state(c).borrow_mut().native.fs_offload.insert(pending);
     let slot = c.number(slot as f64);
     let data = c.array_rooted(&[slot, target, offload.signal])?;
-    queue_poll(c, data)
-}
-
-fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let poll =
-        c.host_function_with_data(operation!("fsOffloadPoll"), data)?;
-    crate::modules::native_work::queue_worker_poll(c, poll)
+    crate::modules::native_work::queue_poll(c, operation!("fsOffloadPoll"), data)
 }
 
 /// The poll a worker read's wake runs: its reply once the worker has finished, else the poll
@@ -106,10 +78,10 @@ fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
 pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let data = c.host_function_data()?;
     let slot = get(c, data, "0")?;
-    let slot = c.to_number(slot)? as usize;
-    let finished = node_state(c).borrow_mut().native.fs_offload.take_finished(slot);
+    let slot = c.to_number(slot)? as u64;
+    let finished = take_finished(&mut node_state(c).borrow_mut().native.fs_offload, slot);
     let Some((delivery, encoding, result)) = finished else {
-        queue_poll(c, data)?;
+        crate::modules::native_work::queue_poll(c, operation!("fsOffloadPoll"), data)?;
         return Ok(c.undefined());
     };
     let target = get(c, data, "1")?;

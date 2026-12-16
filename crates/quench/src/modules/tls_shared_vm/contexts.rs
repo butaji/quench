@@ -281,41 +281,14 @@ fn protocol_version(
     Ok(context.number(f64::from(version)))
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            api,
-            ciphers,
-            transport_errors,
-            sessions,
-            entries,
-            default_ca_certificates,
-        } = self;
-        require_quiescent(
-            transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(),
-            "a TLS context",
-        )?;
-        require_quiescent(
-            default_ca_certificates.is_none(),
-            "replaced default CA certificates",
-        )?;
-        api.snap(writer)?;
-        ciphers.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.ciphers = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State {
+    api,
+    ciphers,
+    transport_errors,
+    sessions,
+    entries,
+    default_ca_certificates,
+} quiescent(transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(), "a TLS context") quiescent(default_ca_certificates.is_none(), "replaced default CA certificates") snapped(api, ciphers));
 
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {

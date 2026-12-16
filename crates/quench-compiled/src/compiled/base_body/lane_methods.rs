@@ -143,22 +143,6 @@ fn place_base_body(
     Some((memory, entry, rows))
 }
 
-/// Whether a base body of `body` pays for its entry: the bytecodes it covers and its loops run per
-/// entry, as the lane measured them at `view`, repay it, or it makes direct calls.
-fn base_amortizes(
-    tiers: &Tiers,
-    body: &Body,
-    direct: &[DirectCallee],
-    view: &crate::compiled::lane_interface::LaneView,
-) -> bool {
-    crate::compiled::lane_facts::EntryWork {
-        loop_work: crate::compiled::lane_facts::LoopWork::of_code(body.loops).measured_at(view),
-        calls: !direct.is_empty(),
-        length: body.covered,
-    }
-    .amortizes(tiers, crate::compiled::admission::Tier::Base)
-}
-
 /// Whether any direct callee of a base body is a body that polls by fault.
 fn base_fault_poll(direct: &[DirectCallee]) -> bool {
     direct
@@ -314,20 +298,13 @@ impl Vm {
     /// callees it names to `caller` (the view of `function`). Its keyed callees and demands are adopted once it publishes.
     fn publish_base_body(
         &mut self,
-        built: Body,
+        (built, paid): (Body, PaidEntry),
         (function, registers, key): (u32, u16, ArgFacts),
         mut callees: Callees,
         (code, invalidation): (&[WideInstruction], Invalidation),
         caller: &crate::compiled::lane_interface::LaneView,
         entry: EntryFacts,
     ) -> LaneBodyOutcome {
-        // Only the folded body knows the actual work per entry. Settle it
-        // before allocating exit tables or placing code in executable memory.
-        let local = base_amortizes(self.programs.tiers(), &built, &callees.owned, caller);
-        let Some(paid) = PaidEntry::for_residual(caller.called_by_bodies(), local) else {
-            refuse(self, Refusal::NotAmortized);
-            return LaneBodyOutcome::Short;
-        };
         let closed = callees.closed(code, |pc| {
             crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32)
                 .is_empty()
@@ -476,8 +453,13 @@ impl Vm {
         else {
             return LaneBodyOutcome::Declined;
         };
-        let Ok(built) = self.build_folded_body(program, &inputs, (function, body.registers)) else {
-            return LaneBodyOutcome::Declined;
+        let built = match self.build_folded_body(program, &inputs, (function, body.registers), caller) {
+            Ok(built) => built,
+            Err(Refusal::NotAmortized) => {
+                refuse(self, Refusal::NotAmortized);
+                return LaneBodyOutcome::Short;
+            }
+            Err(_) => return LaneBodyOutcome::Declined,
         };
         self.publish_base_body(
             built,

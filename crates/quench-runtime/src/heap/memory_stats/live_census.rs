@@ -1,6 +1,6 @@
 //! The live-value pass of `Heap::memory_composition`: every live value is counted into the
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
-use crate::heap::{ElementRead, EnvironmentRead};
+use crate::heap::{EnvironmentRead, RunRead};
 use super::*;
 use super::super::collection_entries::payload_bytes_of;
 use crate::heap::{

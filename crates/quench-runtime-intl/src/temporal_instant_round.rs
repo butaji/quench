@@ -2,20 +2,8 @@ use crate::intl_prelude::*;
 
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::option_read::{get_option, read_number_option, read_string_option};
-use quench_temporal::RoundingMode;
-use quench_runtime::units::{
-    NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MICROSECOND,
-    NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
-};
-const UNITS: [(&str, i128); 7] = [
-    ("day", NANOSECONDS_PER_DAY),
-    ("hour", NANOSECONDS_PER_HOUR),
-    ("minute", NANOSECONDS_PER_MINUTE),
-    ("second", NANOSECONDS_PER_SECOND),
-    ("millisecond", NANOSECONDS_PER_MILLISECOND),
-    ("microsecond", NANOSECONDS_PER_MICROSECOND),
-    ("nanosecond", 1),
-];
+use quench_temporal::{OptionEnum, RoundingMode, TemporalUnit};
+use quench_runtime::units::NANOSECONDS_PER_DAY;
 
 #[derive(Clone, Copy)]
 pub(super) enum RoundingDomain {
@@ -33,13 +21,14 @@ pub(super) fn round(
     let epoch = vm.temporal_instant_epoch(p, this)?;
     let options = args.first().copied().unwrap_or(Value::UNDEFINED);
     let parsed = read_options(vm, p, options)?;
-    let (_, scale) = parse_unit(
+    let (unit, scale) = parse_unit(
         vm,
         p,
         parsed.smallest_unit.as_deref(),
         RoundingDomain::Instant,
     )?;
-    let increment = validate_increment(vm, p, parsed.increment, scale, RoundingDomain::Instant)?;
+    let increment =
+        validate_increment(vm, p, parsed.increment, (unit, scale), RoundingDomain::Instant)?;
     let mode = match (epoch < 0, parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE)) {
         (true, RoundingMode::Trunc) => RoundingMode::Floor,
         (true, RoundingMode::Expand) => RoundingMode::Ceil,
@@ -89,43 +78,28 @@ pub(super) fn parse_unit(
     p: &ResidualProgram,
     unit: Option<&str>,
     domain: RoundingDomain,
-) -> Result<(&'static str, i128), JsError> {
+) -> Result<(TemporalUnit, i128), JsError> {
     let unit = unit.ok_or_else(|| vm.range_error(p, "Missing smallestUnit".into()))?;
-    let singular = unit.strip_suffix('s').unwrap_or(unit);
-    let parsed = UNITS
-        .iter()
-        .find(|(name, _)| *name == singular)
-        .copied()
-        .ok_or_else(|| vm.range_error(p, "Invalid smallestUnit".into()))?;
-    if parsed.0 == "day" && !matches!(domain, RoundingDomain::PlainDateTime) {
-        return Err(vm.range_error(p, "Invalid smallestUnit".into()));
-    }
-    Ok(parsed)
+    TemporalUnit::from_spelling(unit)
+        .filter(|unit| *unit >= TemporalUnit::Day)
+        .and_then(|unit| Some((unit, unit.nanoseconds()?)))
+        .filter(|(unit, _)| {
+            *unit != TemporalUnit::Day || matches!(domain, RoundingDomain::PlainDateTime)
+        })
+        .ok_or_else(|| vm.range_error(p, "Invalid smallestUnit".into()))
 }
-
-/// The largest increment of each unit: its coarser parent unit's length over its own length.
-const ROUNDING_LIMIT_PARENTS: [(i128, i128); 7] = [
-    (NANOSECONDS_PER_DAY, NANOSECONDS_PER_DAY),
-    (NANOSECONDS_PER_HOUR, NANOSECONDS_PER_DAY),
-    (NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_HOUR),
-    (NANOSECONDS_PER_SECOND, NANOSECONDS_PER_MINUTE),
-    (NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND),
-    (NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND),
-    (1, NANOSECONDS_PER_MICROSECOND),
-];
 
 fn increment_limit(
     vm: &mut Vm,
     p: &ResidualProgram,
+    (unit, scale): (TemporalUnit, i128),
     domain: RoundingDomain,
-    scale: i128,
 ) -> Result<f64, JsError> {
     match domain {
         RoundingDomain::Instant => Ok((NANOSECONDS_PER_DAY / scale) as f64),
-        RoundingDomain::PlainDateTime | RoundingDomain::PlainTime => ROUNDING_LIMIT_PARENTS
-            .iter()
-            .find(|(unit_scale, _)| *unit_scale == scale)
-            .map(|(_, parent_scale)| (parent_scale / scale) as f64)
+        RoundingDomain::PlainDateTime | RoundingDomain::PlainTime => unit
+            .increment_limit()
+            .map(|limit| limit as f64)
             .ok_or_else(|| vm.range_error(p, "Invalid rounding unit".into())),
     }
 }
@@ -134,14 +108,14 @@ pub(super) fn validate_increment(
     vm: &mut Vm,
     p: &ResidualProgram,
     increment: Option<f64>,
-    scale: i128,
+    (unit, scale): (TemporalUnit, i128),
     domain: RoundingDomain,
 ) -> Result<i128, JsError> {
     let increment = increment.unwrap_or(1.0);
-    let limit = increment_limit(vm, p, domain, scale)?;
+    let limit = increment_limit(vm, p, (unit, scale), domain)?;
     let increment = increment.trunc();
     let exclusive = !matches!(domain, RoundingDomain::Instant)
-        && scale != NANOSECONDS_PER_DAY
+        && unit != TemporalUnit::Day
         && increment >= limit;
     if !increment.is_finite()
         || increment < 1.0
@@ -153,4 +127,3 @@ pub(super) fn validate_increment(
     }
     Ok(increment as i128)
 }
-

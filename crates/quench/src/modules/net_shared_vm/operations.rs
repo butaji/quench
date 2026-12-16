@@ -137,7 +137,7 @@ pub(crate) fn write_operation(
 fn start_tls_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<(), RootedError> {
     crate::host::shared_vm::call_linked(
         context,
-        crate::host::shared_vm::static_operation("tlsStartForWrite"),
+        const { crate::host::shared_vm::static_operation("tlsStartForWrite") },
         &[socket],
     )?;
     Ok(())

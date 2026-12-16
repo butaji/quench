@@ -199,32 +199,38 @@ fn register_b_step(step: Protocol, instruction: WideInstruction) -> ProtocolPart
     )
 }
 
-/// The steps the literal, class, value, owned-variable and Wasm decoders own, and the spread
-/// decoder's for the rest.
-#[inline(always)]
-fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
-    // A sequence of tests, not `Option::or_else`: its closures left out of line kept every
-    // decoder's test at run time in a row whose opcode is a constant (`generated_row`).
-    let (step, destination, operands) =
-        if let Some(decoded) = protocol_literals::decode(instruction) {
-            decoded
-        } else if let Some(decoded) = protocol_classes::decode(instruction) {
-            decoded
-        } else if let Some(decoded) = protocol_values::decode(instruction) {
-            decoded
-        } else if let Some(decoded) = protocol_owned::decode(instruction) {
-            decoded
-        } else if let Some(decoded) = protocol_wasm::decode(instruction) {
-            decoded
-        } else {
-            return spread::decode(instruction);
-        };
-    let protocol = Operation::Protocol {
-        step,
-        destination,
-        operands,
+/// The decoder of each protocol family, in the order a record tries them, each with the `Protocol` variant its step
+/// is wrapped in. Its `decode` returns the step with its defined register and operands; the spread decoder answers the rest.
+macro_rules! protocol_families {
+    ($($family:ident => $variant:ident),* $(,)?) => {
+        /// The steps the literal, class, value, owned-variable and Wasm decoders own, and the spread
+        /// decoder's for the rest.
+        #[inline(always)]
+        fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
+            // A sequence of tests, not `Option::or_else`: its closures left out of line kept every
+            // decoder's test at run time in a row whose opcode is a constant (`generated_row`).
+            let (step, destination, operands) = $(
+                if let Some((step, destination, operands)) = $family::decode(instruction) {
+                    (Protocol::$variant(step), destination, operands)
+                } else
+            )* {
+                return spread::decode(instruction);
+            };
+            Some(Operation::Protocol {
+                step,
+                destination,
+                operands,
+            })
+        }
     };
-    Some(protocol)
+}
+
+protocol_families! {
+    protocol_literals => Literal,
+    protocol_classes => Class,
+    protocol_values => Value,
+    protocol_owned => Owned,
+    protocol_wasm => Wasm,
 }
 
 impl<W, P> Operation<W, P> {

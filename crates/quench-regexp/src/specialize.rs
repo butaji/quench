@@ -83,68 +83,39 @@ pub(super) fn replay<T: Text + ?Sized>(stage: &mut Concrete<'_, T>) -> Replay {
             undo(stage, frame);
             Replay::Undone
         }
-        Some(frame @ (Frame::GreedyBack { .. } | Frame::LazyBack { .. })) => {
-            replay_back(stage, frame)
-        }
         Some(frame) => resumed(m::resume(stage, resumption(frame))),
     }
 }
 
-/// The entry a forward choice or repeat frame resumes, as `machine::resume` takes it.
+/// The entry a choice or repeat frame resumes, as `machine::resume` takes it.
 #[inline]
 fn resumption(frame: Frame) -> Resumed<usize, UnitTest> {
     match frame {
         Frame::Choice { pc, position } => Resumed::Choice { pc, position },
         Frame::Greedy {
             pc,
-            floor,
+            bound,
             position,
+            back,
         } => Resumed::Greedy {
             pc,
-            floor,
+            bound,
             position,
+            back,
         },
         Frame::Lazy {
             pc,
             test,
-            ceiling,
+            bound,
             position,
+            back,
         } => Resumed::Lazy {
             pc,
             test,
-            ceiling,
+            bound,
             position,
+            back,
         },
-        _ => unreachable!("`replay` resumes only choices and forward repeats"),
+        _ => unreachable!("`replay` resumes only choices and repeats"),
     }
-}
-
-/// Backtracks a backward repeat's entry, as `replay` does a forward one's. Out of line: a
-/// lookbehind's repeats are rare, and the interpreter's loop stays tight without them.
-#[inline(never)]
-fn replay_back<T: Text + ?Sized>(stage: &mut Concrete<'_, T>, frame: Frame) -> Replay {
-    let entry = match frame {
-        Frame::GreedyBack {
-            pc,
-            ceiling,
-            position,
-        } => Resumed::GreedyBack {
-            pc,
-            ceiling,
-            position,
-        },
-        Frame::LazyBack {
-            pc,
-            test,
-            floor,
-            position,
-        } => Resumed::LazyBack {
-            pc,
-            test,
-            floor,
-            position,
-        },
-        _ => unreachable!("`replay` hands over only backward repeats"),
-    };
-    resumed(m::resume(stage, entry))
 }

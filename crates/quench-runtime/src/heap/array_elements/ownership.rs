@@ -5,7 +5,7 @@ use super::*;
 impl ArrayElements {
     /// Whether this backing is a young run (`ArrayElements::young`).
     #[inline(always)]
-    pub(crate) fn is_young(&self, arena: &impl ElementRead) -> bool {
+    pub(crate) fn is_young(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.owner_count(arena) == 0 && self.capacity(arena) != 0
     }
 
@@ -25,8 +25,12 @@ impl ArrayElements {
 
     /// The bytes the run's allocation takes (zero for the shared empty runs).
     #[inline]
-    pub(crate) fn allocated_bytes(&self, arena: &impl ElementRead) -> usize {
-        arena.run_bytes(self.run)
+    pub(crate) fn allocated_bytes(&self, arena: &impl RunRead<HeaderView>) -> usize {
+        let view = arena.header(self.run);
+        match view.capacity() + view.front() {
+            0 => 0,
+            _ => view.allocation_words() * std::mem::size_of::<u64>(),
+        }
     }
 
     /// This array's values for writing: its own run, copied first when shared or young

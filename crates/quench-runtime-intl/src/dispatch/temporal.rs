@@ -5,6 +5,44 @@ use crate::intl_prelude::*;
 use quench_runtime::native_family;
 use quench_temporal::{Arithmetic, DifferenceDirection};
 
+/// The four week-based calendar getters, as one group of rows; each family names its own natives.
+macro_rules! week_rows {
+    ($family:ident: $day_of_week:ident, $day_of_year:ident, $week_of_year:ident, $year_of_week:ident) => {
+        &[
+            ($family::$day_of_week, CalendarGetter::DayOfWeek),
+            ($family::$day_of_year, CalendarGetter::DayOfYear),
+            ($family::$week_of_year, CalendarGetter::WeekOfYear),
+            ($family::$year_of_week, CalendarGetter::YearOfWeek),
+        ]
+    };
+}
+
+/// The four month-and-year length getters, as one group of rows.
+macro_rules! span_rows {
+    ($family:ident: $days_in_month:ident, $days_in_year:ident, $months_in_year:ident, $in_leap_year:ident) => {
+        &[
+            ($family::$days_in_month, CalendarGetter::DaysInMonth),
+            ($family::$days_in_year, CalendarGetter::DaysInYear),
+            ($family::$months_in_year, CalendarGetter::MonthsInYear),
+            ($family::$in_leap_year, CalendarGetter::InLeapYear),
+        ]
+    };
+}
+
+/// The six wall-clock getters, as one group of rows.
+macro_rules! clock_rows {
+    ($family:ident: $hour:ident, $minute:ident, $second:ident, $millisecond:ident, $microsecond:ident, $nanosecond:ident) => {
+        &[
+            ($family::$hour, ClockField::Hour),
+            ($family::$minute, ClockField::Minute),
+            ($family::$second, ClockField::Second),
+            ($family::$millisecond, ClockField::Millisecond),
+            ($family::$microsecond, ClockField::Microsecond),
+            ($family::$nanosecond, ClockField::Nanosecond),
+        ]
+    };
+}
+
 // Duration: the methods and the field getters.
 native_family! {
     pub(crate) DurationNative {
@@ -337,10 +375,85 @@ native_family! {
     }
 }
 
+// The getter rows of each family. A group shared by several families is written once, in its macro,
+// and referenced by each of them; the lookups are `getter_row` and `known_getter`.
+const PLAIN_DATE_CALENDAR_ROWS: &[&[(PlainDateNative, CalendarGetter)]] = &[
+    &[
+        (PlainDateNative::DateCalendarIdGetter, CalendarGetter::CalendarId),
+        (PlainDateNative::DateYearGetter, CalendarGetter::Year),
+        (PlainDateNative::DateMonthGetter, CalendarGetter::Month),
+        (PlainDateNative::DateMonthCodeGetter, CalendarGetter::MonthCode),
+        (PlainDateNative::DateDayGetter, CalendarGetter::Day),
+        (PlainDateNative::DateEraGetter, CalendarGetter::Era),
+        (PlainDateNative::DateEraYearGetter, CalendarGetter::EraYear),
+        (PlainDateNative::DateDaysInWeekGetter, CalendarGetter::DaysInWeek),
+    ],
+    week_rows!(PlainDateNative: DateDayOfWeekGetter, DateDayOfYearGetter, DateWeekOfYearGetter, DateYearOfWeekGetter),
+    span_rows!(PlainDateNative: DateDaysInMonthGetter, DateDaysInYearGetter, DateMonthsInYearGetter, DateInLeapYearGetter),
+];
+
+const PLAIN_DATE_TIME_FIELD_ROWS: &[&[(PlainDateTimeFieldNative, CalendarGetter)]] = &[
+    &[
+        (PlainDateTimeFieldNative::CalendarId, CalendarGetter::CalendarId),
+        (PlainDateTimeFieldNative::Year, CalendarGetter::Year),
+        (PlainDateTimeFieldNative::Month, CalendarGetter::Month),
+        (PlainDateTimeFieldNative::MonthCode, CalendarGetter::MonthCode),
+        (PlainDateTimeFieldNative::Day, CalendarGetter::Day),
+        (PlainDateTimeFieldNative::Era, CalendarGetter::Era),
+        (PlainDateTimeFieldNative::EraYear, CalendarGetter::EraYear),
+    ],
+    week_rows!(PlainDateTimeFieldNative: DayOfWeek, DayOfYear, WeekOfYear, YearOfWeek),
+];
+
+const PLAIN_DATE_TIME_MORE_CALENDAR_ROWS: &[&[(PlainDateTimeMoreNative, CalendarGetter)]] = &[
+    &[(PlainDateTimeMoreNative::DaysInWeekGetter, CalendarGetter::DaysInWeek)],
+    span_rows!(PlainDateTimeMoreNative: DaysInMonthGetter, DaysInYearGetter, MonthsInYearGetter, InLeapYearGetter),
+];
+
+const PLAIN_DATE_TIME_CLOCK_ROWS: &[&[(PlainDateTimeMoreNative, ClockField)]] = &[clock_rows!(
+    PlainDateTimeMoreNative: HourGetter, MinuteGetter, SecondGetter, MillisecondGetter, MicrosecondGetter, NanosecondGetter
+)];
+
+const PLAIN_TIME_CLOCK_ROWS: &[&[(PlainTimeNative, ClockField)]] = &[clock_rows!(
+    PlainTimeNative: TimeHourGetter, TimeMinuteGetter, TimeSecondGetter, TimeMillisecondGetter, TimeMicrosecondGetter, TimeNanosecondGetter
+)];
+
+const ZONED_FIELD_ROWS: &[&[(ZonedDateTimeFieldNative, CalendarGetter)]] = &[&[
+    (ZonedDateTimeFieldNative::CalendarId, CalendarGetter::CalendarId),
+    (ZonedDateTimeFieldNative::Year, CalendarGetter::Year),
+    (ZonedDateTimeFieldNative::Month, CalendarGetter::Month),
+]];
+
+const ZONED_MORE_CALENDAR_ROWS: &[&[(ZonedDateTimeMoreNative, CalendarGetter)]] = &[
+    &[
+        (ZonedDateTimeMoreNative::MonthCode, CalendarGetter::MonthCode),
+        (ZonedDateTimeMoreNative::Day, CalendarGetter::Day),
+        (ZonedDateTimeMoreNative::Era, CalendarGetter::Era),
+        (ZonedDateTimeMoreNative::EraYear, CalendarGetter::EraYear),
+        (ZonedDateTimeMoreNative::DaysInWeek, CalendarGetter::DaysInWeek),
+    ],
+    week_rows!(ZonedDateTimeMoreNative: DayOfWeek, DayOfYear, WeekOfYear, YearOfWeek),
+    span_rows!(ZonedDateTimeMoreNative: DaysInMonth, DaysInYear, MonthsInYear, InLeapYear),
+];
+
+const ZONED_MORE_CLOCK_ROWS: &[&[(ZonedDateTimeMoreNative, ClockField)]] = &[clock_rows!(
+    ZonedDateTimeMoreNative: Hour, Minute, Second, Millisecond, Microsecond, Nanosecond
+)];
+
+const PLAIN_YEAR_MONTH_CALENDAR_ROWS: &[&[(CalendarProjectionNative, CalendarGetter)]] = &[
+    &[
+        (CalendarProjectionNative::YearMonthCalendarIdGetter, CalendarGetter::CalendarId),
+        (CalendarProjectionNative::YearMonthYearGetter, CalendarGetter::Year),
+        (CalendarProjectionNative::YearMonthMonthGetter, CalendarGetter::Month),
+        (CalendarProjectionNative::YearMonthMonthCodeGetter, CalendarGetter::MonthCode),
+        (CalendarProjectionNative::YearMonthEraGetter, CalendarGetter::Era),
+        (CalendarProjectionNative::YearMonthEraYearGetter, CalendarGetter::EraYear),
+    ],
+    span_rows!(CalendarProjectionNative: YearMonthDaysInMonthGetter, YearMonthDaysInYearGetter, YearMonthMonthsInYearGetter, YearMonthInLeapYearGetter),
+];
 
 pub(crate) mod date;
 pub(crate) mod date_time;
 pub(crate) mod time;
 pub(crate) mod calendar;
 pub(crate) mod zoned;
-pub(crate) mod instant;

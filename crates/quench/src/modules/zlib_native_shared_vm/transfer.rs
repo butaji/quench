@@ -3,8 +3,8 @@
 use super::*;
 use crate::modules::zlib_native_codec::Step;
 use std::ops::Range;
-use std::sync::mpsc::{self, TryRecvError};
 use crate::host::shared_vm::operation;
+use crate::modules::native_task_pool::{Completion, Disconnected};
 
 struct Write {
     flush: i32,
@@ -251,25 +251,23 @@ fn complete(
     Ok(())
 }
 
-/// Runs `engine` on a native worker over `input`; the completion arrives on the returned channel.
+/// Runs `engine` on a native worker over `input`; the completion yields the finished write.
 fn submit_write(
     mut engine: Engine,
     flush: i32,
     input: Vec<u8>,
     capacity: usize,
-) -> Result<mpsc::Receiver<Completed>, RootedError> {
-    let (tx, rx) = mpsc::channel();
-    crate::modules::native_work::submit(move || {
+) -> Result<Completion<Completed>, RootedError> {
+    crate::modules::native_work::submit_completion(move || {
         let mut output = vec![0; capacity];
         let result = engine.write(flush, &input, &mut output);
-        let _ = tx.send(Completed {
+        Completed {
             engine,
             result,
             output,
-        });
+        }
     })
-    .map_err(RootedError::host)?;
-    Ok(rx)
+    .map_err(|error| RootedError::host(error.to_string()))
 }
 
 /// Queues the poll that delivers a submitted write, carrying the write's arguments with it.
@@ -296,13 +294,7 @@ fn queue_write_poll(
         capacity,
         length,
     ])?;
-    queue_poll(c, data)
-}
-
-fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let callback =
-        c.host_function_with_data(operation!("zlibNativePoll"), data)?;
-    crate::modules::native_work::queue_worker_poll(c, callback)
+    crate::modules::native_work::queue_poll(c, operation!("zlibNativePoll"), data)
 }
 
 pub(crate) fn write(
@@ -326,7 +318,7 @@ fn receive_completion(c: &mut Context<'_>, i: usize) -> Result<Option<Completed>
     let shared = node_state(c);
     let state = shared.borrow();
     let received = match &state.native.zlib.entries[i].phase {
-        Phase::Busy(rx) => rx.try_recv(),
+        Phase::Busy(completion) => completion.poll(),
         Phase::New
         | Phase::Ready(..) => {
             return Err(RootedError::host(
@@ -335,9 +327,9 @@ fn receive_completion(c: &mut Context<'_>, i: usize) -> Result<Option<Completed>
         }
     };
     match received {
-        Ok(completed) => Ok(Some(completed)),
-        Err(TryRecvError::Empty) => Ok(None),
-        Err(TryRecvError::Disconnected) => Err(RootedError::host(
+        Some(Ok(completed)) => Ok(Some(completed)),
+        None => Ok(None),
+        Some(Err(Disconnected)) => Err(RootedError::host(
             "compression worker terminated without a result",
         )),
     }
@@ -367,7 +359,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let handle = get(c, data, "1")?;
     let i = index(c, handle)?;
     let Some(completed) = receive_completion(c, i)? else {
-        queue_poll(c, data)?;
+        crate::modules::native_work::queue_poll(c, operation!("zlibNativePoll"), data)?;
         return Ok(c.undefined());
     };
     let Completed {

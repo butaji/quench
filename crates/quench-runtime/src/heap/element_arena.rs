@@ -19,7 +19,9 @@
 //! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
 //! run is in this arena beside every other.
 
-use super::side_arena::{ArenaId, ArenaReader, SideArena};
+use super::side_arena::{
+    ArenaId, ArenaReader, HeaderLayout, RunId, RunRead, SideArena, default_from_new,
+};
 use crate::staged::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
@@ -127,15 +129,28 @@ impl ElementRun {
     pub(crate) const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
+}
 
-    fn id(self) -> ArenaId<u64> {
-        ArenaId::from_raw(self.0).expect("an element run is never NO_PART")
+impl RunId for ElementRun {
+    fn index(self) -> u32 {
+        self.0
     }
 }
 
-/// A copy of a run's header, as `ElementArena::header` reads it.
+/// A copy of a run's header, as `RunRead::header` reads it.
 #[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
 pub(crate) struct HeaderView(RunHeader);
+
+// SAFETY: a `HeaderView` is its `RunHeader`: three words, word-aligned, with five `u32` fields
+// every bit pattern of which is valid (`repr(transparent)`).
+unsafe impl HeaderLayout for HeaderView {
+    const WORDS: usize = ELEMENT_RUN_HEADER_WORDS;
+
+    fn body_words(&self) -> usize {
+        self.encoding().words(self.capacity())
+    }
+}
 
 impl HeaderView {
     /// The owners of the run; zero for an empty or young run.
@@ -185,7 +200,7 @@ impl HeaderView {
 
     /// The words the header and values take, from the run's id.
     pub(crate) fn run_words(self) -> usize {
-        ELEMENT_RUN_HEADER_WORDS + self.encoding().words(self.capacity())
+        ELEMENT_RUN_HEADER_WORDS + self.body_words()
     }
 
     /// The words the whole allocation takes: the front room, then `run_words`.
@@ -358,19 +373,11 @@ impl ElementArena {
     }
 }
 
-impl ElementArena {
-    /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
-    #[inline(always)]
-    pub(crate) fn runs_base(&self) -> *const u64 {
-        self.words.base_ptr()
-    }
-}
-
 impl crate::heap::Heap {
     /// The element arena's run base (`staged::Table::ElementRuns`).
     #[inline(always)]
     pub fn element_run_base(&self) -> *const u64 {
-        self.element_arena.runs_base()
+        self.element_arena.base()
     }
 
     /// The environment arena's run base (`staged::Table::EnvironmentRuns`).
@@ -385,76 +392,27 @@ impl crate::heap::Heap {
     }
 }
 
-/// The read primitive of an element arena: the words of a run from its first word. The arena and
-/// a round's reader both read runs through it, so every header, element and value read is written
-/// once, here.
-pub(crate) trait ElementRead {
-    /// The first `count` words of the run `run` names.
-    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64];
-
-    /// A copy of the run's header.
-    fn header(&self, run: ElementRun) -> HeaderView {
-        let words = self.run_words_at(run, ELEMENT_RUN_HEADER_WORDS as u32);
-        // SAFETY: a run's first two words hold a `RunHeader` (four `u32`s, every bit pattern
-        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
-        HeaderView(unsafe { words.as_ptr().cast::<RunHeader>().read() })
-    }
-
-    /// The element words of the run, one per value (two per word when narrow), for its whole
-    /// capacity.
-    fn elements(&self, run: ElementRun) -> &[u64] {
-        let total = self.header(run).run_words();
-        &self.run_words_at(run, total as u32)[ELEMENT_RUN_HEADER_WORDS..]
-    }
-
-    /// The bytes the run's allocation takes, its front room included; zero for an empty run with
-    /// no room (the shared empty headers own none).
-    fn run_bytes(&self, run: ElementRun) -> usize {
-        let view = self.header(run);
-        match view.capacity() + view.front() {
-            0 => 0,
-            _ => view.allocation_words() * size_of::<u64>(),
-        }
-    }
-
-    /// The run's values as bytes, from its first value (right after its header): `len` values of
-    /// its encoding start there, and the bytes run to the end of its capacity.
-    fn value_bytes(&self, run: ElementRun) -> &[u8] {
-        let words = self.elements(run);
-        // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
-        unsafe {
-            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words))
-        }
+impl ElementArena {
+    /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
+    #[inline(always)]
+    pub(crate) fn base(&self) -> *const u64 {
+        self.words.base_ptr()
     }
 }
 
-impl ElementRead for ElementArena {
-    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
-        self.words.run(run.id(), count)
-    }
-}
-
-/// A read-only snapshot of an element arena for one stop-the-world round (`ElementRead`).
-#[derive(Clone, Copy)]
-pub(crate) struct ElementReader {
-    words: ArenaReader<u64>,
-}
-
-impl ElementRead for ElementReader {
-    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
-        self.words.run(run.id(), count)
+impl RunRead<HeaderView> for ElementArena {
+    fn run_words_at(&self, id: ArenaId<u64>, count: u32) -> &[u64] {
+        self.words.run(id, count)
     }
 }
 
 impl ElementArena {
-    /// A read-only snapshot of the arena for a round's workers (`ElementReader`).
-    pub(crate) fn reader(&self) -> ElementReader {
-        ElementReader { words: self.words.reader() }
+    /// A read-only snapshot of the arena for a round's workers (`ArenaReader<u64>`).
+    pub(crate) fn reader(&self) -> ArenaReader<u64> {
+        self.words.reader()
     }
 }
 
-impl Default for ElementArena {
-    fn default() -> Self {
-        Self::new().expect("the system refused the element arena's address range")
-    }
+default_from_new! {
+    ElementArena => "the system refused the element arena's address range",
 }

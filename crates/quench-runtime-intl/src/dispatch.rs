@@ -22,7 +22,6 @@ use temporal::{
 use temporal::calendar::TemporalCalendarRoutes;
 use temporal::date::TemporalDateRoutes;
 use temporal::date_time::TemporalDateTimeRoutes;
-use temporal::instant::TemporalInstantRoutes;
 use temporal::time::TemporalTimeRoutes;
 use temporal::zoned::TemporalZonedRoutes;
 
@@ -181,7 +180,7 @@ impl Vm {
             IntlCall::ZonedDateTimeMore(c) => {
                 self.temporal_zoned_date_time_more_route(p, c, this)
             }
-            IntlCall::Instant(c) => self.temporal_instant_route(p, c, this, args),
+            IntlCall::Instant(c) => self.temporal_instant_native(p, c, this, args),
             IntlCall::Now(c) => self.temporal_now_native(p, c, args),
             IntlCall::ProjectionString(c) => {
                 crate::temporal_date_projection::native(self, p, c, this, args)

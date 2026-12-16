@@ -102,41 +102,15 @@ impl State {
     pub(crate) fn new() -> Self {
         Self::default()
     }
-
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            sessions,
-            streams,
-            intrinsics,
-            status_message_warned,
-            connection_header_warned,
-        } = self;
-        require_quiescent(
-            sessions.is_empty() && streams.is_empty(),
-            "an HTTP/2 session",
-        )?;
-        intrinsics.snap(writer)?;
-        status_message_warned.snap(writer)?;
-        connection_header_warned.snap(writer)
-    }
-
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.sessions.clear();
-        self.streams.clear();
-        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.status_message_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        self.connection_header_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
 }
+
+crate::host::startup_snapshot::snap_fields!(State {
+    sessions,
+    streams,
+    intrinsics,
+    status_message_warned,
+    connection_header_warned,
+} quiescent(sessions.is_empty() && streams.is_empty(), "an HTTP/2 session") snapped(intrinsics, status_message_warned, connection_header_warned) cleared(sessions, streams));
 
 /// Run `f` over the module's host state.
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {

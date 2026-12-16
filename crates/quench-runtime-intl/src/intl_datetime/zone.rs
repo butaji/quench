@@ -193,8 +193,8 @@ pub(crate) fn time_zone_offset_minutes(zone: &str) -> Option<i32> {
         }
         _ => return None,
     };
-    if !hours.bytes().all(|byte| byte.is_ascii_digit())
-        || !minutes.bytes().all(|byte| byte.is_ascii_digit())
+    if !quench_temporal::all_digits(hours)
+        || !quench_temporal::all_digits(minutes)
     {
         return None;
     }

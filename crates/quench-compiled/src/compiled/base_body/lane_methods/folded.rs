@@ -69,7 +69,8 @@ impl Vm {
         program: &ResidualProgram,
         inputs: &FoldedInputs,
         (function, registers): (u32, u16),
-    ) -> Result<Body, crate::compiled::Refusal> {
+        caller: &crate::compiled::lane_interface::LaneView,
+    ) -> Result<(Body, PaidEntry), crate::compiled::Refusal> {
         let folds = inputs.folds;
         let reads = |site: u16| self.native_field_read_descriptors(site).into_iter().map(std::rc::Rc::new).collect::<Vec<_>>();
         let instanceofs = |pc: usize| self.instanceof_at(&inputs.site.constructors, pc);
@@ -96,7 +97,7 @@ impl Vm {
             shapes: &[],
             guards: &[],
         };
-        self.build_known_body((function, registers), known, inputs)
+        self.build_known_body((function, registers), known, inputs, caller)
     }
 
     /// The constructor the `instanceof` at `pc` names, with the fact the VM holds of it (`held_instanceof_fact`), where it has one.
@@ -140,7 +141,8 @@ impl Vm {
         (function, registers): (u32, u16),
         known: Known<'_>,
         inputs: &FoldedInputs,
-    ) -> Result<Body, crate::compiled::Refusal> {
+        caller: &crate::compiled::lane_interface::LaneView,
+    ) -> Result<(Body, PaidEntry), crate::compiled::Refusal> {
         let pcs = inputs.region.header as usize..=inputs.region.backedge as usize;
         let specializations = self.region_specializations(function, pcs.clone());
         let observations = self.specializations().borrow();
@@ -158,9 +160,16 @@ impl Vm {
             observed_args: &observed,
             param_registers: &inputs.param_registers,
         };
+        let admit = |mut work: crate::compiled::lane_facts::EntryWork| {
+            work.loop_work = work.loop_work.measured_at(caller);
+            let local = work.amortizes(self.programs.tiers(), crate::compiled::admission::Tier::Base);
+            PaidEntry::for_residual(caller.called_by_bodies(), local).ok_or(Refusal::NotAmortized)
+        };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-        let body = unsafe { build_body(&inputs.region, &spec, &inputs.callees, crate::compiled::process_lane_helpers()) };
-        body.map(|body| self.with_plan_subscriptions(function, pcs, &observed, body))
+        let (body, paid) = unsafe {
+            build_body(&inputs.region, &spec, &inputs.callees, crate::compiled::process_lane_helpers(), admit)
+        }?;
+        Ok((self.with_plan_subscriptions(function, pcs, &observed, body), paid))
     }
 
     /// What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result

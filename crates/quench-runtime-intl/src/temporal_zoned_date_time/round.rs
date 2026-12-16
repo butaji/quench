@@ -23,13 +23,12 @@ impl Vm {
             return Err(self.type_error(p, "Invalid rounding options".into()));
         }
         let (smallest_unit, increment, rounding_mode) = self.read_round_options(p, options)?;
-        let smallest_unit = smallest_unit.strip_suffix('s').unwrap_or(&smallest_unit);
-        let quantum = self.round_quantum(p, epoch_nanoseconds, smallest_unit, increment)?;
+        let (unit, quantum) = self.round_quantum(p, epoch_nanoseconds, &smallest_unit, increment)?;
         let rounded = self.round_zoned_epoch(
             p,
             epoch_nanoseconds,
             &time_zone,
-            smallest_unit,
+            unit,
             quantum,
             rounding_mode,
         )?;
@@ -92,22 +91,23 @@ impl Vm {
         epoch: i128,
         smallest_unit: &str,
         increment: i128,
-    ) -> Result<i128, JsError> {
-        let Some((_, unit_nanoseconds, increment_limit)) = ZONED_DATE_TIME_ROUND_UNITS
-            .iter()
-            .find(|(unit, _, _)| *unit == smallest_unit)
+    ) -> Result<(TemporalUnit, i128), JsError> {
+        let Some((unit, unit_nanoseconds, increment_limit)) = TemporalUnit::from_spelling(smallest_unit)
+            .filter(|unit| *unit >= TemporalUnit::Day)
+            .and_then(|unit| Some((unit, unit.nanoseconds()?, unit.increment_limit()?)))
         else {
             return Err(self.range_error(p, "Invalid smallestUnit".into()));
         };
-        if !zoned_date_time_increment_is_valid(increment, *increment_limit) {
+        if !zoned_date_time_increment_is_valid(increment, increment_limit) {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
-        if smallest_unit == "day" && epoch.unsigned_abs() >= MAX_EPOCH_NANOSECONDS as u128 {
+        if unit == TemporalUnit::Day && epoch.unsigned_abs() >= MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
         }
-        unit_nanoseconds
+        let quantum = unit_nanoseconds
             .checked_mul(increment)
-            .ok_or_else(|| self.range_error(p, "Invalid roundingIncrement".into()))
+            .ok_or_else(|| self.range_error(p, "Invalid roundingIncrement".into()))?;
+        Ok((unit, quantum))
     }
 
     /// The epoch nanoseconds of a ZonedDateTime rounded to a quantum of its smallest unit: a day
@@ -117,11 +117,11 @@ impl Vm {
         p: &ResidualProgram,
         epoch: i128,
         time_zone: &str,
-        smallest_unit: &str,
+        unit: TemporalUnit,
         quantum: i128,
         rounding_mode: RoundingMode,
     ) -> Result<i128, JsError> {
-        let rounded = if smallest_unit == "day" {
+        let rounded = if unit == TemporalUnit::Day {
             round_zoned_date_time_day(epoch, time_zone, rounding_mode)
         } else {
             let offset = timezone_offset_nanoseconds(time_zone, epoch)
@@ -252,4 +252,13 @@ pub(super) fn round_zoned_date_time_day(
         }
     };
     Some(if round_up { next } else { start })
+}
+
+fn zoned_date_time_increment_is_valid(increment: i128, limit: i128) -> bool {
+    increment >= MIN_ROUNDING_INCREMENT
+        && if limit == MIN_ROUNDING_INCREMENT {
+            increment == MIN_ROUNDING_INCREMENT
+        } else {
+            increment < limit && limit % increment == 0
+        }
 }

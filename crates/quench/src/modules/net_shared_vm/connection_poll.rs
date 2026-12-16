@@ -23,12 +23,9 @@ fn connect_result(connection: &ConnectingSocket) -> Option<Result<SocketStream, 
     let ConnectCompletion::NativeRequest(receiver) = &connection.completion else {
         return None;
     };
-    match receiver.try_recv() {
+    match receiver.poll()? {
         Ok(result) => Some(result),
-        Err(TryRecvError::Empty) => None,
-        Err(TryRecvError::Disconnected) => {
-            Some(Err(ConnectFailure::Tcp(TcpConnectFailure::WorkerStopped)))
-        }
+        Err(Disconnected) => Some(Err(ConnectFailure::Tcp(TcpConnectFailure::WorkerStopped))),
     }
 }
 

@@ -108,7 +108,7 @@ fn crypto_key_clone(
     if !context.is_object_rooted(value)? {
         return Ok(None);
     }
-    let keys = crate::host::shared_vm::static_operation("cryptoStructuredClone");
+    let keys = const { crate::host::shared_vm::static_operation("cryptoStructuredClone") };
     let Some(cloned) = crate::host::shared_vm::call_linked(context, keys, &[value])? else {
         return Ok(None);
     };

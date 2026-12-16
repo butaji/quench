@@ -18,9 +18,8 @@ use super::entry_liveness::ReadFlow;
 use super::repr::{Variant, variant_of};
 use super::steps::Step;
 use super::*;
-use quench_rows::Lattice;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{Analysis, Cfg, ControlEdge, Forward, fold_cfg};
+use quench_runtime::dataflow::{self, Dataflow};
 
 mod int32;
 
@@ -29,73 +28,35 @@ pub use int32::proven_int_operands;
 /// The frame slots (original registers) that hold a Number on every path into a row.
 type HeldSlots = BitSet;
 
-/// A row's fact in the fold: `Unreached` where no path from an entry reaches it, else the slots every path into it
-/// holds. Paths meet by intersection, so the fold's `join` intersects and `Unreached` is its unit.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Must {
-    Unreached,
-    Known(HeldSlots),
-}
-
-impl Lattice for Must {
-    const TOP: Self = Self::Known(BitSet::EMPTY);
-    const BOTTOM: Self = Self::Unreached;
-
-    fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unreached, known) | (known, Self::Unreached) => known,
-            (Self::Known(mut held), Self::Known(other)) => {
-                held.intersect_with(&other);
-                Self::Known(held)
-            }
-        }
-    }
-
-    fn meet(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unreached, _) | (_, Self::Unreached) => Self::Unreached,
-            (Self::Known(mut held), Self::Known(other)) => {
-                held.union_with(&other);
-                Self::Known(held)
-            }
-        }
-    }
-}
-
-/// The rows of a region as a fold graph: row `k` is node `k`, its edges the rows it reaches (a `Leave` is no edge).
-struct RowGraph {
-    edges: Vec<Vec<usize>>,
-}
-
-impl Cfg for RowGraph {
-    fn count(&self) -> usize {
-        self.edges.len()
-    }
-
-    fn successors(&self, row: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
-        for &next in &self.edges[row] {
-            visit(next, ControlEdge::Normal);
-        }
-    }
-}
-
-/// The forward analysis of the rows: an entry row starts with its seed, and `step` is the row's transfer on the
-/// slots it holds. An unreached row stays unreached.
+/// The rows of a region as a forward dataflow problem: a row's state is the slots every path into it holds, meeting
+/// by intersection, and an entry row starts from its seed. `step` is the row's transfer on the slots it holds.
 struct Holds<F> {
-    seeds: Vec<Must>,
+    edges: Vec<Vec<usize>>,
+    seeds: Vec<Option<HeldSlots>>,
     step: F,
 }
 
-impl<F: Fn(usize, &HeldSlots) -> HeldSlots> Analysis<Must> for Holds<F> {
-    fn transfer(&mut self, row: usize, state: &Must) -> Must {
-        match state {
-            Must::Unreached => Must::Unreached,
-            Must::Known(held) => Must::Known((self.step)(row, held)),
-        }
+impl<F: Fn(usize, &HeldSlots) -> HeldSlots> Dataflow for Holds<F> {
+    type State = HeldSlots;
+
+    fn blocks(&self) -> usize {
+        self.edges.len()
     }
 
-    fn seed(&self, row: usize) -> Must {
-        self.seeds.get(row).cloned().unwrap_or(Must::Unreached)
+    fn edges(&self, row: usize) -> &[usize] {
+        &self.edges[row]
+    }
+
+    fn entry_state(&self, row: usize) -> Option<HeldSlots> {
+        self.seeds[row].clone()
+    }
+
+    fn join(&self, into: &mut HeldSlots, incoming: &HeldSlots) -> bool {
+        into.intersect_with(incoming)
+    }
+
+    fn transfer(&mut self, row: usize, held: &HeldSlots) -> HeldSlots {
+        (self.step)(row, held)
     }
 }
 
@@ -241,29 +202,11 @@ fn solve(
     step: impl Fn(usize, &HeldSlots) -> HeldSlots,
 ) -> Vec<Option<HeldSlots>> {
     let count = decoded.len();
-    let mut seeds = vec![Must::Unreached; count];
+    let mut seeds = vec![None; count];
     for row in entry_rows(span, count, ending, entries) {
-        seeds[row] = Must::Known(seed(row));
+        seeds[row] = Some(seed(row));
     }
-    let edges = decoded
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            row.successors(k, count, span)
-                .filter_map(|next| match next {
-                    Next::Row(n) => Some(n),
-                    Next::Leave(_) => None,
-                })
-                .collect()
-        })
-        .collect();
-    fold_cfg::<Must, Forward, _, _>(&RowGraph { edges }, &mut Holds { seeds, step })
-        .into_iter()
-        .map(|state| match state {
-            Must::Unreached => None,
-            Must::Known(held) => Some(held),
-        })
-        .collect()
+    dataflow::solve(&mut Holds { edges: region_edges(span, decoded), seeds, step })
 }
 
 /// The state after `row` from `held`. A copy keeps its source's Number-ness; a numeric row's result is a
@@ -363,14 +306,12 @@ pub fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
     bare && leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat
 }
 
+/// The rows each row is reached from: `region_edges` inverted.
 fn predecessors(span: &Span, decoded: &[Decoded]) -> Vec<Vec<usize>> {
-    let count = decoded.len();
-    let mut preds = vec![Vec::new(); count];
-    for (k, row) in decoded.iter().enumerate() {
-        for next in row.successors(k, count, span) {
-            if let Next::Row(n) = next {
-                preds[n].push(k);
-            }
+    let mut preds = vec![Vec::new(); decoded.len()];
+    for (k, edges) in region_edges(span, decoded).into_iter().enumerate() {
+        for next in edges {
+            preds[next].push(k);
         }
     }
     preds

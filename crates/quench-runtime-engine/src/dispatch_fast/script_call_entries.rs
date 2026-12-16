@@ -6,25 +6,65 @@ use crate::dispatch_fast::proof::Why;
 /// Linked call records the list holds before a retirement, so a long generation's links stay bounded.
 pub const LINKED_CALLS: usize = 1 << 12;
 
+/// A call record a table holds until the table retires it (`retire_requickens`): the record takes back
+/// `row` at `site`, which lies in the view `view` starts.
+pub(crate) trait Requickenable: Copy {
+    /// The first record of the view the site lies in.
+    fn view(&self) -> Ip;
+    /// The call record the entry holds.
+    fn site(&self) -> Ip;
+    /// The row the record takes back when the table retires it.
+    fn row(&self) -> LaneRow;
+}
+
+impl Requickenable for quench_runtime::vm::engine_types::ReadMemo {
+    fn view(&self) -> Ip {
+        self.view
+    }
+    fn site(&self) -> Ip {
+        self.site
+    }
+    fn row(&self) -> LaneRow {
+        call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>()
+    }
+}
+
+impl Requickenable for quench_runtime::vm::engine_types::LinkedCall {
+    fn view(&self) -> Ip {
+        self.view
+    }
+    fn site(&self) -> Ip {
+        self.site
+    }
+    fn row(&self) -> LaneRow {
+        self.unlinked
+    }
+}
+
+/// Requickens each entry of `list` to its row and empties it (`Why::RETIRE`).
+pub(crate) fn retire_requickens<T: Requickenable>(list: &mut Vec<T>) {
+    for entry in list.drain(..) {
+        // SAFETY: an entry's view is alive while the list holds it: a collection retires the list before it
+        // frees any view (`Vm::finish_collection`).
+        unsafe { requicken_at(entry.view(), entry.site(), entry.row(), Why::RETIRE) };
+    }
+}
+
+/// Retires `list` when it holds `limit` entries, so a new entry fits: a bound on the list's memory.
+pub(crate) fn retire_if_full<T: Requickenable>(list: &mut Vec<T>, limit: usize) {
+    if list.len() >= limit {
+        retire_requickens(list);
+    }
+}
+
 /// Lists the call record `ip` of the running view as linked under `unlinked`, the row its link proof installs
-/// (`RowOutcome::Requicken`): `retire_linked_calls` restores that row when the link's facts retire.
+/// (`RowOutcome::Requicken`): `retire_requickens` restores that row when the link's facts retire.
 pub(super) fn hold_linked_call(cx: *mut LaneContext, ip: Ip, unlinked: LaneRow) {
     let vm = unsafe { vm(cx) };
-    if vm.lane_stack.resolved.linked_calls.len() >= LINKED_CALLS {
-        retire_linked_calls(&mut vm.lane_stack.resolved.linked_calls);
-    }
+    retire_if_full(&mut vm.lane_stack.resolved.linked_calls, LINKED_CALLS);
     // SAFETY: `cx` is the running lane's context, whose base is the first record of the view holding `ip`.
     let view = unsafe { (*cx).base };
     vm.lane_stack.resolved.linked_calls.push(quench_runtime::vm::engine_types::LinkedCall { view, site: ip, unlinked });
-}
-
-/// Requickens each linked call record to its unlinked row and empties the list (`LaneStack::retire_linked_calls`).
-pub(crate) fn retire_linked_calls(calls: &mut Vec<quench_runtime::vm::engine_types::LinkedCall>) {
-    for call in calls.drain(..) {
-        // SAFETY: a linked call's view is alive while the list holds it: a collection retires the list before it
-        // frees any view (`Vm::finish_collection`).
-        unsafe { requicken_at(call.view, call.site, call.unlinked, Why::RETIRE) };
-    }
 }
 
 #[quench_macros::ext(DispatchFastScriptCalls)]

@@ -15,7 +15,7 @@ impl ArrayElements {
     }
 
     #[inline]
-    pub(crate) fn may_narrow(&self, arena: &impl ElementRead) -> bool {
+    pub(crate) fn may_narrow(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.owner_count(arena) == 1
             && !self.is_empty(arena)
             && arena.header(self.run).capacity_word() & (KEEP_WIDE | BIASED) == 0
