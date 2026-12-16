@@ -12,12 +12,13 @@ use std::{
 /// A relocated constant belongs in RELRO even on a fixed-address link.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Region {
-    Constant,
     Relocated,
+    Constant,
 }
 
 impl Region {
-    const ALL: [Self; 2] = [Self::Constant, Self::Relocated];
+    // Claim RELRO before the longer constant list, so lld can skip those inputs.
+    const ALL: [Self; 2] = [Self::Relocated, Self::Constant];
 
     fn name(self) -> &'static str {
         match self {
@@ -167,6 +168,12 @@ fn observe_trace<'a>(
 /// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
 fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
+    // lld skips assigned inputs before testing the data selectors. Claim code
+    // first and keep the executable sections in their default relative order.
+    writeln!(output, ".text : {{ *(.text .text.*) }}")?;
+    for name in [".init", ".fini", ".plt"] {
+        writeln!(output, "{name} : {{ *({name}) }}")?;
+    }
     for region in Region::ALL {
         let entries = &groups[region as usize];
         if !observed[region as usize] {
@@ -214,6 +221,14 @@ mod tests {
         let mut script = Vec::new();
         order(&map[..], &trace[..], "", &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
+        let sections: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.split_once(" : ").map(|(name, _)| name))
+            .collect();
+        assert_eq!(
+            sections,
+            [".text", ".init", ".fini", ".plt", ".data.rel.ro", ".rodata"]
+        );
         assert!(text.contains("*(\n.rodata.b\n.rodata.a\n)"));
         assert!(text.contains(".data.rel.ro : { *(\n.data.rel.ro.c\n)"));
     }
