@@ -147,8 +147,9 @@ end -- object list
 return list
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 1500
 local bench = require('list')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(1500) then error('List: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('List: incorrect result') end
 end
 print('List ok ' .. iterations)

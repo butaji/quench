@@ -17,7 +17,7 @@ LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
 AWFY_CPP_SOURCES = ["harness.cpp", "deltablue.cpp", "memory/object_tracker.cpp", "richards.cpp"]
-# bench -> (the C++ harness's class name, the inner iterations the Lua script bakes in)
+# bench -> (the C++ harness's class name, the inner iterations every engine gets as its second argument)
 AWFY_CPP = {
     "bounce": ("Bounce", 1500), "cd": ("CD", 250), "deltablue": ("DeltaBlue", 12000), "havlak": ("Havlak", 1500),
     "json": ("Json", 100), "list": ("List", 1500), "mandelbrot": ("Mandelbrot", 500), "nbody": ("NBody", 250000),
@@ -338,8 +338,12 @@ def ratios(suite, res, startup=False):
 def run_benches(a, suite, names, cpp, exported):
     """Measures each bench; returns (rows, extra rows, score ratios, passes)."""
     rows, extra_rows, speeds, passes = [], [], [], 0
-    tail = [str(a.iterations)] if suite.awfy else []
+    tail = []
     for name in names:
+        if suite.awfy:
+            # The inner iterations reach every engine at run time, as they reach the C++ harness: a constant baked into
+            # the script would let a closed-world compiler run the whole benchmark at build time.
+            tail = [str(a.iterations), str(AWFY_CPP[name][1])]
         if a.suite == "primitives":
             fixture, tail, result = PRIMITIVES[name]
             script = os.path.join(suite.dir, fixture + ".lua")
