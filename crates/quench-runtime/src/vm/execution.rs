@@ -45,11 +45,6 @@ impl Vm {
     }
 
     #[inline]
-    pub(crate) fn root_scoped(&mut self, value: Value) -> RootId {
-        self.heap.root_scoped(value)
-    }
-
-    #[inline]
     pub(crate) fn scoped_root_height(&self) -> usize {
         self.heap.scoped_root_height()
     }
