@@ -76,6 +76,9 @@ pub(crate) const LEAVES_SHIFT: u32 = SLOT_LEAVES_BYTE * BYTE_BITS;
 /// The leaves byte's mask, which is also its saturated count.
 pub(crate) const LEAVES_MASK: u32 = u8::MAX as u32;
 
+/// The mask of a stored slot word's slot: its low half. The bytes above it hold the leaves count and store class.
+pub(crate) const SLOT_MASK: u32 = u16::MAX as u32;
+
 /// The key of a receiver and holder pair: the receiver in the high word, the holder in the low.
 #[inline(always)]
 pub(crate) fn pair_key(receiver: u32, holder: u32) -> u64 {

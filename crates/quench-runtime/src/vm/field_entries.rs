@@ -394,7 +394,8 @@ impl site_table::SiteEntry for FieldCache {
         Self {
             receiver,
             holder,
-            slot: SlotIndex::from_word(slot),
+            // The upper bytes of the slot word hold the site's leaves count, which a loaded entry must not carry.
+            slot: SlotIndex::from_word(slot & field_cache_layout::SLOT_MASK),
             holder_id,
         }
     }

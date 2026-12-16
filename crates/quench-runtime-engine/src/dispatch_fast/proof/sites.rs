@@ -148,13 +148,13 @@ pub(crate) fn prove_cell_store(
     edge::prove_cell_store(&EdgeReads(unsafe { vm(script) }), (object.to_bits(), site), admissible)
 }
 
-/// The row an immediate's flag selects, of the `set` or `clear` flag row (`generated_row`'s flag row).
+/// Bind a fixed instruction operand to the matching instance of its row.
 pub(crate) fn prove_flag_row(
-    i: &LaneInstruction,
+    flag: u32,
     set: LaneRow,
     clear: LaneRow,
 ) -> (LaneRow, Proven<ImmediateFlag>) {
-    let proof = edge::prove_immediate_flag(i.imm());
+    let proof = edge::prove_immediate_flag(flag);
     let row = if proof.fact().set { set } else { clear };
     (row, proof)
 }

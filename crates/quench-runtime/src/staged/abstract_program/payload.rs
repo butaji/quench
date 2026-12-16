@@ -1,4 +1,4 @@
-//! Replace a private single-field record with the integer it carries.
+//! Replace a private record with its only varying integer field.
 //! The allocation, every transport edge and every consumer must agree.
 //! Prove the entire substitution before changing any row.
 use super::{Abstract, Atom, Effect, ProgramSet, Slot, Solved, views::single};
@@ -6,8 +6,11 @@ use crate::bytecode::{Register, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::abstract_frame::Access;
 use crate::staged::{Arguments, Invocation, Operation, abstract_stage::Site};
+use crate::staged::abstract_host::numbers::exact_number;
+use std::collections::BTreeMap;
 
 struct Payload {
+    constants: BTreeMap<Atom, crate::Value>,
     site: Site,
     atom: Atom,
     /// Joined facts only. Each dynamic instance carries its own argument in the
@@ -88,19 +91,14 @@ impl Payload {
         Some(Edit { body: self.owner, pc, effect: Effect::Virtual })
     }
 
-    /// The first two rows allocate an empty table and initialize it
-    /// from an argument. No path may enter between them.
+    /// A straight-line prefix initializes a fresh record from arguments.
+    /// One register carries the varying field. The rest must be exact.
     fn constructor(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved, owner: usize) -> Option<Self> {
-        let [Some(first), Some(second), ..] = body.before.as_slice() else {
-            return None;
-        };
-        let Effect::EmptyRecord(site) = first.effect? else {
-            return None;
-        };
+        let first = body.before.first()?.as_ref()?;
+        let Effect::EmptyRecord(site) = first.effect? else { return None };
         if !stage.typed_table(site)
             || stage.objects.released.contains(site as usize)
             || single(stage, body.returned)? != site
-            || body.leaders.contains(1)
         {
             return None;
         }
@@ -112,19 +110,70 @@ impl Payload {
             return None;
         };
         allocation.empty_kind()?;
-        let Effect::Field { base, atom, access: Access::Store(input) } = second.effect? else {
-            return None;
-        };
-        let value = *first.slots.get(input.index())?;
-        if input == destination
-            || input.index() >= usize::from(function.params)
-            || !value.ty.is_int32()
-            || single(stage, base)? != site
-            || single(stage, second.slots[destination.index()])? != site
-        {
-            return None;
+        let inputs = Self::initializers(stage, set, body, site, destination)?;
+        Self::select(site, owner, inputs, &first.slots)
+    }
+
+    fn initializers(
+        stage: &Abstract,
+        set: &ProgramSet<'_>,
+        body: &Solved,
+        site: Site,
+        destination: Register,
+    ) -> Option<BTreeMap<Atom, Register>> {
+        let function = set.record(body.source);
+        let code = function.instructions().skip(1);
+        let mut inputs = BTreeMap::new();
+        for (pc, ins) in (1..).zip(code) {
+            let row = body.before[pc].as_ref()?;
+            let Some(Effect::Field { base, atom, access: Access::Store(input) }) = row.effect else {
+                break;
+            };
+            let Operation::SetField { base: Some(dst), .. } =
+                Operation::<(), ()>::decode(ins, set.context(body.source))? else { return None };
+            if dst != destination || input == dst || input.index() >= usize::from(function.params)
+                || body.leaders.contains(pc) || ins.returns_from_frame()
+            {
+                return None;
+            }
+            if single(stage, base)? != site || single(stage, row.slots[dst.index()])? != site
+                || inputs.insert(atom, input).is_some()
+            {
+                return None;
+            }
         }
-        Some(Self { site, atom, value, input, owner })
+        Some(inputs)
+    }
+
+    fn select(
+        site: Site,
+        owner: usize,
+        inputs: BTreeMap<Atom, Register>,
+        slots: &crate::staged::abstract_frame::Registers,
+    ) -> Option<Self> {
+        let (&fallback, &reg) = inputs.first_key_value()?;
+        let mut selected = None;
+        let mut constants = BTreeMap::new();
+        for (atom, input) in inputs {
+            let value = *slots.get(input.index())?;
+            if !value.ty.is_int32() {
+                return None;
+            }
+            if let Some(number) = exact_number(value) {
+                constants.insert(atom, number);
+            } else if selected.replace((atom, input, value)).is_some() {
+                return None;
+            }
+        }
+        let (atom, input, value) = selected.unwrap_or_else(|| {
+            constants.remove(&fallback);
+            (fallback, reg, slots[reg.index()])
+        });
+        Some(Self { site, atom, value, input, owner, constants })
+    }
+
+    fn stores(&self) -> std::ops::RangeInclusive<usize> {
+        1..=1 + self.constants.len()
     }
 
     fn touches(&self, stage: &Abstract, slot: Slot) -> bool {
@@ -132,10 +181,10 @@ impl Payload {
     }
 
     fn prove(&self, stage: &Abstract, set: &ProgramSet<'_>, solved: &[Option<Solved>]) -> Option<Vec<Edit>> {
-        let mut edits = vec![
-            Edit { body: self.owner, pc: 0, effect: Effect::Alias(self.input) },
-            Edit { body: self.owner, pc: 1, effect: Effect::Virtual },
-        ];
+        let mut edits = vec![Edit { body: self.owner, pc: 0, effect: Effect::Alias(self.input) }];
+        edits.extend(self.stores().map(|pc| Edit {
+            body: self.owner, pc, effect: Effect::Virtual,
+        }));
         for (index, body) in solved.iter().enumerate() {
             let Some(body) = body else { continue };
             self.check_body(stage, set, solved, index, body, &mut edits)?;
@@ -164,7 +213,7 @@ impl Payload {
             let Some(row) = &body.before[pc] else {
                 continue;
             };
-            if index == self.owner && pc == 1 {
+            if index == self.owner && self.stores().contains(&pc) {
                 continue;
             }
             if self.touches(stage, row.this) {
@@ -248,6 +297,9 @@ impl Payload {
                 };
                 if atom == self.atom {
                     return Some(Use::Replace(Effect::Alias(source)));
+                }
+                if let Some(&value) = self.constants.get(&atom) {
+                    return Some(Use::Replace(Effect::Constant(value)));
                 }
                 super::closure(stage, body.normal_result(pc, ins, destination)?)?;
                 Some(Use::Replace(Effect::Virtual))

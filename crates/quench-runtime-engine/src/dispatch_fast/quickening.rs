@@ -194,16 +194,17 @@ impl FieldSite {
     /// Registers the record's baked answer with its view (`LaneView::bake_hint`): a reset of its hint takes the record
     /// to `unheld`. `false` where the record's view is not the one retirement reaches (`hint_owner`).
     pub(super) fn bake_hint(self, unheld: LaneRow) -> bool {
-        let Some(function) = self.hint_owner() else {
-            return false;
-        };
-        // SAFETY: the running context keeps the program's views live for the lane run.
-        let views = unsafe { &*(*self.cx).views };
-        let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
-            return false;
-        };
+        let Some(view) = self.view() else { return false };
         view.bake_hint(self.pc as u32, unheld);
         true
+    }
+
+    /// A polymorphic read interprets a layout hint's link as an own slot.
+    /// A held prototype answer uses that same link for a target index.
+    pub(super) fn retire_baked_hint(self) {
+        if let Some(view) = self.view() {
+            view.retire_baked_hint(self.pc as u32);
+        }
     }
 
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
