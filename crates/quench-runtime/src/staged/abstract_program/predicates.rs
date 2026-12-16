@@ -106,7 +106,7 @@ impl Predicate {
             let Some(row) = row else { continue };
             match row.effect {
                 Some(Effect::Direct(id)) if id == target => {}
-                Some(Effect::Callee(_) | Effect::Super(_)) => return None,
+                Some(Effect::PendingCall | Effect::Callee(_) | Effect::Super(_)) => return None,
                 _ => continue,
             }
             let ins = source.code[pc];

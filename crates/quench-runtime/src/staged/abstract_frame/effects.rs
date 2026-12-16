@@ -104,6 +104,9 @@ pub enum Effect {
     /// A fresh record with no initial contents. Its layout belongs to
     /// the allocation site, even when the successor joins other records.
     EmptyRecord(crate::staged::abstract_stage::Site),
+    /// An operand or result window is still bottom. Neither exit is
+    /// executable until the producer publishes a value and wakes this row.
+    PendingCall,
     /// The actual callee read by the call row, including a method lookup.
     Callee(Slot),
     /// The residual body selected by the staged call, including its division.

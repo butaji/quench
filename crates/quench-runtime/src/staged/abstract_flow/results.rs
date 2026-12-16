@@ -151,7 +151,7 @@ impl Flow<'_> {
         let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
-        if matches!(self.effect_at(pc), Some(Effect::Abrupt(_))) {
+        if matches!(self.effect_at(pc), Some(Effect::PendingCall | Effect::Abrupt(_))) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else {
@@ -233,7 +233,7 @@ impl Flow<'_> {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
             // A `super(...)` answers its `this` once, whatever the parent returns.
             Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
-            Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
+            Some(Effect::PendingCall) => Count::Pending,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
                 Some(NormalResults::Window(second)) => {
@@ -297,11 +297,11 @@ impl Flow<'_> {
                 site.arguments = arguments;
                 Err(Some(Effect::Call(*site, None)))
             }
-            Some(Effect::Pack(None)) => Ok(Effect::Callee(Slot::UNSET)),
+            Some(Effect::Pack(None)) => Ok(Effect::PendingCall),
             None
             | Some(
                 Effect::Direct { .. }
-                | Effect::Callee { .. }
+                | Effect::PendingCall | Effect::Callee { .. }
                 | Effect::ReturnWindow { .. }
                 | Effect::Assert { .. }
                 | Effect::Virtual
@@ -338,7 +338,7 @@ impl Flow<'_> {
         let effect = match self.call_count(pc - 1) {
             Count::Pending => {
                 self.write_first(frame, site.result, Slot::UNSET);
-                Effect::Callee(Slot::UNSET)
+                Effect::PendingCall
             }
             Count::Zero | Count::One => self.first_constant(frame, site.result, Extra::Nil),
             Count::Multiple(Some(value)) => self.first_constant(frame, site.result, value),

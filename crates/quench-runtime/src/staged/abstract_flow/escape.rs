@@ -35,8 +35,7 @@ fn call_throws(effect: Option<Effect>) -> CallThrows {
         return CallThrows::Any;
     };
     match effect {
-        Effect::Pack(_) => CallThrows::Pending,
-        Effect::Callee(slot) if slot == Slot::UNSET => CallThrows::Pending,
+        Effect::Pack(_) | Effect::PendingCall => CallThrows::Pending,
         Effect::Abrupt(raised) => CallThrows::Raised(raised),
         Effect::Assert { message, .. } => CallThrows::Assert(message.map_or(Raised::Text, Raised::Value)),
         Effect::Line | Effect::Input(_) | Effect::Clock | Effect::TimeValue => CallThrows::Host,

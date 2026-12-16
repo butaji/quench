@@ -32,7 +32,7 @@ impl Scope<'_> {
                 Some(Effect::Direct(id)) if id as usize == child => {
                     if edge.replace((parent as usize, pc)).is_some() { return None }
                 }
-                Some(Effect::Call(..) | Effect::SuperCall(_) | Effect::Super(_)) => return None,
+                Some(Effect::Call(..) | Effect::PendingCall | Effect::SuperCall(_) | Effect::Super(_)) => return None,
                 Some(Effect::Callee(value)) if self.stage.host_value(value).is_none() => return None,
                 _ => {}
             }

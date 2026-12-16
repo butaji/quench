@@ -58,7 +58,7 @@ pub(super) fn realize(
     }
     if awaits_operand(&call, &passed) {
         frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
-        return Effect::Callee(Slot::UNSET);
+        return Effect::PendingCall;
     }
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
