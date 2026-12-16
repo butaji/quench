@@ -116,11 +116,7 @@ impl Vm {
         if let Some(bound) = self.date_time_slot(this, DATE_TIME_FORMAT_BOUND_SLOT) {
             return Ok(bound);
         }
-        let function = self.native_with_realm(
-            Native::IntlDateTimeFormatFormat,
-            Value::NULL,
-            self.realm.globals,
-        );
+        let function = self.native_in(Native::IntlDateTimeFormatFormat, Value::NULL, Some(self.realm.globals));
         let bound = self.bind_function(p, function, &[this])?;
         self.override_builtin_function_name(bound, "")?;
         self.set_hidden_value(this, DATE_TIME_FORMAT_BOUND_SLOT, bound)?;

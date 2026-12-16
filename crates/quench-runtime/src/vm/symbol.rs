@@ -7,7 +7,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::Symbol, global, global);
+        let constructor = self.native_in(Native::Symbol, global, Some(global));
         self.set_builtin_function_name(constructor, "Symbol")?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
@@ -31,7 +31,7 @@ impl Vm {
             global,
         )?;
         self.install_to_primitive(prototype, Native::SymbolToPrimitive, Some(global))?;
-        let description = self.native_with_realm(Native::SymbolDescriptionGetter, global, global);
+        let description = self.native_in(Native::SymbolDescriptionGetter, global, Some(global));
         self.install_symbol_description(prototype, description)?;
         self.install_to_string_tag_if_present(prototype, "Symbol")
     }

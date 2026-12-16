@@ -51,7 +51,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in DATA_VIEW_ACCESSORS {
-            let getter = self.native_with_realm(*native, global, global);
+            let getter = self.native_in(*native, global, Some(global));
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             let atom = self.intern_atom(name);
             self.set_property_with_attributes(

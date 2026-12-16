@@ -127,7 +127,7 @@ impl Vm {
             method_realm,
         )?;
         self.install_species(promise, |vm| {
-            vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none())
+            vm.native_in(Native::PromiseSpeciesGetter, Value::NULL, method_realm.is_some().then_some(global))
         })?;
         self.set_builtin_value_named(
             global,
@@ -219,8 +219,8 @@ impl Vm {
             already_resolved: false,
         });
         (
-            self.native_with_env(Native::PromiseResolve, state),
-            self.native_with_env(Native::PromiseReject, state),
+            self.native_in(Native::PromiseResolve, state, Some(self.realm.globals)),
+            self.native_in(Native::PromiseReject, state, Some(self.realm.globals)),
         )
     }
 
@@ -279,7 +279,7 @@ impl Vm {
         let reject_atom = self.intern_atom(PROMISE_CAPABILITY_REJECT);
         self.set_property(state, resolve_atom, Value::UNDEFINED)?;
         self.set_property(state, reject_atom, Value::UNDEFINED)?;
-        let executor = self.native_with_env(Native::PromiseCapabilityExecutor, state);
+        let executor = self.native_in(Native::PromiseCapabilityExecutor, state, Some(self.realm.globals));
         let promise = self.construct_value(p, constructor, &[executor])?;
         let resolve = self
             .own_property(state, resolve_atom)

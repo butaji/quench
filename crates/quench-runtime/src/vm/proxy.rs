@@ -200,7 +200,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let proxy = self.construct_native(p, Native::Proxy, args)?;
         self.with_call_roots([proxy], |vm| {
-            let revoke = vm.native_with_env(Native::ProxyRevoke, proxy);
+            let revoke = vm.native_in(Native::ProxyRevoke, proxy, Some(vm.realm.globals));
             vm.with_call_roots([revoke], |vm| {
                 let result = vm.object();
                 let proxy_atom = vm.intern_atom("proxy");

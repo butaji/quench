@@ -7,7 +7,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let constructor = self.native_with_realm(Native::IntlDateTimeFormat, global, global);
+        let constructor = self.native_in(Native::IntlDateTimeFormat, global, Some(global));
         self.realm.intrinsics.set_intl(
             global,
             IntlIntrinsic::DateTimeFormatConstructor,
@@ -34,7 +34,7 @@ impl Vm {
         global: Value,
         prototype: Value,
     ) -> Result<(), JsError> {
-        let getter = self.native_with_realm(Native::IntlDateTimeFormatFormatGetter, global, global);
+        let getter = self.native_in(Native::IntlDateTimeFormatFormatGetter, global, Some(global));
         self.set_builtin_function_name(getter, "get format")?;
         let format_atom = self.intern_atom("format");
         self.set_builtin_value_named(prototype, "format", getter)?;
@@ -44,7 +44,7 @@ impl Vm {
             PropertyAttributes::builtin_accessor(Some(getter), None),
         );
         let resolved =
-            self.native_with_realm(Native::IntlDateTimeFormatResolvedOptions, global, global);
+            self.native_in(Native::IntlDateTimeFormatResolvedOptions, global, Some(global));
         self.set_builtin_function_name(resolved, "resolvedOptions")?;
         self.set_builtin_value_named(prototype, "resolvedOptions", resolved)?;
         for (name, native) in [
@@ -55,7 +55,7 @@ impl Vm {
                 Native::IntlDateTimeFormatFormatRangeToParts,
             ),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
@@ -69,7 +69,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         let supported =
-            self.native_with_realm(Native::IntlDateTimeFormatSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlDateTimeFormatSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         self.set_builtin_value_named(intl, "DateTimeFormat", constructor)

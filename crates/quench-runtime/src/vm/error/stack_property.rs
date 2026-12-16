@@ -335,8 +335,8 @@ impl Vm {
             )
         } else {
             (
-                self.native_with_realm(Native::ErrorStackGetter, global, global),
-                self.native_with_realm(Native::ErrorStackSetter, global, global),
+                self.native_in(Native::ErrorStackGetter, global, Some(global)),
+                self.native_in(Native::ErrorStackSetter, global, Some(global)),
             )
         };
         self.set_builtin_function_name(stack_getter, "")?;
@@ -356,7 +356,7 @@ impl Vm {
             if global == self.realm.globals && constructor == self.native_value(Native::Error) {
                 self.native_value(Native::CallSiteConstructor)
             } else {
-                self.native_with_realm(Native::CallSiteConstructor, Value::NULL, global)
+                self.native_in(Native::CallSiteConstructor, Value::NULL, Some(global))
             };
         self.set_builtin_function_name(call_site_constructor, "CallSite")?;
         let call_site_prototype = self
@@ -384,7 +384,7 @@ impl Vm {
             let function = if constructor == self.native_value(Native::Error) {
                 self.native_value(native)
             } else {
-                self.native_with_realm(native, Value::NULL, global)
+                self.native_in(native, Value::NULL, Some(global))
             };
             self.set_builtin_function_name(function, name)?;
             let key = self.intern_atom(name);

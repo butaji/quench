@@ -102,7 +102,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::IntlPluralRules, global, global);
+        let constructor = self.native_in(Native::IntlPluralRules, global, Some(global));
         self.set_builtin_function_name(constructor, "PluralRules")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
@@ -115,12 +115,12 @@ impl Vm {
             ("selectRange", Native::IntlPluralRulesSelectRange),
             ("resolvedOptions", Native::IntlPluralRulesResolvedOptions),
         ] {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         let supported =
-            self.native_with_realm(Native::IntlPluralRulesSupportedLocalesOf, global, global);
+            self.native_in(Native::IntlPluralRulesSupportedLocalesOf, global, Some(global));
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         self.set_builtin_value_named(intl, "PluralRules", constructor)

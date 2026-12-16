@@ -169,7 +169,7 @@ impl Vm {
         slots[MemberSlot::Key as usize] = member.key.slot();
         slots[MemberSlot::Redefined as usize] = Value::boolean(member.redefined);
         let environment = self.native_environment(&slots);
-        let accessor = self.native_with_env(Native::LazyDataProperty, environment);
+        let accessor = self.native_in(Native::LazyDataProperty, environment, Some(self.realm.globals));
         let record = DescriptorFields::<Value> {
             value: None,
             writable: None,

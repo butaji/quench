@@ -27,7 +27,7 @@ impl Vm {
                     &[generator, iterator, Value::number(f64::from(destination.raw()))],
                 );
                 let start =
-                    vm.native_with_env(Native::AsyncGeneratorDelegateReturnStart, environment);
+                    vm.native_in(Native::AsyncGeneratorDelegateReturnStart, environment, Some(vm.realm.globals));
                 let completion = vm.promise_then(p, awaited, start, Value::UNDEFINED)?;
                 vm.forward_promise(p, completion, promise)?;
                 return Ok(());

@@ -22,7 +22,7 @@ impl Vm {
         program: &ResidualProgram,
         global: Value,
     ) -> Result<(), JsError> {
-        let typed_array = self.native_with_realm(Native::TypedArray, Value::NULL, global);
+        let typed_array = self.native_in(Native::TypedArray, Value::NULL, Some(global));
         self.set_builtin_function_name(typed_array, "TypedArray")?;
         let typed_array_proto = self
             .heap
@@ -56,7 +56,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let (typed_array, typed_array_proto) = intrinsics;
         let (kind, native, name) = row;
-        let constructor = self.native_with_realm(native, Value::NULL, global);
+        let constructor = self.native_in(native, Value::NULL, Some(global));
         self.heap.object_mutation(constructor)
             .expect("typed array constructor")
             .set_prototype(typed_array);

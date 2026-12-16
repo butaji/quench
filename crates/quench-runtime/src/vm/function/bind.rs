@@ -130,7 +130,7 @@ impl Vm {
         self.set_property(env, self.atom.runtime.bound_target, parts.target)?;
         self.set_property(env, self.atom.runtime.bound_this, parts.this)?;
         self.set_property(env, self.atom.runtime.bound_args, parts.bound_args)?;
-        let function = self.native_with_env(Native::FunctionBoundCall, env);
+        let function = self.native_in(Native::FunctionBoundCall, env, Some(self.realm.globals));
         self.heap
             .object_mutation(function)
             .expect("bound function has object storage")

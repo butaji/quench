@@ -73,7 +73,7 @@ fn native_callee(
     entry: &str,
 ) -> Option<(Value, quench_runtime::heap::WeakHandle)> {
     (entry == "guarded").then(|| {
-        let function = vm.native_with_env(native, Value::UNDEFINED);
+        let function = vm.native_in(native, Value::UNDEFINED, Some(vm.realm.globals));
         (function, vm.heap.weak_handle(function).unwrap())
     })
 }

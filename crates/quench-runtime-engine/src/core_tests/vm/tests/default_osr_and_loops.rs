@@ -229,7 +229,7 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
 /// An owner array holding one accessor descriptor whose setter is a native closure over the owner.
 fn accessor_descriptor_owner(vm: &mut Vm) -> (Value, Value, PropertyKey) {
     let owner = vm.new_array(Vec::new());
-    let setter = vm.native_with_env(Native::Object, owner);
+    let setter = vm.native_in(Native::Object, owner, Some(vm.realm.globals));
     let key = PropertyKey::string(vm.intern_atom("0"));
     vm.set_property_attributes(
         owner,

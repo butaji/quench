@@ -50,7 +50,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_with_realm(Native::FinalizationRegistry, global, global);
+        let constructor = self.native_in(Native::FinalizationRegistry, global, Some(global));
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_function_name(constructor, "FinalizationRegistry")?;
         self.link_frozen_constructor(constructor, prototype)?;
@@ -73,7 +73,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in REGISTRY_METHODS {
-            let method = self.native_with_realm(native, global, global);
+            let method = self.native_in(native, global, Some(global));
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
