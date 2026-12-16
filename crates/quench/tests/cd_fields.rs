@@ -830,6 +830,18 @@ fn vector_lookup_index_across_depths() {
 }
 
 #[test]
+fn vector_return_across_depths() {
+    lookup!("vector_return", 1);
+    check_lookup(
+        "vector_return_loop",
+        include_str!("../../../quench-bench/primitives/cd/vector_return.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return_loop.wat"),
+        1,
+    );
+}
+
+#[test]
 fn vector_allocator_across_depths() {
     lookup!("vector_allocator_protected", 1);
     lookup!("vector_allocator", 1);

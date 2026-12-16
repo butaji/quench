@@ -31,8 +31,13 @@ impl Snapshot {
     /// Facts for the register's read within the composed row. Input facts
     /// remain available in slots even when a dead temporary is reused.
     pub fn read_slot(&self, register: Register) -> Option<Slot> {
-        let point = match &self.returned {
-            Some(after) if self.output_only == Some(register) && self.effect.is_none() => after.as_ref(),
+        // The original producer and its specialization must both leave
+        // the destination unread. An alias specializes to a move, so its
+        // source is still an input even if the original row never read it.
+        let point = match (&self.returned, self.output_only, self.effect.as_ref()) {
+            (Some(after), Some(dst), None) if dst == register => after.as_ref(),
+            (Some(after), Some(dst), Some(Effect::Alias(src)))
+                if dst == register && *src != dst => after.as_ref(),
             _ => self,
         };
         point.slots.get(register.index()).copied()

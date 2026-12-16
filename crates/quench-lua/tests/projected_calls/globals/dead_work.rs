@@ -519,3 +519,29 @@ fn protected_literal_keeps_the_payload_and_observable_steps() {
         }
     }
 }
+
+#[test]
+fn fused_alias_reads_the_record_after_reusing_a_numeric_temporary() {
+    use super::super::{Effect, compiler};
+    let input = include_str!("../../../../../quench-bench/primitives/cd/vector_return.lua");
+    for source in [input.to_owned(), input.replace("first_idx = 1,", "first_idx = 1.25,")] {
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let bodies = project(&source);
+        let body = bodies[1].as_ref().unwrap();
+        let (dst, src, row) = program.function(1).instructions().zip(&body.before)
+            .find_map(|(ins, row)| {
+                let row = row.as_ref()?;
+                let Effect::Alias(src) = row.effect? else { return None };
+                ins.returns_from_frame().then_some((ins.result_register(), src, row))
+            }).unwrap();
+        assert_ne!(dst, src);
+        assert_ne!(row.slots[dst.index()].ty, body.returned.ty);
+        assert_eq!(row.read_slot(src), Some(row.slots[src.index()]));
+        assert_eq!(row.read_slot(dst), Some(body.returned));
+
+        // A later specialization can introduce a read of the old slot.
+        let mut overlapping = row.clone();
+        overlapping.effect = Some(Effect::Alias(dst));
+        assert_eq!(overlapping.read_slot(dst), Some(row.slots[dst.index()]));
+    }
+}
