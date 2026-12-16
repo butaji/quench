@@ -42,7 +42,7 @@ impl Arenas {
             objects,
             arrays,
             extras: extras.records_base() as u64,
-            elements: elements.runs_base() as u64,
+            elements: elements.base() as u64,
             environment: environment.base() as u64,
             functions,
             strings,

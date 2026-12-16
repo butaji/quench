@@ -175,7 +175,7 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn element_len(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> usize {
+    pub(crate) fn element_len(&self, extras: &impl ExtrasRead, arena: &impl RunRead<HeaderView>) -> usize {
         self.object.element_len_where(true, extras, arena)
     }
 
@@ -184,7 +184,7 @@ impl ArrayObject {
         &self,
         slot: usize,
         extras: &impl ExtrasRead,
-        arena: &impl ElementRead,
+        arena: &impl RunRead<HeaderView>,
     ) -> Option<Value> {
         self.object.element_at_where(true, slot, extras, arena)
     }
@@ -198,7 +198,7 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn holds_only_int32_elements(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
+    pub(crate) fn holds_only_int32_elements(&self, extras: &impl ExtrasRead, arena: &impl RunRead<HeaderView>) -> bool {
         if self.is_inline_elements() {
             self.inline_narrow_elements()
                 .iter()
@@ -318,7 +318,7 @@ impl Object {
         &self,
         array: bool,
         extras: &impl ExtrasRead,
-        arena: &impl ElementRead,
+        arena: &impl RunRead<HeaderView>,
     ) -> usize {
         if array && self.is_inline_array_elements() {
             self.inline_element_len()
@@ -334,7 +334,7 @@ impl Object {
         array: bool,
         slot: usize,
         extras: &impl ExtrasRead,
-        arena: &impl ElementRead,
+        arena: &impl RunRead<HeaderView>,
     ) -> Option<Value> {
         if array && self.is_inline_array_elements() {
             (slot < INLINE_PROPERTY_COUNT).then(|| Value::from_narrow(self.payload_narrow(slot)))

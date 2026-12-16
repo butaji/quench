@@ -1,4 +1,4 @@
-use super::element_arena::{ElementArena, ElementRead};
+use super::element_arena::ElementArena;
 use super::root::WeakHandle;
 use super::{
     ArrayElements, BufferBytes, BufferState, PromiseCell, array_elements, array_proofs, dependencies, layouts,

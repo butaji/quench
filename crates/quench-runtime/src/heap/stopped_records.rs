@@ -318,7 +318,7 @@ fn list_surviving_array(
     live_payload_bytes: &mut usize,
     flags: SweepFlags,
     extras: &impl ExtrasRead,
-    arena: &impl ElementRead,
+    arena: &impl RunRead<HeaderView>,
     record: RecordSweep<'_, ArrayObject>,
 ) {
     let RecordSweep::Keep(record_id, array) = record else {

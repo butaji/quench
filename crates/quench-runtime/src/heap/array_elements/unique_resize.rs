@@ -161,7 +161,7 @@ impl UniqueElements {
     }
 
     #[inline]
-    pub fn capacity(&self, arena: &impl ElementRead) -> usize {
+    pub fn capacity(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.0.capacity(arena)
     }
 }
