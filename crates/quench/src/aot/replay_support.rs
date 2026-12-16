@@ -69,6 +69,7 @@ mod utf8 {
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;
+mod lua_number;
 
 /// The words of the site table the build writes (one definition with the build's).
 #[path = "../../../quench-layout/src/site_layout.rs"]

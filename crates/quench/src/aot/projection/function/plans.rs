@@ -127,6 +127,7 @@ impl Definer<'_, '_, '_> {
             | Target::Among(_)
             | Target::Ambiguous
             | Target::Line
+            | Target::Host
             | Target::Clock
             | Target::Unresolved => None,
         };
@@ -169,6 +170,7 @@ impl Definer<'_, '_, '_> {
             Target::Among(_)
             | Target::Ambiguous
             | Target::Line
+            | Target::Host
             | Target::Clock
             | Target::Unresolved => return Ok(None),
         }))
