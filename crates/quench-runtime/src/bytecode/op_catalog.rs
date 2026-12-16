@@ -316,6 +316,7 @@ pub use super::denotation::JsDenotation;
 /// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below. `is_return` is already generated from its trait column.
 impl Op {
     /// Completes the activation, returning its register A (`Traits::RETURN_VALUE`, carried by `Return` alone).
+    #[inline]
     pub const fn is_return(self) -> bool {
         self.traits().has(Traits::RETURN_VALUE)
     }
@@ -324,7 +325,7 @@ impl Op {
 macro_rules! op_predicates {
     ($($method:ident => $($op:ident)|+),+ $(,)?) => {
         impl Op { $(
-            pub const fn $method(self) -> bool { matches!(self, $(Op::$op)|+) }
+            #[inline] pub const fn $method(self) -> bool { matches!(self, $(Op::$op)|+) }
         )+ }
     };
 }

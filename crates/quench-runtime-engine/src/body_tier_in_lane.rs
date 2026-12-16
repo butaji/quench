@@ -70,6 +70,7 @@ impl LaneView {
     /// leave names its place for the body's feedback (`name_leave`). Whether the run retired the body.
     pub(crate) fn note_lane_body_end(
         &self,
+        codes: &mut tier_machine::Codes,
         exit: LaneExit,
         completed_region: bool,
         left_new: impl FnOnce((Option<u32>, usize)),
@@ -81,7 +82,7 @@ impl LaneView {
             return self.note_completed_run(&live.method);
         }
         name_leave(&live.leaves_at, exit, &live.method, left_new);
-        false
+        self.note_leave_pressure(codes)
     }
 
     /// The unit the body's promotion is priced as: the installed body's own, else the last body's, else the prior of a
