@@ -3,7 +3,7 @@ name = "quench-cranelift"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Cranelift instance of the quench-machine algebra: u-jit (memory sink) and AOT (object sink) from one lowering"
+description = "Cranelift instance of the quench-machine algebra: u-jit (JIT module sink) and AOT (object module sink) from one lowering"
 
 [lib]
 doctest = false
@@ -17,7 +17,6 @@ cranelift-module = { workspace = true }
 cranelift-native = { workspace = true }
 cranelift-object = { workspace = true }
 cranelift-jit = { workspace = true }
-libc = { workspace = true }
 
 [lints]
 workspace = true

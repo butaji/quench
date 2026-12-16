@@ -6,7 +6,6 @@ use cranelift_codegen::isa::{OwnedTargetIsa, TargetIsa};
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
-use crate::sink::NS_BLOCK;
 use crate::slots::ir_signature;
 use crate::{Clif, Edges, Sink};
 
@@ -14,6 +13,9 @@ use crate::{Clif, Edges, Sink};
 const OPT_LEVEL_SETTING: &str = "opt_level";
 /// Optimisation level of every function: code quality over compile time.
 const OPT_LEVEL: &str = "speed";
+/// User-name namespace of the lowered functions. `ModuleSink` names functions by symbol, so this is
+/// only the IR name.
+pub(crate) const BLOCK_NAMESPACE: u32 = 0;
 
 /// Failure to build the host ISA.
 #[derive(Debug)]
@@ -48,7 +50,7 @@ pub fn lower<S: Sink, E>(
     edges: Edges,
     body: impl FnOnce(&mut Clif<'_, S>, &[Value]) -> Result<(), E>,
 ) -> Result<Vec<u32>, E> {
-    let name = UserFuncName::user(NS_BLOCK, id);
+    let name = UserFuncName::user(BLOCK_NAMESPACE, id);
     let call_conv = isa.default_call_conv();
     let mut func = ir::Function::with_name_signature(
         name,

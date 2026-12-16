@@ -3,14 +3,15 @@
 //! `project` lowers the roots and every block they call directly, each as one machine function,
 //! by folding it into the Cranelift instance of the execution algebra. The only differences
 //! between depths are inputs, never branches here: AOT passes the program's entry as root, an
-//! object sink, and blocks specialized to closed-world facts (their calls are `Direct`, their
-//! constants `Static`); u-jit passes a hot block as root and a memory sink.
+//! object module sink, and blocks specialized to closed-world facts (their calls are `Direct`,
+//! their constants `Static`); u-jit passes a hot block as root and a JIT module sink.
 
 use std::collections::HashSet;
 
 use cranelift_codegen::isa::TargetIsa;
+use cranelift_object::ObjectModule;
 use quench_block::{BlockId, Language, Session};
-use quench_cranelift::sink::ObjectSink;
+use quench_cranelift::sink::ModuleSink;
 use quench_cranelift::{Edges, Sink, lower};
 use quench_machine::{Callee, Machine};
 
@@ -53,7 +54,7 @@ pub fn aot<L: Language>(
     isa: &dyn TargetIsa,
     edges: Edges,
     root: BlockId,
-    sink: &mut ObjectSink,
+    sink: &mut ModuleSink<ObjectModule>,
 ) -> Result<(), L::Error> {
     project(session, isa, edges, &[root], sink)?;
     let signature = session.arena.signature(root).clone();

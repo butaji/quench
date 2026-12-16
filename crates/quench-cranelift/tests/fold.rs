@@ -1,8 +1,9 @@
-//! Integration tests of the fold through the public API: lowering to memory and to an object.
+//! Integration tests of the fold through the public API: lowering to a JIT module and to an object.
 
+use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use quench_cranelift::sink::{MemorySink, ObjectSink, Target as RelocTarget, install};
+use quench_cranelift::sink::ModuleSink;
 use quench_cranelift::{Edges, host_isa, lower};
 use quench_machine::{Binary, Callee, Compare, Machine, Signature, Slot, Target};
 
@@ -70,6 +71,12 @@ fn sum_body<M: Machine>(m: &mut M, params: &[M::Value]) {
     m.ret(&result);
 }
 
+/// A sink over a fresh JIT module for the host.
+fn jit_sink() -> ModuleSink<JITModule> {
+    let builder = JITBuilder::new(default_libcall_names()).expect("host JIT");
+    ModuleSink::new(JITModule::new(builder))
+}
+
 /// Calls the runtime edge, then calls the block directly with its result.
 fn calls_body<M: Machine>(m: &mut M, params: &[M::Value]) {
     let sig = i64_to_i64();
@@ -79,32 +86,11 @@ fn calls_body<M: Machine>(m: &mut M, params: &[M::Value]) {
 }
 
 #[test]
-fn sum_lowers_to_memory() {
-    let isa = host_isa().expect("host ISA");
-    let mut sink = MemorySink::new();
-    lower(
-        &mut sink,
-        &*isa,
-        FN_ID,
-        &i64_to_i64(),
-        test_edges(),
-        |m, p| {
-            sum_body(m, p);
-            Ok::<(), ()>(())
-        },
-    )
-    .expect("lowered");
-    let items = sink.compiled();
-    assert_eq!(items.len(), 1);
-    assert!(!items[0].bytes.is_empty());
-}
-
-#[test]
 fn sum_lowers_to_object() {
     let isa = host_isa().expect("host ISA");
     let builder = ObjectBuilder::new(isa.clone(), OBJECT_NAME, default_libcall_names())
         .expect("object builder");
-    let mut sink = ObjectSink::new(ObjectModule::new(builder));
+    let mut sink = ModuleSink::new(ObjectModule::new(builder));
     lower(
         &mut sink,
         &*isa,
@@ -122,9 +108,9 @@ fn sum_lowers_to_object() {
 }
 
 #[test]
-fn calls_record_edge_and_direct_relocations() {
+fn calls_record_callees() {
     let isa = host_isa().expect("host ISA");
-    let mut sink = MemorySink::new();
+    let mut sink = jit_sink();
     let callees = lower(
         &mut sink,
         &*isa,
@@ -138,24 +124,13 @@ fn calls_record_edge_and_direct_relocations() {
     )
     .expect("lowered");
     assert_eq!(callees, [CALLED_BLOCK]);
-    let items = sink.compiled();
-    let relocs = &items[0].relocs;
-    assert!(
-        relocs
-            .iter()
-            .any(|r| matches!(r.target, RelocTarget::Edge(CALLED_EDGE)))
-    );
-    assert!(
-        relocs
-            .iter()
-            .any(|r| matches!(r.target, RelocTarget::Block(CALLED_BLOCK)))
-    );
+    assert_eq!(sink.defined(), 1);
 }
 
 #[test]
-fn sum_runs_installed() {
+fn sum_runs_jit() {
     let isa = host_isa().expect("host ISA");
-    let mut sink = MemorySink::new();
+    let mut sink = jit_sink();
     lower(
         &mut sink,
         &*isa,
@@ -168,11 +143,11 @@ fn sum_runs_installed() {
         },
     )
     .expect("lowered");
-    let installed = install(&sink, &[], &[]).expect("installed");
-    let entry = installed.entry(FN_ID).expect("entry of the sum");
+    sink.finalize().expect("finalized");
+    let entry = sink.entry(FN_ID).expect("entry of the sum");
     // SAFETY: `entry` starts the sum function, lowered for `(I64) -> I64` under the host's default
-    // call convention, which is the C ABI on SystemV and AAPCS64 hosts. `installed` keeps the
-    // code mapped and executable for as long as the call below can run.
+    // call convention, which is the C ABI on SystemV and AAPCS64 hosts. `sink` owns the JIT module
+    // that keeps the code mapped and executable for as long as the call below can run.
     let sum: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(entry) };
     assert_eq!(sum(10), 45);
     assert_eq!(sum(0), 0);

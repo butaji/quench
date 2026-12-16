@@ -1,18 +1,13 @@
-//! Where finished functions go. One trait, two instances: memory (u-jit) and object (AOT).
+//! Where finished functions go. One trait, one instance: [`ModuleSink`] over a Cranelift module,
+//! a `JITModule` for u-jit or an `ObjectModule` for AOT.
 
-use cranelift_codegen::CodegenError;
 use cranelift_codegen::ir::{FuncRef, Function, GlobalValue, Signature};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_module::ModuleError;
 
-mod install;
-mod memory;
-mod object;
+mod module;
 
-pub use install::{InstallError, Installed, install};
-pub(crate) use memory::NS_BLOCK;
-pub use memory::{Compiled, MemorySink, Reloc, Target};
-pub use object::{ObjectError, ObjectSink};
+pub use module::{ModuleSink, ObjectError};
 
 /// Names functions, data and edges for the function being lowered, and receives finished functions.
 pub trait Sink {
@@ -29,22 +24,10 @@ pub trait Sink {
     fn define(&mut self, isa: &dyn TargetIsa, id: u32, func: Function);
 }
 
-/// Why a finished function or one of its relocations could not be placed.
+/// Why a finished function could not be placed.
 #[derive(Debug)]
 pub enum CompileError {
-    /// Cranelift rejected the function of block `block`.
-    Codegen {
-        /// Block whose function failed.
-        block: u32,
-        /// The failure reported by Cranelift.
-        error: CodegenError,
-    },
-    /// The function of block `block` has a relocation that names no quench target.
-    UnmodelledReloc {
-        /// Block whose function has the relocation.
-        block: u32,
-    },
-    /// The object module refused a declaration or definition of block `block`.
+    /// The module refused a declaration or definition of block `block`.
     Module {
         /// Block whose declaration or definition failed.
         block: u32,

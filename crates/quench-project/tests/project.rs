@@ -1,9 +1,10 @@
-//! Driver tests: projection into memory and the AOT entry into an object, over a tiny language.
+//! Driver tests: projection into a JIT module and the AOT entry into an object, over a tiny language.
 
+use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use quench_block::{Arena, BlockId, Language, Session};
-use quench_cranelift::sink::{MemorySink, ObjectSink};
+use quench_cranelift::sink::ModuleSink;
 use quench_cranelift::{Edges, host_isa};
 use quench_lattice::{Deps, Facts};
 use quench_machine::{Binary, Compare, Machine, Signature, Slot};
@@ -102,6 +103,12 @@ fn mixed_root(arena: &mut Arena<Arith>, add: BlockId) -> BlockId {
     arena.seq(&[pair, less])
 }
 
+/// A sink over a fresh JIT module for the host.
+fn jit_sink() -> ModuleSink<JITModule> {
+    let builder = JITBuilder::new(default_libcall_names()).expect("host JIT");
+    ModuleSink::new(JITModule::new(builder))
+}
+
 /// Whether `needle` occurs in `haystack`.
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack
@@ -119,9 +126,9 @@ fn project_lowers_root_and_callee_once() {
         arena: &mut arena,
         language: &Arith,
     };
-    let mut sink = MemorySink::new();
+    let mut sink = jit_sink();
     project(&mut session, &*isa, EDGES, &[root], &mut sink).expect("projected");
-    assert_eq!(sink.compiled().len(), 2);
+    assert_eq!(sink.defined(), 2);
 }
 
 #[test]
@@ -134,9 +141,9 @@ fn project_lowers_constants_and_compares() {
         arena: &mut arena,
         language: &Arith,
     };
-    let mut sink = MemorySink::new();
+    let mut sink = jit_sink();
     project(&mut session, &*isa, EDGES, &[root], &mut sink).expect("projected");
-    assert_eq!(sink.compiled().len(), 2);
+    assert_eq!(sink.defined(), 2);
 }
 
 #[test]
@@ -147,7 +154,7 @@ fn aot_exports_entry_symbol() {
     let root = dedupe_root(&mut arena, add);
     let builder = ObjectBuilder::new(isa.clone(), OBJECT_NAME, default_libcall_names())
         .expect("object builder");
-    let mut sink = ObjectSink::new(ObjectModule::new(builder));
+    let mut sink = ModuleSink::new(ObjectModule::new(builder));
     let mut session = Session {
         arena: &mut arena,
         language: &Arith,

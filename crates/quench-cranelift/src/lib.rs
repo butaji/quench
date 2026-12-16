@@ -1,9 +1,9 @@
 //! Cranelift instance of the execution algebra.
 //!
-//! One lowering, two sinks: [`sink::MemorySink`] places code in memory for u-jit,
-//! [`sink::ObjectSink`] writes an object file for AOT. AOT differs from u-jit only by the
-//! facts the Block carries (closed world gives `Callee::Direct` and `Place::Static`), never
-//! by a branch in this crate.
+//! One lowering, one sink: [`sink::ModuleSink`] over a Cranelift module. A `JITModule` places
+//! code in memory for u-jit, an `ObjectModule` writes an object file for AOT. AOT differs from
+//! u-jit only by the facts the Block carries (closed world gives `Callee::Direct` and
+//! `Place::Static`), never by a branch in this crate.
 
 mod calls;
 mod clif;
