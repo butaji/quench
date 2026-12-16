@@ -34,6 +34,6 @@ pub mod store;
 pub use assume::{Assumption, DepId};
 pub use digest::Digest;
 pub use key::{EngineId, MemoKey};
-pub use memo::{Memo, Memoized};
+pub use memo::Memo;
 pub use persist::{Corrupt, Decoder, Encoder, Kind, Persist};
 pub use store::{EntryId, Store};
