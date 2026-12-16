@@ -13,9 +13,9 @@
 
 use std::cell::RefCell;
 
-use quench_exec::abi::{Code, Exit, Next, Word};
-use quench_exec::frame::{Frame, HEADER_WORDS};
-use quench_exec::{Base, BlockId, Built, Cost, Depth, Dep, Executor, Ladder, Run};
+use quench_kernel::abi::{Code, Exit, Next, Word};
+use quench_kernel::frame::{Frame, HEADER_WORDS};
+use quench_kernel::{Base, BlockId, Built, Cost, Depth, Dep, Executor, Ladder, Run};
 
 const LOOP: u32 = 0;
 const DONE: u32 = 1;

@@ -1,5 +1,5 @@
 [package]
-name = "quench-exec-cranelift"
+name = "quench-kernel-cranelift"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -9,7 +9,7 @@ description = "A Cranelift depth of the one executor: machine code on the shared
 doctest = false
 
 [dependencies]
-quench-exec = { path = "../quench-exec" }
+quench-kernel = { path = "../quench-kernel" }
 cranelift-codegen = { workspace = true }
 cranelift-frontend = { workspace = true }
 cranelift-module = { workspace = true }

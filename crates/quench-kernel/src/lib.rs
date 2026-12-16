@@ -14,12 +14,14 @@
 //! - [`run`]: the executor and its trampoline.
 
 pub mod abi;
+pub mod cont;
 pub mod depth;
 pub mod frame;
 pub mod ledger;
 pub mod memo;
 pub mod run;
 
+pub use cont::{Cont, Stacks, capture, delimit, resume, undelimit};
 pub use abi::{BlockId, Code, Exit, Next, Word};
 pub use depth::{Base, Built, Cost, Depth, Ladder};
 pub use frame::Frame;

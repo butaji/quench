@@ -1,7 +1,7 @@
 //! A toy program: blocks of register additions ending in a branch, a jump or a halt. The base
 //! depth interprets this description and the Cranelift depth compiles it; both mean the same.
 
-use quench_exec::BlockId;
+use quench_kernel::BlockId;
 
 /// Number of blocks in [`ToyLoop`].
 pub const LOOP_BLOCKS: u32 = 4;

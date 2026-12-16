@@ -1,5 +1,5 @@
 //! A Cranelift depth of the one executor. It compiles a block to machine code that runs on the
-//! shared frame and the shared [`quench_exec::Code`] ABI, so a transition from Cranelift code
+//! shared frame and the shared [`quench_kernel::Code`] ABI, so a transition from Cranelift code
 //! to any other depth is the same entry-cell load as every other transition.
 //!
 //! - [`toy`]: the block description both depths read.

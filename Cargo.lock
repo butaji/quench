@@ -2207,21 +2207,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quench-exec"
-version = "0.1.0"
-
-[[package]]
-name = "quench-exec-cranelift"
-version = "0.1.0"
-dependencies = [
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-jit",
- "cranelift-module",
- "quench-exec",
-]
-
-[[package]]
 name = "quench-facts"
 version = "0.1.0"
 dependencies = [
@@ -2258,6 +2243,21 @@ dependencies = [
  "quench-layout",
  "quench-temporal",
  "unicode-normalization",
+]
+
+[[package]]
+name = "quench-kernel"
+version = "0.1.0"
+
+[[package]]
+name = "quench-kernel-cranelift"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-jit",
+ "cranelift-module",
+ "quench-kernel",
 ]
 
 [[package]]

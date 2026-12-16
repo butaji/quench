@@ -21,10 +21,10 @@ use cranelift_codegen::isa::{CallConv, TargetFrontendConfig};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::JITModule;
 use cranelift_module::{FuncId, Linkage, Module};
-use quench_exec::frame::HEADER_WORDS;
-use quench_exec::memo::{CELL_SIZE, RUNS_OFFSET, TAIL_OFFSET, WEIGH_AT_OFFSET};
-use quench_exec::run::CELLS_OFFSET;
-use quench_exec::{BlockId, Code, Next, Word};
+use quench_kernel::frame::HEADER_WORDS;
+use quench_kernel::memo::{CELL_SIZE, RUNS_OFFSET, TAIL_OFFSET, WEIGH_AT_OFFSET};
+use quench_kernel::run::CELLS_OFFSET;
+use quench_kernel::{BlockId, Code, Next, Word};
 
 use crate::toy::{Add, End, ToyBlock};
 

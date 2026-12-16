@@ -90,7 +90,7 @@ struct Report {
     host: String,
     node_executable: PathBuf,
     node_version: String,
-    quench_executable: PathBuf,
+    quench_kernelutable: PathBuf,
     quench_sha256: String,
     node_sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -313,7 +313,7 @@ fn start_report(
     suite: &Path,
     inventory_bytes: &[u8],
     node_executable: PathBuf,
-    quench_executable: PathBuf,
+    quench_kernelutable: PathBuf,
     node_output: std::process::Output,
 ) -> Result<Report, Box<dyn std::error::Error>> {
     let (source_commit, source_dirty) = git_state(root)?;
@@ -327,13 +327,13 @@ fn start_report(
         source_commit,
         source_dirty,
         host: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
-        quench_sha256: sha256_hex(&fs::read(&quench_executable)?),
+        quench_sha256: sha256_hex(&fs::read(&quench_kernelutable)?),
         node_sha256: sha256_hex(&fs::read(&node_executable)?),
         bun_version: bun_version(invocation.bun.as_ref())?,
         bun_executable: invocation.bun.clone(),
         node_executable,
         node_version: String::from_utf8(node_output.stdout)?.trim().into(),
-        quench_executable,
+        quench_kernelutable,
         timeout_seconds: invocation.timeout_seconds,
         inventory_sha256: sha256_hex(inventory_bytes),
         lock_sha256: sha256_hex(&fs::read(suite.join("package-lock.json"))?),
@@ -372,7 +372,7 @@ fn observe_record(
         observe_package(executable, suite, surface, &package.name, timeout_seconds)
     };
     let (node, node_function_checks) = observe(&report.node_executable)?;
-    let (quench, quench_function_checks) = observe(&report.quench_executable)?;
+    let (quench, quench_function_checks) = observe(&report.quench_kernelutable)?;
     let bun = match &report.bun_executable {
         Some(bun) => Some(observe(bun)?.0),
         None => None,
@@ -420,7 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let inventory: Inventory = serde_json::from_slice(&inventory_bytes)?;
     validate_inventory(&inventory)?;
     let node_executable = fs::canonicalize(invocation.node)?;
-    let quench_executable = fs::canonicalize(invocation.quench)?;
+    let quench_kernelutable = fs::canonicalize(invocation.quench)?;
     let node_output = Command::new(&node_executable).arg("--version").output()?;
     if !node_output.status.success() {
         return Err("Node oracle version query failed".into());
@@ -431,7 +431,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &suite,
         &inventory_bytes,
         node_executable,
-        quench_executable,
+        quench_kernelutable,
         node_output,
     )?;
     observe_selected(&invocation, &suite, inventory.packages, &mut report)?;

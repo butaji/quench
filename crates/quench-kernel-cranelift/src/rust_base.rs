@@ -1,6 +1,6 @@
 //! Depth 0: each block is a Rust function that interprets its description on the frame.
 
-use quench_exec::{Base, BlockId, Built, Code, Cost, Exit, Frame, Next, Run, Word};
+use quench_kernel::{Base, BlockId, Built, Code, Cost, Exit, Frame, Next, Run, Word};
 
 use crate::toy::{End, LOOP_BLOCKS, ToyBlock, ToyBlocks, ToyLoop};
 

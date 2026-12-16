@@ -2,11 +2,11 @@
 //! same registers and the same run counts, and the hot blocks must have been promoted to native
 //! code that chains through tail entries.
 
-use quench_exec::frame::{Frame, HEADER_WORDS};
-use quench_exec::memo::EntryCell;
-use quench_exec::{BlockId, Executor, Ladder, Next, Word};
-use quench_exec_cranelift::toy::{BODY, EXIT, HEAD, LOOP_BLOCKS, STEP};
-use quench_exec_cranelift::{CraneliftDepth, RustBase, ToyLoop};
+use quench_kernel::frame::{Frame, HEADER_WORDS};
+use quench_kernel::memo::EntryCell;
+use quench_kernel::{BlockId, Executor, Ladder, Next, Word};
+use quench_kernel_cranelift::toy::{BODY, EXIT, HEAD, LOOP_BLOCKS, STEP};
+use quench_kernel_cranelift::{CraneliftDepth, RustBase, ToyLoop};
 
 /// Limits the loop runs to: `r0` counts up to it.
 const SMALL_LIMIT: Word = 10;
