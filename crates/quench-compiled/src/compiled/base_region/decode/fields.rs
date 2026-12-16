@@ -222,7 +222,7 @@ pub fn site_read_row(reads: Reads, object: Register, site: u16, dst: Register) -
 }
 
 /// The row of a named field store of the value in register `value` to the object in register `object` through cache site
-/// `site`, with the own slot and the inline-cache row of a Number store that `reads` proves for the site (`store_facts`).
+/// `site`, with the own slot and the inline-cache row that `reads` proves for the site (`store_facts`).
 /// With no loads the entry's own data slot answers where the object has the shape the site names; any other store leaves
 /// to the interpreter.
 pub fn site_store_row(
@@ -244,7 +244,8 @@ pub fn site_store_row(
 }
 
 /// What `reads` proves of a store through cache `site`: the observed type of its one own slot, and the inline-cache
-/// operands a store of a Number into a slot that holds Numbers tries first (`Decoded::ic`).
+/// operands a store into a slot that holds Numbers tries first (`Decoded::ic`): a Number takes the immediate gate, which
+/// that type admits, any other word the barrier's.
 fn store_facts(reads: Reads, site: u16) -> (Option<quench_runtime::typed_ir::Type>, Option<u64>) {
     let ic = own_flat_load(reads, site)
         .filter(|load| stores_number(load.ty))
@@ -287,6 +288,32 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
             ..Decoded::heap(Heap::ThisStore, None, Some(Source::Register(value)), None)
         },
     })
+}
+
+/// The rows of a named field store to `this` whose site proves the inline cache of its own slot (`store_facts`): the
+/// activation's receiver read into `scratch` (`Heap::This`), then the store to that register (`site_store_row`), so the
+/// store takes the inline-cache row a register's store takes. `None` where the store takes no row or its site proves no
+/// inline cache: the receiver's own store row (`Heap::ThisStore`) reads it from the activation.
+pub fn this_store_rows(
+    known: Known,
+    instruction: WideInstruction,
+    scratch: Register,
+) -> Option<[Decoded; 2]> {
+    let plain = instruction.result_flags() == 0
+        && quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction)
+        && instruction.field_store_register().is_none();
+    if !plain || field_store_refused(known, instruction) {
+        return None;
+    }
+    let store = site_store_row(
+        known.reads,
+        scratch,
+        instruction.cache_site_index(),
+        instruction.atom_index(),
+        instruction.register_a(),
+    );
+    store.ic?;
+    Some([Decoded::heap(Heap::This, Some(scratch), None, None), store])
 }
 
 /// Whether an inline-cache store row may write a Number into a slot of observed type `ty`: the
