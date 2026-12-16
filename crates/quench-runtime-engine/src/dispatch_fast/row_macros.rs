@@ -275,3 +275,32 @@ macro_rules! leaf_return_rows {
         ]
     };
 }
+
+/// The `room` and `no_room` methods of an `ActivationCall` impl over a `LaneActivation`: the admission words of
+/// the activation's room and the frame a call without room grows into (`LaneActivation::room_in_lane`).
+macro_rules! lane_room_calls {
+    () => {
+        fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
+            self.room_in_lane(argc)
+        }
+
+        fn no_room(&mut self, argc: u16) -> Ip {
+            self.no_room_in_lane(argc)
+        }
+    };
+}
+
+/// `$instance!(N)` for the argument count `$argc`, where `N` is each count the rows name as an instance of
+/// their own (0 to 4), and `$other` for any other count.
+macro_rules! by_argc {
+    ($argc:expr, $instance:ident, $other:expr) => {
+        match $argc {
+            0 => $instance!(0),
+            1 => $instance!(1),
+            2 => $instance!(2),
+            3 => $instance!(3),
+            4 => $instance!(4),
+            _ => $other,
+        }
+    };
+}

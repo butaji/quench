@@ -37,28 +37,19 @@ const fn script_call_form(parameters: u8) -> Option<CallForm> {
     use super::super::protocol_misses::script_call as code;
     let returns = parameters & code::RETURNS != 0;
     if parameters & !code::RETURNS == code::FRAME {
-        let (leaf, argc, plain, frame) = (NOT_LEAF, ANY_ARGC, false, true);
         return Some(CallForm {
-            leaf,
-            argc,
-            plain,
+            leaf: NOT_LEAF,
+            argc: ANY_ARGC,
+            plain: false,
             returns,
-            frame,
+            frame: true,
         });
     }
-    if parameters & !(code::PLAIN | code::RETURNS) > code::ARGC_ANY {
-        return None;
-    }
-    let argc = parameters & !(code::PLAIN | code::RETURNS);
-    let argc = if argc == code::ARGC_ANY {
-        ANY_ARGC
-    } else {
-        argc as u16
-    };
+    let (argc, plain) = code::argc_code(parameters)?;
     Some(CallForm {
         leaf: NOT_LEAF,
         argc,
-        plain: parameters & code::PLAIN != 0,
+        plain,
         returns,
         frame: false,
     })
@@ -83,9 +74,6 @@ const fn leaf_call_form(parameters: u8) -> Option<CallForm> {
     }
 }
 
-/// The argument counts `call_activation` instantiates on their own arms, besides 0 and 1.
-pub(super) const ARGC_TWO: u16 = 2;
-pub(super) const ARGC_THREE: u16 = 3;
 /// The last fixed argument count an arm instantiates: `FIXED_ARGUMENT_COPIES`, past which an activation takes `ANY_ARGC`.
 pub(super) const LAST_FIXED_ARGC: u16 = 4;
 
@@ -100,15 +88,14 @@ pub(super) const fn call_activation(miss: u16) -> CallActivation {
         return super::super::frame_call_activation;
     }
     macro_rules! leaf {
-        ($form:ident) => {
-            match form.argc {
-                0 => leaf_call_activation::<$form, 0> as CallActivation,
-                1 => leaf_call_activation::<$form, 1>,
-                ARGC_TWO => leaf_call_activation::<$form, ARGC_TWO>,
-                ARGC_THREE => leaf_call_activation::<$form, ARGC_THREE>,
-                _ => leaf_call_activation::<$form, LAST_FIXED_ARGC>,
+        ($form:ident) => {{
+            macro_rules! at {
+                ($n:expr) => {
+                    leaf_call_activation::<$form, { $n }> as CallActivation
+                };
             }
-        };
+            by_argc!(form.argc, at, leaf_call_activation::<$form, LAST_FIXED_ARGC>)
+        }};
     }
     match form.leaf {
         PLAIN_LEAF => leaf!(PLAIN_LEAF),
@@ -121,14 +108,12 @@ pub(super) const fn call_activation(miss: u16) -> CallActivation {
 
 /// The plain activation at argument count `argc` (`plain_call_activation`), each count an instantiation.
 const fn plain_activation(argc: u16) -> CallActivation {
-    match argc {
-        0 => plain_call_activation::<0> as CallActivation,
-        1 => plain_call_activation::<1>,
-        ARGC_TWO => plain_call_activation::<ARGC_TWO>,
-        ARGC_THREE => plain_call_activation::<ARGC_THREE>,
-        LAST_FIXED_ARGC => plain_call_activation::<LAST_FIXED_ARGC>,
-        _ => plain_call_activation::<ANY_ARGC>,
+    macro_rules! at {
+        ($n:expr) => {
+            plain_call_activation::<{ $n }> as CallActivation
+        };
     }
+    by_argc!(argc, at, plain_call_activation::<ANY_ARGC>)
 }
 
 /// The plain activation of `target` past the lane frame's admission of the call record `record` at

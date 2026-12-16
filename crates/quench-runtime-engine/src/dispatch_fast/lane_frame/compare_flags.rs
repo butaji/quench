@@ -86,15 +86,25 @@ pub(super) const FLAG_COMPARE_NULLISH: u8 =
     FLAG_COMPARE_FORMED + 2 * FORMED_COMPARISONS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_NULLISH as usize + NULLISH_TESTS.len() <= 256);
 
-/// The nullish test `(strict, negated, null)` a comparison jump's `flag` fixes, `None` for any other flag.
-pub(super) const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
-    if flag >= FLAG_COMPARE_NULLISH
-        && ((flag - FLAG_COMPARE_NULLISH) as usize) < NULLISH_TESTS.len()
-    {
-        Some(NULLISH_TESTS[(flag - FLAG_COMPARE_NULLISH) as usize])
+/// The test of `tests` a comparison jump's `flag` fixes, its entries taking the flags from `base` on; `None`
+/// for any other flag.
+pub(super) const fn test_flag<T: Copy>(tests: &[T], base: u8, flag: u8) -> Option<T> {
+    if flag >= base && ((flag - base) as usize) < tests.len() {
+        Some(tests[(flag - base) as usize])
     } else {
         None
     }
+}
+
+/// The instance of the test `test` among `tests` (entries from the flag `base` on) of a comparison jump of one
+/// direction (`compare_row`); `None` where `tests` does not hold it.
+fn test_row<const BACKWARD: bool, T: Copy + PartialEq>(
+    tests: &[T],
+    base: u8,
+    test: T,
+) -> Option<LaneRow> {
+    let entry = tests.iter().position(|&entry| entry == test)?;
+    Some(compare_row::<BACKWARD>(base + entry as u8))
 }
 
 /// The nullish test instance of a comparison jump of `operator` whose right operand is the constant
@@ -103,17 +113,6 @@ pub(crate) fn nullish_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
-    macro_rules! row {
-        ($flag:expr) => {
-            lane_row!(
-                row_jump;
-                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
-                BACKWARD,
-                $flag,
-            )
-        };
-    }
-    macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_NULLISH + $n)),+] } }
     let (strict, negated) = primitive_equality_operator(operator, constant.is_undefined())?;
     let null = if constant.is_null() {
         true
@@ -122,11 +121,11 @@ pub(crate) fn nullish_jump_row<const BACKWARD: bool>(
     } else {
         return None;
     };
-    let entry = NULLISH_TESTS
-        .iter()
-        .position(|&test| test == (strict, negated, null || !strict))?;
-    let table: [LaneRow; NULLISH_TESTS.len()] = tests!(0 1 2 3 4 5);
-    Some(table[entry])
+    test_row::<BACKWARD, _>(
+        &NULLISH_TESTS,
+        FLAG_COMPARE_NULLISH,
+        (strict, negated, null || !strict),
+    )
 }
 
 /// The Boolean tests a comparison jump's instance fixes (`FLAG_COMPARE_BOOLEAN + entry`): an identity test of a
@@ -137,44 +136,18 @@ pub(super) const BOOLEAN_TESTS: [(bool, bool); 4] =
 pub(super) const FLAG_COMPARE_BOOLEAN: u8 = FLAG_COMPARE_NULLISH + NULLISH_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_BOOLEAN as usize + BOOLEAN_TESTS.len() <= 256);
 
-/// The Boolean test `(expected, negated)` a comparison jump's `flag` fixes, `None` for any other flag.
-pub(super) const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
-    if flag >= FLAG_COMPARE_BOOLEAN
-        && ((flag - FLAG_COMPARE_BOOLEAN) as usize) < BOOLEAN_TESTS.len()
-    {
-        Some(BOOLEAN_TESTS[(flag - FLAG_COMPARE_BOOLEAN) as usize])
-    } else {
-        None
-    }
-}
-
 /// The Boolean test instance of a comparison jump of `operator` whose right operand is the constant `constant`,
 /// its left a register: `None` for any other operator (only strict equality) or constant (only a Boolean).
 pub(crate) fn boolean_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
-    macro_rules! row {
-        ($flag:expr) => {
-            lane_row!(
-                row_jump;
-                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
-                BACKWARD,
-                $flag,
-            )
-        };
-    }
-    macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_BOOLEAN + $n)),+] } }
     let (strict, negated) = primitive_equality_operator(operator, true)?;
     if !strict {
         return None;
     }
     let expected = constant.as_bool()?;
-    let entry = BOOLEAN_TESTS
-        .iter()
-        .position(|&test| test == (expected, negated))?;
-    let table: [LaneRow; BOOLEAN_TESTS.len()] = tests!(0 1 2 3);
-    Some(table[entry])
+    test_row::<BACKWARD, _>(&BOOLEAN_TESTS, FLAG_COMPARE_BOOLEAN, (expected, negated))
 }
 
 /// The first `FLAG` of a comparison jump whose operands the view's int32 kinds prove int32s (`proven_compare_jump`):
