@@ -34,6 +34,8 @@ mod call_rows;
 mod checks;
 #[path = "build/family.rs"]
 mod family;
+#[path = "build/selection.rs"]
+mod selection;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
 #[path = "build/catalog.rs"]
@@ -355,23 +357,18 @@ fn family_inputs(
 ) -> BTreeMap<Family, cache::Inputs> {
     use std::collections::BTreeSet;
     let mut discovered = BTreeMap::new();
+    let selection = selection::Selection::new(files);
     let mut inputs = BTreeMap::new();
     let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
-        let components = family.components();
-        for &part in &components {
-            discovered.entry(part).or_insert_with(|| {
-                Discovery::new(out, part, args)
-                    .sources(files)
-                    .unwrap_or_else(|| sources::watched(manifest_dir()))
-            });
-        }
-        let mut sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
-        for (_, path) in family.inactive_leaves() {
-            sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
-        }
+        let group = Discovery::of(family);
+        let all = discovered.entry(group).or_insert_with(|| {
+            group.sources(out, args, files)
+                .unwrap_or_else(|| sources::watched(manifest_dir()))
+        });
+        let sources = selection.project(family, all);
         let mut digest = cache::Inputs::new();
         for source in sources.into_iter().chain(dependencies) {
             files.add(&mut digest, source);

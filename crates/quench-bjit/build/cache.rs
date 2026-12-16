@@ -119,6 +119,10 @@ impl Sources {
         })
     }
 
+    pub(super) fn source(&mut self, path: &Path) -> Option<&str> {
+        std::str::from_utf8(&self.read(path).ok()?.normalized).ok()
+    }
+
     pub(super) fn invalidate(&mut self, output: &Path) {
         self.files.remove(output);
     }
