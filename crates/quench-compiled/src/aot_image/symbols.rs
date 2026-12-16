@@ -323,7 +323,8 @@ pub fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> Option<u
 fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
     match *image.heap_values.get(key as usize)? {
         HeapValueRecipe::Intrinsic(id) => {
-            Some(vm.native_value(*quench_runtime::tier_surface::Native::ALL.get(id as usize)?))
+            let code = u16::try_from(id).ok()?;
+            Some(vm.native_value(quench_runtime::tier_surface::Native::from_code(code)?))
         }
         HeapValueRecipe::Global(atom) => {
             let atom = vm.intern_atom(image.atoms.get(atom as usize)?);

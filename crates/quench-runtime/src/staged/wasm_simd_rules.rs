@@ -26,8 +26,8 @@ pub const fn selector_of(tag: u32, lane: u8) -> u32 {
 
 impl SimdOperator {
     pub fn from_selector(selector: u32) -> Option<(Self, u8)> {
-        let (_, lane) = SimdKernel::of(selector)?;
-        Some((Self::ALL[(selector >> SELECTOR_LANE_BITS) as usize], lane))
+        let (kernel, lane) = SimdKernel::of(selector)?;
+        Some((kernel.operator, lane))
     }
 
     pub(crate) fn selector(self, lane: u8) -> u32 {
@@ -94,14 +94,16 @@ const fn lane_count(indexed: &[&str], width: u32) -> u32 {
 macro_rules! simd_kernels {
     ($($name:ident $([$lane:ident])? : $width:expr, $left:ident, $right:expr, $result:ident, $family:ident => |$a:ident, $b:ident, $l:ident| $body:expr;)*) => {
         impl SimdOperator {
-            pub(crate) const KERNELS: &'static [SimdKernel] = &[$(SimdKernel {
-                left: WasmType::$left,
-                right: $right,
-                lanes: lane_count(&[$(stringify!($lane))?], $width),
-                result: WasmType::$result,
-                operator: SimdOperator::$name,
-            },)*];
+            pub(crate) const KERNELS: &'static [SimdKernel] = &SIMD_KERNELS;
         }
+
+        static SIMD_KERNELS: [SimdKernel; SimdOperator::ALL.len()] = [$(SimdKernel {
+            left: WasmType::$left,
+            right: $right,
+            lanes: lane_count(&[$(stringify!($lane))?], $width),
+            result: WasmType::$result,
+            operator: SimdOperator::$name,
+        },)*];
     };
 }
 crate::staged::wasm_lists::simd_operator_list!(simd_kernels);
