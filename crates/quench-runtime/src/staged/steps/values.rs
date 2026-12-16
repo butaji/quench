@@ -12,7 +12,7 @@ kind_group!(HeapOutsideKinds_ = super::op_kind::kind_types::RequireObjectCoercib
 
 /// The value-level operations, then the heap's (`step`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn value_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn value_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

@@ -4,7 +4,7 @@
 use crate::staged::op_kind::kind_types::{ElementReadFields, ElementWriteFields};
 use super::super::element_rows::{read_step, write_step};
 use crate::staged::op_kind::KindGroup;
-use super::super::steps::step_of;
+use super::super::heap::heap_step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 
@@ -58,7 +58,7 @@ pub(crate) fn step_direct_array_of<KIND: KindGroup, S: NumericStage + crate::sta
 ) -> bool {
     let operation = Operation::DirectArray { source };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
@@ -76,7 +76,7 @@ pub(crate) fn step_array_length_of<KIND: KindGroup, S: NumericStage + crate::sta
         source,
     };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
@@ -94,7 +94,7 @@ pub(crate) fn step_typed_length_of<KIND: KindGroup, S: NumericStage + crate::sta
         source,
     };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }
@@ -109,7 +109,7 @@ pub(crate) fn step_array_append_of<KIND: KindGroup, S: NumericStage + crate::sta
 ) -> bool {
     let operation = Operation::ArrayAppend { array, value };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }

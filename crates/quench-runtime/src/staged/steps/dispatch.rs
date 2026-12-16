@@ -9,7 +9,7 @@ use super::registers::{RegisterKinds_, register_step_of};
 use super::property::PropertyKinds_;
 use super::values::value_step_of;
 use super::*;
-use crate::staged::{Sloppy, Strict};
+use super::rows::{control_step, keyed_step_of};
 
 // The kinds of the keyed operations (`keyed_step_of`).
 kind_group!(KeyedKinds_ = super::op_kind::kind_types::Delete_, super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
@@ -40,42 +40,6 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
         ControlFlow::Break(step) => step,
         ControlFlow::Continue(rest) => step_of_numeric::<KIND, _, _>(stage, frame, rest),
     }
-}
-
-/// Both flow projections take the same control edges. Only their remaining rows differ.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn control_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> ControlFlow<Step<S::Word, F::Control>, Operation<S::Word, S::Proof>> {
-    ControlFlow::Break(match operation {
-        Operation::Jump => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Jump_,
-            Step::Control(frame.jump(stage))
-        ),
-        Operation::CountedLoop(edge) => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::CountedLoop_,
-            super::counted_loop::step(stage, frame, edge)
-        ),
-        Operation::JumpIf {
-            register,
-            taken,
-            truth,
-        } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::JumpIf_,
-            jump_if(stage, frame, register, taken, truth)
-        ),
-        Operation::Throw { source } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Throw_,
-            raise_step(stage, frame, source)
-        ),
-        rest => return ControlFlow::Continue(rest),
-    })
 }
 
 /// The Number and local-increment arms of `step_of`, after its control arms.
@@ -328,47 +292,4 @@ pub fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
-}
-
-/// A delete or an element access: the keyed operations (`step`).
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn keyed_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::Delete {
-            destination,
-            base,
-            key,
-            strict,
-        } => admitted_arm!(
-            KIND,
-            super::op_kind::kind_types::Delete_,
-            match strict {
-                true => super::delete::step::<_, _, Strict>(stage, frame, destination, [base, key]),
-                false => super::delete::step::<_, _, Sloppy>(stage, frame, destination, [base, key]),
-            }
-        ),
-        element => excluded_arm!(
-            KIND,
-            super::op_kind::kind_types::Delete_,
-            super::element_rows::step_of::<KIND, _, _>(stage, frame, element)
-        ),
-    }
-}
-
-/// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame
-/// that does not leaves it to the general step.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    source: Register,
-) -> Step<S::Word, F::Control> {
-    match frame.raise(stage, source) {
-        Some(control) => Step::Control(control),
-        None => Step::Unresolved,
-    }
 }

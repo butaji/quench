@@ -9,7 +9,7 @@ kind_group!(RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::
 
 /// The operations that only move values between registers, locals and the stage.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn register_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
