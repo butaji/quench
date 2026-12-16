@@ -38,7 +38,7 @@ impl Languages {
     }
 }
 
-/// A set of language types is a lattice by bit order: `join` is the union, `meet` the intersection.
+// A set of language types is a lattice by bit order: `join` is the union, `meet` the intersection.
 crate::bit_lattice!(Languages, top = Languages(ANY_LANGUAGES), bottom = Languages::EMPTY);
 
 /// The language bit of `kind` in a language set: `Languages::of(kind).bits()`.

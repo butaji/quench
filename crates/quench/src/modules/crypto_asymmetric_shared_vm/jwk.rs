@@ -5,8 +5,7 @@ use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 
 /// The largest count of RSA "oth" primes a JWK may carry.
 const MAX_OTHER_PRIMES: f64 = 8.0;

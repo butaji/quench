@@ -7,7 +7,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, functions};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{
     DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate, SharedWireInput,
     ValueDeserializer, ValueSerializer, WireInput, WireOutput,
@@ -22,7 +22,6 @@ const ARRAY_BUFFER_VIEW_TAG: u32 = 0;
 const NOT_ARRAY_BUFFER_VIEW_TAG: u32 = 1;
 
 use super::serdes_shared_vm::throw_error as plain_error;
-use crate::modules::node_errors_shared_vm::ensure;
 
 struct IpcSerializer;
 

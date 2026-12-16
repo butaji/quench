@@ -3,7 +3,7 @@
 
 use super::resolution_errors::{module_not_found, package_not_found, unsupported_resolve_request};
 use super::*;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built};
 
 pub(super) fn find_specifier_package(
     context: &mut NativeContext<'_>,
@@ -17,9 +17,8 @@ pub(super) fn find_specifier_package(
     match Specifier::classify(specifier) {
         Specifier::Absolute => {
             let path = PathBuf::from(specifier);
-            ensure(!path.exists(), || {
-                module_not_found(context, &path, Some(&base_path.path))?
-            })?;
+            ensure_built(!path.exists(), || {
+                module_not_found(context, &path, Some(&base_path.path))})?;
             Ok(package_scope(&path))
         }
         Specifier::Bare => match resolve_package_json(base_path, specifier) {

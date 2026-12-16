@@ -9,7 +9,7 @@ use super::{
 };
 use super::crypto_asymmetric_shared_vm::number;
 use crate::modules::js::{Context, is_nullish};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -55,7 +55,6 @@ use abi::{
     PUBLIC_KIND, RSA_BITS, RSA_EXPONENT, RSA_FIELDS, RSA_PSS_FIELDS, RSA_PSS_VARIANT,
     STANDARD_GROUP_GENERATOR, WEBCRYPTO_MODE,
 };
-use crate::modules::node_errors_shared_vm::ensure;
 fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     c.string_text(value)?.ok_or_else(|| {
         throw_plain_coded(

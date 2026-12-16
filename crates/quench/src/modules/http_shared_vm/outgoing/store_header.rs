@@ -6,8 +6,7 @@ use super::write::send;
 use super::*;
 use crate::modules::http_protocol::utc_date;
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// A flat header list holds `name, value` pairs.
 const HEADER_PAIR_LEN: usize = 2;

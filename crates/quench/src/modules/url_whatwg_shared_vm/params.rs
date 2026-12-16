@@ -2,8 +2,7 @@
 //! and the list-editing methods (`append`, `set`, `sort`, ...).
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure, ensure_built};
 use quench_runtime::RootedIterator;
 
 /// `application/x-www-form-urlencoded` parsing.
@@ -265,7 +264,7 @@ fn pair_elements(
         let method = c.get_property_rooted(pair, iterator_key)?;
         c.is_callable_rooted(method)?
     };
-    ensure(!iterable, || invalid_tuple(c)?)?;
+    ensure_built(!iterable, || invalid_tuple(c))?;
     let iterator = c.iterator_rooted(pair)?;
     let mut elements = Vec::new();
     while let Some(element) = c.iterator_step_rooted(&iterator)? {

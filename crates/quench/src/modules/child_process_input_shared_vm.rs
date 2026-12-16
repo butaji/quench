@@ -1,7 +1,7 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
 use crate::host::NodeHost;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded, ensure};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -10,7 +10,6 @@ use std::fs::File as Pipe;
 use std::process::ChildStdin as Pipe;
 
 const COMPLETION_SUCCESS: i32 = 0;
-use crate::modules::node_errors_shared_vm::ensure;
 #[cfg(not(unix))]
 use std::io::Write;
 

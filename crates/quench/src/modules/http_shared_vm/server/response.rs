@@ -2,8 +2,7 @@
 //! socket, its `close`, and the head it writes.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// `build_response`: the `ServerResponse` class over the outgoing message's prototype.
 pub(crate) fn build_response(c: &mut Context<'_>, outgoing: RootId) -> Outcome {

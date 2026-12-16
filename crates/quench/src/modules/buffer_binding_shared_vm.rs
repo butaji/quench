@@ -4,7 +4,7 @@ use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg, is_undefined};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded, ensure};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -33,7 +33,6 @@ pub(crate) use text::{
     string_length_utf8, ucs2_slice, ucs2_write, utf8_slice, utf8_write,
 };
 use text::{decode_slice, encoded_string};
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// `kMaxLength`: v8::TypedArray::kMaxByteLength on 64-bit hosts, the largest integer
 /// a double represents exactly.

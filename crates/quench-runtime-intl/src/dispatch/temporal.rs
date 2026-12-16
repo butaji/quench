@@ -2,6 +2,7 @@
 //! every member of its family.
 
 use crate::intl_prelude::*;
+use crate::temporal::ClockGettersVm;
 use quench_runtime::native_family;
 use quench_temporal::{Arithmetic, DifferenceDirection};
 

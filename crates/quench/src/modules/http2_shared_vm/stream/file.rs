@@ -4,7 +4,7 @@
 use super::respond::submit_head;
 use super::state::{closed, destroyed, drive, stream_strict, update_timer, with_connection};
 use super::*;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The checks `respondWithFD` and `respondWithFile` share; the prepared headers.
 fn file_response_head(
@@ -52,7 +52,7 @@ fn check_file_options(c: &mut Context<'_>, options: RootId) -> Result<(), Rooted
         }
     }
     let stat_check = get(c, options, "statCheck")?;
-    ensure(
+    ensure_built(
         !(is_undefined(c, stat_check) && !c.is_callable_rooted(stat_check)?),
         || {
             crate::modules::util_shared_vm::argument_value_error(
@@ -60,9 +60,7 @@ fn check_file_options(c: &mut Context<'_>, options: RootId) -> Result<(), Rooted
                 stat_check,
                 "options.statCheck",
                 "is invalid",
-            )?
-        },
-    )?;
+            )},)?;
     Ok(())
 }
 

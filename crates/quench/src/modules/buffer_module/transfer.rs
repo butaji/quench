@@ -4,7 +4,7 @@ use super::*;
 use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
 use crate::modules::buffer_binding_shared_vm::writable_prefix;
 use crate::modules::js::number_option;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The lowest code unit a one-character `fill` string keeps its byte value for, as ASCII.
 const FILL_ASCII_LIMIT: u16 = 0x80;
@@ -282,9 +282,8 @@ fn encoding_write_offset(
     } else {
         c.to_number(offset)?
     };
-    ensure(!(0.0..=length as f64).contains(&start), || {
-        out_of_bounds(c, Some("offset"))?
-    })?;
+    ensure_built(!(0.0..=length as f64).contains(&start), || {
+        out_of_bounds(c, Some("offset"))})?;
     Ok(start as usize)
 }
 
@@ -300,9 +299,8 @@ fn encoding_write_count(
     } else {
         c.to_number(count)?
     };
-    ensure(!(0.0..=(length - start) as f64).contains(&count), || {
-        out_of_bounds(c, Some("length"))?
-    })?;
+    ensure_built(!(0.0..=(length - start) as f64).contains(&count), || {
+        out_of_bounds(c, Some("length"))})?;
     Ok(count as usize)
 }
 

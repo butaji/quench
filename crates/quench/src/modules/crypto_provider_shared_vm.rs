@@ -5,9 +5,8 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
-use crate::modules::node_errors_shared_vm::ensure;
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
     // The same constructor/constant values must be available at both SDK ABIs.

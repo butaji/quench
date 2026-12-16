@@ -2,10 +2,9 @@
 use crate::modules::host_members::define_value;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass, ensure};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// Node's `family` numbers in a `_connectionKey`.
 const IPV4_KEY_FAMILY: u8 = 4;

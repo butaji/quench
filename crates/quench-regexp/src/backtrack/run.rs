@@ -26,15 +26,15 @@ impl Program {
         let failed = match (test, text.bytes()) {
             (UnitTest::Set(set), Some(bytes)) => {
                 let table = &self.sets[set as usize].table;
-                failing_index::<BACK, _>(bytes[low..high].iter(), |unit| !table.contains(*unit))
+                failing_index::<BACK, _, _>(bytes[low..high].iter(), |unit| !table.contains(*unit))
             }
             (UnitTest::Exact(expected), Some(bytes)) => {
-                failing_index::<BACK, _>(bytes[low..high].iter(), |unit| {
+                failing_index::<BACK, _, _>(bytes[low..high].iter(), |unit| {
                     u32::from(*unit) != expected
                 })
             }
             (test, None) => {
-                failing_index::<BACK, _>(low..high, |index| !self.test(test, text.unit(index)))
+                failing_index::<BACK, _, _>(low..high, |index| !self.test(test, text.unit(index)))
             }
         };
         failed.map_or(to, |index| low + index + usize::from(BACK))

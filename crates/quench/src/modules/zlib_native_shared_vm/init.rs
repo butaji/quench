@@ -3,8 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass, ensure};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,

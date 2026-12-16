@@ -1,12 +1,10 @@
 //! `Worker` construction: its entry, launch request, output streams and resource, and the
 //! worker record's getters.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::node_errors_shared_vm::{illegal_invocation, ErrorClass, throw_coded, ensure_built};
 use super::channels::*;
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn worker_record(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
     let class = member(c, member::WORKER)?;
@@ -133,12 +131,12 @@ pub(super) fn string_list(
     if is_undefined(c, list) {
         return Ok(None);
     }
-    ensure(!c.is_array_rooted(list)?, || argument_type_error(
+    ensure_built(!c.is_array_rooted(list)?, || argument_type_error(
             c,
             list,
             &format!("options.{name}"),
             "Array",
-        )?)?;
+        ))?;
     let mut strings = Vec::new();
     for value in c.array_like_values_rooted(list)? {
         strings.push(c.to_string(value)?);

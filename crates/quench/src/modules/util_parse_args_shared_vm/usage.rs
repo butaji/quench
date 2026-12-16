@@ -1,7 +1,7 @@
 //! The checks `parseArgs` makes of strict tokens, and the errors they raise.
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 struct Message(Vec<u16>);
 
@@ -167,9 +167,8 @@ pub(super) fn check_usage(
     }
     if text_is(c, kind, "boolean")? {
         let value = get(c, token, "value")?;
-        ensure(!is_nullish(c, value), || {
-            option_value_error(c, label, "' does not take an argument")?
-        })?;
+        ensure_built(!is_nullish(c, value), || {
+            option_value_error(c, label, "' does not take an argument")})?;
     }
     Ok(())
 }

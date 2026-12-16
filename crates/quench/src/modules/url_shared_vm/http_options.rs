@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The `URL` fields `urlToHttpOptions` reads, in the order it reads them.
 const HTTP_FIELDS: [&str; 9] = [
@@ -16,9 +16,9 @@ pub(crate) fn url_to_http_options(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let url = arg(c, args, 0);
-    ensure(!c.is_object_rooted(url)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!c.is_object_rooted(url)?, || crate::modules::util_shared_vm::argument_type_error(
             c, url, "url", "Object",
-        )?)?;
+        ))?;
     let options = c.null_object_rooted()?;
     copy_own_properties(c, url, options)?;
     let [protocol, hostname, hash, search, pathname, href, port, username, password] =

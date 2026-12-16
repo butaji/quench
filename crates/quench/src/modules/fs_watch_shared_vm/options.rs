@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 pub(super) fn clone_options(
     context: &mut NativeContext<'_>,
@@ -16,14 +16,13 @@ pub(super) fn clone_options(
         define_data(context, options, &[(Key::Name("encoding"), value)], Attrs::ENUMERABLE)?;
         return Ok(options);
     }
-    ensure(!context.is_object_rooted(value)?, || 
+    ensure_built(!context.is_object_rooted(value)?, || 
             super::super::util_shared_vm::argument_type_error_with_expected(
                 context,
                 value,
                 "options",
                 "of type string or an instance of Object",
-            )?,
-        )?;
+            ),)?;
     validate_options(context, value)?;
     // copyObject uses for-in: inherited enumerable strings and nonenumerable shadows.
     for key in for_in_keys(context, value)? {

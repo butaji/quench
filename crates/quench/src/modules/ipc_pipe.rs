@@ -124,9 +124,9 @@ impl<T> Pipe<T> {
         handle: Option<OwnedFd>,
         request: T,
     ) -> Result<(), (T, io::Error)> {
-        ensure(!matches!(self.phase, Phase::Open(_)), || {
-            (request, io::Error::from_raw_os_error(libc::EPIPE))
-        })?;
+        if matches!(self.phase, Phase::Open(_)) {
+            return Err((request, io::Error::from_raw_os_error(libc::EPIPE)));
+        }
         if bytes.is_empty() && handle.is_some() {
             return Err((
                 request,

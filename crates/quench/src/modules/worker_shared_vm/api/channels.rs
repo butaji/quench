@@ -1,14 +1,12 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::node_errors_shared_vm::{illegal_invocation, ErrorClass, throw_coded, ensure};
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// The port id of `value`, when it is a MessagePort of this VM.
 pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>, RootedError> {

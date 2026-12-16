@@ -6,7 +6,7 @@ use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, number_option};
-use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure, ensure_built};
 use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
@@ -32,7 +32,6 @@ pub(crate) use transfer::{encoding_slice, to_json};
 use bytes::{compare_ranges, copy_into, copy_view_bytes, search_operands};
 use construct::{alloc_filled, from, show_flagged_deprecation};
 use transfer::{decode_range, encoding_data, encoding_write_units, fill_buffer, write_string};
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
 pub(crate) const MAX_LENGTH: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
@@ -323,7 +322,7 @@ pub(crate) fn compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
-    ensure(!is_uint8_array(c, target)?, || not_a_buffer(c, target, "target")?)?;
+    ensure_built(!is_uint8_array(c, target)?, || not_a_buffer(c, target, "target"))?;
     let missing = c.undefined();
     if args.len() <= 1 {
         return binding::compare(c, missing, &[this, target]);

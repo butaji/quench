@@ -4,9 +4,8 @@
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 use crate::modules::util_shared_vm::validate_optional_boolean;
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// `storeHTTPOptions.call(server, options)`.
 pub(crate) fn store_options(

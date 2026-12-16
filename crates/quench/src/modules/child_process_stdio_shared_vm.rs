@@ -104,7 +104,7 @@ fn normalize_for(
         };
         return Ok(vec![specification; STANDARD_CHANNELS]);
     }
-    ensure(!context.is_array_rooted(value)?, || invalid(context, value, Rejection::StdioArgument)?)?;
+    ensure_built(!context.is_array_rooted(value)?, || invalid(context, value, Rejection::StdioArgument))?;
     array_specifications(context, value, synchronous)
 }
 
@@ -439,4 +439,4 @@ fn invalid(
 mod descriptors;
 
 pub(crate) use descriptors::{Configured, configure};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;

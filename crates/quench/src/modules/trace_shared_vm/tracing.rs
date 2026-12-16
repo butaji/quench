@@ -4,7 +4,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built};
 
 pub(crate) fn create(
     context: &mut NativeContext<'_>,
@@ -13,9 +13,9 @@ pub(crate) fn create(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let options = args.first().copied().unwrap_or(absent);
-    ensure(!(context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
             context, options, "options", "Object",
-        )?)?;
+        ))?;
     let categories = get(context, options, "categories")?;
     string_array(context, categories, true)?;
     let categories = get(context, options, "categories")?;

@@ -2,7 +2,7 @@
 //! positional is collected in order.
 use super::usage::{check_ambiguous, check_usage, store_option, unexpected_positional};
 use super::*;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// Each token in order: options are checked (when strict) and stored, positionals collected.
 pub(super) fn collect_tokens(
@@ -68,7 +68,7 @@ fn collect_positional(
     token: RootId,
     positionals: RootId,
 ) -> Result<(), RootedError> {
-    ensure(!allow_positionals, || unexpected_positional(c, token)?)?;
+    ensure_built(!allow_positionals, || unexpected_positional(c, token))?;
     let value = get(c, token, "value")?;
     op.push(c, positionals, value)
 }

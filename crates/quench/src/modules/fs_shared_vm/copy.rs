@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 mod refusal;
 
 use refusal::Refusal;
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built};
 
 /// `cp`'s validated options (`validateCpOptions`).
 #[derive(Clone, Copy)]
@@ -45,9 +45,9 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
     if is_undefined(c, value) {
         return Ok(options);
     }
-    ensure(!(c.is_object_rooted(value)? || c.is_array_rooted(value)?), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(c.is_object_rooted(value)? || c.is_array_rooted(value)?), || crate::modules::util_shared_vm::argument_type_error(
             c, value, "options", "Object",
-        )?)?;
+        ))?;
     for (name, field) in [
         ("dereference", &mut options.dereference),
         ("errorOnExist", &mut options.error_on_exist),

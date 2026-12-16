@@ -4,8 +4,7 @@
 use super::*;
 use crate::modules::http_protocol::{is_tchar, valid_header_unit};
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// The header mutators: `_storeHeader`, the `setHeader` family, `appendHeader`,
 /// `removeHeader`, `addTrailers`, `_renderHeaders` and `_implicitHeader`.

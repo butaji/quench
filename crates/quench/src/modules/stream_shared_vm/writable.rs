@@ -18,7 +18,7 @@ pub(crate) use completion::{after_write_tick_info, on_write};
 pub(crate) use finish::{finish_if_needed_tick, finish_tick, on_final};
 pub(crate) use prototype::build;
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error, ensure};
 use self::accept::{write_chunk, Written};
 use self::buffer::clear_buffer;
 use self::completion::{after_write, on_write_error};
@@ -40,7 +40,6 @@ use crate::modules::js::{
     Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
-use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) const WRITABLE_EVENTS: &[&str] = &["close", "error", "prefinish", "finish", "drain"];
 

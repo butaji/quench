@@ -76,6 +76,7 @@ impl Vm {
             PlainDateTimeNative::TimeWithPlainTime => {
                 self.temporal_plain_date_time_with_plain_time(p, this, args)
             }
+            _ => unreachable!("the route family before this one routes its natives"),
         }
     }
 
