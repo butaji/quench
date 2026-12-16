@@ -57,6 +57,11 @@ PRIMITIVES = {
     "strided_store": ("strided_store", ["15000000"], 276),
 }
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
+with open(os.path.join(SUITES["primitives"].dir, "list", "cases.tsv")) as cases:
+    next(cases)
+    for line in cases:
+        primitive, rounds, scale = line.split()
+        PRIMITIVES["list_" + primitive] = ("list/kernel", [rounds, primitive], int(rounds) * int(scale))
 SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
 RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
 

@@ -1,0 +1,8 @@
+primitive	rounds	checksum_per_round
+own_walk	1000000	6
+new_and_link	30000	1
+length	30000	10
+direct_compare	200000	1
+method_compare	200000	1
+tail_base	200000	1
+tail_recursive	200	1
