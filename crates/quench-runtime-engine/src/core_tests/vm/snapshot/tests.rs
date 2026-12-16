@@ -314,3 +314,33 @@ fn restored_names_preserve_base_and_appended_ids() {
         .unwrap();
     restored.execute_restored(&rebased).unwrap();
 }
+
+#[test]
+fn native_creation_names_survive_public_edits_and_restore() {
+    let source = r#"
+        globalThis.left = Array.prototype.map;
+        globalThis.right = Array.prototype.filter;
+        Object.defineProperty(left, "name", {
+            get() { throw Error("read public name"); }, configurable: true
+        });
+        delete right.name;
+        Object.defineProperty(right, "name", { value: "later" });
+    "#;
+    let check = r#"
+        const source = fn => Function.prototype.toString.call(fn);
+        if (source(left) !== "function map() { [native code] }" ||
+            source(right) !== "function filter() { [native code] }" ||
+            right.name !== "later" || left !== Array.prototype.map ||
+            right !== Array.prototype.filter) throw Error("lost native identity");
+    "#;
+    let entry = Engine::specialize(source, "named-natives.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.execute(&entry).unwrap();
+    let snapshot = builder.snapshot_at_rest(&entry, |_, _| Ok(())).unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    let program = Engine::specialize(check, "read-names.js").unwrap();
+    let rebased = restored
+        .restore_snapshot(Rc::new(snapshot), &program, |_, _| Ok(()))
+        .unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

@@ -408,8 +408,8 @@ impl Vm {
         self.native_with_info(kind, env, self.realm.globals, length, Some(atom))
     }
 
-    /// A fresh callback has the same own properties as an ordinary closure without
-    /// a prototype. Inline so anonymous callbacks omit the original-name transition.
+    /// Every callback with length and name shares the final two-slot layout.
+    /// The immutable creation name travels with the native code.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn native_with_info(
         &mut self,
@@ -420,17 +420,15 @@ impl Vm {
         original: Option<Atom>,
     ) -> Value {
         let prototype = self.realm_function_prototype(realm);
-        let mut shape = self.function_info_shape();
-        if let Some(name) = original {
-            shape = self.function_name_shape(shape, name);
-        }
+        let shape = self.function_info_shape();
         let name = self.atom_string(original.unwrap_or(self.atom.runtime.empty));
         let object =
             self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
-        self.alloc_function_in(
-            FunctionRecord::new(object, FunctionKind::Native(kind), env),
-            realm,
-        )
+        let record = match original {
+            Some(atom) => FunctionRecord::named_native(object, kind, env, atom),
+            None => FunctionRecord::new(object, FunctionKind::Native(kind), env),
+        };
+        self.alloc_function_in(record, realm)
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]

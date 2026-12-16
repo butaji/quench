@@ -186,6 +186,39 @@ impl FunctionRecord {
         record
     }
 
+    /// A name belongs to the native instance. Changing or deleting its public
+    /// property never changes this atom. The record stays the same size.
+    #[inline]
+    pub(crate) fn named_native(object: Object, native: Native, env: Value, name: Atom) -> Self {
+        let mut record = Self::new(object, FunctionKind::Native(native), env);
+        record.store_native_name(name);
+        record
+    }
+
+    #[inline]
+    pub(crate) fn native_name(&self) -> Option<Atom> {
+        (self.kind.code != USER_FUNCTION_CODE && self.kind.b == 1).then(|| Atom::from_raw(self.kind.a))
+    }
+
+    /// Validate the native payload at the image boundary, before atom lookup.
+    pub(crate) fn valid_native_name(&self, atom_count: usize) -> bool {
+        match self.kind.b {
+            0 => self.kind.a == 0,
+            1 => (self.kind.a as usize) < atom_count,
+            _ => false,
+        }
+    }
+
+    /// A user function owns both words for its program and function index.
+    pub(crate) fn store_native_name(&mut self, name: Atom) -> bool {
+        if self.kind.code == USER_FUNCTION_CODE {
+            return false;
+        }
+        self.kind.a = name.raw();
+        self.kind.b = 1;
+        true
+    }
+
     /// The kind this record holds, decoded from its words. A restore checks every code
     /// (`validate_restored_codes`), so a record in the heap always decodes.
     #[inline]

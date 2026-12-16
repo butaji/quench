@@ -125,6 +125,7 @@ impl Heap {
     pub(crate) fn read_snapshot(
         reader: &mut Reader<'_>,
         policy: super::MemoryPolicy,
+        atom_count: usize,
     ) -> SnapshotResult<Self> {
         let mut heap = Self::new();
         heap.set_memory_policy(policy);
@@ -143,7 +144,7 @@ impl Heap {
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
-        validate_restored_codes(&heap)?;
+        validate_restored_codes(&heap, atom_count)?;
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)

@@ -1,4 +1,5 @@
-//! Immutable creation names share the shape's lifetime and property transitions.
+//! Closures share creation names through their shape. Native records own
+//! their names directly. Both use the same descriptor transitions.
 use quench_rows::SlotIndex;
 
 use super::shape_memo::shape_key_index;
@@ -124,9 +125,8 @@ pub(super) fn shape_names(
 
 /// Whether a function at `shape` still holds the native `name` (or `length`) info that a named
 /// read of that key makes visible: it is named and that key is not reconfigured.
-fn native_info_intact(shapes: &[Shape], shape: ShapeId, name: bool) -> bool {
-    let facts = shapes[shape.index()].facts;
-    facts.function_named()
+fn native_info_intact(facts: ShapeFacts, record: &FunctionRecord, name: bool) -> bool {
+    (facts.function_named() || record.native_name().is_some())
         && !if name {
             facts.name_reconfigured()
         } else {
@@ -157,6 +157,11 @@ impl Vm {
     }
 
     fn capture_function_name_atom(&mut self, function: Value, name: Atom) {
+        if let Some(record) = self.heap.function_mut(function)
+            && record.store_native_name(name)
+        {
+            return;
+        }
         let Some(shape) = self.object_data(function).map(Object::shape) else {
             return;
         };
@@ -273,9 +278,8 @@ impl Vm {
         let Some(object) = self.object_data(function) else {
             return false;
         };
-        let (name, _, reconfigured) = shape_names(&self.shapes, object.shape());
-        name.is_some()
-            && !reconfigured
+        self.original_function_name(function).is_some()
+            && !self.shapes[object.shape().index()].facts.name_reconfigured()
             && self
                 .shape_entries(object.shape())
                 .nth(FUNCTION_NATIVE_NAME_DESCRIPTOR_INDEX)
@@ -290,8 +294,8 @@ impl Vm {
         let Some(object) = self.object_data(function) else {
             return;
         };
-        let (name, _, reconfigured) = shape_names(&self.shapes, object.shape());
-        if name.is_none() {
+        let reconfigured = self.shapes[object.shape().index()].facts.name_reconfigured();
+        if self.original_function_name(function).is_none() {
             return;
         }
         let transition = match key {
@@ -352,8 +356,8 @@ impl Vm {
                 return;
             }
             if self.own_property(current, atom).is_some() {
-                if self.heap.is_function_value(current)
-                    && native_info_intact(&self.shapes, data.shape(), name)
+                if let Some(record) = self.heap.function(current)
+                    && native_info_intact(self.shapes[data.shape().index()].facts, record, name)
                 {
                     self.prepare_receiver_prototype_lookup(object);
                 }
@@ -406,8 +410,13 @@ impl Vm {
     }
 
     pub(super) fn original_function_name(&self, function: Value) -> Option<Atom> {
-        let object = self.object_data(function)?;
-        shape_names(&self.shapes, object.shape()).0
+        let record = self.heap.function(function)?;
+        let shape = record.object.shape();
+        if self.shapes[shape.index()].facts.function_named() {
+            shape_names(&self.shapes, shape).0
+        } else {
+            record.native_name()
+        }
     }
 
     /// The source/debug name can differ from the public creation name: dynamic
