@@ -1,4 +1,4 @@
-//! Compose small, statically finite local loops in the shared operator stream.
+//! Compose finite local loops in the shared operator stream.
 //! Only a candidate loop is buffered. If any proof fails, replay its operators
 //! unchanged, including the back edge and its normal interrupt checks.
 use super::{BlockType, Diagnostic, Operator, Sink};
@@ -12,8 +12,8 @@ enum Prefix {
     Other,
     Constant(i32),
     Stored(Counter),
-    Block(Counter),
-    Loop(Counter),
+    Block(Option<Counter>),
+    Loop(Option<Counter>),
 }
 
 struct Counter {
@@ -31,6 +31,7 @@ impl<'a> Stream<'a> {
     pub(super) fn push(
         &mut self,
         op: Operator<'a>,
+        memories: &[super::WasmMemory],
         sink: &mut Sink<'_, 'a>,
     ) -> Result<(), Diagnostic> {
         use Operator::*;
@@ -41,13 +42,18 @@ impl<'a> Stream<'a> {
                     // Exiting the loop branches over the enclosing block.
                     // Its end must immediately follow the loop's own end.
                     if matches!(op, End)
-                        && let Some(repeat) = counter.prove(&self.pending)
+                        && let Some(repeat) = counter.as_ref().and_then(|c| c.prove(&self.pending))
                     {
                         for _ in 0..repeat.times {
                             for row in repeat.rows {
                                 sink(row.clone())?;
                             }
                         }
+                        self.pending.clear();
+                    } else if matches!(op, End)
+                        && let Some(update) = Countdown::prove(&self.pending, memories)
+                    {
+                        update.emit(sink)?;
                         self.pending.clear();
                     }
                 } else if self.pending.len() < WINDOW {
@@ -78,7 +84,13 @@ impl<'a> Stream<'a> {
                 Block {
                     blockty: BlockType::Empty,
                 },
-            ) => Prefix::Block(counter),
+            ) => Prefix::Block(Some(counter)),
+            (
+                _,
+                Block {
+                    blockty: BlockType::Empty,
+                },
+            ) => Prefix::Block(None),
             _ => Prefix::Other,
         };
         sink(op)
@@ -148,5 +160,87 @@ impl Counter {
             value = step.evaluate(value, *delta).ok()?;
         }
         None
+    }
+}
+
+/// One invariant, unshared i32 cell and a counter decreasing to zero.
+/// Both arithmetic operations are modulo 2^32, so the unsigned initial
+/// counter is the trip count, including when its sign bit is set.
+struct Countdown<'s, 'a> {
+    counter: u32,
+    operands: &'s [Operator<'a>],
+    update: &'s [Operator<'a>],
+}
+
+impl<'s, 'a> Countdown<'s, 'a> {
+    fn prove(ops: &'s [Operator<'a>], memories: &[super::WasmMemory]) -> Option<Self> {
+        use Operator::*;
+        let [
+            Loop { .. },
+            LocalGet {
+                local_index: counter,
+            },
+            I32Eqz,
+            BrIf { relative_depth: 1 },
+            LocalGet { local_index: dst },
+            LocalGet { local_index: src },
+            I32Load { memarg: load },
+            delta,
+            I32Add | I32Sub,
+            I32Store { memarg: store },
+            LocalGet { local_index: read },
+            I32Const { value: 1 },
+            I32Sub,
+            LocalSet { local_index: write },
+            Br { relative_depth: 0 },
+            End,
+        ] = ops
+        else {
+            return None;
+        };
+        if counter != read
+            || counter != write
+            || src != dst
+            || src == counter
+            || load.memory != store.memory
+            || load.offset != store.offset
+            || memories.get(load.memory as usize)?.ty.shared
+        {
+            return None;
+        }
+        match delta {
+            I32Const { .. } => {}
+            LocalGet { local_index } if local_index != counter => {}
+            _ => return None,
+        }
+        Some(Self {
+            counter: *counter,
+            operands: &ops[4..8],
+            update: &ops[8..10],
+        })
+    }
+
+    fn emit(self, sink: &mut Sink<'_, 'a>) -> Result<(), Diagnostic> {
+        use Operator::*;
+        let count = LocalGet {
+            local_index: self.counter,
+        };
+        // The outer block remains. Zero visits must skip even a trapping
+        // load. Otherwise replay the original access and signed operation.
+        sink(count.clone())?;
+        sink(I32Eqz)?;
+        sink(BrIf { relative_depth: 0 })?;
+        for row in self.operands {
+            sink(row.clone())?;
+        }
+        sink(count)?;
+        sink(I32Mul)?;
+        for row in self.update {
+            sink(row.clone())?;
+        }
+        sink(I32Const { value: 0 })?;
+        sink(LocalSet {
+            local_index: self.counter,
+        })
     }
 }

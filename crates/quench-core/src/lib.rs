@@ -25,9 +25,11 @@ pub mod read;
 pub mod fact;
 pub mod rule;
 pub mod kernel;
+mod words;
 pub mod eval;
 pub mod repr;
 pub mod lifetime;
+pub mod dsl;
 
 #[cfg(test)]
 mod tests;

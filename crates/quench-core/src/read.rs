@@ -1,6 +1,7 @@
 //! The DSL's surface: s-expressions read into terms and printed back.
 //!
-//! `'x` reads as `(quote x)`; `;` starts a line comment. A number with a `.` or exponent is
+//! `'x` reads as `(quote x)`; `;` starts a line comment; `"..."` is a byte string with `\n`,
+//! `\t`, `\"` and `\\` escapes. A number with a `.` or exponent is
 //! an `f64`, other numbers are `i64`, everything else that is not a paren is a symbol.
 
 use crate::term::{Node, Store, T};
@@ -13,7 +14,7 @@ pub enum ReadError {
 
 /// Every top-level term in `src`, in order.
 pub fn read_all(store: &mut Store, src: &str) -> Result<Vec<T>, ReadError> {
-    let tokens = tokenize(src);
+    let tokens = tokenize(src)?;
     let mut at = 0;
     let mut out = Vec::new();
     while at < tokens.len() {
@@ -28,53 +29,80 @@ pub fn read(store: &mut Store, src: &str) -> Result<T, ReadError> {
     Ok(if all.len() == 1 { all.pop().unwrap_or(store.nil) } else { store.app("do", &all) })
 }
 
-fn tokenize(src: &str) -> Vec<&str> {
-    let mut tokens = Vec::new();
-    for line in src.lines() {
-        let code = line.split(';').next().unwrap_or("");
-        let mut start = None;
-        for (i, c) in code.char_indices() {
-            let delimiter = c.is_whitespace() || matches!(c, '(' | ')' | '\'');
-            if delimiter {
-                if let Some(s) = start.take() {
-                    tokens.push(&code[s..i]);
-                }
-                if !c.is_whitespace() {
-                    tokens.push(&code[i..i + 1]);
-                }
-            } else if start.is_none() {
-                start = Some(i);
-            }
-        }
-        if let Some(s) = start {
-            tokens.push(&code[s..]);
-        }
-    }
-    tokens
+enum Token<'a> {
+    Open,
+    Close,
+    Quote,
+    Atom(&'a str),
+    Str(Vec<u8>),
 }
 
-fn read_one(store: &mut Store, tokens: &[&str], at: &mut usize) -> Result<T, ReadError> {
-    let token = *tokens.get(*at).ok_or(ReadError::Unclosed)?;
+fn tokenize(src: &str) -> Result<Vec<Token<'_>>, ReadError> {
+    let mut tokens = Vec::new();
+    let mut chars = src.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '(' => tokens.push(Token::Open),
+            ')' => tokens.push(Token::Close),
+            '\'' => tokens.push(Token::Quote),
+            ';' => while chars.next_if(|&(_, c)| c != '\n').is_some() {},
+            '"' => tokens.push(Token::Str(string(&mut chars)?)),
+            c if c.is_whitespace() => {}
+            _ => tokens.push(Token::Atom(atom(src, i, c, &mut chars))),
+        }
+    }
+    Ok(tokens)
+}
+
+type Chars<'a> = std::iter::Peekable<std::str::CharIndices<'a>>;
+
+/// The atom starting with `c` at `i`: everything up to a delimiter.
+fn atom<'a>(src: &'a str, i: usize, c: char, chars: &mut Chars<'_>) -> &'a str {
+    let mut end = i + c.len_utf8();
+    while let Some((j, d)) = chars.next_if(|&(_, d)| !d.is_whitespace() && !"()';\"".contains(d)) {
+        end = j + d.len_utf8();
+    }
+    &src[i..end]
+}
+
+fn string(chars: &mut Chars<'_>) -> Result<Vec<u8>, ReadError> {
+    let mut out = String::new();
+    loop {
+        match chars.next().ok_or(ReadError::Unclosed)?.1 {
+            '"' => return Ok(out.into_bytes()),
+            '\\' => out.push(match chars.next().ok_or(ReadError::Unclosed)?.1 {
+                'n' => '\n',
+                't' => '\t',
+                other => other,
+            }),
+            c => out.push(c),
+        }
+    }
+}
+
+fn read_one(store: &mut Store, tokens: &[Token<'_>], at: &mut usize) -> Result<T, ReadError> {
+    let token = tokens.get(*at).ok_or(ReadError::Unclosed)?;
     *at += 1;
     match token {
-        "(" => {
+        Token::Open => {
             let mut items = Vec::new();
             loop {
                 match tokens.get(*at) {
                     None => return Err(ReadError::Unclosed),
-                    Some(&")") => break,
+                    Some(Token::Close) => break,
                     Some(_) => items.push(read_one(store, tokens, at)?),
                 }
             }
             *at += 1;
             Ok(store.list(&items))
         }
-        ")" => Err(ReadError::Unopened),
-        "'" => {
+        Token::Close => Err(ReadError::Unopened),
+        Token::Quote => {
             let quoted = read_one(store, tokens, at)?;
             Ok(store.app("quote", &[quoted]))
         }
-        atom => Ok(read_atom(store, atom)),
+        Token::Str(b) => Ok(store.bytes(b)),
+        Token::Atom(atom) => Ok(read_atom(store, atom)),
     }
 }
 
@@ -102,6 +130,7 @@ fn print_into(store: &Store, t: T, out: &mut String) {
         Node::Int(i) => out.push_str(&i.to_string()),
         Node::F64(bits) => out.push_str(&format!("{:?}", f64::from_bits(*bits))),
         Node::Sym(s) => out.push_str(store.name(*s)),
+        Node::Bytes(b) => out.push_str(&format!("{:?}", String::from_utf8_lossy(b))),
         Node::List(items) => {
             out.push('(');
             for (i, &item) in items.iter().enumerate() {

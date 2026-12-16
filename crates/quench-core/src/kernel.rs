@@ -9,6 +9,7 @@
 use crate::fact::Facts;
 use crate::rule::{Rule, Rules};
 use crate::term::{Node, Store, Sym, T};
+use crate::words;
 
 /// What a primitive may do besides computing its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub enum Fault {
     Bounds(T),
     Syntax(T),
     NoReset,
+    /// Raised by the DSL with `fail!`.
+    User(T),
 }
 
 /// The kernel state every primitive and `eval` work on.
@@ -44,6 +47,8 @@ pub struct Machine {
     pub globals: rustc_hash::FxHashMap<Sym, T>,
     /// What printer rules emitted, in order: `(printer term)`.
     pub emitted: Vec<(T, T)>,
+    /// The program's standard output.
+    pub out: Vec<u8>,
 }
 
 pub type PrimFn = fn(&mut Machine, &[T]) -> Result<T, Fault>;
@@ -100,7 +105,39 @@ pub static PRIMS: &[Prim] = &[
     prim("rule!", Some(1), Facty, "any", |m, a| { let r = Rule::parse(&m.store, a[0]).map_err(|e| Fault::Syntax(e.0))?; m.rules.add(r); Ok(a[0]) }),
     prim("rewrite", Some(2), Pure, "any", rewrite),
     prim("emit!", Some(2), Emit, "any", |m, a| { m.emitted.push((a[0], a[1])); Ok(a[1]) }),
+    prim("out!", Some(1), Emit, "bytes", words::out),
+    prim("fail!", Some(1), Emit, "any", |_, a| Err(Fault::User(a[0]))),
+    prim("prim-info", Some(1), Pure, "list", prim_info),
+    prim("bytes?", Some(1), Pure, "bool", words::is_bytes),
+    prim("bytes-len", Some(1), Pure, "int", words::len),
+    prim("byte-at", Some(2), Pure, "int", words::byte_at),
+    prim("byte->bytes", Some(1), Pure, "bytes", words::from_byte),
+    prim("bytes-concat", Some(2), Pure, "bytes", words::concat),
+    prim("bytes-slice", Some(3), Pure, "bytes", words::slice),
+    prim("bytes<", Some(2), Pure, "bool", words::less),
+    prim("num->bytes", Some(1), Pure, "bytes", words::num_to_bytes),
+    prim("bytes->num", Some(1), Pure, "num", words::bytes_to_num),
+    prim("sym->bytes", Some(1), Pure, "bytes", words::sym_to_bytes),
+    prim("bytes->sym", Some(1), Pure, "sym", words::bytes_to_sym),
+    prim("f64", Some(1), Pure, "f64", words::to_f64),
+    prim("int", Some(1), Pure, "int", words::to_int),
+    prim("floor", Some(1), Pure, "f64", words::floor),
+    prim("sqrt", Some(1), Pure, "f64", words::sqrt),
 ];
+
+/// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
+/// reads effects from here (a `pure` row with known arguments folds).
+fn prim_info(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let s = sym(m, a[0])?;
+    let Some(p) = lookup(&m.store, s) else { return Ok(m.store.nil) };
+    let arity = match p.arity {
+        Some(n) => m.store.int(n as i64),
+        None => m.store.atom("any"),
+    };
+    let effect = m.store.atom(&format!("{:?}", p.effect).to_lowercase());
+    let result = m.store.atom(p.result);
+    Ok(m.store.list(&[a[0], arity, effect, result]))
+}
 
 /// The primitive named `s`.
 #[must_use]
@@ -133,7 +170,7 @@ fn items(m: &Machine, t: T) -> Result<&[T], Fault> {
     m.store.items(t).ok_or(Fault::Type("list", t))
 }
 
-fn num(m: &Machine, t: T) -> Result<f64, Fault> {
+pub(crate) fn num(m: &Machine, t: T) -> Result<f64, Fault> {
     match m.store.node(t) {
         Node::Int(i) => Ok(*i as f64),
         Node::F64(b) => Ok(f64::from_bits(*b)),

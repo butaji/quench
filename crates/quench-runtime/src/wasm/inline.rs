@@ -384,7 +384,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
     ) -> Result<(), Diagnostic> {
         let mut stream = bounded::Stream::default();
         match self.stream(self.rounds.len(), index, form, &mut |operator| {
-            stream.push(operator, sink).map_err(Halt::Failed)
+            stream.push(operator, self.bindings.memories, sink).map_err(Halt::Failed)
         }) {
             Ok(()) | Err(Halt::Enough) => stream.flush(sink),
             Err(Halt::Failed(diagnostic)) => Err(diagnostic),

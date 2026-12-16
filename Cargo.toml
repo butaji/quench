@@ -36,6 +36,8 @@ members = [
     "crates/quench-compiled",
     "crates/quench-layers",
     "crates/quench-stack",
+    "crates/quench-kernel",
+    "crates/quench-kernel-cranelift",
     "crates/quench-rows",
     "crates/quench-edge",
     "crates/quench-layout",
@@ -78,6 +80,7 @@ set_contains_or_insert = "warn"
 quench-stencil-key = { path = "crates/quench-stencil-key" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"
+cranelift-jit = { version = "=0.137.1" }
 cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
 cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
 cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
