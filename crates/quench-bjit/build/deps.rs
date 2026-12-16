@@ -34,7 +34,7 @@ impl Linked {
             args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
             path
         }).collect();
-        files.push(out.join("operation_kinds.rs"));
+        files.push(out.join(operations::FILE));
         args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
         Self {
             standalone: Inputs { args: flags, files: Vec::new() },
