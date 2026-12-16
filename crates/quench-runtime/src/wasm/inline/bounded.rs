@@ -510,6 +510,14 @@ pub(super) fn isolated<'a>(
             [LocalGet { local_index }, I32Const { value }, I32GtU,
                 If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End, rest @ ..]
                 if local_index == elem && *initial == 1 => (rest, Some(*value)),
+            // The private index equals the argument until the first
+            // failed guard. Thereafter the index stays above the ceiling.
+            [LocalGet { local_index }, I32Load { memarg: tested }, I32Const { value }, I32GtU,
+                If { blockty: BlockType::Empty }, Br { relative_depth: 1 }, End,
+                rest @ ..] if *initial == 1 && matches!(rest,
+                    [LocalGet { local_index: base }, I32Load { memarg: key }, ..]
+                        if local_index == base && tested.memory == key.memory && tested.offset == key.offset
+                ) => (rest, Some(*value)),
             _ => (callee, None),
         };
         let [LocalGet { .. }, I32Load { .. }, LocalGet { .. }, I32Add,

@@ -59,9 +59,23 @@ pub(in crate::staged) struct EntryPath { stop: usize, resume: usize }
 impl EntryPath {
     /// A decided, silent entry transfer preserves both the receiver
     /// and its arguments. Share the selected start with the exit proof.
-    pub(in crate::staged) fn start(context: DecodeContext<'_>, rows: &[Option<Snapshot>],
+    pub(in crate::staged) fn start(stage: &super::Abstract, context: DecodeContext<'_>, rows: &[Option<Snapshot>],
         code: impl Iterator<Item = WideInstruction>) -> Option<usize> {
-        selected(context, rows, code).next().map(|(pc, _)| pc)
+        let mut live = selected(context, rows, code);
+        let (pc, ins) = live.next()?;
+        // Only skip an own read into a temporary when the comparison
+        // consuming it was decided. The payload argument must survive.
+        if pc == 0 && ins.op() == Op::GetField && ins.register_a().index() > usize::from(stage.bare.is_some())
+            && let Some(Effect::Field { base, atom, access: super::Access::Read(..) }) =
+                rows.first()?.as_ref()?.effect
+            && let Some(site) = super::views::single(stage, base)
+            && super::Store::own_literal(stage, site, atom).is_some()
+            && let Some((next, _)) = live.next()
+            && next > 1
+        {
+            return Some(next)
+        }
+        Some(pc)
     }
 
     #[cold]

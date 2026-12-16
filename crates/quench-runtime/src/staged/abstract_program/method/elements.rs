@@ -427,7 +427,7 @@ impl FirstWrite {
         let f = program.function(local as usize);
         if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
-        let start = super::EntryPath::start(set.context(body.source), &body.before, f.instructions())?;
+        let start = super::EntryPath::start(stage, set.context(body.source), &body.before, f.instructions())?;
         if body.before.len().checked_sub(start)? < 5 { return None }
         let prefix = [0, 1, 2, 3].map(|offset| f.instruction_at(start + offset));
         let len = if prefix[2].op() == Op::SetIndex { 3 } else { 4 };

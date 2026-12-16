@@ -309,11 +309,15 @@ impl super::super::Flow<'_> {
         use crate::bytecode::{FieldBase, FieldLookup, Op};
         // The same receiver field can supply the key before the update.
         // Match the update once and carry its prior range to either read.
-        let start = crate::staged::abstract_program::EntryPath::start(
-            self.context, &self.before, self.code.iter().copied(),
-        )?;
+        let start = if pc == 0 { 0 } else { crate::staged::abstract_program::EntryPath::start(
+            self.stage.get_mut(), self.context, &self.before, self.code.iter().copied(),
+        )? };
         let offset = pc.checked_sub(start)?;
-        let at = if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
+        let guard = pc == 0 && self.code.get(1)?.op() == Op::JumpBinaryFalse;
+        let at = if guard {
+            let (_, _, calls) = self.program.as_ref()?;
+            calls.guarded_store(self.stage.get_mut(), self.code, self.before[pc].as_ref()?, &frame.stored, self.context)?
+        } else if (offset == 1 || offset == 2) && self.code[start].op() == Op::GetField
             && self.code.get(start + 2)?.op() == Op::GetField && self.code.get(start + 3)?.op() == Op::SetIndex {
             start + 4
         } else if offset == 1 && self.code[start].op() == Op::GetField {
@@ -322,6 +326,7 @@ impl super::super::Flow<'_> {
             store + 1
         } else { pc };
         let read = *self.code.get(at)?;
+        if read.op() != Op::GetField { return None }
         let repeated = crate::staged::abstract_program::Readback::at(self.code, at);
         let arithmetic = at + if repeated.is_some() { 4 } else { 1 };
         let &[update, write, exit] = self.code.get(arithmetic..arithmetic + 3)? else { return None };
@@ -347,7 +352,7 @@ impl super::super::Flow<'_> {
             && self.code.get(arithmetic + 3)?.op() == Op::Return);
         let (seed, visits) = if (at == start || self.code[at - 1].op() == Op::SetIndex) && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
-                self.stage.get_mut(), &self.code[start..at], &self.before[start..=pc], &frame.stored,
+                self.stage.get_mut(), &self.code[start..if guard { pc } else { at }], &self.before[start..=pc], &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {

@@ -369,3 +369,18 @@ fn guarded_counter_limits_writes_but_preserves_the_observation() {
     let wrong = source.replace("i32.gt_u", "i32.lt_u");
     compile("guarded-reversed", &wrong, false);
 }
+
+#[test]
+fn guarded_index_must_read_the_updated_cell() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.wat");
+    let image = compile("index-guard", source, true);
+    for n in [0, 1, 255, 256, 17999, 18000, 18001, 65515] {
+        check(&image, n, Some(if n <= 18000 { n & 255 } else { 0 }));
+    }
+    check(&image, 65516, None);
+    let empty = source.replace("i32.const 18000", "i32.const 0");
+    check(&compile("index-guard-zero", &empty, true), 1, Some(0));
+    let other = source.replace("i32.gt_u (i32.load offset=8", "i32.gt_u (i32.load offset=4");
+    assert_ne!(source, other);
+    compile("index-guard-other-cell", &other, false);
+}
