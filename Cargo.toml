@@ -19,6 +19,8 @@ resolver = "2"
 exclude = ["vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-time-zone"]
 members = [
     "crates/quench-replay",
+    "crates/quench-lattice",
+    "crates/quench-block",
     "crates/quench-emit",
     "quench-bench",
     "crates/quench-gate",
@@ -54,6 +56,9 @@ members = [
     "crates/quench-analysis-test",
     "crates/quench-repr",
     "crates/quench-lifetime",
+    "crates/quench-machine",
+    "crates/quench-cranelift",
+    "crates/quench-project",
 ]
 
 
