@@ -45,13 +45,17 @@ enum GroupSlot {
     /// Whether the initializer adds own keys beside the members (`Value::TRUE`), so the
     /// holder's key lists are complete only once the group has materialized.
     CompletesKeys,
-    /// Whether some member is redefined by the initializer (`Value::TRUE`), so script's
-    /// writes and deletes materialize the group first.
-    Redefines,
+    /// Whether script's writes and deletes of a pending member materialize the group first
+    /// (`Value::TRUE`): some member is redefined by the initializer, or the group builds
+    /// intrinsics natives read whatever script does to its globals (`Vm::keep_lazy_intrinsics`).
+    MaterializesOnWrite,
+    /// How many members the group has. Their keys follow the group's slots in definition
+    /// order (`Vm::lazy_group_keys`), so the group, not a scan of its holder, names them.
+    Members,
 }
 
 impl GroupSlot {
-    const COUNT: usize = Self::Redefines as usize + 1;
+    const COUNT: usize = Self::Members as usize + 1;
 }
 
 /// The slots of one member's own environment.
@@ -144,9 +148,11 @@ impl Vm {
         slots[GroupSlot::Initializer as usize] = initializer;
         slots[GroupSlot::State as usize] = GroupState::Pending.value();
         slots[GroupSlot::CompletesKeys as usize] = Value::boolean(completes_keys);
-        slots[GroupSlot::Redefines as usize] =
+        slots[GroupSlot::MaterializesOnWrite as usize] =
             Value::boolean(members.iter().any(|member| member.redefined));
-        let group = self.native_environment(&slots);
+        slots[GroupSlot::Members as usize] = Value::number(members.len() as f64);
+        let keys = members.iter().map(|member| member.key.slot());
+        let group = self.native_environment_joined(&slots, keys);
         self.with_call_roots([group], |vm| {
             for &member in members {
                 vm.define_lazy_member(p, holder, group, member)?;
@@ -184,11 +190,29 @@ impl Vm {
         Ok(())
     }
 
+    /// Makes script's writes and deletes of `holder`'s pending member `key` build its group
+    /// first: the group builds intrinsics that natives read even after script replaces the
+    /// global (a `Date` prototype for a deserialized date), as a realm built eagerly keeps them.
+    pub(in crate::vm) fn keep_lazy_intrinsics(&mut self, holder: Value, key: PropertyKey) {
+        if let Some(group) = self.lazy_data_group(holder, key)
+            && let Some(slot) = self
+                .heap
+                .environment_slot_mut(group, GroupSlot::MaterializesOnWrite as usize)
+        {
+            *slot = Value::TRUE;
+        }
+    }
+
     fn lazy_data_properties(
         &self,
         holder: Value,
     ) -> impl Iterator<Item = (PropertyKey, Value)> + '_ {
-        let object = self.object_data(holder);
+        // A holder with no accessor pair in its shape and no indexed descriptor holds no lazy
+        // member (`lazy_data_accessor`): its keys are not walked.
+        let object = self.object_data(holder).filter(|object| {
+            object.has_indexed_descriptors(&self.heap.extras_arena)
+                || self.shape_may_have_accessor_pairs(object.shape())
+        });
         let named = object
             .into_iter()
             .flat_map(|object| self.shape_entries(object.shape()))

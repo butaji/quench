@@ -5,7 +5,7 @@ use super::*;
 mod atom_interning;
 mod builtin_properties;
 mod intrinsic_installers;
-mod lazy_namespace;
+pub(in crate::vm) mod lazy_namespace;
 mod symbol_install;
 
 /// Marks a cached atom field that has not been interned since the last program reset.

@@ -253,7 +253,7 @@ natives! {
     AtomicsInitialize: unshared, WebAssemblyInitialize: unshared, IntlInitialize: unshared, ReflectInitialize: unshared,
     JsonInitialize: unshared,
     ProxyInitialize: unshared, WeakRefInitialize: unshared, FinalizationRegistryInitialize: unshared,
-    DataViewInitialize: unshared,
+    DataViewInitialize: unshared, DateInitialize: unshared,
     /// The `console` family's stderr writer (`warn`/`error`).
     PrintError,
 }

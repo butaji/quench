@@ -3,12 +3,18 @@
 use super::*;
 
 impl Vm {
+    /// The `Date` constructor and its prototype, built when the global `Date` is first observed
+    /// (`Native::DateInitialize`) or a native first needs the prototype
+    /// (`Vm::intrinsic_builtin_prototype`).
     pub(in crate::vm) fn install_date(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let date = self.native_value(Native::Date);
         let prototype = self
             .heap
             .alloc_object(Self::empty_object(self.proto.object));
-        self.install_date_for_realm(program, self.realm.globals, date, prototype)
+        self.install_date_for_realm(program, self.realm.globals, date, prototype)?;
+        self.seal_initialized_intrinsic(date);
+        self.seal_initialized_intrinsic(prototype);
+        Ok(())
     }
 
     pub(in crate::vm) fn install_date_for_realm(
