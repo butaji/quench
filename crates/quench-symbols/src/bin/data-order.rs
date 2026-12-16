@@ -10,14 +10,15 @@ use std::{
 };
 
 /// A relocated constant belongs in RELRO even on a fixed-address link.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Region {
-    Constant,
     Relocated,
+    Constant,
 }
 
 impl Region {
-    const ALL: [Self; 2] = [Self::Constant, Self::Relocated];
+    // Claim RELRO before the longer constant list, so lld can skip those inputs.
+    const ALL: [Self; 2] = [Self::Relocated, Self::Constant];
 
     fn name(self) -> &'static str {
         match self {
@@ -86,9 +87,12 @@ fn order(
     output: impl Write,
 ) -> io::Result<()> {
     let sections = read_sections(map)?;
+    let boundaries = Region::ALL.map(|region| format!("/* standalone {} */", region.name()));
     let mut groups = Region::ALL.map(|_| Vec::<&str>::new());
     let mut seen = BTreeSet::new();
-    seed_prefix(prefix, &mut groups, &mut seen);
+    if !prefix.is_empty() {
+        seed_prefix(prefix, &boundaries, &mut groups, &mut seen)?;
+    }
     let mut observed = Region::ALL.map(|_| false);
     observe_trace(trace, &sections, &mut groups, &mut seen, &mut observed)?;
     write_script(output, &groups, &observed)
@@ -106,16 +110,35 @@ fn read_sections(map: impl BufRead) -> io::Result<Vec<(u64, Section)>> {
     Ok(sections)
 }
 
-/// Seeds each region with the prefix's selected names, each name once.
-fn seed_prefix<'a>(prefix: &'a str, groups: &mut [Vec<&'a str>], seen: &mut BTreeSet<&'a str>) {
-    // A prefix is another link's order, never another link's addresses.
-    for name in prefix.lines() {
-        if let Some(region) = selector(name)
-            && seen.insert(name)
-        {
-            groups[region as usize].push(name);
+/// A composite script may be reused as the prefix of a standalone refresh.
+/// Only the combined binary's part survives, in the original order.
+fn seed_prefix<'a>(
+    prefix: &'a str,
+    boundaries: &'a [String],
+    groups: &mut [Vec<&'a str>],
+    seen: &mut BTreeSet<&'a str>,
+) -> io::Result<()> {
+    let mut marked = 0;
+    for region in Region::ALL {
+        let end = &boundaries[region as usize];
+        for name in prefix.lines() {
+            if name == end {
+                marked += 1;
+                break;
+            }
+            if let Some(found) = selector(name)
+                && found == region
+                && seen.insert(name)
+            {
+                groups[region as usize].push(name);
+            }
         }
+        groups[region as usize].push(end);
     }
+    if marked != 0 && marked != Region::ALL.len() {
+        return Err(io::Error::other("incomplete data layout prefix"));
+    }
+    Ok(())
 }
 
 /// Adds the input section of each traced data access, once, to its region.
@@ -145,6 +168,12 @@ fn observe_trace<'a>(
 /// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
 fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
+    // lld skips assigned inputs before testing the data selectors. Claim code
+    // first and keep the executable sections in their default relative order.
+    writeln!(output, ".text : {{ *(.text .text.*) }}")?;
+    for name in [".init", ".fini", ".plt"] {
+        writeln!(output, "{name} : {{ *({name}) }}")?;
+    }
     for region in Region::ALL {
         let entries = &groups[region as usize];
         if !observed[region as usize] {
@@ -192,6 +221,14 @@ mod tests {
         let mut script = Vec::new();
         order(&map[..], &trace[..], "", &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
+        let sections: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.split_once(" : ").map(|(name, _)| name))
+            .collect();
+        assert_eq!(
+            sections,
+            [".text", ".init", ".fini", ".plt", ".data.rel.ro", ".rodata"]
+        );
         assert!(text.contains("*(\n.rodata.b\n.rodata.a\n)"));
         assert!(text.contains(".data.rel.ro : { *(\n.data.rel.ro.c\n)"));
     }
@@ -204,9 +241,37 @@ mod tests {
         let mut script = Vec::new();
         order(&map[..], &trace[..], prefix, &mut script).unwrap();
         let text = String::from_utf8(script).unwrap();
-        assert!(text.contains("*(\n.rodata.first\n.rodata.a\n)"));
+        assert!(text.contains("*(\n.rodata.first\n/* standalone .rodata */\n.rodata.a\n)"));
         assert_eq!(text.matches(".data.rel.ro.b").count(), 1);
         assert!(!text.contains(".data.mutable"));
+    }
+
+    #[test]
+    fn refreshing_replaces_only_the_standalone_tail() {
+        let trace = b" L 10,1\n L 20,1\n";
+        let render = |name: &str, prefix: &str| {
+            let map = format!("10 10 4 1 a:(.rodata.{name})\n20 20 4 1 b:(.data.rel.ro.{name})\n");
+            let mut out = Vec::new();
+            order(map.as_bytes(), &trace[..], prefix, &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let combined = render("both", "");
+        let first = render("old", &combined);
+        let updated = render("new", &first);
+        assert_eq!(updated, render("new", &combined));
+        assert_eq!(updated, render("new", &updated));
+        assert_eq!(updated.matches(".both").count(), 2);
+        assert_eq!(updated.matches(".new").count(), 2);
+        assert!(!updated.contains(".old"));
+    }
+
+    #[test]
+    fn incomplete_prefix_does_not_publish_a_mixed_layout() {
+        let map = b"10 10 4 1 a:(.rodata.a)\n20 20 4 1 b:(.data.rel.ro.b)\n";
+        let mut out = Vec::new();
+        let trace = b" L 10,1\n L 20,1\n";
+        assert!(order(&map[..], &trace[..], "/* standalone .rodata */", &mut out).is_err());
+        assert!(out.is_empty());
     }
 
     #[test]
