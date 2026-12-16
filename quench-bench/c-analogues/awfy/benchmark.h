@@ -5,6 +5,10 @@
 
 class Benchmark {
  public:
+  // Work multiplier, given at run time (the harness's 4th argument). The body
+  // scales its work-defining constant(s) by it; 1 keeps the default size.
+  int32_t scale{1};
+
   virtual ~Benchmark() = default;
 
   virtual std::any benchmark() = 0;

@@ -31,9 +31,9 @@ class Towers : public Benchmark {
  public:
   std::any benchmark() override {
     piles = std::array<TowersDisk*, 3>{};
-    build_tower_at(0, 13);
+    build_tower_at(0, 13 * scale);
     moves_done = 0;
-    move_disks(13, 0, 1);
+    move_disks(13 * scale, 0, 1);
 
     for (TowersDisk* disk : piles) {
       delete disk;

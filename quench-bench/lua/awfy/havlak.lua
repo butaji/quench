@@ -1302,7 +1302,7 @@ local havlak = {} do
 setmetatable(havlak, {__index = require'benchmark'})
 
 function havlak:inner_benchmark_loop (inner_iterations)
-    local result = LoopTesterApp.new():main(inner_iterations, 50, 10, 10, 5)
+    local result = LoopTesterApp.new():main(inner_iterations, 50 * self.scale, 10, 10, 5)
     return self:verify_result(result, inner_iterations)
 end
 
@@ -1330,7 +1330,9 @@ return havlak
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1500
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('havlak')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Havlak: incorrect result') end
 end
