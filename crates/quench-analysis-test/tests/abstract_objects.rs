@@ -4,12 +4,19 @@
 //! does not see is entered with any arguments.
 
 mod common;
+#[path = "abstract_objects/calls.rs"]
 mod calls;
+#[path = "abstract_objects/elements.rs"]
 mod elements;
+#[path = "abstract_objects/entries.rs"]
 mod entries;
+#[path = "abstract_objects/joins.rs"]
 mod joins;
+#[path = "abstract_objects/keys.rs"]
 mod keys;
+#[path = "abstract_objects/prototypes.rs"]
 mod prototypes;
+#[path = "abstract_objects/stores.rs"]
 mod stores;
 
 use common::solved_from_script;

@@ -32,12 +32,6 @@ fn a_closure_handed_to_the_host_is_entered() {
     assert!(!solved.returned.value.word.is_bottom(), "cb is entered with any arguments");
 }
 
-/// `name` is entered by the solve of `source` from its script.
-fn entered(source: &str, name: &str) {
-    let solved = solved_from_script(source, name);
-    assert!(!solved.returned.value.word.is_bottom(), "{name} is entered");
-}
-
 #[test]
 fn a_construction_links_its_prototype_where_the_program_never_names_one() {
     entered(

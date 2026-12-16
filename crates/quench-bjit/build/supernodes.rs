@@ -1,36 +1,19 @@
 //! The supernode list, generated from `supernodes.txt` (`stencils/supernodes.rs` includes the
-//! generated `FAMILIES` and `SUPERNODES`). The library checks family names against the opcode
-//! catalog when it compiles the generated list. Every pattern must be one the rules build, and its
-//! feeds, place sets and evidence must be named. Each entry's record must be a pair of
-//! `quench-runtime/src/staged/fused_pairs.rs` (`with_fused_rows!`), and each label of its pattern must
-//! be an instance of that pair's row. A bad line is a build error, with the line in the message.
+//! generated `FAMILIES` and `SUPERNODES`). The library checks opcode and fused pair membership
+//! when it compiles the generated table. The generator resolves the pattern, feeds and place sets
+//! and verifies the evidence field and stencil budgets.
 //! The rules (`stencils/supernode_rules.rs`) decide what a pattern means; this file only reads the
 //! data and writes the list's Rust text.
 
 use super::supernode_rules::{
-    self as rules, Family, LABEL_SEPARATOR, LINKS_OPEN, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node,
-    Operand, Shape, Supernode,
+    self as rules, Family, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node, Operand, Shape, Supernode,
 };
-
-#[macro_use]
-#[path = "../../quench-runtime/src/staged/fused_pairs.rs"]
-mod fused_pairs;
-
-macro_rules! pair_names {
-    ($(($left:ident::bytecode::Op::$a:ident, $right:ident::bytecode::Op::$b:ident)),+ $(,)?) => {
-        &[$((stringify!($a), stringify!($b))),+]
-    };
-}
-const RECORDS: &[(&str, &str)] = with_fused_rows!(pair_names);
 
 /// The checked-in list.
 pub const LIST: &str = "supernodes.txt";
 /// The prefix of a family line, and the separator of an entry's fields.
 const FAMILY_PREFIX: &str = "opcode ";
 const FIELD_SEPARATOR: char = '|';
-/// The separator of an entry's record: the two rows of a `FUSED_ROWS` pair.
-const RECORD_SEPARATOR: char = ';';
-
 pub type Variant = [Node; NODES];
 
 /// Reads and validates the list against the runtime catalog.
@@ -38,7 +21,6 @@ pub fn load(manifest: &std::path::Path) -> (Vec<Variant>, String) {
     let list = std::fs::read_to_string(manifest.join(LIST)).expect("read supernodes.txt");
     let mut text = String::from("pub static FAMILIES: &[(&str, Family)] = &[\n");
     let mut families = Vec::new();
-    let mut rows = Vec::new();
     let mut entries = Vec::new();
     for line in list
         .lines()
@@ -49,8 +31,7 @@ pub fn load(manifest: &std::path::Path) -> (Vec<Variant>, String) {
             Some(rest) => {
                 let (name, kind, row) = family(line, rest);
                 text += &format!("    family!({name}, {row}, {kind:?}),\n");
-                families.push((name, kind));
-                rows.push((name, row));
+                families.push((name, kind, row));
             }
             None => entries.push(line),
         }
@@ -58,7 +39,7 @@ pub fn load(manifest: &std::path::Path) -> (Vec<Variant>, String) {
     text += "];\n\npub static SUPERNODES: &[Supernode] = &[\n";
     let mut supernodes = Vec::with_capacity(entries.len());
     for line in entries {
-        let (node, source) = entry(line, &families, &rows);
+        let (node, source) = entry(line, &families);
         supernodes.push(node);
         text += &source;
     }
@@ -112,23 +93,25 @@ fn family<'a>(line: &str, rest: &'a str) -> (&'a str, Family, &'a str) {
     (name, family, row)
 }
 
-/// An entry line, `pattern | record | feeds | first places | second places | evidence`, as the supernode it
+/// An entry line, `pattern | feeds | first places | second places | evidence`, as the supernode it
 /// names and its line of the generated list.
 fn entry<'a>(
     line: &'a str,
-    families: &[(&str, Family)],
-    rows: &[(&str, &str)],
+    families: &[(&str, Family, &str)],
 ) -> ((Supernode<'a, Vec<Operand>>, Shape), String) {
     let fields: Vec<&str> = line.split(FIELD_SEPARATOR).map(str::trim).collect();
-    let &[pattern, record, feeds, first, second, evidence] = fields.as_slice() else {
+    let &[pattern, feeds, first, second, evidence] = fields.as_slice() else {
         panic!(
-            "supernodes.txt: `{line}` is not `pattern | record | feeds | first places | second places | evidence`"
+            "supernodes.txt: `{line}` is not `pattern | feeds | first places | second places | evidence`"
         )
     };
-    let shape = rules::parse(pattern, families).unwrap_or_else(|| {
-        panic!("supernodes.txt: `{pattern}` is not a pattern the library builds")
-    });
-    check_record(pattern, record, rows);
+    let (shape, pair) = rules::parse_with(pattern, |name| {
+        families
+            .iter()
+            .find(|(opcode, _, _)| *opcode == name)
+            .map(|&(_, family, row)| (family, row))
+    })
+    .unwrap_or_else(|| panic!("supernodes.txt: `{pattern}` is not a pattern the library builds"));
     let feeds = rules::feeds_of(feeds)
         .unwrap_or_else(|| panic!("supernodes.txt: `{line}` names no feeds of A or B"));
     let place = |name: &str| {
@@ -145,46 +128,13 @@ fn entry<'a>(
         places: [place(first), place(second)],
         evidence,
     };
-    let text = supernode_line(pattern, &supernode.feeds, first, second, evidence);
+    let text = supernode_line(pair, pattern, &supernode.feeds, first, second, evidence);
     ((supernode, shape), text)
-}
-
-/// The labels of a pattern text, before its links.
-fn labels_of(pattern: &str) -> &str {
-    pattern
-        .rsplit_once(LINKS_OPEN)
-        .map_or(pattern, |(labels, _)| labels)
-}
-
-/// Checks that `record`, `A;B`, is a `FUSED_ROWS` pair, and that each label of `pattern` is an instance of its row:
-/// the label's opcode has that row in the family lines (`rows`).
-fn check_record(pattern: &str, record: &str, rows: &[(&str, &str)]) {
-    let names: Vec<&str> = record.split(RECORD_SEPARATOR).map(str::trim).collect();
-    let &[first, second] = names.as_slice() else {
-        panic!("supernodes.txt: `{record}` of `{pattern}` is not `Row;Row`")
-    };
-    assert!(
-        RECORDS.contains(&(first, second)),
-        "supernodes.txt: `{pattern}` names `{record}`, which is no FUSED_ROWS record"
-    );
-    for (label, row) in labels_of(pattern)
-        .split(LABEL_SEPARATOR)
-        .zip([first, second])
-    {
-        let opcode = rules::opcode_of_label(label);
-        let instance = rows
-            .iter()
-            .find(|(name, _)| *name == opcode)
-            .map(|(_, row)| *row);
-        assert!(
-            instance == Some(row),
-            "supernodes.txt: `{label}` is no instance of `{row}`, the row of `{record}` in `{pattern}`"
-        );
-    }
 }
 
 /// The generated list's line of one supernode: its pattern, feeds, places and evidence.
 fn supernode_line(
+    [a, b]: [&str; NODES],
     pattern: &str,
     feeds: &[impl std::fmt::Debug],
     first: &str,
@@ -196,7 +146,7 @@ fn supernode_line(
         .map(|feed| format!("Operand::{feed:?}"))
         .collect();
     format!(
-        "    Supernode {{ pattern: {pattern:?}, feeds: &[{}], places: [{first}, {second}], evidence: {evidence:?} }},\n",
+        "    fused!({a}, {b}, Supernode {{ pattern: {pattern:?}, feeds: &[{}], places: [{first}, {second}], evidence: {evidence:?} }}),\n",
         feed_text.join(", ")
     )
 }

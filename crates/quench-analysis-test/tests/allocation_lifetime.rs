@@ -262,3 +262,22 @@ fn an_abrupt_exit_only_excludes_records_it_reaches() {
     let source = "function run(n) { const a = {x:1}; if (n) throw {y:2}; return a.x; }";
     assert_eq!(open_regions(source), 1);
 }
+
+#[test]
+fn an_opaque_call_releases_pre_write_aliases_on_both_edges() {
+    let source = r#"
+        function run(call, flag) {
+            const local = {value: 7};
+            let passed = {x: 1};
+            try {
+                if (flag) passed = call(passed, passed);
+                else passed = call(0, passed);
+            } catch (error) {
+                return local.value;
+            }
+            return local.value;
+        }
+    "#;
+    assert_eq!(open_regions(source), 1);
+    assert_eq!(open_regions(&source.replace("call(0, passed)", "call(local, passed)")), 0);
+}
