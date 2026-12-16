@@ -56,7 +56,7 @@ impl Vm {
             vm.heap
                 .environment_slot(group, GroupSlot::CompletesKeys as usize)
                 == Some(Value::TRUE)
-                && vm.lazy_group_state(group) == GroupState::Pending
+                && vm.lazy_group_state(group) == Phase::Cold
         };
         let groups = self
             .lazy_data_properties(holder)
@@ -69,12 +69,12 @@ impl Vm {
         Ok(())
     }
 
-    /// Materializes each lazy data property of the global object that a loaded program reads
-    /// by name (`console`). A run saved at rest (`crate::Runtime::snapshot_at_rest`) does this
+    /// Prefetches the lazy groups of the global object that a loaded program reads by name
+    /// (`console`): a run saved at rest (`crate::Runtime::snapshot_at_rest`) builds them
     /// once, where every start of its image would otherwise build the value on the name's
     /// first read: the saved realm holds the data property instead. A group whose building
     /// reads a dynamic input is the host's to refuse, as any other host operation is.
-    pub(crate) fn materialize_named_lazy_globals(
+    pub(crate) fn prefetch_named_lazy_globals(
         &mut self,
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
@@ -95,7 +95,7 @@ impl Vm {
                     })
                     .and_then(|function| self.host_operation_index(function.env))
                     .is_none_or(|index| self.host.settles_at_rest(index as usize));
-                if self.lazy_group_state(group) != GroupState::Pending || !settles {
+                if self.lazy_group_state(group) != Phase::Cold || !settles {
                     break;
                 }
                 self.materialize_lazy_group(p, group)?;
@@ -113,7 +113,7 @@ impl Vm {
         key: PropertyKey,
     ) -> Result<(), JsError> {
         while let Some(group) = self.lazy_data_group(holder, key) {
-            if self.lazy_group_state(group) != GroupState::Pending {
+            if self.lazy_group_state(group) != Phase::Cold {
                 break;
             }
             // One bootstrap layer may replace its member with a different lazy
@@ -129,10 +129,11 @@ impl Vm {
         p: &ResidualProgram,
         group: Value,
     ) -> Result<(), JsError> {
-        if self.lazy_group_state(group) != GroupState::Pending {
-            return Ok(());
-        }
-        self.set_lazy_group_state(group, GroupState::Running);
+        demand_held::<GuestGroup, _>(&mut GroupStore { vm: self, program: p }, &group)
+    }
+
+    /// Runs `group`'s initializer: the block's `materialize` (`GuestGroup`).
+    pub(super) fn build_lazy_group(&mut self, p: &ResidualProgram, group: Value) -> Result<(), JsError> {
         let holder = self.group_slot(group, GroupSlot::Holder);
         let initializer = self.group_slot(group, GroupSlot::Initializer);
         self.with_call_roots([group, holder, initializer], |vm| {
@@ -154,7 +155,6 @@ impl Vm {
             vm.with_call_roots(roots, |vm| {
                 vm.enter_startup_intrinsics(p)?;
                 let initialized = vm.run_lazy_initializer(p, holder, group, initializer);
-                vm.set_lazy_group_state(group, GroupState::Done);
                 let left = vm.leave_startup_intrinsics(p);
                 initialized.and(left)?;
                 vm.notify_lazy_listeners(p, holder, watched)
@@ -279,7 +279,7 @@ impl Vm {
 
     /// The initializer of `group` while it is pending, which its first read would run.
     fn pending_group_initializer(&self, group: Value) -> Option<Value> {
-        if self.lazy_group_state(group) != GroupState::Pending {
+        if self.lazy_group_state(group) != Phase::Cold {
             return None;
         }
         self.heap
