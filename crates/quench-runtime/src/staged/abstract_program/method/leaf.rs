@@ -1,6 +1,6 @@
 //! A leaf on a plain private literal has the same data-property proof
 //! whether its parent projection was a separate row or a nested site.
-use super::{Abstract, Access, Atom, Effect, FieldBase, FieldLookup, Slot, Snapshot, Store, Stored, WideInstruction, views};
+use super::{Abstract, Access, Atom, Effect, FieldBase, FieldLookup, Slot, Snapshot, Store, Stored, views};
 use crate::staged::program_set::ProgramSet;
 
 fn own(stage: &Abstract, base: Slot, atom: Atom) -> Option<()> {
@@ -29,8 +29,8 @@ pub(super) fn producer(stored: &[Stored], site: super::Site) -> Option<u32> {
 /// reads. Only an unmodified entry prefix can still see those initial values.
 #[cold]
 pub(in crate::staged) fn nested(stage: &mut Abstract, set: &ProgramSet<'_>, source: u32, calls: &super::Calls,
-    code: &[WideInstruction], rows: &mut [Option<Snapshot>], stored: &[Stored]) -> Option<(super::Register, Slot)> {
-    let (&ins, prefix) = code.split_last()?;
+    entry: super::guard::Prefix<'_>, rows: &mut [Option<Snapshot>], stored: &[Stored]) -> Option<(super::Register, Slot)> {
+    let (&ins, prefix) = entry.code.split_last()?;
     let FieldLookup::Site(index) = ins.field_lookup()? else { return None };
     if set.programs().count() != 1 { return None }
     let path = set.function(source).0.field_sites.get(index)?;
@@ -40,7 +40,7 @@ pub(in crate::staged) fn nested(stage: &mut Abstract, set: &ProgramSet<'_>, sour
     let parent = views::single(stage, row.this)?;
     let id = producer(stored, parent)?;
     Store::private_field(stage, parent, path.first.0)?;
-    unchanged(stage, prefix, before, stored)?;
+    unchanged(stage, entry, before, stored)?;
     let value = initial(stage, calls, id, parent, path.first.0, path.second?.0)?;
     let dst = ins.defined_register()?;
     row.effect = Some(Effect::Constant(super::super::fresh::exact_int(value)?));
@@ -57,10 +57,12 @@ fn initial(stage: &mut Abstract, calls: &super::Calls, id: u32, parent: super::S
 }
 
 #[cold]
-fn unchanged(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<()> {
-    for (&ins, row) in code.iter().zip(rows) {
+fn unchanged(stage: &Abstract, entry: super::guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored]) -> Option<()> {
+    for (pc, ins) in entry.prior(rows) {
         if ins.op() != super::Op::GetField || ins.returns_from_frame() || ins.writes_current_this() { return None }
-        let read = super::InitialRead::prove(stage, ins, row.as_ref()?, stored)?;
+        let row = rows[pc].as_ref()?;
+        if silent(stage, row) { continue }
+        let read = super::InitialRead::prove(stage, ins, row, stored)?;
         Store::private_field(stage, read.site, read.atom)?;
     }
     Some(())

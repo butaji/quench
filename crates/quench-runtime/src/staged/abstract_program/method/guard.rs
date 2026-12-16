@@ -33,45 +33,43 @@ impl Test {
     }
 }
 
-/// The entry block, or the target reached exclusively through its guard.
-/// The graph proof is prepared once. The branch decision belongs to the
-/// current abstract execution and must be checked again on each visit.
+/// Below this limit no later edge can bring an older receiver state back
+/// into the prefix. Every intervening transfer still needs a decision from
+/// the current solve. A handler or an unsupported terminator ends the path.
 #[derive(Clone, Copy)]
-pub(in crate::staged) struct EntryPath(Option<Guard>);
-
-#[derive(Clone, Copy)]
-struct Guard {
-    test: Test,
-    branch: usize,
-    target: usize,
-}
+pub(in crate::staged) struct EntryPath(usize);
 
 impl EntryPath {
     #[cold]
-    pub(in crate::staged) fn guarded(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>) -> Option<Self> {
-        let branch = blocks.ranges.first()?.end.checked_sub(1)?;
-        let test = Test::decode(context, code[branch])?;
-        let target = code[branch].jump_target() as usize;
-        if target <= branch { return None }
-        let block = *blocks.block_of.get(target)?;
-        if blocks.targets.iter().skip(1).any(|edges| edges.contains(&block) || edges.contains(&0)) { return None }
-        Some(Self(Some(Guard { test, branch, target })))
-    }
-
-    pub(in crate::staged) fn at(block_start: usize, guarded: Option<Self>) -> Option<Self> {
-        if block_start == 0 { return Some(Self(None)) }
-        guarded.filter(|path| path.0.is_some_and(|guard| guard.target == block_start))
-    }
-
-    pub(super) fn prefix(self, end: usize, rows: &[Option<Snapshot>]) -> Option<impl Iterator<Item = usize>> {
-        let (before, after) = match self.0 {
-            None => (end, end),
-            Some(Guard { test, branch, target }) => {
-                if !test.taken(rows[branch].as_ref()?) { return None }
-                (branch, target)
+    pub(in crate::staged) fn prepare(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, handlers: bool) -> Self {
+        let Some(entry) = blocks.ranges.first() else { return Self(0) };
+        if handlers || Test::decode(context, code[entry.end - 1]).is_none() {
+            return Self(entry.end)
+        }
+        let mut limit = code.len();
+        for (from, targets) in blocks.targets.iter().enumerate() {
+            for &to in targets {
+                if to <= from { limit = limit.min(blocks.ranges[to].start); }
             }
-        };
-        Some((0..before).chain(after..end))
+        }
+        Self(limit)
+    }
+
+    pub(in crate::staged) fn at<'a>(self, pc: usize, code: &'a [WideInstruction], context: DecodeContext<'a>) -> Option<Prefix<'a>> {
+        (pc < self.0).then(|| Prefix { code: &code[..=pc], context })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::staged) struct Prefix<'a> {
+    pub(super) code: &'a [WideInstruction],
+    context: DecodeContext<'a>,
+}
+
+impl Prefix<'_> {
+    pub(super) fn prior<'a>(&'a self, rows: &'a [Option<Snapshot>]) -> impl Iterator<Item = (usize, WideInstruction)> + 'a {
+        let end = self.code.len() - 1;
+        self.code[..end].iter().copied().enumerate().filter(selected(self.context, &rows[..end]))
     }
 }
 
@@ -82,7 +80,7 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
     move |&(pc, ins)| {
         if pc < next { return false }
         if let Some(test) = Test::decode(context, ins)
-            && ins.jump_target() as usize > pc
+            && (pc + 1..=rows.len()).contains(&(ins.jump_target() as usize))
             && rows[pc].as_ref().is_some_and(|row| test.taken(row)) {
             next = ins.jump_target() as usize;
             return false
