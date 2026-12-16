@@ -216,8 +216,18 @@ impl super::super::Flow<'_> {
             || self.code[pc - 1].register_a() != register
             || self.code[call + 1..pc].iter().flat_map(|ins| ins.written_registers()).any(|r| r == receiver)
         { return None }
+        self.single_entry(call, pc, end)?;
+        let inputs = &self.before.get(prep_pc)?.as_ref()?.slots;
+        let range = |r: Register| inputs[r.index()].ty.int_range().filter(IntRange::fits_int32);
+        if range(prep.window.step())? != IntRange::singleton(1) { return None }
+        let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
+        let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
+        Some((call, visits))
+    }
+
+    fn single_entry(&self, call: usize, header: usize, end: usize) -> Option<()> {
         let first = self.blocks.block_of[call];
-        let head = self.blocks.block_of[pc];
+        let head = self.blocks.block_of[header];
         let last = self.blocks.block_of[end - 1];
         for (from, targets) in self.blocks.targets.iter().enumerate() {
             for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
@@ -227,12 +237,38 @@ impl super::super::Flow<'_> {
                 }
             }
         }
-        let inputs = &self.before.get(prep_pc)?.as_ref()?.slots;
-        let range = |r: Register| inputs[r.index()].ty.int_range().filter(IntRange::fits_int32);
-        if range(prep.window.step())? != IntRange::singleton(1) { return None }
-        let counter = Update { register: prep.window.counter(), start: Some(range(prep.window.counter())?), step: 1 };
-        let visits = counter.iterations(range(prep.window.limit())?)?.join(IntRange::singleton(0));
-        Some((call, visits))
+        Some(())
+    }
+
+    /// Compared loops have an explicit counter initializer and a separate
+    /// latch. Use the bound before entering the loop, never a partial
+    /// interval observed during the fixpoint.
+    #[cold]
+    fn compared_visits(&self, pc: usize, receiver: Register) -> Option<(usize, IntRange)> {
+        use crate::bytecode::Op;
+        use crate::staged::meaning_facts::loaded_constant_index;
+        let call = pc.checked_sub(3)?;
+        let header = pc - 1;
+        let end = pc + 5;
+        let &[make, init, test, _, _, _, _, jump] = self.code.get(call..end)? else { return None };
+        if make.op() != Op::Call || jump.op() != Op::Jump || jump.jump_target() as usize != header
+            || test.op() != Op::JumpBinaryFalse || test.jump_target() as usize != end
+        { return None }
+        let (counter, limit, strict) = crate::staged::induction::bounds(test)?;
+        if init.defined_register()? != counter || [receiver, limit].contains(&counter)
+            || self.code[pc..end - 2].iter().flat_map(|row| row.written_registers())
+                .any(|r| [receiver, counter, limit].contains(&r))
+        { return None }
+        let start = self.context.constant(loaded_constant_index(init)?)?.immediate()?.as_int()?;
+        let mut update = super::update(&self.code[end - 2..end], self.context, &|_| None)?;
+        if update.register != counter || update.step != 1 { return None }
+        self.single_entry(call, header, end)?;
+        let inputs = &self.before.get(call + 1)?.as_ref()?.slots;
+        let bound = inputs[limit.index()].ty.int_range().filter(IntRange::fits_int32)?;
+        let last = bound.subtract(IntRange::singleton(i32::from(strict)))?;
+        update.start = Some(IntRange::singleton(start));
+        update.reached(last)?;
+        Some((call, update.iterations(last)?.join(IntRange::singleton(0))))
     }
 
     pub(in crate::staged::abstract_flow) fn counted_receiver(
@@ -241,7 +277,9 @@ impl super::super::Flow<'_> {
         use crate::bytecode::Op;
         let head = pc.checked_sub(2)?;
         if self.code[head].op() != Op::Move || self.code[pc].op() != Op::Call { return None }
-        let (make, visits) = self.counted_visits(head, self.code[head].register_b())?;
+        let receiver = self.code[head].register_b();
+        let (make, visits) = self.counted_visits(head, receiver)
+            .or_else(|| self.compared_visits(head, receiver))?;
         crate::staged::abstract_program::Origin::counted(
             self.stage.get_mut(), self.code, &self.before, make, pc, site, visits.max.try_into().ok()?,
         )
@@ -252,26 +290,31 @@ impl super::super::Flow<'_> {
     pub(in crate::staged::abstract_flow) fn counted_field(
         &mut self, pc: usize, frame: &AbstractFrame,
     ) -> Option<(Register, Slot)> {
-        use crate::bytecode::{FieldLookup, Op};
+        use crate::bytecode::{FieldBase, FieldLookup, Op};
         let &[read, update, write, exit] = self.code.get(pc..pc + 4)? else { return None };
-        if write.op() != Op::SetField { return None }
         let FieldLookup::Atom { atom, base, .. } = read.field_lookup()? else { return None };
-        let receiver = base.register_index()?;
-        if write.register_b() != receiver || write.atom_index() != atom { return None }
+        let receiver = match (base, write.op()) {
+            (FieldBase::THIS, Op::SetThisFieldStrict) => None,
+            (_, Op::SetField) if base.register_index()? == write.register_b() => Some(write.register_b()),
+            _ => return None,
+        };
+        if write.atom_index() != atom { return None }
         let Operation::Number(NumberOperation::Arithmetic(add)) =
             decoded((update, &self.code[pc + 2..]), self.context, false, None)? else { return None };
         if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
             || write.register_a() != add.destination || add.right.constant_index().is_none()
-            || [read.register_a(), add.destination].contains(&receiver)
+            || receiver.is_some_and(|r| [read.register_a(), add.destination].contains(&r))
         { return None }
         let (_, _, calls) = self.program.as_ref()?;
-        let (seed, visits) = if pc == 0 && receiver.index() == 0 && exit.op() == Op::Return {
+        let returns = exit.op() == Op::Return || (exit.op() == Op::LoadConst
+            && self.code.get(pc + 4)?.op() == Op::Return);
+        let (seed, visits) = if pc == 0 && receiver.is_none_or(|r| r.index() == 0) && returns {
             let (seed, prior) = calls.counted_seed(
                 self.stage.get_mut(), self.before[pc].as_ref()?, &frame.stored,
             )?;
             (seed, IntRange { min: 0, max: i64::from(prior) })
         } else {
-            let (call, visits) = self.counted_visits(pc, receiver)?;
+            let (call, visits) = self.counted_visits(pc, receiver?)?;
             let (_, seed) = calls.initial_read(
                 self.stage.get_mut(), self.entry.at.0, call, [self.code[call], read],
                 [&self.before[call], &self.before[pc]],

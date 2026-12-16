@@ -59,6 +59,7 @@ impl Origin {
         if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
         let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
+        if stage.bare.is_none() && make.op() != Op::Construct { return None }
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
         let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
         constants(args, code, rows, lookup_pc + 1, protected)?;
@@ -72,7 +73,7 @@ impl Origin {
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         make: usize, pc: usize, invocation: Invocation, prior: u32,
     ) -> Option<Stored> {
-        if stage.bare.is_none() || payload(stage, invocation)?.len() != 0 { return None }
+        if payload(stage, invocation)?.len() != 0 { return None }
         let Effect::Direct(producer) = rows[make].as_ref()?.effect? else { return None };
         let lookup = code[pc - 1];
         Self::resolve(stage, code[make], code[pc - 2], lookup, invocation)?;
@@ -99,7 +100,7 @@ impl Origin {
             let Arguments::Window { first, count: 1.. } = call.arguments else { return None };
             (make.op() == Op::Call && first == alias).then_some(())
         } else {
-            (make.op() == Op::Construct && call.receiver == Receiver::Register(alias)).then_some(())
+            (matches!(make.op(), Op::Construct | Op::Call) && call.receiver == Receiver::Register(alias)).then_some(())
         }
     }
 

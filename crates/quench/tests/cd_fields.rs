@@ -957,6 +957,37 @@ fn check_counted_field(source: &str, function: usize) {
 }
 
 #[test]
+fn counted_field_on_this_requires_a_stable_compared_loop() {
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
+    };
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_size_call.js");
+    for (text, expected) in [
+        (source.to_owned(), Some((1, 18000))),
+        (source.replace("i <= n", "i < n").replace("i = 1", "i = 3"), Some((1, 17997))),
+        (source.replace("last_idx: 1", "last_idx: 11").replace("last_idx + 1", "last_idx - 3"),
+            Some((-53986, 11))),
+        (source.replace("last_idx + 1", "last_idx + 200000"), None),
+        (source.replace("v.advance();", "v.advance(); v.advance();"), None),
+        (source.replace("for (let", "v.last_idx = 29; for (let"), None),
+    ] {
+        let program = Engine::specialize_module(&text, "counter.mjs").unwrap();
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let method = solved[1].as_ref().unwrap();
+        let (pc, add) = program.function(1).instructions().enumerate()
+            .find(|(_, ins)| ins.op() == Op::Binary).unwrap();
+        let input = add.operand_b().register_index().unwrap();
+        let ty = method.before[pc].as_ref().unwrap().slots[input.index()].ty;
+        assert_eq!(ty.int_range().filter(|r| r.fits_int32()).map(|r| (r.min, r.max)), expected, "{text}");
+    }
+}
+
+#[test]
 fn vector_size_update_carries_the_written_range() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;
