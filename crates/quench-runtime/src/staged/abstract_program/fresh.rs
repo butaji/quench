@@ -111,7 +111,7 @@ impl Fresh {
         match self {
             Self::Constructed(init) => init.field(site, atom),
             Self::Literal(id, fields) if *id == site => {
-                stage.private_literal(site)?;
+                stage.private_fields(site)?;
                 fields.get(atom)
             }
             _ => None,
@@ -122,6 +122,25 @@ impl Fresh {
     fn prove(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<Self> {
         if !stage.closed() || stage.escaped() || set.programs().count() != 1 { return None }
         let (program, _) = set.function(body.source);
+        // A literal returned by its allocation row is fresh on every
+        // normal exit. This establishes a seed, never call removability.
+        if stage.bare.is_none() && super::tails::transparent(program, body)
+            && let Some(site) = views::single(stage, body.returned)
+            && let Position::Allocation(owner, at) = stage.sites[site as usize].0
+            && owner == body.source
+            && let Some(keys) = stage.private_fields(site)
+        {
+            let function = program.function(owner as usize);
+            let make = function.instruction_at(at as usize);
+            if make.op() == Op::MakeObjectLiteral && make.returns_from_frame()
+                && function.instructions().enumerate().all(|(pc, ins)| {
+                    pc == at as usize || body.before[pc].is_none() || !(ins.returns_from_frame() || ins.op() == Op::Return)
+                })
+            {
+                let row = body.before[at as usize].as_ref()?;
+                return Some(Self::Literal(site, Fields::literal(keys, make, row)?));
+            }
+        }
         let context = set.context(body.source);
         let quiet = quiet::Quiet::new(stage, program, context, &[]);
         let result = observers::PrivateResult::prove(stage, program, context, body, &quiet)?;
@@ -132,7 +151,7 @@ impl Fresh {
                 if owner != body.source { return None }
                 let row = body.before[at as usize].as_ref()?;
                 let ins = program.function(owner as usize).instruction_at(at as usize);
-                let keys = stage.private_literal(site)?;
+                let keys = stage.private_fields(site)?;
                 Some(Self::Literal(site, Fields::literal(keys, ins, row)?))
             }
             _ => None,

@@ -63,6 +63,20 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
     if stage.known(inline) == Some(true) && stage.known(extras) == Some(false) {
         return Some(Layout { slots: Slots::Packed(Packed::Record(record)), storage_len });
     }
+    // A dynamic read supports packed slots and wide arena runs. Both
+    // exclusions are in the same word as the shape. Test them together
+    // before resolving the arena, without inspecting the packed payload.
+    if form == Form::Either && stage.known(inline).is_none() && stage.known(extras).is_none() {
+        let exceptional = storage_form(stage, word, OBJECT.extras_form | OBJECT.narrow_form);
+        let plain = stage.not(exceptional);
+        stage.guard(plain, miss)?;
+        let payload = payload_word(stage, record);
+        let flat = either_flat(stage, payload, inline);
+        return Some(Layout {
+            slots: Slots::Either { packed: Packed::Record(record), inline, flat },
+            storage_len,
+        });
+    }
     let payload = payload_word(stage, record);
     layout_of(
         stage,

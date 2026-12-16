@@ -143,3 +143,53 @@ fn allocated(ins: WideInstruction) -> Option<Register> {
     if ins.op() != Op::MakeObjectLiteral { return None }
     ins.defined_register()
 }
+
+/// Straight-line write through an own data field. This proof says the
+/// parent survives unchanged. Dropping the write also requires no readers.
+pub(super) struct ChildWrite {
+    pub(super) parent: Site,
+    pub(super) atom: Atom,
+    pub(super) child: Site,
+    register: Register,
+}
+
+impl ChildWrite {
+    pub(super) fn prove(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<Self> {
+        let [load, setup @ .., store] = code else { return None };
+        if load.op() != Op::GetField || store.op() != Op::SetIndex
+            || code.iter().any(|i| i.returns_from_frame() || i.writes_current_this() || super::clobbers_receiver(stage, *i))
+        { return None }
+        let Effect::Field { base, atom, access: Access::Read(register, _) } = rows[0].as_ref()?.effect? else { return None };
+        if store.register_b() != register || setup.iter().any(|i| i.op() != Op::LoadConst || i.defined_register() == Some(register)) {
+            return None;
+        }
+        let parent = views::single(stage, base)?;
+        Store::own_literal(stage, parent, atom)?;
+        let pc = code.len() - 1;
+        let child = Store::indexed(stage, pc, *store, rows[pc].as_ref()?)?.site;
+        (parent != child).then_some(Self { parent, atom, child, register })
+    }
+}
+
+// Keep all operand producers. Only the plain write and its dead base read
+// vanish. Whole-object observers and aliases subscribe to the same site.
+#[cold]
+pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
+    use crate::staged::abstract_objects::ELEMENTS;
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for (pc, ins) in source.code.iter().enumerate() {
+            if ins.op() != Op::SetIndex { continue }
+            let Some(start) = source.code[..pc].iter().rposition(|i| i.op() != Op::LoadConst) else { continue };
+            let Some(write) = ChildWrite::prove(stage, &source.code[start..=pc], &body.before[start..=pc]) else { continue };
+            if (start+1..=pc).any(|at| body.leaders.contains(at))
+                || solution.readers.observers(write.child, ELEMENTS).next().is_some()
+                || !source.dead_at(program, body.source, pc + 1, write.register)
+            { continue }
+            body.before[start].as_mut().unwrap().effect = Some(Effect::Virtual);
+            body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+            solution.readers.retire_read(write.parent, write.atom, (index, start));
+        }
+    }
+}

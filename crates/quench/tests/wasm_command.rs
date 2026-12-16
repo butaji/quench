@@ -200,3 +200,32 @@ fn countdown_through_a_bound_receiver_preserves_the_binding() {
         compile(name, &variant, false);
     }
 }
+
+#[test]
+fn countdown_preserves_ordered_writes_disjoint_from_the_sum() {
+    let source = r#"(module (memory 1)
+        (func (export "reduce") (param $n i32) (result i32) (local $p i32)
+            (block $done
+                (loop $next
+                    (br_if $done (i32.eqz (local.get $n)))
+                    (i32.store offset=4 (local.get $p) (i32.const 3))
+                    (i32.store offset=4 (local.get $p) (i32.const 7))
+                    (i32.store (local.get $p)
+                        (i32.add (i32.load (local.get $p)) (i32.const 2)))
+                    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+                    (br $next)))
+            (i32.add (i32.load (i32.const 4)) (i32.load (i32.const 0)))))"#;
+    let image = compile("ordered-writes", source, true);
+    check(&image, 0, Some(0));
+    check(&image, 9, Some(25));
+    let trap = compile("write-trap", &source.replace("offset=4", "offset=65534"), true);
+    check(&trap, 0, Some(0));
+    check(&trap, 1, None);
+    for (name, variant) in [
+        ("partial-overlap", source.replace("offset=4", "offset=3")),
+        ("varying-value", source.replace("(i32.const 7)", "(local.get $n)")),
+        ("varying-base", source.replace("offset=4 (local.get $p)", "offset=4 (local.get $n)")),
+    ] {
+        compile(name, &variant, false);
+    }
+}

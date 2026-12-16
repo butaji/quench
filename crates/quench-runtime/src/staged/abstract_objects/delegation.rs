@@ -75,6 +75,12 @@ impl Abstract {
         matches!(position, Position::Allocation(..)) && self.table_literal(allocation)
     }
 
+    /// A fresh typed table starts with no keys regardless of which
+    /// storage the front end reserved for the first assignment.
+    pub(in crate::staged) fn initially_empty_table(&self, site: Site) -> bool {
+        self.typed_table(site) && self.allocation(site).empty_kind().is_some()
+    }
+
     /// All table forms share the allocation identity of their constructing summary.
     pub(super) fn table_literal(&self, allocation: Allocation) -> bool {
         self.typed_keys()
@@ -411,9 +417,7 @@ fn exact_index(key: Slot) -> Option<i64> {
 
 impl Abstract {
     pub(super) fn extend_indices(&mut self, site: Site, key: Option<Slot>, single: bool) {
-        if !self.typed_table(site)
-            || !matches!(self.allocation(site), Allocation::Array { length: 0, one_based: true, .. })
-        {
+        if !self.initially_empty_table(site) {
             return;
         }
         let old = self.objects.indices.get(&site).copied();

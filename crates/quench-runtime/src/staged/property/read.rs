@@ -95,20 +95,7 @@ pub(super) fn arms_at<S: ArenaStage>(
     direct: bool,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    // Direct objects maintain the inline bit in the same word as the shape.
-    // Function records still require their own storage check.
-    if direct && at.shape.is_none() {
-        let word = *at
-            .auxiliary
-            .get_or_insert_with(|| super::super::object::aux_word(stage, at.record));
-        at.inline.get_or_insert_with(|| {
-            super::super::object::storage_form(
-                stage,
-                word,
-                crate::heap::NATIVE_OBJECT_LAYOUT.inline_form,
-            )
-        });
-    }
+    ic::retain_layout(stage, &mut at, direct);
     at.shape = Some(ic::shape_word(stage, &at));
     arms(stage, plans, at, miss)
 }

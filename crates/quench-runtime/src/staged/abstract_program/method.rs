@@ -16,6 +16,7 @@ pub(in crate::staged) struct Origin {
 }
 
 mod elements;
+pub(super) use elements::discard_unread;
 mod post;
 pub(in crate::staged) use post::Post;
 use elements::Element;
@@ -59,6 +60,7 @@ impl Origin {
         if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
         let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
+        if stage.bare.is_none() && make.op() != Op::Construct { return None }
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
         let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
         constants(args, code, rows, lookup_pc + 1, protected)?;
@@ -72,7 +74,7 @@ impl Origin {
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         make: usize, pc: usize, invocation: Invocation, prior: u32,
     ) -> Option<Stored> {
-        if stage.bare.is_none() || payload(stage, invocation)?.len() != 0 { return None }
+        if payload(stage, invocation)?.len() != 0 { return None }
         let Effect::Direct(producer) = rows[make].as_ref()?.effect? else { return None };
         let lookup = code[pc - 1];
         Self::resolve(stage, code[make], code[pc - 2], lookup, invocation)?;
@@ -99,7 +101,7 @@ impl Origin {
             let Arguments::Window { first, count: 1.. } = call.arguments else { return None };
             (make.op() == Op::Call && first == alias).then_some(())
         } else {
-            (make.op() == Op::Construct && call.receiver == Receiver::Register(alias)).then_some(())
+            (matches!(make.op(), Op::Construct | Op::Call) && call.receiver == Receiver::Register(alias)).then_some(())
         }
     }
 
@@ -190,8 +192,9 @@ impl InitialRead {
 
 impl Calls {
     pub(in crate::staged) fn counted_seed(
-        &self, stage: &mut Abstract, row: &Snapshot, stored: &[Stored],
+        &self, stage: &mut Abstract, prefix: &[WideInstruction], rows: &[Option<Snapshot>], stored: &[Stored],
     ) -> Option<(Slot, u32)> {
+        let row = rows.last()?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
         let (producer, prior) = stored.iter().find_map(|fact| match *fact {
@@ -201,7 +204,14 @@ impl Calls {
         })?;
         Store::own_literal(stage, site, atom)?;
         stage.watch(super::readers::Location::InitialFields(producer));
-        let seed = self.fresh[producer as usize].as_ref()?.field(stage, site, atom)?;
+        let fresh = self.fresh[producer as usize].as_ref()?;
+        if !prefix.is_empty() {
+            let write = elements::ChildWrite::prove(stage, prefix, rows)?;
+            if write.parent != site || write.atom == atom
+                || views::single(stage, fresh.field(stage, site, write.atom)?)? != write.child
+            { return None }
+        }
+        let seed = fresh.field(stage, site, atom)?;
         super::fresh::exact_int(seed)?;
         Some((seed, prior))
     }

@@ -191,10 +191,32 @@ fn a_guard_reuses_the_auxiliary_word_across_composed_reads() {
         auxiliary: Some(auxiliary),
         ..Reached::bare(record)
     };
-    guard_shape(&mut trace, &at, 5, ()).unwrap();
-    guard_shape_formed(&mut trace, &at, 5, ()).unwrap();
+    let shape = ShapeId::from_raw(5);
+    guard_shape(&mut trace, &at, shape, ()).unwrap();
+    guard_shape_formed(&mut trace, &at, shape, ()).unwrap();
     assert_eq!(loads(&trace), before);
     assert_eq!(trace.holes, [5, 5]);
+}
+
+/// Reaching another record ends the previous proof even when the next
+/// guard asks for exactly the same shape.
+#[test]
+fn layout_evidence_is_local_to_the_reached_receiver() {
+    let mut trace = super::super::trace::Trace::default();
+    let mut at = Reached::bare(trace.constant(0));
+    let guard = IcOp::GuardShape(ShapeId::from_raw(5));
+    retain_layout(&mut trace, &mut at, true);
+    let first = at.auxiliary.unwrap();
+    assert!(run_op(&mut trace, &guard, &mut at, ()).is_continue());
+    assert!(at.slot_receiver().is_some());
+
+    assert!(run_op(&mut trace, &IcOp::Prototype, &mut at, ()).is_continue());
+    assert!(at.auxiliary.is_none());
+    assert!(at.slot_receiver().is_none());
+    retain_layout(&mut trace, &mut at, true);
+    assert_ne!(at.auxiliary.unwrap(), first);
+    assert!(run_op(&mut trace, &guard, &mut at, ()).is_continue());
+    assert!(at.slot_receiver().is_some());
 }
 
 #[test]

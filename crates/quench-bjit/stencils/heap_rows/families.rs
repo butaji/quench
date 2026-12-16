@@ -12,7 +12,6 @@ pub(super) enum Family {
     Ic,
     Guard,
     Heap,
-    Element,
 }
 
 /// The family of row `kind`: the rows of the object model's environment and sites, and the
@@ -76,7 +75,7 @@ const fn keyed_family(kind: u8) -> Family {
     }
 }
 
-/// The family of the inline-cache, guard, string and allocation rows; every other kind is an element row.
+/// The family of the inline-cache, guard, string and allocation rows.
 const fn value_family(kind: u8) -> Family {
     if matches!(
         kind,
@@ -105,6 +104,6 @@ const fn value_family(kind: u8) -> Family {
     } else if matches!(kind, CHAR_CODE_AT_ROW | PARSE_INT_ROW | EMPTY_OBJECT_ROW | EMPTY_ARRAY_ROW) {
         Family::Heap
     } else {
-        Family::Element
+        panic!("unknown heap row")
     }
 }
