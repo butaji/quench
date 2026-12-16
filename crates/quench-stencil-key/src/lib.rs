@@ -7,7 +7,7 @@
 use rustc_hash::FxHashMap;
 
 mod source;
-pub use source::tokens;
+pub use source::{RowSource, tokens};
 
 #[path = "../../quench-runtime/src/fnv.rs"]
 pub mod fnv;

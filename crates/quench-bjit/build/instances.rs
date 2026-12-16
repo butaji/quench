@@ -74,7 +74,7 @@ impl Row {
         Instance { body: self, needs }
     }
 
-    pub(super) fn emit(&self, out: &mut String) {
+    pub(super) fn emit(&self, out: &mut impl Write) {
         match self {
             Self::Step(node) => stencil(out, std::slice::from_ref(node)),
             Self::Sequence(nodes) => stencil(out, nodes),
@@ -148,32 +148,34 @@ impl Node {
         }
     }
 
-    fn emit(self, out: &mut String) {
+    fn emit(self, out: &mut impl Write) {
         match self {
             Self::Number((kind, dst, a, b, spec)) => {
                 let double = kind == library::DIV || library::double_row(kind, [dst, a, b]);
                 write!(
                     out,
-                    "numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
+                    ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
             Self::Heap((kind, entry, dst, a, b)) => {
-                write!(out, "heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)")
+                write!(
+                    out,
+                    ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"
+                )
             }
         }
         .unwrap();
     }
 }
 
-fn stencil(out: &mut String, nodes: &[Node]) {
-    out.push_str("stencil_row!(");
+fn stencil(out: &mut impl Write, nodes: &[Node]) {
+    out.write_str("stencil_row!(").unwrap();
     supernode_rules::write_name(out, nodes);
-    out.push_str(", s");
+    out.write_str(", s").unwrap();
     for node in nodes {
-        out.push_str(", ");
         node.emit(out);
     }
-    out.push_str(");\n");
+    out.write_str(");\n").unwrap();
 }
 
 /// Preserve library order so sharding and patch identities stay stable.

@@ -24,8 +24,7 @@ pub struct CallState {
     /// and depth.
     pub(super) capture_walks: lazy_table::LazyEntries<CaptureWalk, CAPTURE_WALKS>,
     /// `Vm::constructed_shape` answers; cleared by every collection.
-    pub(super) constructed_shapes:
-        [provenance::ConstructedShape; provenance::CONSTRUCTED_SHAPE_ENTRIES],
+    pub(super) constructed_shapes: provenance::ConstructedShapes,
     /// `Vm::preshape_receiver` answers: the constant or declared layout a construction
     /// allocates its receiver in; cleared by every collection and with the heap.
     pub(super) preshaped_receivers: lazy_table::LazyEntries<
@@ -67,8 +66,7 @@ impl CallState {
             construct_targets: lazy_table::LazyEntries::new(super::EMPTY_CONSTRUCT_TARGET),
             closure_templates: lazy_table::LazyEntries::new(None),
             capture_walks: lazy_table::LazyEntries::new(CaptureWalk::EMPTY),
-            constructed_shapes: [provenance::ConstructedShape::EMPTY;
-                provenance::CONSTRUCTED_SHAPE_ENTRIES],
+            constructed_shapes: lazy_table::LazyEntries::new(None),
             preshaped_receivers: lazy_table::LazyEntries::new(
                 preshaped_receiver::PreshapedReceiver::EMPTY,
             ),
