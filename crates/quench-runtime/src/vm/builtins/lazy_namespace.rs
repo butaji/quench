@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// The global whose lazy family builds `native`'s realm prototype, for natives that need the
+/// prototype before script has read the global (`Vm::intrinsic_builtin_prototype`).
+pub(in crate::vm) fn lazy_constructor_global(native: Native) -> Option<&'static str> {
+    match native {
+        Native::Date => Some("Date"),
+        _ => None,
+    }
+}
+
 impl Vm {
     pub(in crate::vm) fn install_lazy_builtin_namespace(
         &mut self,
@@ -36,6 +45,9 @@ impl Vm {
         name: &str,
         initializer: Value,
     ) -> Result<(), JsError> {
-        self.define_lazy_names(program, holder, [(name, false)].into_iter(), false, initializer)
+        self.define_lazy_names(program, holder, [(name, false)].into_iter(), false, initializer)?;
+        let atom = self.intern_atom(name);
+        self.keep_lazy_intrinsics(holder, PropertyKey::string(atom));
+        Ok(())
     }
 }
