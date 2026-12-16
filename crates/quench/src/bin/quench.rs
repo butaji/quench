@@ -143,8 +143,15 @@ fn run() -> std::process::ExitCode {
     record_test_case_result(status)
 }
 
-/// Runs the command the arguments name: a `.lua` script, the AOT compile command, or the CLI.
+#[cfg(feature = "wasm")]
+mod wasm_command;
+
+/// Select an entry language before the Node command parses its own options.
 fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
+    #[cfg(feature = "wasm")]
+    if let Some(result) = wasm_command::dispatch(&arguments) {
+        return result;
+    }
     if let Some(result) = quench_lua::run_if_script(&arguments) {
         return result;
     }
