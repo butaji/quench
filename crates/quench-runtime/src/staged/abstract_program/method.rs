@@ -270,7 +270,7 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
 fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
     solution.solved.iter().map(|b| {
         let update = Update::prove(stage, program, b.as_ref()?, quiet)?;
-        if let Some(element) = update.element {
+        if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
         }
         Some(update)

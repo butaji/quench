@@ -2,10 +2,12 @@
 //! its receiver. Site equality alone does not establish that ownership.
 use super::{Abstract, Access, Atom, Body, Effect, FieldLookup, InitialRead, Op, Register, ResidualProgram, Site, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
+use super::leaf::Definition;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Element {
     pub(super) producer: u32,
+    pub(super) definition: Definition,
     pub(super) parent: Site,
     pub(super) field: Atom,
     pub(super) store: Store,
@@ -23,7 +25,13 @@ impl Element {
         let entry = body.entries.first()?.as_ref()?;
         let read = InitialRead::prove(stage, load, body.before[def].as_ref()?, &entry.stored)?;
         if read.dst != base || read.site == store.site { return None }
-        Some(Self { producer: read.producer, parent: read.site, field: read.atom, store })
+        // A write after loading the base could redirect the caller's path.
+        for prior in body.before[def + 1..pc].iter().flatten() {
+            if matches!(prior.effect, Some(Effect::Field { atom, access: Access::Store(_), .. }) if atom == read.atom) {
+                return None
+            }
+        }
+        Some(Self { producer: read.producer, definition: Definition::Entry, parent: read.site, field: read.atom, store })
     }
 
     #[cold]
@@ -36,7 +44,7 @@ impl Element {
             let ins = f.instruction_at(pc);
             body.before[pc].as_ref()?;
             if body.leaders.contains(pc) { return None }
-            if ins.op() == Op::SetThisFieldStrict {
+            if super::Update::is_store(ins.op()) {
                 return self.initial_store(stage, body, pc, child);
             }
             if ins.op() == Op::MakeObjectLiteral {

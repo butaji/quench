@@ -811,13 +811,16 @@ fn indexed_write_across_depths() {
         ("vector_stored", include_str!("../../../quench-bench/primitives/cd/vector_stored.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_stored.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_stored.wat")),
+        ("vector_child_write", include_str!("../../../quench-bench/primitives/cd/vector_child_write.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_write.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_write.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 126000), ("'run','alt'", 9, 63)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21").replace("push(7)", "push(21)")
             .replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
-        let changed = if matches!(name, "vector_key" | "vector_stored") {
+        let changed = if matches!(name, "vector_key" | "vector_stored" | "vector_child_write") {
             wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
                 .replace("(i32.load (local.get $v)) (i32.const 4)", "(i32.load (local.get $v)) (i32.const 16)")
         } else {
@@ -945,6 +948,20 @@ fn guarded_method_reads_require_a_silent_path() {
     check_push(&src.replace(bound, &format!("{bound} {bound}")), true);
     check_push(&src.replace("size = 10", "size = 0"), false);
     check_push(&src.replace(bound, &format!("console.log(1); {bound}")), false);
+}
+
+#[test]
+fn assigned_element_requires_the_same_private_child_and_key() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_write.js");
+    let write = "this.storage[1] = 7";
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace(write, &format!("console.log(1); {write}")), false);
+    check_push(&src.replace(write, &format!("{write}; this.storage = {{n: 10}}")), false);
+    check_push(&src.replace("v.init();", "v.init(); v.storage[1] = 9;"), false);
+    let shared = src.replace("{n: 10}", "shared");
+    check_push(&format!("const shared = {{n: 10}};\n{shared}"), false);
 }
 
 fn check_push(source: &str, folded: bool) {

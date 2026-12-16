@@ -37,8 +37,11 @@ impl Calls {
 
     fn indexed_post(&self, stage: &Abstract, pc: usize, origin: Origin, update: &Update, element: Element) -> Option<Post> {
         if origin.producer != element.producer { return None }
-        let fresh = self.fresh[origin.producer as usize].as_ref()?;
-        let object = fresh.field(stage, origin.site, element.field)?;
+        let object = match element.definition {
+            super::leaf::Definition::Entry =>
+                self.fresh[origin.producer as usize].as_ref()?.field(stage, origin.site, element.field)?,
+            super::leaf::Definition::Assigned(value) => value,
+        };
         if views::single(stage, object)? != element.store.site { return None }
         let (atom, value) = update.fields.single()?;
         let named = Store::returned(pc, update.site, atom, origin.receiver, value);
@@ -101,11 +104,11 @@ impl Indexed {
 
     fn step(mut self, stage: &Abstract, ins: WideInstruction, row: &Snapshot, frame: &mut AbstractFrame) -> Option<Self> {
         if ins.returns_from_frame() || stage.escaped() { return None }
-        let (dst, value) = if let Some(dst) = self.named.matches(stage, ins, row) {
-            (dst, self.named.value)
-        } else if let Some(dst) = self.element.projection(stage, ins, row, self.receiver) {
+        let (dst, value) = if let Some(dst) = self.element.projection(stage, ins, row, self.receiver) {
             self.child = Some(dst);
             (dst, self.object)
+        } else if let Some(dst) = self.named.matches(stage, ins, row) {
+            (dst, self.named.value)
         } else if let Some(dst) = self.element.store.matches(stage, ins, row) {
             if ins.operand_b().register_index()? != self.child? { return None }
             (dst, self.element.store.value)
