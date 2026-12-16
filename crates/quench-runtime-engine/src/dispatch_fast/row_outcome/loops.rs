@@ -21,7 +21,7 @@ pub(crate) fn resolve_loop_jump_miss(
         return RowOutcome::Continue(r, header, Carried::script_in(cx, view));
     }
     let Some(attempt) = frame.loop_turn() else {
-        return RowOutcome::Frame(safepoint_at(site.rows.effect.resume(ip, header), header, Slot::unset()));
+        return RowOutcome::Frame(safepoint_at(ip, Slot::unset(), header, site.rows.effect));
     };
     match attempt.resumed(cx, r) {
         Some(resumed) => RowOutcome::Resume(resumed),
