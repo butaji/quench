@@ -5,7 +5,7 @@ Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -jof
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
 targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
-import argparse, glob, json, os, shutil, statistics, subprocess, sys, tempfile
+import argparse, csv, glob, json, os, shutil, statistics, subprocess, sys, tempfile
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,15 +47,28 @@ PRIMITIVES = {
     "list_plain": ("list/control", [str(LIST_BLOCKS), "plain"], LIST_BLOCKS),
     "list_direct": ("list/control", [str(LIST_BLOCKS), "direct"], LIST_BLOCKS),
     "list_method": ("list/control", [str(LIST_BLOCKS), "method"], LIST_BLOCKS),
-    "counted_step": ("counted_step", [str(SIEVE_SIZE), str(SIEVE_ROUNDS)], SCAN_N),
-    "boolean_fill": ("boolean_fill", ["15000000"], 15_000_000),
-    "scan_count": ("scan/control", [str(SCAN_N), "count"], SCAN_N),
-    "scan_all": ("scan/control", [str(SCAN_N), "all"], SCAN_N),
-    "scan_short": ("scan/control", [str(SCAN_N), "short"], SCAN_N),
-    "scan_direct": ("scan/control", [str(SCAN_N), "direct"], SCAN_TRUE),
-    "boolean_scan": ("boolean_scan", [str(SCAN_N)], SCAN_TRUE),
-    "strided_store": ("strided_store", ["15000000"], 276),
 }
+
+# Each successive control isolates a cost in the Sieve inner loops.
+SIEVE_STEPS = {
+    "counted_step": (("counted_step", [str(SIEVE_SIZE), str(SIEVE_ROUNDS)], SCAN_N),
+        ("Prove the loop bounds and live counter", "Enter rounds | advance i from 2 | increment count | accumulate")),
+    "boolean_fill": (("boolean_fill", ["15000000"], 15_000_000),
+        ("Derive the dense write span", "Allocate flags | fill true | verify endpoints")),
+    "scan_count": (("scan/control", [str(SCAN_N), "count"], SCAN_N),
+        ("Isolate block and tail control", "Enter blocks | clamp final block | increment count")),
+    "scan_all": (("scan/control", [str(SCAN_N), "all"], SCAN_N),
+        ("Isolate indexed reads", "Load each true flag | branch | increment count")),
+    "scan_short": (("scan/control", [str(SCAN_N), "short"], SCAN_N),
+        ("Isolate uniform flag construction", "Fill without modulus | repeat the all-true scan")),
+    "scan_direct": (("scan/control", [str(SCAN_N), "direct"], SCAN_TRUE),
+        ("Isolate conditional increments", "Read mixed flags at i | count true flags")),
+    "boolean_scan": (("boolean_scan", [str(SCAN_N)], SCAN_TRUE),
+        ("Isolate the shifted subscript", "Read mixed flags at i - 1 | count true flags")),
+    "strided_store": (("strided_store", ["15000000"], 276),
+        ("Prove the first multiple and stride", "Double the step | clear flag at k - 1 | advance k by step")),
+}
+PRIMITIVES.update((name, case) for name, (case, _) in SIEVE_STEPS.items())
 SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
 with open(os.path.join(SUITES["primitives"].dir, "list", "cases.tsv")) as cases:
     next(cases)
@@ -64,6 +77,22 @@ with open(os.path.join(SUITES["primitives"].dir, "list", "cases.tsv")) as cases:
         PRIMITIVES["list_" + primitive] = ("list/kernel", [rounds, primitive], int(rounds) * int(scale))
 SPEED_GOAL, STARTUP_GOAL = 2.0, 0.75
 RSS_GOALS = {"default": 0.25, "no-jit": 0.75}
+
+
+def next_sieve_step(rows):
+    """A missing row or a failed cross-check leaves that primitive open."""
+    evidence = {r["name"]: r for r in rows if r["suite"] == "Twins"}
+    for name in SIEVE_STEPS:
+        row = evidence.get(name, {})
+        twins = ("q.lua Ir/iter", "q.js Ir/iter", "q.wasm Ir/iter")
+        if row.get("CLI status") != "PASS" or row.get("output") != "OK" or any(row.get(k) in (None, "") for k in twins):
+            return name
+    return None
+
+
+def active_sieve_step():
+    with open(os.path.join(ROOT, "quench-bench", "no-jit-board.csv"), newline="") as board:
+        return next_sieve_step(csv.DictReader(board))
 
 
 def comparison(a):
@@ -371,6 +400,8 @@ def main():
     ap.add_argument("--iterations", type=int, default=1, help="awfy only: the iteration count passed to every script")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--benches", default=None, help="comma-separated NAMEs of the suite (default: all)")
+    ap.add_argument("--sieve-step", action="store_true",
+                    help="run only the first open Sieve primitive in no-jit-board.csv")
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     ap.add_argument("--trace-core", action="store_true",
@@ -383,6 +414,13 @@ def main():
                     help="require one matching runtime symbol with positive cost in every current trace "
                          "and every runtime cost to fall when --before-probe is provided")
     a = ap.parse_args()
+    if a.sieve_step:
+        if a.benches or a.suite not in ("lua", "primitives") or a.quench_mode != "no-jit" or a.extra:
+            ap.error("--sieve-step selects one no-JIT primitive and takes no --benches or --extra")
+        a.suite = "primitives"
+        a.benches = active_sieve_step()
+        if not a.benches:
+            ap.error("all Sieve primitives passed, run the standard benchmark separately")
     if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
         ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
     if a.with_wasm and not a.trace_core:

@@ -17,7 +17,8 @@ import callgrind
 import proc
 
 FIXTURES = ROOT / "quench-bench/lua/primitives"
-CASES = runpy.run_path(str(ROOT / "tools/lua-board.py"))["PRIMITIVES"]
+LUA = runpy.run_path(str(ROOT / "tools/lua-board.py"))
+CASES = LUA["PRIMITIVES"]
 CONTROLS = FIXTURES / "controls.wat"
 EXPORTS = set(re.findall(r'\(export "([^"]+)"\)', CONTROLS.read_text()))
 QJS_ARGS = "globalThis.process = {argv:['qjs', ...scriptArgs]};\n"
@@ -102,9 +103,15 @@ def main():
     parser.add_argument("--qjs", default="qjs")
     parser.add_argument("--n", type=int, default=20000)
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--benches", help="comma-separated primitive names")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--benches", help="comma-separated primitive names")
+    selection.add_argument("--sieve-step", action="store_true", help="profile only the active Sieve primitive")
     parser.add_argument("--out", type=Path, required=True)
     opts = parser.parse_args()
+    if opts.sieve_step:
+        opts.benches = LUA["active_sieve_step"]()
+        if not opts.benches:
+            parser.error("all Sieve primitives passed")
     if min(opts.n, opts.runs) < 1:
         parser.error("positive work and run counts required")
     fixtures = {name: (source, args) for name, source, args in cases()}
