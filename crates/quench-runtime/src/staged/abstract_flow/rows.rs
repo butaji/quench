@@ -45,6 +45,11 @@ fn row(
         frame.effect = Some(Effect::SuperCall(site));
         return None;
     }
+    // Read the proof before an in-place operation overwrites its inputs.
+    let reduction = match &operation {
+        Some(Operation::Number(number)) => frame.exact_integer(*number).and_then(|proof| proof.reduction()),
+        _ => None,
+    };
     let mut run = |op| crate::staged::steps::run_op(op, stage, frame);
     let stepped = operation
         .map(&mut run)
@@ -52,6 +57,9 @@ fn row(
         // Equality row's, as a tier's equality row takes it.
         .filter(|step| !matches!(step, Step::Unresolved))
         .or_else(|| Operation::decode_equality(instruction).map(run));
+    if matches!(stepped, Some(Step::Value(_))) && frame.effect.is_none() {
+        frame.effect = reduction;
+    }
     settle(stage, frame, instruction, stepped)
 }
 
