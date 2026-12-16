@@ -149,20 +149,23 @@ impl ShapeFacts {
     /// The facts a transition introduces about the chain's slots: their values, attributes and
     /// accessors, and deletions.
     pub(in crate::vm) fn slot_facts(transition: ShapeTransition) -> u16 {
-        let descriptor = |test: fn(ShapeAttributes) -> bool| matches!(transition, ShapeTransition::Descriptor { attributes, .. } if test(attributes));
+        let attributes = match transition {
+            ShapeTransition::Add { attributes, .. } => Some(attributes.shape()),
+            ShapeTransition::Descriptor { attributes, .. } => Some(attributes),
+            _ => None,
+        };
         introduced(transition.introduces_gc_roots(), Self::MAY_HAVE_GC_ROOTS)
             | introduced(
-                matches!(transition, ShapeTransition::Add { attributes, .. } if attributes != DEFAULT_DATA_ATTRIBUTES)
-                    || descriptor(|attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES),
+                attributes.is_some_and(|attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES),
                 Self::NON_DEFAULT_ATTRIBUTES,
             )
-            | introduced(descriptor(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
+            | introduced(attributes.is_some_and(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
             | introduced(
-                descriptor(|attributes| attributes.accessor),
+                attributes.is_some_and(|attributes| attributes.accessor),
                 Self::ACCESSORS,
             )
             | introduced(
-                descriptor(|attributes| {
+                attributes.is_some_and(|attributes| {
                     attributes.table_accessors() || attributes.slot_accessor_pair()
                 }),
                 Self::ACCESSOR_PAIRS,

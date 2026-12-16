@@ -39,7 +39,7 @@ fn creation_metadata_transitions() -> [(ShapeTransition, usize); 5] {
             ShapeTransition::Add {
                 key: PropertyKey::string(9),
                 slot: 0,
-                attributes: DEFAULT_DATA_ATTRIBUTES,
+                attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
             },
             1,
         ),
@@ -115,7 +115,7 @@ fn root_and_string_key() -> (Shape, Shape) {
         ShapeTransition::Add {
             key: PropertyKey::string(0),
             slot: 0,
-            attributes: DEFAULT_DATA_ATTRIBUTES,
+            attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
         },
         1,
         None,
@@ -156,7 +156,7 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
         ShapeTransition::Add {
             key: symbol_key,
             slot: 0,
-            attributes: DEFAULT_DATA_ATTRIBUTES,
+            attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
         },
         1,
         None,
