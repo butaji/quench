@@ -123,7 +123,15 @@ impl AbstractFrame {
         let narrowed = refine::ints(pending.relation, holds, ranges);
         for (operand, range) in operands.into_iter().zip(narrowed) {
             if let (Some(register), Some(range)) = (register_of(operand), range) {
-                self.refinements.push((register, Type::int(range), edge));
+                // A test may compare a saved operand after evaluating its other side.
+                // Only copies that survived every path still carry the same integer.
+                let ty = Type::int(range);
+                self.refinements.push((register, ty, edge));
+                for &copy in self.copies.group(&register) {
+                    if copy != register && self.slot(copy).ty.is_int32() {
+                        self.refinements.push((copy, ty, edge));
+                    }
+                }
             }
         }
     }

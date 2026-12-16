@@ -6,12 +6,17 @@ use crate::staged::abstract_frame::Slot;
 use crate::staged::counted_loop::{CountedLoop, LoopPhase};
 use crate::vm::operations::CheckedInt32Stage;
 
+// The compared latch ends with the additive update, increment and jump.
+const LATCH_ROWS: usize = 3;
+const BACK_JUMP: usize = LATCH_ROWS - 1;
+
 #[derive(Clone)]
 pub(super) struct Sum {
     head: usize,
     pc: usize,
     counter: Update,
-    stride: Register,
+    /// A counted loop supplies a stride register. An increment row proves its own unit stride.
+    stride: Option<Register>,
     total: Register,
     delta: Register,
     sign: i32,
@@ -31,19 +36,69 @@ impl Sum {
             return None;
         }
         let pc = body.end - 2;
+        let counter = step.window.counter();
+        let mut sum = Self::add(code, context, head, pc, counter)?;
+        if sum.total == register || step.window.registers().contains(&sum.total) { return None }
+        sum.stride = Some(step.window.step());
+        sum.isolated(blocks, code, step).then_some(sum)
+    }
+
+    fn add(
+        code: &[WideInstruction], context: DecodeContext<'_>, head: usize, pc: usize, register: Register,
+    ) -> Option<Self> {
         let Operation::Number(NumberOperation::Arithmetic(add)) =
             decoded((code[pc], &code[pc + 1..]), context, false, None)? else { return None };
         let total = add.left.register_index()?;
         let delta = add.right.register_index()?;
-        if !add.operation.is_additive() || add.destination != total || total == register
-            || total == delta || step.window.registers().contains(&total)
-        {
+        if !add.operation.is_additive() || add.destination != total || total == register || total == delta {
             return None;
         }
         let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
-        let counter = Update { register: step.window.counter(), step: 1, start: None };
-        let sum = Self { head, pc, counter, stride: step.window.step(), total, delta, sign, seed: None };
-        sum.isolated(blocks, code, step).then_some(sum)
+        let counter = Update { register, step: 1, start: None };
+        Some(Self { head, pc, counter, stride: None, total, delta, sign, seed: None })
+    }
+
+    /// A straight-line latch ending in an in-place increment and a jump.
+    /// The test can span a forward diamond. Every visit to the add must
+    /// cross the increment exactly once before it can reach the add again.
+    pub(super) fn compared(
+        blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, latch: usize,
+    ) -> Option<Self> {
+        let body = blocks.ranges[latch].clone();
+        let &[head] = blocks.targets[latch].as_slice() else { return None };
+        if head == 0 || head >= latch || body.len() < LATCH_ROWS || blocks.targets[head - 1] != [head] {
+            return None;
+        }
+        let pc = body.end - LATCH_ROWS;
+        let row = |i: usize| decoded((code[i], &code[i + 1..]), context, false, None);
+        let Operation::Jump = row(pc + BACK_JUMP)? else { return None };
+        let Operation::Number(NumberOperation::IncDec(step)) = row(pc + 1)? else { return None };
+        if step.decrement || step.source != step.destination { return None }
+        let sum = Self::add(code, context, head, pc, step.source)?;
+        sum.single_entry(blocks, code, latch).then_some(sum)
+    }
+
+    #[cold]
+    fn single_entry(&self, blocks: &Blocks, code: &[WideInstruction], latch: usize) -> bool {
+        for (from, targets) in blocks.targets.iter().enumerate() {
+            for &to in targets {
+                if !(self.head..=latch).contains(&to) { continue }
+                if to == self.head {
+                    if from != latch && from != self.head - 1 { return false }
+                } else if from < self.head || from >= to {
+                    return false;
+                }
+            }
+        }
+        self.unchanged(blocks, code, latch)
+    }
+
+    #[cold]
+    fn unchanged(&self, blocks: &Blocks, code: &[WideInstruction], latch: usize) -> bool {
+        let start = blocks.ranges[self.head].start;
+        let normal = blocks.kinds[self.head - 1..=latch].iter().flatten().all(|&k| k == ControlEdge::Normal);
+        normal && code[start..self.pc].iter().flat_map(|row| row.written_registers())
+            .all(|r| r != self.counter.register && r != self.total)
     }
 
     fn isolated(&self, blocks: &Blocks, code: &[WideInstruction], step: CountedLoop) -> bool {
@@ -72,7 +127,7 @@ impl Sum {
     }
 
     fn observe(&mut self, frame: &AbstractFrame) -> Option<()> {
-        if frame.slot(self.stride).ty.int_range()? != IntRange::singleton(1) { return None }
+        if let Some(stride) = self.stride && frame.slot(stride).ty.int_range()? != IntRange::singleton(1) { return None }
         let seed = frame.slot(self.total).ty.int_range().filter(IntRange::fits_int32)?;
         self.seed = Some(self.seed.map_or(seed, |old| old.join(seed)));
         self.counter.observe(frame)?;
@@ -81,7 +136,9 @@ impl Sum {
 
     fn bound(&self, frame: &AbstractFrame) -> Option<IntRange> {
         let iterations = self.counter.iterations(frame.slot(self.counter.register).integer_range()?)?;
-        let changes = frame.slot(self.delta).ty.int_range()?.multiply(IntRange::singleton(self.sign))?;
+        let delta = frame.slot(self.delta);
+        let range = if self.stride.is_some() { delta.ty.int_range()? } else { delta.integer_range()? };
+        let changes = range.multiply(IntRange::singleton(self.sign))?;
         let prior = self.seed?.checked_add(iterations.multiply(changes)?)?;
         (prior.fits_int32() && prior.checked_add(changes)?.fits_int32()).then_some(prior)
     }
@@ -106,7 +163,9 @@ impl super::Induction {
             let sum = &self.sums[i];
             if let Some(range) = sum.bound(frame) {
                 let slot = frame.slot(sum.total);
-                if slot.ty == super::Type::NUMBER || slot.ty.is_int32() {
+                if sum.stride.is_none() && slot.ty == super::Type::NUMBER {
+                    frame.slots[sum.total.index()] = Slot::of_reals(super::Reals::of_ints(range));
+                } else if slot.ty == super::Type::NUMBER || slot.ty.is_int32() {
                     frame.slots[sum.total.index()] = Slot::of_ints(range);
                 }
             }
