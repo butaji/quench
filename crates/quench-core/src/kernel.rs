@@ -6,6 +6,25 @@
 //! primitive is special. Groups: words, memory, terms, facts, rules, and the printer hook.
 //! Continuation capture and resume are the `reset`/`shift` forms of `eval`.
 
+// The machine half of the kernel: what printed (residual) code runs on. One frame and one
+// calling convention for every printer, the entry cells blocks are entered through, the
+// delimited continuations `reset`/`shift` print to, and the per-block cost rule.
+pub mod abi;
+pub mod cells;
+pub mod cont;
+pub mod cost;
+pub mod frame;
+pub mod print;
+pub mod run;
+
+pub use abi::{BlockId, Code, Exit, Next, Word};
+pub use cells::{Cells, Dep, EntryCell};
+pub use cont::{Cont, Stacks, capture, delimit, resume, undelimit};
+pub use cost::{Decision, Ledger};
+pub use frame::Frame;
+pub use print::{Base, Built, Cost, Depth, Ladder};
+pub use run::{Executor, Run};
+
 use crate::fact::Facts;
 use crate::rule::{Rule, Rules};
 use crate::term::{Node, Store, Sym, T};
