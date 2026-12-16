@@ -2,6 +2,26 @@
 
 use super::*;
 use crate::staged::Strict;
+use quench_stack::lazy::Block;
+use crate::heap::CompiledMatcher;
+
+impl Block for CompiledMatcher {
+    type Source = ();
+    type Ready = Rc<quench_regexp::Regex>;
+    type Ctx<'c> = (&'c mut RegExpMatcherCache, &'c JsString, RegExpFlags);
+    type Error = JsError;
+
+    fn materialize((): &(), (matchers, source, flags): Self::Ctx<'_>) -> Result<Self::Ready, JsError> {
+        Ok(match matchers.find(source, flags) {
+            Some(matcher) => matcher,
+            None => {
+                let matcher = Rc::new(Vm::compile_regexp(source, flags, PatternValidity::EarlyChecked)?);
+                matchers.insert_weak(source, flags, &matcher);
+                matcher
+            }
+        })
+    }
+}
 
 impl Vm {
     /// The compiled matcher for `source` and `flags`, shared by every RegExp created from them.
@@ -360,22 +380,10 @@ impl Vm {
         matchers: &mut RegExpMatcherCache,
         meta: &crate::heap::RegExpMeta,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
-        if let Some(matcher) = meta.matcher.0.get() {
-            return Ok(Rc::clone(matcher));
-        }
-        let matcher = match matchers.find(&meta.source, meta.flags) {
-            Some(matcher) => matcher,
-            None => {
-                let matcher = Rc::new(Self::compile_regexp(
-                    &meta.source,
-                    meta.flags,
-                    PatternValidity::EarlyChecked,
-                )?);
-                matchers.insert_weak(&meta.source, meta.flags, &matcher);
-                matcher
-            }
-        };
-        Ok(Rc::clone(meta.matcher.0.get_or_init(|| matcher)))
+        meta.matcher
+            .0
+            .demand((matchers, &meta.source, meta.flags))
+            .map(Rc::clone)
     }
 
     /// The matchers of `program`'s RegExp literals, compiled as a VM compiles them (`compile_regexp`),

@@ -1,6 +1,7 @@
 //! Summarize fresh record builders before their callers. A direct call
 //! inherits silence only from a completed proof at the solved target.
 use super::{Abstract, BitSet, DecodeContext, Effect, ResidualProgram, Solved, tails, views};
+use std::num::NonZeroU8;
 use crate::bytecode::{Op, WideInstruction};
 use crate::staged::abstract_stage::Site;
 use crate::staged::abstract_frame::{Access, Snapshot};
@@ -31,8 +32,7 @@ impl<'a> Quiet<'a> {
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.returns_from_frame() || ins.writes_current_this() { return false }
         match (ins.op(), row.effect) {
-            (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
-            (Op::Call, Some(Effect::Direct(id))) => self.builders.contains(id as usize),
+            (Op::Call | Op::LoadCapture, _) => inherit(ins, row, |id| self.builds(id).then_some(())).is_some(),
             (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
@@ -113,8 +113,7 @@ fn prefix(program: &ResidualProgram, body: &Solved, at: usize) -> Option<()> {
     let f = program.function(body.source as usize);
     for pc in 0..at {
         let ins = f.instruction_at(pc);
-        if !matches!(ins.op(), Op::LoadConst | Op::Move) || ins.returns_from_frame()
-            || body.before[pc].as_ref()?.effect.is_some() { return None }
+        if ins.returns_from_frame() || !local(ins, body.before[pc].as_ref()?) { return None }
     }
     Some(())
 }
@@ -125,4 +124,61 @@ fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
     let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
     if owner != body.source { return None }
     Some((site, at))
+}
+
+fn local(ins: WideInstruction, row: &Snapshot) -> bool {
+    matches!(ins.op(), Op::LoadConst | Op::Move) && row.effect.is_none()
+}
+
+fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce(usize) -> Option<T>) -> Option<T> {
+    match (ins.op(), row.effect) {
+        (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => Some(T::default()),
+        (Op::Call, Some(Effect::Direct(id))) => target(id as usize),
+        _ => None,
+    }
+}
+
+/// A proof is strictly taller than each direct callee's proof. No cycle
+/// can sustain one. The return lattice supplies the value independently.
+#[derive(Default)]
+pub(super) struct Scalars(Vec<Option<NonZeroU8>>);
+
+impl Scalars {
+    fn depth(&self, ins: WideInstruction, row: &Snapshot) -> Option<u8> {
+        if ins.writes_current_this() { return None }
+        inherit(ins, row, |id| self.0.get(id)?.map(NonZeroU8::get))
+    }
+
+    pub(super) fn admits(&self, ins: WideInstruction, row: &Snapshot) -> bool {
+        !ins.returns_from_frame() && self.depth(ins, row).is_some()
+    }
+
+    #[cold]
+    fn prove(&self, program: &ResidualProgram, body: &Solved) -> Option<NonZeroU8> {
+        if body.exits.abrupt.is_some() || !tails::transparent(program, body) { return None }
+        super::fresh::exact_int(body.returned)?;
+        let f = program.function(body.source as usize);
+        let mut deepest = 0;
+        for (ins, before) in f.instructions().zip(&body.before) {
+            let row = before.as_ref()?;
+            if ins.op() == Op::Return && row.effect.is_none() { break }
+            if !local(ins, row) {
+                deepest = deepest.max(self.depth(ins, row)?);
+            }
+            if ins.returns_from_frame() { break }
+        }
+        if usize::from(deepest) >= super::closed::CALL_DEPTH { return None }
+        NonZeroU8::new(deepest.checked_add(1)?)
+    }
+}
+
+impl super::Calls {
+    pub(super) fn summarize_scalar(&mut self, stage: &Abstract, set: &super::ProgramSet<'_>, id: usize, body: &Solved) {
+        if !stage.closed() || set.programs().count() != 1 { return }
+        let proven = self.scalars.prove(set.function(body.source).0, body);
+        if self.scalars.0.get(id).copied().flatten() == proven { return }
+        if self.scalars.0.len() <= id { self.scalars.0.resize(id + 1, None); }
+        self.scalars.0[id] = proven;
+        self.wake_callers(id);
+    }
 }

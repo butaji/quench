@@ -92,7 +92,7 @@ impl Vm {
             return Some(SteadyProbe::Unproven);
         }
         let (store, exec) = self.steady_index_store(object, shape, meta.flags)?;
-        let regex = meta.matcher.0.get()?;
+        let regex = meta.matcher.0.peek()?;
         let found = self.steady_ascii_subject_find(meta, regex, subject, exec, captures)?;
         Some(SteadyProbe::Ready(found, store))
     }

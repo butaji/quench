@@ -851,9 +851,12 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_child_dead_loop", include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.wat")),
-        ("vector_child_advance", include_str!("../../../quench-bench/primitives/cd/vector_child_advance.js"),
-            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua"),
-            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.wat")),
+        ("vector_child_chain", include_str!("../../../quench-bench/primitives/cd/vector_child_chain.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_chain.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_chain.wat")),
+        ("vector_child_call", include_str!("../../../quench-bench/primitives/cd/vector_child_call.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_call.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_call.wat")),
         ("vector_child_skip", include_str!("../../../quench-bench/primitives/cd/vector_child_skip.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_child_skip.wat")),
@@ -868,7 +871,7 @@ fn indexed_write_then_increment_across_depths() {
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
-            .replace("push(7)", "push(21)").replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
+            .replace("return 7", "return 21").replace("push(7)", "push(21)").replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
         let changed = wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
             .replace("(i32.load (local.get $v)) (i32.const 4)", "(i32.load (local.get $v)) (i32.const 16)")
             .replace("(i32.const 7)", "(i32.const 21)");
@@ -1074,5 +1077,27 @@ fn forward_jump_preserves_only_the_selected_arm() {
     check_push(&src.replace("this.storage = {n: 10};", "{ console.log(1); this.storage = {n: 10}; }"), false);
     check_push(&src.replace("this.last_idx = this.last_idx + 1;",
         "while (this.last_idx < 3) this.last_idx = this.last_idx + 1;"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn scalar_helper_requires_a_silent_body() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_call.js");
+    check_push(src, true);
+    check_push(&src.replace("return 7", "console.log(1); return 7"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn scalar_calls_compose_only_through_proven_targets() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_chain.js");
+    check_push(src, true);
+    check_push(&src.replace("return base()", "const x = base(); return x"), true);
+    check_push(&src.replace("return base()", "const x = base(); return base()"), true);
+    check_push(&src.replace("return 7", "return base()"), false);
+    let nested = src.replace("return 7", "return inner()");
+    check_push(&format!("function inner() {{return 7;}}\n{nested}"), true);
+    check_push(&src.replace("return 7", "console.log(1); return 7"), false);
+    check_push(&src.replace("return base()", "console.log(1); return base()"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }

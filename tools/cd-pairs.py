@@ -18,7 +18,7 @@ FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init", "vector_child_load")
 INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step", "vector_pair")
-CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_loop")
+CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_loop", "vector_child_call", "vector_child_chain")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
@@ -196,14 +196,13 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
-def verify_elision(q, work, lang):
+def verify_elision(q, work, lang, stem):
     """Compile at one path so embedded filenames cannot change the image."""
     directory = work / f"elision-{lang}"
     directory.mkdir()
-    stem = CHILD_PATHS[-1]
     source = directory / f"{stem}.{lang}"
     hashes = {}
-    for variant in CHILD_PATHS:
+    for variant in CHILD_PATHS[:CHILD_PATHS.index(stem) + 1]:
         source.write_bytes((FIXTURES / f"{variant}.{lang}").read_bytes())
         image = directory / variant
         seconds, reason = build(q, stem, lang, image, directory)
@@ -211,7 +210,7 @@ def verify_elision(q, work, lang):
             raise RuntimeError((variant, lang, reason))
         hashes[variant] = hashlib.sha256(image.read_bytes()).hexdigest()
     if len(set(hashes.values())) != 1:
-        raise RuntimeError(("skipped control flow changed the image", lang, hashes))
+        raise RuntimeError(("equivalent composition changed the image", lang, hashes))
 
 
 def verify_vector(q, work, images, stem):
@@ -219,8 +218,8 @@ def verify_vector(q, work, images, stem):
     for lang, local in (("js", "let"), ("lua", "local")):
         if lang not in images:
             continue
-        if stem == CHILD_PATHS[-1]:
-            verify_elision(q, work, lang)
+        if stem in CHILD_PATHS[2:]:
+            verify_elision(q, work, lang, stem)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]
@@ -254,6 +253,7 @@ def verify_vector(q, work, images, stem):
                 stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)
                 text = source.replace("storage[1]", f"storage[{key}]").replace("] = 7", f"] = {stored}")
                 text = text.replace("push(7)", f"push({stored})")
+                text = text.replace("return 7", f"return {stored}")
                 text = text.replace("last_idx: 1", f"last_idx: {key}").replace("last_idx = 1", f"last_idx = {key}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"

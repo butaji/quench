@@ -201,6 +201,25 @@ pub(super) fn define_global_process(
     Ok(())
 }
 
+/// Initializer of the lazy `process.config`, `process.features` and `process.versions`.
+pub(crate) fn initialize_info(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    let process = node_state(context)
+        .borrow()
+        .process
+        .module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
+    context.scoped(|context| install_config(context, process))?;
+    context.scoped(|context| {
+        install_facts(context, process, "features", process_state::feature_facts())
+    })?;
+    context.scoped(|context| install_versions(context, process))?;
+    Ok(context.undefined())
+}
+
 pub(super) fn install_config(
     context: &mut NativeContext<'_>,
     process: RootId,

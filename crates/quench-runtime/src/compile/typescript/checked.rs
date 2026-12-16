@@ -13,9 +13,10 @@ use crate::compile::ast_visit::{self, AstInterests, AstKind, AstMask, AstVisitor
 use oxc_ast::ast::*;
 use oxc_span::GetSpan;
 use oxc_syntax::scope::ScopeFlags;
+use quench_stack::lazy::{Fresh, SharedLazy};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 /// Checked language types by function: the parameter list's start offset, then one
 /// `typed_ir::Type::language` set per formal parameter (`DECLARED_ANY` where unknown).
@@ -62,7 +63,11 @@ struct Entry {
     checked: Arc<CheckedParameters>,
 }
 /// By text hash, then by text itself: a hash collision never hands one text's answer to another text.
-static REGISTRY: LazyLock<RwLock<Vec<Entry>>> = LazyLock::new(Default::default);
+static REGISTRY: SharedLazy<Fresh<RwLock<Vec<Entry>>>> = SharedLazy::new(());
+
+fn registry() -> &'static RwLock<Vec<Entry>> {
+    REGISTRY.get(())
+}
 
 fn hash(text: &str) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
@@ -75,7 +80,7 @@ fn hash(text: &str) -> u64 {
 pub fn register(text: &str, checked: CheckedParameters) {
     let text = super::super::early::normalize_hashbang(text);
     let hash = hash(&text);
-    let mut registry = REGISTRY
+    let mut registry = registry()
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let checked = Arc::new(checked);
@@ -99,7 +104,7 @@ pub(in crate::compile) fn lookup(text: &str) -> Option<Arc<CheckedParameters>> {
     if !ANY_REGISTERED.load(Ordering::Acquire) {
         return None;
     }
-    let registry = REGISTRY
+    let registry = registry()
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let hash = hash(text);

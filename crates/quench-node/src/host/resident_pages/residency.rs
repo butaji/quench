@@ -3,6 +3,8 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::*;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// A collection boundary's release at a new high of the resident set. Resident code pages
 /// count toward a run's peak only while the resident set is at its high: below it they cost
@@ -88,10 +90,9 @@ struct Residency {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn residency() -> Option<Residency> {
     use std::os::unix::fs::FileExt;
-    static STATM: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
-    let file = STATM
-        .get_or_init(|| std::fs::File::open(STATM_PATH).ok())
-        .as_ref()?;
+    static STATM: SharedLazy<Compute<Option<std::fs::File>>> =
+        SharedLazy::computed(|| std::fs::File::open(STATM_PATH).ok());
+    let file = STATM.get(()).as_ref()?;
     let mut text = [0; STATM_BYTES];
     let length = file.read_at(&mut text, 0).ok()?;
     let mut counts = std::str::from_utf8(&text[..length])

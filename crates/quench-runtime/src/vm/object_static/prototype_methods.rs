@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use crate::vm::builtins::lazy_namespace::lazy_constructor_global;
 
 /// The legacy `__defineGetter__` or `__defineSetter__` descriptor installing `function`.
 fn legacy_accessor_descriptor(native: Native, function: Value) -> DescriptorFields<Value> {
@@ -22,6 +23,17 @@ fn legacy_accessor_descriptor(native: Native, function: Value) -> DescriptorFiel
 
 impl Vm {
     pub(in crate::vm) fn intrinsic_builtin_prototype(&mut self, native: Native) -> Value {
+        if let Some(&prototype) = self.realm.intrinsics.builtin_prototypes.get(&(self.realm.globals, native)) {
+            return prototype;
+        }
+        // A family still pending is built on this first demand, as its global's first read
+        // builds it (`install_lazy_builtin_namespace`).
+        if let Some(name) = lazy_constructor_global(native)
+            && let Ok(program) = self.embedding_program()
+        {
+            // A failed build leaves the family pending: the fallback below answers as before.
+            let _ = self.materialize_global_intrinsic(&program, name);
+        }
         self.realm
             .intrinsics
             .builtin_prototypes

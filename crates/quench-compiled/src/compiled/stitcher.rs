@@ -9,7 +9,7 @@
 use quench_bjit::{HOLES, Row, Stencil};
 
 mod algebra;
-pub use algebra::{Fragment, Piece, straight};
+pub use algebra::{Fragment, Piece, place_term, straight};
 
 /// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
@@ -45,7 +45,7 @@ pub fn stencils<S: AsRef<str>, T>(planned: &[Planned<S, T>]) -> Option<Vec<Stenc
 
 /// A routine by name, kept for the process's life: the routines are few and every stitch asks.
 pub fn routine(name: &'static str) -> Result<&'static Stencil, String> {
-    static ROUTINES: quench_bjit::rustc::Memo<&'static str> = std::sync::OnceLock::new();
+    static ROUTINES: quench_bjit::rustc::Memo<&'static str> = quench_stack::lazy::SharedLazy::new(());
     quench_bjit::rustc::memoized(&ROUTINES, name, || {
         library(name).ok_or_else(|| format!("no stencil routine {name}"))
     })

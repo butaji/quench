@@ -157,7 +157,7 @@ struct Sites<'a> {
 /// A row that runs no code: a row control never reaches, or one a tile covers.
 pub fn skipped() -> Planned {
     static EMPTY: Stencil = Stencil {
-        code: Vec::new(),
+        code: std::borrow::Cow::Borrowed(&[]),
         relocs: Vec::new(),
         imm32: Vec::new(),
         tail: None,

@@ -67,7 +67,7 @@ pub(crate) fn enable_keylog(
 ) -> Result<(), RootedError> {
     let enable = |ssl: &openssl::ssl::SslRef| {
         crate::modules::tls_shared_vm::contexts::with_announcements(ssl, |announcements| {
-            announcements.keylog.get_or_insert_with(Vec::new);
+            let Ok(_) = announcements.keylog.demand_mut(());
         });
     };
     let session = crate::modules::tls_shared_vm::sessions::owner(context, socket)?;

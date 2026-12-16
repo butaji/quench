@@ -272,10 +272,9 @@ static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] =
 
 /// Whether regions and events are counted: the js-jit report that reads them is on (`report`).
 fn counted() -> bool {
-    static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        quench_runtime::trace::Trace::JsJit.on()
-    });
-    *COUNTED
+    static COUNTED: quench_stack::lazy::SharedLazy<quench_stack::lazy::Compute<bool>> =
+        quench_stack::lazy::SharedLazy::computed(|| quench_runtime::trace::Trace::JsJit.on());
+    *COUNTED.get(())
 }
 
 /// Counts `event` where a report is on.

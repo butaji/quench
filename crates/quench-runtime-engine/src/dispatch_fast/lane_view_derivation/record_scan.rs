@@ -1,6 +1,7 @@
 //! The record scan of `derive_lane_view`: one record per instruction, with its handler and operand.
 use super::*;
 use quench_runtime::bitset::BitSet;
+use quench_stack::lazy::{Derive, Lazy};
 
 #[cfg(feature = "lane")]
 #[path = "record_scan/selection.rs"]
@@ -41,8 +42,7 @@ pub(super) struct Scan<'a, 'live> {
     pub(super) wasm: bool,
     pub(super) resolves_names: bool,
     pub(super) typed: bool,
-    pub(super) kept_arguments:
-        &'a std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
+    pub(super) kept_arguments: &'a Lazy<Derive<Function, Option<quench_runtime::bytecode::KeptArguments>>>,
 }
 
 #[cfg(feature = "lane")]

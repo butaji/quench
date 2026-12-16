@@ -5,6 +5,22 @@ use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::vm::engine_types::{HeaderRow, LoopRows};
 use quench_runtime::vm::specializations::Specializations;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
+/// The live register masks of a function, derived on the first loop site that reads them.
+struct LiveRegisterMasks<'live>(std::marker::PhantomData<&'live ()>);
+
+impl<'live> Block for LiveRegisterMasks<'live> {
+    type Source = ();
+    type Ready = Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>;
+    type Ctx<'c> = &'c dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>> where Self: 'c;
+    type Error = Infallible;
+
+    fn materialize((): &(), live: Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        Ok(live())
+    }
+}
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
@@ -77,8 +93,8 @@ pub(super) fn install_loop_sites<'live>(
     // The masks are derived for the first loop site only: a body without a backward jump
     // needs none, and every view under a loop tier had derived them (npm scenarios under
     // --jit: axios -3.6%, playwright -2.5% instructions).
-    let masks = std::cell::OnceCell::new();
-    let live = || *masks.get_or_init(live);
+    let masks = Lazy::<LiveRegisterMasks>::default();
+    let live = || *masks.get(live);
     let ctx = SiteContext {
         function_id,
         function,

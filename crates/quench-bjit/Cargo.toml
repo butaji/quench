@@ -17,6 +17,7 @@ test-support = []
 
 [dependencies]
 quench-facts = { path = "../quench-facts" }
+quench-stack = { path = "../quench-stack" }
 
 [lints]
 workspace = true

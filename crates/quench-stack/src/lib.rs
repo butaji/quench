@@ -1,4 +1,5 @@
 //! One recursion policy for runtime and compiler transitions.
+pub mod lazy;
 pub mod projection;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, thread::LocalKey};
 

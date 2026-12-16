@@ -81,10 +81,27 @@ pub struct RowAt<'a> {
     pub context: DecodeContext<'a>,
 }
 
-/// A reached row as the fold decoded it: its instruction and `Decoded`. A row the solve did not reach has none.
-struct Reached {
+/// A reverse sweep reuses these rows. The context is shared by the entire body.
+#[derive(Clone)]
+struct Reached<'a> {
+    pc: usize,
+    before: &'a Snapshot,
     instruction: WideInstruction,
     decoded: Decoded,
+}
+
+impl<'a> Reached<'a> {
+    fn event(self, function: u32, context: DecodeContext<'a>) -> RowAt<'a> {
+        RowAt {
+            function,
+            pc: self.pc,
+            instruction: self.instruction,
+            before: self.before,
+            effect: self.before.effect,
+            decoded: self.decoded,
+            context,
+        }
+    }
 }
 
 /// Folds every reached row of every solved body into `acc`, with `semantics`: each body is one `interpret`.
@@ -105,8 +122,8 @@ pub fn fold_body<'a, S: Semantics<Event = RowAt<'a>>>(
     semantics: &S,
     acc: S::State,
 ) -> S::State {
-    let rows = decode(set, body);
-    let events = events(body, set.context(body.source), &rows);
+    let context = set.context(body.source);
+    let events = decode(set, body, context).map(|row| row.event(body.source, context));
     interpret(&Signed(semantics), function_row(body.source), acc, events).into_parts().0
 }
 
@@ -117,18 +134,26 @@ pub fn fold_backward<'a, S: Semantics<Event = RowAt<'a>>>(
     set: &'a ProgramSet<'_>,
     body: &'a Solved,
     semantics: &S,
-    mut state: S::State,
+    state: S::State,
     changed: impl Fn(&mut S::State) -> bool,
 ) -> S::State {
-    let rows = decode(set, body);
+    let context = set.context(body.source);
+    let rows: Vec<_> = decode(set, body, context).collect();
     let row = function_row(body.source);
-    loop {
-        let reversed = events(body, set.context(body.source), &rows).into_iter().rev();
-        state = interpret(semantics, row, state, reversed).into_parts().0;
-        if !changed(&mut state) {
-            return state;
-        }
-    }
+    let Ok(settled) = quench_rows::spec::converge(state, |state| {
+        let reversed = rows.iter().enumerate().rev().map(|(index, row)| {
+            // Only a replayed stream knows the next reached snapshot. Request
+            // its effect while the current row is being interpreted.
+            if index != 0 {
+                crate::prefetch::read(&rows[index - 1].before.effect);
+            }
+            row.clone().event(body.source, context)
+        });
+        let mut next = interpret(semantics, row, state, reversed).into_parts().0;
+        let moved = changed(&mut next);
+        Ok::<_, std::convert::Infallible>((next, moved))
+    });
+    settled
 }
 
 /// The bit at which a function index's high half begins: the `RowRef` splits the index in two.
@@ -139,41 +164,20 @@ fn function_row(function: u32) -> RowRef {
     RowRef::new((function >> FUNCTION_HALF_SHIFT) as u16, function as u16)
 }
 
-/// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row. A one-time
-/// prepass per body, which the sweeps of the fold then read (`events`).
-#[cold]
-fn decode(set: &ProgramSet<'_>, body: &Solved) -> Vec<Option<Reached>> {
-    let context = set.context(body.source);
-    let code = set.record(body.source).instructions();
-    let len = code.len();
-    code.enumerate()
-        .map(|(pc, instruction)| {
-            body.before.get(pc)?.as_ref()?;
-            let decoded = Decoded::of(pc, instruction, len, context);
-            Some(Reached { instruction, decoded })
-        })
-        .collect()
-}
-
-/// The reached rows of `body`, in pc order, each as the event the fold presents. The events own their decoding, so an
-/// analysis may hold them past the sweep that produced them.
-fn events<'a>(
+/// Decode on demand. A forward consumer moves each row straight into its
+/// event. Only a consumer that revisits rows needs to retain them.
+fn decode<'a>(
+    set: &'a ProgramSet<'_>,
     body: &'a Solved,
     context: DecodeContext<'a>,
-    rows: &[Option<Reached>],
-) -> impl DoubleEndedIterator<Item = RowAt<'a>> {
-    rows.iter().enumerate().filter_map(move |(pc, row)| {
-        let reached = row.as_ref()?;
-        let before = body.before.get(pc)?.as_ref()?;
-        Some(RowAt {
-            function: body.source,
-            pc,
-            instruction: reached.instruction,
-            before,
-            effect: before.effect,
-            decoded: reached.decoded.clone(),
-            context,
-        })
+) -> impl Iterator<Item = Reached<'a>> {
+    let function = set.record(body.source);
+    let len = function.code.len();
+    body.before.iter().take(len).enumerate().filter_map(move |(pc, snapshot)| {
+        let before = snapshot.as_ref()?;
+        let instruction = function.instruction_at(pc);
+        let decoded = Decoded::of(pc, instruction, len, context);
+        Some(Reached { pc, before, instruction, decoded })
     })
 }
 

@@ -153,13 +153,12 @@ fn reject_handle(context: &mut NativeContext<'_>, args: &[RootId]) -> Result<(),
 /// attempted synchronously straight away.
 fn encode_message(
     context: &mut NativeContext<'_>,
-    shared: &RefCell<SharedNodeState>,
     serialization: Serialization,
     message: RootId,
     handle_prefix: &[u8],
 ) -> Result<(Vec<u8>, bool), RootedError> {
     match serialization {
-        Serialization::Json => encode_json(context, shared, message, handle_prefix),
+        Serialization::Json => encode_json(context, message, handle_prefix),
         // Buffer writes always attempt a synchronous write first.
         Serialization::Advanced => Ok((
             crate::modules::ipc_serdes_shared_vm::serialize(context, message)?,
@@ -171,16 +170,10 @@ fn encode_message(
 /// A JSON frame: the handle prefix, the message's text and the frame delimiter.
 fn encode_json(
     context: &mut NativeContext<'_>,
-    shared: &RefCell<SharedNodeState>,
     message: RootId,
     handle_prefix: &[u8],
 ) -> Result<(Vec<u8>, bool), RootedError> {
-    let stringify = shared
-        .borrow()
-        .process
-        .ipc
-        .stringify
-        .ok_or_else(|| RootedError::host("IPC JSON serializer is missing"))?;
+    let stringify = super::json_function(context, super::JsonFunction::Stringify)?;
     let undefined = context.undefined();
     let serialized = context.call_rooted(stringify, undefined, &[message])?;
     let text = context.to_string(serialized)?;
@@ -347,7 +340,7 @@ pub(crate) fn send(
     let handle_prefix = handle_prefix(handle.is_some());
     #[cfg(not(unix))]
     let handle_prefix: &[u8] = &[];
-    let encoded = encode_message(context, &state, serialization, message, handle_prefix)?;
+    let encoded = encode_message(context, serialization, message, handle_prefix)?;
     // Node closes a sent handle once its frame is written unless `options.keepOpen`.
     #[cfg(unix)]
     let close_after_send = close_after_send_handle(context, args, handle.is_some())?;
