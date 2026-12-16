@@ -171,7 +171,11 @@ fi
     --run "$run/000-print.cjs.out" $(ls "$run"/*.js.out | grep -v /z-t) \
     --run $(ls "$run"/z-t*.js.out)
 # The profiles' addresses are the profiled link's: convert them before relinking.
-"$tools_dir/bolt-profile" "$binary" "$target_dir/layout-bolt" --order "$order" \
+source tools/lib/layout-symbols.sh
+mkdir -p "$target_dir/layout-bolt"
+resolved="$target_dir/layout-bolt/resolved.order"
+layout_resolve "$binary" "$order" >"$resolved"
+"$tools_dir/bolt-profile" "$binary" "$target_dir/layout-bolt" --order "$resolved" \
     "${BOLT_DENSE_FUNCTIONS[@]}" "$run"/*.out*
 build
 "$llvm_bolt" "$binary" -o "$binary-bolt" -data="$target_dir/layout-bolt/profile.fdata" \

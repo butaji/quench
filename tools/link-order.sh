@@ -162,7 +162,8 @@ layout_embedding "$host" profile_entry profile_run
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
-unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
+source tools/lib/layout-symbols.sh
+unhash() { layout_symbols "" "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
 for set in start interpreter lua lua-run host; do unhash "$work/$set.order" >"$work/$set.names"; done
 # Each start's span (its marks in `host::start_text`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
