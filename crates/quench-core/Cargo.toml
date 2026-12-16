@@ -3,12 +3,13 @@ name = "quench-core"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "The new core: Term (one homoiconic term), Fact (what is known about a term, rising and retired reactively) and Rule (pattern + fact guard + replacement, one rewrite engine)"
+description = "New core: Term, Fact, Rule, and the eval/apply kernel they are built on"
 
 [lib]
 doctest = false
 
 [dependencies]
+rustc-hash = { workspace = true }
 
 [lints]
 workspace = true

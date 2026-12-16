@@ -1,42 +1,33 @@
-//! The new core is three concepts (spec decision 19).
+//! The new Quench core: three concepts and a tiny kernel.
 //!
-//! **Term** (`term`): one homoiconic term all the way down: a head, children and a fact
-//! signature. Code, data and control are terms; a front end emits one, rules read and write it,
-//! residual code is the same term with more facts, and the printers (stencils, Cranelift, AOT)
-//! are rules over it. There is no per-stage IR.
+//! * **Term** (`term`): code, data and control are one hash-consed, homoiconic term. A block
+//!   is a term; a residual is the same term with more facts; a captured continuation is the
+//!   rest of a term (`eval`).
+//! * **Fact** (`fact`): anything known about a term (type, binding time, representation,
+//!   lifetime, cost). Facts live in lattices declared as data, only rise, and retire their
+//!   dependents reactively when they rise.
+//! * **Rule** (`rule`): pattern + fact guard + replacement. Macros, PE steps, optimizations,
+//!   lowering and printers are all rules, run by one rewrite engine.
 //!
-//! **Fact** (`facts`, `signature`): anything known about a term: its type, representation,
-//! lifetime, why it holds (proven at an edge, a checked TS type, or observed with
-//! dependencies), the binding time of each input, its effects and its cost. Facts live in
-//! finite-height lattices and only rise; a changed dependency retires them (`reactive`).
+//! The kernel (`kernel`) is the only code outside the DSL: words and memory, term construct
+//! and match, continuation capture and resume, fact assert and retire, and the printer hook.
+//! Each primitive carries a fact signature and effects as data. Everything else (the
+//! interpreter, the partial evaluator, languages, builtins) is written in the DSL (`dsl/`),
+//! read by `read`.
 //!
-//! **Rule** (`rule`, `engine`): a pattern, a fact guard (the signatures of the pattern's holes)
-//! and a replacement, itself a term. One engine rewrites with every rule; it rewrites a site on
-//! its first demand, retires the smallest site whose signature a changed dependency breaks, and
-//! generalizes when a budget fact is reached, so it terminates without annotations.
+//! Representation (`repr`) and lifetime (`lifetime`) are facts too: value words, layouts,
+//! regions, escape and barriers.
+//!
+//! Spec: Linear "Quench new core spec (v2-experimental)", decisions 10-21.
 
-mod basis;
-mod engine;
-mod facts;
-mod lattice;
-pub mod lifetime;
-pub mod reactive;
+pub mod term;
+pub mod read;
+pub mod fact;
+pub mod rule;
+pub mod kernel;
+pub mod eval;
 pub mod repr;
-mod rule;
-mod signature;
-mod term;
-mod ty;
-
-pub use basis::{Basis, DepId, Deps};
-pub use engine::{Budget, CellId, Engine};
-pub use facts::{Facts, representation};
-pub use lattice::{Exact, Lattice};
-pub use lifetime::{Lifetime, Regions};
-pub use repr::Repr;
-pub use rule::Bindings;
-pub use signature::{Effects, Input, SigId, Signature, Stage};
-pub use term::{Head, TermId, Terms};
-pub use ty::{Interval, Kind, Kinds, ShapeId, Ty};
+pub mod lifetime;
 
 #[cfg(test)]
 mod tests;

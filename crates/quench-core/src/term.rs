@@ -1,205 +1,170 @@
-//! One homoiconic term (spec decision 15): a head, an atom, children and a fact signature,
-//! hash-consed in flat arrays, so equal terms are one `TermId` and a term is its own key.
+//! Term: the one homoiconic form of code, data and control.
+//!
+//! A term is an integer, a float, a symbol or a list of terms (the head is the first element,
+//! as in Lisp). Terms are hash-consed in a `Store`: structurally equal terms are the same `T`,
+//! so equality is O(1), sharing is free, and a term is directly usable as a memo key.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
-use crate::{SigId, Signature};
+/// A term: an index into its `Store`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct T(pub u32);
 
-/// What a term is. Heads are data: interned names, the core ones first, a language extension's
-/// after. A head means nothing by itself; the rules over it give it meaning.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Head(pub u32);
+/// An interned symbol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Sym(pub u32);
 
-macro_rules! core_heads {
-    ($($name:ident = $text:literal,)*) => {
-        const CORE: &[&str] = &[$($text),*];
-        core_heads!(@ids 0, $($name,)*);
-    };
-    (@ids $n:expr, $name:ident, $($rest:ident,)*) => {
-        impl Head { pub const $name: Self = Self($n); }
-        core_heads!(@ids $n + 1, $($rest,)*);
-    };
-    (@ids $n:expr,) => {};
+/// The shape of a term.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Node {
+    Int(i64),
+    /// Bits of an `f64`, so nodes hash and compare structurally.
+    F64(u64),
+    Sym(Sym),
+    List(Box<[T]>),
 }
 
-core_heads! {
-    // A pattern variable: atom = its index, signature = its guard.
-    HOLE = "hole",
-    // A literal word: atom = its bits.
-    LIT = "lit",
-    // A parameter of the enclosing block: atom = its index.
-    VAR = "var",
-    // A block (abstraction): its body.
-    BLOCK = "block",
-    SEQ = "seq",
-    BRANCH = "branch",
-    LOOP = "loop",
-    CALL = "call",
-    // Vertical composition: a term one stage later, and a hole in it filled now.
-    QUOTE = "quote",
-    SPLICE = "splice",
-    // Delimited continuations: the delimiter, and the capture of the rest up to it.
-    RESET = "reset",
-    SHIFT = "shift",
-    // A rule: pattern, replacement.
-    RULE = "rule",
-    // A site the engine rewrites lazily and retires: atom = its cell.
-    LINK = "link",
+/// The hash-consing store for terms and symbols.
+pub struct Store {
+    nodes: Vec<Node>,
+    index: FxHashMap<Node, T>,
+    names: Vec<Box<str>>,
+    syms: FxHashMap<Box<str>, Sym>,
+    /// The empty list, interned at construction.
+    pub nil: T,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TermId(pub u32);
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct Key {
-    head: Head,
-    atom: u64,
-    sig: SigId,
-    children: Box<[TermId]>,
-}
-
-/// Every term of a program, with its heads and signatures.
-pub struct Terms {
-    heads: Vec<Head>,
-    atoms: Vec<u64>,
-    sigs: Vec<SigId>,
-    spans: Vec<(u32, u32)>,
-    children: Vec<TermId>,
-    interned: HashMap<Key, TermId>,
-    names: Vec<&'static str>,
-    named: HashMap<&'static str, Head>,
-    signatures: Vec<Signature>,
-    signed: HashMap<Signature, SigId>,
-}
-
-impl Default for Terms {
+impl Default for Store {
     fn default() -> Self {
-        let mut terms = Self {
-            heads: Vec::new(),
-            atoms: Vec::new(),
-            sigs: Vec::new(),
-            spans: Vec::new(),
-            children: Vec::new(),
-            interned: HashMap::new(),
-            names: Vec::new(),
-            named: HashMap::new(),
-            signatures: Vec::new(),
-            signed: HashMap::new(),
-        };
-        for name in CORE {
-            terms.head(name);
-        }
-        terms.sign(Signature::any());
-        terms
+        Self::new()
     }
 }
 
-impl Terms {
-    /// The head named `name`, interned on first use (a language extension's heads).
-    pub fn head(&mut self, name: &'static str) -> Head {
-        if let Some(head) = self.named.get(name) {
-            return *head;
-        }
-        let head = Head(self.names.len() as u32);
-        self.names.push(name);
-        self.named.insert(name, head);
-        head
-    }
-
-    pub fn name(&self, head: Head) -> &'static str {
-        self.names[head.0 as usize]
-    }
-
-    pub fn sign(&mut self, signature: Signature) -> SigId {
-        if let Some(id) = self.signed.get(&signature) {
-            return *id;
-        }
-        let id = SigId(self.signatures.len() as u32);
-        self.signatures.push(signature.clone());
-        self.signed.insert(signature, id);
-        id
-    }
-
-    /// The term `(head atom children...)` with `sig`, shared with any equal term.
-    pub fn make(&mut self, head: Head, atom: u64, sig: SigId, children: &[TermId]) -> TermId {
-        let key = Key {
-            head,
-            atom,
-            sig,
-            children: children.into(),
+impl Store {
+    #[must_use]
+    pub fn new() -> Self {
+        let mut store = Self {
+            nodes: Vec::new(),
+            index: FxHashMap::default(),
+            names: Vec::new(),
+            syms: FxHashMap::default(),
+            nil: T(0),
         };
-        if let Some(term) = self.interned.get(&key) {
-            return *term;
+        store.nil = store.intern(Node::List(Box::new([])));
+        store
+    }
+
+    /// The term for `node`, shared with every structurally equal term.
+    pub fn intern(&mut self, node: Node) -> T {
+        if let Some(&t) = self.index.get(&node) {
+            return t;
         }
-        let term = TermId(self.heads.len() as u32);
-        let start = self.children.len() as u32;
-        self.children.extend_from_slice(children);
-        self.heads.push(head);
-        self.atoms.push(atom);
-        self.sigs.push(sig);
-        self.spans.push((start, children.len() as u32));
-        self.interned.insert(key, term);
-        term
+        let t = T(u32::try_from(self.nodes.len()).expect("term store overflow"));
+        self.nodes.push(node.clone());
+        self.index.insert(node, t);
+        t
     }
 
-    /// A term that knows nothing yet: its facts rise as rules learn them.
-    pub fn node(&mut self, head: Head, atom: u64, children: &[TermId]) -> TermId {
-        self.make(head, atom, SigId::ANY, children)
+    #[must_use]
+    pub fn node(&self, t: T) -> &Node {
+        &self.nodes[t.0 as usize]
     }
 
-    /// Pattern variable `index`, matching any term whose output entails `guard`.
-    pub fn hole(&mut self, index: u32, guard: crate::Facts) -> TermId {
-        let sig = self.sign(Signature::value(guard));
-        self.make(Head::HOLE, u64::from(index), sig, &[])
-    }
-
-    pub fn head_of(&self, term: TermId) -> Head {
-        self.heads[term.0 as usize]
-    }
-
-    pub fn atom(&self, term: TermId) -> u64 {
-        self.atoms[term.0 as usize]
-    }
-
-    pub fn sig_of(&self, term: TermId) -> SigId {
-        self.sigs[term.0 as usize]
-    }
-
-    pub fn signature(&self, term: TermId) -> &Signature {
-        &self.signatures[self.sig_of(term).0 as usize]
-    }
-
-    pub fn children(&self, term: TermId) -> &[TermId] {
-        let (start, len) = self.spans[term.0 as usize];
-        &self.children[start as usize..(start + len) as usize]
-    }
-
-    /// The same term with other children (and its own head, atom and signature).
-    pub fn with_children(&mut self, term: TermId, children: &[TermId]) -> TermId {
-        let (head, atom, sig) = (self.head_of(term), self.atom(term), self.sig_of(term));
-        self.make(head, atom, sig, children)
-    }
-
-    /// A digest of `term` that is the same in every run: heads by name, signatures by value,
-    /// so the cross-run memo can key residuals by it.
-    pub fn digest(&self, term: TermId) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::hash::DefaultHasher::new();
-        self.name(self.head_of(term)).hash(&mut hasher);
-        self.atom(term).hash(&mut hasher);
-        self.signature(term).hash(&mut hasher);
-        for child in self.children(term) {
-            self.digest(*child).hash(&mut hasher);
+    pub fn sym(&mut self, name: &str) -> Sym {
+        if let Some(&s) = self.syms.get(name) {
+            return s;
         }
-        hasher.finish()
+        let s = Sym(u32::try_from(self.names.len()).expect("symbol overflow"));
+        self.names.push(name.into());
+        self.syms.insert(name.into(), s);
+        s
     }
 
-    /// Size in terms, counting shared subterms each time they occur.
-    pub fn size(&self, term: TermId) -> u32 {
-        1 + self
-            .children(term)
-            .iter()
-            .map(|child| self.size(*child))
-            .sum::<u32>()
+    #[must_use]
+    pub fn name(&self, s: Sym) -> &str {
+        &self.names[s.0 as usize]
+    }
+
+    pub fn int(&mut self, i: i64) -> T {
+        self.intern(Node::Int(i))
+    }
+
+    pub fn f64(&mut self, f: f64) -> T {
+        self.intern(Node::F64(f.to_bits()))
+    }
+
+    pub fn atom(&mut self, name: &str) -> T {
+        let s = self.sym(name);
+        self.intern(Node::Sym(s))
+    }
+
+    pub fn sym_term(&mut self, s: Sym) -> T {
+        self.intern(Node::Sym(s))
+    }
+
+    pub fn list(&mut self, items: &[T]) -> T {
+        self.intern(Node::List(items.into()))
+    }
+
+    /// `(head items...)` with a symbol head.
+    pub fn app(&mut self, head: &str, items: &[T]) -> T {
+        let mut all = Vec::with_capacity(items.len() + 1);
+        all.push(self.atom(head));
+        all.extend_from_slice(items);
+        self.list(&all)
+    }
+
+    #[must_use]
+    pub fn as_int(&self, t: T) -> Option<i64> {
+        match self.node(t) {
+            Node::Int(i) => Some(*i),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_f64(&self, t: T) -> Option<f64> {
+        match self.node(t) {
+            Node::F64(b) => Some(f64::from_bits(*b)),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_sym(&self, t: T) -> Option<Sym> {
+        match self.node(t) {
+            Node::Sym(s) => Some(*s),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn items(&self, t: T) -> Option<&[T]> {
+        match self.node(t) {
+            Node::List(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    /// The head symbol of a list term.
+    #[must_use]
+    pub fn head(&self, t: T) -> Option<Sym> {
+        self.items(t).and_then(|items| items.first()).and_then(|&h| self.as_sym(h))
+    }
+
+    /// Whether `t` is the symbol `name` (no interning: a name never seen is never equal).
+    #[must_use]
+    pub fn is(&self, t: T, name: &str) -> bool {
+        self.as_sym(t).is_some_and(|s| self.name(s) == name)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
     }
 }
