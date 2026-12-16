@@ -13,8 +13,8 @@ pub enum BinaryClass {
     /// Exact integer/float arithmetic (`BINARY_OP_EXACT_*`, `BINARY_OP_FLOAT_DIV`).
     ExactArithmetic(NumberArithmetic),
     Bitwise(NumberBitwise),
-    /// `%`, the staged Number remainder.
-    Remainder,
+    /// `%`, the staged Number remainder, in its mode: the canonical (JS) one or the floored integer one (Lua's).
+    Remainder(ArithmeticMode),
     /// A relation as a value (`<`, `==`, ...): its own staged row, not an arithmetic one.
     Relation(NumberRelation),
     /// An operator no Number operation names.
@@ -28,7 +28,10 @@ impl BinaryClass {
             Some((op, ArithmeticMode::Canonical)) => Self::Arithmetic(op),
             Some((op, ArithmeticMode::Exact)) => Self::ExactArithmetic(op),
             None if operator == crate::vm::operations::binary_operator::Remainder => {
-                Self::Remainder
+                Self::Remainder(ArithmeticMode::Canonical)
+            }
+            None if operator == crate::vm::operations::BINARY_OP_FLOOR_REMAINDER => {
+                Self::Remainder(ArithmeticMode::Exact)
             }
             None => NumberBitwise::from_operator(operator).map_or_else(
                 || NumberRelation::from_operator(operator).map_or(Self::Other, Self::Relation),

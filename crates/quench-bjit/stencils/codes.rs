@@ -84,6 +84,10 @@ pub const fn any_double(d: u8, a: u8, b: u8) -> bool {
 pub const fn is_copy(kind: u8) -> bool {
     kind <= COPY
 }
+/// The arithmetic mode a kind computes in: the exact (integer) kinds are Lua's, the rest canonical.
+pub const fn is_exact(kind: u8) -> bool {
+    matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL | FLOOR_REM)
+}
 pub const fn is_bitwise(kind: u8) -> bool {
     AND <= kind && kind <= USHR
 }
@@ -99,6 +103,6 @@ pub const fn holds_int(place: u8) -> bool {
 pub fn commutes(kind: u8) -> bool {
     matches!(
         kind,
-        ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EQ | NE
+        ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EXACT_ADD | EXACT_MUL | EQ | NE
     )
 }
