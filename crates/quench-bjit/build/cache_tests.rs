@@ -123,13 +123,13 @@ fn generated_inputs_and_flags_distinguish_siblings() {
     files.add(&mut family, Path::new(file!()));
     let mut left = family;
     files.add(&mut left, Path::new(file!()));
-    let key = left.fingerprint(compiler, &[]);
-    assert_ne!(key, family.fingerprint(compiler, &[]));
-    assert_ne!(
-        key,
-        left.fingerprint(compiler, &["--cfg=fixed_rows".into()])
-    );
-    assert_eq!(key, left.fingerprint(compiler, &[]));
+    let plain = Invocation::new(compiler, &[]);
+    let fixed = Invocation::new(compiler, &["--cfg=fixed_rows".into()]);
+    let key = plain.fingerprint(left);
+    assert_ne!(key, plain.fingerprint(family));
+    assert_ne!(key, fixed.fingerprint(left));
+    assert_ne!(plain.object(""), fixed.object(""));
+    assert_eq!(key, plain.fingerprint(left));
 }
 
 #[test]
