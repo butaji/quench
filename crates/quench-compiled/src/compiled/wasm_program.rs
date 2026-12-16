@@ -428,6 +428,7 @@ fn optimized_body(
         reference_site_ids: &settled.references.site_ids[index],
         admitted: admission,
         tier: WasmTierChoice::Optimizing {
+            entry: wasm_specializer::command::Entry::Vm,
             analysis,
             isa,
             guarded: settled.guarded,

@@ -77,7 +77,7 @@ fn program_object(
     }
     let closed = files::lower(specs)?;
     if matches!(scope, ProjectionScope::Online) {
-        if let Some(rule) = closed.files().iter().find_map(|file| online_refusal(&file.program)) {
+        if let Some(rule) = closed.files().iter().find_map(|file| online_refusal(file.program())) {
             return Err(rule.into());
         }
     }
