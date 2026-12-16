@@ -14,8 +14,8 @@ use cranelift_codegen::{CompiledCode, Context, MachReloc, RelocTarget};
 
 use super::{CompileError, Sink};
 
-/// User-name namespace of block functions.
-const NS_BLOCK: u32 = 0;
+/// User-name namespace of block functions; also the namespace of every function name lowering gives.
+pub(crate) const NS_BLOCK: u32 = 0;
 /// User-name namespace of runtime edges.
 const NS_EDGE: u32 = 1;
 /// User-name namespace of code cells.

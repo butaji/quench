@@ -2,7 +2,7 @@
 
 use cranelift_module::default_libcall_names;
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use quench_cranelift::sink::{MemorySink, ObjectSink, Target as RelocTarget};
+use quench_cranelift::sink::{MemorySink, ObjectSink, Target as RelocTarget, install};
 use quench_cranelift::{Edges, host_isa, lower};
 use quench_machine::{Binary, Callee, Compare, Machine, Signature, Slot, Target};
 
@@ -150,4 +150,30 @@ fn calls_record_edge_and_direct_relocations() {
             .iter()
             .any(|r| matches!(r.target, RelocTarget::Block(CALLED_BLOCK)))
     );
+}
+
+#[test]
+fn sum_runs_installed() {
+    let isa = host_isa().expect("host ISA");
+    let mut sink = MemorySink::new();
+    lower(
+        &mut sink,
+        &*isa,
+        FN_ID,
+        &i64_to_i64(),
+        test_edges(),
+        |m, p| {
+            sum_body(m, p);
+            Ok::<(), ()>(())
+        },
+    )
+    .expect("lowered");
+    let installed = install(&sink, &[], &[]).expect("installed");
+    let entry = installed.entry(FN_ID).expect("entry of the sum");
+    // SAFETY: `entry` starts the sum function, lowered for `(I64) -> I64` under the host's default
+    // call convention, which is the C ABI on SystemV and AAPCS64 hosts. `installed` keeps the
+    // code mapped and executable for as long as the call below can run.
+    let sum: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(entry) };
+    assert_eq!(sum(10), 45);
+    assert_eq!(sum(0), 0);
 }

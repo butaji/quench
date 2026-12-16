@@ -5,9 +5,12 @@ use cranelift_codegen::ir::{FuncRef, Function, GlobalValue, Signature};
 use cranelift_codegen::isa::TargetIsa;
 use cranelift_module::ModuleError;
 
+mod install;
 mod memory;
 mod object;
 
+pub use install::{InstallError, Installed, install};
+pub(crate) use memory::NS_BLOCK;
 pub use memory::{Compiled, MemorySink, Reloc, Target};
 pub use object::{ObjectError, ObjectSink};
 
