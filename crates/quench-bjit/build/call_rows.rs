@@ -16,7 +16,7 @@ pub(super) enum Call {
 }
 
 impl Call {
-    pub(super) fn emit(&self, out: &mut String) {
+    pub(super) fn emit(&self, out: &mut impl Write) {
         match self {
             Self::Direct {
                 receiver,
@@ -24,7 +24,7 @@ impl Call {
                 args,
             } => {
                 let (argc, placed) = args.parts();
-                out.push_str("direct_row!(");
+                out.write_str("direct_row!(").unwrap();
                 receiver.write_symbol(out, *args, *checked);
                 let mode = receiver.names().1;
                 writeln!(out, ", {argc}, {mode}, {checked}, {placed});")

@@ -92,7 +92,7 @@ impl Node {
     // One discriminator, four byte fields and a flag, separated by underscores.
     pub(super) const MAX_NAME: usize = "n_255_255_255_255_1".len();
 
-    pub(super) fn write_symbol(self, out: &mut String) {
+    pub(super) fn write_symbol(self, out: &mut impl Write) {
         match self {
             Self::Number((kind, dst, a, b, spec)) =>
                 write!(out, "n_{kind}_{dst}_{a}_{b}_{}", u8::from(spec)),

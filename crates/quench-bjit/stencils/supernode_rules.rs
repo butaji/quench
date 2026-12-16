@@ -372,13 +372,13 @@ pub fn instances(entries: &[(Supernode<'_, impl AsRef<[Operand]>>, Shape)]) -> V
 }
 
 /// Single rows keep their library symbol. Compositions name the ordered rows.
-pub fn write_name(out: &mut String, nodes: &[Node]) {
+pub fn write_name(out: &mut impl std::fmt::Write, nodes: &[Node]) {
     if nodes.len() != 1 {
-        out.push_str("s__");
+        out.write_str("s__").unwrap();
     }
     for (index, node) in nodes.iter().enumerate() {
         if index != 0 {
-            out.push_str("__");
+            out.write_str("__").unwrap();
         }
         node.write_symbol(out);
     }

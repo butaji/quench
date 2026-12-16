@@ -1,3 +1,14 @@
+/// The build script formats each symbol and its invocation into the same
+/// buffer. Keep the repeated string appends in the optimized projection.
+pub struct RowSource<'a>(pub &'a mut String);
+
+impl std::fmt::Write for RowSource<'_> {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.0.push_str(text);
+        Ok(())
+    }
+}
+
 /// Width of a `\x` escape: the backslash and the byte it escapes.
 const ESCAPE_WIDTH: usize = 2;
 /// Width of a comment's opening or closing delimiter (`//`, `/*`, `*/`).

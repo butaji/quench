@@ -305,8 +305,9 @@ fn project_shards(
         rows.clear();
         for (unit, members) in part.body.iter().enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
+            let mut source = quench_stencil_key::RowSource(&mut rows);
             for member in *members {
-                member.body.emit(&mut rows);
+                member.body.emit(&mut source);
             }
             rows.push_str("}\n");
         }
