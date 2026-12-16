@@ -17,9 +17,7 @@ mod build_mode;
 mod build_write;
 #[path = "build/bytes.rs"]
 mod bytes;
-#[allow(dead_code)]
-#[path = "../quench-runtime/src/fnv.rs"]
-mod fnv;
+use quench_stencil_key::fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
@@ -47,8 +45,6 @@ mod class;
 mod deps;
 #[path = "build/elf.rs"]
 mod elf;
-#[path = "build/ir_key.rs"]
-mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
 #[allow(dead_code, unused_macros)]
@@ -323,7 +319,7 @@ fn project_shards(
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(&path, &cache::tokens(source.as_bytes()));
+            digest.field(&path, &quench_stencil_key::tokens(source.as_bytes()));
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
