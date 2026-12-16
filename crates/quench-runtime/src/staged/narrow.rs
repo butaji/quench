@@ -59,15 +59,6 @@ pub(crate) fn narrow_form<S: Stage>(stage: &mut S, value: S::Word, fact: Type) -
     }
     let upper = upper_word(stage, value);
     let is_int = upper_is_int(stage, upper);
-    // A stencil has no stack to call a shared arm out of, and both forms are pure: it computes both and
-    // selects. Any other stage runs only the arm taken.
-    #[cfg(stencil_build)]
-    {
-        let integer = integer_form(stage, value);
-        let reference = reference_form(stage, value, upper);
-        stage.select(is_int, integer, reference)
-    }
-    #[cfg(not(stencil_build))]
     stage.choose(
         is_int,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -100,15 +91,6 @@ pub(crate) fn packed_form<S: Stage>(
     fact: Type,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    // A stencil has no stack to call a shared arm out of, and the narrow form is pure: it computes the form
-    // and selects. Any other stage runs only the arm taken.
-    #[cfg(stencil_build)]
-    let narrow = {
-        let packed = narrow_form(stage, value, fact);
-        let flat = stage.constant(0);
-        stage.select(inline, packed, flat)
-    };
-    #[cfg(not(stencil_build))]
     let narrow = stage.choose(
         inline,
         #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -119,27 +101,51 @@ pub(crate) fn packed_form<S: Stage>(
     storable_form(stage, narrow, miss)
 }
 
-/// `narrow_form` of a value that is no integer: its code is its family bits, a constant's
-/// follows them, and the lower word is the index.
+/// `narrow_form` of a value that is no integer: a heap reference's code is its family bits, a
+/// constant's follows them (`constant_form`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn reference_form<S: Stage>(stage: &mut S, value: S::Word, upper: S::Word) -> S::Word {
-    let lower = stage.and_imm(value, LOWER_WORD);
-    let family = stage.and_imm(upper, HEAP_FAMILY_BITS);
     let base = stage.and_imm(upper, !HEAP_FAMILY_BITS);
-    let mut named = is_kind(stage, base, Kind::LegacyTag);
-    let mut code = stage.shr_imm(family, HEAP_FAMILY_SHIFT);
+    let heap = is_kind(stage, base, Kind::LegacyTag);
+    stage.choose(
+        heap,
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| {
+            let family = stage.and_imm(upper, HEAP_FAMILY_BITS);
+            let code = stage.shr_imm(family, HEAP_FAMILY_SHIFT);
+            indexed_form(stage, value, code)
+        },
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
+        |stage| constant_form(stage, value, upper),
+    )
+}
+
+/// `narrow_form` of a value that is no integer and no heap reference: the code of the constant
+/// whose upper word it has, or `NOT_NARROW` where it is none.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn constant_form<S: Stage>(stage: &mut S, value: S::Word, upper: S::Word) -> S::Word {
+    let refused = stage.constant(NOT_NARROW);
+    let mut code = refused;
     for (offset, word) in CONSTANT_UPPER_WORDS.into_iter().enumerate() {
         let is_constant = stage.eq_imm(upper, word);
         let constant_code = stage.constant(FIRST_CONSTANT_CODE + offset as u64);
         code = stage.select(is_constant, constant_code, code);
-        named = stage.any(named, is_constant);
     }
+    let named = stage.ne_imm(code, NOT_NARROW);
+    let coded = indexed_form(stage, value, code);
+    stage.select(named, coded, refused)
+}
+
+/// The narrow word of reference or constant `code` whose index is `value`'s lower word, or
+/// `NOT_NARROW` where the index does not fit.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn indexed_form<S: Stage>(stage: &mut S, value: S::Word, code: S::Word) -> S::Word {
+    let lower = stage.and_imm(value, LOWER_WORD);
     let index_high = stage.shr_imm(lower, NarrowLayout::INDEX_BITS);
     let index_fits = stage.eq_imm(index_high, 0u32);
-    let fits = stage.pick(named, index_fits, named);
     let index = stage.mul_imm(lower, 1_u64 << NarrowLayout::INDEX_SHIFT);
     let coded = stage.mul_imm(code, 1_u64 << NarrowLayout::CODE_SHIFT);
     let reference = stage.or(index, coded);
     let refused = stage.constant(NOT_NARROW);
-    stage.select(fits, reference, refused)
+    stage.select(index_fits, reference, refused)
 }
