@@ -22,7 +22,7 @@ class Storage : public Benchmark {
   Storage() = default;
 
   std::any benchmark() override {
-    Random random;
+    Random random(74755 * scale);
 
     count = 0;
     ArrayTree* result = build_tree_depth(7, random);

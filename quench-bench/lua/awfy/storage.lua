@@ -709,6 +709,7 @@ setmetatable(storage, {__index = require'benchmark'})
 
 function storage:benchmark ()
     local random = Random.new()
+    random.seed = 74755 * self.scale
     self.count = 0
     self:build_tree_depth(7, random)
     return self.count
@@ -739,7 +740,9 @@ return storage
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('storage')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Storage: incorrect result') end
 end

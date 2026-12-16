@@ -713,8 +713,8 @@ class Planner {
 class DeltaBlue : public Benchmark {
  public:
   bool inner_benchmark_loop(int32_t innerIterations) override {
-    Planner::chainTest(innerIterations);
-    Planner::projectionTest(innerIterations);
+    Planner::chainTest(innerIterations * scale);
+    Planner::projectionTest(innerIterations * scale);
     return true;
   }
 
