@@ -173,6 +173,9 @@ impl ScriptTargets {
         let Some(set) = self.set(target.callee) else {
             return;
         };
+        if self.entries.is_empty() {
+            *self = Self::with_len(SCRIPT_CALL_TARGETS_INITIAL);
+        }
         if self.entries[set].callee != target.callee {
             if self.entries[set | 1].generation() == target.generation() {
                 self.displaced += 1;
@@ -191,3 +194,30 @@ impl ScriptTargets {
 const _: () = assert!(INLINE_PROPERTY_COUNT <= CONSTRUCT_PLAN_FIELDS);
 
 const _: () = assert!(CONSTRUCT_PLANS.is_power_of_two());
+
+#[test]
+fn target_storage_follows_resolution_in_each_program_domain() {
+    let mut calls = quench_runtime::vm::engine_types::ResolvedCalls::default();
+    let mut target = EMPTY_SCRIPT_CALL_TARGET;
+    // Only the heap index is used by the set projection.
+    target.callee = Value::direct_object(7);
+    target.function = 23;
+    let local = &mut calls.script_targets;
+    let cross = &mut calls.cross_targets;
+    let slot = local.set(target.callee).unwrap();
+    assert!(local.entries.is_empty());
+    assert!(local.linked(slot, target.callee).is_none());
+    local.remember(target, false, SCRIPT_CALL_TARGETS_INITIAL);
+    assert_eq!(local.set(target.callee), Some(slot));
+    assert!(local.linked(slot, target.callee).is_some());
+    assert!(local.for_function(target.function).is_some());
+    cross.clear();
+    assert!(cross.entries.is_empty());
+    assert!(cross.linked(slot, target.callee).is_none());
+    cross.remember(target, true, SCRIPT_CALL_TARGETS_INITIAL);
+    local.clear();
+    assert!(local.linked(slot, target.callee).is_none());
+    assert!(local.for_function(target.function).is_none());
+    assert!(cross.linked(slot, target.callee).is_some());
+    assert!(cross.for_function(target.function).is_none());
+}

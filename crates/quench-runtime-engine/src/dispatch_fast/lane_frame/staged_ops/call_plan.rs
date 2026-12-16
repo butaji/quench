@@ -165,15 +165,11 @@ pub(super) fn cached_target<'a>(
     stack: &'a LaneStack,
     callee: Value,
 ) -> Option<&'a ScriptCallTarget> {
-    let entries = &stack.resolved.script_targets.entries;
     // SAFETY: the call record the row runs.
-    let index = usize::from(unsafe { (*call.record).call_link.get() }) & (entries.len() - 1);
-    // SAFETY: the cache's length is a power of two (`SCRIPT_CALL_TARGETS_INITIAL`), so the masked
-    // index lies within it; nothing before the hand-off resolves a target or collects.
-    let linked = unsafe { entries.get_unchecked(index) };
-    if linked.callee == callee {
-        Some(linked)
-    } else {
-        relink_callee(call.record, stack, callee)
-    }
+    let index = crate::dispatch_fast::link_index(unsafe { (*call.record).call_link.get() });
+    stack
+        .resolved
+        .script_targets
+        .linked(index, callee)
+        .or_else(|| relink_callee(call.record, stack, callee))
 }

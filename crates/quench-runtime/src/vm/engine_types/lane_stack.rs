@@ -186,8 +186,8 @@ pub struct ResolvedCalls {
 impl Default for ResolvedCalls {
     fn default() -> Self {
         Self {
-            script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
-            cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
+            script_targets: ScriptTargets::default(),
+            cross_targets: ScriptTargets::default(),
             read_memos: Vec::new(),
             linked_calls: Vec::new(),
             native_identities: NativeIdentities::new(),
