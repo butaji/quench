@@ -169,8 +169,10 @@ pub(super) fn to_numeric<S: NumericStage, F: ArithFrame<S>>(
     } = op;
     let miss = frame.miss();
     match frame.prove_number(stage, source, miss) {
-        Some(proof) => {
-            let word = proof.word(stage);
+        // ToNumeric of a Number is the Number itself: the source's own word in the representation its fact
+        // names, never the proof's binary64 bits, which would turn an int32 into a double its int32 readers misread.
+        Some(_) => {
+            let word = frame.read(stage, source);
             let fact = frame.fact(source);
             frame.write(stage, destination, word, fact);
             Step::Value(word)
