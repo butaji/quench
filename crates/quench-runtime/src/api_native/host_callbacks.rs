@@ -28,6 +28,44 @@ impl<const N: usize> HostClosure<N> {
     }
 }
 
+/// A fresh, prototype-free record with N supplied values followed by catalog
+/// methods. The same ordered declaration feeds abstract lookup and allocation.
+#[derive(Clone, Copy)]
+pub struct HostRecord<const N: usize> {
+    names: &'static [&'static str],
+    methods: &'static [HostFunctionId],
+}
+
+impl<const N: usize> HostRecord<N> {
+    /// Catalogs only admit distinct non-index names. Restrict the first byte
+    /// so no numeric spelling can require indexed storage.
+    pub const fn new(names: &'static [&'static str], methods: &'static [HostFunctionId]) -> Self {
+        assert!(names.len() == N + methods.len());
+        let mut i = 0;
+        while i < names.len() {
+            let bytes = names[i].as_bytes();
+            assert!(!bytes.is_empty() && !bytes[0].is_ascii_digit());
+            let mut j = 0;
+            while j < i {
+                assert!(!crate::property_names::same_text(names[i], names[j]));
+                j += 1;
+            }
+            i += 1;
+        }
+        Self { names, methods }
+    }
+
+    pub fn methods(self) -> impl Iterator<Item = (&'static str, HostFunctionId)> {
+        self.names[N..].iter().copied().zip(self.methods.iter().copied())
+    }
+
+    /// Build once at the final shape. No partially installed object can escape.
+    pub fn create(self, cx: &mut NativeContext<'_>, values: [RootId; N]) -> Result<RootId, RootedError> {
+        let result = cx.vm.create_embedding_record(true, self.names, &values, self.methods);
+        cx.completion(result)
+    }
+}
+
 impl<'a> NativeContext<'a> {
     /// Install a host's declared operations as ordinary own data properties.
     /// The target is a fresh record owned by the host, as during global setup.
