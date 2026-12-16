@@ -4,7 +4,7 @@
 use super::{Abstract, DecodeContext, Effect, ResidualProgram, Solution, Solved, closure};
 use crate::bytecode::{Operand, Register, unfold};
 use crate::staged::abstract_bindings::ParameterHome;
-use crate::staged::abstract_frame::Snapshot;
+use crate::staged::abstract_frame::{Slot, Snapshot};
 use crate::staged::{Allocation, CallOperation, Invocation, NumberOperation, Operation};
 use crate::vm::operations::{NumberArithmetic, binary_operator};
 
@@ -195,6 +195,16 @@ impl Scope<'_> {
         Some((dst, value))
     }
 
+    // A statically known closure carries no numeric term. Clear its
+    // destination so a previous occupant cannot become a later input.
+    fn binding(&self, frame: &Frame, dst: Register, slot: u16, value: Slot) -> Option<(Register, Option<Form>)> {
+        if value.integer_range().is_some() {
+            return Some((dst, Some(frame.cell(slot))));
+        }
+        closure(self.stage, value)?;
+        Some((dst, None))
+    }
+
     fn transfer(&self, frame: &Frame, op: Row, effect: Option<Effect>) -> Option<(Register, Option<Form>)> {
         Some(match (op, effect) {
             (Row::Move { destination, source }, None | Some(Effect::Alias(_))) => {
@@ -204,13 +214,7 @@ impl Scope<'_> {
                 Row::LoadCapture { destination, .. } | Row::LoadEnvLocal { destination, .. },
                 Some(Effect::Environment { slot, value, write: false }),
             ) => {
-                let form = if value.integer_range().is_some() {
-                    Some(frame.cell(slot))
-                } else {
-                    closure(self.stage, value)?;
-                    None
-                };
-                (destination, form)
+                self.binding(frame, destination, slot, value)?
             }
             (Row::Allocate { destination, allocation: Allocation::Closure { .. }, .. }, None) => (destination, None),
             _ => return None,
