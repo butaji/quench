@@ -182,9 +182,12 @@ impl EmbeddedModules {
         Some(&self.modules[source])
     }
 
+    /// `files` is sorted by the bytes of each path (`compiler::module_assets`), so a lookup
+    /// compares bytes. A path that is not UTF-8 is in no table.
     pub(crate) fn file(&self, path: &Path) -> Option<&EmbeddedModuleFile> {
+        let key = path.to_str()?;
         self.files
-            .binary_search_by(|file| Path::new(file.path).cmp(path))
+            .binary_search_by(|file| file.path.cmp(key))
             .ok()
             .map(|index| &self.files[index])
     }
@@ -316,7 +319,7 @@ impl crate::NodeHost {
         &mut self,
         path: &Path,
         _kind: SourceKind,
-    ) -> std::io::Result<Vec<u8>> {
+    ) -> std::io::Result<std::borrow::Cow<'static, [u8]>> {
         if let ModuleAssetState::Embedded {
             modules,
             missing_source,
@@ -325,7 +328,7 @@ impl crate::NodeHost {
         {
             return modules
                 .file(path)
-                .map(|file| file.bytes.to_vec())
+                .map(|file| std::borrow::Cow::Borrowed(file.bytes))
                 .ok_or_else(|| {
                     // A caught loader error cannot turn an incomplete frozen image
                     // into successful native execution. Retain only its first cause.
@@ -338,7 +341,7 @@ impl crate::NodeHost {
         }
         let bytes = std::fs::read(path)?;
         self.record_module_bytes(path, _kind, &bytes)?;
-        Ok(bytes)
+        Ok(std::borrow::Cow::Owned(bytes))
     }
 
     pub fn missing_frozen_source(&self) -> Option<&Path> {

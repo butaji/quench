@@ -1,13 +1,16 @@
 use super::*;
 
-/// The `files` entries: each module asset's bytes, which a non-UTF-8 file writes beside the catalog.
+/// The `files` entries, in the byte order of their paths (the order `EmbeddedModules::file`
+/// searches): each module asset's bytes, which a non-UTF-8 file writes beside the catalog.
 pub(super) fn write_file_assets(
     catalog: &mut fs::File,
     directory: &Path,
     assets: &ModuleAssets,
     pool: &SourcePool,
 ) -> Result<(), String> {
-    for (index, (path, file)) in assets.files.iter().enumerate() {
+    let mut files: Vec<_> = assets.files.iter().collect();
+    files.sort_by(|(a, _), (b, _)| a.as_os_str().cmp(b.as_os_str()));
+    for (index, (path, file)) in files.into_iter().enumerate() {
         let bytes = asset_bytes_reference(directory, index, file, pool)?;
         let prepared = prepared_reference(file, pool);
         writeln!(
