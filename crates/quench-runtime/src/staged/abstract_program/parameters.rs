@@ -51,8 +51,10 @@ impl Solution {
                 super::observers::discard(stage, program, &mut self);
                 super::method::fold(stage, program, set.context(entry), &mut self);
                 super::nested::fold(stage, program, &mut self);
-                super::scalarize::literals(stage, &mut self);
+                // A constructor can absorb a nested lookup only while the
+                // child read still names its receiver and field.
                 super::observers::discard_private(stage, program, set.context(entry), &mut self);
+                super::scalarize::literals(stage, &mut self);
                 super::receivers::unread_defaults(stage, program, &mut self);
             }
             place(stage, program, set.context(entry), &mut self);
