@@ -3,15 +3,14 @@
 use super::{Abstract, Atom, Body, Effect, ResidualProgram, Solution, Solved, tails, views};
 use crate::bytecode::{Op, Register, WideInstruction};
 use crate::staged::abstract_frame::{Access, Snapshot};
-use crate::staged::abstract_host::numbers::exact_number;
 use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::Site;
-use crate::Value;
+use super::Slot;
 
 pub(super) struct Initializer {
     site: Site,
     parent: Site,
-    fields: Vec<(Atom, Option<Value>)>,
+    fields: Vec<(Atom, Slot)>,
 }
 
 fn returns_receiver(program: &ResidualProgram, body: &Solved) -> bool {
@@ -19,15 +18,16 @@ fn returns_receiver(program: &ResidualProgram, body: &Solved) -> bool {
 }
 
 impl Initializer {
-    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<Self> {
+    pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &super::quiet::Quiet<'_>) -> Option<Self> {
         let f = program.function(body.source as usize);
         if !returns_receiver(program, body) || !f.kind.constructible() || f.kind.is_class_constructor()
         {
             return None;
         }
         let mut result: Option<Self> = None;
-        for (ins, row) in f.instructions().zip(&body.before) {
-            let row = row.as_ref()?;
+        for (pc, (ins, row)) in f.instructions().zip(&body.before).enumerate() {
+            let Some(row) = row else { continue };
+            if quiet.admits(pc, ins, row) { continue }
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
                 (Op::LoadConst | Op::Move, None) => {}
@@ -46,7 +46,7 @@ impl Initializer {
         if result.is_none() { *result = Some(Self::fresh(stage, site)?); }
         let record = result.as_mut()?;
         if record.site != site || !stage.data_field(site, atom) { return None }
-        record.fields.push((atom, exact_number(row.slots[reg.index()])));
+        record.fields.push((atom, row.slots[reg.index()]));
         Some(())
     }
 
@@ -62,19 +62,23 @@ impl Initializer {
         Some(Self { site, parent, fields: Vec::new() })
     }
 
+    pub(super) fn owns(&self, stage: &Abstract, source: u32, pc: usize) -> bool {
+        matches!(stage.sites[self.site as usize].0, Position::Construction(owner, at)
+            if (owner, at as usize) == (source, pc))
+    }
+
     #[cold]
     pub(super) fn read(
         &self, stage: &Abstract, source: u32, pc: usize, result: Register, read: &Snapshot,
-    ) -> Option<(Value, Site, Atom)> {
-        let Position::Construction(owner, at) = stage.sites[self.site as usize].0 else { return None };
+    ) -> Option<(Slot, Site, Atom)> {
         let Effect::Field { base, atom, access: Access::Read(..) } = read.effect? else { return None };
-        if (owner, at as usize) != (source, pc) || views::single(stage, base)? != self.site
+        if !self.owns(stage, source, pc) || views::single(stage, base)? != self.site
             || views::single(stage, read.slots[result.index()])? != self.site
         {
             return None;
         }
         let (_, value) = self.fields.iter().rev().find(|(key, _)| *key == atom)?;
-        Some(((*value)?, self.parent, atom))
+        Some((*value, self.parent, atom))
     }
 }
 

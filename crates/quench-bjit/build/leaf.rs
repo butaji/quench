@@ -1,41 +1,159 @@
-//! A numeric module with no outgoing file edges contributes only its path
-//! to discovery. The shard continues to bind every source token.
+//! Closed modules and independent items can omit their contents from dependency
+//! discovery. Every shard still binds its own normalized source.
+use crate::fnv::{FNV128_OFFSET_BASIS, fnv128_bytes};
 use proc_macro2::{TokenStream, TokenTree};
+use rustc_hash::FxHashMap;
 use std::{fs, path::Path};
 
-/// A successful proof depends only on the checker's rules and the exact
-/// bytes. A missing or torn record costs a recheck, never a cache hit.
-pub(super) fn certified(path: &Path, bytes: &[u8], digest: u128) -> bool {
-    let Some(out) = std::env::var_os("OUT_DIR") else {
-        return closed(bytes);
-    };
-    let record = Path::new(&out)
-        .join(path.file_name().unwrap())
-        .with_extension("closed");
-    const RULE: u128 =
-        crate::fnv::fnv128_bytes(crate::fnv::FNV128_OFFSET_BASIS, include_bytes!("leaf.rs"));
-    let key = (RULE ^ digest).to_le_bytes();
-    if fs::read(&record).is_ok_and(|saved| saved == key) {
-        return true;
-    }
-    if !closed(bytes) {
-        return false;
-    }
-    let _ = fs::write(record, key);
-    true
+const RECORD: &str = "stencil-leaves";
+const RULE: u128 = fnv128_bytes(FNV128_OFFSET_BASIS, include_bytes!("leaf.rs"));
+
+/// Only the numeric dispatcher gives a leaf a trusted macro in lexical scope.
+#[derive(Clone, Copy)]
+enum Scope {
+    Plain,
+    Numeric,
 }
 
-fn closed(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes)
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .is_some_and(local)
+impl Scope {
+    fn of(root: &Path, path: &Path) -> Option<Self> {
+        let local = path.strip_prefix(root).ok()?;
+        if local.extension()? != "rs"
+            || !local
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            return None;
+        }
+        Some(if crate::Family::numeric_leaf(path) {
+            Self::Numeric
+        } else {
+            Self::Plain
+        })
+    }
+}
+
+/// Each record proves one projection for an exact input under its rule.
+/// Keep only this build's inputs. Truncation costs at most a recheck.
+#[derive(Default)]
+pub(super) struct Proofs {
+    previous: FxHashMap<u128, u128>,
+    current: Vec<u8>,
+}
+
+impl Proofs {
+    pub(super) fn load(out: &Path) -> Self {
+        let bytes = fs::read(out.join(RECORD)).unwrap_or_default();
+        let (words, _) = bytes.as_chunks::<{ size_of::<u128>() }>();
+        let (records, _) = words.as_chunks::<2>();
+        let previous = records
+            .iter()
+            .map(|&[key, value]| (u128::from_le_bytes(key), u128::from_le_bytes(value)))
+            .collect();
+        Self {
+            previous,
+            current: Vec::with_capacity(bytes.len()),
+        }
+    }
+
+    pub(super) fn save(&self, out: &Path) {
+        let _ = crate::build_write::write_if_changed(&out.join(RECORD), &self.current);
+    }
+
+    pub(super) fn lookup(&self, key: u128) -> Option<u128> {
+        self.previous.get(&key).copied()
+    }
+
+    pub(super) fn record(&mut self, key: u128, value: u128) {
+        self.current.extend_from_slice(&key.to_le_bytes());
+        self.current.extend_from_slice(&value.to_le_bytes());
+    }
+
+    pub(super) fn dependency(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        bytes: &[u8],
+        digest: u128,
+    ) -> u128 {
+        let Some(scope) = Scope::of(root, path) else {
+            return digest;
+        };
+        let key = fnv128_bytes(RULE ^ digest, &[scope as u8]);
+        let value = self.lookup(key).unwrap_or_else(|| {
+            if closed(bytes, scope) {
+                0
+            } else {
+                residual(bytes).unwrap_or(digest)
+            }
+        });
+        self.record(key, value);
+        value
+    }
+}
+
+/// A module owner may mix dependency declarations with local computations.
+/// Keep the original tokens of every open item, including imports, attributes,
+/// macro definitions and invocations. Only erase proven local functions and
+/// constants. A parse failure always binds the complete source.
+fn residual(bytes: &[u8]) -> Option<u128> {
+    use syn::parse::Parser;
+    let text = std::str::from_utf8(bytes).ok()?;
+    // Only pay for an item parse in modules with inline rows and children.
+    if !text.contains("mod ") || !text.contains("#[inline") {
+        return None;
+    }
+    project.parse_str(text).ok()
+}
+
+fn project(input: syn::parse::ParseStream<'_>) -> syn::Result<u128> {
+    let mut hash = crate::fnv::Fnv128(RULE);
+    let start = input.cursor();
+    input.call(syn::Attribute::parse_inner)?;
+    hash.field(between(start, input.cursor()).to_string().as_bytes());
+    while !input.is_empty() {
+        let start = input.cursor();
+        let item = input.parse::<syn::Item>()?;
+        let tokens = between(start, input.cursor());
+        if matches!(item, syn::Item::Fn(_) | syn::Item::Const(_))
+            && local(tokens.clone(), Scope::Plain)
+        {
+            continue;
+        }
+        hash.field(tokens.to_string().as_bytes());
+    }
+    Ok(hash.0)
+}
+
+fn between<'a>(mut start: syn::buffer::Cursor<'a>, end: syn::buffer::Cursor<'a>) -> TokenStream {
+    let mut tokens = TokenStream::new();
+    while start != end {
+        let (token, next) = start.token_tree().unwrap();
+        tokens.extend([token]);
+        start = next;
+    }
+    tokens
+}
+
+fn closed(bytes: &[u8], scope: Scope) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    // These common open forms can only veto reuse. The token check remains
+    // authoritative for other spellings and nested syntax.
+    if ["#[derive", "#[path", "#[cfg", "macro_rules!"]
+        .iter()
+        .any(|s| text.contains(s))
+    {
+        return false;
+    }
+    text.parse().ok().is_some_and(|tokens| local(tokens, scope))
 }
 
 /// Reject modules, macro definitions and arbitrary expansion, even inside
 /// expressions. The lexically enclosing dispatch_static! only expands its
 /// arguments into const tests. Check its arguments recursively as well.
-fn local(stream: TokenStream) -> bool {
+fn local(stream: TokenStream, scope: Scope) -> bool {
     let mut tokens = stream.into_iter().peekable();
     let mut qualified = false;
     let mut dispatch = false;
@@ -56,11 +174,10 @@ fn local(stream: TokenStream) -> bool {
                     return false;
                 }
             }
-            TokenTree::Group(group) if !local(group.stream()) => return false,
+            TokenTree::Group(group) if !local(group.stream(), scope) => return false,
             _ => {}
         }
-        dispatch =
-            matches!((qualified, &token), (false, TokenTree::Ident(id)) if id == "dispatch_static");
+        dispatch = matches!((scope, qualified, &token), (Scope::Numeric, false, TokenTree::Ident(id)) if id == "dispatch_static");
         qualified = punct(&token, ':');
     }
     true
@@ -78,7 +195,9 @@ fn inert(stream: TokenStream) -> bool {
                 && matches!(tokens.next(), Some(TokenTree::Literal(_)))
                 && tokens.next().is_none()
         }
-        Some(TokenTree::Ident(id)) if id == "cold" || id == "inline" => local(tokens.collect()),
+        Some(TokenTree::Ident(id)) if id == "cold" || id == "inline" => {
+            local(tokens.collect(), Scope::Plain)
+        }
         _ => false,
     }
 }
@@ -96,9 +215,61 @@ fn expansion_and_external_modules_require_discovery() {
         "macro_rules! make { () => {} }",
         "fn broken(",
     ] {
-        assert!(!closed(source.as_bytes()), "{source}");
+        assert!(!closed(source.as_bytes(), Scope::Numeric), "{source}");
     }
     assert!(closed(
-        b"//! local\n#[inline(always)] fn f() { if D != X {} }"
+        b"//! local\n#[inline(always)] fn f() { if D != X {} }",
+        Scope::Plain
     ));
+}
+
+#[test]
+fn proofs_bind_the_source_and_lexical_scope() {
+    let out = std::env::temp_dir().join(format!("quench-proofs-{}", std::process::id()));
+    fs::create_dir_all(&out).unwrap();
+    let root = Path::new("stencils");
+    let math = root.join("numeric/math.rs");
+    let other = root.join("other.rs");
+    let body = b"fn f() { dispatch_static! { K, _ => a(), } }";
+    let hash = fnv128_bytes(FNV128_OFFSET_BASIS, body);
+    let mut proofs = Proofs::default();
+    assert_eq!(proofs.dependency(root, &math, body, hash), 0);
+    proofs.save(&out);
+    let mut loaded = Proofs::load(&out);
+    assert_eq!(loaded.dependency(root, &other, body, hash), hash);
+    assert_eq!(loaded.dependency(root, &math, body, hash), 0);
+    let edge = b"mod child;";
+    assert_ne!(
+        loaded.dependency(root, &math, edge, fnv128_bytes(FNV128_OFFSET_BASIS, edge)),
+        0
+    );
+    assert!(Scope::of(root, &root.join("../other.rs")).is_none());
+    assert!(Scope::of(root, &root.join("input.txt")).is_none());
+    fs::write(out.join(RECORD), b"torn").unwrap();
+    assert!(Proofs::load(&out).previous.is_empty());
+    fs::remove_file(out.join(RECORD)).unwrap();
+    fs::remove_dir(out).unwrap();
+}
+
+#[test]
+fn discovery_residual_binds_open_items_only() {
+    let shape = |body: &str| {
+        let source = format!("mod child; #[inline(always)] fn f() {{ {body} }}");
+        residual(source.as_bytes()).unwrap()
+    };
+    let initial = shape("let _ = 1;");
+    assert_eq!(initial, shape("let _ = 2;"));
+    assert_eq!(initial, shape("} const C: u8 = 3; fn g() {"));
+    for body in [
+        "mod nested;",
+        "include!(\"x.rs\");",
+        "#[cfg(test)] mod more;",
+        "} use x::y; fn g() {",
+        "} macro_rules! define { () => {} } fn g() {",
+        "} #[custom] fn g() {",
+    ] {
+        assert_ne!(initial, shape(body), "{body}");
+    }
+    assert_ne!(shape("include!(\"x.rs\");"), shape("include!(\"y.rs\");"));
+    assert!(residual(b"mod child; #[inline] fn f(").is_none());
 }

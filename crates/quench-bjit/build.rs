@@ -17,9 +17,7 @@ mod build_mode;
 mod build_write;
 #[path = "build/bytes.rs"]
 mod bytes;
-#[allow(dead_code)]
-#[path = "../quench-runtime/src/fnv.rs"]
-mod fnv;
+use quench_stencil_key::fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
@@ -34,6 +32,8 @@ mod call_rows;
 mod checks;
 #[path = "build/family.rs"]
 mod family;
+#[path = "build/selection.rs"]
+mod selection;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
 #[path = "build/catalog.rs"]
@@ -45,8 +45,6 @@ mod class;
 mod deps;
 #[path = "build/elf.rs"]
 mod elf;
-#[path = "build/ir_key.rs"]
-mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
 #[allow(dead_code, unused_macros)]
@@ -307,8 +305,9 @@ fn project_shards(
         rows.clear();
         for (unit, members) in part.body.iter().enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
+            let mut source = quench_stencil_key::RowSource(&mut rows);
             for member in *members {
-                member.body.emit(&mut rows);
+                member.body.emit(&mut source);
             }
             rows.push_str("}\n");
         }
@@ -321,7 +320,7 @@ fn project_shards(
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(&path, &cache::tokens(source.as_bytes()));
+            digest.field(&path, &quench_stencil_key::RowSource::tokens(source));
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
@@ -338,9 +337,10 @@ fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
     for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
         build_write::write_if_changed(&path, "").unwrap();
     }
-    let mut files = cache::Sources::new();
+    let mut files = cache::Sources::load(out);
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
+    files.save(out);
     let plans = project_shards(out, &parts, &inputs);
     (linked, plans)
 }
@@ -354,30 +354,27 @@ fn family_inputs(
 ) -> BTreeMap<Family, cache::Inputs> {
     use std::collections::BTreeSet;
     let mut discovered = BTreeMap::new();
+    let selection = selection::Selection::new(files);
     let mut inputs = BTreeMap::new();
     let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
-        let components = family.components();
-        for &part in &components {
-            discovered.entry(part).or_insert_with(|| {
-                Discovery::new(out, part, args)
-                    .sources(files)
-                    .unwrap_or_else(|| sources::watched(manifest_dir()))
-            });
-        }
-        let mut sources: BTreeSet<_> = components.iter().flat_map(|part| &discovered[part]).collect();
-        for (_, path) in family.inactive_leaves() {
-            sources.remove(&manifest_dir().join(SOURCE).with_file_name(path));
-        }
-        let mut digest = cache::Inputs::new();
-        for source in sources.into_iter().chain(dependencies) {
-            files.add(&mut digest, source);
-        }
-        inputs.insert(family, digest);
+        let group = Discovery::of(family);
+        let (prefix, tail) = discovered.entry(group).or_insert_with(|| {
+            let all = group.sources(out, args, files)
+                .unwrap_or_else(|| sources::watched(manifest_dir()));
+            let (common, tail) = selection.split(all);
+            (files.prefix(common), tail)
+        });
+        let sources = selection.project(family, tail);
+        let paths = sources.iter().copied().chain(dependencies);
+        inputs.insert(family, files.family(prefix, paths));
     }
-    watch(&discovered.into_values().flatten().collect());
+    let watched = discovered.into_values()
+        .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail))
+        .collect();
+    watch(&watched);
     inputs
 }
 

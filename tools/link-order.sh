@@ -144,12 +144,16 @@ done
 cargo build "${LAYOUT_HOST[@]}"
 host="$target/experiment/examples/primitive_probe"
 profile_embedding() {
-    local profile="$start/host-${1##*.}.out"
+    local profile="$start/$1-${2##*/}.out"
+    shift
     env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
         valgrind --tool=cachegrind --cache-sim=no --demangle=no --cachegrind-out-file="$profile" \
         "$host" "$@" >/dev/null 2>&1
 }
-layout_embedding profile_embedding
+profile_entry() { profile_embedding host "$@"; }
+profile_run() { profile_embedding run "$@"; }
+layout_embedding profile_entry profile_run
+"$symbols" "$host" "$work/host-run.order" --sets "$start"/run-*.out
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
@@ -188,6 +192,9 @@ host_last() { only "$1" "$work/host.names"; host_order "$1"; }
     # paths. Keep previously trained symbols that this build did not reach.
     host_order "$work/lua-run.names"
     cat "$work/lua-run.names" "$work/host.names"
+    # Additional embedding operations fill the next span. Their overlap
+    # with startup must not displace a function from its first-touch group.
+    unhash "$work/host-run.order"
     unhash "$work/hashed.order"
 } | awk '!seen[$0]++' >"$work/order"
 mv "$work/order" "$order"

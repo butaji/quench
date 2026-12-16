@@ -17,26 +17,24 @@ macro_rules! dependencies {
                 $(path.ends_with(concat!("stencils/", $path)))||+
             }
 
-            /// Discover the shared numeric root once with all its additive leaves.
-            pub(super) fn components(self) -> Vec<Self> {
-                let Self::Js(m) = self else { return vec![self] };
-                let mut parts = Vec::new();
-                if m.heap {
-                    parts.push(Self::heap());
-                }
-                if m.numeric {
-                    parts.push(Self::Js(Modules { heap: false, numeric: true, $($module: true,)+ }));
-                }
-                parts
+            pub(super) fn javascript() -> Self {
+                Self::Js(Modules { heap: true, numeric: true, $($module: true,)+ })
             }
 
-            /// Only the dispatcher's own module paths are conditional. Keep
-            /// every other input rustc found, including transitive dependencies.
-            pub(super) fn inactive_leaves(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-                [$(
-                    matches!(self, Self::Js(m) if m.numeric && !m.$module)
-                        .then_some(($label, $path)),
-                )+].into_iter().flatten()
+        }
+
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum Leaf { $($module,)+ }
+
+        impl Leaf {
+            pub(super) const ALL: &[(Self, &str, &str)] = &[
+                $((Self::$module, $label, $path),)+
+            ];
+
+            pub(super) fn enabled(self, family: Family) -> bool {
+                let Family::Js(m) = family else { return false };
+                match self { $(Self::$module => m.$module,)+ }
             }
         }
 
@@ -89,6 +87,21 @@ impl Family {
         })
     }
 
+    pub(super) fn machine_args() -> Vec<String> {
+        [Self::Fixed, Self::Call, Self::javascript()]
+            .into_iter()
+            .flat_map(Self::args)
+            .collect()
+    }
+
+    pub(super) fn numeric(self) -> bool {
+        matches!(self, Self::Js(m) if m.numeric)
+    }
+
+    pub(super) fn uses_heap(self) -> bool {
+        matches!(self, Self::Js(m) if m.heap)
+    }
+
     /// Pack all JS rows together to preserve codegen unit boundaries.
     pub(super) fn group(self) -> Self {
         match self {
@@ -134,8 +147,7 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
     let guard = Family::number(GUARD);
     let add = Family::number(ADD);
     let mixed = guard.join(add).join(Family::heap());
-    assert_eq!(mixed.components(), [Family::heap(), add.components()[0]]);
-    assert_eq!(add.components(), guard.components());
+    assert!(mixed.numeric() && mixed.uses_heap());
     assert_eq!(guard.join(Family::number(UNBOX)), guard);
     assert_eq!(mixed, Family::heap().join(add.join(guard)));
     assert_eq!(mixed.name(), "numeric_heap_arith_guard");
@@ -153,22 +165,25 @@ fn discovery_projects_every_module_selection() {
         selections.extend(joined);
     }
     for family in selections {
-        let parts = family.components();
-        let union = parts.iter().copied().reduce(Family::join).unwrap();
+        let union = Family::javascript();
         assert_eq!(family.join(union), union);
-        assert_eq!(union.inactive_leaves().count(), 0);
-        let excluded: BTreeSet<_> = family.inactive_leaves().collect();
-        assert_eq!(family.args().len() + 2 * excluded.len(), union.args().len());
+        let excluded: BTreeSet<_> = Leaf::ALL
+            .iter()
+            .filter(|(leaf, _, _)| !leaf.enabled(family))
+            .map(|&(_, name, path)| (name, path))
+            .collect();
+        let missing = union
+            .args()
+            .into_iter()
+            .filter(|arg| !family.args().contains(arg))
+            .count();
+        if family.numeric() {
+            assert_eq!(missing, excluded.len() + usize::from(!family.uses_heap()));
+        }
         for (name, _) in excluded {
             let flag = format!("stencil_family=\"{name}\"");
             assert!(union.args().contains(&flag));
             assert!(!family.args().contains(&flag));
         }
-        for part in parts {
-            assert_eq!(part.components(), [part]);
-        }
-    }
-    for other in [Family::Fixed, Family::Call, Family::Regexp, Family::Wasm] {
-        assert_eq!(other.components(), [other]);
     }
 }

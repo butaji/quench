@@ -206,6 +206,13 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<(S::Word, Self::Fact)> {
         None
     }
+    /// The int32 interval at this use, independent of the operand's home.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    fn integer_input(&mut self, _operand: Operand) -> Option<crate::typed_ir::IntRange> {
+        None
+    }
+
     /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
     /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.
     #[cfg(not(stencil_build))]

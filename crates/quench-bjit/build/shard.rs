@@ -26,7 +26,7 @@ pub(super) struct Shard {
 
 impl Shard {
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
-    /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
+    /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
     pub(super) fn key(&self, shard: usize) -> String {
         let key = self
@@ -55,7 +55,7 @@ impl Shard {
         cache::object_key(
             &rustc(),
             &self.args,
-            &ir_key::closure(&text, bytes::is_row_name),
+            &quench_stencil_key::closure(&text),
         )
     }
 

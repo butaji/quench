@@ -16,11 +16,14 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", "vector_own")
+VECTORS = ("vector_own", "vector_storage", "vector_empty", "vector_assign")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem == "vector_own":
+    if stem == "vector_assign":
+        return [(args, f"{10 * int(count)}\n") for args, count in cases("vector_storage", full)]
+    if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
         # Each fresh receiver contributes (n-i)+(n+i) on three calls.
@@ -56,9 +59,9 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
+    if source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
-        if source.stem == "vector_own":
+        if source.stem in VECTORS:
             if reachable_edges(report):
                 raise RuntimeError((source, "unexpected residual constructor call"))
         else:
@@ -103,7 +106,7 @@ def short_source(work, stem, lang):
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
     text = source.read_text()
-    if stem in ("nested", "vector_own"):
+    if stem in ("nested", *VECTORS):
         text = text.replace("18000", "18")
     else:
         text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")
@@ -186,25 +189,41 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
-def verify_vector_own(q, work, images):
+def verify_vector(q, work, images, stem):
     """Vary the accumulator register, sign and own value independently of the timed source."""
     for lang, local in (("js", "let"), ("lua", "local")):
         if lang not in images:
             continue
-        name = f"vector_own.{lang}"
+        name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
-        for case, own, seed in (("shift", 1, 0), ("zero", 0, 31), ("positive", 7, 13), ("negative", -3, 15)):
-            directory = work / f"vector-{lang}-{case}"
+        values = [("shift", 1, 0), ("positive", 7, 13)]
+        if stem == "vector_assign":
+            values = [("shift", 1, 13), ("double", 2, 31)]
+        if stem == "vector_empty":
+            values = [("shift", 1, 13), ("present", 0, 31)]
+        if stem == "vector_own":
+            values.extend([("zero", 0, 31), ("negative", -3, 15)])
+        for case, own, seed in values:
+            directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            text = source.replace("first_idx = 1", f"first_idx = {own}")
+            if stem == "vector_assign":
+                text = source.replace("(10)", f"({10 * own})")
+            elif stem == "vector_empty":
+                missing = "undefined" if lang == "js" else "nil"
+                text = source.replace(f"storage = {missing}", "storage = 7") if not own else source
+            elif stem == "vector_storage":
+                ctor = "new Vector" if lang == "js" else "Vector.new"
+                text = source.replace(f"{ctor}(1)", f"{ctor}({own})")
+            else:
+                text = source.replace("first_idx = 1", f"first_idx = {own}")
             text = text.replace(f"{local} total = 0", f"{padding}{local} total = {seed}")
             (directory / name).write_text(text)
             image = directory / "vector"
-            seconds, reason = build(q, "vector_own", lang, image, directory)
+            seconds, reason = build(q, stem, lang, image, directory)
             if seconds is None:
                 raise RuntimeError((image, reason))
-            for args, count in cases("vector_own"):
+            for args, count in cases(stem):
                 checked([image, *args], f"{seed + own * int(count)}\n")
 
 
@@ -240,8 +259,8 @@ def verify(q, stem, images, work, full, modes):
         verify_xor_remainders(q, work, images)
     if stem == "nested":
         verify_nested(q, work, images)
-    if stem == "vector_own":
-        verify_vector_own(q, work, images)
+    if stem in VECTORS:
+        verify_vector(q, work, images, stem)
     if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)
     return failures

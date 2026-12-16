@@ -497,3 +497,77 @@ fn one_integer_cell_requires_a_reaching_store_and_a_unique_key() {
 
 #[path = "projected_calls/forwarding.rs"]
 mod forwarding;
+
+#[test]
+fn nested_record_reads_preserve_mutations_and_effects() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_storage.lua");
+    for (change, replacement, retained) in [
+        ("Vector.new(1)", "Vector.new(7)", false),
+        ("t.n = n", "print(n) t.n = n", true),
+        ("t.n = n", "error(n) t.n = n", true),
+        ("total = total", "a.storage.n = 3 total = total", true),
+        ("total = total", "print(a.storage == a) total = total", true),
+    ] {
+        let source = lua.replace(change, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = root.before.iter().flatten().any(|r| matches!(r.effect, Some(Effect::Direct(_))));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
+
+#[test]
+fn nil_initializer_requires_a_terminal_miss() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_empty.lua");
+    for (prototype, retained) in [
+        ("{first_idx = 79}", false),
+        ("{storage = 7}", true),
+        ("{storage = function() end}", true),
+    ] {
+        let source = lua.replace("{first_idx = 79}", prototype);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+    }
+}
+
+#[test]
+fn guarded_counted_sum_includes_skipped_steps() {
+    for (seed, op, bounded) in [(3, "+", true), (3, "-", true), (2147483646, "+", false)] {
+        let source = format!(
+            "local total={seed}
+             local n=arg[1] and 18000 or 0
+             for i=1,n do if i>4 then total=total {op} 1 end end
+             print(total)"
+        );
+        let bodies = project(&source);
+        let output = effects(bodies[0].as_ref().unwrap()).any(|r| matches!(r, Effect::Line));
+        assert_eq!(output, bounded, "{source}");
+    }
+}
+
+#[test]
+fn assignment_keeps_observable_builders_and_aliases() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_assign.lua");
+    for (needle, replacement, retained, expected) in [
+        ("alloc_array(10)", "alloc_array(20)", false, Some(20)),
+        ("t.n = n", "print(n) t.n = n", true, None),
+        ("t.n = n", "error(n) t.n = n", true, None),
+        ("__index = Vector", "__index = Vector, __newindex = function(t,k,v) print(17) end", true, None),
+        ("total = total", "local alias = v alias.storage = nil total = total", true, None),
+        ("total = total", "local alias = v alias.storage = {n=11} total = total", true, None),
+        ("total = total", "v = {storage = {n=5}} total = total", true, Some(5)),
+        ("total = total", "print(v.storage == v) total = total", true, None),
+        ("total = total", "v.storage.n = 7 total = total", true, None),
+    ] {
+        let source = lua.replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+        let folded = |value| effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(value)));
+        if let Some(value) = expected { assert!(folded(value), "{source}"); }
+        if needle == "total = total" { assert!(!folded(10), "{source}"); }
+    }
+}

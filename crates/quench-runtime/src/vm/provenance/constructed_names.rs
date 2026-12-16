@@ -10,43 +10,27 @@ impl Vm {
         constructor: Value,
         new_target_is_base: bool,
     ) -> ShapeId {
-        let entry = ConstructedShape {
-            shape,
-            constructor,
-            new_target_is_base,
-            constructed: shape,
-        };
-        let index = entry.cache_index();
-        let cached = self.call.constructed_shapes[index];
-        if cached.same_construction(&entry) {
-            return cached.constructed;
+        let key = Construction { shape, constructor, new_target_is_base };
+        let index = key.cache_index();
+        if let Some((cached, constructed)) = self.call.constructed_shapes[index]
+            && cached == key
+        {
+            return constructed;
         }
-        let constructed = self.derive_constructed_shape(shape, constructor, new_target_is_base);
-        self.call.constructed_shapes[index] = ConstructedShape {
-            constructed,
-            ..entry
-        };
-        constructed
-    }
-
-    fn derive_constructed_shape(
-        &mut self,
-        shape: ShapeId,
-        constructor: Value,
-        new_target_is_base: bool,
-    ) -> ShapeId {
         if self.original_function_name(constructor).is_none()
             || shape_names(&self.shapes, shape).1 == Some((constructor, new_target_is_base))
         {
             return shape;
         }
-        self.append_cached_shape_transition(
+        let constructed = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Constructed {
                 constructor,
                 new_target_is_base,
             },
-        )
+        );
+        self.call.constructed_shapes[index] = Some((key, constructed));
+        constructed
     }
 
     /// The shape a construction by `constructor` gives an empty object of `shape` before its body

@@ -127,9 +127,14 @@ fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
 }
 
 /// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:
-/// the Ir the trips save exceed the entry's cost.
-pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
-    repays_entry(&tiers.priors.costs, Unit::region(span, Runs::measured(trip)), Depth::Zero, REGION_DEPTH)
+/// the savings must also cover the dynamic field probes left in the residual loop.
+pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64, probes: u64) -> bool {
+    use quench_rows::cost::{CostKind, entry_saving};
+    let costs = &tiers.priors.costs;
+    let trips = Runs::measured(trip);
+    let unit = Unit::region(span, trips);
+    entry_saving(costs, unit, Depth::Zero, REGION_DEPTH)
+        .is_some_and(|net| net > costs.ir(CostKind::ProbeRead) * trips.scaled(probes))
 }
 
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region

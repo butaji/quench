@@ -8,7 +8,7 @@ use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::{
-    ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
+    ArithFrame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
     NumericFrame, NumericStage, NumericUpdate, Stage,
 };
 use crate::typed_ir::Type;
@@ -20,19 +20,45 @@ enum NumericInput {
 }
 
 impl<F> GuidedFrame<'_, F> {
-    fn numeric_input<S: Stage>(&self, operand: Operand) -> Option<NumericInput>
+    fn immediate<S: Stage>(&mut self, operand: Operand) -> Option<(AbstractValue, Type)>
     where
-        F: Frame<S>,
+        F: ArithFrame<S>,
     {
-        let register = operand.register_index()?;
-        let ty = self.inner.register_type(register)?;
-        // The lazy AOT slot provider can query the same facts cell as Guided::abstract_op.
+        let value = self.inner.constant_operand(operand)?;
+        Some(super::constant_word(super::Constant::untyped(value)))
+    }
+
+    fn numeric_input<S: Stage>(&mut self, operand: Operand) -> Option<NumericInput>
+    where
+        F: ArithFrame<S>,
+    {
+        // Recover a pooled immediate through the same decoder as the
+        // abstract frame. A register instead carries its entry proof.
+        let (value, ty) = if let Some(register) = operand.register_index() {
+            let ty = self.inner.register_type(register)?;
+            (self.slot_value(register), ty)
+        } else {
+            self.immediate::<S>(operand)?
+        };
         if ty.is_int32() {
-            Some(NumericInput::Int32(self.slot_value(register)))
+            Some(NumericInput::Int32(value))
         } else if ty.is_subtype(Type::NUMBER) {
-            Some(NumericInput::Number(self.slot_value(register)))
+            Some(NumericInput::Number(value))
         } else {
             None
+        }
+    }
+
+    fn integer_value<S: Stage>(&mut self, operand: Operand) -> AbstractValue
+    where
+        F: ArithFrame<S>,
+    {
+        if let Some(register) = operand.register_index() {
+            return self.slot_value(register);
+        }
+        match self.numeric_input::<S>(operand) {
+            Some(NumericInput::Int32(value)) => value,
+            _ => AbstractValue::TOP,
         }
     }
 }
@@ -132,9 +158,17 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     // A register can have several homes over its lifetime. Its fitted slots
     // here can still prove exact arithmetic for this particular use.
     #[cfg(not(stencil_build))]
+    fn integer_input(&mut self, operand: Operand) -> Option<crate::typed_ir::IntRange> {
+        let ty = match operand.register_index() {
+            Some(reg) => self.slot(reg).ty,
+            None => self.immediate::<S>(operand)?.1,
+        };
+        ty.int_range()
+    }
+
+    #[cfg(not(stencil_build))]
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        let exact = decoded.exact_from(|operand| Some(self.slot(operand.register_index()?)));
-        self.inner.number_by_facts(exact)
+        self.inner.number_by_facts(decoded)
     }
 
     fn int_operand(
@@ -144,7 +178,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         miss: S::Miss,
     ) -> Option<IntOf<Guided<S>>> {
         let int = self.inner.int_operand(stage.inner(), operand, miss)?;
-        Some(int_pair::<S>(int, self.operand_value(operand)))
+        Some(int_pair::<S>(int, self.integer_value::<S>(operand)))
     }
     fn number_operand(
         &mut self,
@@ -162,7 +196,7 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     }
     fn held_int(&mut self, stage: &mut Guided<S>, operand: Operand) -> Option<IntOf<Guided<S>>> {
         let int = self.inner.held_int(stage.inner(), operand)?;
-        Some(int_pair::<S>(int, self.operand_value(operand)))
+        Some(int_pair::<S>(int, self.integer_value::<S>(operand)))
     }
     fn prove_number(
         &mut self,

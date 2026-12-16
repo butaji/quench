@@ -2,6 +2,7 @@
 //! and unchanged pages. Copying a page detaches only the registers it covers.
 
 use super::{Abstract, Effect, Register, Slot};
+use crate::compile::liveness::RegisterSet;
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
@@ -57,6 +58,49 @@ pub struct Registers {
 }
 
 impl super::AbstractFrame {
+    /// The pointwise join with `other`: the registers and receiver either path reaches.
+    pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
+        self.merge(stage, other, false, None)
+    }
+
+    /// A call entry can be recursive. Only backedges can cycle within a body.
+    /// Count actual growth on every edge, including forward edges.
+    pub(in crate::staged) fn join_round(
+        &mut self,
+        stage: &mut Abstract,
+        incoming: &Self,
+        cyclic: bool,
+        live: Option<&RegisterSet>,
+    ) -> bool {
+        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
+        let grew = self.merge(stage, incoming, widen, live);
+        self.rounds += u32::from(grew);
+        grew
+    }
+
+    fn merge(
+        &mut self,
+        stage: &mut Abstract,
+        other: &Self,
+        widen: bool,
+        live: Option<&RegisterSet>,
+    ) -> bool {
+        let mut grew = false;
+        if let Some(joined) = self.this.join_delta(stage, &other.this, false) {
+            self.this = joined;
+            grew = true;
+        }
+        // A binding is stored on every path here only where it is on each joined one.
+        grew |= crate::staged::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
+        if self.present.is_some() && self.present != other.present {
+            self.present = None;
+            grew = true;
+        }
+        grew |= self.copies.intersect(&other.copies);
+        grew |= self.slots.join(stage, &other.slots, widen, live);
+        grew
+    }
+
     /// An empty lattice accumulator. No path has supplied a value yet.
     pub fn new(registers: usize, this: Slot) -> Self {
         Self::with_slots(Registers::new(registers, Slot::UNSET), this)
@@ -119,7 +163,13 @@ impl Registers {
 
     /// Read through the shared directory until a fact grows. Once a page
     /// changes, join its remaining slots through a single exclusive borrow.
-    pub(super) fn join(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
+    fn join(
+        &mut self,
+        stage: &mut Abstract,
+        other: &Self,
+        widen: bool,
+        live: Option<&RegisterSet>,
+    ) -> bool {
         debug_assert_eq!(self.len, other.len);
         if Rc::ptr_eq(&self.pages, &other.pages) {
             return false;
@@ -130,15 +180,16 @@ impl Registers {
             if Rc::ptr_eq(old, incoming) {
                 continue;
             }
-            let first = old.iter().zip(incoming.iter()).enumerate().find_map(|(i, (a, b))| {
-                a.join_delta(stage, b, widen).map(|slot| (i, slot))
+            let mut offsets = live_offsets(live, index, incoming.len());
+            let first = offsets.find_map(|i| {
+                old[i].join_delta(stage, &incoming[i], widen).map(|slot| (i, slot))
             });
             if let Some((offset, slot)) = first {
                 let page = Rc::make_mut(&mut Rc::make_mut(&mut self.pages)[index]);
                 page[offset] = slot;
-                for (a, b) in page[offset + 1..].iter_mut().zip(&incoming[offset + 1..]) {
-                    if let Some(next) = a.join_delta(stage, b, widen) {
-                        *a = next;
+                for i in offsets {
+                    if let Some(next) = page[i].join_delta(stage, &incoming[i], widen) {
+                        page[i] = next;
                     }
                 }
                 changed = true;
@@ -146,6 +197,16 @@ impl Registers {
         }
         changed
     }
+}
+
+/// Each page fits in one mask word. An uncovered page remains wholly live.
+fn live_offsets(live: Option<&RegisterSet>, index: usize, len: usize) -> impl Iterator<Item = usize> {
+    const { assert!(PAGE.is_power_of_two() && PAGE < u64::BITS as usize) };
+    let start = index * PAGE;
+    let bits = live.filter(|_| start < RegisterSet::BITS as usize).map_or(u64::MAX, |set| {
+        set.word(start / u64::BITS as usize) >> (start % u64::BITS as usize)
+    });
+    crate::bitset::word_members(0, bits & ((1 << len) - 1))
 }
 
 impl Slot {

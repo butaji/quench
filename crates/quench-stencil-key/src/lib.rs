@@ -6,6 +6,23 @@
 
 use rustc_hash::FxHashMap;
 
+mod rows;
+mod source;
+pub use rows::RowSource;
+pub use source::tokens;
+
+#[path = "../../quench-runtime/src/fnv.rs"]
+pub mod fnv;
+
+/// A change to the token projection retires saved family folds.
+pub const TOKEN_RULE: u128 =
+    fnv::fnv128_bytes(fnv::FNV128_OFFSET_BASIS, include_bytes!("source.rs"));
+
+/// Row functions are the global functions that are not Rust-mangled helpers.
+pub fn is_row_name(name: &str) -> bool {
+    !name.starts_with("_R")
+}
+
 /// The unoptimized build script scans every mangled name at each use.
 /// Digits also form the numbers in attribute and metadata references.
 #[derive(Clone, Copy)]
@@ -220,16 +237,16 @@ impl<'a> Module<'a> {
     }
 }
 
-/// The definitions the rows (`is_row`) of the module `ll` reach through uses, by name, each written out
+/// The definitions the rows (`is_row_name`) of the module `ll` reach through uses, by name, each written out
 /// (`Module::expand`), as borrowed fragments. The key hashes their concatenation without copying the IR.
 /// Only the rows and their reachable definitions contribute to the key.
-pub fn closure(ll: &str, is_row: impl Fn(&str) -> bool) -> Vec<&str> {
+pub fn closure(ll: &str) -> Vec<&str> {
     let mut module = Module::read(ll);
     // The map contains only unreached definitions. Taking an entry claims
     // it once even when several paths reach it or the graph contains cycles.
     let mut reached: Vec<_> = module
         .items
-        .extract_if(|name, body| is_row(name) && body.starts_with("define "))
+        .extract_if(|name, body| is_row_name(name) && body.starts_with("define "))
         .collect();
     let mut next = 0;
     while let Some(&(_, body)) = reached.get(next) {
@@ -256,8 +273,6 @@ pub fn closure(ll: &str, is_row: impl Fn(&str) -> bool) -> Vec<&str> {
 mod tests {
     use super::*;
 
-    const ROW: fn(&str) -> bool = |name| !name.starts_with("_R");
-
     #[test]
     fn only_a_standalone_brace_ends_a_definition() {
         for newline in ["\n", "\r\n"] {
@@ -265,7 +280,7 @@ mod tests {
                 .replace('\n', newline);
             let ll = format!("{body}{newline}@unused = constant i8 0");
             assert_eq!(definition(&body), body);
-            assert_eq!(closure(&ll, ROW).concat(), format!("row\n{body}\n"));
+            assert_eq!(closure(&ll).concat(), format!("row\n{body}\n"));
         }
     }
 
@@ -273,7 +288,7 @@ mod tests {
     fn attribute_and_metadata_numbers_have_distinct_meanings() {
         let ll = "define void @row() #12 {\n  ret void, !x !12\n}\n\
                   attributes #12 = { nounwind }\n!12 = !{!13}\n!13 = !{!12}\n";
-        let text = closure(ll, ROW).concat();
+        let text = closure(ll).concat();
         assert!(text.contains("@row() #{{ nounwind }}"));
         assert!(text.contains("!x !{!{!{!{!^}}}}"));
     }
@@ -282,7 +297,7 @@ mod tests {
     fn mixed_references_preserve_unresolved_and_literal_markers() {
         let ll = "define void @row() #1 {\n  ret void, !x !2 ; a#1 b!2 #9 # ! λ\n}\n\
                   attributes #1 = { nounwind }\n!2 = !{i32 3}\n";
-        let text = closure(ll, ROW).concat();
+        let text = closure(ll).concat();
         assert!(text.contains("@row() #{{ nounwind }}"));
         assert!(text.contains("!x !{!{i32 3}} ; a#1 b!2 #9 # ! λ"));
     }
@@ -293,7 +308,7 @@ mod tests {
                   define void @_RNvCs1a_5crate4step() {\n  ret void\n}\n\
                   define void @_RNvCs1a_5crate8identity() {\n  ret void\n}\n\
                   attributes #0 = { nounwind }\n";
-        let text = closure(ll, ROW).concat();
+        let text = closure(ll).concat();
         assert!(
             text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}")
         );
@@ -305,7 +320,7 @@ mod tests {
         let ll = "define void @z() {\n  call void @_Rhelper()\n}\n\
                   define void @_Rhelper() {\n  call void @z()\n}\n\
                   define void @a() {\n  call void @_Rhelper()\n}\n";
-        let text = closure(ll, ROW).concat();
+        let text = closure(ll).concat();
         assert_eq!(text.matches("define void").count(), 3);
         assert!(text.starts_with("_Rhelper\n"));
         assert!(text.find("\na\n").unwrap() < text.find("\nz\n").unwrap());
@@ -314,7 +329,7 @@ mod tests {
     #[test]
     fn only_the_diagnostic_use_of_an_asm_location_is_ignored() {
         let ll = "define void @row() {\n  call void asm \"nop\", \"\"(), !srcloc !2\n  ret void\n}\n!2 = !{i64 123}\n";
-        let key = |s: &str| closure(s, ROW).concat();
+        let key = |s: &str| closure(s).concat();
         let moved = ll.replace("123", "456");
         assert_eq!(key(ll), key(&moved));
         assert_ne!(key(ll), key(&ll.replace("nop", "pause")));
@@ -326,8 +341,8 @@ mod tests {
     fn closure_does_not_depend_on_the_module_numbering() {
         let a = "define void @n_1() #0 {\n  ret void, !x !3\n}\nattributes #0 = { nounwind }\n!3 = !{!3, !4}\n!4 = !{i32 1}\n";
         let b = "define void @n_1() #7 {\n  ret void, !x !9\n}\nattributes #7 = { nounwind }\n!9 = !{!9, !1}\n!1 = !{i32 1}\n";
-        assert_eq!(closure(a, ROW), closure(b, ROW));
+        assert_eq!(closure(a), closure(b));
         let c = "define void @n_1() #7 {\n  ret void, !x !9\n}\nattributes #7 = { nounwind }\n!9 = !{!9, !1}\n!1 = !{i32 2}\n";
-        assert_ne!(closure(a, ROW), closure(c, ROW));
+        assert_ne!(closure(a), closure(c));
     }
 }

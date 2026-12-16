@@ -64,8 +64,11 @@ fn a_run_of_iterations_repays_its_entry_once_its_saving_exceeds_it() {
     // At the seeds one iteration of a 10-op span saves 20 x 10 = 200 Ir, and RegionEntry is 560 Ir:
     // two trips save 400 < 560, three save 600 > 560.
     let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    assert!(trip_repays_entry(tiers, 10, 3));
-    assert!(!trip_repays_entry(tiers, 10, 2));
+    assert!(trip_repays_entry(tiers, 10, 3, 0));
+    assert!(!trip_repays_entry(tiers, 10, 2, 0));
+    // One probe per trip costs 3 x 24 Ir, more than the 40 Ir left after entry.
+    assert!(!trip_repays_entry(tiers, 10, 3, 1));
+    assert!(trip_repays_entry(tiers, 10, 4, 1));
 }
 
 #[test]

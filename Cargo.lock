@@ -2414,6 +2414,13 @@ name = "quench-stack"
 version = "0.1.0"
 
 [[package]]
+name = "quench-stencil-key"
+version = "0.1.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "quench-stencils"
 version = "0.1.0"
 dependencies = [
@@ -2421,6 +2428,7 @@ dependencies = [
  "object",
  "proc-macro2",
  "quench-bjit",
+ "quench-stencil-key",
  "quote",
  "rustc-hash",
  "syn 2.0.119",

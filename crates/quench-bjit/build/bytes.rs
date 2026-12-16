@@ -15,8 +15,3 @@ pub struct ObjectRow<'data> {
     pub code: &'data [u8],
     pub relocs: Vec<ObjectReloc<'data>>,
 }
-
-/// Row functions are the global functions that are not Rust-mangled helpers.
-pub fn is_row_name(name: &str) -> bool {
-    !name.starts_with("_R")
-}

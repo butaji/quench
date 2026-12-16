@@ -1,12 +1,14 @@
-//! In a unit-stride counted loop with one additive write per iteration,
+//! In a unit-stride counted loop with at most one additive write per iteration,
 //! the previous sum lies in seed + completed_iterations * increment_range.
 //! The increment can be a call result. Its interval must cover every visit.
 use super::{AbstractFrame, Blocks, ControlEdge, DecodeContext, IntRange, NumberOperation, Operation, Register, Update, WideInstruction, decoded};
+use crate::bytecode::Operand;
 use crate::staged::abstract_frame::Slot;
 use crate::staged::counted_loop::{CountedLoop, LoopPhase};
 use crate::vm::operations::CheckedInt32Stage;
 
 // The compared latch ends with the additive update, increment and jump.
+const COUNTED_ROWS: usize = 2; // prep and visible counter, or update and step
 const LATCH_ROWS: usize = 3;
 const BACK_JUMP: usize = LATCH_ROWS - 1;
 
@@ -18,29 +20,33 @@ pub(super) struct Sum {
     /// A counted loop supplies a stride register. An increment row proves its own unit stride.
     stride: Option<Register>,
     total: Register,
-    delta: Register,
-    sign: i32,
+    delta: Operand,
+    factor: IntRange,
     seed: Option<IntRange>,
 }
 
 impl Sum {
+    #[cold]
     pub(super) fn discover(
-        blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, head: usize,
+        blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, latch: usize,
     ) -> Option<Self> {
-        let body = blocks.ranges[head].clone();
+        let body = blocks.ranges[latch].clone();
         let step = CountedLoop::decode(code[body.end - 1])?;
         let LoopPhase::Step { register } = step.phase else { return None };
-        if step.target as usize != body.start || body.len() < 2 || head < 2 { return None }
-        let prep = CountedLoop::decode(code[body.start.checked_sub(2)?])?;
+        let start = step.target as usize;
+        let head = *blocks.targets[latch].iter().find(|&&to| blocks.ranges[to].start == start)?;
+        if head < COUNTED_ROWS || start + COUNTED_ROWS > body.end { return None }
+        let prep = CountedLoop::decode(code[start.checked_sub(COUNTED_ROWS)?])?;
         if prep.phase != LoopPhase::Prep || prep.window != step.window || prep.target as usize != body.end {
             return None;
         }
-        let pc = body.end - 2;
+        let pc = body.end - COUNTED_ROWS;
         let counter = step.window.counter();
         let mut sum = Self::add(code, context, head, pc, counter)?;
         if sum.total == register || step.window.registers().contains(&sum.total) { return None }
         sum.stride = Some(step.window.step());
-        sum.isolated(blocks, code, step).then_some(sum)
+        if !sum.isolated(blocks, code, step) { return None }
+        sum.checked(blocks, code, latch)
     }
 
     fn add(
@@ -49,13 +55,13 @@ impl Sum {
         let Operation::Number(NumberOperation::Arithmetic(add)) =
             decoded((code[pc], &code[pc + 1..]), context, false, None)? else { return None };
         let total = add.left.register_index()?;
-        let delta = add.right.register_index()?;
-        if !add.operation.is_additive() || add.destination != total || total == register || total == delta {
+        let delta = add.right;
+        if !add.operation.is_additive() || add.destination != total || total == register || Some(total) == delta.register_index() {
             return None;
         }
         let sign = add.operation.apply(&mut CheckedInt32Stage, 0, 1)?;
         let counter = Update { register, step: 1, start: None };
-        Some(Self { head, pc, counter, stride: None, total, delta, sign, seed: None })
+        Some(Self { head, pc, counter, stride: None, total, delta, factor: IntRange::singleton(sign), seed: None })
     }
 
     /// A straight-line latch ending in an in-place increment and a jump.
@@ -66,7 +72,7 @@ impl Sum {
     ) -> Option<Self> {
         let body = blocks.ranges[latch].clone();
         let &[head] = blocks.targets[latch].as_slice() else { return None };
-        if head == 0 || head >= latch || body.len() < LATCH_ROWS || blocks.targets[head - 1] != [head] {
+        if head == 0 || head >= latch || body.len() < BACK_JUMP || body.end < blocks.ranges[head].start + LATCH_ROWS || blocks.targets[head - 1] != [head] {
             return None;
         }
         let pc = body.end - LATCH_ROWS;
@@ -75,7 +81,18 @@ impl Sum {
         let Operation::Number(NumberOperation::IncDec(step)) = row(pc + 1)? else { return None };
         if step.decrement || step.source != step.destination { return None }
         let sum = Self::add(code, context, head, pc, step.source)?;
-        sum.single_entry(blocks, code, latch).then_some(sum)
+        sum.checked(blocks, code, latch)
+    }
+
+    /// Single entry and forward internal edges bound each visit to one
+    /// update. A branch can skip an update preceding the latch. Include
+    /// zero in the per-iteration contribution even for negative steps.
+    fn checked(mut self, blocks: &Blocks, code: &[WideInstruction], latch: usize) -> Option<Self> {
+        if !self.single_entry(blocks, code, latch) { return None }
+        if self.pc < blocks.ranges[latch].start {
+            self.factor = self.factor.join(IntRange::singleton(0));
+        }
+        Some(self)
     }
 
     #[cold]
@@ -101,29 +118,23 @@ impl Sum {
             .all(|r| r != self.counter.register && r != self.total)
     }
 
+    #[cold]
     fn isolated(&self, blocks: &Blocks, code: &[WideInstruction], step: CountedLoop) -> bool {
         let entry = self.head - 1;
         let start = blocks.ranges[self.head].start;
-        if blocks.ranges[entry].len() != 1 || blocks.targets[entry] != [self.head]
-            || blocks.kinds[self.head].iter().any(|&kind| kind != ControlEdge::Normal)
-        {
+        if blocks.ranges[entry].len() != 1 || blocks.targets[entry] != [self.head] {
             return false;
         }
         for (from, targets) in blocks.targets.iter().enumerate() {
-            if targets.contains(&entry) && from != entry - 1
-                || targets.contains(&self.head) && from != entry && from != self.head
-            {
+            if targets.contains(&entry) && from != entry - 1 {
                 return false;
             }
         }
-        for (offset, ins) in code[start - 1..=self.pc].iter().enumerate() {
-            for reg in ins.written_registers() {
-                if step.window.registers().contains(&reg) || reg == self.total && start - 1 + offset != self.pc {
-                    return false;
-                }
-            }
-        }
-        true
+        // The visible-counter copy must not replace the seed. The shared
+        // entry proof checks every subsequent write up to the addition.
+        !code[start - 1].written_registers().any(|r| r == self.total)
+            && code[start - 1..=self.pc].iter().flat_map(|ins| ins.written_registers())
+                .all(|r| !step.window.registers().contains(&r))
     }
 
     fn observe(&mut self, frame: &AbstractFrame) -> Option<()> {
@@ -136,9 +147,9 @@ impl Sum {
 
     fn bound(&self, frame: &AbstractFrame) -> Option<IntRange> {
         let iterations = self.counter.iterations(frame.slot(self.counter.register).integer_range()?)?;
-        let delta = frame.slot(self.delta);
+        let delta = frame.operand_slot(self.delta)?;
         let range = if self.stride.is_some() { delta.ty.int_range()? } else { delta.integer_range()? };
-        let changes = range.multiply(IntRange::singleton(self.sign))?;
+        let changes = range.multiply(self.factor)?;
         let prior = self.seed?.checked_add(iterations.multiply(changes)?)?;
         (prior.fits_int32() && prior.checked_add(changes)?.fits_int32()).then_some(prior)
     }

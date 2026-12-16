@@ -18,6 +18,8 @@ pub use reduction::AlignedStart;
 mod limits;
 mod scalarize;
 mod forward;
+mod reaching;
+pub(super) use reaching::Reaching;
 mod payload;
 mod predicates;
 mod parameters;
@@ -26,6 +28,8 @@ mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
 mod observers;
+mod quiet;
+mod nested;
 mod receivers;
 mod worklist;
 pub(super) use readers::{Location, Readers};
@@ -225,7 +229,7 @@ impl Calls {
         }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => known.join_round(stage, &frame, true),
+            Some(known) => known.join_round(stage, &frame, true, None),
             slot => {
                 *slot = Some(frame);
                 true
