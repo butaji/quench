@@ -34,7 +34,7 @@ impl SharedNodeState {
         require_quiescent(
             self.modules
                 .sqlite
-                .get::<crate::modules::sqlite_shared_vm::State>()
+                .peek()
                 .is_none_or(crate::modules::sqlite_shared_vm::State::snapshot_quiescent),
             "open sqlite handles",
         )?;

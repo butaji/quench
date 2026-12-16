@@ -277,11 +277,12 @@ fn page_span(offset: usize, bytes: usize) -> (usize, usize) {
 
 /// The system page size, which every region and chunk is a multiple of.
 pub fn page_bytes() -> usize {
-    static PAGE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    // SAFETY: `sysconf` has no preconditions.
-    *PAGE.get_or_init(|| {
-        usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("page size")
-    })
+    static PAGE: quench_stack::lazy::SharedLazy<quench_stack::lazy::Compute<usize>> =
+        quench_stack::lazy::SharedLazy::computed(|| {
+            // SAFETY: `sysconf` has no preconditions.
+            usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("page size")
+        });
+    *PAGE.get(())
 }
 
 /// Makes `bytes` just written at `code` visible to instruction fetch on this core. Data and

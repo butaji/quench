@@ -18,6 +18,7 @@ quench-bjit = { path = "../quench-bjit" }
 # qcheck checks the same generator as library code, so rustc only needs
 # dependency metadata. Native builds run it on the host.
 [target.'cfg(not(quench_metadata))'.build-dependencies]
+quench-stack = { path = "../quench-stack" }
 quench-stencil-key.workspace = true
 rustc-hash.workspace = true
 proc-macro2.workspace = true

@@ -37,7 +37,7 @@ pub struct Subject {
     text: SubjectText,
     /// The units decoded for the backtracking matcher, by code unit and by code point
     /// (`unicode`), each decoded on first use.
-    decoded: [std::cell::OnceCell<Vec<Unit>>; 2],
+    decoded: [Lazy<DecodedUnits>; 2],
 }
 
 impl Subject {
@@ -104,14 +104,7 @@ impl Subject {
     }
 
     pub(super) fn decoded(&self, unicode: bool) -> &[Unit] {
-        self.decoded[usize::from(unicode)].get_or_init(|| match &self.text {
-            SubjectText::Ascii { .. } | SubjectText::Inline { .. } => {
-                let ascii = self.ascii().expect("ASCII text has bytes");
-                let units = ascii.iter().copied().map(u16::from).collect::<Vec<_>>();
-                units_from_utf16(&units, unicode)
-            }
-            SubjectText::Wide { units, .. } => units_from_utf16(units, unicode),
-        })
+        self.decoded[usize::from(unicode)].get((self, unicode))
     }
 
     /// The UTF-16 units of a subject that is not all ASCII.
@@ -191,6 +184,29 @@ fn surrogate_pair(input: &[u16], index: usize) -> Option<u32> {
         )
     } else {
         None
+    }
+}
+
+struct DecodedUnits;
+
+impl Block for DecodedUnits {
+    type Source = ();
+    type Ready = Vec<Unit>;
+    type Ctx<'c> = (&'c Subject, bool);
+    type Error = std::convert::Infallible;
+
+    fn materialize(
+        (): &(),
+        (subject, unicode): (&Subject, bool),
+    ) -> Result<Vec<Unit>, Self::Error> {
+        Ok(match &subject.text {
+            SubjectText::Ascii { .. } | SubjectText::Inline { .. } => {
+                let ascii = subject.ascii().expect("ASCII text has bytes");
+                let units = ascii.iter().copied().map(u16::from).collect::<Vec<_>>();
+                units_from_utf16(&units, unicode)
+            }
+            SubjectText::Wide { units, .. } => units_from_utf16(units, unicode),
+        })
     }
 }
 

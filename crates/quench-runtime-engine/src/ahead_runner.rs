@@ -96,7 +96,7 @@ fn ahead_lane_view(
         loops: Box::new([]), loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
-        tier: std::cell::OnceCell::new(),
+        tier: Default::default(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers,
         plain_backward_jump_sites: 0,

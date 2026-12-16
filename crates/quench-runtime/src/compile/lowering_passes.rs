@@ -17,7 +17,7 @@ pub(super) fn promote_plain_slots<'a>(
     frame_registers::drop_unread_self_binding(function, tables.superinstructions, atom_name);
     // Specialization renames operations without moving control, so the TDZ analyses of both
     // passes read one set of blocks.
-    let flow = crate::bytecode::initialization::FlowCell::new();
+    let flow = crate::bytecode::initialization::FlowCell::default();
     let plain_slots =
         Compiler::specialize_plain_local_operations(function, tables.superinstructions, &flow);
     frame_registers::promote(
