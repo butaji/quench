@@ -30,14 +30,14 @@ pub struct ActiveState {
 
 impl ActiveState {
     /// The state of a VM just made.
-    pub(super) fn new() -> Self {
+    pub(super) fn new(program: &ProgramState) -> Self {
         Self {
             call_roots: vec![],
             roots: vec![],
             prepared_roots: vec![],
             registers: std::ptr::null_mut(),
             pending_row: None,
-            context: std::ptr::null(),
+            context: &*program.idle_context,
             field_entries: std::ptr::null(),
             program: ProgramId::MAIN,
         }

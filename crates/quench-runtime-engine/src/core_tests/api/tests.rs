@@ -26,6 +26,29 @@ mod stack_limits;
 mod typed_arrays;
 
 #[test]
+fn typeof_names_follow_the_heap_across_replacement_and_restore() {
+    let source = r#"
+        const values = [undefined, null, false, 1, 1n, "", Symbol(), function() {}];
+        const names = values.map(value => typeof value).join(",");
+        if (names !== "undefined,object,boolean,number,bigint,string,symbol,function") {
+            throw new Error(names);
+        }
+    "#;
+    let program = Engine::specialize(source, "heap-names.js").unwrap();
+    let mut runtime = Runtime::new(TestHost::default());
+    runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+    runtime.execute(&program).unwrap();
+    let snapshot = runtime.build_snapshot(&program, |_, _| Ok(())).unwrap();
+    let mut restored = Runtime::new_restored(TestHost::default());
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    restored
+        .restore_snapshot(std::rc::Rc::new(snapshot), &program, |_, _| Ok(()))
+        .unwrap();
+    restored.execute_restored(&program).unwrap();
+}
+
+#[test]
 fn a_restored_runtime_adopts_the_process_tier_enrollment_again() {
     let program = Engine::specialize("1;", "restore-tier.js").unwrap();
     let mut builder = Runtime::new(TestHost::default());

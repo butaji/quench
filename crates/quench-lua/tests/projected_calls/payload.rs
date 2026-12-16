@@ -49,3 +49,42 @@ fn numeric_constructor_edges_preserve_product_bounds() {
     assert!(bounds.min >= 8 && bounds.min <= 9);
     assert_eq!(bounds.max, 2_000_008);
 }
+
+fn arithmetic_effect(expression: &str, inputs: &str) -> Option<Effect> {
+    let bodies = project(&format!(
+        "local function f(x,y) return {expression} end
+         local n=arg[1] and 29 or 7
+         print((f({inputs})))"
+    ));
+    bodies[1].as_ref()?.before[0].as_ref()?.effect
+}
+
+#[test]
+fn integer_identities_keep_the_varying_operand() {
+    for (expression, inputs, source) in [
+        ("x*y", "n,1", 0), ("x*y", "1,n", 1),
+        ("x+y", "n,0", 0), ("x+y", "0,n", 1),
+        ("x-y", "n,0", 0),
+    ] {
+        let effect = arithmetic_effect(expression, inputs);
+        assert!(matches!(effect, Some(Effect::Alias(reg)) if reg.index() == source),
+            "{expression} with {inputs} produced {effect:?}");
+    }
+}
+
+#[test]
+fn only_exact_integer_results_discharge_arithmetic() {
+    for (inputs, expected) in [("4,2", 8), ("n,0", 0)] {
+        let effect = arithmetic_effect("x*y", inputs);
+        assert!(matches!(effect, Some(Effect::Constant(v)) if v.as_int() == Some(expected)),
+            "{inputs} produced {effect:?}");
+    }
+    for (expression, inputs) in [
+        ("x-y", "0,n"), ("x*y", "n,2"), ("x*y", "n,1.5"),
+        ("x*y", "2147483647,2"), ("x/y", "n,1"),
+    ] {
+        let effect = arithmetic_effect(expression, inputs);
+        assert!(!matches!(effect, Some(Effect::Constant(_) | Effect::Alias(_))),
+            "{expression} with {inputs} produced {effect:?}");
+    }
+}

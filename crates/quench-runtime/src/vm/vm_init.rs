@@ -11,11 +11,7 @@ impl Vm {
     /// A VM that runs only code its image archived: it installs no JIT routes and no source
     /// routes, so a static executable links neither compiler.
     pub(crate) fn new_static<T: crate::Host>(host: T) -> Self {
-        Self::with_statics(
-            host,
-            crate::ExecutionInterrupt::default(),
-            crate::host::HostStatics::of::<T>(),
-        )
+        Self::new_static_with_builtins(host, &BuiltinTable::ALL)
     }
 
     /// `new_static` for an image that proved some intrinsic families unreachable: the realm
@@ -25,13 +21,12 @@ impl Vm {
         host: T,
         builtins: &'static super::BuiltinTable,
     ) -> Self {
-        let mut vm = Self::with_statics(
+        Self::with_statics(
             host,
             crate::ExecutionInterrupt::default(),
             crate::host::HostStatics::of::<T>(),
-        );
-        vm.builtins = builtins;
-        vm
+            builtins,
+        )
     }
 
     /// A VM only ever restored from a runtime saved at rest (`HostStatics::at_rest`).
@@ -40,6 +35,7 @@ impl Vm {
             host,
             crate::ExecutionInterrupt::default(),
             crate::host::HostStatics::at_rest::<T>(),
+            &BuiltinTable::ALL,
         )
     }
 
@@ -48,6 +44,7 @@ impl Vm {
             host,
             crate::ExecutionInterrupt::default(),
             crate::host::HostStatics::restored::<T>(),
+            &BuiltinTable::ALL,
         )
     }
 
@@ -55,6 +52,14 @@ impl Vm {
     pub(crate) fn new_with_execution_interrupt<T: crate::Host>(
         host: T,
         execution_interrupt: crate::ExecutionInterrupt,
+    ) -> Self {
+        Self::new_with_builtins(host, execution_interrupt, &BuiltinTable::ALL)
+    }
+
+    pub(crate) fn new_with_builtins<T: Host>(
+        host: T,
+        execution_interrupt: ExecutionInterrupt,
+        builtins: &'static BuiltinTable,
     ) -> Self {
         super::layer_hooks::enable_jit();
         super::layer_hooks::install_intl();
@@ -68,10 +73,20 @@ impl Vm {
             host,
             execution_interrupt,
             crate::host::HostStatics::of::<T>(),
+            builtins,
         )
     }
 
-    fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
+    fn with_statics<T: Host>(
+        host: T,
+        interrupt: ExecutionInterrupt,
+        statics: HostStatics,
+        builtins: &'static BuiltinTable,
+    ) -> Self {
+        let program = ProgramState::new();
+        let active = ActiveState::new(&program);
+        let mut heap = Heap::new();
+        let atom = AtomState::new(&mut heap);
         Self {
             native: NativeState::new(),
             job: JobState::new(),
@@ -79,9 +94,9 @@ impl Vm {
             execution: ExecutionState::new(interrupt, statics),
             profile: host.profile(),
             host: Box::new(host),
-            builtins: &BuiltinTable::ALL,
+            builtins,
             specialized: true,
-            heap: Heap::new(),
+            heap,
             realm: Realm::empty(),
             proto: Prototypes::UNSET,
             frames: vec![],
@@ -91,11 +106,11 @@ impl Vm {
             region_records: Default::default(),
             reuse: ReuseSlots::new(),
             specializations: Default::default(),
-            program: ProgramState::new(),
+            program,
             proof: RuntimeProofs::new(),
             lane_stack: Default::default(),
             lane: LaneState::new(),
-            active: ActiveState::new(),
+            active,
             scope: ScopeState::default(),
             startup_intrinsics: Default::default(),
             programs: ProgramStore::default(),
@@ -104,7 +119,7 @@ impl Vm {
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),
             private: PrivateState::default(),
-            atom: Self::empty_atoms(),
+            atom,
             atoms: hashbrown::HashTable::new(),
             regexp: RegExpState::default(),
             field: FieldSites::new(),
@@ -112,11 +127,12 @@ impl Vm {
             descriptors: FxHashMap::default(),
             eval: EvalState::default(),
         }
-        .initialized()
     }
+}
 
-    fn empty_atoms() -> AtomState {
-        AtomState {
+impl AtomState {
+    fn new(heap: &mut Heap) -> Self {
+        let mut atom = Self {
             name_memo: Default::default(),
             array_index: IndexAtoms::default(),
             sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
@@ -131,14 +147,8 @@ impl Vm {
             to_precision: builtins::NO_CACHED_ATOM,
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
-        }
-    }
-
-    /// What a VM needs once its fields exist: the idle context active and the `typeof` names
-    /// interned.
-    fn initialized(mut self) -> Self {
-        self.active.context = &*self.program.idle_context;
-        self.intern_typeof_names();
-        self
+        };
+        atom.intern_typeof_names(heap);
+        atom
     }
 }
