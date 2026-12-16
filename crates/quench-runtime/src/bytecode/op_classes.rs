@@ -9,7 +9,7 @@ macro_rules! trait_predicates {
     ($($(#[$attr:meta])* $vis:vis $method:ident => $column:ident),+ $(,)?) => {
         impl Op { $(
             $(#[$attr])*
-            $vis const fn $method(self) -> bool { self.traits().has(Traits::$column) }
+            #[inline] $vis const fn $method(self) -> bool { self.traits().has(Traits::$column) }
         )+ }
     };
 }

@@ -48,6 +48,7 @@ impl Vm {
 
     /// The VM's specializations (`Specializations`): its sites' registry and its quickened rows, which an edge
     /// borrows for one observation or install.
+    #[inline]
     pub fn specializations(&self) -> &std::cell::RefCell<super::specializations::Specializations> {
         &self.specializations
     }

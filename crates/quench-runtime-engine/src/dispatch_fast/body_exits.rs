@@ -22,7 +22,8 @@ pub(super) fn note_body_end_in_lane(
     exit: crate::compiled::LaneExit,
     left_new: impl FnOnce((Option<u32>, usize)),
 ) {
-    if own.note_lane_body_end(exit, false, left_new) {
+    // SAFETY: the context's code memo is read and moved on this thread, as at a run's end.
+    if own.note_lane_body_end(unsafe { crate::compiled::lane_words::code_memo(cx) }, exit, false, left_new) {
         unsafe { vm(cx) }
             .programs
             .tier_events()

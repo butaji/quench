@@ -116,7 +116,7 @@ impl Vm {
                 .get(
                     &self.shapes,
                     shape,
-                    ShapeTransitionKey::Add(key, DEFAULT_DATA_ATTRIBUTES),
+                    ShapeTransitionKey::Add(key, AddAttributes::data(DEFAULT_DATA_ATTRIBUTES)),
                 )
                 .is_some()
         {

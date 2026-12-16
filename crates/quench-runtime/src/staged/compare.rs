@@ -336,6 +336,7 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
     })
 }
 
+#[inline]
 pub(in crate::staged) const fn value_equality_operator(negated: bool) -> u32 {
     if negated {
         BINARY_OP_VALUE_NOT_EQUAL

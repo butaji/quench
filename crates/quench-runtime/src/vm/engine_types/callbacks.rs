@@ -240,10 +240,12 @@ impl Lattice for OperandKinds {
     /// No kind: a site that never declined its int32 handler.
     const BOTTOM: Self = Self::NONE;
 
+    #[inline]
     fn join(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
+    #[inline]
     fn meet(self, other: Self) -> Self {
         Self(self.0 & other.0)
     }

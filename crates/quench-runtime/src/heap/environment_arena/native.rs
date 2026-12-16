@@ -15,6 +15,7 @@ use crate::value::Value;
 ///
 /// # Safety
 /// `header` is a live storage's header (an arena run's or an in-place one), which no mutable borrow covers.
+#[inline]
 unsafe fn header_ref<'a>(header: *const usize) -> &'a EnvironmentRunHeader {
     // SAFETY: as the caller guarantees; a header's first words hold an `EnvironmentRunHeader`.
     unsafe { &*header.cast::<EnvironmentRunHeader>() }
