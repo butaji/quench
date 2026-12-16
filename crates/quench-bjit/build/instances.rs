@@ -102,11 +102,33 @@ impl Row {
     }
 }
 
+fn int_source(place: u8) -> bool {
+    library::holds_int(place) || place == library::IMM
+}
+
+/// The Int32 arm ignores arithmetic mode and exits on overflow and negative
+/// zero in both modes. With two int sources the guard always succeeds, and
+/// exact arithmetic on plain places cannot widen after an Int32 miss.
+fn number_residual(code: library::Code) -> library::Code {
+    use library::*;
+    let (kind, dst, a, b, spec) = code;
+    // Bitwise dispatch consumes no speculation flag.
+    if is_bitwise(kind) {
+        return (kind, dst, a, b, true);
+    }
+    let base = arithmetic_base(kind);
+    if base != kind && !any_double(dst, a, b) && (spec || (int_source(a) && int_source(b))) {
+        (base, dst, a, b, true)
+    } else {
+        code
+    }
+}
+
 /// Both equality modes on proven Numbers reduce to the same relation.
 fn heap_residual(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
-    let number = |p| holds_int(p) || p == IMM || (PINF..PLACE_CODE_COUNT).contains(&p);
+    let number = |p| int_source(p) || (PINF..PLACE_CODE_COUNT).contains(&p);
     let relation = match kind {
         STAGED_LOOSE_EQ | STAGED_STRICT_EQ => STAGED_RELVAL_EQ,
         STAGED_LOOSE_NE | STAGED_STRICT_NE => STAGED_RELVAL_NE,
@@ -196,15 +218,10 @@ impl Needs {
 }
 
 impl Node {
-    /// Project away facts the operation cannot observe. Bitwise dispatch
-    /// takes only the operation and destination, even for unsigned shifts.
     fn residual(self) -> Self {
         match self {
-            Self::Number((kind, dst, a, b, false)) if library::is_bitwise(kind) => {
-                Self::Number((kind, dst, a, b, true))
-            }
+            Self::Number(code) => Self::Number(number_residual(code)),
             Self::Heap(code) => Self::Heap(heap_residual(code)),
-            _ => self,
         }
     }
 
@@ -325,14 +342,21 @@ fn equality_residuals_are_closed_and_require_two_numbers() {
 }
 
 #[test]
-fn bitwise_dispatch_has_one_residual_per_operand_tuple() {
+fn number_residuals_are_closed_and_idempotent() {
     use library::*;
     let catalog: std::collections::BTreeSet<_> = library().into_iter().collect();
     for &code @ (kind, dst, a, b, spec) in &catalog {
-        let expected = (kind, dst, a, b, spec || is_bitwise(kind));
-        assert!(catalog.contains(&expected));
-        let target = Node::Number(code).residual();
-        assert_eq!(target, Node::Number(expected));
-        assert_eq!(target.residual(), target);
+        let target = number_residual(code);
+        assert!(catalog.contains(&target));
+        assert_eq!(number_residual(target), target);
+        if is_bitwise(kind) {
+            assert_eq!(target, (kind, dst, a, b, true));
+        } else if !matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL)
+            || (!spec && (matches!(a, MEM | CONST) || matches!(b, MEM | CONST)))
+        {
+            assert_eq!(target, code);
+        } else {
+            assert_eq!(target, (ADD + (kind - EXACT_ADD), dst, a, b, true));
+        }
     }
 }
