@@ -12,6 +12,7 @@ pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
 use super::concrete_projection::concrete_projection;
+use quench_facts::thrown::{Caught, Thrown};
 use super::value::{Kind, is_kind};
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -285,6 +286,20 @@ impl HostRow {
     pub fn ascii_line<T>(self, args: &[T], ascii: impl FnOnce(&T) -> bool) -> bool {
         matches!(self, Self::AsciiLine | Self::AsciiOrIntegerLine)
             && matches!(args, [text] if ascii(text))
+    }
+
+    /// The kinds a call of this operation throws out of itself, where the row does not resolve the call. A row
+    /// that coerces its arguments raises a Text error for an argument it cannot convert; `error` raises any value;
+    /// `assert` raises its message, which may be any value. A row that only moves or returns values throws nothing.
+    pub fn throws(self) -> Caught {
+        match self {
+            Self::Extremum(_) | Self::ExactUnary(_) => Caught::of(Thrown::Text),
+            Self::PackTrailingReturns | Self::AppendTrailing | Self::TakeFirstExtraReturn => Caught::NONE,
+            Self::ReturnMulti | Self::ReturnTrailing => Caught::NONE,
+            Self::Raise | Self::ReturnMultiIfFirstHolds => Caught::ALL,
+            Self::LiteralChunk | Self::SetDescriptor { .. } | Self::ParseNumber(_) => Caught::of(Thrown::Text),
+            Self::AsciiLine | Self::AsciiOrIntegerLine | Self::PlainText { .. } => Caught::of(Thrown::Text),
+        }
     }
 }
 
