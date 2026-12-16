@@ -324,7 +324,12 @@ def main():
     ap.add_argument("--trace-core", action="store_true",
                     help="trace paired JS/Lua primitives with the primitive_probe example instead of scoring")
     ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
+    ap.add_argument("--require-shared", metavar="SYMBOL",
+                    help="require one matching runtime symbol to scale in both current traces "
+                         "and both runtime costs to fall when --before-probe is provided")
     a = ap.parse_args()
+    if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
+        ap.error("--require-shared needs --trace-core and a nonempty runtime symbol")
     if a.before_probe and not a.trace_core:
         ap.error("--before-probe requires --trace-core")
     if a.extra and a.quench_mode == "default":
@@ -342,7 +347,7 @@ def main():
         names = a.benches.split(",") if a.benches else list(PRIMITIVES)
         if set(names) - PRIMITIVES.keys():
             ap.error("unknown primitive")
-        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe)
+        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe, a.require_shared)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
