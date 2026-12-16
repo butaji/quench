@@ -384,9 +384,9 @@ impl<'a> Proofs<'a> {
         if function.rest && !function.rest_view() {
             return Err("a rest array requiring an activation".into());
         }
-        let homes = unfold::parameter_homes(function);
+        let mut homes = unfold::parameter_homes(function);
         if homes.len() != usize::from(function.params) {
-            self.check_environment_parameters(function, source, &homes)?;
+            self.check_environment_parameters(function, source, &mut homes)?;
         }
         Ok(homes)
     }
@@ -399,12 +399,20 @@ impl<'a> Proofs<'a> {
         &self,
         function: &Function,
         source: u32,
-        homes: &[(u16, Register)],
+        homes: &mut Vec<(u16, Register)>,
     ) -> Result<(), String> {
         for parameter in 0..function.params {
             if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok()
                 || self.stage.parameter_constant(source, parameter).is_some()
             {
+                continue;
+            }
+            use super::abstract_bindings::ParameterHome;
+            if let Some(home) = self.stage.bindings().homes.get(&(source, parameter)) {
+                if let ParameterHome::Register(register) = *home {
+                    let at = homes.partition_point(|&(p, _)| p < parameter);
+                    homes.insert(at, (parameter, register));
+                }
                 continue;
             }
             let value = self

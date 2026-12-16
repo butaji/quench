@@ -98,6 +98,7 @@ pub struct Bindings {
     defaults: HashMap<Binding, u32>,
     /// Dense storage identities, shared by a local and every capture of it.
     addresses: HashMap<Binding, u16>,
+    pub(super) homes: HashMap<(u32, u16), ParameterHome>,
     rounds: crate::dataflow::Widening<Binding>,
     /// The functions the solve enters once, while no call enters them again: their environments'
     /// slots are one instance each, as a script's globals are. One per file of a module solve.
@@ -331,15 +332,7 @@ impl AbstractFrame {
         if !stage.single(binding) && !stage.allocated_once(owner, 0) {
             return;
         }
-        let addresses = &mut stage.bindings_mut().addresses;
-        let next = addresses.len();
-        let slot = match addresses.entry(binding) {
-            std::collections::hash_map::Entry::Occupied(cell) => *cell.get(),
-            std::collections::hash_map::Entry::Vacant(cell) => {
-                let Ok(index) = u16::try_from(next) else { return };
-                *cell.insert(index)
-            }
-        };
+        let Some(slot) = stage.binding_address(binding) else { return };
         self.effect = Some(Effect::Environment { slot, value, write });
     }
 
@@ -442,4 +435,26 @@ pub(super) fn read_capture(
     (depth, slot): (u16, u16),
 ) -> Option<(AbstractValue, Type)> {
     frame.capture(stage, depth, slot).and_then(answer)
+}
+
+/// A residual argument travels in a register or in a unique binding cell.
+#[derive(Clone, Copy)]
+pub(super) enum ParameterHome {
+    Register(Register),
+    Cell,
+}
+
+impl Abstract {
+    pub(super) fn binding_address(&mut self, binding: Binding) -> Option<u16> {
+        let addresses = &mut self.bindings_mut().addresses;
+        let next = addresses.len();
+        match addresses.entry(binding) {
+            std::collections::hash_map::Entry::Occupied(cell) => Some(*cell.get()),
+            std::collections::hash_map::Entry::Vacant(cell) => Some(*cell.insert(next.try_into().ok()?)),
+        }
+    }
+
+    pub(super) fn capture_owner(&self, source: u32, depth: u16) -> Option<u32> {
+        self.bindings().scopes.capture(source, depth).map(|atom| atom.raw())
+    }
 }
