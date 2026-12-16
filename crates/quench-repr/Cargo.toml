@@ -1,0 +1,15 @@
+[package]
+name = "quench-repr"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "New core: repr as a fact"
+
+[lib]
+doctest = false
+
+[dependencies]
+quench-stack = { path = "../quench-stack" }
+
+[lints]
+workspace = true
