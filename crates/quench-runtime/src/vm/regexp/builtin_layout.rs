@@ -234,7 +234,6 @@ impl Vm {
         let RuntimeAtoms {
             regexp_exec: exec,
             regexp_flags: flags_atom,
-            regexp_flag_accessors,
             ..
         } = self.atom.runtime;
         if self
@@ -251,7 +250,7 @@ impl Vm {
                 Native::RegExpFlags,
                 true,
             )
-            || !self.regexp_flag_accessors_builtin(receiver, prototype, regexp_flag_accessors)
+            || !self.regexp_flag_accessors_builtin(receiver, prototype)
         {
             return None;
         }
@@ -265,8 +264,16 @@ impl Vm {
         &mut self,
         receiver: Value,
         prototype: Value,
-        accessors: impl IntoIterator<Item = Atom>,
     ) -> bool {
+        // This proof consumes the complete flag family in canonical order.
+        let accessors = match self.atom.runtime.regexp_flag_accessors {
+            Some(atoms) => atoms,
+            None => {
+                let atoms = std::array::from_fn(|i| self.intern_atom(REGEXP_FLAG_ACCESSORS[i].0));
+                self.atom.runtime.regexp_flag_accessors = Some(atoms);
+                atoms
+            }
+        };
         REGEXP_FLAG_ACCESSORS
             .iter()
             .zip(accessors)

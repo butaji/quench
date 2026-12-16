@@ -221,10 +221,6 @@ macro_rules! lane_arith_frame {
                 Float64::checked(self.read_value(register), &FactEdge::at(EdgeEvent::Miss))
             }
 
-            #[cfg_attr(not(quench_unoptimized), inline(always))]
-            fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
-                Value::integer(word as u32 as i32).to_bits()
-            }
 
             #[inline]
             fn miss(&self) {}
