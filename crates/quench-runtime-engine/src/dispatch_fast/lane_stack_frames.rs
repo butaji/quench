@@ -217,11 +217,10 @@ impl LaneStack {
         }
         let mut sites = self.call_sites.borrow_mut();
         let site = sites.entry(address).or_default();
-        if !site.contains(&target) {
-            if site.len() == crate::compiled::tier_policy::POLYMORPHISM {
-                site.remove(0);
-                self.forget_noted();
-            }
+        // A site past `POLYMORPHISM` callees is megamorphic, a fact that holds from then on: its record keeps the
+        // callees it has, and a new one changes nothing (evicting would churn the record and every noted memo on each
+        // call of a site that alternates more callees than it holds).
+        if !site.contains(&target) && site.len() < crate::compiled::tier_policy::POLYMORPHISM {
             site.push(target);
         }
         noted.set(Some((address, target)));
