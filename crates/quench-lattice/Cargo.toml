@@ -1,0 +1,15 @@
+[package]
+name = "quench-lattice"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The new core's fact lattice: what is known about a value (type, representation, lifetime) and why (edge proof, declared type, observed assumption with its dependencies)"
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+quench-machine = { path = "../quench-machine" }
