@@ -48,12 +48,22 @@ pub fn lower<S: Sink, E>(
     edges: Edges,
     body: impl FnOnce(&mut Clif<'_, S>, &[Value]) -> Result<(), E>,
 ) -> Result<Vec<u32>, E> {
+    let ir_sig = ir_signature(signature, isa.default_call_conv(), isa.pointer_type());
+    lower_with(sink, isa, id, ir_sig, edges, body)
+}
+
+/// Lower one function named `id` with the Cranelift signature `ir_sig`, which the caller derives
+/// from whatever ABI the function has. Otherwise as [`lower`].
+pub(crate) fn lower_with<S: Sink, E>(
+    sink: &mut S,
+    isa: &dyn TargetIsa,
+    id: u32,
+    ir_sig: ir::Signature,
+    edges: Edges,
+    body: impl FnOnce(&mut Clif<'_, S>, &[Value]) -> Result<(), E>,
+) -> Result<Vec<u32>, E> {
     let name = UserFuncName::user(NS_BLOCK, id);
-    let call_conv = isa.default_call_conv();
-    let mut func = ir::Function::with_name_signature(
-        name,
-        ir_signature(signature, call_conv, isa.pointer_type()),
-    );
+    let mut func = ir::Function::with_name_signature(name, ir_sig);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut func, &mut context);
     let params = enter_entry(&mut builder);
