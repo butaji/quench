@@ -135,9 +135,10 @@ impl Lattice for Interval {
     }
 }
 
-/// A hidden-class (shape) identity, interned by the runtime.
+/// A hidden-class (shape) identity: the digest of its construction (site and transitions), so
+/// the same shape has the same id in every run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ShapeId(pub u32);
+pub struct ShapeId(pub u64);
 
 /// What kind of value reaches a point: its kinds, its integer range (meaningful when `Int` is
 /// among the kinds) and its object shape (meaningful when `Object` is).

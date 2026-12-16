@@ -2,8 +2,10 @@
 
 /// A dependency a fact was observed under (a shape's layout, a global's binding, a callee's
 /// identity): when it changes, every residual relying on it is retired (`reactive::Graph`).
+/// Named by the digest of what it names (a global's name, a shape's construction site), so the
+/// same dependency has the same id in every run and a residual memoized across runs keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DepId(pub u32);
+pub struct DepId(pub u64);
 
 /// A small sorted set of dependencies.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

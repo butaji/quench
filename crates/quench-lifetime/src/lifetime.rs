@@ -7,7 +7,7 @@ const NO_PARENT: u32 = u32::MAX;
 /// Depth of a root region.
 const ROOT_DEPTH: u32 = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RegionId(pub u32);
 
 impl RegionId {
@@ -74,7 +74,7 @@ impl Regions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lifetime {
     /// Never leaves the block's registers; never allocated.
     Register,

@@ -1,6 +1,6 @@
-//! A fact (a lattice value with its basis) and the product of facts the core tracks per value.
+//! A fact: a lattice value with its basis.
 
-use crate::{Basis, DepId, Deps, Exact, Lattice, Life, Place, Slot, Ty, representation};
+use crate::{Basis, DepId, Deps, Lattice};
 
 /// A lattice value and why it holds. Fields are private: a fact is made only by the edge that
 /// checked it (`proven`), from a checked TypeScript type (`declared`), from a constant (`static`),
@@ -71,41 +71,5 @@ impl<L: Lattice> Fact<L> {
             value: derive(&self.value),
             basis: self.basis.clone(),
         }
-    }
-}
-
-/// Everything the core knows about one value: its type, how a residual holds it, and how long it
-/// lives. The representation and lifetime are facts like the type, so a specializer chooses them
-/// by the same lattice operations, and they retire with the type facts they were derived from.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Facts {
-    pub ty: Fact<Ty>,
-    pub repr: Exact<Slot>,
-    pub life: Life,
-}
-
-impl Facts {
-    /// The facts of a value of `ty`: its narrowest representation, on the heap until an escape
-    /// analysis proves a shorter lifetime.
-    pub fn of(ty: Fact<Ty>) -> Self {
-        let repr = representation(ty.value());
-        Self {
-            ty,
-            repr,
-            life: Some(Place::Heap),
-        }
-    }
-
-    pub fn join(&self, other: &Self) -> Self {
-        Self {
-            ty: self.ty.join(&other.ty),
-            repr: self.repr.join(&other.repr),
-            life: self.life.join(&other.life),
-        }
-    }
-
-    /// The dependencies a residual specialized to these facts subscribes to.
-    pub fn deps(&self) -> Option<&Deps> {
-        self.ty.basis().deps()
     }
 }

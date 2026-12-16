@@ -1,11 +1,12 @@
 use std::cell::Cell;
 
-use quench_lattice::{DepId, Deps, Fact, Facts, Interval, Ty};
+use quench_lattice::{DepId, Deps, Fact, Interval, Kind, Lattice, Ty};
 use quench_machine::{
     Binary, Callee, Compare, Machine, Place, Raise, Signature, Slot, Target, Unary,
 };
+use quench_repr::repr::Repr;
 
-use crate::{Arena, BlockId, Language, Node, Session};
+use crate::{Arena, BlockId, Facts, Language, Node, Session, representation};
 
 /// A machine that records what the fold emits.
 #[derive(Default)]
@@ -182,7 +183,11 @@ fn choices_and_loops_become_labels() {
             .count(),
         2
     );
-    assert!(m.log.iter().any(|line| line.starts_with("branch") && line.ends_with("L4 L5")));
+    assert!(
+        m.log
+            .iter()
+            .any(|line| line.starts_with("branch") && line.ends_with("L4 L5"))
+    );
 }
 
 #[test]
@@ -216,4 +221,25 @@ fn lazy_blocks_load_once_and_specializations_retire() {
     .fold::<Record>(fast, &[1, 2], &mut m)
     .unwrap();
     assert_eq!(toy.specializations.get(), 2);
+}
+
+#[test]
+fn representation_follows_the_type() {
+    assert_eq!(
+        representation(&Ty::int(Interval { lo: 0, hi: 99 })),
+        Repr::I32
+    );
+    let wide = Ty::int(Interval {
+        lo: 0,
+        hi: i64::from(i32::MAX) + 1,
+    });
+    assert_eq!(representation(&wide), Repr::I64);
+    let number = Ty::int(Interval::point(1)).join(&Ty::kind(Kind::Float));
+    assert_eq!(representation(&number), Repr::F64);
+    assert_eq!(
+        representation(&number.join(&Ty::kind(Kind::Str))),
+        Repr::Any
+    );
+    let small = Facts::of(Fact::constant(Ty::int(Interval::point(3))));
+    assert_eq!((small.slot(), small.place()), (Slot::I32, Place::Heap));
 }

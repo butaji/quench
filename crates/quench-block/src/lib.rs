@@ -12,13 +12,15 @@
 //! u-jit and AOT are instances of that algebra, never a second lowering.
 
 mod arena;
+mod facts;
 mod fold;
 mod lazy;
 
 pub use arena::{Arena, BlockId, LazyId, Node, RowId, Source, Span};
+pub use facts::{Facts, representation};
 pub use lazy::{Deferred, Session};
 
-use quench_lattice::{Deps, Facts};
+use quench_lattice::Deps;
 use quench_machine::{Machine, Signature};
 
 /// A language extension of the shared core calculus: its rows, how each row lowers into the

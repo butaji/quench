@@ -1,24 +1,20 @@
 //! What the new core knows about a value, and why it may rely on it.
 //!
-//! A fact is a lattice value (`Ty`, a representation `Slot`, a lifetime `Place`, or their product
-//! `Facts`) plus its `Basis`:
-//! proven once at an edge, declared by a checked TypeScript type, or observed and therefore held
+//! A fact is a lattice value plus its `Basis`: proven once at an edge, declared by a checked TypeScript type, or observed and therefore held
 //! only while its dependencies stand. Joining two facts joins their values and keeps the weaker
 //! basis; a broken dependency retires every residual that relied on it (`reactive`).
+//!
+//! This crate depends on nothing: the representation lattice (`quench-repr`), the lifetime
+//! lattice (`quench-lifetime`) and the block crate build on it, and the product of all three
+//! facts per value lives in `quench-block`.
 
 mod basis;
 mod facts;
-mod life;
 pub mod reactive;
-mod repr;
 mod ty;
 
-pub use quench_machine::{Place, Slot};
-
 pub use basis::{Basis, DepId, Deps};
-pub use facts::{Fact, Facts};
-pub use life::Life;
-pub use repr::{admits, representation};
+pub use facts::Fact;
 pub use ty::{Interval, Kind, Kinds, ShapeId, Ty};
 
 /// A bounded lattice. `bottom` is "nothing yet" (no value reaches here), `top` is "anything".
