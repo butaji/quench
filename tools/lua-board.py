@@ -328,10 +328,11 @@ def main():
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     ap.add_argument("--trace-core", action="store_true",
-                    help="trace paired JS/Lua primitives with the primitive_probe example instead of scoring")
+                    help="trace paired JS/Lua primitives with primitive_probe, "
+                         "use --benches startup for fixed initialization costs")
     ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
     ap.add_argument("--require-shared", metavar="SYMBOL",
-                    help="require one matching runtime symbol to scale in both current traces "
+                    help="require one matching runtime symbol with positive cost in both current traces "
                          "and both runtime costs to fall when --before-probe is provided")
     a = ap.parse_args()
     if a.require_shared is not None and (not a.trace_core or not a.require_shared.strip()):
@@ -350,6 +351,9 @@ def main():
         if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
             ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
         import primitive_trace
+        if a.benches == "startup":
+            return primitive_trace.trace_startup(a.quench, STARTUP_SOURCE, STARTUP_EXPECTED,
+                                                 a.before_probe, a.require_shared)
         names = a.benches.split(",") if a.benches else list(PRIMITIVES)
         if set(names) - PRIMITIVES.keys():
             ap.error("unknown primitive")

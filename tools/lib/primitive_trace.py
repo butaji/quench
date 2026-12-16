@@ -6,6 +6,8 @@ The two columns count instructions attributed to runtime methods, excluding
 the outer host, CLI and compiler wrappers. Inlined code belongs to its caller.
 The overlap column measures reachability within one build. Compare changes in
 both columns before crediting an optimization to both languages.
+For fixed setup work, use --benches startup alone. This includes the first
+print and runtime-owned compilation functions, and is not a wall-time score.
 For the counted recurrence, add --benches counted_step,scan_count
 --require-shared 'UnitPrefix>::sum' to check reachability in the new image
 and lower core costs in both languages against a pre-optimization build.
@@ -72,14 +74,13 @@ def require_shared(lua, js, symbol):
     left, right = matching(lua), matching(js)
     shared = left & right
     if not shared:
-        raise ValueError(f"{symbol!r} has no identical runtime symbol with positive work slopes "
+        raise ValueError(f"{symbol!r} has no identical runtime symbol with positive costs "
                          f"in both traces (Lua {left.total():.6f}, JS {right.total():.6f})")
     for name in sorted(shared):
         print(f"Shared  Lua {left[name]:.6f}  JS {right[name]:.6f}  {name}")
 
 
-def compare(binary, source, args, title, required=None):
-    runs = samples(binary, source, args)
+def compare(runs, title, required=None):
     lua, js = (core_costs(runs[lang]) for lang in ("lua", "js"))
     shared = lua & js
     print(f"{title}  Lua {lua.total():.3f}  JS {js.total():.3f}  overlap {shared.total():.3f}")
@@ -91,6 +92,33 @@ def compare(binary, source, args, title, required=None):
     return lua.total(), js.total()
 
 
+def compare_builds(measure, binary, before, required, unit):
+    current = compare(measure(binary), "current", required)
+    if before:
+        old = compare(measure(before), "before")
+        saved = [a - b for a, b in zip(old, current, strict=True)]
+        print(f"Runtime instructions saved per {unit}  Lua {saved[0]:.3f}  JS {saved[1]:.3f}")
+        if required and min(saved) <= 0:
+            raise ValueError("shared execution did not reduce both runtime costs")
+
+
+def trace_startup(binary, source, expected, before=None, required=None):
+    """A startup sample measures one whole invocation against zero invocations."""
+    print("Runtime self instructions through first print, including runtime-owned compilation.")
+    with tempfile.TemporaryDirectory() as directory:
+        paths = {}
+        for lang, code in (("lua", source), ("js", 'console.log("hi");\n')):
+            paths[lang] = os.path.join(directory, "startup." + lang)
+            with open(paths[lang], "w") as script:
+                script.write(code)
+
+        def measure(image):
+            return {lang: [(0, collections.Counter()), (1, profile(image, path, [], expected))]
+                    for lang, path in paths.items()}
+
+        compare_builds(measure, binary, before, required, "startup")
+
+
 def trace(binary, directory, cases, names, before=None, required=None):
     print("Runtime self instructions per input element. Both sizes checked against Lua 5.4.")
     print("Overlap sums the smaller positive cost for each matching symbol. Columns are Lua and JS.")
@@ -98,10 +126,4 @@ def trace(binary, directory, cases, names, before=None, required=None):
         fixture, args, _ = cases[name]
         source = os.path.join(directory, fixture)
         print(f"\n{name}")
-        current = compare(binary, source, args, "current", required)
-        if before:
-            old = compare(before, source, args, "before")
-            saved = [a - b for a, b in zip(old, current, strict=True)]
-            print(f"Runtime instructions saved per element  Lua {saved[0]:.3f}  JS {saved[1]:.3f}")
-            if required and min(saved) <= 0:
-                raise ValueError(f"{name}: shared execution did not reduce both runtime costs")
+        compare_builds(lambda image: samples(image, source, args), binary, before, required, "element")
