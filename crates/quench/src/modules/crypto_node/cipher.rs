@@ -22,6 +22,7 @@ pub(crate) use info::{get_cipher_info, get_ciphers};
 use init::{auth_tag_error, initialize, uint_option};
 pub(crate) use operation::CipherState;
 use operation::{TagState, UpdateError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `EVP_CIPH_*_MODE` and the AEAD flag, from openssl/evp.h.
 mod mode {
@@ -210,15 +211,11 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 fn final_bytes(c: &mut Context<'_>, this: RootId) -> Result<Vec<u8>, RootedError> {
     let (started, aead) = state(c, this, |state| (state.is_active(), state.aead))?;
-    if !started {
-        return Err(errors::throw(c, CryptoError::InvalidState(None)));
-    }
+    ensure(!started, || errors::throw(c, CryptoError::InvalidState(None)))?;
     match state(c, this, CipherState::finish)? {
         Ok(output) => Ok(output),
         Err(stack) => {
-            if !stack.errors().is_empty() {
-                return Err(errors::openssl(c, stack));
-            }
+            ensure(!stack.errors().is_empty(), || errors::openssl(c, stack))?;
             let message = if aead {
                 "Unsupported state or unable to authenticate data"
             } else {
@@ -247,12 +244,10 @@ pub(crate) fn set_auto_padding(c: &mut Context<'_>, this: RootId, args: &[RootId
         }
         None => false,
     })?;
-    if !applied {
-        return Err(errors::throw(
+    ensure(!applied, || errors::throw(
             c,
             CryptoError::InvalidState(Some("setAutoPadding")),
-        ));
-    }
+        ))?;
     Ok(this)
 }
 
@@ -281,12 +276,10 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let ready = state(c, this, |state| {
         state.is_active() && state.aead && state.decrypt && state.tag_state == TagState::Unknown
     })?;
-    if !ready {
-        return Err(errors::throw(
+    ensure(!ready, || errors::throw(
             c,
             CryptoError::InvalidState(Some("setAuthTag")),
-        ));
-    }
+        ))?;
     let valid = state(c, this, |state| {
         if state.mode == mode::GCM {
             state.tag_length.is_none_or(|length| length == tag.len())
@@ -295,12 +288,10 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             state.tag_length == Some(tag.len())
         }
     })?;
-    if !valid {
-        return Err(auth_tag_error(
+    ensure(!valid, || auth_tag_error(
             c,
             format!("Invalid authentication tag length: {}", tag.len()),
-        ));
-    }
+        ))?;
     state(c, this, |state| {
         state.tag_length = Some(tag.len());
         state.tag_state = TagState::Known;
@@ -324,9 +315,7 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         ));
     }
     let applied = state(c, this, |state| apply_aad(state, &aad, plaintext_length))?;
-    if !applied {
-        return Err(errors::throw(c, CryptoError::InvalidState(Some("setAAD"))));
-    }
+    ensure(!applied, || errors::throw(c, CryptoError::InvalidState(Some("setAAD"))))?;
     Ok(this)
 }
 

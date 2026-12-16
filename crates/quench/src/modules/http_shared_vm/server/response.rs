@@ -2,7 +2,7 @@
 //! socket, its `close`, and the head it writes.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// `build_response`: the `ServerResponse` class over the outgoing message's prototype.
 pub(crate) fn build_response(c: &mut Context<'_>, outgoing: RootId) -> Outcome {
@@ -178,11 +178,9 @@ pub(super) fn write_early_hints(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let (hints, callback) = (arg(c, args, 0), arg(c, args, 1));
-    if !c.is_object_rooted(hints)? || c.is_array_rooted(hints)? {
-        return Err(
+    ensure(!(c.is_object_rooted(hints)? || c.is_array_rooted(hints)?), || 
             crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object").unwrap_or_else(|error| error),
-        );
-    }
+        )?;
     match early_hints_head(c, hints)? {
         Some(head) => write_raw(c, this, &head, callback),
         None => Ok(()),

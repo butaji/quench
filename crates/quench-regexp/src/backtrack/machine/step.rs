@@ -15,7 +15,7 @@ pub fn step<M: Machine<Test = UnitTest>>(machine: &mut M, inst: Inst, at: At<M>)
             max,
             greedy,
             atomic,
-        } => m::unit_repeat(machine, (test, min, max), (greedy, atomic), at),
+        } => m::unit_repeat::<M, false>(machine, (test, min, max), (greedy, atomic), at),
         Inst::Assert(test) => m::assertion(machine, test, at),
         inst => control(machine, inst, at),
     }
@@ -104,7 +104,7 @@ fn rare_position<M: Machine<Test = UnitTest>>(
             min,
             max,
             greedy,
-        } => m::unit_repeat_back(machine, (test, min, max, greedy), at),
+        } => m::unit_repeat::<M, true>(machine, (test, min, max), (greedy, false), at),
         Inst::CaptureCloseBack { capture, temporary } => {
             m::capture_close_back(machine, (capture, temporary), at)
         }

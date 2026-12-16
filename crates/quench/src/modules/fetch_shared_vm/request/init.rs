@@ -6,6 +6,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
 use crate::modules::js::{is_undefined, node_state};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 
 /// The enumerations a RequestInit member must be one of, with their defaults.
@@ -174,12 +175,15 @@ pub(super) fn own_signal(c: &mut Context<'_>, init: RootId, parent_signal: RootI
     } else if is_nullish(c, signal) {
         c.undefined()
     } else {
-        if !crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)? {
-            return Err(type_error(
-                c,
-                "Request constructor: Expected signal (\"init.signal\") to be an instance of AbortSignal.",
-            ));
-        }
+        ensure(
+            !crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)?,
+            || {
+                type_error(
+                    c,
+                    "Request constructor: Expected signal (\"init.signal\") to be an instance of AbortSignal.",
+                )
+            },
+        )?;
         signal
     };
     follow_signal(c, parent_signal)
@@ -285,15 +289,15 @@ fn enum_member(
         return Ok(None);
     }
     let text = usv_string(c, value)?;
-    if !allowed.contains(&text.as_str()) {
-        return Err(type_error(
+    ensure(!allowed.contains(&text.as_str()), || {
+        type_error(
             c,
             &format!(
                 "Request constructor: {text} is not an accepted type. Expected one of {}.",
                 allowed.join(", ")
             ),
-        ));
-    }
+        )
+    })?;
     Ok(Some(text))
 }
 
@@ -310,12 +314,17 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
         define_value(c, error, "cause", cause, Attrs::HIDDEN)?;
         return Err(c.throw(error));
     };
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(type_error(
-            c,
-            &format!("Request cannot be constructed from a URL that includes credentials: {input}"),
-        ));
-    }
+    ensure(
+        !(url.username().is_empty() || url.password().is_some()),
+        || {
+            type_error(
+                c,
+                &format!(
+                    "Request cannot be constructed from a URL that includes credentials: {input}"
+                ),
+            )
+        },
+    )?;
     Ok(url.into())
 }
 
@@ -338,12 +347,9 @@ fn method(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         && method
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
-    if !token {
-        return Err(type_error(
-            c,
-            &format!("'{method}' is not a valid HTTP method."),
-        ));
-    }
+    ensure(!token, || {
+        type_error(c, &format!("'{method}' is not a valid HTTP method."))
+    })?;
     let upper = method.to_ascii_uppercase();
     if FORBIDDEN_METHODS.contains(&upper.as_str()) {
         return Err(type_error(

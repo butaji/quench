@@ -4,6 +4,7 @@ use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{Attrs};
 use super::*;
 use crate::modules::child_process_stdio_shared_vm::Specification;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// normalizeSpawnArguments emits DEP0190 once across sync and async calls.
 pub(crate) fn shell_args_warning(
@@ -184,16 +185,13 @@ fn spawn_env_pairs(
     options: RootId,
 ) -> Result<RootId, RootedError> {
     let pairs = property(context, options, "envPairs")?;
-    if !is_undefined(context, pairs) && !context.is_array_rooted(pairs)? {
-        return Err(
+    ensure_built(!(is_undefined(context, pairs) && !context.is_array_rooted(pairs)?), || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 context,
                 pairs,
                 "options.envPairs",
                 "an instance of Array",
-            )?,
-        );
-    }
+            ),)?;
     Ok(pairs)
 }
 
@@ -220,16 +218,13 @@ fn spawn_argv(
     let spawnargs = if is_undefined(context, argv) {
         context.array_rooted(&[])?
     } else {
-        if !context.is_array_rooted(argv)? {
-            return Err(
+        ensure_built(!context.is_array_rooted(argv)?, || 
                 crate::modules::util_shared_vm::argument_type_error_with_expected(
                     context,
                     argv,
                     "options.args",
                     "an instance of Array",
-                )?,
-            );
-        }
+                ),)?;
         argv
     };
     set_checked(

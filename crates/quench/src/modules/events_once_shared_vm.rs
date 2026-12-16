@@ -1,6 +1,6 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error, ensure_built};
 use super::event_target_shared_vm::{flag, put_flag};
 use super::pull_queue::{add_listener, callable, remove_listener};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
@@ -40,11 +40,9 @@ fn options_signal(c: &mut Context<'_>, options: RootId) -> Result<RootId, Rooted
     let valid = c.is_object_rooted(options)?
         && !c.is_callable_rooted(options)?
         && !c.is_array_rooted(options)?;
-    if !valid || is_nullish(c, options) {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(valid || is_nullish(c, options)), || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
-        )?);
-    }
+        ))?;
     let signal = get(c, options, field::SIGNAL)?;
     crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
     Ok(signal)

@@ -9,6 +9,7 @@ use crate::modules::js::{
 use crate::modules::pull_queue::{Flow, PullQueue};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `rl[Symbol.asyncIterator]()`: one iterator per interface.
 pub(crate) fn async_iterator(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -118,14 +119,12 @@ pub(crate) fn iterator_return(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
 /// `throw(err)`.
 pub(crate) fn iterator_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let error = arg(c, args, 0);
-    if !c.is_error_rooted(error)? {
-        return Err(invalid_type(
+    ensure(!c.is_error_rooted(error)?, || invalid_type(
             c,
             error,
             "EventEmitter.AsyncIterator",
             "an instance of Error",
-        ));
-    }
+        ))?;
     queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }

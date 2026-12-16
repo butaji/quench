@@ -3,6 +3,7 @@ use crate::modules::handle_state::RefState;
 use crate::modules::tcp_owned::TcpOwned;
 use super::*;
 use std::ops::{Deref, DerefMut};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn native_tcp_create(transport: &mut Transport) -> std::io::Result<u64> {
     let socket = crate::modules::tcp_owned::TcpOwned::new()?;
@@ -122,9 +123,7 @@ pub(crate) fn try_native_write(
     let stream = transport
         .socket_mut(socket)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))?;
-    if !matches!(&stream.stream, SocketStream::Plain(_)) {
-        return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
-    }
+    ensure(!matches!(&stream.stream, SocketStream::Plain(_)), || std::io::Error::from_raw_os_error(libc::ENOTSUP))?;
     if let Some(error) = &stream.write_failure {
         return Err(std::io::Error::from_raw_os_error(
             error.raw_os_error().unwrap_or(libc::EPIPE),

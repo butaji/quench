@@ -11,6 +11,7 @@ use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 #[path = "crypto_hash_source_shared_vm/classes.rs"]
 mod classes;
 pub(crate) use classes::install;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 const STATE: &str = "state";
 const FINALIZED: &str = "finalized";
@@ -227,9 +228,7 @@ pub(crate) fn update(
     }
     let handle = native_handle(c, data, this)?;
     let updated = call_method(c, handle, "update", &[input, encoding])?;
-    if !c.truthy_rooted(updated)? {
-        return Err(crypto_error(c, HASH_UPDATE_FAILED, "Hash update failed")?);
-    }
+    ensure_built(!c.truthy_rooted(updated)?, || crypto_error(c, HASH_UPDATE_FAILED, "Hash update failed"))?;
     Ok(this)
 }
 fn digest<const IS_HMAC: bool>(
@@ -242,9 +241,7 @@ fn digest<const IS_HMAC: bool>(
     let done = c.get_property_rooted(state, finalized)?;
     let output = arg(c, args, 0);
     if c.truthy_rooted(done)? {
-        if !IS_HMAC {
-            return Err(crypto_error(c, HASH_FINALIZED, "Digest already called")?);
-        }
+        ensure_built(!IS_HMAC, || crypto_error(c, HASH_FINALIZED, "Digest already called"))?;
         let empty = super::buffer_shared_vm::from_bytes(c, &[])?;
         if c.truthy_rooted(output)? && c.string_text(output)?.as_deref() != Some("buffer") {
             return call_method(c, empty, "toString", &[output]);

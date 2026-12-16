@@ -17,6 +17,15 @@ impl Flow<'_> {
             return;
         }
         let effect = self.effect_at(pc);
+        // A proven argument pack only names registers. While the producer
+        // count is pending, its consumer has no callee yet. Joining ALL
+        // here would permanently hide the eventual target's exact exits.
+        if matches!(effect, Some(Effect::Pack(_)))
+            || (pc > 0 && matches!(effect, Some(Effect::Callee(slot)) if slot == Slot::UNSET)
+                && matches!(self.effect_at(pc - 1), Some(Effect::Pack(None))))
+        {
+            return;
+        }
         if let Some(declared) = effect.and_then(crate::staged::thrown::host_throws) {
             if !declared.is_empty() {
                 self.escape_kinds(block, Slot::ANY, declared);

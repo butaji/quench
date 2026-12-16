@@ -2,6 +2,7 @@
 //! over the host's spawn operations, and the shell form of a command.
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The `options` argument of `spawn`, `spawnSync`, `execFileSync` and `fork`.
 const LAUNCH_OPTIONS_ARG: usize = 2;
@@ -20,16 +21,10 @@ fn arguments_and_options(
         return Ok((args, options));
     }
     if strict {
-        if !c.is_object_rooted(args)? {
-            return Err(super::super::util_shared_vm::argument_type_error(
-                c, args, "args", "Object",
-            )?);
-        }
-        if !is_undefined(c, options) {
-            return Err(super::super::util_shared_vm::argument_type_error(
-                c, options, "options", "Object",
-            )?);
-        }
+        ensure_built(!c.is_object_rooted(args)?, || {
+            super::super::util_shared_vm::argument_type_error(c, args, "args", "Object")})?;
+        ensure_built(!is_undefined(c, options), || {
+            super::super::util_shared_vm::argument_type_error(c, options, "options", "Object")})?;
     }
     Ok((c.array_rooted(&[])?, args))
 }

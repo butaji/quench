@@ -17,6 +17,7 @@ use crate::modules::js::{
 use crate::modules::stream_shared_vm::{next_tick, number, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError, ValueType};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The writes in a row that may make no progress before a write fails.
 const MAX_WRITE_RETRIES: f64 = 5.0;
@@ -57,14 +58,12 @@ fn require_write_operations(c: &mut Context<'_>, this: RootId) -> Result<(), Roo
         return Ok(());
     };
     let writev = custom_operation(c, this, "writev")?.unwrap_or_else(|| c.undefined());
-    if !c.truthy_rooted(write)? && !c.truthy_rooted(writev)? {
-        return Err(invalid_type(
+    ensure(!(c.truthy_rooted(write)? && !c.truthy_rooted(writev)?), || invalid_type(
             c,
             write,
             "options.fs.write",
             "of type function",
-        ));
-    }
+        ))?;
     for (name, value) in [("write", write), ("writev", writev)] {
         if c.truthy_rooted(value)? {
             validate_function(c, value, &format!("options.fs.{name}"))?;
@@ -79,9 +78,7 @@ fn initialize_flush(c: &mut Context<'_>, this: RootId, options: RootId) -> Resul
     if is_nullish(c, flush) {
         return put_bool(c, this, "flush", false);
     }
-    if !matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)) {
-        return Err(invalid_type(c, flush, "options.flush", "of type boolean"));
-    }
+    ensure(!matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)), || invalid_type(c, flush, "options.flush", "of type boolean"))?;
     put(c, this, "flush", flush)?;
     require_operation(c, this, "fsync")
 }

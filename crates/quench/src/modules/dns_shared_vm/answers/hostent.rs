@@ -5,6 +5,7 @@ use super::super::system::ipv6_text;
 use super::super::wire::{CLASS_IN, Record, RecordData, RecordType, Response};
 use super::fields::{Answer, Reply, texts};
 use super::status::Status;
+use crate::modules::node_errors_shared_vm::ensure;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The address family a hostent projection keeps.
@@ -83,9 +84,9 @@ impl HostScan {
 
     fn finish(self, question: String) -> Result<Host, Status> {
         let aliased = self.first_target.is_some();
-        if !self.any || (self.nodes.is_empty() && !aliased) {
-            return Err(Status::NoData);
-        }
+        ensure(!(self.any || (self.nodes.is_empty() && !aliased)), || {
+            Status::NoData
+        })?;
         let cname_ttl = self.cname_ttl;
         let addresses = self
             .nodes

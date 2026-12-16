@@ -163,7 +163,7 @@ impl Allocation {
                 function: set.sibling(source, function),
             },
             Self::ConstArray { constant, count } => Self::ConstArray {
-                constant: set.constant(file, constant.index()),
+                constant: set.constant(file, constant.raw()),
                 count,
             },
             Self::ObjectPair { site, first, second } => Self::ObjectPair {
@@ -239,7 +239,7 @@ impl Allocation {
                 callee: instruction.optional_register_b(),
             },
             AllocationRoute::ConstArray => Self::ConstArray {
-                constant: ConstantId::new(u32::try_from(instruction.constant_index()).ok()?),
+                constant: ConstantId::from_raw(u32::try_from(instruction.constant_index()).ok()?),
                 count: instruction.element_count(),
             },
             AllocationRoute::Template => Self::Template {

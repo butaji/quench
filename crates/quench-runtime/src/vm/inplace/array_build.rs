@@ -6,6 +6,7 @@ use crate::vm::array_dense::DenseReceiver;
 use super::ascii_text::{ascii_bytes, owned_flat_ascii};
 use crate::vm::wtf16::{JsString, MAX_STRING_UNITS, Units};
 use std::mem::MaybeUninit;
+use crate::integer_conversion::relative_value;
 
 /// The ASCII byte that separates `join`ed elements when none is given.
 const DEFAULT_JOIN_SEPARATOR: &[u8] = b",";
@@ -23,8 +24,8 @@ impl Vm {
         }
         let mut operands = args.iter().copied();
         let value = operands.next().unwrap_or(Value::UNDEFINED);
-        let start = fill_bound(operands.next(), 0, length)?;
-        let end = fill_bound(operands.next(), length, length)?.max(start);
+        let start = relative_value(operands.next(), 0, length)?;
+        let end = relative_value(operands.next(), length, length)?.max(start);
         self.fill_plain_array_elements(receiver, start..end, value)
             .then_some(receiver)
     }
@@ -212,16 +213,3 @@ fn put(out: &mut [MaybeUninit<u8>], at: usize, bytes: &[u8]) -> usize {
     at + bytes.len()
 }
 
-/// A `fill` bound: `default` for an absent or undefined argument, an int32 relative to `length`
-/// (negative counts from the end, clamped to `[0, length]`); `None` for any other value, whose
-/// ToIntegerOrInfinity could run guest code.
-#[inline(always)]
-fn fill_bound(value: Option<Value>, default: usize, length: usize) -> Option<usize> {
-    let Some(value) = value.filter(|value| !value.is_undefined()) else {
-        return Some(default);
-    };
-    Some(crate::staged::string_search::relative_bound(
-        i64::from(value.as_int()?),
-        length,
-    ))
-}

@@ -4,6 +4,7 @@ use super::state::{
     closed, destroyed, drive, session_of, stream_strict, update_timer, with_connection,
 };
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `stream.pushStream(headers, options, callback)`.
 pub(super) fn push_stream(
@@ -13,9 +14,9 @@ pub(super) fn push_stream(
     options: RootId,
     callback: RootId,
 ) -> Result<(), RootedError> {
-    if !push_allowed(c, stream)? {
-        return Err(throw(c, Fault::PushDisabled, &[]));
-    }
+    ensure(!push_allowed(c, stream)?, || {
+        throw(c, Fault::PushDisabled, &[])
+    })?;
     let id = slot_number(c, stream, Slot::Id)?;
     if server_initiated(id as u32) {
         return Err(throw(c, Fault::NestedPush, &[]));

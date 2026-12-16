@@ -127,9 +127,7 @@ fn terminal_descriptor(c: &mut Context<'_>, value: RootId) -> Result<i32, Rooted
         return Err(thrown(c, built));
     };
     let fd = fd as i32;
-    if !super::tty_state::is_terminal_fd(fd) {
-        return Err(init_failed(c));
-    }
+    ensure(!super::tty_state::is_terminal_fd(fd), || init_failed(c))?;
     Ok(fd)
 }
 
@@ -213,6 +211,7 @@ fn initialize_duplex(
 }
 
 use crate::modules::js::needs_new;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `new ReadStream(fd[, options])`.
 pub(crate) fn read_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {

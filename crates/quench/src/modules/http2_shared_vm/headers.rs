@@ -32,6 +32,7 @@ pub(super) const METHOD_GET: &str = "GET";
 pub(super) const METHOD_HEAD: &str = "HEAD";
 const METHOD_CONNECT: &str = "CONNECT";
 pub(crate) use crate::modules::http2_shared_vm::compat::STATUS_OK;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The pseudo-headers RFC 9113 defines (`kValidPseudoHeaders`).
 const VALID_PSEUDO_HEADERS: [&str; 6] = [STATUS, METHOD, AUTHORITY, SCHEME, PATH, PROTOCOL];
@@ -258,9 +259,7 @@ fn pseudo_field(
         Pseudo::Response => name == STATUS,
         Pseudo::Trailer => false,
     };
-    if !valid {
-        return Err(super::throw(c, Fault::InvalidPseudoheader, &[name]));
-    }
+    ensure(!valid, || super::throw(c, Fault::InvalidPseudoheader, &[name]))?;
     let value = latin1(c, value)?;
     Ok(Field {
         name: name.as_bytes().to_vec(),

@@ -1,6 +1,7 @@
 //! A straight-line loop with a unit counter c and constant steps s has
 //! x = x₀ + s * iterations. Keep entry intervals separate from the widened
 //! header and use the staged test to bound iterations on each outgoing edge.
+mod counted;
 use super::rows::decoded;
 use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction};
 use crate::bytecode::{ControlEdge, Register};
@@ -16,6 +17,7 @@ const WRITE_BACK: usize = 1;
 
 #[derive(Clone, Default)]
 pub(super) struct Induction {
+    sums: Vec<counted::Sum>,
     groups: Vec<(usize, Group)>,
     changed: Option<usize>,
 }
@@ -43,6 +45,9 @@ impl Induction {
     ) -> Self {
         let mut result = Self::default();
         for (body, targets) in blocks.targets.iter().enumerate().skip(FIRST_BODY) {
+            if let Some(sum) = counted::Sum::discover(blocks, code, context, body) {
+                result.sums.push(sum);
+            }
             let head = body - 1;
             if targets != &[head] || blocks.targets[head - 1] != [head] {
                 continue;
@@ -94,6 +99,7 @@ impl Induction {
 
     pub fn send(&mut self, from: usize, edges: &[usize], sent: &mut [AbstractFrame]) {
         self.changed = None;
+        self.enter_counted(from, sent);
         if self.groups.is_empty() || edges.is_empty() {
             return;
         }

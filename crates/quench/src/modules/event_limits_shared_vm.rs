@@ -6,7 +6,7 @@ use crate::modules::event_target_shared_vm::{
     install_members,
 };
 use crate::modules::js::{get, is_nullish, node_state, set};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
@@ -299,14 +299,12 @@ fn set_target_limit(
         assign(context, data, target, key, no)?;
     } else {
         let method = get(context, target, "setMaxListeners")?;
-        if !context.is_callable_rooted(method)? {
-            return Err(super::util_shared_vm::argument_type_error(
+        ensure_built(!context.is_callable_rooted(method)?, || super::util_shared_vm::argument_type_error(
                 context,
                 target,
                 "eventTargets",
                 "EventEmitter or EventTarget",
-            )?);
-        }
+            ))?;
         let method = get(context, target, "setMaxListeners")?;
         context.call_rooted(method, target, &[maximum])?;
     }

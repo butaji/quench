@@ -10,53 +10,34 @@ impl Program {
         }
     }
 
-    /// The end of the run of units from `from` to at most `to` that pass `test`. An ASCII
-    /// subject tests each byte by the set's table, resolved once for the run.
+    /// The run of units that pass `test` from `from` toward `to`: forward (`BACK` false) to at
+    /// most `to`, or backward (`to <= from`) down to at most `to`, giving the position where the
+    /// first unit that fails stops it, or `to`. Read backward, the run starts just past that unit.
+    /// An ASCII subject tests each byte by the set's table, resolved once for the run.
     #[inline(always)]
-    pub(super) fn run_end<T: Text + ?Sized>(
+    pub(super) fn run_end<const BACK: bool, T: Text + ?Sized>(
         &self,
         test: UnitTest,
         text: &T,
         from: usize,
         to: usize,
     ) -> usize {
-        let taken = match (test, text.bytes()) {
+        let (low, high) = if BACK { (to, from) } else { (from, to) };
+        let failed = match (test, text.bytes()) {
             (UnitTest::Set(set), Some(bytes)) => {
                 let table = &self.sets[set as usize].table;
-                bytes[from..to]
-                    .iter()
-                    .position(|unit| !table.contains(*unit))
+                failing_index::<BACK, _, _>(bytes[low..high].iter(), |unit| !table.contains(*unit))
             }
-            (UnitTest::Exact(expected), Some(bytes)) => bytes[from..to]
-                .iter()
-                .position(|unit| u32::from(*unit) != expected),
-            (test, None) => (from..to).position(|index| !self.test(test, text.unit(index))),
-        };
-        taken.map_or(to, |taken| from + taken)
-    }
-
-    /// `run_end` read backward: the start of the run of units that pass `test` ending at
-    /// `from`, going down to at most `to` (`to <= from`).
-    pub(super) fn run_start_back<T: Text + ?Sized>(
-        &self,
-        test: UnitTest,
-        text: &T,
-        from: usize,
-        to: usize,
-    ) -> usize {
-        let kept = match (test, text.bytes()) {
-            (UnitTest::Set(set), Some(bytes)) => {
-                let table = &self.sets[set as usize].table;
-                bytes[to..from]
-                    .iter()
-                    .rposition(|unit| !table.contains(*unit))
+            (UnitTest::Exact(expected), Some(bytes)) => {
+                failing_index::<BACK, _, _>(bytes[low..high].iter(), |unit| {
+                    u32::from(*unit) != expected
+                })
             }
-            (UnitTest::Exact(expected), Some(bytes)) => bytes[to..from]
-                .iter()
-                .rposition(|unit| u32::from(*unit) != expected),
-            (test, None) => (to..from).rposition(|index| !self.test(test, text.unit(index))),
+            (test, None) => {
+                failing_index::<BACK, _, _>(low..high, |index| !self.test(test, text.unit(index)))
+            }
         };
-        kept.map_or(to, |failed| to + failed + 1)
+        failed.map_or(to, |index| low + index + usize::from(BACK))
     }
 
     /// Runs from `pc` at `position` until a `Match` or `LookSucceed`, whose position it
@@ -114,5 +95,20 @@ impl Program {
                 }
             }
         }
+    }
+}
+
+/// The index, counted from the front, of the first unit that fails `fails`, or of the last one
+/// where `BACK` (read from the back).
+#[inline(always)]
+fn failing_index<const BACK: bool, I, F>(mut units: I, fails: F) -> Option<usize>
+where
+    I: DoubleEndedIterator + ExactSizeIterator,
+    F: FnMut(I::Item) -> bool,
+{
+    if BACK {
+        units.rposition(fails)
+    } else {
+        units.position(fails)
     }
 }

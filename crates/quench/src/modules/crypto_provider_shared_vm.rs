@@ -5,7 +5,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
@@ -117,16 +117,14 @@ fn view_argument_bytes(
     value: RootId,
     name: &str,
 ) -> Result<Vec<u8>, RootedError> {
-    if !c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? {
-        return Err(throw_plain_coded(
+    ensure(!c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             &format!(
                 "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
             ),
-        ));
-    }
+        ))?;
     c.view_bytes_rooted(value)
         .ok_or_else(|| RootedError::host("ArrayBufferView lost its byte storage"))
 }
@@ -157,12 +155,10 @@ fn secure_buffer(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedE
 fn set_fips_crypto(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = args.first().copied().unwrap_or_else(|| c.undefined());
     let enable = c.truthy_rooted(arg)?;
-    if !native::set_fips(enable) {
-        return Err(super::crypto_error_shared_vm::decorated(
+    ensure(!native::set_fips(enable), || super::crypto_error_shared_vm::decorated(
             c,
             openssl::error::ErrorStack::get(),
-        ));
-    }
+        ))?;
     Ok(c.undefined())
 }
 

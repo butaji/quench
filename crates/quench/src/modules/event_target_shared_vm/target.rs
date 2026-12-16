@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::class::{custom_inspect, Shallow};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Gives `target` an EventTarget's state: an empty listener table and the default listener
 /// limit (`initEventTarget`).
@@ -39,9 +40,7 @@ pub(crate) fn event_target_constructor(
 /// The receiver's listener table, when it is an EventTarget (`isEventTarget`: its
 /// constructor carries the brand).
 pub(super) fn target_table(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
-    if !is_event_target(c, receiver)? {
-        return Err(invalid_this_of(c, "EventTarget"));
-    }
+    ensure(!is_event_target(c, receiver)?, || invalid_this_of(c, "EventTarget"))?;
     receiver_slot(c, receiver, TARGET_SLOT, "EventTarget")
 }
 

@@ -1,5 +1,6 @@
 //! Cipher, protocol version, Diffie-Hellman, session and ticket-key settings of a `SecureContext`.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// `SSL_CTRL_GET_TLSEXT_TICKET_KEYS` from OpenSSL's `ssl.h`.
@@ -44,8 +45,8 @@ pub(super) fn set_cipher_policy(
                 .errors()
                 .first()
                 .is_some_and(|error| error.reason_code() == SSL_R_NO_CIPHER_MATCH);
-        if !cleared {
-            return Err(if op.action == "setECDHCurve" {
+        ensure(!cleared, || {
+            if op.action == "setECDHCurve" {
                 throw_plain_coded(
                     context,
                     ErrorClass::Error,
@@ -54,8 +55,8 @@ pub(super) fn set_cipher_policy(
                 )
             } else {
                 crate::modules::crypto_error_shared_vm::decorated(context, error)
-            });
-        }
+            }
+        })?;
     }
     Ok(context.undefined())
 }

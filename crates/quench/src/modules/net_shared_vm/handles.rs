@@ -1,5 +1,6 @@
 //! Endpoint IDs of descriptors, timeouts, IPC handle transfer and registration.
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn optional_server_id(
     context: &mut NativeContext<'_>,
@@ -61,9 +62,10 @@ pub(crate) fn register_socket(
     let shared = node_state(context);
     let key = context.string_rooted("__quenchNetSocketId");
     let id_value = context.number(id as f64);
-    if !context.set_property_rooted(socket, key, id_value, socket)? {
-        return Err(RootedError::host("cannot tag net socket"));
-    }
+    ensure(
+        !context.set_property_rooted(socket, key, id_value, socket)?,
+        || RootedError::host("cannot tag net socket"),
+    )?;
     let retained = context.retain(socket)?;
     shared.borrow_mut().net.sockets.insert(
         id,

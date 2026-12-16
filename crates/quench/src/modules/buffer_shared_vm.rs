@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
 use crate::modules::js::{Context, get, memo, node_state};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
@@ -300,11 +301,9 @@ pub(crate) fn from_vec(c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, Ro
     let fast = fast_buffer(c)?;
     let prototype = get(c, fast, "prototype")?;
     let value = c.uint8_array_from_rooted(bytes)?;
-    if !c.set_prototype_rooted(value, prototype)? {
-        return Err(RootedError::host(
-            "New Buffer view rejected its intrinsic prototype",
-        ));
-    }
+    ensure(!c.set_prototype_rooted(value, prototype)?, || {
+        RootedError::host("New Buffer view rejected its intrinsic prototype")
+    })?;
     Ok(value)
 }
 

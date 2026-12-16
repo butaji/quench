@@ -9,7 +9,7 @@ use super::{
 };
 use super::crypto_asymmetric_shared_vm::number;
 use crate::modules::js::{Context, is_nullish};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -220,14 +220,12 @@ fn ec_parameters(
     arg: impl Fn(usize) -> RootId,
 ) -> Result<(Parameters, usize), RootedError> {
     let curve = string(c, arg(1))?;
-    if !super::crypto_asymmetric_generate::curve_available(&curve) {
-        return Err(throw_plain_coded(
+    ensure(!super::crypto_asymmetric_generate::curve_available(&curve), || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::CRYPTO_INVALID_CURVE,
             "Invalid EC curve name",
-        ));
-    }
+        ))?;
     let explicit = !is_nullish(c, arg(EC_EXPLICIT)) && number(c, arg(EC_EXPLICIT))? == 0;
     Ok((Parameters::Ec { curve, explicit }, EC_FIELDS))
 }

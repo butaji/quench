@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass, ensure};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,
@@ -13,9 +13,7 @@ pub(crate) fn initialize(
     let i = index(c, handle)?;
     let shared = node_state(c);
     let mode = shared.borrow().native.zlib.entries[i].mode;
-    if !matches!(shared.borrow().native.zlib.entries[i].phase, Phase::New) {
-        return Err(fail(c, "Compression handle already initialized"));
-    }
+    ensure(!matches!(shared.borrow().native.zlib.entries[i].phase, Phase::New), || fail(c, "Compression handle already initialized"))?;
     let (engine, state_index, callback_index) = engine_for(c, mode, args)?;
     let api = c.host_function_data()?;
     let engine = match engine {

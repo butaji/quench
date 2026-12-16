@@ -10,6 +10,7 @@ use crate::modules::crypto_node::{
 };
 use crate::modules::js::{get, is_nullish, is_string, is_undefined, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A key's encoding options, as `parseKeyEncoding` reads them.
 pub(super) struct KeyEncoding {
@@ -212,14 +213,12 @@ fn output_cipher(
     object: Option<&str>,
 ) -> Result<Option<String>, RootedError> {
     if is_nullish(c, cipher_value) {
-        if !is_undefined(c, passphrase_value) {
-            return Err(errors::invalid_value(
+        ensure(!is_undefined(c, passphrase_value), || errors::invalid_value(
                 c,
                 cipher_value,
                 &option_name("cipher", object),
                 "is invalid",
-            ));
-        }
+            ))?;
         return Ok(None);
     }
     let Some(name) = c.string_text(cipher_value)? else {

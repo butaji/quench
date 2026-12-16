@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_value;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass, ensure};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use crate::host::shared_vm::operation;
 
@@ -78,9 +78,7 @@ pub(super) fn record_connection_key(
     };
     let key = context.string_rooted("_connectionKey");
     let value = context.string_rooted(&format!("{family}:{}:{port}", bound.ip()));
-    if !context.set_property_rooted(server, key, value, server)? {
-        return Err(RootedError::host("cannot set net server connection key"));
-    }
+    ensure(!context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot set net server connection key"))?;
     Ok(())
 }
 

@@ -87,28 +87,22 @@ pub trait Establishes: Guard {
     fn admits(fact: SiteFact) -> bool;
 }
 
-impl Establishes for Shape {
-    fn admits(fact: SiteFact) -> bool {
-        matches!(fact, SiteFact::Shape(_))
-    }
+/// The kind each guard's establishing fact: a site fact admits the kind when it matches the pattern.
+macro_rules! establishes {
+    ($($Kind:ty => $fact:pat),* $(,)?) => {
+        $(impl Establishes for $Kind {
+            fn admits(fact: SiteFact) -> bool {
+                matches!(fact, $fact)
+            }
+        })*
+    };
 }
 
-impl Establishes for Operands {
-    fn admits(fact: SiteFact) -> bool {
-        matches!(fact, SiteFact::Operands(_))
-    }
-}
-
-impl Establishes for IntKind {
-    fn admits(fact: SiteFact) -> bool {
-        matches!(fact, SiteFact::IntKinds(_))
-    }
-}
-
-impl Establishes for Int32 {
-    fn admits(fact: SiteFact) -> bool {
-        matches!(fact, SiteFact::Range { signed: true, bits: 32 })
-    }
+establishes! {
+    Shape => SiteFact::Shape(_),
+    Operands => SiteFact::Operands(_),
+    IntKind => SiteFact::IntKinds(_),
+    Int32 => SiteFact::Range { signed: true, bits: 32 },
 }
 
 /// A set of kinds that proofs establish. `discharge` is the only way to an `Assumes<Self>`: each kind needs a proven

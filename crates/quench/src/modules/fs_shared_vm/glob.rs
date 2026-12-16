@@ -9,6 +9,7 @@ use crate::modules::process_state::ProcessCwd;
 use quench_runtime::{RootId, RootedError};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// A compiled pattern: what a path relative to the walk's root must match.
 struct Pattern {
@@ -168,11 +169,9 @@ fn strings(c: &mut Context<'_>, value: RootId, name: &str) -> Result<Vec<String>
     if let Some(text) = c.string_text(value)? {
         return Ok(vec![text]);
     }
-    if !c.is_array_rooted(value)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!c.is_array_rooted(value)?, || crate::modules::util_shared_vm::argument_type_error(
             c, value, name, "string",
-        )?);
-    }
+        ))?;
     let mut texts = Vec::new();
     for (index, item) in c.array_like_values_rooted(value)?.into_iter().enumerate() {
         match c.string_text(item)? {

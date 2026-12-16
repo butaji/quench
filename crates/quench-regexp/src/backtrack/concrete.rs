@@ -54,14 +54,14 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
         canonical(unit, unicode)
     }
 
-    /// The interpreter's `scan_units` is `run_end` forward and `run_start_back` backward: they
-    /// test `passes`' own table, and read a byte subject as one slice.
+    /// The interpreter's `scan_units` is `run_end` in the direction of `delta`: it tests
+    /// `passes`' own table, and reads a byte subject as one slice.
     #[inline(always)]
     fn scan_units(&mut self, test: UnitTest, from: usize, delta: isize, bound: usize) -> usize {
         if delta > 0 {
-            self.program.run_end(test, self.text, from, bound)
+            self.program.run_end::<false, _>(test, self.text, from, bound)
         } else {
-            self.program.run_start_back(test, self.text, from, bound)
+            self.program.run_end::<true, _>(test, self.text, from, bound)
         }
     }
 }

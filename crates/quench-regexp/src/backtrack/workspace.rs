@@ -279,7 +279,7 @@ impl Program {
         let length = text.len();
         let whole = first == 0
             && length >= run.min as usize
-            && self.run_end(run.test, text, 0, length) == length;
+            && self.run_end::<false, _>(run.test, text, 0, length) == length;
         Some(whole.then(|| Found {
             start: 0,
             end: length,
@@ -304,7 +304,7 @@ impl Program {
         let Some(start) = self.next_start(text, first, last) else {
             return Some(None);
         };
-        let end = self.run_end(test, text, start, text.len());
+        let end = self.run_end::<false, _>(test, text, start, text.len());
         (end > start).then(|| {
             Some(Found {
                 start,

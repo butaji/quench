@@ -2,6 +2,7 @@
 
 use crate::modules::host_members::define_data;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 fn queued_guest_immediate_id(
     context: &mut NativeContext<'_>,
@@ -70,9 +71,7 @@ fn init_immediate_handle(
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
     define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
-    if !context.set_prototype_rooted(handle, api.immediate_prototype)? {
-        return Err(RootedError::host("cannot install Immediate prototype"));
-    }
+    ensure(!context.set_prototype_rooted(handle, api.immediate_prototype)?, || RootedError::host("cannot install Immediate prototype"))?;
     bind_handle(context, handle, HandleKind::Immediate, id, true)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);

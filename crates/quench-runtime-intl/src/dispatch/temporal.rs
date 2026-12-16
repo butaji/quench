@@ -2,6 +2,7 @@
 //! every member of its family.
 
 use crate::intl_prelude::*;
+use crate::temporal::ClockGettersVm;
 use quench_runtime::native_family;
 use quench_temporal::{Arithmetic, DifferenceDirection};
 
@@ -137,6 +138,12 @@ native_family! {
         TimeRound => TemporalPlainDateTimeRound,
         TimeUntil => TemporalPlainDateTimeUntil,
         TimeSince => TemporalPlainDateTimeSince,
+    }
+}
+
+// PlainDateTime: the string, conversion and with methods.
+native_family! {
+    pub(crate) PlainDateTimeMethodNative {
         TimeToString => TemporalPlainDateTimeToString,
         TimeToJSON => TemporalPlainDateTimeToJSON,
         TimeToPlainDate => TemporalPlainDateTimeToPlainDate,

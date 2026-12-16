@@ -4,6 +4,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built};
 
 pub(crate) fn create(
     context: &mut NativeContext<'_>,
@@ -12,24 +13,20 @@ pub(crate) fn create(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let options = args.first().copied().unwrap_or(absent);
-    if !context.is_object_rooted(options)? || context.is_array_rooted(options)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
             context, options, "options", "Object",
-        )?);
-    }
+        ))?;
     let categories = get(context, options, "categories")?;
     string_array(context, categories, true)?;
     let categories = get(context, options, "categories")?;
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
-    if !context.greater_than_rooted(length, zero)? {
-        return Err(throw_plain_coded(
+    ensure(!context.greater_than_rooted(length, zero)?, || throw_plain_coded(
             context,
             ErrorClass::TypeError,
             crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED,
             "At least one category is required",
-        ));
-    }
+        ))?;
     let original = get(context, options, "categories")?;
     let api = context.host_function_data()?;
     let constructor = get(context, api, "constructor")?;

@@ -23,6 +23,7 @@ const RANDOM_INT_BYTES: usize = (RANDOM_INT_BITS / u8::BITS) as usize;
 /// The largest view `getRandomValues` fills.
 const RANDOM_VALUES_MAX_BYTES: usize = 65_536;
 use crate::modules::blob_shared_vm::{UUID_BYTES, uuid_v4_text};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn fill(bytes: &mut [u8]) -> Result<(), openssl::error::ErrorStack> {
     openssl::rand::rand_bytes(bytes)
@@ -137,14 +138,12 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 
 /// The element size and byte length of a fill target, or the `buf` type error.
 fn fill_target(c: &mut Context<'_>, buffer: RootId) -> Result<(usize, usize), RootedError> {
-    if !super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)? {
-        return Err(errors::invalid_type(
+    ensure(!(super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)?), || errors::invalid_type(
             c,
             buffer,
             "buf",
             "an instance of ArrayBuffer or ArrayBufferView",
-        ));
-    }
+        ))?;
     let element = if c.has_builtin_brand_rooted(buffer, BuiltinBrand::TypedArray)? {
         let size = get(c, buffer, "BYTES_PER_ELEMENT")?;
         c.to_number(size)? as usize
@@ -304,14 +303,12 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     if !is_undefined(c, options) {
         super::object_argument(c, options, "options")?;
         let cache = get(c, options, "disableEntropyCache")?;
-        if !is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean) {
-            return Err(errors::invalid_type(
+        ensure(!(is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean)), || errors::invalid_type(
                 c,
                 cache,
                 "options.disableEntropyCache",
                 "of type boolean",
-            ));
-        }
+            ))?;
     }
     let mut bytes = [0u8; UUID_BYTES];
     fill(&mut bytes).ossl(c)?;
@@ -337,13 +334,11 @@ pub(crate) fn random_values(c: &mut Context<'_>, array: RootId) -> Outcome {
     for brand in INTEGER_ARRAYS {
         integer = integer || c.has_builtin_brand_rooted(array, brand)?;
     }
-    if !integer {
-        return Err(errors::dom(
+    ensure(!integer, || errors::dom(
             c,
             "The data argument must be an integer-type TypedArray",
             "TypeMismatchError",
-        ));
-    }
+        ))?;
     let length = c.with_buffer_bytes_rooted(array, <[u8]>::len).unwrap_or(0);
     if length > RANDOM_VALUES_MAX_BYTES {
         return Err(errors::dom(

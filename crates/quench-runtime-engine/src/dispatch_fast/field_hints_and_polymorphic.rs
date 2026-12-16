@@ -226,7 +226,7 @@ pub(super) fn polymorphic_read(
     let i = unsafe { &*ip };
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
     if let Some(hint) = hit.hint() {
-        set_field_hint(cx, ip, hint);
+        first_layout_hint(cx, ip, i, hint);
     }
     Some((value, matches!(hit, PolymorphicHit::Holder(_))))
 }
@@ -257,7 +257,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
     match hit {
         PolymorphicHit::Own { .. } => {
             if !holds_arms(i) && let Some(hint) = hit.hint() {
-                set_field_hint(cx, ip, hint);
+                first_layout_hint(cx, ip, i, hint);
             }
         }
         PolymorphicHit::Holder(_) => {
@@ -268,6 +268,16 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
         PolymorphicHit::Hint => {}
     }
     Some(value)
+}
+
+/// The own hit `hint` becomes the polymorphic record's hint where it holds none yet. The hint only moves monotonely: a
+/// hit of another layout is the site's inline entries' to answer, so receivers that alternate layouts never rewrite
+/// the record, nor republish its fact, per read.
+#[inline(always)]
+fn first_layout_hint(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, hint: quench_runtime::vm::FieldCache) {
+    if i.field_hint().receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
+        set_field_hint(cx, ip, hint);
+    }
 }
 
 /// Whether the record holds baked arms (`ARMS_HINT`), which its mode's span names.

@@ -29,20 +29,19 @@ impl Vm {
         Ok(CalendarView::new(zoned_iso_date(year, month, day), calendar))
     }
 
-    /// The wall-clock field `field` of the receiver's local time.
-    pub(crate) fn zoned_clock_field(
+    /// The clock record of the receiver's local time.
+    pub(crate) fn temporal_zoned_date_time_clock(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        field: ClockField,
-    ) -> Result<Value, JsError> {
+    ) -> Result<[i32; ZONED_TIME_FIELD_COUNT], JsError> {
         let ZonedDateTimeRecord {
             epoch_nanoseconds,
             time_zone,
             ..
         } = self.zoned_receiver(p, this)?;
         let fields = self.zoned_local_fields(p, epoch_nanoseconds, &time_zone)?;
-        Ok(Value::number(f64::from(field.read(clock_fields(fields)))))
+        Ok(clock_fields(fields))
     }
 
     pub(super) fn temporal_zoned_date_time_epoch_nanoseconds_getter(

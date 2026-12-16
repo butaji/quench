@@ -2,6 +2,7 @@
 //! the buffers they are kept in, with the leak warning past the buffer's warning size.
 use super::entries::create_entry;
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `getMark(name)`: a timestamp, a `nodeTiming` milestone, or the named mark's start.
@@ -184,9 +185,9 @@ fn check_measure_options(
     end_mark: RootId,
     options: &MeasureOptions,
 ) -> Result<(), RootedError> {
-    if !is_undefined(c, end_mark) {
-        return Err(invalid_measure(c, "endMark must not be specified"));
-    }
+    ensure(!is_undefined(c, end_mark), || {
+        invalid_measure(c, "endMark must not be specified")
+    })?;
     if !is_undefined(c, options.start)
         && !is_undefined(c, options.end)
         && !is_undefined(c, options.duration)

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// `util.transferableAbortSignal(signal)`.
 pub(crate) fn transferable_abort_signal(
@@ -14,14 +15,9 @@ pub(crate) fn transferable_abort_signal(
     // A lazy global read by name: its initializer is linked with this read.
     let _ = operation!("eventGlobalsInitialize");
     let class = get(c, global, "AbortSignal")?;
-    if !c.is_object_rooted(signal)? || !c.instance_of_rooted(signal, class)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            signal,
-            "signal",
-            "AbortSignal",
-        )?);
-    }
+    ensure_built(
+        !(c.is_object_rooted(signal)? || !c.instance_of_rooted(signal, class)?),
+        || crate::modules::util_shared_vm::argument_type_error(c, signal, "signal", "AbortSignal"),)?;
     Ok(signal)
 }
 
@@ -91,11 +87,9 @@ fn validate_abort_arguments(
     crate::modules::util_shared_vm::validate_abort_signal(c, signal, "signal")?;
     // `validateObject(resource, 'resource', kValidateObjectAllowObjects)`: arrays and
     // functions pass.
-    if !c.is_object_rooted(resource)? && !c.is_callable_rooted(resource)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, resource, "resource", "Object",
-        )?);
-    }
+    ensure_built(
+        !(c.is_object_rooted(resource)? && !c.is_callable_rooted(resource)?),
+        || crate::modules::util_shared_vm::argument_type_error(c, resource, "resource", "Object"),)?;
     Ok(())
 }
 

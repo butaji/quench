@@ -14,6 +14,7 @@ use brotli::{
     Allocator, BrotliDecompressStream, BrotliResult, BrotliState, HeapAlloc, HuffmanCode,
     SliceWrapperMut,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Node's `kNoParam` marker for unset entries of the parameter array.
 pub(crate) const PARAM_UNSET: u32 = u32::MAX;
@@ -145,9 +146,7 @@ fn compress_step(
         &mut None,
         &mut |_, _, _, _| (),
     );
-    if !compressed {
-        return Err(compression_failed());
-    }
+    ensure(!compressed, || compression_failed())?;
     Ok(Step {
         consumed: input_offset,
         produced: output_offset,
@@ -222,9 +221,7 @@ impl Codec {
             let accepted = ENCODER_PARAMETERS
                 .get(index)
                 .is_some_and(|parameter| encoder.set_parameter(*parameter, value));
-            if !accepted {
-                return Err(parameter_failed());
-            }
+            ensure(!accepted, || parameter_failed())?;
         }
         if dictionary.is_some() {
             return Err(Failure::node(

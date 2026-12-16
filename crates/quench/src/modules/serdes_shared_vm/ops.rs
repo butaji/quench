@@ -2,6 +2,7 @@
 //! table, and the scripted delegates that call back into the JavaScript objects.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `SerializerContext` as V8's delegate.
@@ -188,14 +189,14 @@ pub(crate) fn transfer_array_buffer(
     let accepted = with_serializer(c, receiver, |c, serializer| {
         c.serializer_transfer_array_buffer(serializer, id, buffer)
     })?;
-    if !accepted {
-        return Err(throw_coded(
+    ensure(!accepted, || {
+        throw_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "arrayBuffer must be an ArrayBuffer",
-        ));
-    }
+        )
+    })?;
     Ok(c.undefined())
 }
 
@@ -300,14 +301,14 @@ pub(crate) fn receive_array_buffer(
     let accepted = with_deserializer(c, receiver, |c, deserializer| {
         c.deserializer_transfer_array_buffer(deserializer, id, buffer)
     })?;
-    if !accepted {
-        return Err(throw_coded(
+    ensure(!accepted, || {
+        throw_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "arrayBuffer must be an ArrayBuffer or SharedArrayBuffer",
-        ));
-    }
+        )
+    })?;
     Ok(c.undefined())
 }
 
