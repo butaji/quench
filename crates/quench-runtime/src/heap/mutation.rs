@@ -40,7 +40,7 @@ pub struct Mutation<'o> {
 impl super::Heap {
     /// The write edge of the object `value`, or `None` when it is not an object. The object is
     /// widened first (`object_mut`), then borrowed with the extras arena (`object_and_arena_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn object_mutation(&mut self, value: Value) -> Option<Mutation<'_>> {
         let (object, _, extras, elements) = self.widened_object_arenas(value)?;
         Some(Mutation {
@@ -52,7 +52,7 @@ impl super::Heap {
 
     /// The write edge of the object `value` for a store of `stored`: the write barrier applies when `stored` is a
     /// heap reference. The store keeps a narrow run in place, so the object is not widened.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn object_store_mutation(
         &mut self,
         value: Value,
@@ -69,7 +69,7 @@ impl super::Heap {
 
     /// The write edge of the array `object` for a store of `stored` (`array_store_mut`): the
     /// array's object, with the extras arena.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn array_store_mutation(
         &mut self,
         object: Value,

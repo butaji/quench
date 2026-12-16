@@ -122,7 +122,7 @@ impl Vm {
         self.heap.alloc_fresh_array(Value::NULL, elements)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn object_pair(
         &mut self,
         program: &ResidualProgram,
@@ -134,7 +134,7 @@ impl Vm {
         self.heap
             .alloc_object_pair(self.proto.object, shape, first, second)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> ShapeId {
         self.object_site_header(program, site).shape()
     }
@@ -318,7 +318,7 @@ impl Vm {
             || matches!(self.heap.get(value), Some(Cell::Error(_)))
             || self.is_wasm_gc_object(value)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn get_field_cached(
         &mut self,
         p: &ResidualProgram,
@@ -346,7 +346,7 @@ impl Vm {
 
     /// `array.length`: an array's own `length` is a data property no definition can turn
     /// into an accessor or hide, so reading it needs no lookup.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_length_field(&self, object: Value, atom: Atom) -> Option<Value> {
         if atom != self.atom.length {
             return None;
@@ -359,7 +359,7 @@ impl Vm {
 
     /// The `length` of an array, from the staged row (`staged::elements::array_length`) over a
     /// direct array without extras; any other array is `own_array_length`'s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_length_value(&self, object: Value) -> Option<Value> {
         // The row inline, the other forms out of line, so the hit is a straight line.
         if let Some(length) = crate::staged::elements::concrete_array_length(&self.heap, object)
@@ -382,7 +382,7 @@ impl Vm {
 
     /// The `length` of a direct array or string, from the one staged row over both record
     /// tables (`staged::string_length::length_of`); any other form is the general read's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
         crate::staged::string_length::concrete_length_of(&self.heap, object)
     }

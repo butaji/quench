@@ -26,7 +26,7 @@ impl Vm {
     /// `plain_data_view_access` inlined into a caller that knows `native`: the width, the
     /// direction and the element conversion fold to constants, leaving the view read, the
     /// bounds check and the load or store.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn data_view_access_of(
         &mut self,
         native: Native,
@@ -125,7 +125,7 @@ impl Vm {
 
 /// ToIndex of `index` when it reads nothing: an int32 as itself, any other immediate number
 /// through `to_index`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn data_view_plain_index(index: Value) -> Option<usize> {
     match index.as_int() {
         Some(int) => usize::try_from(int).ok(),
@@ -135,7 +135,7 @@ fn data_view_plain_index(index: Value) -> Option<usize> {
 
 /// The bytes a DataView element `native` other than the BigInt ones gets or sets; `None` for
 /// any other native.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn data_view_plain_width(native: Native) -> Option<usize> {
     data_view_element_of(native)
         .filter(|element| !element.kind.is_bigint())

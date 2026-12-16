@@ -416,7 +416,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     ) -> Option<super::compare::PairFact> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
         let absent = |ty: Type| ty != Type::NEVER && ty.is_subtype(Type::NULLISH);
-        if absent(left) && absent(right) {
+        if (absent(left) && absent(right)) || object_and_absent(left, right) {
             return Some(super::compare::PairFact::Absent);
         }
         comparison(left, right)
@@ -441,12 +441,20 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
             } else {
                 AbstractCond::of(left == right)
             }
-        } else if number_and_absent(left, right) {
+        } else if number_and_absent(left, right) || object_and_absent(left, right) {
             AbstractCond::False
         } else {
             AbstractCond::Unknown
         })
     }
+}
+
+/// Neither loose nor strict comparison to null or undefined converts an
+/// ordinary object. This proof needs no concrete pointer representation.
+fn object_and_absent(left: Type, right: Type) -> bool {
+    let object = |ty: Type| ty != Type::NEVER && ty.is_subtype(objects());
+    let absent = |ty: Type| ty != Type::NEVER && ty.is_subtype(Type::NULLISH);
+    (object(left) && absent(right)) || (object(right) && absent(left))
 }
 
 /// Whether one of two types is a number and the other `null` or `undefined`.

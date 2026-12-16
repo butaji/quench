@@ -9,7 +9,12 @@ use std::{
 use syn::{Attribute, Ident, Item, Meta, Token, punctuated::Punctuated};
 
 /// Relative to the stencil root, as rustc spells it in dep-info.
-pub(super) const ROW_BINDINGS: &str = "../../quench-runtime/src/staged/stencil_rows";
+pub(super) const STAGED: &str = "../../quench-runtime/src/staged";
+pub(super) const ROW_BINDINGS: &str = "stencil_rows";
+
+fn bindings(root: &Path) -> PathBuf {
+    root.with_file_name(STAGED).join(ROW_BINDINGS)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
@@ -129,7 +134,7 @@ impl Selection {
     pub(super) fn new(files: &mut Sources) -> Self {
         let mut selected = Self::default();
         let root = manifest_dir().join(SOURCE);
-        let rows = root.with_file_name(ROW_BINDINGS).with_extension("rs");
+        let rows = bindings(&root).with_extension("rs");
         for path in [&root.with_file_name("staged_root.rs"), &root, &rows] {
             for item in declarations(files, path) {
                 selected.register(path, item);
@@ -261,7 +266,7 @@ fn every_projection_keeps_unknown_dependencies() {
 fn stencil_bindings_follow_their_family() {
     use super::library::ADD;
     let selection = Selection::new(&mut Sources::new());
-    let rows = manifest_dir().join(SOURCE).with_file_name(ROW_BINDINGS);
+    let rows = bindings(&manifest_dir().join(SOURCE));
     let heap = ["heap", "elements", "environment", "keys", "values"]
         .map(|name| rows.join(format!("{name}.rs")));
     let flow = rows.join("flow.rs");

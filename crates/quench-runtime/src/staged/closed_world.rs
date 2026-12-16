@@ -89,9 +89,7 @@ pub fn solve_with<R: Reduction>(stage: Stage, set: &ProgramSet<'_>, roots: &[u32
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
     if let &[entry] = roots {
-        let registers = usize::from(set.record(entry).registers);
-        let mut frame = AbstractFrame::new(registers, Slot::ANY);
-        frame.slots.fill(Slot::ANY);
+        let frame = AbstractFrame::entry(set.record(entry), Slot::ANY);
         let (program, local) = set.function(entry);
         if set.programs().count() == 1 && stage.bare.is_some() {
             return project_with::<R>(stage, program, set.context(entry), (local, frame));

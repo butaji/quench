@@ -34,7 +34,7 @@ impl WasmValue {
 }
 
 /// The member of `all` a wire tag selects, or `None` past its end.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn select_tag<T: Copy>(all: &'static [T], tag: u32) -> Option<T> {
     if (tag as usize) < all.len() { Some(all[tag as usize]) } else { None }
 }
@@ -46,7 +46,7 @@ macro_rules! selectors {
     (@decoded $enum:ident; $($name:ident, $wasm:ident;)+) => {
         selectors!($enum; $($name, $wasm;)+);
         impl $enum {
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_tag(tag: u32) -> Option<Self> { crate::wasm::numeric::select_tag(Self::ALL, tag) }
         }
     };

@@ -27,6 +27,7 @@ members = [
     "crates/quench-lua",
     "crates/quench-macros",
     "crates/quench",
+    "crates/quench-node",
     "crates/quench-node-test",
     "crates/quench-runtime",
     "crates/quench-runtime-intl",
@@ -60,7 +61,7 @@ members = [
 # suffices. `quench-lint` enforces the same law for duplicated functions and constants.
 [workspace.lints.rust]
 # `stencil_build` is set on the stencil crate's compile (`quench-bjit/build.rs`); the build script mounts the same files without it.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(stencil_build)", "cfg(quench_unoptimized)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(quench_metadata)", "cfg(stencil_build)", "cfg(quench_unoptimized)"] }
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"
@@ -73,6 +74,15 @@ redundant_clone = "warn"
 set_contains_or_insert = "warn"
 
 [workspace.dependencies]
+quench-stencil-key = { path = "crates/quench-stencil-key" }
+rustc-hash = "2.1"
+# The runtime's operation_kinds expander runs once for all JS shards.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+
 oxc_allocator = "=0.153.0"
 oxc_ast = "=0.153.0"
 oxc_ast_visit = "=0.153.0"
@@ -103,6 +113,9 @@ codegen-units = 1
 codegen-units = 1024
 
 [profile.dev.package.quench-compiled]
+codegen-units = 1024
+
+[profile.dev.package.quench-runtime]
 codegen-units = 1024
 
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
@@ -178,6 +191,14 @@ incremental = false
 incremental = false
 
 [profile.experiment.package.quench-rows]
+incremental = false
+
+# The one measurement profile: every official number (board, Ir A/B, Jones count) is built here, with stencils,
+# from a clean target. `experiment` code generation, but nothing incremental: an incremental build re-partitions
+# its codegen units after a cache clear and moves inlining, which swung no-jit AWFY Ir by ~5% on one tree
+# (12-16). A non-incremental build of one tree partitions the same way every time.
+[profile.measure]
+inherits = "experiment"
 incremental = false
 
 [profile.aot-compact]

@@ -205,7 +205,7 @@ impl Vm {
     }
 
     /// `!value`: the negated truthiness.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn logical_not(&self, value: Value) -> Value {
         self.logical_not_under(value, crate::staged::TruthRule::Coercive)
     }
@@ -379,7 +379,7 @@ impl Vm {
         a == b || self.heap_values_strictly_equal(a, b)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn truthy(&self, v: Value) -> bool {
         v.truthiness().unwrap_or_else(|| self.heap_cell_truthy(v))
     }

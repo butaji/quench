@@ -291,7 +291,7 @@ const fn math_libm_hyperbolic_call(native: Native) -> Option<MathCall> {
 /// `staged::call_native::math_call` computes it, int32 fast paths included. `None` where an argument
 /// is no Number (the native converts it, and may run guest code) or the count is one the function
 /// does not take.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn math_inline_call(native: Native, args: &[Value]) -> Option<Value> {
     concrete_math_call(math_call(native)?, args)
 }
@@ -299,7 +299,7 @@ pub fn math_inline_call(native: Native, args: &[Value]) -> Option<Value> {
 /// The value of a Math function of Number values that reads two (`Math.pow`, `Math.atan2`,
 /// `Math.imul`, a missing one NaN or `undefined`, as its conversion makes it), or of any count
 /// for `Math.max` and `Math.min`; `None` for a function of one Number. Each runs no guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn math_numbers(native: Native, values: &[f64]) -> Option<f64> {
     match math_call(native)? {
         MathCall::Extreme(maximum) => Some(
@@ -335,7 +335,7 @@ pub(super) fn math_unary_call(native: Native, args: &[Value]) -> Option<Value> {
 
 /// The value of a Math function of one Number (`math_call`, `MathCall::reads_one_number`), as
 /// `staged::call_native::math_call` computes it. `None` for any other function.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn math_unary(native: Native, value: f64) -> Option<f64> {
     let call = math_call(native).filter(|call| call.reads_one_number())?;
     concrete_math_call(call, &[Value::number(value)])?.as_number()

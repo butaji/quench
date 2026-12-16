@@ -5,7 +5,7 @@ impl Vm {
     /// `key`, or the integer naming the same property when `key` is a flat string holding
     /// an array index in canonical decimal form (`object_static::array_index`), so the
     /// integer-keyed element reads answer `base["0"]` as they answer `base[0]`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn canonical_index_key(&self, key: Value) -> Value {
         let Some(text) = self.heap.string(key) else {
             return key;

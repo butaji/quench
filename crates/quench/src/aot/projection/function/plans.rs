@@ -35,13 +35,13 @@ impl Definer<'_, '_, '_> {
             self.proven(|proofs| proofs.environment_at(self.index, pc)),
             &mut tickets,
         )?;
-        let truncated_sum = self.signature.wraps.proof_at(pc);
         let error_message = self.error_message_plan(pc, instruction, &target, &mut tickets)?;
         Ok(ClosedPlans {
+            assertion: self.assertion_word(pc)?,
             allocated: made.as_ref().map(Emitted::record),
             named,
             slot: environment,
-            truncated_sum,
+            truncated_sum: self.signature.wraps.proof_at(pc),
             host,
             error_message,
             call_plan,
@@ -127,6 +127,7 @@ impl Definer<'_, '_, '_> {
             | Target::Among(_)
             | Target::Ambiguous
             | Target::Line
+            | Target::Host
             | Target::Clock
             | Target::Unresolved => None,
         };
@@ -169,6 +170,7 @@ impl Definer<'_, '_, '_> {
             Target::Among(_)
             | Target::Ambiguous
             | Target::Line
+            | Target::Host
             | Target::Clock
             | Target::Unresolved => return Ok(None),
         }))

@@ -64,6 +64,7 @@ itoa = "1"
 # Default features and `raw-entry` match what quench enables (feature pins below).
 hashbrown = { version = "0.16", features = ["raw-entry"] }
 rayon = "1.12.0"
+arrayvec = "0.7.8"
 smallvec = { version = "1.15.2", features = ["const_generics", "const_new"] }
 num-bigint = "0.4"
 num-traits = "0.2"

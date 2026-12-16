@@ -5,7 +5,7 @@ use super::*;
 impl Object {
 
     /// The payload word of inline `values`, when each has a narrow form.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn pack_inline(values: [Value; INLINE_PROPERTY_COUNT]) -> Option<u64> {
         let mut word = 0;
         for (slot, value) in values.into_iter().enumerate() {
@@ -14,14 +14,14 @@ impl Object {
         Some(word)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn unpack_inline(word: u64) -> [Value; INLINE_PROPERTY_COUNT] {
         std::array::from_fn(|slot| Value::from_narrow((word >> (slot as u32 * u32::BITS)) as u32))
     }
 
     /// An object of `proto` and inline `shape` holding `values`, at most the inline slots and
     /// `undefined` past them; `None` when a value has no narrow form.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn with_inline_values(proto: Value, shape: ShapeId, values: &[Value]) -> Option<Self> {
         debug_assert!(values.len() <= INLINE_PROPERTY_COUNT);
         // A loop over the fixed bound unrolls to element moves, where one over `values`
@@ -40,13 +40,13 @@ impl Object {
     }
 
     /// Whether inline `values` fit the payload word without moving into extras.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn inline_values_narrow(values: &[Value]) -> bool {
         values.iter().all(|value| value.to_narrow().is_some())
     }
 
     /// The inline property slots, wherever they live.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn inline_values(&self, extras: &impl ExtrasRead) -> [Value; INLINE_PROPERTY_COUNT] {
         match self.extras(extras) {
             Some(record) => record.inline_properties,
@@ -92,7 +92,7 @@ impl Object {
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn inline_properties(
         &self,
         extras: &impl ExtrasRead,
@@ -106,7 +106,7 @@ impl Object {
     /// an object holds no extras roots and was never used as a prototype (both live in
     /// extras), so its visit is its prototype, its shape's roots and these values. `None`
     /// for any other object.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain_inline_trace(&self) -> Option<(ProtoLink, [u32; INLINE_PROPERTY_COUNT])> {
         let meta = self.meta();
         if meta & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE
@@ -121,13 +121,13 @@ impl Object {
     }
 
     /// The narrow inline values of a payload word that holds them (`unpack_inline`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn unpack_narrow(word: u64) -> [u32; INLINE_PROPERTY_COUNT] {
         std::array::from_fn(|slot| (word >> (slot as u32 * u32::BITS)) as u32)
     }
 
     /// The inline property at `slot`, when the object stores its properties inline.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn inline_property(&self, extras: &impl ExtrasRead, slot: usize) -> Option<Value> {
         if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE {
             return None;

@@ -13,24 +13,24 @@ const RULE: u128 = fnv128_bytes(FNV128_OFFSET_BASIS, include_bytes!("leaf.rs"));
 enum Scope {
     Plain,
     Numeric,
+    /// Only whole closed modules qualify in the shared interpreter tree.
+    Staged,
 }
 
 impl Scope {
     fn of(root: &Path, path: &Path) -> Option<Self> {
+        use crate::selection::{ROW_BINDINGS, STAGED};
         let local = path.strip_prefix(root).ok()?;
-        let local = local.strip_prefix(crate::selection::ROW_BINDINGS).unwrap_or(local);
-        if local.extension()? != "rs"
-            || !local
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
-        {
-            return None;
-        }
-        Some(if crate::Family::numeric_leaf(path) {
-            Self::Numeric
-        } else {
-            Self::Plain
-        })
+        let (file, scope) = match local.strip_prefix(STAGED) {
+            Ok(file) if file.starts_with(ROW_BINDINGS) => (file, Self::Plain),
+            Ok(file) => (file, Self::Staged),
+            Err(_) if super::super::Family::numeric_leaf(path) => (local, Self::Numeric),
+            Err(_) => (local, Self::Plain),
+        };
+        let normal = file
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+        (normal && file.extension()? == "rs").then_some(scope)
     }
 }
 
@@ -84,6 +84,9 @@ impl Proofs {
         let value = self.lookup(key).unwrap_or_else(|| {
             if closed(bytes, scope) {
                 0
+            } else if matches!(scope, Scope::Staged) {
+                // Parsing every open interpreter module costs more than discovery.
+                digest
             } else {
                 residual(bytes).unwrap_or(digest)
             }
@@ -114,16 +117,29 @@ fn project(input: syn::parse::ParseStream<'_>) -> syn::Result<u128> {
     hash.field(between(start, input.cursor()).to_string().as_bytes());
     while !input.is_empty() {
         let start = input.cursor();
-        let item = input.parse::<syn::Item>()?;
+        let candidate = computation(input)?;
         let tokens = between(start, input.cursor());
-        if matches!(item, syn::Item::Fn(_) | syn::Item::Const(_))
-            && local(tokens.clone(), Scope::Plain)
-        {
+        if candidate && local(tokens.clone(), Scope::Plain) {
             continue;
         }
         hash.field(tokens.to_string().as_bytes());
     }
     Ok(hash.0)
+}
+
+/// Only the item's boundary matters. Keep every token for the dependency
+/// check, but avoid building a statement tree for a function body.
+fn computation(input: syn::parse::ParseStream<'_>) -> syn::Result<bool> {
+    use syn::parse::discouraged::Speculative;
+    let head = input.fork();
+    head.call(syn::Attribute::parse_outer)?;
+    head.parse::<syn::Visibility>()?;
+    if head.parse::<syn::Signature>().is_ok() && head.peek(syn::token::Brace) {
+        head.parse::<proc_macro2::Group>()?;
+        input.advance_to(&head);
+        return Ok(true);
+    }
+    Ok(matches!(input.parse::<syn::Item>()?, syn::Item::Const(_)))
 }
 
 fn between<'a>(mut start: syn::buffer::Cursor<'a>, end: syn::buffer::Cursor<'a>) -> TokenStream {
@@ -140,8 +156,11 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
     };
-    // These common open forms can only veto reuse. The token check remains
-    // authoritative for other spellings and nested syntax.
+    if matches!(scope, Scope::Staged)
+        && let Some(closed) = staged_closure(text)
+    {
+        return closed;
+    }
     if ["#[derive", "#[path", "#[cfg(", "macro_rules!"]
         .iter()
         .any(|s| text.contains(s))
@@ -149,6 +168,28 @@ fn closed(bytes: &[u8], scope: Scope) -> bool {
         return false;
     }
     text.parse().ok().is_some_and(|tokens| local(tokens, scope))
+}
+
+/// A staged file with no module or macro syntax and only literal inline
+/// hints cannot introduce a source dependency. Unknown spellings still
+/// take the token path. This proves dependency closure, not Rust syntax.
+fn staged_closure(text: &str) -> Option<bool> {
+    if text.contains("mod ")
+        || text.match_indices('!').any(|(at, _)| {
+            !text[..at].ends_with("//") && !text[at..].starts_with("!=")
+        })
+    {
+        return Some(false);
+    }
+    if text.contains("mod") || text.contains("macro") {
+        return None;
+    }
+    text.match_indices('#')
+        .all(|(at, _)| {
+            text[at..].starts_with("#[cfg_attr(not(quench_unoptimized), inline(always))]")
+                || text[at..].starts_with("#[inline]")
+        })
+        .then_some(true)
 }
 
 /// Reject modules, macro definitions and arbitrary expansion, even inside
@@ -189,9 +230,9 @@ fn punct(token: &TokenTree, ch: char) -> bool {
 }
 
 fn inert(stream: TokenStream) -> bool {
-    let mut tokens = stream.clone().into_iter();
+    let mut tokens = stream.into_iter();
     match tokens.next() {
-        Some(TokenTree::Ident(id)) if id == "cfg_attr" => conditional_inline(stream),
+        Some(TokenTree::Ident(id)) if id == "cfg_attr" => conditional_inline(tokens),
         Some(TokenTree::Ident(id)) if id == "doc" => {
             tokens.next().is_some_and(|t| punct(&t, '='))
                 && matches!(tokens.next(), Some(TokenTree::Literal(_)))
@@ -206,15 +247,22 @@ fn inert(stream: TokenStream) -> bool {
 
 /// A conditional inline hint cannot add inputs. Keep every other conditional
 /// attribute open, including additional attributes after the hint.
-fn conditional_inline(stream: TokenStream) -> bool {
-    use syn::{Meta, MetaList, Token, punctuated::Punctuated};
-    let Ok(attr) = syn::parse2::<MetaList>(stream) else {
+fn conditional_inline(mut tokens: impl Iterator<Item = TokenTree>) -> bool {
+    let (Some(TokenTree::Group(group)), None) = (tokens.next(), tokens.next()) else {
         return false;
     };
-    let Ok(args) = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+    // Nested commas belong to their own group. Only one hint may follow
+    // the predicate, and its arguments still undergo the local token check.
+    let args = group.stream();
+    let mut terms = args.clone().into_iter().peekable();
+    if !terms.any(|t| punct(&t, ','))
+        || !matches!(terms.next(), Some(TokenTree::Ident(id)) if id == "inline")
+    {
         return false;
-    };
-    args.len() == 2 && args[1].path().is_ident("inline") && local(attr.tokens, Scope::Plain)
+    }
+    terms.next_if(|t| matches!(t, TokenTree::Group(_)));
+    terms.next_if(|t| punct(t, ','));
+    terms.next().is_none() && local(args, Scope::Plain)
 }
 
 #[test]
@@ -229,12 +277,18 @@ fn expansion_and_external_modules_require_discovery() {
         "#[derive(Custom)] struct S;",
         "#[cfg_attr(test, custom)] fn f() {}",
         "#[cfg_attr(test, inline, custom)] fn f() {}",
+        "#[cfg_attr(any(a, b), inline(always), custom)] fn f() {}",
+        "#[cfg_attr(any(a, include!()), inline)] fn f() {}",
         "#[cfg_attr(test, inline(include_str!(\"x\")))] fn f() {}",
         "macro_rules! make { () => {} }",
         "fn broken(",
     ] {
         assert!(!closed(source.as_bytes(), Scope::Numeric), "{source}");
     }
+    assert!(closed(
+        b"#[cfg_attr(any(a, b), inline(always),)] fn f() {}",
+        Scope::Plain
+    ));
     assert!(closed(
         b"//! local\n#[inline(always)] fn f() { if D != X {} }",
         Scope::Plain
@@ -295,4 +349,68 @@ fn discovery_residual_binds_open_items_only() {
     }
     assert_ne!(shape("include!(\"x.rs\");"), shape("include!(\"y.rs\");"));
     assert!(residual(b"mod child; #[inline] fn f(").is_none());
+}
+
+#[test]
+fn signature_projection_preserves_nested_and_adjacent_dependencies() {
+    let project = |body: &str, child: &str| {
+        let source = format!(
+            "mod before; #[inline] pub(crate) unsafe fn f<T>() where T: Copy {{ {body} }} mod {child};"
+        );
+        residual(source.as_bytes()).unwrap()
+    };
+    let base = project("let _ = 1;", "after");
+    assert_eq!(base, project("if true { return; }", "after"));
+    assert_ne!(base, project("let _ = 1;", "another"));
+    assert_ne!(base, project("if true { mod nested; }", "after"));
+    assert_ne!(
+        project(r#"if true { include!("a"); }"#, "after"),
+        project(r#"if true { include!("b"); }"#, "after"),
+    );
+}
+
+#[test]
+fn staged_shortcut_accepts_only_literal_hints() {
+    let hint = "#[cfg_attr(not(quench_unoptimized), inline(always))]";
+    let source = format!("//! row\n{hint} fn f() {{ if A != B {{ return; }} }}");
+    assert_eq!(staged_closure(&source), Some(true));
+    assert!(local(source.parse().unwrap(), Scope::Staged));
+    for item in [
+        "mod/**/child;",
+        "mod\nchild;",
+        "macro expand() {}",
+        "#[inline] #[custom] fn g() {}",
+        "#[cfg_attr(test, inline, custom)] fn g() {}",
+        r#"fn g() { include /* comment */ !("data"); }"#,
+        r#"fn g() { env!("VALUE"); }"#,
+    ] {
+        let mixed = format!("{source} {item}");
+        assert_ne!(staged_closure(&mixed), Some(true), "{item}");
+        assert!(!closed(mixed.as_bytes(), Scope::Staged), "{item}");
+    }
+}
+
+#[test]
+fn shared_stage_proofs_only_erase_closed_modules() {
+    let root = Path::new("stencils");
+    let staged = root.join("../../quench-runtime/src/staged");
+    let path = staged.join("numeric/arith.rs");
+    let mut proofs = Proofs::default();
+    let mut project = |body: &[u8]| {
+        let raw = fnv128_bytes(FNV128_OFFSET_BASIS, body);
+        proofs.dependency(root, &path, body, raw)
+    };
+    assert_eq!(project(b"#[inline] fn f() {}"), 0);
+    for body in [
+        "mod child; #[inline] fn f() {}",
+        "fn f() { dispatch_static! { K, _ => a(), } }",
+        "fn f() { include_bytes!(\"data\"); }",
+        "#[cfg_attr(test, path = \"other.rs\")] mod child;",
+    ] {
+        assert_eq!(
+            project(body.as_bytes()),
+            fnv128_bytes(FNV128_OFFSET_BASIS, body.as_bytes())
+        );
+    }
+    assert!(Scope::of(root, &staged.join("../outside.rs")).is_none());
 }

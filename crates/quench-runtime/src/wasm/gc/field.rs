@@ -60,7 +60,7 @@ const fn class_of(storage: StorageType) -> GcFieldValue {
 }
 
 impl GcField {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn new(index: u32, storage: StorageType) -> Option<Self> {
         let class = CLASSES
             .iter()
@@ -72,7 +72,7 @@ impl GcField {
             .then_some(Self(index << INDEX_SHIFT | class << CLASS_SHIFT | storage))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn from_tag(tag: u32) -> Option<Self> {
         ((tag & STORAGE_MASK) as usize <= PACKED.len()).then_some(Self(tag))
     }
@@ -88,13 +88,13 @@ impl GcField {
     }
 
     /// The Wasm kind of the field's word; a packed field is `Narrow`, its integer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn value(self) -> GcFieldValue {
         CLASSES[((self.0 >> CLASS_SHIFT) & CLASS_MASK) as usize]
     }
 
     /// The bits a packed field keeps; `None` for a value field.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn mask(self) -> Option<i32> {
         (self.0 & STORAGE_MASK)
             .checked_sub(1)
@@ -102,14 +102,14 @@ impl GcField {
     }
 
     /// The number of bits a packed field keeps; `None` for a value field.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn packed_bits(self) -> Option<u32> {
         self.mask().map(i32::count_ones)
     }
 
     /// The bytes the field's storage takes in a payload (`ObjectLayout`'s rule): a packed field its
     /// width, a 32-bit word four, anything else a word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn size(self) -> usize {
         match self.packed_bits() {
             Some(bits) => bits as usize / GC_BITS_PER_BYTE,
@@ -119,7 +119,7 @@ impl GcField {
     }
 
     /// The bits `bytes` hold for the field, zero-extended; `bytes` is the field's `size()` long.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn load(self, bytes: &[u8]) -> u64 {
         let mut word = [0u8; GC_WORD_BYTES];
         word[..bytes.len()].copy_from_slice(bytes);
@@ -128,7 +128,7 @@ impl GcField {
 
     /// Stores the low bits of `bits` in `bytes`, the field's storage: a packed field keeps its
     /// low bits, so an unsigned read returns what is stored.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store(self, bytes: &mut [u8], bits: u64) {
         let length = bytes.len();
         bytes.copy_from_slice(&bits.to_le_bytes()[..length]);
@@ -137,7 +137,7 @@ impl GcField {
     /// The bits a value stores in a field of this storage: an integer's bits for a narrow field,
     /// the value's own bits otherwise. A 64-bit number is not a `GcField` concern (its bits are the
     /// cell's), so the caller resolves it first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn raw_of(self, value: Value) -> u64 {
         match self.value() {
             GcFieldValue::Narrow => {
@@ -154,7 +154,7 @@ pub const NO_STATIC_OFFSET: u16 = u16::MAX;
 
 /// The static payload offset a struct read's `c` operand carries (`FieldLayout::StaticOffset`), or
 /// `None` for `NO_STATIC_OFFSET`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn static_offset(operand: u16) -> Option<u32> {
     (operand != NO_STATIC_OFFSET).then_some(u32::from(operand))
 }

@@ -120,7 +120,7 @@ impl RecordDraft {
         Self::new(LaneRow::NONE, 0, 0, 0, LaneOperand { jump: 0 }, 0)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn row(&self) -> LaneRow {
         LaneRow::new(self.record.handler, self.kind)
     }
@@ -130,7 +130,7 @@ impl RecordDraft {
         self.kind
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn set_row(&mut self, row: LaneRow) {
         self.record.handler = row.handler;
         self.kind = row.kind;
@@ -190,7 +190,7 @@ unsafe fn write_region_header(first: Ip, owners: u32, kinds: *const std::cell::C
 }
 
 /// `base` must be the first record of a view allocated by `SpecializedRegion::new`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn leaf_state(base: Ip) -> *mut LeafState {
     const _: () = assert!(align_of::<LeafState>() == 1);
     // SAFETY: the front records reserve KIND_HEADER_BYTES before base.
@@ -259,7 +259,7 @@ impl SpecializedRegion {
     ///
     /// # Safety
     /// `base` is the first record of a view allocated by `SpecializedRegion::new`, and `pc` one of its records.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn site_owner(base: Ip, pc: usize) -> u32 {
         // SAFETY: the view's owner word lies in the front records, which nothing else writes.
         let first = unsafe {
@@ -273,7 +273,7 @@ impl SpecializedRegion {
 
     /// # Safety
     /// `base` is the region's first record, with feedback allocated for `pc`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn operand_cell<'a>(base: Ip, pc: usize) -> &'a std::cell::Cell<OperandKinds> {
         // SAFETY: the feedback column runs backwards immediately before the header.
         unsafe {
@@ -311,7 +311,7 @@ impl SpecializedRegion {
     }
 
     /// All closures of a body share its read plan, including an ineligible result.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn leaf_class(&self, classify: impl FnOnce() -> LeafReadClass) -> LeafReadClass {
         // SAFETY: the header cell lives with the records, on their owning thread.
         let state = unsafe { &*leaf_state(self.first) };
@@ -327,7 +327,7 @@ impl SpecializedRegion {
 ///
 /// # Safety
 /// `ip` is a record of the view whose records start at `base` (`SpecializedRegion::new`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn kind_cell<'a>(base: Ip, ip: Ip) -> &'a std::cell::Cell<RowKind> {
     // SAFETY: the function's contract: `SpecializedRegion::new` wrote the header in front of `base`.
     unsafe {
@@ -343,7 +343,7 @@ unsafe fn kind_cell<'a>(base: Ip, ip: Ip) -> &'a std::cell::Cell<RowKind> {
 ///
 /// # Safety
 /// As `kind_cell`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn record_kind(base: Ip, ip: Ip) -> RowKind {
     // SAFETY: the function's contract.
     unsafe { kind_cell(base, ip) }.get()
@@ -353,7 +353,7 @@ pub unsafe fn record_kind(base: Ip, ip: Ip) -> RowKind {
 ///
 /// # Safety
 /// As `kind_cell`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn record_row(base: Ip, ip: Ip) -> LaneRow {
     // SAFETY: the function's contract.
     unsafe { LaneRow::new((*ip).handler, record_kind(base, ip)) }
@@ -364,7 +364,7 @@ pub unsafe fn record_row(base: Ip, ip: Ip) -> LaneRow {
 /// # Safety
 /// As `kind_cell`; the lane runs on the view's thread and no reference to the record's handler
 /// field is live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm) unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow) {
     // SAFETY: the function's contract.
     unsafe {

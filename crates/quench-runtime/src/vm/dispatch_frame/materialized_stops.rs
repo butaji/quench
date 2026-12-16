@@ -8,7 +8,7 @@ use super::*;
 impl Vm {
     /// `step` of `frame` at `pc`, made a return of the stopped value to the call `pending`
     /// where it is such a stop, with how it stopped; any other step as it is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn materialized_stop(
         &mut self,
         pending: Option<&PendingGeneralCall>,

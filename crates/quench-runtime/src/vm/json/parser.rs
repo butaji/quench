@@ -121,7 +121,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `value` of the primitive that starts at unit `start`, with its source range when the
     /// builder keeps source text.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn with_source(&mut self, value: B::Value, start: usize) -> B::Value {
         if B::KEEPS_SOURCE {
             self.builder.primitive(value, start..self.index)
@@ -261,7 +261,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// A member's key and its colon, which extend `layout`; `missing` when no key starts here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn member_key(
         &mut self,
         layout: &mut B::Layout,
@@ -274,7 +274,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// `member_key` of a key whose opening quote is the current unit, which the caller read.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn quoted_key(&mut self, layout: &mut B::Layout) -> Result<(), JsonParseError> {
         let text = &self.units[self.index + 1..];
         let key = match self
@@ -328,7 +328,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// A string's code units, from its opening quote, which the caller matched: a run of the
     /// source when it has no escapes. Inline, so the run reaches the builder in registers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn string(&mut self) -> Result<JsonStringUnits<'a>, JsonParseError> {
         self.index += 1;
         let units = self.units;
@@ -399,7 +399,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The next unit past whitespace, which the parse moves past.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn token(&mut self) -> Option<u16> {
         match self.peek() {
             Some(unit) if byte_class(unit) == JsonByteClass::Whitespace => {
@@ -417,7 +417,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         self.peek()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn take_if(&mut self, expected: u8) -> bool {
         if self.peek() == Some(u16::from(expected)) {
             self.index += 1;
@@ -427,7 +427,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn peek(&self) -> Option<u16> {
         self.units.get(self.index).map(|unit| unit.unit())
     }

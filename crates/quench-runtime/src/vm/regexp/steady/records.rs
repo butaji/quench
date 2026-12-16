@@ -15,20 +15,20 @@ pub(in crate::vm::regexp) struct ExecStart {
 
 /// `exec_start` of an integer `lastIndex`: the same meaning, with `ToLength` of an int32 its
 /// value clamped at 0, no conversion through a Number.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm::regexp) fn exec_start_int(flags: RegExpFlags, last_index: i32) -> ExecStart {
     exec_start_from(flags, || usize::try_from(last_index).unwrap_or(0))
 }
 
 /// The search start of a RegExp of `flags` from its `lastIndex` Number `last_index`: `ToLength`
 /// of it where stateful, else 0 (steps 2-12 of RegExpBuiltinExec).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm::regexp) fn exec_start(flags: RegExpFlags, last_index: f64) -> ExecStart {
     exec_start_from(flags, || crate::units::to_length(last_index))
 }
 
 /// `exec_start` with `to_length`, the `ToLength` of `lastIndex`, read only where stateful.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exec_start_from(flags: RegExpFlags, to_length: impl FnOnce() -> usize) -> ExecStart {
     let stateful = flags.contains(RegExpFlags::GLOBAL) || flags.contains(RegExpFlags::STICKY);
     ExecStart {
@@ -41,7 +41,7 @@ fn exec_start_from(flags: RegExpFlags, to_length: impl FnOnce() -> usize) -> Exe
 /// The `lastIndex` RegExpBuiltinExec stores after a match ending at `matched_end`, or after a
 /// failure (`None`): a global or sticky regexp's new index, the end or 0; none otherwise. The
 /// caller stores it where its slot is known.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm::regexp) fn exec_finish(
     stateful: bool,
     matched_end: Option<usize>,
@@ -51,7 +51,7 @@ pub(in crate::vm::regexp) fn exec_finish(
 
 /// Whether a search reads the captures of its match: every search but a steady call that
 /// observes none (`SteadyMatch::captures`), and a search with no steady call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::vm::regexp) fn captures_read(steady: Option<SteadyMatch>) -> bool {
     steady.is_none_or(|steady| steady.captures)
 }

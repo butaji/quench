@@ -91,7 +91,7 @@ impl ScalarConversionOperator {
 
     /// `apply` through the staged rules (`staged::wasm_float`).
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     #[cfg(test)]
     pub(crate) fn evaluate(self, value: WasmValue) -> Result<WasmValue, WasmTrap> {
         let word = convert(&mut ConcreteWasm, self, value.word())?;

@@ -155,6 +155,7 @@ fn base_body(
     calls: &RegionCalls,
 ) -> Result<Body, Refusal> {
     let spec = BodySpec {
+        loops: None,
         function,
         registers,
         known,

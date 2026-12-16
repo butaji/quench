@@ -1615,8 +1615,9 @@ end -- object cd
 return cd
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 250
 local bench = require('cd')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(250) then error('CD: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('CD: incorrect result') end
 end
 print('CD ok ' .. iterations)

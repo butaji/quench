@@ -195,7 +195,7 @@ impl Vm {
     /// descriptors, whose shape is proved free of `@@isConcatSpreadable`
     /// (`concat_spreadable_absent`), and a wide backing without holes or a narrow one. `None`
     /// for anything else, which the caller sorts out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn concat_segment(&mut self, item: Value, symbol: Value) -> Option<ConcatSegment> {
         let array = self.heap.array(item)?;
         if array.has_extras()
@@ -304,7 +304,7 @@ impl Vm {
 
     /// `concat_spreadable_absent` for an ordinary Array of `shape`: the recorded proof for that
     /// shape answers while it is not cleared (its dependent holds), else the proof is made.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
         let proved = self
             .proof
@@ -356,7 +356,7 @@ impl Vm {
 
 /// Appends the `len` values `value` gives for each index to `out`, after one reservation:
 /// SmallVec's `extend` and `extend_from_slice` check capacity or shift per call.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn append_values<const N: usize>(
     out: &mut smallvec::SmallVec<[Value; N]>,
     len: usize,
@@ -396,7 +396,7 @@ struct ConcatReader<'a> {
 
 impl ConcatReader<'_> {
     /// The next value of the result, moving past the segments already read through.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn next_value(&mut self) -> Value {
         while self.offset >= self.segments[self.segment].len() {
             self.segment += 1;
@@ -411,7 +411,7 @@ impl ConcatReader<'_> {
 impl ConcatSegment {
     /// The segment as a slice of plain values: a primitive's one value, or a wide backing's
     /// values. `None` for a narrow backing, whose words decode one by one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn values(&self) -> Option<&[Value]> {
         match self {
             Self::Value(value) => Some(std::slice::from_ref(value)),
@@ -423,7 +423,7 @@ impl ConcatSegment {
     }
 
     /// The value at `offset`, below `len`, of this segment.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn get(self, offset: usize) -> Value {
         // SAFETY: `offset` is below the backing's length, and each backing is still the array's:
         // nothing ran since it was read, and the result's run is written with no collection.
@@ -435,7 +435,7 @@ impl ConcatSegment {
     }
 
     /// The values this segment adds to the result.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn len(self) -> usize {
         match self {
             Self::Value(_) => 1,

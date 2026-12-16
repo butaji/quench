@@ -36,7 +36,7 @@ impl Vm {
         Ok(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
     /// one-unit string at `index`, or `None` past its end, where lookup continues on the
     /// prototype.
@@ -161,7 +161,7 @@ impl Vm {
     }
 
     /// The present dense element `base[key]` for a non-negative integer key: a data property.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn dense_array_element(&self, base: Value, key: Value) -> Option<Value> {
         let index = usize::try_from(key.as_int()?).ok()?;
         self.dense_element(base, index)

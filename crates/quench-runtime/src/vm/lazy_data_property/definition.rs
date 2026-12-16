@@ -49,9 +49,14 @@ impl Vm {
             .map_or(0, |count| count as usize);
         let mut keys = Vec::with_capacity(count);
         for index in 0..count {
+            // The first member's key is the group's own member prefix.
+            let position = match index {
+                0 => MemberSlot::Key as usize,
+                _ => GroupSlot::COUNT + index - 1,
+            };
             let slot = self
                 .heap
-                .environment_slot(group, GroupSlot::COUNT + index)
+                .environment_slot(group, position)
                 .unwrap_or(Value::UNDEFINED);
             let key = match slot.as_number() {
                 Some(id) => PropertyKey::string(Atom::from_raw(id as u32)),

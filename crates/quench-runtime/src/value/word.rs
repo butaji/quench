@@ -19,12 +19,12 @@ impl Value {
     pub const DELETED: Self = Self::from_bits(TAG_DELETED);
     pub(crate) const NAN: Self = Self::from_bits(CANONICAL_NAN);
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn from_bits(bits: u64) -> Self {
         Self(bits, PhantomData)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn to_bits(self) -> u64 {
         self.0
     }
@@ -39,7 +39,7 @@ impl Value {
         self.0 == TAG_DELETED
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn as_int(self) -> Option<i32> {
         if is_int_bits(self.0) {
             Some(Value::<Int32>(self.0, PhantomData).payload())
@@ -49,7 +49,7 @@ impl Value {
     }
 
     /// A combined proof admits both payloads with one branch.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn int_pair(left: Self, right: Self) -> Option<(i32, i32)> {
         let tags = (left.0 ^ TAG_INT) | (right.0 ^ TAG_INT);
         if tags & TAG_MASK != 0 {
@@ -60,13 +60,13 @@ impl Value {
         Some((left.payload(), right.payload()))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn double(self) -> Option<Value<Double>> {
         is_double_bits(self.0).then_some(Value(self.0, PhantomData))
     }
 
     /// Arithmetic has usually handled the integer pair before this conversion.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn as_number(self) -> Option<f64> {
         self.double()
             .map(Value::<Double>::payload)
@@ -74,7 +74,7 @@ impl Value {
     }
 
     /// An integral binary64 can denote an exact int32. Preserve negative zero.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn number_int32(self) -> Option<i32> {
         self.as_int()
             .or_else(|| super::number_conversion::exact_int32(self.double()?.payload()))
@@ -82,14 +82,14 @@ impl Value {
 }
 
 impl Value<Int32> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn payload(self) -> i32 {
         self.0 as u32 as i32
     }
 }
 
 impl Value<Double> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn payload(self) -> f64 {
         f64::from_bits(self.0)
     }

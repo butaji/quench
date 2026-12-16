@@ -19,7 +19,7 @@ pub(crate) struct HotDecoding {
 
 impl HotDecoding {
     /// Counts one entry and returns the expanded code once the function is hot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn on_entry(
         &self,
         code: &[Instr],
@@ -132,7 +132,7 @@ pub(crate) struct SlotDeclaration {
 impl SlotDeclaration {
     /// Whether no global declaration of its name reads past the slot: a Script root's slot
     /// that holds its binding alone (`ResidualProgram::root_slot_is_own_binding`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn binds_alone(self) -> bool {
         !(self.global_var || self.global_lexical || self.global_immutable)
     }

@@ -44,7 +44,7 @@ impl ProgramStore {
 
     /// What a lane running program `id` reads of it, from one look at its entry: its
     /// residual, lane views (`views_in_lane`) and constants (`constants`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn program_in_lane(
         &self,
         id: ProgramId,
@@ -130,7 +130,7 @@ impl ProgramStore {
     /// What a lane run's context reads of program `id` (`Vm::lane_context`), from one look at
     /// its entry: its lane views (`lane_views`, none for a program the store does not hold) and
     /// its constants (`constants`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn tables_in_lane(&self, id: ProgramId) -> (&[LaneViewCell], &[Value]) {
         let Some(entry) = self.entry(id) else {
             return (&[], &[]);

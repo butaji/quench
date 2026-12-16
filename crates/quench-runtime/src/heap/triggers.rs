@@ -35,7 +35,7 @@ impl Heap {
     /// The string operations that make it allocate or return through the places that call
     /// this (generic allocation, native and host calls, each collection); safepoints, which
     /// run far more often, never pay for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn charge_materialized_text(&mut self) {
         let text = crate::vm::wtf16::take_materialized_text();
         if text != crate::vm::wtf16::MaterializedText::default() {

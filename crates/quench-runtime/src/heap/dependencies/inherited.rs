@@ -93,7 +93,7 @@ impl InternedChains {
 
     /// The `len` shape words interned at `offset` (`ShapeId::raw`); empty for an offset no
     /// chain of that length starts at.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get(&self, offset: u32, len: usize) -> &[u32] {
         self.words
             .get(offset as usize..)

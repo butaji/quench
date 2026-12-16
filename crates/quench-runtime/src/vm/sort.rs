@@ -174,7 +174,7 @@ impl Vm {
     /// gives `left` and `right`, which the caller keeps reachable. An int32 result, as `x - y`
     /// gives on integers, maps its sign directly; a double is compared as a Number, and any
     /// other result is converted by ToNumber.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn compare_sort_callback(
         &mut self,
         p: &ResidualProgram,

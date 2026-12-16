@@ -48,19 +48,19 @@ pub trait NumberArithmeticStage<T>: crate::projection::Sealed {
 impl NumberArithmeticStage<f64> for NumberF64Stage {
     type Output = f64;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add(&mut self, left: f64, right: f64) -> f64 {
         left + right
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn subtract(&mut self, left: f64, right: f64) -> f64 {
         left - right
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn multiply(&mut self, left: f64, right: f64) -> f64 {
         left * right
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn divide(&mut self, left: f64, right: f64) -> f64 {
         left / right
     }
@@ -72,19 +72,19 @@ pub(crate) struct CheckedInt32Stage;
 impl NumberArithmeticStage<i32> for CheckedInt32Stage {
     type Output = Option<i32>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn add(&mut self, left: i32, right: i32) -> Self::Output {
         left.checked_add(right)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn subtract(&mut self, left: i32, right: i32) -> Self::Output {
         left.checked_sub(right)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn multiply(&mut self, left: i32, right: i32) -> Self::Output {
         left.checked_mul(right)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn divide(&mut self, left: i32, right: i32) -> Self::Output {
         let _ = (left, right);
         unreachable!("division has a Float64 result")
@@ -139,15 +139,15 @@ impl NumberBitwiseStage<i32> for I32BitwiseStage {
     fn xor(&mut self, left: i32, right: i32) -> Self::Output {
         left ^ right
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shift_left(&mut self, left: i32, right: i32) -> Self::Output {
         left.wrapping_shl(right as u32)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shift_right(&mut self, left: i32, right: i32) -> Self::Output {
         left.wrapping_shr(right as u32)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shift_right_unsigned(&mut self, left: i32, right: i32) -> Self::Output {
         (left as u32).wrapping_shr(right as u32) as i32
     }
@@ -163,12 +163,12 @@ impl NumberBitwise {
 }
 
 /// The int32 bits `operation` makes of two int32 operands.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn int32_bitwise_bits(operation: NumberBitwise, left: i32, right: i32) -> i32 {
     operation.apply(&mut I32BitwiseStage, left, right)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn number_bitwise_f64_result(operation: NumberBitwise, left: i32, right: i32) -> f64 {
     let bits = operation.apply(&mut I32BitwiseStage, left, right);
     if operation.keeps_int32(bits) {
@@ -207,7 +207,7 @@ pub trait NumberTruthinessStage<T>: crate::projection::Sealed {
     fn and(&mut self, left: Self::Predicate, right: Self::Predicate) -> Self::Predicate;
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn number_truthiness<T: Copy, S: NumberTruthinessStage<T>>(
     stage: &mut S,
     value: T,
@@ -286,7 +286,7 @@ const BINARY64_SIGN_BIT: u64 = 1 << 63;
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN. `cvttsd2si` (SSE2, the x86-64
 /// baseline) is one instruction with no constant pool, so a stencil may hold it, as it may not a saturating `as`.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn truncate_i64(value: f64) -> i64 {
     // SAFETY: SSE2 is the x86-64 baseline; the conversion touches no memory.
     unsafe { core::arch::x86_64::_mm_cvttsd_si64(core::arch::x86_64::_mm_set_sd(value)) }
@@ -298,7 +298,7 @@ const PORTABLE_TRUNCATION_BOUND: f64 = 9.2e18;
 
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN (the portable form).
 #[cfg(not(target_arch = "x86_64"))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn truncate_i64(value: f64) -> i64 {
     if value.is_nan() || value.abs() >= PORTABLE_TRUNCATION_BOUND {
         i64::MIN
@@ -313,7 +313,7 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 /// Integer tests and one truncation, no float constant, so a stencil may hold it. The one home of
 /// "this Number is a safe integer": the remainder row, the int32 columns and the TypeScript enum
 /// folder read it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn safe_integer(value: f64) -> Option<i64> {
     let integer = truncate_i64(value);
     (integer as f64 == value && integer.unsigned_abs() <= SAFE_INTEGER_LIMIT as u64)
@@ -325,7 +325,7 @@ pub fn safe_integer(value: f64) -> Option<i64> {
 /// dividend's sign (`-0` for a negative one). `None` for any other pair (fractions, larger
 /// magnitudes, NaN, infinities, a zero divisor), which only the float remainder answers. Integer
 /// tests and one truncation only, no float constant, so a stencil of the Concrete stage holds it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
     let (dividend, divisor) = (safe_integer(left)?, safe_integer(right)?);
     if divisor == 0 {
@@ -355,7 +355,7 @@ pub fn remainder(left: f64, right: f64) -> f64 {
     // Integral operands take the integer remainder (`integral_remainder`, ~15 instructions where
     // `fmod` costs ~170); everything else the float remainder.
     integral_remainder(left, right).unwrap_or_else(
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         || left % right,
     )
 }

@@ -7,7 +7,7 @@ use quench_edge::{ShapeId, LayoutId};
 /// Whether the prototype `holder` has the exact shape `shape` a field cache recorded for a
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn cached_holder_matches(
     holder: &crate::heap::Object,
     extras: &crate::heap::extras_arena::ExtrasArena,

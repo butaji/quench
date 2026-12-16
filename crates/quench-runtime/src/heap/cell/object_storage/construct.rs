@@ -7,7 +7,7 @@ impl Object {
     #[quench_macros::test_visible]
     /// Inlined: most callers pass constant inline values (`Object::new`), which then pack
     /// to a constant payload word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn with_property_storage(
         proto: Value,
         properties: ValueVec,
@@ -30,7 +30,7 @@ impl Object {
     /// An object of `header`'s prototype and inline shape holding `inline`: what
     /// `with_property_storage` makes, from header words derived once. `None` when a value
     /// has no narrow form, so the payload word cannot hold it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn from_inline_header(
         header: InlineObjectHeader,
         inline: [Value; INLINE_PROPERTY_COUNT],

@@ -76,13 +76,13 @@ impl LazyFlag {
 
 impl Function {
     /// The caches this function fills on demand, boxed by the first fill.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn caches(&self) -> &FunctionCaches {
         self.caches.get_or_init(Box::default)
     }
 
     /// The derived boolean `flag`, derived by `derive` on its first ask and kept.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn lazy_flag(&self, flag: LazyFlag, derive: impl FnOnce() -> bool) -> bool {
         if self.lazy_flags.get() & flag.known_bit() == 0 {
             let value = derive();

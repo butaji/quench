@@ -192,7 +192,7 @@ impl Vm {
 
     /// A BigInt kind's element word as its one-digit BigInt, made in place: no `num_bigint` value and its
     /// digit vector.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn bigint_element(&mut self, kind: TypedArrayKind, bytes: [u8; 8]) -> Value {
         let (word, signed) = (u64::from_ne_bytes(bytes), kind == TypedArrayKind::BigInt64);
         let negative = signed && (word as i64) < 0;

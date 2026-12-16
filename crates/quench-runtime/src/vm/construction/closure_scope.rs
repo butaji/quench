@@ -410,7 +410,7 @@ impl Vm {
 
     /// A fresh callback has the same own properties as an ordinary closure without
     /// a prototype. Inline so anonymous callbacks omit the original-name transition.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn native_with_info(
         &mut self,
         kind: Native,
@@ -433,7 +433,7 @@ impl Vm {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn function_info_shape(&mut self) -> ShapeId {
         self.shape
             .closure

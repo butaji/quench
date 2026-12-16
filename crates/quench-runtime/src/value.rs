@@ -26,7 +26,7 @@ pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp}
 static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
 
 /// The address of the upper words by code, which lives as long as the process.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn narrow_upper_words() -> *const u64 {
     NARROW_UPPER_WORD_TABLE.as_ptr()
 }
@@ -34,7 +34,7 @@ pub fn narrow_upper_words() -> *const u64 {
 impl Value {
     #[quench_macros::test_visible]
     /// This value as a narrow value, when it has one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn to_narrow(self) -> Option<u32> {
         let upper = self.0 & !LOWER_WORD;
         let lower = self.0 as u32;
@@ -55,7 +55,7 @@ impl Value {
 
     /// `to_narrow` where the value's exact class `class` is proved (`class_of`): an int32 narrows
     /// from its payload word alone, with no tag test.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn narrow_of(class: &Proven<SlotClass>) -> Option<u32> {
         let value = Self::from_bits(*class.subject());
         if *class.fact() == SlotClass::Int32 {
@@ -65,7 +65,7 @@ impl Value {
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn narrow_integer(integer: i32) -> Option<u32> {
         let limit = 1i32 << (NARROW_INTEGER_BITS - 1);
         (-limit..limit)
@@ -76,7 +76,7 @@ impl Value {
     /// `to_narrow`, testing a direct object handle first: a new object's values
     /// (`Object::pack_inline`) are mostly references, where field stores, which test an
     /// integer first, keep `to_narrow`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn to_narrow_reference(self) -> Option<u32> {
         if self.0 & !LOWER_WORD != DIRECT_OBJECT_UPPER {
             // `null`, a list's end, the other common value of a new object's field, takes
@@ -90,7 +90,7 @@ impl Value {
 
     /// Whether `narrow` packs a heap reference (`is_heap`), read from its code alone: heap
     /// families take the codes below `NARROW_HEAP_FAMILIES`, constants the codes above.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn narrow_is_heap(narrow: u32) -> bool {
         narrow & NARROW_INTEGER_FLAG == 0
             && (narrow >> NARROW_CODE_SHIFT) & ((1 << NARROW_CODE_BITS) - 1)
@@ -99,7 +99,7 @@ impl Value {
 
     #[quench_macros::test_visible]
     /// The value `narrow` packs (`to_narrow`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn from_narrow(narrow: u32) -> Self {
         if narrow & NARROW_INTEGER_FLAG != 0 {
             return Self::integer((narrow as i32) >> NARROW_CODE_SHIFT);
@@ -142,7 +142,7 @@ pub struct IntegerEncoding(u64);
 impl IntegerEncoding {
     pub const TAG: Self = Self(TAG_INT);
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn encode(self, value: i32) -> Value {
         Value::from_bits(self.0 | u64::from(value as u32))
     }
@@ -159,7 +159,7 @@ pub enum NumericPair {
 impl NumericPair {
     /// Both operands as doubles: an int32 widened (exact), a double as it is. `None` for
     /// `Other`, whose operands are not both Numbers. Matches `number_pair` on the same operands.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn as_doubles(self) -> Option<(f64, f64)> {
         match self {
             Self::Ints(left, right) => Some((f64::from(left), f64::from(right))),
@@ -195,14 +195,14 @@ impl Value {
     /// How the `environment_index` word `self` orders against the number `index`: the
     /// number fills the low payload bits under one fixed tag, so the words order as their
     /// numbers do and a search needs no decoding.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn cmp_environment_index(self, index: u32) -> std::cmp::Ordering {
         debug_assert!(self.as_environment_index().is_some());
         self.0.cmp(&Self::environment_index(index).0)
     }
 
     /// The number of an `environment_index`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn as_environment_index(self) -> Option<u32> {
         (self.0 & (TAG_MASK | ENVIRONMENT_INDEX_BIT) == TAG_DELETED | ENVIRONMENT_INDEX_BIT)
             .then_some(self.0 as u32)
@@ -216,7 +216,7 @@ impl Value {
     /// enters `function` of the running program over that environment, and any other consumer
     /// first makes the real closure (`Vm::known_closure_function`). `None` when the
     /// value is not an environment or the id does not fit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn known_closure(function: u32, environment: Self) -> Option<Self> {
         let fits = function != 0 && u64::from(function) <= KNOWN_CLOSURE_FUNCTION_MASK;
         (fits
@@ -226,7 +226,7 @@ impl Value {
     }
 
     /// The function id and environment of a `known_closure`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn as_known_closure(self) -> Option<(u32, Self)> {
         let function = (self.0 >> KNOWN_CLOSURE_FUNCTION_SHIFT) & KNOWN_CLOSURE_FUNCTION_MASK;
         (self.0 & (TAG_MASK | HEAP_REFERENCE_BITS) == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS
@@ -237,7 +237,7 @@ impl Value {
     /// The owner environment of a `shared_environment_slot`.
     /// An environment slot word's edge for a collection, branch-free: the owner a shared
     /// slot names, else the word itself; and whether that edge is a heap value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn environment_slot_edge(self) -> (Self, bool) {
         // A shared slot is `TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT | payload`; its owner is
         // `TAG_HEAP | payload`, one xor away.
@@ -248,7 +248,7 @@ impl Value {
         (Self::from_bits(edge), edge & TAG_MASK == TAG_HEAP)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn shared_environment_owner(self) -> Option<Self> {
         (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
             == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT)
@@ -277,7 +277,7 @@ impl Value {
     /// ToNumber where the value alone decides it: a Number, a Boolean, `null` or `undefined`
     /// (the deleted marker reads as `undefined`). `None` for a heap value, whose conversion
     /// reads its cell and may run guest code.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn immediate_number(self) -> Option<f64> {
         if let Some(number) = self.as_number() {
             return Some(number);
@@ -294,7 +294,7 @@ impl Value {
     /// ToBoolean where the value alone decides it: Numbers, the primitive tags, and object
     /// and array records, which hold only ordinary objects and arrays and so never "", 0n or
     /// the IsHTMLDDA function. `None` leaves another heap value to its cell.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn truthiness(self) -> Option<bool> {
         // The common jump operands first, each one compare and no decode: the two booleans, then
         // an int32 (its low word is nonzero). Everything else takes the general test.
@@ -314,14 +314,14 @@ impl Value {
         (!undecided).then_some(truthy)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_heap(self) -> bool {
         (self.0 & TAG_MASK) == TAG_HEAP
     }
 
     /// Appends the heap values of `values` to `out`, in order: a branch-free compaction that
     /// writes every value into reserved space and advances past the heap ones only.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn extend_heap_values(out: &mut Vec<Value>, values: &[Value]) {
         out.reserve(values.len());
         let start = out.len();
@@ -343,7 +343,7 @@ impl Value {
         self.0 & TAG_MASK == TAG_DELETED
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_tagged(self) -> bool {
         !is_double_bits(self.0)
     }

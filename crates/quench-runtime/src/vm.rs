@@ -26,6 +26,7 @@ pub mod native_operands;
 pub mod pinned;
 pub mod cost_facts;
 pub mod tier_policy;
+pub mod back_pressure;
 pub mod tier_queries;
 use builtin_table::{BuiltinFamilies, BuiltinTable};
 pub mod engine_calls;

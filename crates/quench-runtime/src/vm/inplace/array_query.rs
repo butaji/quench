@@ -115,7 +115,7 @@ impl Vm {
 /// counts from the end), as the staged row `array_search::last_index_start_row` answers. Negative
 /// when nothing is searched; `None` for any other `fromIndex`, whose ToIntegerOrInfinity could run
 /// guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn last_index_start(from: Option<Value>, length: usize) -> Option<isize> {
     let (present, from) = match from {
         None => (false, 0),

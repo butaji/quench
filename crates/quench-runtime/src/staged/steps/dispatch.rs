@@ -53,7 +53,7 @@ fn step_of_numeric<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFram
         Operation::Number(operation) => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Number_,
-            numeric::step(stage, frame, operation)
+            numeric::step::<KIND, _, _>(stage, frame, operation)
         ),
         Operation::IncDecLocal {
             local,

@@ -21,7 +21,7 @@ impl Object {
 
     /// A namespace is exotic (`set_module_namespace`), so the flag in the object's own word
     /// rules out every other object without reading its extras.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_module_namespace(&self, extras: &impl ExtrasRead) -> bool {
         self.has_exotic_access() && self.brand(extras) == ObjectBrand::ModuleNamespace
     }

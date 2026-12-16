@@ -114,8 +114,9 @@ end -- object sieve
 return sieve
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 3000
 local bench = require('sieve')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(3000) then error('Sieve: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Sieve: incorrect result') end
 end
 print('Sieve ok ' .. iterations)

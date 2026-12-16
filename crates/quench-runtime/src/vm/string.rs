@@ -371,7 +371,7 @@ fn map_case(units: super::wtf16::Units<'_>, map: impl Fn(&str) -> String) -> JsS
 /// The integral position of `charCodeAt` and `charAt` for a Number index: ToIntegerOrInfinity
 /// of it (NaN is zero, the rest truncated). `None` for any other value, which the native
 /// coerces, since ToNumber may run guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn string_unit_index(index: Value) -> Option<i64> {
     if let Some(index) = index.as_int() {
         return Some(i64::from(index));
@@ -388,7 +388,7 @@ impl Vm {
     /// The steady body of `String.prototype.codePointAt` at a Number `index`, which needs no
     /// ToNumber: the native's own steps (`relative_index`, `code_point_at`), `undefined` outside the
     /// string. `None` where the receiver is no string or the index is no Number.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let raw = string_unit_index(index)?;
         let string = self.heap.string(receiver)?;
@@ -403,7 +403,7 @@ impl Vm {
     /// The one body of `String.prototype.charCodeAt`: the unit of the string `receiver` at
     /// `index`, NaN outside the string, surrogates raw. `None` where the receiver is no string
     /// or the index is no Number. Interpreter fast paths and the native both call this.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_char_code_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         if let Some(code) = concrete_char_code_at(
             ConcreteString::Record {
@@ -436,7 +436,7 @@ impl Vm {
     /// The one body of `String.prototype.charAt`: the one-unit string of `receiver` at `index`,
     /// `""` outside the string, shared strings for ASCII units. `None` where the receiver is no
     /// string or the index is no Number. Interpreter fast paths and the native both call this.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn string_char_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let table = self
             .heap

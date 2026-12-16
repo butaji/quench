@@ -96,7 +96,7 @@ impl<'a> NameLookup<'a> {
 /// Whether a store to `slot` of an environment of `function` with `scope` is a plain slot
 /// write in `program`: not the root's, a function-less layer's or another program's, nor a
 /// self binding or a mapped arguments parameter, which the general store handles.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn environment_admits_direct_store(
     p: &ResidualProgram,
     program: super::ProgramId,
@@ -116,7 +116,7 @@ fn environment_admits_direct_store(
 /// (`RootSlotRule::Binding`), as a module's top-level `let` does; no global var, global
 /// lexical or import projection reads through it. The slot's marker of an uninitialized
 /// binding still sends the store to the general path.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn root_binding_store(
     programs: &super::program_store::ProgramStore,
     program: super::ProgramId,
@@ -164,7 +164,7 @@ pub fn environment_admits_every_direct_store(
 /// The function owning an environment of `function` with `scope` whose slots
 /// `environment_admits_direct_store` may admit: not the root's, a function-less layer's or
 /// another program's.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn direct_store_owner<'p>(
     p: &'p ResidualProgram,
     program: super::ProgramId,
@@ -187,7 +187,7 @@ fn direct_store_owner<'p>(
 const DEPTH_SPREAD: usize = CAPTURE_WALKS / 2 + 1;
 
 /// The `Vm::capture_walks` entry a walk from `env` to `depth` uses.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn capture_walk_index(env: Value, depth: u16) -> Option<usize> {
     Some((env.heap_index()? as usize ^ (usize::from(depth) * DEPTH_SPREAD)) & (CAPTURE_WALKS - 1))
 }

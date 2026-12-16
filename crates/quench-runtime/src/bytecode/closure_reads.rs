@@ -342,7 +342,7 @@ impl crate::bytecode::ResidualProgram {
     /// frame's function, whose `contains_with` makes every function nested in it dynamic
     /// (`capture_layout::dynamic_name_resolution`), so the closure's reads are the whole chain
     /// and it is not elided.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn closure_takes_no_environment(&self, id: u32) -> bool {
         self.closure_reads.as_deref().is_some_and(|reads| {
             reads.takes_no_environment(id, || self.derive_closure_takes_no_environment(id, reads))

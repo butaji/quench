@@ -98,7 +98,7 @@ impl Vm {
     /// Whether `object`'s own `atom`, at `slot` of `receiver`'s shape where it has one, is an
     /// accessor, as `property_attributes` tells: a shape chain that never made one holds data
     /// properties alone, so its slot needs no attribute lookup.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn own_field_accessor(
         &self,
         object: Value,
@@ -119,7 +119,7 @@ impl Vm {
 
     /// Whether `object`'s property at `slot` is an accessor (`slot_attributes`), without
     /// building its attributes: a shape that may hold no accessor answers at once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn slot_holds_accessor(&self, object: &Object, slot: SlotIndex) -> bool {
         self.shape_may_have_accessors(object.shape())
             && self

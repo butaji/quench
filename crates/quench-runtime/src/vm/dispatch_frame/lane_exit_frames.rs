@@ -245,7 +245,7 @@ impl Vm {
     /// frame's return, or the completion a call it made returned from it (`Vm::returned_in_lane`),
     /// a generator's plain `yield`, or an async function's observation-free `await`
     /// (`stop_awaits_in_lane`). `None` leaves the instruction to the general loop.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn stop_outcome_in_lane(
         &mut self,
         p: &ResidualProgram,
@@ -338,7 +338,7 @@ impl Vm {
 
     /// `stop_awaits_in_lane` of the `Await` at `pc` that reads register `awaited` and resumes into
     /// `destination`: the value the suspension awaits, with the frame set to resume after it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn await_value_in_lane(
         &mut self,
         p: &ResidualProgram,

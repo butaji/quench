@@ -246,7 +246,7 @@ impl Vm {
         self.get_property(p, object, atom)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn skip_with_environment_layers(&self, env: Value) -> Option<Value> {
         // With-object and lexical-this wrappers are allocated function-less, and environment
         // clones keep their source's function, so a function's own layer ends the walk before

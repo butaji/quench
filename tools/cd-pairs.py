@@ -16,15 +16,19 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-CAPACITY = ("vector_assign", "vector_init", "vector_method")
-INCREMENTS = ("vector_increment", "vector_step")
-VECTORS = ("vector_own", "vector_storage", "vector_empty", *INCREMENTS, *CAPACITY)
+CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init", "vector_child_load")
+INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step", "vector_pair")
+CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_loop", "vector_child_call")
+ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
+INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
+SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
+VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in CAPACITY or stem in INCREMENTS:
-        scale = 2 if stem in INCREMENTS else 10
+    if stem in SCALE:
+        scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
     if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
@@ -192,11 +196,30 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
+def verify_elision(q, work, lang, stem):
+    """Compile at one path so embedded filenames cannot change the image."""
+    directory = work / f"elision-{lang}"
+    directory.mkdir()
+    source = directory / f"{stem}.{lang}"
+    hashes = {}
+    for variant in CHILD_PATHS[:CHILD_PATHS.index(stem) + 1]:
+        source.write_bytes((FIXTURES / f"{variant}.{lang}").read_bytes())
+        image = directory / variant
+        seconds, reason = build(q, stem, lang, image, directory)
+        if seconds is None:
+            raise RuntimeError((variant, lang, reason))
+        hashes[variant] = hashlib.sha256(image.read_bytes()).hexdigest()
+    if len(set(hashes.values())) != 1:
+        raise RuntimeError(("equivalent composition changed the image", lang, hashes))
+
+
 def verify_vector(q, work, images, stem):
     """Vary the accumulator register, sign and own value independently of the timed source."""
     for lang, local in (("js", "let"), ("lua", "local")):
         if lang not in images:
             continue
+        if stem in CHILD_PATHS[2:]:
+            verify_elision(q, work, lang, stem)
         name = f"{stem}.{lang}"
         source = (FIXTURES / name).read_text()
         values = [("shift", 1, 0), ("positive", 7, 13)]
@@ -204,6 +227,8 @@ def verify_vector(q, work, images, stem):
             values = [("shift", 1, 13), ("double", 2, 31)]
         if stem in INCREMENTS:
             values = [("shift", 1, 13), ("step", 5, 31)]
+        if stem in INDEXED:
+            values = [("shift", 1, 13), ("rekey", 3, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
         if stem == "vector_own":
@@ -213,13 +238,23 @@ def verify_vector(q, work, images, stem):
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
             if stem in CAPACITY:
-                text = source.replace("(10)", f"({10 * own})")
+                text = source.replace("10", str(10 * own))
             elif stem in INCREMENTS:
-                # cases() already counts two per iteration. Keep the mean
+                # The index contributes two per iteration. Keep the mean
                 # equal to own while exercising distinct initial and step values.
                 delta = 2 if case == "step" else 0
                 text = source.replace("last_idx = 1", f"last_idx = {own + delta}")
                 text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
+                text = text.replace("last_idx = 2", f"last_idx = {2 * own}")
+                if stem == "vector_pair":
+                    text = text.replace("10}", f"{10 * own}}}")
+            elif stem in INDEXED:
+                key = 4 if case == "rekey" else 1
+                stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)
+                text = source.replace("storage[1]", f"storage[{key}]").replace("] = 7", f"] = {stored}")
+                text = text.replace("push(7)", f"push({stored})")
+                text = text.replace("return 7", f"return {stored}")
+                text = text.replace("last_idx: 1", f"last_idx: {key}").replace("last_idx = 1", f"last_idx = {key}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"
                 text = source.replace(f"storage = {missing}", "storage = 7") if not own else source

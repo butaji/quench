@@ -125,7 +125,7 @@ macro_rules! loads {
             #[inline(always)] pub(crate) const fn width(self) -> usize { match self { $(Self::$scalar => std::mem::size_of::<$swidth>(),)+ _ => wasm_memory_vector::vector_load(self as u32).bytes } }
             /// The value of a vector load of the zero-extended lane `word` (its `width` bytes, the
             /// staged lane load), the widening, splatting or zeroing the staged rule.
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn vector_of_word(self, word: u64) -> WasmValue {
                 match self {
                     $(Self::$scalar)|+ => unreachable!("a scalar load has an access"),

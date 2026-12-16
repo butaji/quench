@@ -144,7 +144,7 @@ impl SourcePositionsBuilder {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn write(&mut self, value: u64) {
         quench_layout::leb128::put_uleb(&mut self.bytes, value);
     }
@@ -224,7 +224,7 @@ pub(crate) struct SourcePositionIter<'a> {
 }
 
 impl SourcePositionIter<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn read(&mut self) -> u64 {
         // Most deltas are one byte: no continuation, no loop.
         if let Some((&byte, rest)) = self.bytes.split_first()

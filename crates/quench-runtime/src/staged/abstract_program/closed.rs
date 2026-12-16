@@ -110,9 +110,8 @@ impl Run {
 
     #[cold]
     fn initial(entry: &AbstractFrame) -> AbstractFrame {
-        let mut frame = AbstractFrame::new(entry.slots.len(), Slot::ANY);
+        let mut frame = AbstractFrame::unknown(entry.slots.len(), Slot::ANY);
         frame.constants = entry.constants.clone();
-        frame.slots.fill(Slot::ANY);
         for (i, &slot) in entry.slots.iter().enumerate() {
             if let Some(slot) = numeric(slot) {
                 frame.slots[i] = slot;

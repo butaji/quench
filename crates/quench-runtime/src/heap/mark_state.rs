@@ -32,7 +32,7 @@ pub(crate) struct ParallelObjectRootTrace<'a> {
 
 impl ParallelObjectRootTrace<'_> {
     /// Calls the trace unless `shape`'s roots are already added and the holder is no prototype.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn append(
         &self,
         kind: GcTraceKind,
@@ -48,7 +48,7 @@ impl ParallelObjectRootTrace<'_> {
     }
 
     /// Whether the trace would add nothing for a holder of `shape` that is no prototype.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn adds_nothing(&self, kind: GcTraceKind, shape: ShapeId) -> bool {
         kind != GcTraceKind::VerifyFull
             && self
@@ -127,7 +127,7 @@ impl PushedProtos {
     /// last. A prototype this walk tested was pushed then (or was not a heap value), and a
     /// push need happen once per collection, so a run of objects that share a prototype
     /// decodes it once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn first_link(&mut self, link: ProtoLink) -> bool {
         if link == self.1 {
             return false;
@@ -140,7 +140,7 @@ impl PushedProtos {
     /// value this walk did not push last as such. Closures of one realm and activations of one
     /// scope name the same few cells: each push of one already pushed costs a work-list pop
     /// that finds it marked (a closure per activation: 2 of its 8 pops, about 70 Ir).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn first_shared(&mut self, edge: Value) -> bool {
         if !edge.is_heap() || edge == self.2[0] || edge == self.2[1] {
             return false;
@@ -150,7 +150,7 @@ impl PushedProtos {
     }
 
     /// Whether `proto` is not one of the two pushed last; it then becomes the newest.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn first_push(&mut self, proto: Value) -> bool {
         if proto == self.0[0] || proto == self.0[1] {
             return false;

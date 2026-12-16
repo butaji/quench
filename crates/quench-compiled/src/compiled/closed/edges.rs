@@ -7,7 +7,9 @@ use super::*;
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_facts::host_edges::HostEdge;
-use quench_runtime::staged::proofs::{Host, TextPart};
+use quench_facts::thrown::Thrown;
+use quench_runtime::staged::closed_words::{self, AbsentNumbers};
+use quench_runtime::staged::proofs::{Host, TextPart, text_word};
 
 /// The caller's edges: calls the host edge `edge` over `arguments` (words of its parameters' wires), and returns its
 /// results in its declared order. A closed frame reaches the image's support imports only through this.
@@ -114,6 +116,27 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         self.edge_call(stage, HostEdge::StringNumber, &[word])
     }
 
+    /// The Number a text converts to by the Lua numeral edges (`Host::ParseNumber`): nil (a `MaybeNumber`) where the
+    /// text is none and no `or` follows, else the `or`'s integer (a Number).
+    fn parse_number(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        source: Operand,
+        default: Option<i32>,
+    ) -> Option<(ir::Value, Rep)> {
+        let word = self.as_rep(stage, source, Rep::Word)?;
+        match default {
+            None => {
+                let (value, _) = self.edge_call(stage, HostEdge::LuaNumber, &[word])?;
+                Some((value, Rep::MaybeNumber))
+            }
+            Some(default) => {
+                let fallback = closed_code::number(stage.builder, f64::from(default));
+                self.edge_call(stage, HostEdge::LuaNumberOr, &[word, fallback])
+            }
+        }
+    }
+
     /// The text of a concatenation (`Host::Concatenate`): its parts appended in order, then the text's word.
     fn concatenate(&mut self, stage: &mut Emit<'_, '_>, parts: [TextPart; 2]) -> Option<(ir::Value, Rep)> {
         self.edge_call(stage, HostEdge::TextBegin, &[])?;
@@ -146,8 +169,53 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     pub(super) fn host_word(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
         match self.plans.text {
             Some(Host::TextNumber(source)) => self.text_number(stage, source),
+            Some(Host::ParseNumber { source, default }) => self.parse_number(stage, source, default),
             Some(Host::Concatenate(parts)) => self.concatenate(stage, parts),
+            Some(Host::Assert { source, message, thrown }) => self.assert_value(stage, source, message, thrown),
             _ => self.plans.host,
         }
+    }
+
+    /// The value of an undecided `assert` (`Host::Assert`): the source's word where it is truthy, which the row defines as
+    /// its result; else the throw edge raises the message (`raise_assertion`), which never returns.
+    fn assert_value(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        source: Register,
+        message: Option<Register>,
+        thrown: Thrown,
+    ) -> Option<(ir::Value, Rep)> {
+        let (word, Rep::Word) = self.operand(stage, Operand::register(source))? else {
+            return None;
+        };
+        let ty = self.homes.proven_type(source)?;
+        let holds = closed_words::truth(stage, word, text_word(ty));
+        let (pass, fail) = (stage.builder.create_block(), closed_code::cold_block(stage.builder));
+        closed_code::branch(stage.builder, holds, pass, fail);
+        stage.builder.switch_to_block(fail);
+        self.raise_assertion(stage, message, thrown)?;
+        stage.builder.switch_to_block(pass);
+        Some((word, Rep::Word))
+    }
+
+    /// Raises the message of a failed assert through the throw edge, which never returns. The message's word is its kind's:
+    /// a Number's bits, else the word; with no message, the assertion text. An Error record message is refused.
+    fn raise_assertion(&mut self, stage: &mut Emit<'_, '_>, message: Option<Register>, thrown: Thrown) -> Option<()> {
+        let kind = thrown.kind()?;
+        let word = match (message, thrown) {
+            (None, _) => self.plans.assertion?,
+            (Some(register), Thrown::Number) => {
+                let number = self.as_rep(stage, Operand::register(register), Rep::Float64)?;
+                stage.number_bits(number)
+            }
+            (Some(register), Thrown::Text | Thrown::Other) => {
+                self.as_rep(stage, Operand::register(register), Rep::Word)?
+            }
+            (Some(_), Thrown::ErrorRecord | Thrown::Mixed) => return None,
+        };
+        let kind = closed_code::constant(stage.builder, ir::types::I32, i64::from(kind));
+        self.edge_call(stage, HostEdge::Throw, &[word, kind])?;
+        closed_code::unreachable(stage.builder);
+        Some(())
     }
 }

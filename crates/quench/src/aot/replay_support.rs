@@ -33,7 +33,7 @@ mod arena;
 mod preserving;
 #[path = "replay_support/collector.rs"]
 mod collector;
-#[path = "../modules/readline_rules.rs"]
+#[path = "../../../quench-node/src/modules/readline_rules.rs"]
 mod readline_rules;
 #[path = "replay_support/edges.rs"]
 mod edges;
@@ -69,6 +69,8 @@ mod utf8 {
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;
+#[path = "replay_support/lua_number.rs"]
+mod lua_number;
 
 /// The words of the site table the build writes (one definition with the build's).
 #[path = "../../../quench-layout/src/site_layout.rs"]

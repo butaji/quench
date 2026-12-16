@@ -31,18 +31,7 @@ pub(super) unsafe fn environment_of(
         // SAFETY: the running environment activation's window starts `window` registers into its file.
         return Some(unsafe { window_environment(registers, window) });
     }
-    unsafe { frame_environment_of(cx, store) }
-}
-
-/// Captured-frame fallback for `environment_of` when the activation holds no window environment.
-#[inline]
-unsafe fn frame_environment_of(
-    cx: *mut LaneContext,
-    store: Option<u16>,
-) -> Option<(*mut usize, Value)> {
-    let storage = super::super::frame_storage_in_lane(cx, None)?;
-    let vm = unsafe { vm(cx) };
-    let frame = &vm.frames[unsafe { (*cx).frame() }];
+    let frame = super::super::frame_storage_in_lane(cx, None)?;
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
     // A selective layout's environment records are its captured slots (`rewrite_local_ownership`), at their
     // local indices in the same storage, so it reads as a whole-environment one does.
@@ -51,7 +40,7 @@ unsafe fn frame_environment_of(
     {
         return None;
     }
-    Some((storage, frame.env))
+    Some((frame.storage.as_ptr(), frame.env))
 }
 
 /// The slot storage and environment a window of the running activation holds `window` registers into its file.
@@ -127,16 +116,14 @@ pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> O
     if let Some(read) = unsafe { uncaptured_read(cx, slot) } {
         return read;
     }
-    let storage = super::super::frame_storage_in_lane(cx, Some(slot))?;
-    let vm = unsafe { vm(cx) };
-    let frame = &vm.frames[unsafe { (*cx).frame() }];
+    let frame = super::super::frame_storage_in_lane(cx, Some(slot))?;
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if let Some(value) = staged_slot(cx, storage, function, slot)? {
+    if let Some(value) = staged_slot(cx, frame.storage.as_ptr(), function, slot)? {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
     // (`EnvironmentRuns::commit`): one hop, not the general path's binding search.
-    vm.environment_slot_ordinary(frame.env, usize::from(slot))
+    unsafe { vm(cx) }.environment_slot_ordinary(frame.env, usize::from(slot))
 }
 
 /// Whether the running code holds an environment window: its register file carries an environment,
@@ -329,17 +316,6 @@ pub(crate) unsafe fn window_slot_write(
             &mut stage, storage, slot, value,
         )
     }
-}
-
-/// `EnvironmentReads::read`: the storage `environment_of` finds for a read.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-pub(super) unsafe fn environment_read(
-    cx: *mut LaneContext,
-    window: Register,
-) -> Option<*mut usize> {
-    unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
 
 /// The read stage of the running lane's VM, which the staged environment reads and stores take beside a

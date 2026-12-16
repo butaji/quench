@@ -135,7 +135,7 @@ impl Vm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_index_operand(&self, value: Value, ty: crate::WasmType) -> Result<u64, JsError> {
         match (ty, value.as_int(), value.bits64()) {
             (crate::WasmType::I32, Some(bits), _) => return Ok(u64::from(bits as u32)),

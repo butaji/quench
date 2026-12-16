@@ -14,12 +14,27 @@ pub(super) enum Fresh {
 
 /// Both construction forms preserve definition order. An unknown later
 /// definition hides an earlier constant just as a known one does.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Fields(Vec<(Atom, Slot)>);
 
 impl Fields {
+    pub(super) fn literal(keys: &[Atom], ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        let start = ins.register_b().index();
+        let mut fields = Self::default();
+        for (offset, &key) in keys.iter().enumerate() {
+            if fields.get(key).is_some() { return None }
+            fields.define(key, row.slots[start + offset]);
+        }
+        Some(fields)
+    }
+
     pub(super) fn define(&mut self, key: Atom, value: Slot) {
         self.0.push((key, value));
+    }
+
+    pub(super) fn single(&self) -> Option<(Atom, Slot)> {
+        let &[field] = self.0.as_slice() else { return None };
+        Some(field)
     }
 
     #[cold]
@@ -31,6 +46,8 @@ impl Fields {
 impl Calls {
     #[cold]
     pub(super) fn initial(&mut self, stage: &mut Abstract, set: &ProgramSet<'_>, id: usize, body: &Solved) {
+        self.summarize_scalar(stage, set, id, body);
+        self.summarize_update(stage, set, id, body);
         let next = Fresh::prove(stage, set, body);
         if self.fresh[id] != next {
             self.fresh[id] = next;
@@ -116,14 +133,7 @@ impl Fresh {
                 let row = body.before[at as usize].as_ref()?;
                 let ins = program.function(owner as usize).instruction_at(at as usize);
                 let keys = stage.private_literal(site)?;
-                let start = ins.register_b().index();
-                let values = row.slots.iter().skip(start).take(keys.len());
-                let mut fields = Fields::default();
-                for (&key, value) in keys.iter().zip(values) {
-                    if fields.get(key).is_some() { return None }
-                    fields.define(key, *value);
-                }
-                Some(Self::Literal(site, fields))
+                Some(Self::Literal(site, Fields::literal(keys, ins, row)?))
             }
             _ => None,
         }

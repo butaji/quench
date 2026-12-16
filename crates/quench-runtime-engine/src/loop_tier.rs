@@ -44,7 +44,7 @@ impl LoopTier {
         let trip = self.mean_trip().unwrap_or(0);
         if !self.unbounded
             && self.compilations < site.tiers.loops.max_compilations
-            && site.repays_region(region, trip)
+            && site.repays_region(self, region, trip)
         {
             self.unbounded = true;
         }
@@ -74,14 +74,9 @@ impl LoopTier {
         self.iterations
     }
 
-    /// Iterations per native run, or `None` before the first run.
     /// The native runs of its code so far.
     pub(crate) fn runs(&self) -> u64 {
         u64::from(self.runs)
-    }
-
-    pub(crate) fn mean_trip(&self) -> Option<u64> {
-        self.iterations.checked_div(u64::from(self.runs))
     }
 
     /// Whether published code can re-enter `region` at `pc` (`CompiledOsrRegion::can_run_from`).
@@ -119,7 +114,7 @@ impl LoopTier {
 
     /// Whether this entry passes to the interpreter's jump while the code compiles: entries
     /// between looks count down, and a look publishes code that is ready.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn awaits_code(&mut self, vm: &mut Vm, site: &LoopSite) -> bool {
         // A site with published code, or none under way, has nothing to wait for. A look still
         // counting down is one decrement here; only the look itself leaves the inline path.

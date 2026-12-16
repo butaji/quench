@@ -21,7 +21,7 @@ impl Vm {
 
     /// `result` of a call whose searches ran a matcher, or the stack RangeError V8 raises where
     /// one of them ran out of backtracking stack (`take_backtrack_exhausted`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn regexp_search_outcome(
         &mut self,
         result: Result<Value, JsError>,
@@ -171,7 +171,7 @@ impl Vm {
     /// call's already admitted it, else the matcher's match, without its captures where nothing
     /// reads them. A Unicode-mode start inside a surrogate pair is the pair's lead
     /// (RegExpBuiltinExec's inputIndex), where a sticky match may start and a search starts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn regexp_search(
         &mut self,
         regex: &quench_regexp::Regex,

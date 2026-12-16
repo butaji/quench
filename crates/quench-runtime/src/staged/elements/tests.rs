@@ -81,6 +81,47 @@ fn a_span_checks_the_full_key_before_addressing_either_origin() {
 }
 
 #[test]
+fn backing_reads_share_bounds_and_holes_across_encodings() {
+    use crate::heap::{DOUBLE_LEN, NARROW_LEN, Origin};
+
+    let value = Value::integer(-7);
+    let wide = [Value::NULL, Value::DELETED, value];
+    let narrow = wide.map(|word| word.to_narrow().unwrap());
+    let doubles = [
+        0.5_f64.to_bits(),
+        Value::DELETED.to_bits(),
+        (-7.0_f64).to_bits(),
+    ];
+    for origin in [Origin::Zero, Origin::One] {
+        let base = origin.base() as u64;
+        for (values, flags, first, last) in [
+            (wide.as_ptr() as u64, 0, Value::NULL, value),
+            (narrow.as_ptr() as u64, NARROW_LEN, Value::NULL, value),
+            // A one-based double run preserves the number's raw bits.
+            (
+                doubles.as_ptr() as u64,
+                DOUBLE_LEN,
+                Value::number(0.5),
+                if base == 0 {
+                    value
+                } else {
+                    Value::from_bits(doubles[2])
+                },
+            ),
+        ] {
+            let header = u64::from(flags | origin.header_bits() | 3);
+            let read =
+                |i| inline_backing::backed_element(&mut Concrete::new(), values, header, i, ());
+            assert_eq!(read(base.wrapping_sub(1)), None);
+            assert_eq!(read(base), Some(first.to_bits()));
+            assert_eq!(read(base + 1), None);
+            assert_eq!(read(base + 2), Some(last.to_bits()));
+            assert_eq!(read(base + 3), None);
+        }
+    }
+}
+
+#[test]
 fn a_dense_element_reads_present_values_and_leaves_past_the_backing_or_at_a_hole() {
     let elements = [Value::number(1.5), Value::DELETED, Value::UNDEFINED];
     let read = |index| concrete_dense_element(&elements, index).map(Value::to_bits);

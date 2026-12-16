@@ -70,14 +70,14 @@ impl NumberArithmetic {
     }
 
     /// Whether the result of two integers is an integer: all but a division.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn integral(self) -> bool {
         !matches!(self, Self::Divide)
     }
 }
 
 /// Whether an equality operator is strict and whether it is negated; `None` for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn equality_operator(op: u32) -> Option<(bool, bool)> {
     const EQUALITY: u32 = binary_operator::Equality;
     // The four operators are consecutive from an aligned first, each negation right after
@@ -100,7 +100,7 @@ pub const fn equality_operator(op: u32) -> Option<(bool, bool)> {
 }
 
 /// The equality operator code of `(strict, negated)` (`equality_operator`'s inverse).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn equality_binary_operator(strict: bool, negated: bool) -> u32 {
     match (strict, negated) {
         (false, false) => binary_operator::Equality,

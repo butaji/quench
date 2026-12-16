@@ -39,7 +39,7 @@ impl Vm {
     /// only itself, two strings by their text, and any other pair by ToNumber of each (a Boolean
     /// is its Number, a string its parse). `None` for an object or a BigInt.
     /// The one primitive table of `==`: `Vm::equal` (the general operation) reads it first too.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn primitive_loose_equality(
         &self,
         left: Value,

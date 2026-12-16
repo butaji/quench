@@ -14,7 +14,7 @@ enum Origin {
 
 impl Vm {
     /// The creation realm of a function record: its override, else the main realm.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_realm(&self, record: &FunctionRecord) -> Value {
         record
             .realm_override(&self.heap.extras_arena)
@@ -119,7 +119,7 @@ impl Vm {
 
     /// `realm`'s `Array.prototype`. The active realm's is the field that follows it
     /// (`RealmPrototypes`), read without the table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_prototype_for_realm(&self, realm: Value) -> Value {
         if realm == self.realm.globals {
             return self.proto.array;

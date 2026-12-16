@@ -160,11 +160,11 @@ pub(super) fn shard_job(
     shard: usize,
     plan: &ShardPlan,
     cpu: Option<&str>,
-    base: &[String],
+    base: &deps::Inputs,
 ) -> Shard {
     let Needs { family, weight, .. } = plan.needs;
     let name = cpu.unwrap_or("native");
-    let mut args = base.to_vec();
+    let mut args = Vec::new();
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
@@ -174,7 +174,7 @@ pub(super) fn shard_job(
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = generated_files(out, shard);
-    let fingerprint = plan.body.fingerprint(&rustc(), &args);
+    let (fingerprint, args) = base.specialize(plan.body, args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
         cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
@@ -229,7 +229,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
             FIXED_ROWS_SHARD,
             &plan,
             cpu,
-            &parse_flags(flags),
+            &deps::Inputs::standalone(parse_flags(flags)),
         )
         .fingerprint
     };
@@ -247,7 +247,7 @@ fn shard_identity_binds_effective_flags_and_cpu() {
     assert_ne!(first, key(flags, VARIANTS[1].1));
 }
 
-/// The exact plan survives branch changes. A recent plan for this output
+/// The exact plan survives branch changes. A recent plan for this checkout
 /// and CPU can supply individual matching stamps after a clean and edit.
 pub(super) struct SharedPlan {
     exact: PathBuf,
@@ -274,7 +274,9 @@ impl SharedPlan {
             return None;
         }
         let mut scope = fnv::Fnv128::new();
-        scope.field(jobs.first()?.stem.as_os_str().as_encoded_bytes());
+        scope.field(manifest_dir().as_os_str().as_encoded_bytes());
+        scope.field(env::var("TARGET").unwrap_or_default().as_bytes());
+        scope.field(jobs.first()?.stem.file_name()?.as_encoded_bytes());
         let recent = dir.join(format!("{}.recent", cache::digest(scope)));
         if jobs.iter().any(|job| job.history.is_empty())
             && let Ok(text) = fs::read_to_string(&recent)
@@ -349,7 +351,7 @@ fn shared_plan_requires_intact_matching_stamps() {
         FIXED_ROWS_SHARD,
         &plan,
         None,
-        &[],
+        &deps::Inputs::default(),
     )];
     let key = cache::digest(fnv::Fnv128::new());
     let input = jobs[0].fingerprint.clone();
@@ -380,7 +382,7 @@ fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
         needs: Needs::FIXED,
     };
     let mut jobs =
-        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &[]));
+        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &deps::Inputs::default()));
     let first = &jobs[0].fingerprint;
     let second = &jobs[1].fingerprint;
     let key = cache::digest(fnv::Fnv128::new());

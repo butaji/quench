@@ -7,7 +7,7 @@
 use super::worklist::solve_worklist;
 use super::{Calls, Readers};
 use crate::bitset::BitSet;
-use crate::staged::abstract_bindings::Stored;
+use crate::staged::abstract_bindings::{Stored, StoredFacts};
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{AbstractFrame, Slot};
 use crate::staged::abstract_stage::Abstract;
@@ -38,7 +38,7 @@ pub fn solve_modules(stage: &mut Abstract, set: &ProgramSet<'_>, order: &[u32]) 
         let Some(&blocked) = roots.iter().find(|&&root| calls.entries[root as usize].is_none()) else {
             break;
         };
-        enter_root(stage, set, &mut calls, blocked, Vec::new());
+        enter_root(stage, set, &mut calls, blocked, StoredFacts::default());
     }
     stage.readers = Readers::default();
     solved
@@ -49,14 +49,14 @@ pub fn solve_modules(stage: &mut Abstract, set: &ProgramSet<'_>, order: &[u32]) 
 /// a seed that shrinks re-solves the root, so the last seed is the one that holds. Solve-time only.
 #[cold]
 fn seed_roots(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roots: &[u32]) {
-    let mut shared: Option<Vec<Stored>> = None;
+    let mut shared: Option<StoredFacts> = None;
     for (index, &root) in roots.iter().enumerate() {
         match &shared {
             Some(facts) => enter_root(stage, set, calls, root, facts.clone()),
-            None if index == 0 => enter_root(stage, set, calls, root, Vec::new()),
+            None if index == 0 => enter_root(stage, set, calls, root, StoredFacts::default()),
             None => {}
         }
-        if let Some(cells) = calls.normal[root as usize].as_deref() {
+        if let Some(cells) = calls.normal[root as usize].as_ref() {
             shared = Some(meet(shared.take(), cells));
         }
     }
@@ -64,14 +64,16 @@ fn seed_roots(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roo
 
 /// The one-instance cells `earlier` (`None`: no earlier root has returned) and `cells` both hold. Solve-time only.
 #[cold]
-fn meet(earlier: Option<Vec<Stored>>, cells: &[Stored]) -> Vec<Stored> {
-    let mut facts = earlier.unwrap_or_else(|| cells.to_vec());
-    facts.retain(|cell| matches!(cell, Stored::Binding(_)) && cells.contains(cell));
+fn meet(earlier: Option<StoredFacts>, cells: &StoredFacts) -> StoredFacts {
+    let Some(mut facts) = earlier else {
+        return cells.iter().copied().filter(|cell| matches!(cell, Stored::Binding(_))).collect();
+    };
+    facts.intersect(cells);
     facts
 }
 
 /// Joins the entry of `root` with the frame that starts it with the cells `seed` holds.
-fn enter_root(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, root: u32, seed: Vec<Stored>) {
+fn enter_root(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, root: u32, seed: StoredFacts) {
     let mut frame = root_frame(set, root);
     frame.stored = seed;
     calls.enter(stage, set, root, frame);
@@ -79,8 +81,5 @@ fn enter_root(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roo
 
 /// The entry frame of root `root`: each register starts as the unknown word, as a single solve's entry does.
 fn root_frame(set: &ProgramSet<'_>, root: u32) -> AbstractFrame {
-    let function = set.record(root);
-    let mut frame = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
-    frame.slots.fill(Slot::ANY);
-    frame
+    AbstractFrame::entry(set.record(root), Slot::ANY)
 }

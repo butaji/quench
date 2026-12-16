@@ -33,7 +33,7 @@ struct Call {
     known: Option<u32>,
     this: Option<Slot>,
     /// The bindings of one instance every path to the call stored (`AbstractFrame::stored`).
-    stored: Vec<super::abstract_bindings::Stored>,
+    stored: super::abstract_bindings::StoredFacts,
 }
 
 /// Writes the join of the call's returns and retains its resolved target for specialization. The
@@ -56,6 +56,10 @@ pub(super) fn realize(
         frame.write(stage, site.result, record.value, record.ty);
         return effect;
     }
+    if awaits_operand(&call, &passed) {
+        frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
+        return Effect::Callee(Slot::UNSET);
+    }
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct
@@ -76,10 +80,19 @@ pub(super) fn realize(
     site::constructed_effect(stage, &site, array, effect, result)
 }
 
+/// Whether an operand the call reads is NEVER: a value no path has produced yet, as a call still
+/// waiting on its callee's summary or an earlier call's result. Such a call has no effect yet and
+/// yields NEVER; releasing its operands would be wrong, and the solve revisits it once they change.
+fn awaits_operand(call: &Call, passed: &Passed) -> bool {
+    (call.known.is_none() && call.callee.ty == Type::NEVER)
+        || call.this.is_some_and(|this| this.ty == Type::NEVER)
+        || passed.values().any(|slot| slot.ty == Type::NEVER)
+}
+
 impl Call {
     fn receiver_facts(&mut self, effect: Effect, origin: Option<super::abstract_program::Origin>) {
         if let Some(origin) = origin && matches!(effect, Effect::Direct(_)) {
-            self.stored.push(origin.fact());
+            self.stored.extend([origin.fact()]);
         }
     }
 }
@@ -152,7 +165,7 @@ fn enter(
                 None => value,
             },
         );
-        entry.stored.extend_from_slice(&call.stored);
+        entry.stored = call.stored.clone();
         stage.closure_entry(call.callee, source, &mut entry);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
@@ -354,8 +367,7 @@ pub(super) fn entered(
     (this, passed): (Slot, &Passed),
     mut check: impl FnMut(&mut Abstract, u16, Slot) -> Slot,
 ) -> AbstractFrame {
-    let mut entry = AbstractFrame::new(usize::from(function.registers), this);
-    entry.slots.fill(Slot::ANY);
+    let mut entry = AbstractFrame::entry(function, this);
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in 0..function.params {
         let index = usize::from(parameter);

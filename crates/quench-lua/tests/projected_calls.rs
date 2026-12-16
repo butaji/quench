@@ -591,21 +591,27 @@ fn guarded_assignment_respects_inherited_storage_and_control_flow() {
 
 #[test]
 fn receiver_entry_facts_expire_on_aliases_and_repeat_calls() {
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_method.lua");
-    for (needle, replacement, folded) in [
-        ("first_idx = 1", "first_idx = 3", true),
-        ("v:init()", "v:init() v:init()", false),
-        ("v:init()", "v:init() print(v.storage)", false),
-        ("v:init()", "v:init() v.storage.n = 7", false),
-        ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
-        ("if self.storage", "print(1) if self.storage", false),
-        ("if self.storage", "error(3) if self.storage", false),
+    let literal = include_str!("../../../quench-bench/primitives/cd/vector_lazy_init.lua");
+    let local = literal.replace("if self.storage", "local size = 10\n    if self.storage").replace("n = 10", "n = size");
+    for lua in [
+        include_str!("../../../quench-bench/primitives/cd/vector_method.lua"),
+        literal, &local,
     ] {
-        let source = lua.replace("(10)", "(20)").replace(needle, replacement);
-        let bodies = project(&source);
-        let root = bodies[0].as_ref().unwrap();
-        assert_eq!(effects(root).any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
-        assert_eq!(effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
+        for (needle, replacement, folded) in [
+            ("first_idx = 1", "first_idx = 3", true),
+            ("v:init()", "v:init() v:init()", false),
+            ("v:init()", "v:init() print(v.storage)", false),
+            ("v:init()", "v:init() v.storage.n = 7", false),
+            ("first_idx = 79", "first_idx = 79, storage = {n=7}", false),
+            ("if self.storage", "print(1) if self.storage", false),
+            ("if self.storage", "error(3) if self.storage", false),
+        ] {
+            let source = lua.replace("10", "20").replace(needle, replacement);
+            let bodies = project(&source);
+            let root = bodies[0].as_ref().unwrap();
+            assert_eq!(effects(root).any(|e| matches!(e, Effect::Direct(_))), !folded, "{source}");
+            assert_eq!(effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(20))), folded, "{source}");
+        }
     }
 }
 
@@ -615,9 +621,60 @@ fn scalar_replacement_requires_a_private_increment() {
     check_private_increment(lua);
     let method = include_str!("../../../quench-bench/primitives/cd/vector_step.lua");
     check_private_increment(method);
+    let last = include_str!("../../../quench-bench/primitives/cd/vector_last.lua");
+    check_private_increment(last);
+    let observed = last.replace("last_idx + 1", "last_idx + 5").replace("v.last_idx", "v.last_idx print(v.storage)");
+    check_increment_source(observed, true);
     let changed = method.replace("last_idx + 1", "last_idx + 5");
     check_increment_source(changed.replace("v:step()", "v:step() v:step()"), true);
     check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
+}
+
+#[test]
+fn private_method_writes_select_the_last_definition_of_the_observed_field() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling.lua");
+    let changed = src.replace("last_idx = 2", "last_idx = 6");
+    check_private_increment(&changed);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), false);
+    check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
+}
+
+#[test]
+fn sibling_writes_preserve_only_untouched_receiver_fields() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling_step.lua");
+    check_private_increment(src);
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    let write = "self.last_idx = self.last_idx";
+    check_increment_source(changed.replace(write, "self.first_idx = 3 self.last_idx = self.last_idx"), false);
+    check_increment_source(changed.replace(write, "self.last_idx = 3 self.last_idx = self.last_idx"), true);
+    check_increment_source(changed.replace(write, "print(1) self.last_idx = self.last_idx"), true);
+}
+
+#[test]
+fn private_reads_commit_only_after_the_last_use_is_proven() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_pair.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.last_idx + v.storage.n", "v.storage.n + v.last_idx"), false);
+    check_increment_source(changed.replace("v:init()", "v:init() local alias = v alias.last_idx = 7"), true);
+    check_increment_source(changed.replace("v:init()", "v:init() v.storage.n = 9;"), true);
+    check_increment_source(changed.replace("v.storage.n", "v.storage.absent"), true);
+}
+
+#[test]
+fn assigned_child_reads_require_a_reaching_private_definition() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_load.lua");
+    let changed = src.replace("10}", "6}");
+    let read = "self.last_idx = self.storage.n";
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace(read, &format!("self.first_idx = 4 {read}")), false);
+    check_increment_source(src.replace(read, &format!("self.storage = {{n = 6}} {read}")), false);
+    check_increment_source(changed.replace(read, &format!("print(1) {read}")), true);
+    check_increment_source(changed.replace(read, &format!("self.storage.n = 3 {read}")), true);
+    check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
 fn check_private_increment(lua: &str) {
@@ -646,4 +703,162 @@ fn check_increment_source(source: String, retained: bool) {
             && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
     });
     assert_eq!(reads_six, !retained, "{source}");
+}
+
+#[test]
+fn indexed_store_requires_same_key_and_private_lifetime() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
+    let direct = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=storage a[1]=9 total = total", false),
+        ("total = total", "print(storage) total = total", false),
+        ("storage[1] =", "setmetatable(storage,{__newindex=print}) storage[1] =", false),
+    ];
+    let slot = include_str!("../../../quench-bench/primitives/cd/vector_slot.lua");
+    let nested = [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=v.storage a[1]=9 total = total", false),
+        ("total = total", "v.storage={n=9} total = total", false),
+        ("total = total + v.storage[1]", "total = total + v.storage[1] print(v.storage)", false),
+    ];
+    for (input, cases) in [(lua, direct), (slot, nested)] {
+        for (from, to, folded) in cases {
+            check_index(&input.replace(from, to), folded);
+        }
+    }
+    check_index(&slot.replace("v.storage[1] = 7", "if i == 2 then v.storage[1] = 7 end"), false);
+}
+
+#[test]
+fn sibling_index_requires_a_stable_key_and_receiver() {
+    let key = include_str!("../../../quench-bench/primitives/cd/vector_key.lua");
+    check_index(key, true);
+    check_index(&key.replace("last_idx = 1", "last_idx = 4"), true);
+    check_index(&key.replace("total = total", "v.last_idx=2 total = total"), false);
+    check_index(&key.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&key.replace("total = total", "local a=v.storage a[1]=9 total = total"), false);
+}
+
+#[test]
+fn indexed_write_survives_only_an_independent_update() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_advance.lua");
+    check_index(src, true);
+    check_index(&src.replace("storage[1]", "storage[v.last_idx]"), false);
+    check_index(&src.replace("storage[1]", "storage[2]"), false);
+    check_index(&src.replace("total = total", "v.storage={n=9} total = total"), false);
+    check_index(&src.replace("total = total", "print(v) total = total"), false);
+    // Resolving a global callee between the write and its arguments preserves both cells.
+    check_index(&src.replace("total = total + (v.last_idx + v.storage[1])", "print(v.last_idx + v.storage[1])"), true);
+}
+
+#[test]
+fn method_updates_require_owned_storage_and_a_single_consumer() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_push.lua");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[2]"), false);
+    check_push(&src.replace("v:push()", "v:push() v:push()"), false);
+    check_push(&src.replace("total = total", "print(v.storage) total = total"), false);
+    check_push(&src.replace("self.storage[self.last_idx]", "print(1) self.storage[self.last_idx]"), false);
+    let shared = src.replace("function Vector.new()", "local shared={n=10} function Vector.new()");
+    check_push(&shared.replace("storage = {n = size}", "storage = shared"), false);
+    let payload = include_str!("../../../quench-bench/primitives/cd/vector_payload.lua");
+    check_push(payload, true);
+    check_push(&payload.replace("push(x)", "push(unused, x)").replace("push(7)", "push(11, 7)"), true);
+    check_push(&payload.replace("v:push(7)", "v:push(i)"), false);
+    let stored = include_str!("../../../quench-bench/primitives/cd/vector_stored.lua");
+    check_push(stored, true);
+    check_push(&stored.replace("storage[1]", "storage[2]"), false);
+    check_push(&stored.replace("v.storage[1]", "v.storage[1] print(v.last_idx)"), false);
+    let guarded = include_str!("../../../quench-bench/primitives/cd/vector_guard.lua");
+    check_push(guarded, true);
+    check_push(&guarded.replace("self.storage == nil", "self.storage ~= nil"), false);
+    check_push(&guarded.replace("self.storage[", "print(1) self.storage["), false);
+    let bounded = include_str!("../../../quench-bench/primitives/cd/vector_bound.lua");
+    check_push(bounded, true);
+    check_push(&bounded.replace("size = 10", "size = 1"), true);
+    check_push(&bounded.replace("size = 10", "size = 0"), false);
+    check_push(&bounded.replace("storage.n", "storage.absent"), false);
+}
+
+#[test]
+fn guarded_method_reads_require_a_silent_path() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_guards.lua");
+    let bound = "if self.last_idx > self.storage.n then return end";
+    check_push(src, true);
+    check_push(&src.replace(bound, &format!("{bound} {bound}")), true);
+    check_push(&src.replace("size = 10", "size = 0"), false);
+    check_push(&src.replace(bound, &format!("print(1) {bound}")), false);
+}
+
+#[test]
+fn assigned_element_requires_the_same_private_child_and_key() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_write.lua");
+    let write = "self.storage[1] = 7";
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace(write, &format!("print(1) {write}")), false);
+    check_push(&src.replace(write, &format!("{write} self.storage = {{n = 10}}")), false);
+    check_push(&src.replace("v:init()", "v:init() v.storage[1] = 9;"), false);
+    let shared = src.replace("{n = 10}", "shared");
+    check_push(&format!("local shared = {{n = 10}}\n{shared}"), false);
+}
+
+fn check_push(source: &str, folded: bool) {
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
+}
+
+fn check_index(source: &str, folded: bool) {
+    use quench_runtime::bytecode::Op;
+    let rows = checked_index_rows(source, folded);
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+}
+
+fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::bytecode::Op, quench_runtime::staged::abstract_frame::Effect)> {
+    use quench_runtime::bytecode::Op;
+    let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+    let bodies = project(source);
+    let root = bodies[0].as_ref().unwrap();
+    let rows: Vec<_> = program.function(0).instructions().zip(&root.before)
+        .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?))).collect();
+    assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    rows
+}
+
+#[test]
+fn assigned_element_composes_with_receiver_increment() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua");
+    let pair = "(v.last_idx + v.storage[1])";
+    check_push(src, true);
+    check_push(&src.replace(pair, "v.storage[1]"), true);
+    check_private_increment(&src.replace(pair, "v.last_idx"));
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace("] = 7", "] = 7; self.storage = {n = 10}"), false);
+}
+
+#[test]
+fn forward_jump_preserves_only_the_selected_arm() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua");
+    let skipped = include_str!("../../../quench-bench/primitives/cd/vector_child_dead_loop.lua");
+    check_push(skipped, true);
+    check_push(&skipped.replace("while j < 1 do j = j + 1 end",
+        "while j < 1 do while j < 1 do j = j + 1 end end"), true);
+    check_push(&skipped.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(src, true);
+    check_push(&src.replace("else return", "else print(1) return"), true);
+    check_push(&src.replace("self.storage = {n = 10}", "print(1) self.storage = {n = 10}"), false);
+    check_push(&src.replace("self.last_idx = self.last_idx + 1",
+        "while self.last_idx < 3 do self.last_idx = self.last_idx + 1 end"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn scalar_helper_requires_a_silent_body() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_call.lua");
+    check_push(src, true);
+    check_push(&src.replace("return 7", "print(1) return 7"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }

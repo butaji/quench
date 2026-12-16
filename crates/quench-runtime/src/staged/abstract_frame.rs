@@ -71,10 +71,13 @@ impl Slot {
             (false, true) => value.reals = right.value.reals(),
             _ => {}
         }
-        Self {
-            value,
-            ty: self.ty.join(other.ty),
+        // Joining negative and nonnegative words spans every low bit.
+        // Keep their signed interval when a later row reads the word alone.
+        let ty = self.ty.join(other.ty);
+        if let Some(range) = ty.int_range().filter(IntRange::fits_int32) {
+            value.ints = value.ints.intersect(range).unwrap_or(range);
         }
+        Self { value, ty }
     }
 
     /// Whether the slot may hold a Number: its reals then describe it.
@@ -158,7 +161,7 @@ pub struct AbstractFrame {
     pub bounds: Vec<(Register, Reals, Edge)>,
     /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
     /// it, its callers' paths included: a read of one sees no `undefined` it started as.
-    pub stored: Vec<super::abstract_bindings::Stored>,
+    pub stored: super::abstract_bindings::StoredFacts,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -195,7 +198,7 @@ impl AbstractFrame {
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
-            stored: Vec::new(),
+            stored: Default::default(),
         }
     }
 

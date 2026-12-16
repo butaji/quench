@@ -32,7 +32,7 @@ pub enum FlatText<'a> {
 }
 
 impl FlatText<'_> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn units(&self) -> Units<'_> {
         match self {
             Self::Record(units) => *units,
@@ -46,7 +46,7 @@ impl FlatText<'_> {
 pub use crate::staged::layout_offsets::{SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK};
 
 /// The local id of the string `record_id` when it is small.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn small_string_local(record_id: u32) -> Option<u32> {
     if record_id as usize & !(STRING_RECORD_HOLE - 1) == STRING_RECORD_HOLE {
         Some(record_id - STRING_RECORD_HOLE as u32)
@@ -56,7 +56,7 @@ pub(crate) const fn small_string_local(record_id: u32) -> Option<u32> {
 }
 
 /// Whether the string `record_id` is small: a string id no string record has.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn is_small_string(record_id: u32) -> bool {
     small_string_local(record_id).is_some()
 }
@@ -111,7 +111,7 @@ impl Heap {
     }
 
     /// A small string of `parts`; `None` when the space is full.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_small_string(&mut self, parts: SmallParts) -> Option<Value> {
         let local = self.small_strings.try_insert(parts).ok()?;
         self.allocated += 1;
@@ -122,7 +122,7 @@ impl Heap {
     ///
     /// # Safety
     /// `local` names a live small string, retained by a reachable Value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn small_string_text(&self, local: RecordId) -> &JsString {
         // SAFETY: the caller's contract.
         let record = unsafe { self.small_strings.get_live(local) };
@@ -139,7 +139,7 @@ impl Heap {
     ///
     /// # Safety
     /// As `small_string_text`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn write_out_small_string(&self, local: RecordId) -> &SmallParts {
         // SAFETY: the caller's contract.
         let record = unsafe { self.small_strings.get_live(local) };
@@ -214,7 +214,7 @@ impl Heap {
     }
 
     /// `string(value)?.existing_flat()?.ascii_len()` with no view made of a small string.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn existing_ascii_len(&self, value: Value) -> Option<usize> {
         let record_id = value.direct_string_index()?;
         if let Some(local) = small_string_local(record_id) {
@@ -231,7 +231,7 @@ impl Heap {
     /// The existing flat units of the string `value`, as `string(value)?.existing_flat()?.view()`
     /// reads them, but with no view made of a small string: what a reader that only copies or
     /// measures the units takes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn flat_text(&self, value: Value) -> Option<FlatText<'_>> {
         let id = value.direct_string_index()?;
         // SAFETY: the value keeps its record live.

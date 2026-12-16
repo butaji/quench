@@ -12,28 +12,39 @@ pub(super) struct Initializer {
     site: Site,
     parent: Site,
     fields: super::fresh::Fields,
+    children: Vec<(Site, super::fresh::Fields)>,
 }
 
 fn returns_receiver(program: &ResidualProgram, body: &Solved) -> bool {
-    tails::transparent(program, body) && body.exits.abrupt.is_none() && body.returned.ty == super::Type::UNDEFINED
+    let f = program.function(body.source as usize);
+    f.kind.constructible() && !f.kind.is_class_constructor() && tails::transparent(program, body) && body.exits.abrupt.is_none() && body.returned.ty == super::Type::UNDEFINED
 }
 
 impl Initializer {
+    #[cold]
     pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &super::quiet::Quiet<'_>) -> Option<Self> {
         let f = program.function(body.source as usize);
-        if !returns_receiver(program, body) || !f.kind.constructible() || f.kind.is_class_constructor()
+        if !returns_receiver(program, body)
         {
             return None;
         }
         let mut result: Option<Self> = None;
+        let mut children = Vec::new();
         for (pc, (ins, row)) in f.instructions().zip(&body.before).enumerate() {
             let Some(row) = row else { continue };
             if quiet.admits(pc, ins, row) { continue }
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
                 (Op::LoadConst | Op::Move, None) => {}
+                (Op::MakeObjectLiteral, None) => {
+                    let site = super::quiet::literal(stage, body, pc, ins)?;
+                    children.push((site, super::fresh::Fields::literal(stage.literal_keys(site)?, ins, row)?));
+                }
                 (Op::SetThisFieldStrict, _) => Self::store(stage, &mut result, row)?,
-                (Op::Return, None) => return result,
+                (Op::Return, None) => {
+                    result.as_mut()?.children = children;
+                    return result;
+                }
                 _ => return None,
             }
         }
@@ -60,13 +71,18 @@ impl Initializer {
         {
             return None;
         }
-        Some(Self { site, parent, fields: super::fresh::Fields::default() })
+        Some(Self { site, parent, fields: super::fresh::Fields::default(), children: Vec::new() })
     }
 
     #[cold]
     pub(super) fn field(&self, site: Site, atom: Atom) -> Option<Slot> {
         if self.site != site { return None }
         self.fields.get(atom)
+    }
+
+    #[cold]
+    pub(super) fn child(&self, site: Site, atom: Atom) -> Option<Slot> {
+        self.children.iter().find(|(id, _)| *id == site)?.1.get(atom)
     }
 
     pub(super) fn owns(&self, stage: &Abstract, source: u32, pc: usize) -> bool {

@@ -411,3 +411,40 @@ fn zero_register_snapshots_are_empty() {
     assert!(frame.slots.is_empty());
     assert_eq!(frame.slots.iter().count(), 0);
 }
+
+#[test]
+fn edge_proofs_and_widening_rounds_are_local_to_their_source() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::staged::{Constant, DecodeContext, Edge, abstract_program};
+    use quench_runtime::typed_ir::{IntRange, Reals, Type};
+
+    let program = common::compile(
+        "function count(n) { let i = 0; while (i < n) i = (i + 1) | 0; return i; }",
+    );
+    let index = common::named(&program, "count");
+    let mut entry = AbstractFrame::entry(program.function(index), Slot::ANY);
+    let constant = |i| Constant::from_pool(&program, i);
+    let solve = |frame| {
+        let mut functions = abstract_program::solve(
+            &mut Abstract::default(),
+            &program,
+            DecodeContext { constant_at: Some(&constant), ..DecodeContext::of(&program) },
+            (index as u32, frame),
+        );
+        functions[index].take().unwrap().entries
+    };
+    let expected = solve(entry.clone());
+    entry.rounds = 101;
+    entry.refinements.push((R0, Type::NEVER, Edge::Target));
+    entry.bounds.push((R0, Reals::of_ints(IntRange { min: 2, max: 4 }), Edge::Following));
+    let actual = solve(entry);
+    assert!(actual.iter().flatten().any(|frame| frame.rounds > 0));
+    for (clean, reached) in expected.iter().zip(&actual) {
+        assert_eq!(clean, reached);
+        if let (Some(clean), Some(reached)) = (clean, reached) {
+            assert_eq!(clean.rounds, reached.rounds);
+            assert!(reached.refinements.is_empty() && reached.bounds.is_empty());
+        }
+    }
+}

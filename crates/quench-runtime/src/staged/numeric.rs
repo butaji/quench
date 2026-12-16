@@ -1,6 +1,7 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
 use crate::staged::op_kind::KindGroup;
+use super::steps::admitted_arm;
 use super::{AllocKind, CallKind, Frame, Stage, Step};
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
@@ -220,9 +221,18 @@ pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate
         .map(|number| crate::Value::number(number + f64::from(delta)))
 }
 
+/// Entering the Number family proves nothing about its inner variant.
+/// Keep the projection's binding time, but start with every numeric kind.
+struct Nested<Outer>(core::marker::PhantomData<Outer>);
+
+impl<Outer: KindGroup> KindGroup for Nested<Outer> {
+    const MASK: u128 = kind::Any_::MASK;
+    const OUTLINE_ARMS: bool = Outer::OUTLINE_ARMS;
+}
+
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
+pub(crate) fn step<OUTER: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
@@ -231,7 +241,7 @@ pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
     let operation = operation.exact_from(|operand| frame.integer_input(operand));
     #[cfg(not(stencil_build))]
     let operation = frame.number_by_facts(operation);
-    step_of::<kind::Any_, S, F>(stage, frame, operation)
+    step_of::<Nested<OUTER>, S, F>(stage, frame, operation)
 }
 
 /// The `NumberOperation` variants as kind groups, for `step_of`'s compile-time choice of arm: `Any_` runs every arm.
@@ -306,19 +316,6 @@ pub fn step_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-/// The variant `KIND` names, run when `KIND` is `ANY` or `VARIANT`; `if const` leaves the other arms out of a stencil.
-/// A macro, not a function taking a closure: a closure's body is a function of its own, which the optimizer keeps out
-/// of line in a lane row, so the row's operands and kinds never reach the step (a proven loop step's `i++` ran 64 instructions out of line).
-macro_rules! gated {
-    ($kind:ident, $variant:ty, $step:expr) => {
-        if const { crate::staged::op_kind::admits::<$kind, $variant>() } {
-            $step
-        } else {
-            Step::Unresolved
-        }
-    };
-}
-
 /// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn binary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
@@ -328,24 +325,24 @@ fn binary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::Arithmetic(op) => {
-            gated!(KIND, kind::Arithmetic_, arithmetic(stage, frame, op))
+            admitted_arm!(KIND, kind::Arithmetic_, arithmetic(stage, frame, op))
         }
         NumberOperation::Relation(op) => {
-            gated!(KIND, kind::Relation_, relation(stage, frame, op))
+            admitted_arm!(KIND, kind::Relation_, relation(stage, frame, op))
         }
         NumberOperation::RelationValue(op) => {
-            gated!(KIND, kind::RelationValue_, relation_value(stage, frame, op))
+            admitted_arm!(KIND, kind::RelationValue_, relation_value(stage, frame, op))
         }
         NumberOperation::Bitwise(op) => {
-            gated!(KIND, kind::Bitwise_, bitwise_value(stage, frame, op))
+            admitted_arm!(KIND, kind::Bitwise_, bitwise_value(stage, frame, op))
         }
         NumberOperation::Remainder(op) => {
-            gated!(KIND, kind::Remainder_, remainder(stage, frame, op))
+            admitted_arm!(KIND, kind::Remainder_, remainder(stage, frame, op))
         }
         NumberOperation::Extreme(op) => {
-            gated!(KIND, kind::Extreme_, extreme(stage, frame, op))
+            admitted_arm!(KIND, kind::Extreme_, extreme(stage, frame, op))
         }
-        NumberOperation::Imul(op) => gated!(KIND, kind::Imul_, imul(stage, frame, op)),
+        NumberOperation::Imul(op) => admitted_arm!(KIND, kind::Imul_, imul(stage, frame, op)),
         other => unary_step::<KIND, S, F>(stage, frame, other),
     }
 }
@@ -360,23 +357,23 @@ fn unary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::Mask { destination, source, ceiling, mask } => {
-            gated!(KIND, kind::Bitwise_, bitwise::masked(stage, frame, destination, source, ceiling, mask))
+            admitted_arm!(KIND, kind::Bitwise_, bitwise::masked(stage, frame, destination, source, ceiling, mask))
         }
         NumberOperation::IncDec(op) => {
-            gated!(KIND, kind::IncDec_, increment(stage, frame, op))
+            admitted_arm!(KIND, kind::IncDec_, increment(stage, frame, op))
         }
         NumberOperation::BitwiseNot(op) => {
-            gated!(KIND, kind::BitwiseNot_, bitwise_not(stage, frame, op))
+            admitted_arm!(KIND, kind::BitwiseNot_, bitwise_not(stage, frame, op))
         }
         NumberOperation::ToNumeric(op) => {
-            gated!(KIND, kind::ToNumeric_, to_numeric(stage, frame, op))
+            admitted_arm!(KIND, kind::ToNumeric_, to_numeric(stage, frame, op))
         }
         NumberOperation::Unary(op) => {
-            gated!(KIND, kind::Unary_, unary(stage, frame, op))
+            admitted_arm!(KIND, kind::Unary_, unary(stage, frame, op))
         }
-        NumberOperation::Math(op) => gated!(KIND, kind::Math_, math(stage, frame, op)),
+        NumberOperation::Math(op) => admitted_arm!(KIND, kind::Math_, math(stage, frame, op)),
         NumberOperation::IntCase(op) => {
-            gated!(KIND, kind::IntCase_, int_case(stage, frame, op))
+            admitted_arm!(KIND, kind::IntCase_, int_case(stage, frame, op))
         }
         NumberOperation::Arithmetic { .. } | NumberOperation::Relation { .. } |
         NumberOperation::RelationValue { .. } | NumberOperation::Bitwise { .. } |

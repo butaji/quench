@@ -5,7 +5,7 @@ use super::*;
 impl Object {
     /// A direct object, the usual prototype, is tested first: its record id and its range's
     /// base alone, before the decode of every other reference family.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn encode_proto(proto: Value) -> u32 {
         match proto.direct_object_index() {
             Some(id) if (id as usize) < OBJECT_PROTO_WINDOW => PROTO_OBJECT_RECORD_BASE + id,
@@ -14,7 +14,7 @@ impl Object {
     }
 
     /// `encode_proto` of a direct array, as every realm's `Array.prototype` is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn encode_array_proto(proto: Value) -> u32 {
         match proto.direct_array_index() {
             Some(id) if (id as usize) < ARRAY_PROTO_WINDOW => PROTO_ARRAY_RECORD_BASE + id,
@@ -73,12 +73,12 @@ impl Object {
     }
 
     /// The prototype reference as stored (`ProtoLink`), undecoded.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proto_link(&self) -> ProtoLink {
         ProtoLink(self.meta() & PROTO_INDEX_BITS)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proto(&self) -> Value {
         self.proto_link().prototype()
     }

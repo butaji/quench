@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from benches import V8_V7
 from board import C_DIR, CLEAN_ENV, STOCK_RUNNER, SUITE, compile_image, fresh_copy
 from proc import launcher, run
-from tiers import TIERS
+from tiers import modes as tier_modes
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
 
@@ -168,12 +168,13 @@ def main():
         # CommonJS module the shim's `var console` hoists and shadows Node's console.
         open(print_program, "w").write('if (typeof console === "undefined") var console = { log: print };\n' + source)
         section = [f"### {bench}", ""]
+        nojit_rivals = ([("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
+                        + [(name, [path, print_program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)])
+        jit_rivals = [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]
+        # Every Quench mode, in tier order (`quench --print-modes`): no-jit against the interpreters, the rest against the JITs.
         modes = [] if a.aot_only else [
-            ("no-jit", TIERS["no-jit"], "Quench --no-jit",
-             [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
-             + [(name, [path, print_program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
-            ("JIT", TIERS["default"], "Quench default",
-             [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
+            (mode, [flag] if flag else [], f"Quench {flag or 'default'}", nojit_rivals if mode == "no-jit" else jit_rivals)
+            for mode, flag in tier_modes(quench)
         ]
         for mode, flags, quench_name, others in modes:
             rows = [(name, measure(argv, js_score, e, a.runs)) for name, argv, e in others]

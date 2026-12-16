@@ -295,7 +295,7 @@ impl Vm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn try_cached_field_add(
         &mut self,
         object: Value,
@@ -336,7 +336,7 @@ impl Vm {
 
     /// The add entry of cache site index `site` for receivers of `shape` adding `atom`, with
     /// the index of the site's set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn field_add_entry(
         &self,
         site: usize,
@@ -357,7 +357,7 @@ impl Vm {
 
     /// `field_add_entry` for a receiver whose prototype `link` names: the entry whose chain
     /// proof holds for it where the site keeps one, and whether it holds (`FieldAddCacheSet::find_for`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn field_add_entry_for(
         &self,
         site: usize,
@@ -378,7 +378,7 @@ impl Vm {
     }
 
     /// Adds `atom` to `object` of `shape` at `slot` by a cached transition to `target_shape`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn apply_cached_field_add(
         &mut self,
         object: Value,

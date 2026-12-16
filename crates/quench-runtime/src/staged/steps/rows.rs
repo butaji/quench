@@ -107,7 +107,7 @@ pub fn step_number_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         Operation::Number(operation) => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Number_,
-            numeric::step(stage, frame, operation)
+            numeric::step::<KIND, _, _>(stage, frame, operation)
         ),
         _ => excluded_arm!(KIND, super::op_kind::kind_types::Number_, Step::Unresolved),
     }

@@ -11,23 +11,23 @@ impl Object {
     /// Whether a cached add transition (`FieldAddCache`) applies to this object as to the
     /// ordinary object that recorded it: it is extensible, and no arguments object or module
     /// namespace, whose exotic own properties its shape does not describe.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn admits_cached_add(&self, extras: &impl ExtrasRead) -> bool {
         self.is_extensible(extras) && !self.has_exotic_access()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
     /// arguments object, a module namespace or a proxy's own object. A header bit, so fast
     /// paths need not read the extras (`ObjectBrand`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_exotic_access(&self) -> bool {
         self.aux() & crate::value_vec::EXOTIC_ACCESS != 0
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn brand(&self, extras: &impl ExtrasRead) -> ObjectBrand {
         self.rare(extras)
             .map_or(ObjectBrand::Ordinary, |rare| rare.brand)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn element_facts(&self, extras: &impl ExtrasRead) -> ElementFacts {
         self.extras(extras)
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))

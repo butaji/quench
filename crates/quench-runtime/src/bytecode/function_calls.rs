@@ -4,7 +4,7 @@ use super::*;
 
 impl Function {
     /// The function's `CallPlan`, derived on first use.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn call_plan(&self, tables: &impl FactTables) -> CallPlan {
         CallPlan::from_bits(u32::from(*self.call_plan.get_or_init(|| {
             u16::try_from(self.derive_call_plan(tables).to_bits())
@@ -273,7 +273,7 @@ impl Function {
     }
 
     /// The function's `initializer_stores`, derived on first use.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn initializer_stores(&self, constants: &[Constant]) -> Option<&[InitializerStore]> {
         self.caches()
             .initializer

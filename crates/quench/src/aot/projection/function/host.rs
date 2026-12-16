@@ -51,14 +51,18 @@ impl Definer<'_, '_, '_> {
     ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         match self.proven(|proofs| proofs.host_at(self.index, pc)) {
             Host::Input(input) => self.input(input, before),
-            Host::TextNumber(_) | Host::Concatenate(_) | Host::Other => Ok(None),
+            Host::TextNumber(_) | Host::ParseNumber { .. } | Host::Assert { .. } | Host::Concatenate(_) | Host::Other => {
+                Ok(None)
+            }
         }
     }
 
     /// The text host row at `pc` the closed frame answers by its edges (`ClosedPlans::text`), if it is one.
     pub(super) fn text_host(&self, pc: usize) -> Option<Host> {
         self.proven(|proofs| match proofs.host_at(self.index, pc) {
-            host @ (Host::TextNumber(_) | Host::Concatenate(_)) => Some(host),
+            host @ (Host::TextNumber(_) | Host::ParseNumber { .. } | Host::Assert { .. } | Host::Concatenate(_)) => {
+                Some(host)
+            }
             Host::Input(_) | Host::Other => None,
         })
     }

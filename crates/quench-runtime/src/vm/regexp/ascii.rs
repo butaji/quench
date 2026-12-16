@@ -69,7 +69,7 @@ impl AsciiReplace {
 /// rope search (`Regex::find_ascii`). Where nothing reads the captures, the bounds alone are
 /// searched (`Regex::find_range_ascii`), which holds the same match. `None` where the pattern
 /// has no matcher over bytes.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn ascii_search(
     regex: &quench_regexp::Regex,
     bytes: &[u8],

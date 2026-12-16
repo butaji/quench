@@ -8,7 +8,7 @@ impl Object {
     /// descriptor, no arguments mapping and never held sparse elements
     /// (`mark_sparse_elements`, which every sparse write makes). Read from the header bits
     /// and one mask of the extras' element facts.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds_ordinary_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.meta() & VALUE_VEC_INTEGRITY_BITS == 0
             && !self.has_exotic_access()
@@ -29,7 +29,7 @@ impl Object {
         self.mark_element_fact(extras, elements, ElementFacts::INDEXED_DESCRIPTORS);
     }
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_sparse_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SPARSE_ELEMENTS)
@@ -46,7 +46,7 @@ impl Object {
     }
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn has_side_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SIDE_DESCRIPTORS)

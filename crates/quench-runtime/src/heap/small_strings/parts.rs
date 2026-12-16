@@ -66,7 +66,7 @@ impl SmallParts {
     /// The record of the parts of a `Parts` string: its string ids in order, the first `texts`
     /// of `ids`, and its Number with the Number's position, if it has one; `None` when an id
     /// cannot be held, or a Number beside two strings is not an int32.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn new(ids: [u32; 3], texts: usize, number: Option<(f64, usize)>) -> Option<Self> {
         debug_assert!((2..=3).contains(&(texts + usize::from(number.is_some()))));
         let id = |index: usize| if index < texts { ids[index] } else { NO_TEXT };
@@ -119,7 +119,7 @@ impl SmallParts {
 
     /// The record of `prefix Number suffix` whose strings are the pair `template`
     /// (`Heap::small_template`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn templated(template: u32, number: f64) -> Self {
         debug_assert!(template < NO_TEXT);
         let bits = number.to_bits();
@@ -143,19 +143,19 @@ impl SmallParts {
     }
 
     /// `tail` and `extra` as one word: a wide Number's bits.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn word(&self) -> u64 {
         u64::from(self.tail) | u64::from(self.extra) << u32::BITS
     }
 
     /// The slot of a written record's latest view, possibly stale (`NO_VIEW` for none).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn view_slot(&self) -> u32 {
         self.extra
     }
 
     /// Names `slot` as the latest view of a written record, a hint (`view_slot`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn set_view_slot(&mut self, slot: u32) {
         self.extra = slot;
     }
@@ -168,7 +168,7 @@ impl SmallParts {
 
     /// The run of its text, once made: the text the record owns, released by the sweep when the
     /// record dies (`StringArenas::release`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn text(&self) -> Option<StringText> {
         self.is_written()
             .then(|| StringText::flat(KIND_ASCII, self.head & !WRITTEN, self.tail))
@@ -184,7 +184,7 @@ impl SmallParts {
     }
 
     /// Its parts in order, each a string id (`NO_TEXT` for none) or a Number; none once written.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn each(&self, templates: &SmallTemplates) -> [Option<Part>; 3] {
         let text = |id: u32| (id != NO_TEXT).then_some(Part::Text(id));
         let (head, tail) = (text(self.head & ID_MASK), text(self.tail));
@@ -208,7 +208,7 @@ impl SmallParts {
     /// The string parts not yet written out: what a collector traces. Every shape but
     /// `SHAPE_WIDE_MIDDLE`, whose template's strings stay rooted (`SmallTemplates`), keeps an id
     /// in `head`; all but the wide shapes one in `tail`, and only `SHAPE_TEXTS` a third in `extra`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn for_each_text(&self, mut visit: impl FnMut(u32)) {
         if self.is_written() {
             return;

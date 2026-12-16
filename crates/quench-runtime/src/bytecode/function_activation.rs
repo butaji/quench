@@ -59,7 +59,7 @@ impl Function {
 
     /// The opcode of the packed instruction `packed` of this function, without decoding its
     /// operands.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn op_of(&self, packed: Instr) -> Op {
         if packed.is_wide() {
             self.wide[packed.wide_index()].op()
@@ -70,7 +70,7 @@ impl Function {
 
     /// The fixed-width form of the packed instruction `packed` of this function: the one
     /// decoder of the packed encoding every reader of the code takes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn widened(&self, packed: Instr) -> WideInstruction {
         widen(packed, &self.wide)
     }

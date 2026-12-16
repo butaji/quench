@@ -10,7 +10,7 @@ impl Heap {
     /// Whether a store of `value` into record `record_id` of `space` needs neither the arena's
     /// observation (`ValueArena::tracks`) nor a barrier log (`RecordSpace::store_logs`): the
     /// store's gate (`staged::Stage::store_gate`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_unlogged(
         &self,
         space: StagedRecordSpace,
@@ -31,7 +31,7 @@ impl Heap {
     /// `store_unlogged` of a store whose value's exact class is proven (`quench_edge::class_of`).
     /// A class without a reference logs nothing by type, so no tag of the word is tested; a
     /// reference class asks the record's mark bit alone. Only slot observation remains to ask.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_unlogged_proven(
         &self,
         space: StagedRecordSpace,
@@ -48,7 +48,7 @@ impl Heap {
 
     /// `store_unlogged` of a store whose value the slot's type already holds: slot observation
     /// sees nothing of it, so only the barrier's log is asked.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn held_store_unlogged(
         &self,
         space: StagedRecordSpace,
@@ -71,7 +71,7 @@ impl Heap {
     /// The word native stores read as their gate (`JsStepHead::store_watch`): `store_watched`,
     /// split into its inputs, slot observation (`STORE_WATCH_TRACKS`). Zero exactly when
     /// `store_watched` is clear.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn store_watch_word(&self) -> usize {
         use crate::staged::layout_offsets::STORE_WATCH_TRACKS;
         if self.properties.tracks() {
@@ -84,7 +84,7 @@ impl Heap {
     /// Whether an add of `value` at `slot` of `shape` (the add's after-shape) changes no slot
     /// observation: slot values are tracked and the slot's observed type already holds the value's
     /// class and the value's referent (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn add_observation_holds(&self, shape: ShapeId, slot: usize, value: Value) -> bool {
         self.properties.tracks()
             && !value.is_deleted()
@@ -97,19 +97,19 @@ impl Heap {
 
     /// Notes an object's move from shape `previous` to `next` (`ValueArena::note_shape_transition`),
     /// which retires the code that holds `previous` stable past a call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_shape_departure(&mut self, previous: ShapeId, next: ShapeId) {
         self.properties.note_shape_transition(previous, next);
     }
 
     /// Whether the property arena records its slots' value classes (`ValueArena::tracks`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn tracks_slot_values(&self) -> bool {
         self.properties.tracks()
     }
 
     /// The first arena value, which a flat run's position offsets (`staged::Table::PropertyValues`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn arena_values_base(&self) -> *const Value {
         self.properties.values_base()
     }
@@ -118,7 +118,7 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live object record, and `&mut self` is exclusive.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn unlogged_object_record(&mut self, record_id: u32) -> *mut Object {
         // SAFETY: the caller's contract; the barrier logs nothing for the admitted store.
         unsafe { self.object_records.get_live_mut_unbarriered(record_id) }
@@ -128,7 +128,7 @@ impl Heap {
     ///
     /// # Safety
     /// `record_id` names a live function record, and `&mut self` is exclusive.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn unlogged_function_object(&mut self, record_id: u32) -> *mut Object {
         // SAFETY: the caller's contract; the barrier logs nothing for the admitted store.
         let record: *mut _ = unsafe { self.function_records.get_live_mut_unbarriered(record_id) };

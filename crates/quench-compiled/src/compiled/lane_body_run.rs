@@ -450,7 +450,7 @@ impl Vm {
     ///
     /// # Safety
     /// As `enter_body`, for `run`'s body and the registers `descriptor` names.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn call_body(
         &self,
         run: &BodyRun,

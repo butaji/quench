@@ -148,7 +148,7 @@ static STEPS_LEFT: std::cell::Cell<u32> = std::cell::Cell::new(STEP_BATCH);
 /// mutator term of the work clock, charged only where execution already pays a call, so the
 /// lane's hot loops and the general loop's steps pay nothing. A thread-local decrement;
 /// every `STEP_BATCH` calls charge their work at once.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn note_step() {
     let left = STEPS_LEFT.get();
     if left > 1 {
@@ -172,7 +172,7 @@ pub fn note_backedges(count: u32) {
 }
 
 /// One interpreter lane run that has left to the general loop (batched like `note_step`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn note_lane_run() {
     let left = LANE_RUNS_LEFT.get();
     if left > 1 {

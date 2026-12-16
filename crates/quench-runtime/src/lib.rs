@@ -3,6 +3,9 @@
 // A static image's support leaves out the front end (`source`): the compiler is then unreachable.
 #![cfg_attr(not(feature = "source"), allow(dead_code))]
 #![feature(rust_preserve_none_cc)]
+// The opcode catalog projects known and dynamic indices at compile time.
+#![allow(internal_features)]
+#![feature(core_intrinsics)]
 // Lane handlers dispatch their successor with `become`, so every dispatch is a sibling jump
 // whatever the handler body keeps on its stack (`vm::dispatch_fast`).
 #![cfg_attr(quench_lane_tail_calls, feature(explicit_tail_calls))]
@@ -118,6 +121,7 @@ pub use number_format::inspect_number;
 pub mod number_to_string;
 #[doc(hidden)]
 pub mod proc_maps;
+mod prefetch;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;

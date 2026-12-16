@@ -42,7 +42,7 @@ pub fn opcode_emitters(input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn operation_kinds(_attribute: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as syn::ItemEnum);
-    operation_kinds::derive_operation_kinds(item).into()
+    operation_kinds::derive_operation_kinds::<true>(item).into()
 }
 
 /// Derive callable semantic operations and a selector from a method whose first
@@ -389,6 +389,36 @@ fn widen_impl_item(mut item: syn::ImplItem) -> Result<proc_macro2::TokenStream, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stencil_kinds_are_the_runtime_projection_without_accessors() {
+        use operation_kinds::derive_operation_kinds;
+        let item: syn::ItemEnum = syn::parse_quote! {
+            pub enum Operation<W, P> {
+                Empty,
+                #[cfg(test)]
+                Load(P),
+                Move { source: W, proof: Option<P> },
+            }
+        };
+        let runtime = derive_operation_kinds::<true>(item.clone());
+        let stencil = derive_operation_kinds::<false>(item);
+        let mut public = syn::parse2::<syn::File>(runtime).unwrap();
+        let mut accessors = Vec::new();
+        public.items.retain(|item| {
+            if let syn::Item::Impl(block) = item
+                && let [syn::ImplItem::Fn(method)] = block.items.as_slice()
+                && method.sig.ident.to_string().starts_with("as_")
+            {
+                accessors.push(method.sig.ident.to_string());
+                return false;
+            }
+            true
+        });
+        assert_eq!(accessors, ["as_empty", "as_load", "as_move"]);
+        let private = syn::parse2::<syn::File>(stencil).unwrap();
+        assert_eq!(quote!(#public).to_string(), quote!(#private).to_string());
+    }
 
     #[test]
     fn native_exports_reject_non_contiguous_or_conditional_variants() {

@@ -18,6 +18,7 @@ fn interpret<S: Summary>(operation: Operation<AbstractValue, ()>) -> S {
 
 #[test]
 fn projections_agree_with_independent_rows() {
+    let mut numbers = 0;
     for index in 0..Op::COUNT {
         let op = Op::from_index(index).unwrap();
         let instruction = WideInstruction::new(op, 0, 0, 0, 0);
@@ -28,6 +29,16 @@ fn projections_agree_with_independent_rows() {
             continue;
         };
         let expected = interpret::<(Effects, Ir)>(row);
+        if matches!(row, Operation::Number(_)) {
+            // The outer Number marker admits every inner numeric variant.
+            let mut stage = Summarized::<(Effects, Ir)>::default();
+            let mut frame = AbstractFrame::new(1, Slot::ANY);
+            staged::step_number_of::<staged::op_kind::kind_types::Number_, _, _>(
+                &mut stage, &mut frame, row,
+            );
+            assert_eq!(stage.summary(), expected, "{op:?}");
+            numbers += 1;
+        }
         let actual = if index % 2 == 0 {
             (effects_of_op(op), cost_of_op(op))
         } else {
@@ -36,6 +47,7 @@ fn projections_agree_with_independent_rows() {
         };
         assert_eq!(actual, expected, "{op:?}");
     }
+    assert!(numbers > 0, "expected numeric operations in the opcode catalog");
 }
 
 fn pair() -> (WideInstruction, [WideInstruction; 4]) {

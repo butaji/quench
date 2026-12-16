@@ -9,7 +9,7 @@ impl Vm {
     /// Whether the dispatch loop may not push an activation for frame `f`: an eval is in progress,
     /// `p` is a Wasm program (its calls keep Wasm's own activation and exhaustion accounting), `f`
     /// is not the top frame, or `f` is the root activation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn push_blocked(&self, p: &ResidualProgram, f: usize) -> bool {
         self.eval.direct
             || self.eval.parameter
@@ -21,7 +21,7 @@ impl Vm {
 
     /// Whether the dispatch loop may not push the call `i` made by frame `f` (`push_blocked`), or
     /// the call is a strict terminal one that the host makes a proper tail call (`call_forms`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn inline_call_blocked(
         &self,
         p: &ResidualProgram,
@@ -36,7 +36,7 @@ impl Vm {
 
     /// Whether the call at `pc` made by frame `f` is a JavaScript proper tail call: the host
     /// permits them, the call returns from its frame, and the call site permits it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn js_tail_call_allowed(
         &self,
         p: &ResidualProgram,
@@ -235,7 +235,7 @@ impl Vm {
     /// The program, function and environment of `callee` when it is a user function of a
     /// JavaScript program in the current realm that the loop may push in place: a non-root
     /// ordinary body (`CallPlan::in_loop`). Resolved targets are cached (`InLoopCallTarget`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn in_loop_call_target(
         &mut self,
         p: &ResidualProgram,
@@ -262,7 +262,7 @@ impl Vm {
     /// The cached target of `callee` for `new` as well as for a call (`InLoopCallTarget`): the
     /// entry of `callee`'s slot, resolved and cached on a miss. Its `push` may be
     /// `InLoopPush::Unpushed`, and its `construct` classifies a construction.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn in_loop_entry(
         &mut self,
         p: &ResidualProgram,
@@ -278,7 +278,7 @@ impl Vm {
     }
 
     /// The cached in-loop push of `callee`, of either kind (`InLoopPush`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn in_loop_call_entry(
         &mut self,
         p: &ResidualProgram,

@@ -8,7 +8,7 @@ use crate::staged::abstract_objects::Position;
 use crate::staged::{NumberOperation, Operation, compare::Comparison};
 
 pub(super) struct Quiet<'a> {
-    context: DecodeContext<'a>,
+    pub(super) context: DecodeContext<'a>,
     builders: BitSet,
 }
 
@@ -31,8 +31,7 @@ impl<'a> Quiet<'a> {
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.returns_from_frame() || ins.writes_current_this() { return false }
         match (ins.op(), row.effect) {
-            (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
-            (Op::Call, Some(Effect::Direct(id))) => self.builders.contains(id as usize),
+            (Op::Call | Op::LoadCapture, _) => inherits(ins, row, &self.builders),
             (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
@@ -60,6 +59,15 @@ impl<'a> Quiet<'a> {
         }
         Some(())
     }
+}
+
+/// A literal initialized from registers cannot run a setter or escape
+/// through an inherited store. Require its own ordinary allocation.
+pub(super) fn literal(stage: &Abstract, body: &Solved, pc: usize, ins: WideInstruction) -> Option<Site> {
+    let slot = body.normal_result(pc, ins, ins.defined_register()?)?;
+    let site = views::single(stage, slot)?;
+    stage.plain_indexed_literal(site)?;
+    Some(site)
 }
 
 fn builder(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<()> {
@@ -116,4 +124,45 @@ fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
     let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
     if owner != body.source { return None }
     Some((site, at))
+}
+
+fn inherits(ins: WideInstruction, row: &Snapshot, proven: &BitSet) -> bool {
+    match (ins.op(), row.effect) {
+        (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
+        (Op::Call, Some(Effect::Direct(id))) => proven.contains(id as usize),
+        _ => false,
+    }
+}
+
+/// Completed, single-result leaf proofs. The return lattice supplies the
+/// value independently. A constant result by itself says nothing about effects.
+#[derive(Default)]
+pub(super) struct Scalars(BitSet);
+
+impl Scalars {
+    pub(super) fn admits(&self, ins: WideInstruction, row: &Snapshot) -> bool {
+        if ins.returns_from_frame() || ins.writes_current_this() { return false }
+        inherits(ins, row, &self.0)
+    }
+
+    #[cold]
+    fn leaf(program: &ResidualProgram, body: &Solved) -> Option<()> {
+        if body.exits.abrupt.is_some() || !tails::transparent(program, body) { return None }
+        super::fresh::exact_int(body.returned)?;
+        let f = program.function(body.source as usize);
+        let at = body.before.iter().rposition(Option::is_some)?;
+        let ret = f.instruction_at(at);
+        if ret.op() != Op::Return || body.before[at].as_ref()?.effect.is_some() { return None }
+        prefix(program, body, at)
+    }
+}
+
+impl super::Calls {
+    pub(super) fn summarize_scalar(&mut self, stage: &Abstract, set: &super::ProgramSet<'_>, id: usize, body: &Solved) {
+        if !stage.closed() || set.programs().count() != 1 { return }
+        let proven = Scalars::leaf(set.function(body.source).0, body).is_some();
+        if self.scalars.0.contains(id) == proven { return }
+        if proven { self.scalars.0.insert_growing(id); } else { self.scalars.0.remove(id); }
+        self.wake_callers(id);
+    }
 }

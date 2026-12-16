@@ -44,8 +44,8 @@
 //! - Host bindings (`abstract_host.rs` `bind_globals`): ROUTED. A header's name is read through
 //!   `ProgramSet::atom(file, local)`, and a body is its file's root's child.
 //! - Object literal keys (`store.rs` `Objects::literals`): ROUTED through `ProgramSet::atom`.
-//! - Field sites (`program.field_sites`, `abstract_flow/results.rs` `dead_after`): the solver reads no
-//!   atom of them; liveness reads only their registers, from the body's own file.
+//! - Field sites (`program.field_sites`): liveness reads only the registers in the body's file.
+//!   Nested literal reads use local atoms only after proving the program set has one file.
 //! - NOT ROUTED: `abstract_modules.rs:366` (a root's local names, per file, see F).
 //!
 //! ### D. Site and argument tables (program-global; instructions carry indices)

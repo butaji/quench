@@ -7,7 +7,7 @@ use quench_edge::ShapeId;
 impl Vm {
     /// `polymorphic_field_hit`, probing the hashed entries where `HASHED`, after `hint`, an own
     /// entry of the site (`EMPTY_CACHE` for none); with which entry answered.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn polymorphic_field_entries_hit<const HASHED: bool>(
         &mut self,
         p: &ResidualProgram,
@@ -169,7 +169,7 @@ impl Vm {
 
     /// An own-data slot from a site's inline megamorphic entries; the hashed overflow is
     /// left to `cached_field_value`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: ShapeId) -> Option<SlotIndex> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.

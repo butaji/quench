@@ -20,7 +20,7 @@ impl Vm {
     /// entries, an array's or a string's own `length`, or a plain read the shapes alone decide
     /// (`plain_named_get`). `None` leaves the read to the general
     /// one. The site runs no guest code (`field_site_runs_no_guest`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn nested_field_without_guest(
         &mut self,
         p: &ResidualProgram,
@@ -86,7 +86,7 @@ impl Vm {
     }
 
     /// The own `length` of an array or a string, which no prototype shadows.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn own_length(&self, object: Value) -> Option<Value> {
         // The staged row answers either by the value's tag; a form it leaves is read through the
         // string's units, or the array's record.

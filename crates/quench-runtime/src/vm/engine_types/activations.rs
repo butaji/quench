@@ -91,10 +91,10 @@ const TRIPLE_ARGUMENTS: u16 = PAIR_ARGUMENTS + 1;
 ///
 /// # Safety
 /// Both ranges hold `count` values and do not overlap.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, count: u16) {
     /// One move of `N` values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn copy<const N: usize>(destination: *mut Value, source: *const Value) {
         // SAFETY: the caller's contract, for `N` values.
         unsafe {
@@ -130,7 +130,7 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
 ///
 /// # Safety
 /// `registers` has writable storage for `count` values, none of them live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
     if count >= WINDOW_INLINE_FILL_LIMIT {
         for index in 0..count {
@@ -165,7 +165,7 @@ pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
 }
 
 /// Writes two values from `destination`, for `fill_window`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn fill_pair(destination: *mut Value, initial: Value) {
     // SAFETY: the caller provides both uninitialized values. Individual stores
     // avoid aggregate-array temporaries in the production call handlers.
@@ -176,7 +176,7 @@ unsafe fn fill_pair(destination: *mut Value, initial: Value) {
 }
 
 /// Writes a half block of values from `destination`, for `fill_window`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 unsafe fn fill_half(destination: *mut Value, initial: Value) {
     // SAFETY: the caller provides a complete half block.
     unsafe {
@@ -277,14 +277,14 @@ pub struct ScriptActivation {
 }
 
 impl Registers {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn get(self, register: Register) -> Value {
         // SAFETY: the view admits only register fields below
         // Function.registers, and frame setup sizes the register file to it.
         unsafe { *self.0.add(register.index()) }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn set(self, register: Register, value: Value) {
         // SAFETY: as for `get`; no reference into the register file is live.
         unsafe { *self.0.add(register.index()) = value }
@@ -319,7 +319,7 @@ pub struct ActivationView {
 impl Registers {
     /// The frame's receiver, the context word just below register 0 (`FRAME_CONTEXT`): every
     /// register file (`RegisterFile`) and lane window (`LaneValues`) has it there.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn this(self) -> Value {
         // SAFETY: every frame's registers follow its context words.
         unsafe { *self.0.sub(CONTEXT_THIS) }
@@ -327,7 +327,7 @@ impl Registers {
 
     /// The frame's environment, the context word below its receiver: a lane activation's
     /// closure environment, `DELETED` for a VM frame, whose environment its frame holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn env(self) -> Value {
         // SAFETY: as for `this`.
         unsafe { *self.0.sub(CONTEXT_ENV) }
@@ -353,13 +353,13 @@ impl ActivationView {
         self.window
     }
     /// The address of its first register (`Activation::window_ptr`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn window_ptr(&self) -> *mut Value {
         (self.window & !HEAP_WINDOW) as *mut Value
     }
 
     /// Its JavaScript frame state; `None` for Wasm and an unlinked native frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn script(&self) -> Option<ScriptActivation> {
         match self.kind {
             ActivationKind::Script(script) => Some(script),
@@ -381,7 +381,7 @@ impl ActivationView {
 
 impl ActivationView {
     /// The frame a record holds, with what its side record carries.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn of_record(record: &Activation, payload: SidePayload) -> Self {
         Self {
             callee: record.callee,
@@ -454,7 +454,7 @@ impl ActivationView {
 
 impl Registers {
     /// The plain header's call record, caller registers and caller records.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_caller(self) -> (Ip, Registers, Ip) {
         // SAFETY: the window's header was written at its push (`write_plain_header`).
         unsafe {

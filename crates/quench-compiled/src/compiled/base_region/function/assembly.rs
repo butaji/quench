@@ -85,12 +85,40 @@ pub(super) fn assemble<P>(
     };
     let (exits, loops, covered) = row_counts(&layout, &rows.decoded, &rows.reached);
     let proof = admit(EntryWork {
-        loop_work: LoopWork::of_code(loops),
+        loop_work: loop_work(spec, &layout, &rows, loops),
         calls: !sites.callees.owned.is_empty(),
         length: covered,
     })?;
     let placed = place_rows(&layout, &rows, helpers, exits, covered)?;
     Ok((body_of(&layout, placed, rows, &sites, spec), proof))
+}
+
+/// Count only probes still needed by reachable rows. A folded read or a receiver
+/// already proved at the row does not pay for a general cache lookup.
+fn loop_work(spec: &BodySpec, layout: &Layout, rows: &Rows, loops: bool) -> LoopWork {
+    let Some(sites) = spec.loops.filter(|_| loops) else {
+        return LoopWork::of_code(loops);
+    };
+    let mut bytecodes = 0u64;
+    let mut probes = 0u64;
+    for site in sites {
+        let trips = site.body_trips();
+        bytecodes = bytecodes.saturating_add(trips.scaled(site.span()).get());
+        // Folding can remove rows and inlining can add them. The loop bounds
+        // name caller PCs, whereas reachability and proofs name stitched rows.
+        let start = |pc| {
+            let at = layout.entries.partition_point(|&(entry, _)| entry < pc);
+            layout.entries.get(at).map_or(rows.decoded.len(), |&(_, row)| row as usize)
+        };
+        let reads = (start(site.header)..start(site.backedge.saturating_add(1)))
+            .filter(|&index| {
+                let row = &rows.decoded[index];
+                rows.reached.contains(index) && row.heap == Some(Heap::Site) && !row.proven && !leaves(layout, row)
+            })
+            .count();
+        probes = probes.saturating_add(trips.scaled(reads as u64).get());
+    }
+    LoopWork::Measured { bytecodes, probes }
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.

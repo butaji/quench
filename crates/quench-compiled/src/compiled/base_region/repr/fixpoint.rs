@@ -2,7 +2,7 @@
 //! they define until no row moves. The u-jit's facts (`repr::Feedback`, the VM's feedback) and the closed world's facts
 //! (the solver's `Proofs`, `function/reps.rs` in the AOT projection) are two instances of it over two lattices.
 use quench_edge::TryJoin;
-use quench_rows::spec::{Analysis, Learn, Staged, fix};
+use quench_rows::spec::{Fixed, Refine};
 
 /// The facts a fixpoint settles: each web's entry representation, and what each row's writers produce.
 pub trait RepFacts {
@@ -36,15 +36,15 @@ pub fn raise<L: TryJoin>(slot: &mut Option<L>, rep: Option<L>) -> Result<bool, L
 /// One round as an analysis: every row settles once over the webs it is given, and the raised webs are its facts.
 struct Round<'f, F>(&'f F);
 
-impl<F: RepFacts> Learn<(), Vec<Option<F::Value>>> for Round<'_, F> {
-    type Facts = Vec<Option<F::Value>>;
+impl<F: RepFacts> Refine<(), [Option<F::Value>]> for Round<'_, F> {
     type Refusal = F::Refusal;
 
-    fn learn(&mut self, _code: &(), mut reprs: Self::Facts) -> Result<Self::Facts, F::Refusal> {
+    fn refine(&mut self, _: &(), reprs: &mut [Option<F::Value>]) -> Result<bool, F::Refusal> {
+        let mut changed = false;
         for row in 0..self.0.rows() {
-            self.0.settle(row, &mut reprs)?;
+            changed |= self.0.settle(row, reprs)?;
         }
-        Ok(reprs)
+        Ok(changed)
     }
 }
 
@@ -57,7 +57,8 @@ pub fn fixpoint<F: RepFacts>(facts: &F) -> Result<Vec<Option<F::Value>>, F::Refu
 /// The fixed point of `facts` from `reprs`, a state no higher than it: rounds (`Round`) fold until no web rises.
 pub fn fixpoint_from<F: RepFacts>(
     facts: &F,
-    reprs: Vec<Option<F::Value>>,
+    mut reprs: Vec<Option<F::Value>>,
 ) -> Result<Vec<Option<F::Value>>, F::Refusal> {
-    fix(&mut Analysis(Round(facts)), Staged::new((), reprs)).map(|settled| settled.facts)
+    Fixed(Round(facts)).refine(&(), reprs.as_mut_slice())?;
+    Ok(reprs)
 }

@@ -31,7 +31,7 @@ macro_rules! layout_result_accessors {
                 }
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn result_register(self) -> Register {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::A),
@@ -101,7 +101,7 @@ macro_rules! layout_result_accessors {
                 WrittenRegisters { single, next: 0, fill }
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn result_flags(self) -> u16 {
                 self.a() & !REGISTER_MASK
             }
@@ -109,7 +109,7 @@ macro_rules! layout_result_accessors {
             /// This record with its result flags cleared: the operation it makes, apart from how
             /// its result completes the frame (`Operation::decode_completed`).
             #[allow(dead_code)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) fn without_result_flags(self) -> Self {
                 Self::new(
                     self.op(),
@@ -153,14 +153,14 @@ macro_rules! layout_result_accessors {
                     && self.op().result_layout().allows_this_write()
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn writes_numeric_local(self) -> bool {
                 self.result_flags() & $crate::bytecode::NUMERIC_LOCAL_TARGET != 0
                     && self.op().result_layout().allows_numeric_local()
             }
 
             #[allow(dead_code)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn numeric_local_target(self) -> Option<u16> {
                 self.writes_numeric_local().then(|| self.result_register().raw())
             }
@@ -204,14 +204,14 @@ macro_rules! layout_result_accessors {
             }
 
             #[allow(dead_code)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn direct_eval(self) -> bool {
                 debug_assert!(self.op().is_call_with_eval_flags());
                 ImmediateLayout::direct_eval(self.imm())
             }
 
             #[allow(dead_code)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn parameter_eval(self) -> bool {
                 debug_assert!(self.op().is_call_with_eval_flags());
                 ImmediateLayout::parameter_eval(self.imm())
@@ -219,7 +219,7 @@ macro_rules! layout_result_accessors {
 
             /// Whether the record is a call that runs `eval` directly: a call with eval flags whose direct flag is set.
             #[allow(dead_code)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn calls_direct_eval(self) -> bool {
                 self.op().is_call_with_eval_flags() && ImmediateLayout::direct_eval(self.imm())
             }

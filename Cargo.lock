@@ -2055,29 +2055,16 @@ dependencies = [
 name = "quench"
 version = "0.1.0"
 dependencies = [
- "base64",
- "brotli",
- "chrono",
- "encoding_rs",
- "foreign-types",
- "hex",
- "idna",
  "libc",
  "libm",
- "libz-rs-sys",
- "memchr",
  "object",
- "openssl",
- "openssl-sys",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
  "oxc_parser",
- "oxc_resolver",
  "oxc_semantic",
  "oxc_span",
  "oxc_syntax",
- "pkg-config",
  "quench-alloc",
  "quench-compiled",
  "quench-edge",
@@ -2085,23 +2072,14 @@ dependencies = [
  "quench-facts",
  "quench-layers",
  "quench-lua",
- "quench-regexp",
+ "quench-node",
  "quench-rows",
  "quench-runtime",
  "quench-stack",
  "quench-wasm",
- "regex",
- "rustc-hash",
- "serde",
  "serde_json",
- "sha1",
- "smallvec",
- "socket2",
- "sysinfo",
- "turso_core",
- "turso_parser",
  "url",
- "zstd",
+ "wast",
 ]
 
 [[package]]
@@ -2175,6 +2153,7 @@ dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-native",
+ "log",
  "quench-macros",
  "quench-runtime",
  "smallvec",
@@ -2265,6 +2244,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-node"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "brotli",
+ "chrono",
+ "encoding_rs",
+ "foreign-types",
+ "hex",
+ "idna",
+ "libc",
+ "libz-rs-sys",
+ "memchr",
+ "object",
+ "openssl",
+ "openssl-sys",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_parser",
+ "oxc_resolver",
+ "oxc_semantic",
+ "oxc_span",
+ "oxc_syntax",
+ "pkg-config",
+ "quench-alloc",
+ "quench-layers",
+ "quench-rows",
+ "quench-runtime",
+ "quench-stack",
+ "quench-wasm",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha1",
+ "smallvec",
+ "socket2",
+ "sysinfo",
+ "turso_core",
+ "turso_parser",
+ "url",
+ "zstd",
+]
+
+[[package]]
 name = "quench-node-test"
 version = "0.1.0"
 dependencies = [
@@ -2315,6 +2340,7 @@ dependencies = [
 name = "quench-runtime"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "bitflags",
  "bumpalo",
  "chrono",

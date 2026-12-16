@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trains the dynamic x86_64 link order (crates/quench/link/x86_64-linux.order) the
-# experiment build links with: every function the layout corpus executes under --no-jit and
+# selected build links with: every function the layout corpus executes under --no-jit and
 # in default mode (so the compiler's code is packed too),
 # ordered within runtime and feature groups by how many corpus programs execute it,
 # then by exactly which, then first
@@ -24,22 +24,27 @@
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+# Set QUENCH_LAYOUT_PROFILE=measure to train the non-incremental stencil build.
 source tools/lib/layout.sh
 training=full
 case ${1:-} in
     --start-only|--lua-only) training=$1; shift ;;
 esac
-target="${CARGO_TARGET_DIR:-$root_dir/target}"
-binary="$(realpath "${1:-$target/experiment/quench}")"
-symbols="$target/experiment/symbol-order"
+target="$LAYOUT_DIR"
+if [[ $training == --lua-only && $# == 0 ]]; then
+    cargo build "${LAYOUT_BUILD[@]}" -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}"
+    set -- "$target/$LAYOUT_PROFILE/quench-lua"
+fi
+binary="$(realpath "${1:-$target/$LAYOUT_PROFILE/quench}")"
+symbols="$LAYOUT_ROOT/$LAYOUT_PROFILE/symbol-order"
 work="$target/link-order"
-order=crates/quench/link/x86_64-linux.order
+order="$LAYOUT_ORDER"
 corpus="$work/corpus"
 profiles="$work/profiles"
 packages="$work/packages"
 mkdir -p "$work"
 
-cargo build --locked --profile experiment -p quench-symbols --bin symbol-order >/dev/null
+cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin symbol-order >/dev/null
 
 if [ "$training" != full ]; then
     # The corpus part as trained: the order after the start's block.
@@ -142,7 +147,7 @@ done
 "$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Match the embedding's own symbol table before unifying names across links.
 cargo build "${LAYOUT_HOST[@]}"
-host="$target/experiment/examples/primitive_probe"
+host="$target/$LAYOUT_PROFILE/examples/primitive_probe"
 profile_embedding() {
     local profile="$start/$1-${2##*/}.out"
     shift
@@ -152,7 +157,7 @@ profile_embedding() {
 }
 profile_entry() { profile_embedding host "$@"; }
 profile_run() { profile_embedding run "$@"; }
-layout_embedding profile_entry profile_run
+layout_embedding "$host" profile_entry profile_run
 "$symbols" "$host" "$work/host-run.order" --sets "$start"/run-*.out
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them

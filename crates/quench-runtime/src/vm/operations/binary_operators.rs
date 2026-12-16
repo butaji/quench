@@ -11,7 +11,7 @@ impl Vm {
     /// shared arithmetic stage; the rest go through the numeric operator table.
     /// The operands are classified only for an operator that takes Numbers; a caller that has
     /// classified its operands already calls `number_binary_classified` instead.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn number_binary(&self, op: u32, left: Value, right: Value) -> Option<Value> {
         if op >= BINARY_OP_EXACT_ADD {
             return self.extended_number_binary(op, left, right);
@@ -25,7 +25,7 @@ impl Vm {
     /// `number_binary` of operands whose classification `pair` is `Value::numeric_pair(left,
     /// right)`, which the caller made once and reuses here rather than classifying them again.
     /// Its result is `number_binary`'s for the same operands.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn number_binary_classified(&self, op: u32, pair: NumericPair) -> Option<Value> {
         if op >= BINARY_OP_EXACT_ADD {
             return self.extended_number_binary_classified(op, pair);
@@ -37,7 +37,7 @@ impl Vm {
     }
 
     /// `number_binary_classified` for the operators past the four arithmetic ones.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn tabled_number_binary(&self, op: u32, pair: NumericPair) -> Option<Value> {
         if !is_numeric_binary_operator(op) {
             return None;

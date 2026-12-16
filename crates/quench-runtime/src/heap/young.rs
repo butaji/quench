@@ -60,7 +60,7 @@ impl Fates {
 }
 
 impl YoungSlots {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn insert(&mut self, index: usize) {
         let word = index / WORD_BITS;
         if word >= self.words.len() {

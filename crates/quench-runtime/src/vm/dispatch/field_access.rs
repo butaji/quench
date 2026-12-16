@@ -57,7 +57,7 @@ impl Vm {
         })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn resolve_operand(
         &mut self,
         p: &ResidualProgram,
@@ -92,7 +92,7 @@ impl Vm {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn with_field_source<T>(
         &mut self,
         frame: usize,

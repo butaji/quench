@@ -43,7 +43,7 @@ pub(crate) unsafe fn dense_values(header: *const usize) -> Option<(*const Value,
 impl EnvironmentRuns {
     /// The header address of `run`: the storage native code and the engine hold for it. Valid until the
     /// run is released, as the arena's base is fixed for its life.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn header_address(&self, run: EnvironmentRun) -> *const usize {
         self.base().wrapping_add(run.raw() as usize).cast::<usize>()
     }
@@ -52,7 +52,7 @@ impl EnvironmentRuns {
     ///
     /// # Safety
     /// `header` is a live storage's header, as `read_storage`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn storage_len(header: *const usize) -> usize {
         // SAFETY: as the caller guarantees.
         unsafe { header_ref(header) }.len as usize
@@ -63,7 +63,7 @@ impl EnvironmentRuns {
     ///
     /// # Safety
     /// `header` is a live storage's header (`header_address`, or an in-place one).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn read_storage(header: *const usize, slot: u16) -> Option<Value> {
         // SAFETY: as the caller guarantees.
         let (values, len) = unsafe { dense_values(header) }?;
@@ -77,7 +77,7 @@ impl EnvironmentRuns {
     /// # Safety
     /// As `read_storage`, with exclusive access to the slot and the environment's write authorization
     /// and barrier satisfied.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn write_storage(header: *const usize, slot: usize, value: Value) -> Option<()> {
         // SAFETY: as the caller guarantees.
         let (values, len) = unsafe { dense_values(header) }?;
@@ -109,7 +109,7 @@ impl EnvironmentRuns {
     ///
     /// # Safety
     /// `base` is the arena's base and `child` names a live run of it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn linked_parent(base: *const u64, child: EnvironmentRun, epoch: u64) -> Option<EnvironmentRun> {
         // SAFETY: as the caller guarantees.
         let header = unsafe { header_ref(base.add(child.raw() as usize).cast::<usize>()) };
@@ -123,7 +123,7 @@ impl EnvironmentRuns {
     /// # Safety
     /// `base` is the arena's base; `child` and `parent_run` name live runs of it, and no slice of the
     /// arena is borrowed.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn link(
         base: *const u64,
         child: EnvironmentRun,

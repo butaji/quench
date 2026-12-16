@@ -40,7 +40,7 @@ impl Vm {
     /// takes `sent` (`GeneratorRecord::suspended_frame`): the frame stays in its record, `sent` is the
     /// value the suspending `yield` evaluates to, and the native activation roots the generator while
     /// the run lasts. `record` is `generator`'s, which its cell keeps boxed while the generator lives.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn resume_generator_window(
         &mut self,
         (generator, record): (Value, *mut GeneratorRecord),
@@ -68,7 +68,7 @@ impl Vm {
     /// (`resume_windowed`) with the register that takes `sent`: its dead registers settle and the
     /// register receives the value. Every windowed resumption, a generator step's and a job's
     /// (`resume_job_window`), enters its frame here. The frame's address.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn enter_windowed(
         &mut self,
         (frame, resume_register): (*mut FrameRecord, Option<Register>),
@@ -87,7 +87,7 @@ impl Vm {
     /// value goes to `destination` when it resumes: the frame is suspended where it stands, its
     /// live registers noted, and takes back the iterators its loops pushed on the lane stack for
     /// the activation at `depth`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn suspend_generator_window(
         &mut self,
         (generator, frame): (Value, *mut FrameRecord),
@@ -136,7 +136,7 @@ impl Vm {
     /// a collection, so the last one found is reused while no collection ran since
     /// (`LaneStack::last_generator`): a step looks its generator up several times, and a
     /// delegation alternates between two.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn generator_record_mut(&mut self, generator: Value) -> Option<&mut GeneratorRecord> {
         let (last, epoch, record) = self.lane_stack.last_generator[0];
         if last == generator && epoch == self.heap.collection_epoch() {
@@ -165,7 +165,7 @@ impl Vm {
     /// Suspends the frame of a windowed run at `pc`: the environment window closed, its dead
     /// registers noted, and the iterators and `with` objects the activation at `depth` holds
     /// taken back.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn park_frame(&mut self, frame: &mut FrameRecord, pc: usize, depth: usize) {
         frame.close_environment_window();
         if !frame.suspended_live_at(pc) {

@@ -84,7 +84,7 @@ impl SymbolWriteProofs {
 
     /// Whether an add proof for `key` through the chain from `prototype` is recorded. A recorded proof holds
     /// until its dependent clears the tables.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn proof_holds(&self, prototype: Value, key: Value) -> bool {
         self.entries
             .get(Self::index(prototype, key))
@@ -97,7 +97,7 @@ impl SymbolWriteProofs {
     }
 
     /// The step site `site` last made writing `key` to a receiver of `shape`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn site_step(&self, site: usize, shape: ShapeId, key: Value) -> Option<SymbolWriteStep> {
         let first = Self::site_entry(site);
         (first..first + SITE_WRITE_WAYS)
@@ -122,7 +122,7 @@ impl SymbolWriteProofs {
     }
 
     /// The first of the `SITE_WRITE_WAYS` entries of lane site `site`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn site_entry(site: usize) -> usize {
         super::symbol_load_proof::site_index(site) * SITE_WRITE_WAYS
     }

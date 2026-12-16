@@ -192,7 +192,7 @@ impl Vm {
                 u32::from(leaves) << field_cache_layout::LEAVES_SHIFT;
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn megamorphic_field_cache(
         &self,
         site: usize,

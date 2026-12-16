@@ -20,7 +20,7 @@ pub fn step_arith_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFram
         Operation::Number(operation) => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Number_,
-            numeric::step(stage, frame, operation)
+            numeric::step::<KIND, _, _>(stage, frame, operation)
         ),
         generic @ (Operation::Void { .. }
         | Operation::Unary { .. }

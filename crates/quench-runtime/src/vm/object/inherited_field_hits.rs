@@ -6,7 +6,7 @@ impl Vm {
     /// The data field a direct object's immediate prototype holds at the site's primary
     /// holder entry: `cached_field_hit`'s holder tier for a site whose primary entry names a
     /// prototype (`field_site_holder`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_holder_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -22,7 +22,7 @@ impl Vm {
     /// `primary_holder_field_hit` when the receiver's prototype is an object record, the
     /// common holder, read without the cell families' dispatch (`Heap::object`), which is a
     /// call: `None` for any other prototype as for a miss.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_record_holder_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -41,7 +41,7 @@ impl Vm {
 
     /// The primary entry of `site` read by the staged `site_read` row (`staged::concrete_site_read`),
     /// own or prototype-held, over the running program's field table and the heap's record table.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn primary_site_read(&self, object: Value, site: u16) -> Option<Value> {
         let offset = u64::from(site) * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`: the active table, the site one of its sites, and the
@@ -59,7 +59,7 @@ impl Vm {
     /// `primary_own_field_hit` for a receiver any heap cell holds, such as a function's own
     /// static field (`Strength.REQUIRED`), which a direct object's record lookup misses.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn cell_own_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -98,7 +98,7 @@ impl Vm {
 
     /// `primary_holder_field_hit` for a receiver any heap cell holds, such as a function whose
     /// prototype holds the method (`f.apply`), which a direct object's record lookup misses.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cell_holder_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -114,7 +114,7 @@ impl Vm {
     /// The data field a direct object inherits from beyond its immediate prototype, at the
     /// site's inherited entry (`cached_inherited_field_value`): `field_miss_data_value`'s
     /// cache hit for a site that has one (`field_site_inherited`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn inherited_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -127,7 +127,7 @@ impl Vm {
 
     /// `inherited_field_hit` with the index of the entry that answered, which a lane record
     /// keeps as its hint (`bake_hint_answer` bakes its answer).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn inherited_field_entry_hit(
         &mut self,
         p: &ResidualProgram,
@@ -163,7 +163,7 @@ impl Vm {
     /// `inherited_field_hit` for the site's head entry while it is live for the receiver's shape and prototype: no
     /// chain walk and no call, so a lane handler inlining it saves no registers. `None` leaves any other read to
     /// `inherited_field_hit`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proved_inherited_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -195,7 +195,7 @@ impl Vm {
     /// The value inherited entry `index` answers for `object`, where the entry is live for `object`'s shape and
     /// prototype: its answer (`InheritedFieldCache::answer`), which the entry's fact keeps current. The receiver's
     /// layout is adopted on its first use.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn proved_inherited_entry_value(&self, index: u32, object: Value) -> Option<Value> {
         let (receiver, kind) = self.inherited_receiver(object)?;
         let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;

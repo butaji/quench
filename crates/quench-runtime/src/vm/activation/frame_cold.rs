@@ -56,7 +56,7 @@ impl FrameCold {
 /// The rarely held state of a record (`FrameRecord::cold`).
 impl FrameRecord {
     /// Its rarely held state, the empty one where it holds none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cold(&self) -> &FrameCold {
         self.cold.as_deref().unwrap_or(&NO_COLD)
     }

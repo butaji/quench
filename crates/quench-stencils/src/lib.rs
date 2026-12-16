@@ -11,3 +11,12 @@ mod generated {
 static QUENCH_STENCILS_BASELINE: &RawLibrary = &generated::BASELINE;
 #[unsafe(no_mangle)]
 static QUENCH_STENCILS_V3: &RawLibrary = &generated::V3;
+
+// Type-check the native generator without linking it or its dependencies.
+#[cfg(quench_metadata)]
+#[path = "../../quench-bjit/build.rs"]
+mod generator;
+#[cfg(quench_metadata)]
+use generator::*;
+#[cfg(quench_metadata)]
+const _: fn() = generator::main;
