@@ -740,12 +740,15 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_push", include_str!("../../../quench-bench/primitives/cd/vector_push.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_push.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_push.wat")),
+        ("vector_payload", include_str!("../../../quench-bench/primitives/cd/vector_payload.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_payload.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_payload.wat")),
     ];
     let cases = [("", 0, 0), ("'run'", 18000, 162000), ("'run','alt'", 9, 81)];
     across_depths(|cap| for (name, js, lua, wasm) in fixtures {
         check_reduction(cap, name, js, lua, wasm, &cases);
         let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
-            .replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
+            .replace("push(7)", "push(21)").replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
         let changed = wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
             .replace("(i32.load (local.get $v)) (i32.const 4)", "(i32.load (local.get $v)) (i32.const 16)")
             .replace("(i32.const 7)", "(i32.const 21)");
@@ -810,6 +813,10 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     let shared = src.replace("function Vector()", "const shared = {n:10}; function Vector()");
     check_push(&shared.replace("this.storage = {n: size}", "this.storage = shared"), false);
     check_push(&shared.replace("this.first_idx = 1;", "this.storage = shared; this.first_idx = 1;"), false);
+    let payload = include_str!("../../../quench-bench/primitives/cd/vector_payload.js");
+    check_push(payload, true);
+    check_push(&payload.replace("function(x)", "function(unused, x)").replace("push(7)", "push(11, 7)"), true);
+    check_push(&payload.replace("v.push(7);", "v.push(i);"), false);
 }
 
 fn check_push(source: &str, folded: bool) {

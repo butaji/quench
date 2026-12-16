@@ -18,7 +18,7 @@ FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method")
 INCREMENTS = ("vector_increment", "vector_step")
-ADVANCING = ("vector_advance", "vector_push")
+ADVANCING = ("vector_advance", "vector_push", "vector_payload")
 INDEXED = ("vector_index", "vector_slot", "vector_key", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
@@ -229,6 +229,7 @@ def verify_vector(q, work, images, stem):
                 key = 4 if case == "rekey" else 1
                 stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)
                 text = source.replace("storage[1]", f"storage[{key}]").replace("] = 7", f"] = {stored}")
+                text = text.replace("push(7)", f"push({stored})")
                 text = text.replace("last_idx: 1", f"last_idx: {key}").replace("last_idx = 1", f"last_idx = {key}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"

@@ -2,12 +2,13 @@
 //! receiving the instance can import its initial fields at method entry.
 use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, observers, quiet, reaching::Store};
 use super::{Abstract, Calls, Effect, Stored, views};
-use crate::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
+use crate::bytecode::{FieldBase, FieldLookup, Op, Register, RegisterWindow, WideInstruction};
 use crate::staged::{Arguments, Invocation, Receiver};
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_stage::Site;
 
 pub(in crate::staged) struct Origin {
+    lookup: usize,
     producer: u32,
     pc: usize,
     site: Site,
@@ -21,21 +22,48 @@ use elements::Element;
 
 const SETUP: usize = 3;
 
+/// The receiver occupies the first argument in a bare call and a separate
+/// register otherwise. Each remaining argument must have its own inert
+/// definition, in order, without replacing any part of the method binding.
+fn payload(stage: &Abstract, call: Invocation) -> Option<impl ExactSizeIterator<Item = Register>> {
+    let Arguments::Window { first, count } = call.arguments else { return None };
+    let mut args = RegisterWindow { base: first, count }.registers();
+    if stage.bare.is_some() { args.next()?; }
+    Some(args)
+}
+
+fn constants(args: impl Iterator<Item = Register>, code: &[WideInstruction], rows: &[Option<Snapshot>],
+    first: usize, protected: [Register; 3]) -> Option<()> {
+    for (at, dst) in (first..).zip(args) {
+        let ins = code[at];
+        if ins.op() != Op::LoadConst || ins.defined_register()? != dst
+            || protected.contains(&dst) || rows.get(at)?.as_ref()?.effect.is_some() { return None }
+    }
+    Some(())
+}
+
+fn receiver_site(stage: &Abstract, row: &Snapshot) -> Option<Site> {
+    let Effect::Field { base, access: Access::Read(..), .. } = row.effect? else { return None };
+    views::single(stage, base)
+}
+
 impl Origin {
     #[cold]
     pub(in crate::staged) fn bind(
         stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, invocation: Invocation,
     ) -> Option<Self> {
-        let start = pc.checked_sub(SETUP)?;
+        let args = payload(stage, invocation)?;
+        let lookup_pc = pc.checked_sub(args.len() + 1)?;
+        let start = lookup_pc.checked_sub(SETUP - 1)?;
         if (start + 1..=pc).any(|i| leaders.contains(i)) || code[pc].op() != Op::Call { return None }
-        let [make, copy, lookup] = code[start..pc] else { return None };
+        let [make, copy, lookup] = code[start..=lookup_pc] else { return None };
         let Effect::Direct(producer) = rows.get(start)?.as_ref()?.effect? else { return None };
         let receiver = Self::resolve(stage, make, copy, lookup, invocation)?;
-        let row = rows.get(pc - 1)?.as_ref()?;
-        let Effect::Field { base, access: Access::Read(..), .. } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
-        Some(Self { producer, pc: start, site, receiver })
+        let protected = [receiver, copy.defined_register()?, lookup.defined_register()?];
+        constants(args, code, rows, lookup_pc + 1, protected)?;
+        let site = receiver_site(stage, rows.get(lookup_pc)?.as_ref()?)?;
+        Some(Self { lookup: lookup_pc, producer, pc: start, site, receiver })
     }
 
     fn resolve(stage: &Abstract, make: WideInstruction, copy: WideInstruction, lookup: WideInstruction, invocation: Invocation) -> Option<Register> {
@@ -52,7 +80,7 @@ impl Origin {
 
     fn argument(stage: &Abstract, make: WideInstruction, call: Invocation, alias: Register) -> Option<()> {
         if stage.bare.is_some() {
-            let Arguments::Window { first, count: 1 } = call.arguments else { return None };
+            let Arguments::Window { first, count: 1.. } = call.arguments else { return None };
             (make.op() == Op::Call && first == alias).then_some(())
         } else {
             (make.op() == Op::Construct && call.receiver == Receiver::Register(alias)).then_some(())
@@ -156,7 +184,7 @@ impl Chain {
         if update.element.is_some_and(|e| e.producer != origin.producer) { return None }
         let result = results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
-        let Effect::Field { atom: method, .. } = body.before[pc - 1].as_ref()?.effect? else { return None };
+        let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
         let store = Store::returned(pc, update.site, update.atom, origin.receiver, update.value);
         Some(Self { origin, method, store, element: update.element })
     }
@@ -191,7 +219,7 @@ impl Chain {
         for at in self.origin.pc..=pc {
             body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
-        readers.retire_lookup(stage, self.origin.site, self.method, (index, pc - 1));
+        readers.retire_lookup(stage, self.origin.site, self.method, (index, self.origin.lookup));
         Some(())
     }
 }
