@@ -216,7 +216,7 @@ fn write_operation_kinds(out: &Path) {
         match item {
             syn::Item::Enum(mut op) if op.ident == "Operation" => {
                 op.attrs.retain(|attr| !attr.path().segments.last().is_some_and(|s| s.ident == "operation_kinds"));
-                tokens.extend(operation_kinds::derive_operation_kinds(op));
+                tokens.extend(operation_kinds::derive_operation_kinds::<false>(op));
             }
             other => other.to_tokens(&mut tokens),
         }
