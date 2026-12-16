@@ -138,6 +138,12 @@ native_family! {
         TimeRound => TemporalPlainDateTimeRound,
         TimeUntil => TemporalPlainDateTimeUntil,
         TimeSince => TemporalPlainDateTimeSince,
+    }
+}
+
+// PlainDateTime: the string, conversion and with methods.
+native_family! {
+    pub(crate) PlainDateTimeMethodNative {
         TimeToString => TemporalPlainDateTimeToString,
         TimeToJSON => TemporalPlainDateTimeToJSON,
         TimeToPlainDate => TemporalPlainDateTimeToPlainDate,

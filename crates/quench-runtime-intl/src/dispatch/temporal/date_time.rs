@@ -37,46 +37,44 @@ impl Vm {
             PlainDateTimeNative::TimeSince => {
                 self.temporal_plain_date_time_difference(p, DifferenceDirection::Since, this, args)
             }
-            _ => self.temporal_plain_date_time_route_methods_2(p, call, this, args),
         }
     }
 
-    fn temporal_plain_date_time_route_methods_2(
+    fn temporal_plain_date_time_method_route(
         &mut self,
         p: &ResidualProgram,
-        call: PlainDateTimeNative,
+        call: PlainDateTimeMethodNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeNative::TimeToString => {
+            PlainDateTimeMethodNative::TimeToString => {
                 self.temporal_plain_date_time_to_text(p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            PlainDateTimeNative::TimeToJSON => {
+            PlainDateTimeMethodNative::TimeToJSON => {
                 self.temporal_plain_date_time_to_text(p, this, Value::UNDEFINED)
             }
-            PlainDateTimeNative::TimeToPlainDate => {
+            PlainDateTimeMethodNative::TimeToPlainDate => {
                 self.temporal_plain_date_time_to_plain_date(p, this)
             }
-            PlainDateTimeNative::TimeToPlainTime => {
+            PlainDateTimeMethodNative::TimeToPlainTime => {
                 self.temporal_plain_date_time_to_plain_time(p, this)
             }
-            PlainDateTimeNative::TimeValueOf => {
+            PlainDateTimeMethodNative::TimeValueOf => {
                 Err(self.type_error(p, "Cannot convert PlainDateTime to a number".into()))
             }
-            PlainDateTimeNative::TimeToZonedDateTime => {
+            PlainDateTimeMethodNative::TimeToZonedDateTime => {
                 self.temporal_plain_date_time_to_zoned_date_time(p, this, args)
             }
-            PlainDateTimeNative::TimeWith => {
+            PlainDateTimeMethodNative::TimeWith => {
                 self.temporal_plain_date_time_with(p, this, args)
             }
-            PlainDateTimeNative::TimeWithCalendar => {
+            PlainDateTimeMethodNative::TimeWithCalendar => {
                 self.temporal_plain_date_time_with_calendar(p, this, args)
             }
-            PlainDateTimeNative::TimeWithPlainTime => {
+            PlainDateTimeMethodNative::TimeWithPlainTime => {
                 self.temporal_plain_date_time_with_plain_time(p, this, args)
             }
-            _ => unreachable!("the route family before this one routes its natives"),
         }
     }
 
