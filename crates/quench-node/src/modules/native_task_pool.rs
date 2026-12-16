@@ -1,10 +1,9 @@
 //! Native worker pools: bounded workers, unbounded owned FIFO. A process-wide pool and each
 //! environment's own pool share this implementation.
 //! No guest roots or runtime callbacks may cross this boundary.
-use quench_stack::lazy::{Block, Lazy};
+use quench_stack::lazy::{Compute, Lazy};
 use std::{
     collections::VecDeque,
-    convert::Infallible,
     ffi::{CString, c_char, c_int},
     io,
     sync::{Arc, Condvar, Mutex, mpsc},
@@ -35,23 +34,10 @@ enum Startup {
 pub(crate) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<thread::JoinHandle<()>>,
-    configured: Lazy<ConfiguredWorkers>,
+    configured: Lazy<Compute<usize>>,
     startup: Startup,
 }
 
-/// The worker count the environment configures, read when the pool first starts.
-struct ConfiguredWorkers;
-
-impl Block for ConfiguredWorkers {
-    type Source = ();
-    type Ready = usize;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<usize, Infallible> {
-        Ok(configured_workers())
-    }
-}
 fn worker_count(value: Option<&[u8]>) -> usize {
     let Some(value) = value.filter(|v| v.len() < LIBUV_ENV_BUFFER_BYTES) else {
         return LIBUV_DEFAULT_WORKERS;
@@ -86,7 +72,7 @@ impl Default for Pool {
                 ready: Condvar::new(),
             }),
             workers: Vec::new(),
-            configured: Lazy::new(()),
+            configured: Lazy::computed(configured_workers),
             startup: Startup::NotStarted,
         }
     }
@@ -114,7 +100,7 @@ impl Pool {
                 "native pool stopped",
             ));
         }
-        let Ok(&configured) = self.configured.demand(());
+        let configured = *self.configured.get(());
         for index in 0..configured {
             let shared = self.shared.clone();
             match thread::Builder::new()

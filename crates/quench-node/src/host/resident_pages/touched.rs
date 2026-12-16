@@ -6,37 +6,20 @@ use super::segments::{loaded_segments, ReleasedSegment};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::*;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use quench_stack::lazy::{Block, SharedLazy};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 /// One registration per process. Keeping the descriptor alive preserves the
 /// kernel's registrations. A failed probe is cached too.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-struct Registration;
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl Block for Registration {
-    type Source = ();
-    type Ready = Option<OwnedFd>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Option<OwnedFd>, Infallible> {
-        let Some(fd) = open_touched_pages_only() else {
-            return Ok(None);
-        };
-        for (start, end) in loaded_segments(ReleasedSegment::Registered) {
-            register(&fd, start, end - start);
-        }
-        Ok(Some(fd))
+static REGISTRATION: SharedLazy<Compute<Option<OwnedFd>>> = SharedLazy::computed(|| {
+    let fd = open_touched_pages_only()?;
+    for (start, end) in loaded_segments(ReleasedSegment::Registered) {
+        register(&fd, start, end - start);
     }
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static REGISTRATION: SharedLazy<Registration> = SharedLazy::new(());
+    Some(fd)
+});
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn registration() -> Option<&'static OwnedFd> {

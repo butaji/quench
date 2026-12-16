@@ -4,9 +4,7 @@
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::*;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use quench_stack::lazy::{Block, SharedLazy};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// Discards the pages of `kind`'s segments: clean file pages, which the next touch reads back.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -154,18 +152,9 @@ fn role_admits(kind: ReleasedSegment, executable: bool, library: bool, code: boo
 /// relocations yet.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn unwritten_relro_pages() -> &'static [(usize, usize)] {
-    struct UnwrittenRelroPages;
-    impl Block for UnwrittenRelroPages {
-        type Source = ();
-        type Ready = Vec<(usize, usize)>;
-        type Ctx<'c> = ();
-        type Error = Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<Vec<(usize, usize)>, Infallible> {
-            Ok(executable_relro().map_or_else(Vec::new, |(start, end)| file_page_runs(start, end)))
-        }
-    }
-    static PAGES: SharedLazy<UnwrittenRelroPages> = SharedLazy::new(());
+    static PAGES: SharedLazy<Compute<Vec<(usize, usize)>>> = SharedLazy::computed(|| {
+        executable_relro().map_or_else(Vec::new, |(start, end)| file_page_runs(start, end))
+    });
     PAGES.get(())
 }
 

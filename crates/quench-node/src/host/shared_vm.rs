@@ -3,7 +3,7 @@
 use super::NodeHost;
 use crate::modules::js::node_host;
 use quench_runtime::{NativeContext, RootedError};
-use quench_stack::lazy::{Block, SharedLazy};
+use quench_stack::lazy::{Block, Compute, SharedLazy};
 use std::convert::Infallible;
 
 mod bootstrap_globals;
@@ -135,27 +135,16 @@ pub(crate) struct HostSourceRoutes {
     pub(crate) inline_entry: fn(&mut quench_runtime::NativeContext<'_>) -> Result<(), RootedError>,
 }
 /// The host's source routes, installed by `enable_dynamic_source`.
-struct SourceRoutes;
-
-impl Block for SourceRoutes {
-    type Source = ();
-    type Ready = HostSourceRoutes;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<HostSourceRoutes, Infallible> {
-        Ok(HostSourceRoutes {
-            module_source: NodeHost::module_source_text,
-            failed_wrapper_goal: commonjs::failed_wrapper_goal_parsed,
-            filesystem_import: NodeHost::resolve_filesystem_import,
-            interactive: crate::modules::repl::start_interactive,
-            eval_globals: crate::modules::eval_globals_shared_vm::install,
-            inline_entry: commonjs::install_inline_entry,
-        })
+static SOURCE_ROUTES: SharedLazy<Compute<HostSourceRoutes>> = SharedLazy::computed(|| {
+    HostSourceRoutes {
+        module_source: NodeHost::module_source_text,
+        failed_wrapper_goal: commonjs::failed_wrapper_goal_parsed,
+        filesystem_import: NodeHost::resolve_filesystem_import,
+        interactive: crate::modules::repl::start_interactive,
+        eval_globals: crate::modules::eval_globals_shared_vm::install,
+        inline_entry: commonjs::install_inline_entry,
     }
-}
-
-static SOURCE_ROUTES: SharedLazy<SourceRoutes> = SharedLazy::new(());
+});
 
 /// The installed host route `pick` names, or `None` in a binary whose program makes no code.
 pub(crate) fn source_route<R>(pick: impl FnOnce(&HostSourceRoutes) -> R) -> Option<R> {
@@ -171,20 +160,8 @@ pub fn enable_dynamic_source() {
 }
 
 /// The WebAssembly frontend, once a host that can reach it installs one (`enable_wasm`).
-struct WasmRoutes;
-
-impl Block for WasmRoutes {
-    type Source = ();
-    type Ready = quench_runtime::WasmFrontend;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<quench_runtime::WasmFrontend, Infallible> {
-        Ok(crate::host::wasm_frontend::FRONTEND)
-    }
-}
-
-static WASM_ROUTES: SharedLazy<WasmRoutes> = SharedLazy::new(());
+static WASM_ROUTES: SharedLazy<Compute<quench_runtime::WasmFrontend>> =
+    SharedLazy::computed(|| crate::host::wasm_frontend::FRONTEND);
 
 /// Lets this binary decode, validate and lower WebAssembly. The CLI's host enables it
 /// (`NodeHost::new`); an image does only where its program can reach WebAssembly

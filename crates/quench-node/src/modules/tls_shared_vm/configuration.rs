@@ -1,9 +1,8 @@
 //! Configuration values are read once; public native-method hooks retain their effects.
 
 use quench_runtime::{NativeContext, RootId, RootedError};
-use quench_stack::lazy::{Block, SharedLazy};
+use quench_stack::lazy::{Block, Compute, SharedLazy};
 use std::cell::RefCell;
-use std::convert::Infallible;
 #[path = "configuration/material.rs"]
 mod material;
 #[path = "configuration/protocol.rs"]
@@ -66,22 +65,11 @@ fn bundled_roots() -> Result<&'static [openssl::x509::X509], openssl::error::Err
 
 /// The `NODE_EXTRA_CA_CERTS` certificates, read once as Node reads them at startup; an
 /// unreadable file adds none.
-struct ExtraRoots;
-
-impl Block for ExtraRoots {
-    type Source = ();
-    type Ready = Vec<openssl::x509::X509>;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
-        Ok(super::discovery::extra_certificates_pem()
-            .and_then(|pem| super::trusted_certificates_from_pem(pem.as_bytes()).ok())
-            .unwrap_or_default())
-    }
-}
-
-static EXTRA_ROOTS: SharedLazy<ExtraRoots> = SharedLazy::new(());
+static EXTRA_ROOTS: SharedLazy<Compute<Vec<openssl::x509::X509>>> = SharedLazy::computed(|| {
+    super::discovery::extra_certificates_pem()
+        .and_then(|pem| super::trusted_certificates_from_pem(pem.as_bytes()).ok())
+        .unwrap_or_default()
+});
 
 use crate::modules::js::{get, node_state};
 fn absent(context: &NativeContext<'_>, value: RootId) -> bool {

@@ -163,7 +163,7 @@ fn output(
         return Err(errors::throw(c, CryptoError::UnknownEncoding(name)));
     };
     let units = state(c, this, |state| {
-        let Ok(decoder) = state.decoder.demand_mut(index);
+        let Ok(decoder) = state.decoder.demand_mut(&index);
         let mut units = decoder.decode(&bytes);
         if last {
             if let Ok(units) = units.as_mut() {

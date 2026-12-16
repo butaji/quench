@@ -1,8 +1,7 @@
 //! HPACK's Huffman code (RFC 7541 Appendix B): the canonical code of each octet and of
 //! end-of-string, from which encoding writes and decoding reads.
 
-use quench_stack::lazy::{Block, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// The octets and end-of-string.
 const SYMBOLS: usize = 257;
@@ -315,15 +314,8 @@ struct Canonical {
 }
 
 /// The canonical code's table, built from `CODES` on the first decode.
-struct CanonicalCode;
-
-impl Block for CanonicalCode {
-    type Source = ();
-    type Ready = Canonical;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<Canonical, Infallible> {
+fn canonical() -> &'static Canonical {
+    static CANONICAL: SharedLazy<Compute<Canonical>> = SharedLazy::computed(|| {
         let mut order: Vec<usize> = (0..SYMBOLS).collect();
         order.sort_by_key(|&symbol| (CODES[symbol].1, CODES[symbol].0));
         let mut table = Canonical {
@@ -342,12 +334,8 @@ impl Block for CanonicalCode {
             table.count[length] += 1;
             table.symbols[index] = symbol as u16;
         }
-        Ok(table)
-    }
-}
-
-fn canonical() -> &'static Canonical {
-    static CANONICAL: SharedLazy<CanonicalCode> = SharedLazy::new(());
+        table
+    });
     CANONICAL.get(())
 }
 

@@ -3,8 +3,7 @@ use super::*;
 use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::string_decoder_codec::{DecoderState, Layout};
 use openssl::cipher_ctx::CipherCtx;
-use quench_stack::lazy::{Block, Lazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Derive, Lazy};
 
 /// Where an AEAD decipher's expected tag is.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,19 +19,10 @@ pub(super) enum Lifecycle {
 }
 
 /// The output decoder `update`/`final` share, made by the first call's encoding.
-pub(super) struct OutputDecoder;
-
-impl Block for OutputDecoder {
-    type Source = ();
-    type Ready = DecoderState;
-    type Ctx<'c> = usize;
-    type Error = Infallible;
-
-    fn materialize((): &(), index: usize) -> Result<DecoderState, Infallible> {
-        let mut layout = [0u8; Layout::SIZE];
-        layout[Layout::ENCODING] = index as u8;
-        Ok(DecoderState(layout))
-    }
+fn output_decoder(index: &usize) -> DecoderState {
+    let mut layout = [0u8; Layout::SIZE];
+    layout[Layout::ENCODING] = *index as u8;
+    DecoderState(layout)
 }
 
 /// One cipher or decipher operation.
@@ -47,7 +37,7 @@ pub(crate) struct CipherState {
     pub(super) max_message_size: usize,
     pending_auth_failed: bool,
     /// The output decoder `update`/`final` share once given an encoding.
-    pub(super) decoder: Lazy<OutputDecoder>,
+    pub(super) decoder: Lazy<Derive<usize, DecoderState>>,
 }
 
 /// What failed in `update` (Node's `kErrorState`/`kErrorMessageSize`).
@@ -70,7 +60,7 @@ impl CipherState {
             tag_state: TagState::Unknown,
             max_message_size: i32::MAX as usize,
             pending_auth_failed: false,
-            decoder: Lazy::new(()),
+            decoder: Lazy::derived(output_decoder),
         }
     }
 

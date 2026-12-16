@@ -4,9 +4,8 @@ use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
 pub use quench_runtime::native_link::ImageExit;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
-use quench_stack::lazy::{Block, SharedLazy};
+use quench_stack::lazy::{Compute, SharedLazy};
 use std::{
-    convert::Infallible,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -48,22 +47,11 @@ const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
 /// selected. Every runtime the process starts (its entry's, a restore's replacement, its
 /// Workers') uses it: the pages a policy returns at collections (`resident_pages`) are the
 /// process's, not one runtime's. The first selection holds.
-struct ProcessMemoryPolicy;
-
-impl Block for ProcessMemoryPolicy {
-    type Source = ();
-    type Ready = MemoryPolicy;
-    type Ctx<'c> = ();
-    type Error = Infallible;
-
-    fn materialize((): &(), (): ()) -> Result<MemoryPolicy, Infallible> {
-        let policy = MemoryPolicy::default();
-        crate::allocator_policy::apply(policy);
-        Ok(policy)
-    }
-}
-
-static PROCESS_MEMORY_POLICY: SharedLazy<ProcessMemoryPolicy> = SharedLazy::new(());
+static PROCESS_MEMORY_POLICY: SharedLazy<Compute<MemoryPolicy>> = SharedLazy::computed(|| {
+    let policy = MemoryPolicy::default();
+    crate::allocator_policy::apply(policy);
+    policy
+});
 
 /// The policy this process selected, once `select_memory_policy` has run.
 #[cfg_attr(
@@ -279,18 +267,8 @@ fn enable_loading_frontends() {
 /// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
 /// kernel seven times (2026-11-29).
 pub fn current_executable() -> std::io::Result<PathBuf> {
-    struct Executable;
-    impl Block for Executable {
-        type Source = ();
-        type Ready = Option<PathBuf>;
-        type Ctx<'c> = ();
-        type Error = Infallible;
-
-        fn materialize((): &(), (): ()) -> Result<Option<PathBuf>, Infallible> {
-            Ok(std::env::current_exe().ok())
-        }
-    }
-    static EXECUTABLE: SharedLazy<Executable> = SharedLazy::new(());
+    static EXECUTABLE: SharedLazy<Compute<Option<PathBuf>>> =
+        SharedLazy::computed(|| std::env::current_exe().ok());
     EXECUTABLE.get(()).clone().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::NotFound,
