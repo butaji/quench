@@ -57,7 +57,7 @@ impl Calls {
     }
 
     pub(in crate::staged) fn initial_read(
-        &self, stage: &mut Abstract, source: u32, pc: usize, pair: [WideInstruction; 2], rows: &[Option<Snapshot>],
+        &self, stage: &mut Abstract, source: u32, pc: usize, pair: [WideInstruction; 2], rows: [&Option<Snapshot>; 2],
     ) -> Option<(crate::bytecode::Register, Slot)> {
         let read = Initial::prove(stage, &self.fresh, source, pc, pair, rows)?;
         Some((read.dst, read.value(stage)?))
@@ -75,7 +75,7 @@ pub(super) struct Initial {
 impl Initial {
     pub(super) fn prove(
         stage: &Abstract, facts: &[Option<Fresh>], source: u32, pc: usize,
-        [call, read]: [WideInstruction; 2], rows: &[Option<Snapshot>],
+        [call, read]: [WideInstruction; 2], rows: [&Option<Snapshot>; 2],
     ) -> Option<Self> {
         let [Some(producer), Some(row)] = rows else { return None };
         let Effect::Direct(id) = producer.effect? else { return None };
