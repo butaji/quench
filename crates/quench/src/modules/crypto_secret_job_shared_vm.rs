@@ -5,7 +5,7 @@ use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
 use crate::modules::js::{Context, first_args, get, memo, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
-use std::sync::mpsc::Receiver;
+use crate::modules::native_task_pool::Completion;
 
 #[cfg(quench_openssl_provider)]
 #[path = "crypto_secret_job_shared_vm/aes.rs"]
@@ -171,7 +171,7 @@ type Outcome = Result<Output, Failure>;
 /// The native computation a job's worker thread runs once, yielding its outcome.
 type Work = Box<dyn FnOnce() -> Outcome + Send>;
 enum Delivery {
-    Pending(Receiver<Outcome>),
+    Pending(Completion<Outcome>),
     Ready(Outcome),
 }
 struct Running {

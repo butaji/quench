@@ -6,8 +6,8 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
-use std::sync::mpsc;
 use crate::host::shared_vm::operation;
+use crate::modules::native_task_pool::Disconnected;
 #[path = "dns_backend.rs"]
 mod backend;
 #[path = "dns_service_backend.rs"]
@@ -45,7 +45,7 @@ enum Completion {
 pub(crate) struct Pending {
     request: RootId,
     async_id: u64,
-    receiver: mpsc::Receiver<Completion>,
+    receiver: crate::modules::native_task_pool::Completion<Completion>,
 }
 #[derive(Default)]
 pub(crate) struct State {
@@ -202,13 +202,11 @@ fn submit(
             return Err(error);
         }
     };
-    let (reply, receiver) = mpsc::channel();
-    let submitted = state.borrow_mut().native.tasks.submit(move || {
-        let _ = reply.send(work());
-    });
-    if let Err(error) = submitted {
-        return refused_submission(c, request, async_id, error);
-    }
+    let submitted = state.borrow_mut().native.tasks.submit_completion(work);
+    let receiver = match submitted {
+        Ok(receiver) => receiver,
+        Err(error) => return refused_submission(c, request, async_id, error),
+    };
     state.borrow_mut().poll_on(
         crate::host::node_host::PollSlot::Cares,
         |runtime, program, _| poll(runtime, program),
@@ -246,10 +244,10 @@ fn take_completed(
 ) -> Result<Option<(Pending, Completion)>, String> {
     let mut state = shared.borrow_mut();
     for index in 0..state.modules.dns.pending.len() {
-        match state.modules.dns.pending[index].receiver.try_recv() {
-            Ok(result) => return Ok(Some((state.modules.dns.pending.remove(index), result))),
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
+        match state.modules.dns.pending[index].receiver.poll() {
+            Some(Ok(result)) => return Ok(Some((state.modules.dns.pending.remove(index), result))),
+            None => {}
+            Some(Err(Disconnected)) => {
                 let pending = state.modules.dns.pending.remove(index);
                 drop(state);
                 super::async_hooks_shared_vm::complete_runtime_context(runtime, pending.async_id);
