@@ -1,5 +1,8 @@
 //! Hot decoding caches, declared atom sets, slot declarations, and global declarations of a function.
 
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
 use super::*;
 
 /// Entries after which a function's packed code is expanded into fixed-width instructions.
@@ -14,7 +17,25 @@ pub(crate) struct HotDecoding {
     pub(super) entries: std::cell::Cell<u32>,
     // A thin pointer: every `Function` pays for this field, almost all stay cold.
     #[allow(clippy::box_collection)]
-    pub(super) code: std::cell::OnceCell<Box<Vec<WideInstruction>>>,
+    pub(super) code: Lazy<HotCode>,
+}
+
+/// A hot function's expanded code: its packed instructions widened once (`HotDecoding::expand`).
+pub(super) struct HotCode;
+
+impl Block for HotCode {
+    type Source = ();
+    type Ready = Box<Vec<WideInstruction>>;
+    type Ctx<'c> = (&'c [Instr], &'c [WideInstruction]);
+    type Error = Infallible;
+
+    fn materialize((): &(), (code, wide): Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        Ok(code
+            .iter()
+            .map(|packed| widen(*packed, wide))
+            .collect::<Vec<_>>()
+            .into())
+    }
 }
 
 impl HotDecoding {
@@ -25,7 +46,7 @@ impl HotDecoding {
         code: &[Instr],
         wide: &[WideInstruction],
     ) -> Option<&[WideInstruction]> {
-        if let Some(decoded) = self.code.get() {
+        if let Some(decoded) = self.code.peek() {
             return Some(decoded);
         }
         let entries = self.entries.get() + 1;
@@ -52,14 +73,8 @@ impl HotDecoding {
     #[cold]
     #[inline(never)]
     pub(super) fn expand(&self, code: &[Instr], wide: &[WideInstruction]) -> &[WideInstruction] {
-        self.code
-            .get_or_init(|| {
-                code.iter()
-                    .map(|packed| widen(*packed, wide))
-                    .collect::<Vec<_>>()
-                    .into()
-            })
-            .as_slice()
+        let Ok(expanded) = self.code.demand((code, wide));
+        expanded.as_slice()
     }
 }
 

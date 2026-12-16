@@ -1,5 +1,7 @@
 //! A program's residual: its decoded form, or a restored snapshot's encoding.
 use crate::bytecode::ResidualProgram;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 use std::rc::Rc;
 
 /// A program's residual: decoded, or a restored snapshot's encoding that its first use
@@ -8,8 +10,7 @@ use std::rc::Rc;
 pub(super) struct Residual {
     /// The program's cache site counts, known before it is decoded.
     pub(super) sites: crate::bytecode::CacheSiteCounts,
-    decoded: std::cell::OnceCell<Rc<ResidualProgram>>,
-    encoded: std::cell::Cell<Option<Box<EncodedResidual>>>,
+    decoded: Lazy<DecodedResidual>,
 }
 
 /// What decoding a restored program needs (`ResidualProgram::decode_snapshot`).
@@ -19,12 +20,44 @@ pub(super) struct EncodedResidual {
     pub(super) atoms: Rc<crate::bytecode::AtomSequence>,
 }
 
+/// A restored snapshot's program, decoded by its first use.
+struct DecodedResidual;
+
+impl Block for DecodedResidual {
+    type Source = EncodedResidual;
+    type Ready = Rc<ResidualProgram>;
+    type Ctx<'c> = crate::bytecode::CacheSiteCounts;
+    type Error = Infallible;
+
+    fn materialize(
+        encoded: &EncodedResidual,
+        sites: crate::bytecode::CacheSiteCounts,
+    ) -> Result<Rc<ResidualProgram>, Infallible> {
+        let program = ResidualProgram::decode_snapshot(
+            encoded.bytes.clone(),
+            encoded.text.clone(),
+            &encoded.atoms,
+        )
+        .expect("a snapshot program whose checksum held decodes");
+        // The caches were laid out for the counts the snapshot recorded, which include the
+        // room its program kept for chunks; an encoding keeps the sites alone, so the decoded
+        // program fits within them (`ChunkAppend::has_room_for` declines chunks past it).
+        debug_assert!(
+            program.cache_site_counts().fits_within(sites),
+            "{:?} within {:?}",
+            program.cache_site_counts(),
+            sites
+        );
+        program.prime_loop_decoding();
+        Ok(Rc::new(program))
+    }
+}
+
 impl Residual {
     pub(super) fn decoded(program: Rc<ResidualProgram>) -> Self {
         Self {
             sites: program.cache_site_counts(),
-            decoded: std::cell::OnceCell::from(program),
-            encoded: std::cell::Cell::new(None),
+            decoded: Lazy::ready(program),
         }
     }
 
@@ -34,16 +67,13 @@ impl Residual {
     ) -> Self {
         Self {
             sites,
-            decoded: std::cell::OnceCell::new(),
-            encoded: std::cell::Cell::new(Some(Box::new(encoded))),
+            decoded: Lazy::new(encoded),
         }
     }
-}
 
-impl Residual {
     /// The decoded program, without decoding a restored one.
     pub(super) fn if_decoded(&self) -> Option<&Rc<ResidualProgram>> {
-        self.decoded.get()
+        self.decoded.peek()
     }
 }
 
@@ -52,36 +82,7 @@ impl std::ops::Deref for Residual {
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &Rc<ResidualProgram> {
-        match self.decoded.get() {
-            Some(program) => program,
-            None => self.decode(),
-        }
-    }
-}
-
-impl Residual {
-    /// The first use of a restored snapshot's program: decodes it.
-    #[cold]
-    #[inline(never)]
-    fn decode(&self) -> &Rc<ResidualProgram> {
-        self.decoded.get_or_init(|| {
-            let EncodedResidual { bytes, text, atoms } = *self
-                .encoded
-                .take()
-                .expect("a residual is decoded or holds its encoding");
-            let program = ResidualProgram::decode_snapshot(bytes, text, &atoms)
-                .expect("a snapshot program whose checksum held decodes");
-            // The caches were laid out for the counts the snapshot recorded, which include the
-            // room its program kept for chunks; an encoding keeps the sites alone, so the decoded
-            // program fits within them (`ChunkAppend::has_room_for` declines chunks past it).
-            debug_assert!(
-                program.cache_site_counts().fits_within(self.sites),
-                "{:?} within {:?}",
-                program.cache_site_counts(),
-                self.sites
-            );
-            program.prime_loop_decoding();
-            Rc::new(program)
-        })
+        let Ok(program) = self.decoded.demand(self.sites);
+        program
     }
 }

@@ -66,7 +66,7 @@ pub(crate) fn lower_settled<'a>(
     // The one compaction of the lowering: the passes above leave the `Nop`s their in-place
     // rewrites made, and the live sets this returns are compacted with the same map.
     rewrite::remove_nops(function, &mut solved, scratch);
-    function.plain_locals = std::cell::OnceCell::from(words);
+    function.plain_locals = quench_stack::lazy::Lazy::ready(words);
     solved
 }
 

@@ -14,6 +14,9 @@
 //! a function, reads its whole scope chain: direct `eval`, `with` and binding sites may name
 //! any binding there.
 
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
 mod owner;
 
 /// One function's inputs to `ClosureReads::derive`.
@@ -78,7 +81,22 @@ pub(crate) struct ClosureReads {
     pub(super) functions: Box<[FunctionReads]>,
     /// Each function's `ResidualProgram::closure_takes_no_environment`, filled per function on its
     /// first closure creation and read after; never serialized.
-    pub(super) environment_elision: std::cell::OnceCell<Box<[std::cell::Cell<u64>]>>,
+    pub(super) environment_elision: Lazy<ElisionWords>,
+}
+
+/// The elision answers of a program's functions, all unknown until the first closure of each asks.
+pub(crate) struct ElisionWords;
+
+impl Block for ElisionWords {
+    type Source = ();
+    type Ready = Box<[std::cell::Cell<u64>]>;
+    type Ctx<'c> = usize;
+    type Error = Infallible;
+
+    fn materialize((): &(), functions: usize) -> Result<Self::Ready, Infallible> {
+        let bits = functions * ELISION_BITS_PER_FUNCTION;
+        Ok(vec![std::cell::Cell::new(0); bits.div_ceil(u64::BITS as usize)].into_boxed_slice())
+    }
 }
 
 /// Each function's elision answer takes two bits: whether it is known, and whether it takes none.
@@ -202,7 +220,7 @@ impl ClosureReads {
                     )
                 })
                 .collect(),
-            environment_elision: Default::default(),
+            environment_elision: Lazy::default(),
         }
     }
 
@@ -291,10 +309,7 @@ impl ClosureReads {
         function: u32,
         derive: impl FnOnce() -> bool,
     ) -> bool {
-        let words = self.environment_elision.get_or_init(|| {
-            let bits = self.functions.len() * ELISION_BITS_PER_FUNCTION;
-            vec![std::cell::Cell::new(0); bits.div_ceil(u64::BITS as usize)].into_boxed_slice()
-        });
+        let Ok(words) = self.environment_elision.demand(self.functions.len());
         let function = function as usize;
         let Some(word) = words.get(function / ELISION_FUNCTIONS_PER_WORD) else {
             return derive();

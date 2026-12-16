@@ -1,6 +1,8 @@
 //! Source position tables, delta-coded per function, and their decoding.
 
 use super::SourceOffset;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 
 /// A function's source positions in increasing pc order, each delta-coded against the one
 /// before it as LEB128 varints: the pc advance, then the source byte offset's change (zigzag).
@@ -18,7 +20,7 @@ pub(crate) struct SourcePositions {
     /// Where decoding may start, made on the first lookup of a table longer than one interval
     /// (`SourcePositions::at`): a stack trace through a large function otherwise decoded its
     /// table from the start for every frame (Babel: about 20K instructions a frame).
-    checkpoints: std::cell::OnceCell<Box<SourcePositionIndex>>,
+    checkpoints: Lazy<CheckpointIndex>,
 }
 
 /// The entries of a function being compiled: the coded bytes in a growable buffer, which
@@ -73,7 +75,7 @@ impl SourcePositions {
         Self {
             bytes: bytes.into_boxed_slice(),
             last,
-            checkpoints: std::cell::OnceCell::new(),
+            checkpoints: Lazy::default(),
         }
     }
 
@@ -84,12 +86,7 @@ impl SourcePositions {
     /// The source byte offset in effect at `pc`: the last entry at or before it, decoded from
     /// the last checkpoint at or before it.
     pub(crate) fn at(&self, pc: u32) -> Option<u32> {
-        let index = self.checkpoints.get_or_init(|| {
-            Box::new(SourcePositionIndex {
-                checkpoints: make_checkpoints(&self.bytes),
-                recent: std::cell::Cell::new(None),
-            })
-        });
+        let Ok(index) = self.checkpoints.demand(&*self.bytes);
         if let Some((recent, offset)) = index.recent.get()
             && recent == pc
         {
@@ -154,7 +151,7 @@ impl SourcePositionsBuilder {
         SourcePositions {
             bytes: self.bytes.into_boxed_slice(),
             last: self.last,
-            checkpoints: std::cell::OnceCell::new(),
+            checkpoints: Lazy::default(),
         }
     }
 }
@@ -258,5 +255,22 @@ impl Iterator for SourcePositionIter<'_> {
         let offset = (i64::from(previous.offset) + unzigzag(self.read())) as u32;
         self.previous = SourceOffset { pc, offset };
         Some(self.previous)
+    }
+}
+
+/// A table's checkpoint index, built from its coded bytes by the first lookup that needs one (`SourcePositions::at`).
+struct CheckpointIndex;
+
+impl Block for CheckpointIndex {
+    type Source = ();
+    type Ready = Box<SourcePositionIndex>;
+    type Ctx<'c> = &'c [u8];
+    type Error = Infallible;
+
+    fn materialize((): &(), bytes: &[u8]) -> Result<Self::Ready, Infallible> {
+        Ok(Box::new(SourcePositionIndex {
+            checkpoints: make_checkpoints(bytes),
+            recent: std::cell::Cell::new(None),
+        }))
     }
 }
