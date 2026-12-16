@@ -151,3 +151,25 @@ fn marker_calls_retain_the_receivers_key_method() {
     targets.sort_unstable();
     assert_eq!(targets, [1, 2]);
 }
+
+#[test]
+fn optional_boolean_requires_every_observer_to_branch() {
+    use super::{Type, ValueType};
+    let boolean = Type::language(ValueType::Boolean);
+    for (observer, reduced) in [
+        ("if get(p) then print(7) else print(3) end", true),
+        ("if not get(p) then print(3) end", true),
+        ("if get(p)==nil then print(3) end", false),
+        ("local r=get(p) if r then print(7) else print(r==nil) end", false),
+        ("if get(p) then print(7) end print((get(p)))", false),
+        ("return get(p)", false),
+    ] {
+        let bodies = project(&format!(
+            "local function get(p) if p then return true end return nil end
+             local p=arg[1] ~= nil
+             {observer}"
+        ));
+        let get = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        assert_eq!(get.returned.ty == boolean, reduced, "{observer}");
+    }
+}

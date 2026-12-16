@@ -334,29 +334,9 @@ impl Scan<'_> {
     }
 
     fn predicate(&self, uses: &mut Uses, pc: usize, dst: Register) -> Option<()> {
-        let f = self.program.function(self.body.source as usize);
-        let row = self.body.before.get(pc)?.as_ref()?;
-        let Row::JumpIf { register, .. } = Row::decode(f.instruction_at(pc), DecodeContext::EMPTY)?
-        else {
+        self.source.branch_only(self.program, self.body, pc, dst)?;
+        if self.body.before[pc].as_ref()?.slots[dst.index()].ty != Type::language(ValueType::Boolean) {
             return None;
-        };
-        if register != dst
-            || self.body.leaders.contains(pc)
-            || row.effect.is_some()
-            || row.slots[(dst).index()].ty != Type::language(ValueType::Boolean)
-        {
-            return None;
-        }
-        let blocks = &self.source.blocks;
-        for &next in &blocks.targets[blocks.block_of[pc]] {
-            if !self.source.dead_at(
-                self.program,
-                self.body.source,
-                blocks.ranges[next].start,
-                dst,
-            ) {
-                return None;
-            }
         }
         uses.edits.push((self.index, pc, Effect::Predicate(dst)));
         Some(())
