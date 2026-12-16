@@ -41,3 +41,39 @@ impl<T: Lattice> TryJoin for T {
         Ok(self.join(other))
     }
 }
+
+/// Generates the bit-set methods of a newtype `$Ty` over its bit word: `union` and `BitOr` (the bits of both), and the
+/// lattice where `join` is the union and `meet` the intersection, with `$top` and `$bottom` the bounds.
+#[macro_export]
+macro_rules! bit_lattice {
+    ($Ty:ident, top = $top:expr, bottom = $bottom:expr) => {
+        impl $Ty {
+            /// The bits of `self` and `other` together.
+            #[inline]
+            pub const fn union(self, other: Self) -> Self {
+                Self(self.0 | other.0)
+            }
+        }
+
+        impl core::ops::BitOr for $Ty {
+            type Output = Self;
+
+            fn bitor(self, other: Self) -> Self {
+                self.union(other)
+            }
+        }
+
+        impl $crate::lattice::Lattice for $Ty {
+            const TOP: Self = $top;
+            const BOTTOM: Self = $bottom;
+
+            fn join(self, other: Self) -> Self {
+                self.union(other)
+            }
+
+            fn meet(self, other: Self) -> Self {
+                Self(self.0 & other.0)
+            }
+        }
+    };
+}
