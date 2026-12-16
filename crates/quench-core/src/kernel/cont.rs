@@ -1,4 +1,5 @@
-//! The one control operator: delimited continuations (one-shot).
+//! The one control operator, delimited continuations (one-shot), as printed code runs it: the
+//! machine form of `eval`'s `reset` (a prompt frame) and `shift` (a capture).
 //!
 //! A prompt is a frame that starts its own stack segment. Everything run inside it, however
 //! deep, lives on that segment. Capturing the prompt detaches the segment as a [`Cont`]: no
@@ -8,8 +9,8 @@
 //! generators, coroutines and async capture and resume, deopt and tier switches capture at
 //! a recovery point. Segments come back to a [`Stacks`] pool when their prompt returns.
 
-use crate::abi::{Exit, Next, Word};
-use crate::frame::{Frame, HEADER_WORDS};
+use crate::kernel::abi::{Exit, Next, Word};
+use crate::kernel::frame::{Frame, HEADER_WORDS};
 
 /// Words in one stack segment.
 pub const SEGMENT_WORDS: usize = 1 << 16;

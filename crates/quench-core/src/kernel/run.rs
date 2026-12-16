@@ -3,10 +3,10 @@
 //! successor jumps through the same cell itself; the trampoline is the same step written once
 //! in Rust.
 
-use crate::abi::{BlockId, Code, Exit, Next, Word};
-use crate::depth::Ladder;
-use crate::ledger::Decision;
-use crate::memo::Memo;
+use crate::kernel::abi::{BlockId, Code, Exit, Next, Word};
+use crate::kernel::print::Ladder;
+use crate::kernel::cost::Decision;
+use crate::kernel::cells::Cells;
 
 /// Byte offset of [`Run::cells`]: native code loads the entry table's base from here.
 pub const CELLS_OFFSET: usize = core::mem::offset_of!(Run, cells);
@@ -15,7 +15,7 @@ pub const CELLS_OFFSET: usize = core::mem::offset_of!(Run, cells);
 /// executor for the cold steps (materializing a block).
 #[repr(C)]
 pub struct Run {
-    pub cells: *const crate::memo::EntryCell,
+    pub cells: *const crate::kernel::cells::EntryCell,
     executor: *const (),
     materialize: unsafe fn(*const (), BlockId) -> Code,
 }
@@ -24,21 +24,21 @@ pub struct Run {
 pub struct Executor<P> {
     program: P,
     ladder: Ladder<P>,
-    memo: Memo,
+    memo: Cells,
     run: Run,
 }
 
 impl<P> Executor<P> {
     /// An executor whose blocks all start cold.
     pub fn new(program: P, blocks: u32, ladder: Ladder<P>) -> Box<Self> {
-        let memo = Memo::new(blocks, materialize_thunk);
+        let memo = Cells::new(blocks, materialize_thunk);
         let run = Run { cells: memo.cells(), executor: core::ptr::null(), materialize: materialize_erased::<P> };
         let mut executor = Box::new(Self { program, ladder, memo, run });
         executor.run.executor = (&raw const *executor).cast();
         executor
     }
 
-    pub fn memo(&self) -> &Memo {
+    pub fn memo(&self) -> &Cells {
         &self.memo
     }
 
@@ -49,7 +49,7 @@ impl<P> Executor<P> {
     /// Runs from `next` on `frame` until a code exits to the host; returns the last frame.
     ///
     /// # Safety
-    /// `frame` is a frame per [`crate::frame`] with room for every frame the run pushes.
+    /// `frame` is a frame per [`crate::kernel::frame`] with room for every frame the run pushes.
     pub unsafe fn run(&self, frame: *mut Word, next: Next) -> *mut Word {
         let mut exit = Exit { frame, next };
         while !exit.next.is_host() {

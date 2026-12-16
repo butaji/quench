@@ -12,10 +12,10 @@
 
 use std::cell::RefCell;
 
-use quench_kernel::abi::{Code, Exit, Next, Word};
-use quench_kernel::cont::MAILBOX;
-use quench_kernel::frame::HEADER_WORDS;
-use quench_kernel::{
+use quench_core::kernel::abi::{Code, Exit, Next, Word};
+use quench_core::kernel::cont::MAILBOX;
+use quench_core::kernel::frame::HEADER_WORDS;
+use quench_core::kernel::{
     Base, BlockId, Built, Cont, Cost, Executor, Frame, Ladder, Run, Stacks, capture, delimit, resume, undelimit,
 };
 

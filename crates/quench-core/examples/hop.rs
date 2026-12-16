@@ -5,7 +5,7 @@
 //! `Next::at(A, 1)` once per iteration, so the trampoline recovers into A's base code.
 //! The final register is printed so the work cannot be folded away.
 
-use quench_kernel::{Base, BlockId, Built, Code, Cost, Exit, Executor, Frame, Ladder, Next, Run, Word};
+use quench_core::kernel::{Base, BlockId, Built, Code, Cost, Exit, Executor, Frame, Ladder, Next, Run, Word};
 
 const BLOCK_A: BlockId = BlockId(0);
 const BLOCK_B: BlockId = BlockId(1);

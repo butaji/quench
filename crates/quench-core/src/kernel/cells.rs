@@ -11,9 +11,9 @@ use core::mem::offset_of;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use crate::abi::{BlockId, Code};
-use crate::depth::{Built, Cost};
-use crate::ledger::Ledger;
+use crate::kernel::abi::{BlockId, Code};
+use crate::kernel::print::{Built, Cost};
+use crate::kernel::cost::Ledger;
 
 /// A fact a built code depends on (a shape, a slot representation, a callee identity...),
 /// named by the fact lattice that owns it.
@@ -76,7 +76,7 @@ struct Slot {
 }
 
 /// The entry table and slots of one program.
-pub struct Memo {
+pub struct Cells {
     cells: Box<[EntryCell]>,
     /// Base code per block, once materialized: the target of recovery.
     bases: Box<[Cell<Option<Code>>]>,
@@ -86,7 +86,7 @@ pub struct Memo {
     dependents: RefCell<HashMap<Dep, Vec<BlockId>>>,
 }
 
-impl Memo {
+impl Cells {
     /// A memo for `blocks` blocks, every cell pointing at `materialize`.
     pub fn new(blocks: u32, materialize: Code) -> Self {
         let cells = (0..blocks).map(|_| EntryCell::cold(materialize)).collect();

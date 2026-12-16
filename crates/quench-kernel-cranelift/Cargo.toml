@@ -9,7 +9,7 @@ description = "A Cranelift depth of the one executor: machine code on the shared
 doctest = false
 
 [dependencies]
-quench-kernel = { path = "../quench-kernel" }
+quench-core = { path = "../quench-core" }
 cranelift-codegen = { workspace = true }
 cranelift-frontend = { workspace = true }
 cranelift-module = { workspace = true }

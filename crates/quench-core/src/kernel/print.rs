@@ -2,8 +2,8 @@
 //! facts it can read from the program, it builds a [`Code`] on the shared frame and ABI. The
 //! base depth (the interpreter rows) builds every block; deeper depths may refuse one.
 
-use crate::abi::{BlockId, Code};
-use crate::memo::Dep;
+use crate::kernel::abi::{BlockId, Code};
+use crate::kernel::cells::Dep;
 
 /// The price of running a block at one depth, in the units the ledger weighs (Ir).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

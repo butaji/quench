@@ -2264,10 +2264,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quench-kernel"
-version = "0.1.0"
-
-[[package]]
 name = "quench-kernel-cranelift"
 version = "0.1.0"
 dependencies = [
@@ -2275,7 +2271,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-jit",
  "cranelift-module",
- "quench-kernel",
+ "quench-core",
 ]
 
 [[package]]

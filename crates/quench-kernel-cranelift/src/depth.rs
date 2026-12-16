@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::default_libcall_names;
-use quench_kernel::{BlockId, Built, Cost, Depth};
+use quench_core::kernel::{BlockId, Built, Cost, Depth};
 
 use crate::lower::compile;
 use crate::toy::ToyBlocks;

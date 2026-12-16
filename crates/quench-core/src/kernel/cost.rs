@@ -3,7 +3,7 @@
 //! over as many runs again (the Lindy prediction) against what building it costs, plus the
 //! memory it keeps and the recoveries the block has needed. It stops weighing once it settles.
 
-use crate::depth::Cost;
+use crate::kernel::print::Cost;
 
 /// Ir charged per byte of code kept resident (memory is priced in the same unit as time).
 pub const IR_PER_RESIDENT_BYTE: u64 = 1;

@@ -6,7 +6,7 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use quench_kernel::abi::Next;
+use quench_core::kernel::abi::Next;
 
 const USAGE: &str = "usage: yield N";
 

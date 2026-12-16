@@ -37,7 +37,6 @@ members = [
     "crates/quench-compiled",
     "crates/quench-layers",
     "crates/quench-stack",
-    "crates/quench-kernel",
     "crates/quench-kernel-cranelift",
     "crates/quench-rows",
     "crates/quench-edge",

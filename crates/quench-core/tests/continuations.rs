@@ -6,9 +6,9 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 
-use quench_kernel::abi::{Code, Exit, Next, Word};
-use quench_kernel::cont::PROMPT_REGISTERS;
-use quench_kernel::{BlockId, Executor, Frame, Run, capture, delimit, resume, undelimit};
+use quench_core::kernel::abi::{Code, Exit, Next, Word};
+use quench_core::kernel::cont::PROMPT_REGISTERS;
+use quench_core::kernel::{BlockId, Executor, Frame, Run, capture, delimit, resume, undelimit};
 
 use common::{Program, HOST_REGISTERS, HOST_WORDS};
 

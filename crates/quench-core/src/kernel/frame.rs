@@ -6,7 +6,7 @@
 //! The caller link is a distance, not an address, so a run of frames is position independent,
 //! and a delimited run (one stack segment) is re-parented by rewriting one word.
 
-use crate::abi::{Next, Word};
+use crate::kernel::abi::{Next, Word};
 
 /// Header word: wrapping distance in bytes back to the caller's frame (0 for the outermost).
 pub const CALLER: usize = 0;

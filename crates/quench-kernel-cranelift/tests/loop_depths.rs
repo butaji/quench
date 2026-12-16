@@ -2,9 +2,9 @@
 //! same registers and the same run counts, and the hot blocks must have been promoted to native
 //! code that chains through tail entries.
 
-use quench_kernel::frame::{Frame, HEADER_WORDS};
-use quench_kernel::memo::EntryCell;
-use quench_kernel::{BlockId, Executor, Ladder, Next, Word};
+use quench_core::kernel::frame::{Frame, HEADER_WORDS};
+use quench_core::kernel::cells::EntryCell;
+use quench_core::kernel::{BlockId, Executor, Ladder, Next, Word};
 use quench_kernel_cranelift::toy::{BODY, EXIT, HEAD, LOOP_BLOCKS, STEP};
 use quench_kernel_cranelift::{CraneliftDepth, RustBase, ToyLoop};
 
