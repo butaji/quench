@@ -4,12 +4,30 @@
 //! names written out in place of their module-wide numbers. Only diagnostic source offsets are discarded.
 //! A row has no call (`checks`), so its object depends on these definitions and the shard's arguments.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
-/// Whether `b` may be part of an unquoted LLVM name.
-fn is_name_byte(b: u8) -> bool {
-    matches!(b, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'$' | b'-')
+/// The unoptimized build script scans every mangled name at each use.
+/// Digits also form the numbers in attribute and metadata references.
+#[derive(Clone, Copy)]
+enum Byte {
+    Digit,
+    Name,
+    Other,
 }
+
+static CLASS: [Byte; 256] = {
+    let mut table = [Byte::Other; 256];
+    let mut i = 0;
+    while i < table.len() {
+        table[i] = match i as u8 {
+            b'0'..=b'9' => Byte::Digit,
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'.' | b'$' | b'-' => Byte::Name,
+            _ => Byte::Other,
+        };
+        i += 1;
+    }
+    table
+};
 
 /// The name at the start of `text` (after its `@`): quoted or a run of name bytes.
 fn read_name(text: &str) -> &str {
@@ -21,9 +39,8 @@ fn read_name(text: &str) -> &str {
             .map_or(b.len(), |p| 1 + p);
         return &text[1..close];
     }
-    // The unoptimized build script scans every mangled name at each use.
     let mut end = 0;
-    while end < b.len() && is_name_byte(b[end]) {
+    while end < b.len() && !matches!(CLASS[b[end] as usize], Byte::Other) {
         end += 1;
     }
     &text[..end]
@@ -54,9 +71,26 @@ fn markers(text: &str) -> impl Iterator<Item = usize> + '_ {
 /// An LLVM IR module's parts by name: each function's text from `define` to its closing brace, each global's line,
 /// and the attribute groups (`attributes #N = ...`) and metadata nodes (`!N = ...`) by number.
 struct Module<'a> {
-    items: HashMap<&'a str, &'a str>,
-    attributes: HashMap<&'a str, &'a str>,
-    metadata: HashMap<&'a str, &'a str>,
+    items: FxHashMap<&'a str, &'a str>,
+    nodes: FxHashMap<&'a str, Body<'a>>,
+}
+
+/// Literal nodes can be spliced at every use. Nested nodes must expand
+/// against the active metadata path because cycles depend on that path.
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    Literal(&'a str),
+    Nested(&'a str),
+}
+
+impl<'a> Body<'a> {
+    fn read(text: &'a str) -> Self {
+        if text.contains('#') || text.contains('!') {
+            Self::Nested(text)
+        } else {
+            Self::Literal(text)
+        }
+    }
 }
 
 /// A definition ends at a standalone closing brace. Skip instructions in
@@ -71,13 +105,19 @@ fn definition(text: &str) -> &str {
     text.strip_suffix('\n').unwrap_or(text)
 }
 
-/// A metadata line's rest (`N = node`) as its number and node, if the number is all digits.
-fn metadata_node(rest: &str) -> Option<(&str, &str)> {
-    let (number, node) = rest.split_once(" = ")?;
-    number
+/// Keep the sigil in the key so #0 and !0 occupy distinct slots in one table.
+fn numbered_node(line: &str) -> Option<(&str, Body<'_>)> {
+    let text = if line.starts_with('!') {
+        line
+    } else {
+        line.strip_prefix("attributes ")
+            .filter(|s| s.starts_with('#'))?
+    };
+    let (key, body) = text.split_once(" = ")?;
+    key[1..]
         .bytes()
         .all(|b| b.is_ascii_digit())
-        .then_some((number, node))
+        .then(|| (key, Body::read(body)))
 }
 
 /// LLVM's trailing `!srcloc` attachment holds inline assembly diagnostic offsets.
@@ -90,8 +130,8 @@ fn diagnostic_location(text: &str, start: usize, end: usize) -> bool {
 
 impl<'a> Module<'a> {
     fn read(mut ll: &'a str) -> Self {
-        let (mut items, mut attributes, mut metadata) =
-            (HashMap::new(), HashMap::new(), HashMap::new());
+        let mut items = FxHashMap::default();
+        let mut nodes = FxHashMap::default();
         while let Some(line) = ll.lines().next() {
             let item = if line.starts_with("define ") {
                 let body = definition(ll);
@@ -105,19 +145,11 @@ impl<'a> Module<'a> {
             ll = ll[item.len()..].trim_start_matches(['\r', '\n']);
             if let Some(rest) = line.strip_prefix('@') {
                 items.insert(read_name(rest), line);
-            } else if let Some(rest) = line.strip_prefix("attributes #") {
-                if let Some((number, group)) = rest.split_once(" = ") {
-                    attributes.insert(number, group);
-                }
-            } else if let Some((number, node)) = line.strip_prefix('!').and_then(metadata_node) {
-                metadata.insert(number, node);
+            } else if let Some((key, body)) = numbered_node(line) {
+                nodes.insert(key, body);
             }
         }
-        Self {
-            items,
-            attributes,
-            metadata,
-        }
+        Self { items, nodes }
     }
 
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
@@ -134,7 +166,7 @@ impl<'a> Module<'a> {
             if diagnostic_location(text, at, end) {
                 into.push("!<location>");
             } else {
-                self.write_body(text.as_bytes()[at], key, body, open, into);
+                self.write_body(key, body, open, into);
             }
             start = end;
         }
@@ -145,50 +177,44 @@ impl<'a> Module<'a> {
 
     /// Resolve a marker to its end offset, number and definition. Leave
     /// unresolved references and punctuation inside the original text.
-    fn reference(&self, text: &str, at: usize) -> Option<(usize, &'a str, &'a str)> {
+    fn reference(&self, text: &'a str, at: usize) -> Option<(usize, &'a str, Body<'a>)> {
         let b = text.as_bytes();
-        let c = b[at];
-        if at > 0 && is_name_byte(b[at - 1]) {
+        if at > 0 && !matches!(CLASS[b[at - 1] as usize], Byte::Other) {
             return None;
         }
-        let digits = b[at + 1..]
-            .iter()
-            .take_while(|x| x.is_ascii_digit())
-            .count();
-        if digits == 0 {
+        let mut end = at + 1;
+        while end < b.len() && matches!(CLASS[b[end] as usize], Byte::Digit) {
+            end += 1;
+        }
+        if end == at + 1 {
             return None;
         }
-        let end = at + 1 + digits;
-        let number = &text[at + 1..end];
-        let table = if c == b'#' {
-            &self.attributes
-        } else {
-            &self.metadata
-        };
-        let (&key, &body) = table.get_key_value(number)?;
-        Some((end, key, body))
+        let key = &text[at..end];
+        Some((end, key, *self.nodes.get(key)?))
     }
 
-    /// Writes a referenced group or node `body` (`key` in the table `c` names) in braces; a node already open is `!^`.
+    /// Only nested metadata can refer back to a node on the expansion path.
     fn write_body(
         &self,
-        c: u8,
         key: &'a str,
-        body: &'a str,
+        body: Body<'a>,
         open: &mut Vec<&'a str>,
         into: &mut Vec<&'a str>,
     ) {
-        if c == b'!' && open.contains(&key) {
+        let metadata = key.starts_with('!');
+        if metadata && open.contains(&key) {
             into.push("!^");
             return;
         }
-        into.push(if c == b'!' { "!{" } else { "#{" });
-        if c == b'!' {
-            open.push(key);
-        }
-        self.expand(body, open, into);
-        if c == b'!' {
-            open.pop();
+        into.push(if metadata { "!{" } else { "#{" });
+        match body {
+            Body::Literal(text) => into.push(text),
+            Body::Nested(text) if metadata => {
+                open.push(key);
+                self.expand(text, open, into);
+                open.pop();
+            }
+            Body::Nested(text) => self.expand(text, open, into),
         }
         into.push("}");
     }
@@ -241,6 +267,15 @@ mod tests {
             assert_eq!(definition(&body), body);
             assert_eq!(closure(&ll, ROW).concat(), format!("row\n{body}\n"));
         }
+    }
+
+    #[test]
+    fn attribute_and_metadata_numbers_have_distinct_meanings() {
+        let ll = "define void @row() #12 {\n  ret void, !x !12\n}\n\
+                  attributes #12 = { nounwind }\n!12 = !{!13}\n!13 = !{!12}\n";
+        let text = closure(ll, ROW).concat();
+        assert!(text.contains("@row() #{{ nounwind }}"));
+        assert!(text.contains("!x !{!{!{!{!^}}}}"));
     }
 
     #[test]
