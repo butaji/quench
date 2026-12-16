@@ -34,6 +34,7 @@ impl Base<ToyLoop> for RustBase {
             code: BASE_CODE[block.0 as usize],
             deps: Vec::new(),
             cost,
+            tail: None,
         }
     }
 }

@@ -30,13 +30,11 @@ pub enum Decision {
 pub struct Ledger {
     /// The run count at which the entry cell calls back to weigh.
     weigh_at: u64,
-    /// Recoveries since the last weighing.
-    recoveries: u64,
 }
 
 impl Default for Ledger {
     fn default() -> Self {
-        Self { weigh_at: FIRST_WEIGH, recoveries: 0 }
+        Self { weigh_at: FIRST_WEIGH }
     }
 }
 
@@ -46,17 +44,12 @@ impl Ledger {
         self.weigh_at
     }
 
-    /// A deeper code recovered into the base.
-    pub fn note_recovery(&mut self) {
-        self.recoveries += 1;
-    }
-
     /// Weighs a block that has run `runs` times at a depth costing `now`, against the next
     /// depth's estimate (`None` when there is no deeper depth or it refuses the block).
-    pub fn weigh(&mut self, runs: u64, now: &Cost, next: Option<&Cost>) -> Decision {
-        let recovery = self.recoveries * RECOVERY_IR;
-        self.recoveries = 0;
+    /// `recoveries` is the count of recoveries into the base since the last weighing.
+    pub fn weigh(&mut self, runs: u64, now: &Cost, next: Option<&Cost>, recoveries: u32) -> Decision {
         let Some(next) = next else { return self.settle() };
+        let recovery = u64::from(recoveries) * RECOVERY_IR;
         let saved = now.per_run.saturating_sub(next.per_run) * runs;
         let price = next.build + next.bytes * IR_PER_RESIDENT_BYTE + recovery;
         if saved > price {

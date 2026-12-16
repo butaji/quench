@@ -8,6 +8,9 @@ use crate::depth::Ladder;
 use crate::ledger::Decision;
 use crate::memo::Memo;
 
+/// Byte offset of [`Run::cells`]: native code loads the entry table's base from here.
+pub const CELLS_OFFSET: usize = core::mem::offset_of!(Run, cells);
+
 /// What every code receives besides its frame: the entry table, and the way back into the
 /// executor for the cold steps (materializing a block).
 #[repr(C)]
@@ -61,7 +64,8 @@ impl<P> Executor<P> {
     unsafe fn step(&self, exit: Exit) -> Exit {
         let block = exit.next.block();
         let code = if exit.next.is_recovery() {
-            self.recover(block)
+            // SAFETY: a recovery names a block that a code of this program left.
+            unsafe { self.memo.recover(block) }
         } else {
             // SAFETY: every `Next` a code returns names a block of this program.
             let cell = unsafe { self.memo.cell_unchecked(block) };
@@ -74,24 +78,20 @@ impl<P> Executor<P> {
         unsafe { code(exit.frame, &self.run, exit.next) }
     }
 
-    fn recover(&self, block: BlockId) -> Code {
-        self.memo.with_ledger(block, |ledger| ledger.note_recovery());
-        self.memo.base(block).expect("only a materialized block can recover")
-    }
-
     /// The block reached its weighing: maybe build the next depth.
     fn weigh(&self, block: BlockId) {
         let runs = self.memo.cell(block).runs.get();
+        let recoveries = self.memo.take_recoveries(block);
         let (depth, now) = self.memo.current(block);
         let deeper = self.ladder.after(depth);
         let next = deeper.and_then(|d| d.estimate(&self.program, block));
-        let decision = self.memo.with_ledger(block, |l| l.weigh(runs, &now, next.as_ref()));
+        let decision = self.memo.with_ledger(block, |l| l.weigh(runs, &now, next.as_ref(), recoveries));
         if decision != Decision::Deepen {
             return;
         }
         match deeper.and_then(|d| d.build(&self.program, block)) {
             Some(built) => self.memo.install(block, depth + 1, built),
-            None => drop(self.memo.with_ledger(block, |l| l.weigh(runs, &now, None))),
+            None => drop(self.memo.with_ledger(block, |l| l.weigh(runs, &now, None, recoveries))),
         }
     }
 

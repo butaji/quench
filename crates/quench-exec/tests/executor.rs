@@ -277,7 +277,7 @@ struct ToyBase;
 impl Base<Toy> for ToyBase {
     fn build(&self, _program: &Toy, block: BlockId) -> Built {
         tally(|c| c.base_builds[block.0 as usize] += 1);
-        Built { code: base_code(block), deps: Vec::new(), cost: BASE_COST }
+        Built { code: base_code(block), deps: Vec::new(), cost: BASE_COST, tail: None }
     }
 }
 
@@ -293,7 +293,7 @@ impl Depth<Toy> for Specialized {
 
     fn build(&self, _program: &Toy, block: BlockId) -> Option<Built> {
         tally(|c| c.deep_builds += 1);
-        Some(Built { code: deep_code(block), deps: vec![Dep(RETIRE_FACT)], cost: self.deep_cost() })
+        Some(Built { code: deep_code(block), deps: vec![Dep(RETIRE_FACT)], cost: self.deep_cost(), tail: None })
     }
 }
 
