@@ -39,7 +39,7 @@ macro_rules! binary_family {
             }
 
             #[cfg(test)]
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             fn result(self, $($argument: $signed),+) -> Result<NumericResult<$signed>, WasmTrap> {
                 type $signed_alias = $signed;
                 type $unsigned_alias = $unsigned;
@@ -219,7 +219,7 @@ impl super::Lowering<'_> {
 impl I32BinaryOperator {
     /// `apply` as a raw i32 payload, comparisons yielding 0 or 1: the interpreter's execution
     /// of the operator, through the staged rules (`staged::wasm`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn evaluate(self, left: i32, right: i32) -> Result<i32, WasmTrap> {
         integer_binary(
             &mut ConcreteWasm,
@@ -235,7 +235,7 @@ impl I32BinaryOperator {
 #[cfg(not(stencil_build))]
 impl I64BinaryOperator {
     /// `apply` through the staged rules (`staged::wasm`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn evaluate(self, left: i64, right: i64) -> Result<WasmValue, WasmTrap> {
         let word = integer_binary(
             &mut ConcreteWasm,
@@ -268,7 +268,7 @@ impl I32UnaryOperator {
 #[cfg(not(stencil_build))]
 impl I64UnaryOperator {
     /// `apply` through the staged rules (`staged::wasm`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     #[cfg(test)]
     pub(crate) fn evaluate(self, value: i64) -> WasmValue {
         let word = ConcreteWasm.operate_unary(self, Width::I64, value as u64);

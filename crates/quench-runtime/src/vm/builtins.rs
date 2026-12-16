@@ -69,7 +69,7 @@ impl NativeTable {
         self.functions.clear();
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, kind: Native) -> Option<Value> {
         self.functions
             .get(kind as usize)
@@ -336,7 +336,7 @@ impl Vm {
     /// Whether `value` is the function every realm shares for `native` (`is_shared_native` of
     /// a function of that native): one comparison with the table's entry, no read of the
     /// function. The table enters only `native`'s own function under it (`native_value`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_shared_native_of(&self, value: Value, native: Native) -> bool {
         self.native.table.get(native) == Some(value)
     }

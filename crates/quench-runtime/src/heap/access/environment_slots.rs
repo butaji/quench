@@ -155,7 +155,7 @@ impl Heap {
 
     /// `await_state`, mutably, past the write barrier.
     /// The environment `value` names, while it lives.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment(&self, value: Value) -> Option<&EnvironmentRecord> {
         let record_id = value.direct_environment_index()?;
         // SAFETY: an occupied id names an initialized record.
@@ -167,7 +167,7 @@ impl Heap {
     /// `environment` of a value reached from a live root, a register or another live record's
     /// link, which the collector keeps live: no occupancy test (checked in debug builds). The
     /// lane's hot capture reads take this; a value of unknown provenance takes `environment`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn reachable_environment(&self, value: Value) -> Option<&EnvironmentRecord> {
         let record_id = value.direct_environment_index()?;
         debug_assert!(
@@ -179,7 +179,7 @@ impl Heap {
     }
 
     /// `environment`, mutably, past the write barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// The header address of the storage the environment `value` names (`EnvironmentRuns::header_address`):
     /// the address a native read or the engine's window reads it at, stable for the run's life.
     pub fn environment_storage(&self, value: Value) -> Option<*const usize> {

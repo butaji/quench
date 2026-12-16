@@ -419,7 +419,7 @@ impl ConstructPlans {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn holds(&self, index: usize, callee: Value) -> bool {
         use crate::code_dependencies::DependentCode;
         self.0[index]
@@ -441,7 +441,7 @@ impl ConstructPlans {
 impl std::ops::Index<usize> for ConstructPlans {
     type Output = ConstructPlan;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(&self, index: usize) -> &Self::Output {
         &self.0[index].as_ref().expect("installed plan").plan
     }

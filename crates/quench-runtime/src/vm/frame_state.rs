@@ -172,7 +172,7 @@ impl Frame {
 
     /// A Wasm activation's registers: the parameters where the function
     /// keeps them, every other register its default, each written once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn prepare_wasm_registers(
         &mut self,
         function: &crate::bytecode::Function,
@@ -222,7 +222,7 @@ impl Frame {
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn prepare_registers(
         &mut self,
         count: u16,
@@ -236,7 +236,7 @@ impl Frame {
     /// Gives a generator or async activation's register file room for the environment window
     /// its lane resumes lay after the registers (`open_environment_window`) in one allocation,
     /// not a reallocation at its first resume.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn reserve_suspension_window(
         &mut self,
         function: &crate::bytecode::Function,
@@ -259,7 +259,7 @@ impl Frame {
     /// A body whose registers start at a value other than `undefined` (Wasm's i32 zero) relies
     /// on that fill, so it is always cleared.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
@@ -288,7 +288,7 @@ impl Frame {
     /// Makes the file `registers`, a suspending activation's whole register window, sized as
     /// `prepare_registers_for` sizes it for `function` with every slot then the window's: one
     /// copy, not a fill the copy overwrites.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn adopt_registers(
         &mut self,
         function: &crate::bytecode::Function,
@@ -303,7 +303,7 @@ impl Frame {
 
     /// Makes `locals` `count` undefined values. A pooled frame usually has the capacity already,
     /// so this is one capacity check and the stores.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn reset_locals_undefined(&mut self, count: usize) {
         self.locals.clear();
         self.locals.resize(count, Value::UNDEFINED);
@@ -315,7 +315,7 @@ impl Frame {
     /// parameter `k` (for `k` below the promoted count) is written once to register `k`.
     /// Plain functions take no rest parameter and keep no parameter registers, so the general
     /// rules reduce to this copy.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn place_plain_parameters(
         &mut self,
         function: &crate::bytecode::Function,

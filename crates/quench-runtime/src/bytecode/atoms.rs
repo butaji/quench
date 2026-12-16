@@ -109,7 +109,7 @@ impl AtomTable {
     }
 
     // Every atom lookup compares an id against this count, so keep it in the caller.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn len(&self) -> usize {
         match &self.names {
             AtomNames::Packed { ends, .. } => ends.len(),

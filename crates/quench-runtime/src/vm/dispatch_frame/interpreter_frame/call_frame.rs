@@ -16,7 +16,7 @@ impl crate::staged::CallFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// is stashed for the runner.
     /// The call's run-time activation (`Vm::user_call_activation`, the staged activation row): the run
     /// stops on the activation it made (`pushed`), and the control is the edge the caller resumes past.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_activate(
         &mut self,
         _: &mut Concrete<Arenas>,
@@ -36,7 +36,7 @@ impl crate::staged::CallFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         Some(InterpreterControl::Edge(Edge::Following))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn call_general(
         &mut self,
         form: CallForm,

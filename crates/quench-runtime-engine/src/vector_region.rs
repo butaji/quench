@@ -47,7 +47,7 @@ pub(crate) use quench_runtime::vm::engine_types::VectorRegion;
 type Bank = [std::mem::MaybeUninit<u128>; BANK_REGISTERS];
 
 /// The vector at `address` of `memory`, when all its bytes lie within the memory.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn vector_bytes(
     memory: MemoryView,
     address: u64,
@@ -120,7 +120,7 @@ impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
 
 /// A Wasm scalar read straight from the register file: the one body both the region and the lane
 /// frame run (`WasmFrame::wasm_read`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn wasm_read_in(registers: &Registers, register: Register, rep: staged::WasmRep) -> Option<u64> {
     let value = registers.get(register);
     Some(match rep {
@@ -132,7 +132,7 @@ pub(crate) fn wasm_read_in(registers: &Registers, register: Register, rep: stage
 
 /// Define `register` with a Wasm scalar `word` in `rep`'s representation: the one body both the
 /// region and the lane frame run (`WasmFrame::wasm_write`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn wasm_write_in(
     registers: &mut Registers,
     integers: &quench_runtime::value::IntegerEncoding,
@@ -281,7 +281,7 @@ impl staged::NumericFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 /// The staged row of `operation` on the run's frame: the Wasm vector, integer and access rows by
 /// their own entries, every other row out of line (`staged::step_out_of_line`), so the region
 /// loop does not inline the interpreter's whole row dispatch.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn run_row(
     stage: &mut staged::Concrete<Arenas>,
     frame: &mut RegionFrame<'_>,

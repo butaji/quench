@@ -390,7 +390,7 @@ pub fn json_string(value: &str) -> String {
 }
 
 /// Whether the frame header below `window` carries a side record.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn header_sided(window: Registers) -> bool {
     !crate::staged::call_complete::concrete_frame_completes_plainly(
         window.0.expose_provenance() as u64

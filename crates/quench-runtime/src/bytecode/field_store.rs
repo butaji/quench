@@ -48,7 +48,7 @@ const FIELD_STORES: [Op; FIELD_STORE_COUNT] = {
 };
 
 impl Op {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn field_store(self) -> Option<FieldStore> {
         if !self.is_field_store() {
             return None;
@@ -71,12 +71,12 @@ impl Op {
     }
 
     /// Whether this is a strict named field store (`SetFieldStrict`, `SetThisFieldStrict`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn is_strict_field_store(self) -> bool {
         matches!(self.field_store(), Some(FieldStore { strict: true, .. }))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn is_field_store(self) -> bool {
         self.traits().has(Traits::FIELD_STORE)
     }
@@ -90,7 +90,7 @@ impl Op {
 impl WideInstruction {
     /// A named field store's receiver register, or `None` for a store to `this` or an
     /// instruction that is no field store.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn field_store_register(self) -> Option<Register> {
         match self.op().field_store()?.receiver {
             StoreReceiver::Register => Some(self.register_b()),

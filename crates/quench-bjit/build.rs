@@ -171,9 +171,6 @@ type StencilTarget = (Arch, RowReader);
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
-    if build_mode::BuildMode::configure() != build_mode::BuildMode::Native {
-        return None;
-    }
     match (
         var("CARGO_CFG_TARGET_ARCH").as_str(),
         var("CARGO_CFG_TARGET_OS").as_str(),
@@ -213,26 +210,33 @@ fn main() {
     declare_build_cfg(manifest);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let table = out.join("rustc_stencils.rs");
-    let Some((arch, read)) = target() else {
+    build_mode::configure();
+    if const { matches!(build_mode::MODE, build_mode::BuildMode::Native) }
+        && let Some(platform) = target()
+    {
+        build_native(&out, &table, platform);
+    } else {
         write_empty_table(&out, &table);
-        return;
-    };
-    let (linked, plans) = plan_shards(&out, arch);
-    let variants = variants_for(arch, &out);
+    }
+}
+
+fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
+    let (linked, plans) = plan_shards(out, arch);
+    let variants = variants_for(arch, out);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
             let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
+                .map(|(index, plan)| shard_job(out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
                 .collect();
             (name, compile_shards(&mut jobs, (arch, read)))
         })
         .collect();
     check_wasm_routines(&built);
-    build_write::write_if_changed(&table, tables_source(&out, &built)).unwrap();
-    prune_objects(&out, &built_keys());
+    build_write::write_if_changed(table, tables_source(out, &built)).unwrap();
+    prune_objects(out, &built_keys());
 }
 
 /// Declares the cfgs the stencil build sets, the extra sources whose edits rerun it, and the shared

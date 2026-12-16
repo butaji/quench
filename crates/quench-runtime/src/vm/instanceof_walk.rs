@@ -40,7 +40,7 @@ impl Vm {
 
     /// `instanceof_chain` by the words of a direct object's chain alone; `None` leaves any other cell and any
     /// longer chain to the walk.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn instanceof_by_words(&self, value: Value, target: ProtoLink) -> Option<bool> {
         let mut stage = crate::staged::Concrete::reading(&self.heap);
         crate::staged::object::instanceof_by_words(
@@ -54,7 +54,7 @@ impl Vm {
     /// What the steady case remembers of `constructor` (its layout, its prototype slot, the holder it inherits
     /// the native `@@hasInstance` from) where it has proved them: its record, the encoded link of its
     /// `prototype` and that property's slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn proved_constructor(
         &self,
         constructor: Value,

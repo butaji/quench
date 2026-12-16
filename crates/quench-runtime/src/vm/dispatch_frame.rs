@@ -127,7 +127,7 @@ pub struct ExecutingProgram {
 
 impl ExecutingProgram {
     /// The residual the executing program runs: its retained residual, else the loop's entry.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn residual<'a>(&'a self, entry_program: &'a ResidualProgram) -> &'a ResidualProgram {
         self.retained.as_deref().unwrap_or(entry_program)
     }
@@ -136,7 +136,7 @@ impl ExecutingProgram {
 impl Frame {
     /// Sets the fields every activation places: its function, program, entry PC, environment,
     /// receiver and `with` base. The caller sets its context and `fixed_this`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn place(&mut self, id: u32, program: ProgramId, env: Value, this: Value, with_base: usize, region_base: crate::vm::placements::RegionMark) {
         self.function = id;
         self.program = program;
@@ -155,7 +155,7 @@ impl Frame {
 /// own receiver (`inherits_this` is false: an arrow or an eval reads a lexical `this` instead), and the
 /// receiver is initialized (a derived constructor's stays deleted until `super()`). Every frame's
 /// `fixed_this` is derived through this one predicate.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn this_is_fixed(inherits_this: bool, this: Value) -> bool {
     !inherits_this && !this.is_deleted()
 }
@@ -174,7 +174,7 @@ pub struct SavedProgram {
 pub const WASM_ACTIVATION_LIMIT: usize = crate::stack::MAX_GUEST_CALL_DEPTH;
 
 impl GeneralCodeCursor {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn instruction(self, pc: usize) -> WideInstruction {
         // SAFETY: residual validation establishes every reachable PC and wide
         // operand index, and `decoded` has one entry per code word. This cursor stays local

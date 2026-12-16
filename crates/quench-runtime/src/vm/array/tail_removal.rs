@@ -8,7 +8,7 @@ impl Vm {
     /// array answers `undefined`; a hole, which its prototypes answer, takes the general path
     /// (`None`), as does any other receiver. The one core of `Array.prototype.pop`, called by
     /// the general native and the steady call path alike.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_pop_dense(&mut self, this: Value) -> Option<Value> {
         if !self.heap.holds_ordinary_elements(this) {
             return self.array_pop_slow(this);
@@ -18,7 +18,7 @@ impl Vm {
 
     /// `array_pop_dense` of a receiver whose ordinary-elements proof the call row holds
     /// (`native_calls::quicken_ordinary_native`): no element check. The receiver kind stays per-value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_pop_proved(&mut self, this: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's

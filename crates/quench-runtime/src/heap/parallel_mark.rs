@@ -215,7 +215,7 @@ impl<'heap> ParallelMarkView<'heap> {
     /// pushes nothing but its prototype: no named properties or extras, int32 elements only,
     /// a shape whose roots are already traced (extras hold any sparse part) and no weak map waiting on it.
     /// Answers whether that was its whole visit; any other array goes to the work list.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn mark_leaf_array_if_new(
         &self,
         value: Value,

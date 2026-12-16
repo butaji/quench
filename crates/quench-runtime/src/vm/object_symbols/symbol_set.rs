@@ -128,7 +128,7 @@ impl Vm {
     /// receiver's shape (`record_site_symbol_set`): the same store, or the same add, that
     /// `set_plain_symbol_property` makes for an extensible receiver of that shape and, for an
     /// add, prototype. `false` for any other write.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn site_symbol_set(
         &mut self,
         site: usize,

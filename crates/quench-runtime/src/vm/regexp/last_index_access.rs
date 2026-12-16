@@ -7,13 +7,13 @@ use super::*;
 use quench_edge::ShapeId;
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_last_index(&self, shape: ShapeId) -> Option<SlotIndex> {
         self.regexp.last_index_layouts.iter().find_map(|&(cached, slot)| (cached == shape).then_some(slot))
     }
 
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<SlotIndex> {
         let shape = self.object_data(receiver)?.shape();
         if let Some(slot) = self.cached_last_index(shape) {
@@ -24,7 +24,7 @@ impl Vm {
 
     /// The own writable data `lastIndex` of the RegExp `receiver`: its slot
     /// (`regexp_last_index_slot`) and value, read through one lookup of the RegExp's cell.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn regexp_last_index_value(&mut self, receiver: Value) -> Option<(SlotIndex, Value)> {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(receiver) else {
             return None;

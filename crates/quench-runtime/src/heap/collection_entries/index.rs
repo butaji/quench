@@ -41,13 +41,13 @@ pub(super) fn has_room(buckets: usize, slots: usize) -> bool {
 }
 
 /// A hash's tag: its top bits, which the bucket position (its low bits) leaves out.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn tag(hash: u32) -> u8 {
     (hash >> (u32::BITS - u8::BITS + 1)) as u8
 }
 
 /// The buckets of `bits`, set at the high bit of a group word's tags, from the group's start.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn buckets_of(bits: u64) -> impl Iterator<Item = usize> {
     let mut remaining = bits;
     std::iter::from_fn(move || {
@@ -61,7 +61,7 @@ fn buckets_of(bits: u64) -> impl Iterator<Item = usize> {
 
 /// The groups' starts in probe order for `hash`, from the group holding its bucket, with each
 /// group's tag word.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn probe(tags: &[u8], hash: u32) -> impl Iterator<Item = (usize, u64)> + '_ {
     let mask = tags.len() - 1;
     let first = hash as usize & mask & !(GROUP - 1);
@@ -98,7 +98,7 @@ pub(super) fn fill(tags: &mut [u8], slots: &mut [u32], hashes: &[u32]) {
 }
 
 /// The first slot whose tag agrees with `hash` and that `matches` accepts.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn lookup(
     tags: &[u8],
     slots: &[u32],

@@ -24,7 +24,7 @@ impl Object {
     /// Stores the value proved by `class` at inline `slot` unless the payload word holds the inline values and
     /// cannot hold `value`; `false` leaves the object unchanged for the caller to move its
     /// values to the arena.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn store_inline_narrow(
         &mut self,
         extras: &mut ExtrasArena,
@@ -52,7 +52,7 @@ impl Object {
     /// (`admits_cached_add`), is a plain append (`append_plain`): the object has no extras,
     /// so it was never a prototype, and its storage takes the value without moving: a narrow
     /// value into a free inline slot, or any value into its arena range's spare capacity.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn admits_plain_append(&self, slot: usize, value: Value) -> bool {
         if self.has_extras() {
             return false;
@@ -67,7 +67,7 @@ impl Object {
     /// no extras, appends into the young run reserved for it past its length's class
     /// (`ValueArena::reserved_room`): the receiver of a constructor whose learned field count
     /// reserved that run (`Heap::reserve_receiver_run`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn admits_reserved_append(&self, properties: &ValueArena, slot: usize) -> bool {
         !self.has_extras()
             && self.meta() & OBJECT_INLINE_STORAGE == 0
@@ -76,7 +76,7 @@ impl Object {
 
     /// Appends `value` at `slot` and moves to `shape`, the add `admits_reserved_append`
     /// admitted: `append_plain` into the reservation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn append_reserved(
         &mut self,
         properties: &mut ValueArena,
@@ -95,7 +95,7 @@ impl Object {
 
     /// Appends `value` at `slot` and moves to `shape`, the add `admits_plain_append` admitted.
     /// Without extras it was never a prototype; the move still retires shape readers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn append_plain(
         &mut self,
         properties: &mut ValueArena,

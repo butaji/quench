@@ -76,7 +76,7 @@ impl ArrayStorageProofs {
     /// a slot that does not prove `base` writable, an index past the length, a hole, or a
     /// value the write barrier might log. The store is `ArrayElements::replace_in_place`, which
     /// keeps the backing's count of non-int32 values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn replace(
         &mut self,
         heap: &mut Heap,
@@ -104,7 +104,7 @@ impl ArrayStorageProofs {
     #[cfg(any(test, feature = "test-support"))]
     /// The present element `base[index]` through the proof in `base`'s slot; `None`
     /// where the slot does not prove `base`, past the length, or at a hole.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     #[quench_macros::test_visible]
     pub(crate) fn element(&self, base: Value, index: usize) -> Option<Value> {
         let (values, bound, _) = self.span(base, false)?;
@@ -117,7 +117,7 @@ impl ArrayStorageProofs {
     }
 
     /// No proofs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn new() -> Self {
         Self {
             bounds: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
@@ -130,7 +130,7 @@ impl ArrayStorageProofs {
 
     /// The slot of the array `base`: its record index (the low word of a heap value) modulo the slot count. A proof
     /// is a fact of the array, not of the register that happens to hold it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn slot(base: Value) -> usize {
         (base.to_bits() as u32 as usize) % ARRAY_PROOF_SLOTS
     }
@@ -138,7 +138,7 @@ impl ArrayStorageProofs {
     /// The span the proof in `base`'s slot gives an access to `base` (`ElementFrame::proved_view`):
     /// its readable elements, or where `writable` those a store may replace in place, plus the
     /// 1-based origin bit (`0` or `1`); `None` where the slot does not prove `base` at that bound.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn span(
         &self,
         base: Value,
@@ -158,7 +158,7 @@ impl ArrayStorageProofs {
     }
 
     /// Inline and double backings use their protocol rows until retirement.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn declines(&self, base: Value) -> bool {
         let slot = Self::slot(base);
         // SAFETY: a decline always records its base.
@@ -166,7 +166,7 @@ impl ArrayStorageProofs {
     }
 
     /// Whether the slot already holds a readable proof of this base.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn holds(&self, base: Value) -> bool {
         self.span(base, false).is_some()
     }
@@ -242,7 +242,7 @@ impl ArrayStorageProofs {
     }
 
     /// Whether `base`'s slot forgot a bound of `base` (`forget_prefix`) that `restore` may give back.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn forgot(&self, base: Value) -> bool {
         let slot = Self::slot(base);
         // SAFETY: only a proof records a forgotten bound, along with its base.
@@ -274,7 +274,7 @@ impl Heap {
     /// Whether a store of `stored` into the indexed store of the record array or record object
     /// `base` logs nothing in the write barrier, as `unlogged_array_mutation` admits it:
     /// the gate of a proved heap-value replacement (`ElementFrame::array_store_gate`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_store_unlogged(&self, base: Value, stored: Value) -> bool {
         if let Some(record_id) = base.direct_array_index() {
             return !self.array_records.store_logs(record_id, stored);
@@ -396,7 +396,7 @@ impl Heap {
 static ARMED_PROOFS: std::cell::Cell<*mut ArrayStorageProofs> =
     std::cell::Cell::new(std::ptr::null_mut());
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn index_free_chain_link() -> u64 {
     INDEX_FREE_CHAIN_LINK.get()
 }
@@ -438,7 +438,7 @@ pub fn set_index_free_chain_link(link: u64) {
 impl Heap {
     /// Whether the array or object `value` names keeps ordinary elements (`Object::holds_ordinary_elements`):
     /// the proof an element store row is made on, at its miss edge.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn holds_ordinary_elements(&self, value: Value) -> bool {
         self.record_array(value)
             .is_some_and(|array| array.holds_ordinary_elements(&self.extras_arena))
@@ -451,7 +451,7 @@ impl Heap {
 /// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to
 /// happen, or the lane run that made them enters a nested run or ends. Where no proof is
 /// held this only reads the thread's pointer.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn retire_array_storage_proofs() {
     let proofs = ARMED_PROOFS.get();
     if !proofs.is_null() {

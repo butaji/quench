@@ -8,7 +8,7 @@
 macro_rules! vm_frame_checks {
     () => {
         /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
             let program = self.program;
             let result = self
@@ -18,7 +18,7 @@ macro_rules! vm_frame_checks {
         }
 
         /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
             let program = self.program;
             let result = self
@@ -28,7 +28,7 @@ macro_rules! vm_frame_checks {
         }
 
         /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn set_function_name(
             &mut self,
             _stage: &mut Concrete<Arenas>,
@@ -65,7 +65,7 @@ macro_rules! vm_host_steps {
         }
 
         /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn for_in_next(
             &mut self,
             stage: &mut Concrete<Arenas>,
@@ -78,7 +78,7 @@ macro_rules! vm_host_steps {
         }
 
         /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn property_key(
             &mut self,
             stage: &mut Concrete<Arenas>,
@@ -111,7 +111,7 @@ use crate::staged::{
 
 /// `result`'s value, or `None` with its error kept in `raised`: how a VM frame's row (`HostFrame`,
 /// `InterpreterFrame`) answers a VM check that may raise, which the row's runner then throws.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn stash_raise<T>(
     raised: &mut Option<JsError>,
     result: Result<T, JsError>,
@@ -127,7 +127,7 @@ pub(super) fn stash_raise<T>(
 
 /// `result`'s value as a row's general answer: its bits with `fact`, or `None` with its error kept
 /// in `raised`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn stash_value<F>(
     raised: &mut Option<JsError>,
     result: Result<Value, JsError>,
@@ -138,7 +138,7 @@ pub(super) fn stash_value<F>(
 
 /// `result`'s truth as a row's general answer: the boolean's bits with `fact`, or `None` with its
 /// error kept in `raised`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn stash_truth<F>(
     raised: &mut Option<JsError>,
     result: Result<bool, JsError>,
@@ -253,7 +253,7 @@ impl Vm {
 
     /// Notes an update of `input` to `value`: an int32 stepped past the int32 range retires the
     /// views' speculative int32 kinds before the double is written (`dispatch_fast::int_kinds`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn note_int_update(&self, input: Value, value: Value) {
         if input.as_int().is_some() && value.as_int().is_none() {
             self.retire_int_speculation();
@@ -378,7 +378,7 @@ impl Vm {
 
     /// An `AppendArray` of one element after no elisions (`holes`) made by the staged row the b-jit
     /// runs (`elements::append_in_room`): the array's capacity word proves a slot, so nothing grows.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn appends_in_room(&mut self, array: Value, value: Value, holes: usize) -> bool {
         holes == 0 && crate::staged::elements::concrete_append_in_room(&mut self.heap, array, value)
     }

@@ -6,7 +6,7 @@ impl super::Object {
     /// Sets the shape id alone. `set_shape` records the layout change around it; shape
     /// compaction renumbers an unchanged shape and retires every reader of the old ids at once
     /// (`Heap::remap_live_object_shapes`), not one prototype at a time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn renumber_shape(&mut self, shape: ShapeId) {
         let mut properties = ValueVec::from_parts(0, self.aux());
         properties.set_shape(shape);

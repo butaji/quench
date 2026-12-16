@@ -27,7 +27,7 @@ impl Vm {
     /// name no getter, so only the fact table is probed: `cached_field_getter` would walk the
     /// same entries again. Any other receiver has no entry walk yet, so `cached_field_getter`
     /// makes it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_getter_after_miss(
         &self,
         object: Value,
@@ -78,7 +78,7 @@ impl Vm {
     }
 
     /// The accessor functions `cache` names, which proves `receiver`'s shape and chain.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn entry_accessors(
         &self,
         cache: &AccessorFieldCache,
@@ -149,7 +149,7 @@ impl Vm {
     /// entry's forward was recognized from (`AccessorForward`), the forward is the call's
     /// value; else the getter is the one to call, found without the fact table's probe or a
     /// second walk (`cached_getter_after_miss`). `Miss` leaves the read to `cached_getter_after_miss`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn getter_entry_read(&self, object: Value, site: usize) -> GetterEntryRead {
         let index = self.field.accessor_indices.get(site);
         if index == NO_ACCESSOR_FIELD {
@@ -216,7 +216,7 @@ impl Vm {
     /// The value a getter's forward (`AccessorForward`) gives for `object`, whose entry's
     /// layout matched: `None` where the forward's own field entry does not hold for it, or
     /// for no read forward.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn forwarded_read(&self, forward: AccessorForward, object: Value) -> Option<Value> {
         match forward {
             AccessorForward::Field(answer) => self.record_field_entry_hit(answer, object),

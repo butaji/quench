@@ -86,7 +86,7 @@ impl ViewLength {
     }
 
     /// The fixed length, or `None` while it tracks the buffer.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get(self) -> Option<usize> {
         (self != Self::TRACKING).then_some(self.0)
     }
@@ -99,7 +99,7 @@ impl ViewLength {
     /// The view's length, in units of `width` bytes, over an attached buffer of `byte_length`
     /// bytes from `offset`; `None` when the view is out of the buffer's bounds. The one
     /// derivation of a view's current length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn within(self, offset: usize, width: usize, byte_length: usize) -> Option<usize> {
         match self.get() {
             None => (offset <= byte_length).then(|| (byte_length - offset) / width),

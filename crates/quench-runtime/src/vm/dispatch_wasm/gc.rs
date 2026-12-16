@@ -19,7 +19,7 @@ mod field;
 
 /// Whether the GC value opcode `op` can allocate a heap cell, which can make a collection due:
 /// its step's group's `allocates`. A call target has no step and is taken to allocate, as before.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn wasm_gc_allocates(op: Op) -> bool {
     match GcStep::of(op) {
         Some(step) => step.group().allocates(),
@@ -41,7 +41,7 @@ pub struct ArrayBulkOperands {
 impl Vm {
     /// The operands of a bulk array step of `i`'s registers, as `wasm_array_bulk_step` and the lane
     /// decode them (`copy` for `array.copy`, else `array.fill`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_array_bulk_operands(
         &self,
         i: WideInstruction,
@@ -69,7 +69,7 @@ impl Vm {
 
 /// Whether the GC value opcode `op` reads the running instance's environment: the
 /// operations that name one of its functions or tables' targets.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub const fn wasm_gc_reads_instance(op: Op) -> bool {
     matches!(Call::of(op), Some(Call::IndirectTarget | Call::RefFunc))
 }
@@ -77,7 +77,7 @@ pub const fn wasm_gc_reads_instance(op: Op) -> bool {
 impl Vm {
     /// The value a GC value opcode writes to its result register, if any, inlined so that a lane
     /// handler of one opcode keeps only that opcode's arm.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wasm_gc_value_step(
         &mut self,
         program: ProgramId,
@@ -307,7 +307,7 @@ impl Vm {
     }
 
     /// `ref.test` and `ref.cast` of a GC or i31 reference, and the descriptor forms.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn wasm_cast_step(
         &mut self,
         program: ProgramId,

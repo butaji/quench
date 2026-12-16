@@ -15,13 +15,14 @@ pub(super) struct Initializer {
 }
 
 fn returns_receiver(program: &ResidualProgram, body: &Solved) -> bool {
-    tails::transparent(program, body) && body.exits.abrupt.is_none() && body.returned.ty == super::Type::UNDEFINED
+    let f = program.function(body.source as usize);
+    f.kind.constructible() && !f.kind.is_class_constructor() && tails::transparent(program, body) && body.exits.abrupt.is_none() && body.returned.ty == super::Type::UNDEFINED
 }
 
 impl Initializer {
     pub(super) fn prove(stage: &Abstract, program: &ResidualProgram, body: &Solved, quiet: &super::quiet::Quiet<'_>) -> Option<Self> {
         let f = program.function(body.source as usize);
-        if !returns_receiver(program, body) || !f.kind.constructible() || f.kind.is_class_constructor()
+        if !returns_receiver(program, body)
         {
             return None;
         }
@@ -32,6 +33,9 @@ impl Initializer {
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
                 (Op::LoadConst | Op::Move, None) => {}
+                (Op::MakeObjectLiteral, None) => {
+                    super::quiet::literal(stage, body, pc, ins)?;
+                }
                 (Op::SetThisFieldStrict, _) => Self::store(stage, &mut result, row)?,
                 (Op::Return, None) => return result,
                 _ => return None,

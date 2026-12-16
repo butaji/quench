@@ -51,7 +51,7 @@ impl MethodCacheTable {
     }
 
     /// The ways of `site`, when it recorded a cache.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn ways(&self, site: usize) -> Option<&MethodWays> {
         let slot = self.slots.get(site);
         // SAFETY: a recorded slot names an entry; entries only grow until `clear_all`, which
@@ -91,7 +91,7 @@ impl MethodCacheTable {
     /// Sound because a site's slot holds at most one set index, and the index is written only
     /// by `set_megamorphic_index`, which the VM keeps in step with its set list, so a reader
     /// sees the index of the set made for this site, or none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn megamorphic_index(&self, site: usize) -> Option<usize> {
         let slot = if site < self.len() {
             self.slots.get(site)

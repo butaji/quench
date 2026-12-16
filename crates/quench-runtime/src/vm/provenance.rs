@@ -314,7 +314,7 @@ impl Vm {
 
     /// V8's named native-info load enters prototype lookup mode, whereas
     /// Reflect.get and computed-key reads retain the setup-mode accessor view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn prepare_named_function_info_lookup(&mut self, object: Value, atom: Atom) {
         if !self.reads_function_info(atom) {
             return;

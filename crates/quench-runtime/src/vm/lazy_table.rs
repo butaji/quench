@@ -16,12 +16,12 @@ impl<T: Copy + 'static, const N: usize> LazyTable<T, N> {
     }
 
     /// The table's current entries: the shared empty ones until its first write.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn current(&self) -> &[T; N] {
         self.table.as_deref().unwrap_or(self.empty)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn current_mut(&mut self) -> &mut [T; N] {
         let empty = self.empty;
         self.table.get_or_insert_with(|| Box::new(*empty))
@@ -42,14 +42,14 @@ impl<T: Copy + 'static, const N: usize> LazyTable<T, N> {
 impl<T: Copy + 'static, const N: usize> Deref for LazyTable<T, N> {
     type Target = [T; N];
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[T; N] {
         self.current()
     }
 }
 
 impl<T: Copy + 'static, const N: usize> DerefMut for LazyTable<T, N> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [T; N] {
         self.current_mut()
     }
@@ -68,7 +68,7 @@ impl<T: Copy + 'static, const N: usize> LazyEntries<T, N> {
         Self { empty, table: None }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn current_mut(&mut self) -> &mut [T; N] {
         let empty = self.empty;
         self.table.get_or_insert_with(|| Box::new([empty; N]))
@@ -98,7 +98,7 @@ impl<T: Copy + 'static, const N: usize> LazyEntries<T, N> {
 impl<T: Copy + 'static, const N: usize> std::ops::Index<usize> for LazyEntries<T, N> {
     type Output = T;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(&self, index: usize) -> &T {
         self.table
             .as_deref()
@@ -107,7 +107,7 @@ impl<T: Copy + 'static, const N: usize> std::ops::Index<usize> for LazyEntries<T
 }
 
 impl<T: Copy + 'static, const N: usize> std::ops::IndexMut<usize> for LazyEntries<T, N> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index_mut(&mut self, index: usize) -> &mut T {
         &mut self.current_mut()[index]
     }

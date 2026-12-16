@@ -3,7 +3,7 @@
 use super::*;
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn initialize_activation_bindings(
         &mut self,
         frame: &mut Frame,
@@ -38,7 +38,7 @@ impl Vm {
     }
 
     /// Binds a user function's activation and pushes it on the frame stack, returning its index.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn activate_user_frame(
         &mut self,
         p: &ResidualProgram,
@@ -61,7 +61,7 @@ impl Vm {
     /// activation (`Function::plain_activation`): every local starts undefined because every
     /// parameter lives in a register, `this` is the coerced receiver or an arrow's lexical
     /// one, and no implicit binding, rest array or `arguments` object exists.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     #[allow(clippy::too_many_arguments)]
     /// The `this` a plain activation of `function` binds: an arrow's from its environment
     /// `parent` (the receiver where none is bound), uncoerced as every arrow frame's is, else
@@ -78,7 +78,7 @@ impl Vm {
     /// The receiver an activation of `function` binds: uninitialized for a derived constructor,
     /// an arrow's captured `this` (uncoerced, the receiver where none is captured), else the
     /// receiver as a call coerces it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn activation_receiver(
         &mut self,
         function: &crate::bytecode::Function,

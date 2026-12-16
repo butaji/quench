@@ -11,7 +11,7 @@ mod string_text_units;
 mod value_native;
 
 impl crate::bytecode::Function {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn numeric_body(&self) -> bool {
         self.dispatch == crate::bytecode::DispatchClass::Numeric
     }
@@ -19,7 +19,7 @@ impl crate::bytecode::Function {
 
 impl Vm {
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
         self.programs
             .residual(program)

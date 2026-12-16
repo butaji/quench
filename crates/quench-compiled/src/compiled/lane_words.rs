@@ -12,7 +12,7 @@ use quench_runtime::bytecode::{FieldLayout, ImmediateLayout, InstructionField, O
 ///
 /// # Safety
 /// `registers` is a live window, with the frame's context words below it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn frame_word(registers: *const Value, index: usize) -> u64 {
     // SAFETY: as the caller promises.
     unsafe { *registers.cast::<u64>().sub(index) }
@@ -22,7 +22,7 @@ pub unsafe fn frame_word(registers: *const Value, index: usize) -> u64 {
 ///
 /// # Safety
 /// As `frame_word`, and the caller owns the window's header.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn set_frame_word(registers: *mut Value, index: usize, word: u64) {
     // SAFETY: as the caller promises.
     unsafe { *registers.cast::<u64>().sub(index) = word }
@@ -44,7 +44,7 @@ pub fn entry_fill(
 
 /// # Safety
 /// The context outlives the lane run, and no other reference to the VM is live while a handler runs.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
@@ -53,19 +53,19 @@ pub unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
 ///
 /// # Safety
 /// As `vm`: the lane runs on its VM's thread, and no other borrow of the body memo is held while this one is.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn code_memo<'a>(cx: *mut LaneContext) -> &'a mut quench_runtime::vm::tier_machine::Codes {
     unsafe { vm(cx) }.programs.codes_mut()
 }
 
 /// The slots a `LaneContext::capture` reads, its tag cleared.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn capture_reads(capture: *const usize) -> *const usize {
     capture.map_addr(|address| address & !CAPTURE_STORES)
 }
 
 /// The slots a `LaneContext::capture` tagged `CAPTURE_STORES` lets a store write.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn capture_stores(capture: *const usize) -> Option<*const usize> {
     (capture.addr() & CAPTURE_STORES != 0).then(|| capture_reads(capture))
 }
@@ -75,7 +75,7 @@ pub fn capture_stores(capture: *const usize) -> Option<*const usize> {
 ///
 /// # Safety
 /// `capture` is null or names a live environment's storage, which the caller keeps live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn capture_view(capture: *const usize) -> (Option<(*const Value, usize)>, bool) {
     // SAFETY: as the caller promises.
     (
@@ -171,13 +171,13 @@ pub fn construct_plan_index(callee: Value) -> Option<usize> {
 /// `callee`'s construct plan while it holds: the entry names `callee`, the prototype
 /// layout keeps the plan's epoch and `callee`'s own layout still yields the planned
 /// `prototype`, from which the receiver's template is derived.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn holding_construct_plan(vm: &Vm, callee: Value) -> Option<ConstructPlan> {
     holding_construct_plan_index(vm, callee).map(|index| vm.lane_stack.construct_plans[index])
 }
 
 /// The construct plan cache index of `callee`'s plan while it holds (`holding_construct_plan`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
     let index = construct_plan_index(callee)?;
     vm.lane_stack

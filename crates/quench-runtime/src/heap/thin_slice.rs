@@ -74,7 +74,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     ///
     /// # Safety
     /// `raw` is a live allocation of this type's layout for some length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     unsafe fn header_in(raw: *mut u8) -> *mut usize {
         // SAFETY: as the caller guarantees, the prefix words start the allocation.
         unsafe {
@@ -84,7 +84,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     }
 
     /// The allocation that holds the header.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn raw(&self) -> *mut u8 {
         self.header
             .as_ptr()
@@ -103,7 +103,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// same offset for every length.
     const ELEMENTS_OFFSET: usize = size_of::<usize>().next_multiple_of(align_of::<T>());
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn elements(&self) -> *mut T {
         if self.is_empty() {
             return NonNull::dangling().as_ptr();
@@ -122,14 +122,14 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn len(&self) -> usize {
         self.header() & !MARK_BIT
     }
 
     /// Whether the slice has no elements, read from the header: `elements` relies on it, so
     /// it must not go through `Deref`, which calls `elements`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -144,7 +144,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn header(&self) -> usize {
         // SAFETY: the header was initialized at allocation; only `mark` changes it, and only
         // in an allocation this slice owns.
@@ -152,7 +152,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     }
 
     /// Whether `mark` was set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn marked(&self) -> bool {
         self.header() & MARK_BIT != 0
     }
@@ -328,7 +328,7 @@ impl<T: Copy, const P: usize> ThinBoxSlice<T, P> {
 
 impl<T, const P: usize> std::ops::Deref for ThinBoxSlice<T, P> {
     type Target = [T];
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[T] {
         // SAFETY: `len` initialized elements start at `elements`, owned by `self`.
         unsafe { std::slice::from_raw_parts(self.elements(), self.len()) }
@@ -336,7 +336,7 @@ impl<T, const P: usize> std::ops::Deref for ThinBoxSlice<T, P> {
 }
 
 impl<T, const P: usize> std::ops::DerefMut for ThinBoxSlice<T, P> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref_mut(&mut self) -> &mut [T] {
         // SAFETY: as in `deref`, with `&mut self` making the borrow unique.
         unsafe { std::slice::from_raw_parts_mut(self.elements(), self.len()) }

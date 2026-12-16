@@ -6,24 +6,29 @@ pub enum BuildMode {
     Check,
 }
 
+/// Cargo tracks option_env! as an input to each build script. Select the
+/// projection before code generation so checks omit native-only builders.
+pub const MODE: BuildMode = match option_env!("QUENCH_NO_STENCILS") {
+    Some(value) => BuildMode::select(value),
+    None => BuildMode::Native,
+};
+
 impl BuildMode {
-    fn select(value: &str) -> Self {
-        match value {
-            "" => Self::Native,
-            "check" => Self::Check,
+    const fn select(value: &str) -> Self {
+        match value.as_bytes() {
+            b"" => Self::Native,
+            b"check" => Self::Check,
             _ => Self::WithoutStencils,
         }
     }
+}
 
-    pub fn configure() -> Self {
-        const INPUT: &str = "QUENCH_NO_STENCILS";
-        println!("cargo::rerun-if-env-changed={INPUT}");
-        println!("cargo::rustc-check-cfg=cfg(quench_check)");
-        let mode = Self::select(&std::env::var(INPUT).unwrap_or_default());
-        if mode == Self::Check {
-            println!("cargo::rustc-cfg=quench_check");
-        }
-        mode
+pub const CHECK: bool = matches!(MODE, BuildMode::Check);
+
+pub fn configure() {
+    println!("cargo::rustc-check-cfg=cfg(quench_check)");
+    if CHECK {
+        println!("cargo::rustc-cfg=quench_check");
     }
 }
 

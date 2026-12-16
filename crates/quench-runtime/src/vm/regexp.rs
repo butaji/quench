@@ -134,7 +134,7 @@ impl ExecProofs {
 
     /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
     /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
             let entry = entry.borrow();

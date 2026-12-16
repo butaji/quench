@@ -51,7 +51,7 @@ typed_array_kinds! {
 
 impl TypedArrayKind {
     /// The element width in bytes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn width(self) -> usize {
         match self {
             Self::Uint8 | Self::Uint8Clamped | Self::Int8 => size_of::<u8>(),

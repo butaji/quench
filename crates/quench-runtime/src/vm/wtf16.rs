@@ -194,7 +194,7 @@ fn wide_utf8_len(units: &[u16]) -> usize {
 }
 
 /// Text made on demand and not yet charged, which the caller now charges.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn take_materialized_text() -> MaterializedText {
     // Most allocations made no text: they read the ledger without writing it.
     MATERIALIZED.with(|total| {
@@ -427,7 +427,7 @@ fn checked_string_length(current: usize, additional: usize) -> Result<usize, Str
 }
 
 impl PartialEq for JsString {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn eq(&self, other: &Self) -> bool {
         if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) =
             (&self.repr, &other.repr)

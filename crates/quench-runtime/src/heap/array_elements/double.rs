@@ -6,7 +6,7 @@ impl ArrayElements {
     /// Whether this wide backing, which this array alone owns, may become double on its
     /// first non-int32 Number: never one made generic from an encoded backing (`KEEP_WIDE`),
     /// nor one with front room a front removal dropped (`BIASED`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn takes_double(&self, arena: &impl RunRead<HeaderView>) -> bool {
         arena.header(self.run).capacity_word() & (KEEP_WIDE | BIASED) == 0 && double_elements()
     }

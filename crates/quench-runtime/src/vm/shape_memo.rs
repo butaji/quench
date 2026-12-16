@@ -63,19 +63,19 @@ impl<E, U> ZeroedEntries<E, U> {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn base(&self) -> NonNull<E> {
         self.base
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn entries(&self) -> &[E] {
         // SAFETY: the mapping holds `len` entries, and zero bits are a valid (empty) entry.
         unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
     }
 
     /// The entry at `index`, which the caller keeps below `len`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn at(&self, index: usize) -> &E {
         debug_assert!(index < self.len);
         // SAFETY: `index` is below the mapping's entry count.
@@ -85,7 +85,7 @@ impl<E, U> ZeroedEntries<E, U> {
     /// The word of entry `index` of a table of `LEN` entries, beside the entries in the same
     /// mapping. `LEN` is the table's `len` as a compile-time constant, so the word's offset is
     /// not a runtime load.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn word_of<const LEN: usize>(&self, index: usize) -> &U {
         debug_assert!(LEN == self.len && index < LEN);
         // SAFETY: the words follow the `LEN` entries in the mapping, and `index` is below `LEN`.
@@ -115,7 +115,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     const POWER_OF_TWO: () = assert!(ENTRIES.is_power_of_two() && ENTRIES > 1);
 
     /// The entry at `index`, if one was recorded since the last clear.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, index: usize) -> Option<T> {
         let entry = &self.entries.get()?.entries()[index];
         // SAFETY: a full entry holds the value `set` wrote.
@@ -126,7 +126,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     }
 
     /// Records `value` at `index`, replacing what the entry held.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn set(&self, index: usize, value: T) {
         let () = Self::POWER_OF_TWO;
         let entries = match self.entries.get() {
@@ -148,7 +148,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     }
 
     /// Empties the entry at `index`, a slot `set` recorded.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn clear_at(&self, index: usize) {
         if let Some(entries) = self.entries.get() {
             entries.at(index).full.set(false);
@@ -192,7 +192,7 @@ pub(super) trait MemoIndex<K> {
 pub(super) struct DirectMapped;
 
 impl<K: Hash> MemoIndex<K> for DirectMapped {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(shape: ShapeId, key: &K, bits: u32) -> usize {
         direct_mapped_index((shape, key), 1 << bits)
     }
@@ -202,7 +202,7 @@ impl<K: Hash> MemoIndex<K> for DirectMapped {
 pub(super) struct ShapeKeyIndex;
 
 impl MemoIndex<super::Atom> for ShapeKeyIndex {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(shape: ShapeId, key: &super::Atom, bits: u32) -> usize {
         shape_key_index(shape, key.raw(), bits)
     }
@@ -243,7 +243,7 @@ pub(super) struct PlainAssignShapeMemo {
 }
 
 impl PlainAssignShapeMemo {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, site: CopySite) -> Option<PlainAssignShape> {
         let entries = self.entries.borrow();
         let (recorded, held) = entries.get(direct_mapped_index(site, SHAPE_MEMO_ENTRIES))?.as_ref()?;
@@ -288,7 +288,7 @@ impl super::Vm {
 /// the top bits of its Fx hash. An Fx hash's low bits depend only on its input's low bits,
 /// so masking them would crowd keys built from small shape ids and heap indices into a few
 /// entries, which then evict each other on every use.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn direct_mapped_index(key: impl Hash, entries: usize) -> usize {
     debug_assert!(entries.is_power_of_two() && entries > 1);
     direct_mapped_index_by_shift(key, direct_mapped_shift(entries))
@@ -296,13 +296,13 @@ pub(super) fn direct_mapped_index(key: impl Hash, entries: usize) -> usize {
 
 /// The shift that keeps the top bits of a hash naming one of `entries`
 /// (`direct_mapped_index`), for a table that derives it once for its size.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn direct_mapped_shift(entries: usize) -> u32 {
     u64::BITS - entries.trailing_zeros()
 }
 
 /// `direct_mapped_index` of a table whose size `shift` names (`direct_mapped_shift`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
     let mut hasher = rustc_hash::FxHasher::default();
     key.hash(&mut hasher);
@@ -313,7 +313,7 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 /// entries: the packed word `shape << 32 | key` times the 64-bit golden-ratio multiplier, its top
 /// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
 /// table keyed by a shape and an atom shares this index, so each site chooses only its size.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn shape_key_index<F: quench_edge::IdFamily>(shape: quench_edge::Id<F>, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
     (((shape.raw() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
@@ -334,13 +334,13 @@ impl<K: Copy + Eq + Hash, V: Copy, const ENTRIES: usize, I: MemoIndex<K>> Defaul
 
 impl<K: Copy + Eq + Hash, V: Copy, const ENTRIES: usize, I: MemoIndex<K>> ShapeMemo<K, V, ENTRIES, I> {
     /// The entry the (shape, key) pair maps to.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn slot(shape: ShapeId, key: &K) -> usize {
         I::index(shape, key, ENTRIES.trailing_zeros())
     }
 
     /// The memoized answer for `key` in `shape`, if one is recorded.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
         match self.entries.get(Self::slot(shape, &key)) {
             Some((recorded, recorded_key, value)) if recorded == shape && recorded_key == key => {

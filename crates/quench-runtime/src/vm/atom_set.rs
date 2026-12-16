@@ -14,7 +14,7 @@ impl AtomSet {
     /// Whether `atom` is in the set; an empty set, a realm with no global lexical name,
     /// answers with one test.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn contains(&self, atom: &Atom) -> bool {
         let index = atom.index();
         !self.words.is_empty()
@@ -84,7 +84,7 @@ impl IndexAtoms {
     const NONE: Atom = Atom::from_raw(u32::MAX);
 
     /// The atom spelling `index`, if one was recorded.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn get(&self, index: u32) -> Option<Atom> {
         if index < Self::DENSE {
             return self

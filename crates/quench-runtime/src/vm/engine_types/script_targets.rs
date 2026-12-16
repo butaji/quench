@@ -290,7 +290,7 @@ pub const SCRIPT_TARGET_WAYS: usize = 2;
 pub const UNPROVEN: u64 = crate::value::ValueLayout::DIRECT_FUNCTION_TAG | u32::MAX as u64;
 
 impl Admission {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn new(generation: ScriptGeneration, program: ProgramId) -> Self {
         debug_assert!(
             program.raw() as u64 <= Self::PROGRAM_MASK,
@@ -399,7 +399,7 @@ impl Admission {
     /// Every bit only the lane's admission carries.
     pub const CONDITIONS: u64 = Self::REFUSED | Self::NO_SCRIPT_HOST;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn program(self) -> ProgramId {
         ProgramId::from_raw(((self.0 >> Self::PROGRAM_SHIFT) & Self::PROGRAM_MASK) as u32)
     }
@@ -420,7 +420,7 @@ impl Admission {
 
     /// The condition word of a lane run that calls script functions (`allowed`) or none
     /// (`Admission::NO_SCRIPT_HOST`), as `LaneStack::set_script_host_condition` takes it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn script_host_condition(allowed: bool) -> u64 {
         if allowed { 0 } else { Self::NO_SCRIPT_HOST }
     }

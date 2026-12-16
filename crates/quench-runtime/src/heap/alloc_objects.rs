@@ -45,7 +45,7 @@ impl Heap {
 
     /// An ordinary object's allocation: its prototype marked, its values admitted, and its record
     /// inserted by `insert_object_record`, with no dispatch on a cell's kind (there is no object cell).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_object(&mut self, object: Object) -> Value {
         let prototype = object.proto();
         self.alloc_object_of(object, prototype)
@@ -53,7 +53,7 @@ impl Heap {
 
     /// `alloc_object_with_properties` of a planned object: `header`, derived once for
     /// `prototype` and an inline shape (`InlineObjectHeader::of`), and its `inline` values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_object_from_header(
         &mut self,
         header: InlineObjectHeader,
@@ -70,7 +70,7 @@ impl Heap {
     /// `alloc_object_with_properties` of an object whose values outgrow its inline slots, or
     /// that they cannot hold: `header`, derived for `prototype` and an arena shape
     /// (`InlineObjectHeader::of_run`), over a new run of the first `len` of `values`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_object_from_run_header<const N: usize>(
         &mut self,
         header: InlineObjectHeader,
@@ -101,7 +101,7 @@ impl Heap {
     }
 
     /// `alloc_object` of `object`, whose prototype is `prototype`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn alloc_object_of(&mut self, object: Object, prototype: Value) -> Value {
         self.mark_prototype(prototype);
         self.admit_object_contents(&object);
@@ -112,7 +112,7 @@ impl Heap {
     /// flagged as one (`Object::was_used_as_prototype`), as a recorded closure's are
     /// (`Vm::closure_of_template`), so it needs no marking, and whose slots hold `undefined` until stores fill them (`fill_new_object_slot`), which
     /// record their values' representations: the placeholders record none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_unfilled_object_under_flagged_prototype(
         &mut self,
         header: InlineObjectHeader,
@@ -125,7 +125,7 @@ impl Heap {
 
     /// `alloc_unfilled_object_under_flagged_prototype` of an object whose first slot holds
     /// `first` from the start, admitted; `None` where the header cannot hold it inline.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn alloc_object_under_flagged_prototype_with_first(
         &mut self,
         header: InlineObjectHeader,
@@ -143,7 +143,7 @@ impl Heap {
     /// a closure whose `.prototype` names the closure from its creation: written by
     /// `fill_claimed_function_record` before any collection. `None` where the claim would
     /// take the record space's slow path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn claim_function_record(&mut self) -> Option<Value> {
         if let Some(id) = self.function_records.cursor_take() {
             return Some(Value::direct_function(id));
@@ -155,7 +155,7 @@ impl Heap {
 
     /// `alloc_function_under_flagged_prototype` of `function` into the record `claimed`
     /// (`claim_function_record`) names.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fill_claimed_function_record(
         &mut self,
         claimed: Value,
@@ -173,7 +173,7 @@ impl Heap {
     /// An object of the run header `header` (`InlineObjectHeader::of_run`) over a new young
     /// run of the first `len` of `values` (the rest `undefined`), for a function record
     /// (`YoungOwner::Function`), not yet allocated; `None` when the nursery has no run for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn finished_run_object<const N: usize>(
         &mut self,
         header: InlineObjectHeader,
@@ -190,7 +190,7 @@ impl Heap {
     /// storage since the last allocation that could collect, whose slot holds `undefined`:
     /// the barrier and the slot's recorded representation as for any store, and the narrow
     /// store into the payload word without the general path's tests.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fill_new_object_slot(&mut self, object: Value, slot: usize, value: Value) {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
@@ -233,7 +233,7 @@ impl Heap {
     /// as they are where placeholders must record nothing. The object record space holds
     /// `OBJECT_RECORD_CAPACITY` (2^30) records, so a full space is a panic; no legacy slot takes
     /// an object.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn insert_object_record(&mut self, object: Object) -> Value {
         // An object owns no payload or external bytes: its record is the whole charge, made
         // with its cursor run (`RecordSpace::bump_id`), with no `charge_allocation` on the hot path.
@@ -247,7 +247,7 @@ impl Heap {
 
     /// Admit initial named properties before any object-bearing cell or record
     /// becomes visible. Generic and dedicated publishers share the live-slot reader.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
             let stage = crate::staged::Concrete::reading(self);

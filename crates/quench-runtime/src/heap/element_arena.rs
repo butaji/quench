@@ -355,13 +355,13 @@ impl ElementArena {
 
 impl crate::heap::Heap {
     /// The element arena's run base (`staged::Table::ElementRuns`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn element_run_base(&self) -> *const u64 {
         self.element_arena.base()
     }
 
     /// The environment arena's run base (`staged::Table::EnvironmentRuns`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn environment_run_base(&self) -> *const u64 {
         self.environment_runs.base()
     }
@@ -374,7 +374,7 @@ impl crate::heap::Heap {
 
 impl ElementArena {
     /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn base(&self) -> *const u64 {
         self.words.base_ptr()
     }

@@ -8,7 +8,7 @@ impl Heap {
     /// Allocates a string record. Strings have no legacy-slot form, so their space holds as
     /// many records as the legacy slots do (`STRING_RECORD_CAPACITY`); exhausting it is out
     /// of memory, as exhausting the slots is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn alloc_string(&mut self, string: JsString) -> Value {
         match string.single_ascii_unit() {
             None => self.alloc_string_record(string),

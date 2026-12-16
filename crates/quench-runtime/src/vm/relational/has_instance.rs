@@ -135,7 +135,7 @@ impl Vm {
 
     /// Whether `holder` holds a current proof that its own `@@hasInstance` is the native one
     /// (`Vm::instanceof_own_holders`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn remembers_own_holder(&self, holder: Value) -> bool {
         self.proof.instanceof_own_holders[instanceof_holder_index(holder)]
             .as_ref()
@@ -224,7 +224,7 @@ impl Vm {
     /// a data property holding an object, and `value`'s chain has no proxy. Every step is then
     /// an ordinary data read that runs no guest code and cannot throw; `None` leaves any other
     /// case, unobserved, to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn ordinary_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
         match self.steady_instanceof(value, constructor) {
             Some(holds) => Some(holds),
@@ -236,7 +236,7 @@ impl Vm {
     /// layout and `@@hasInstance` holder, and a primitive or a value whose chain is object
     /// records up to the prototype or `null`. `None` leaves the rest to
     /// `ordinary_instanceof_walk`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn steady_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
         // A primitive is no instance, decided before `prototype` is read
         // (OrdinaryHasInstance step 3): a value outside the heap, or a string.
@@ -249,7 +249,7 @@ impl Vm {
     }
 
     /// Whether `value` is a primitive for `instanceof`: outside the heap, or a string.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn primitive_instance(value: Value, heap: &crate::heap::Heap) -> bool {
         value.direct_object_index().is_none()
             && (value.heap_index().is_none() || heap.is_string(value))
@@ -258,7 +258,7 @@ impl Vm {
     /// The encoded link of `constructor`'s `prototype` object where the steady case holds:
     /// the remembered constructor layout, the native `@@hasInstance` inherited, and a
     /// `prototype` that is an object record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
         self.proved_constructor(constructor)
             .map(|(_, link, _)| link)
@@ -266,7 +266,7 @@ impl Vm {
 
     /// The link of `constructor`'s `prototype` that a held instanceof proof names, while the proof
     /// stands (`Vm::proved_instanceof`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
         self.proof.instanceof[instanceof_holder_index(constructor)]
             .as_ref()
@@ -278,7 +278,7 @@ impl Vm {
     /// object whose chain is all object records: `None` for anything else (no proof, another
     /// heap value, a link outside the records), which `proved_instanceof` decides. Calls
     /// nothing, so a handler's hit path builds no frame.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
         let target = self.instanceof_target(constructor)?;
         let Some(record) = value.direct_object_index() else {
@@ -301,7 +301,7 @@ impl Vm {
     /// its `prototype` link, read once and kept while no slot or layout of the constructor
     /// (marked a prototype) changes, nor the chain it inherits `@@hasInstance` through, so a
     /// use reads neither its layout nor its `prototype`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn proved_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
         let Some(target) = self.instanceof_target(constructor) else {
             return self.prove_instanceof(value, constructor);
@@ -436,7 +436,7 @@ impl Vm {
 
     /// `left instanceof right` when it reduces to a prototype-chain walk; `None` for any
     /// other operator or a case the full algorithm must decide.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn instanceof_truthy(&mut self, op: u32, left: Value, right: Value) -> Option<bool> {
         if op != oxc_ast::ast::BinaryOperator::Instanceof as u32 {
             return None;
@@ -446,7 +446,7 @@ impl Vm {
 
     /// Whether `holder` holds a current proof that it inherits the native `@@hasInstance`
     /// (`Vm::instanceof_inheriting_holders`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn remembers_inheriting_holder(&self, holder: Value) -> bool {
         self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)]
             .as_ref()

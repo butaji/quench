@@ -141,7 +141,7 @@ impl<'a> BinaryReader<'a> {
     }
     #[inline]
     pub(crate) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(self.wire.u32()?) } }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn leb(&mut self) -> Result<u32, String> {
         let at = self.wire.position();
         if let Some(&byte) = self.wire.input().get(at) && byte < leb128::CONTINUATION {

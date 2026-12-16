@@ -65,7 +65,7 @@ impl StringAtoms {
 
 impl Heap {
     /// The atom recorded for the string record `string`; `None` for any other value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn string_atom(&self, string: Value) -> Option<Atom> {
         let Some(HeapReference::StringRecord(record_id)) = string.heap_reference() else {
             return None;
@@ -75,7 +75,7 @@ impl Heap {
     }
 
     /// The live string recorded as spelling `atom`, if any; a root from now on when `keep`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn atom_string(&self, atom: Atom, keep: bool) -> Option<Value> {
         let mut records = self.string_atoms.records.borrow_mut();
         let record = records

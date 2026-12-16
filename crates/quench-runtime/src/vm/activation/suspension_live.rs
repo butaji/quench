@@ -54,7 +54,7 @@ impl SuspensionLive {
     }
 
     /// Whether the suspension was at `pc`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn at(&self, pc: usize) -> bool {
         let (Self::Uncovered { pc: at } | Self::Half { pc: at, .. } | Self::Wide { pc: at, .. }) =
             self;
@@ -63,7 +63,7 @@ impl SuspensionLive {
 
     /// The registers live at the suspension, exactly the set it was made from; `None` where
     /// liveness does not cover the function.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn live(&self) -> Option<RegisterSet> {
         match self {
             Self::Uncovered { .. } => None,

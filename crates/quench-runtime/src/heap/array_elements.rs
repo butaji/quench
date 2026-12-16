@@ -90,7 +90,7 @@ fn double_elements() -> bool {
 
 /// `double_elements` in a test (the engine's too, through `test-support`).
 #[cfg(any(test, feature = "test-support"))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn double_elements() -> bool {
     TEST_DOUBLES.get()
 }
@@ -102,7 +102,7 @@ thread_local! {
 }
 
 /// The value a double run's `word` holds.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decode_double(word: u64) -> Value {
     if word == Value::DELETED.to_bits() {
         Value::DELETED
@@ -159,29 +159,29 @@ impl ArrayElements {
     }
 
     /// The run this backing names.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn run(&self) -> ElementRun {
         self.run
     }
 
     /// The run's header, as a copy.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn view(&self, arena: &impl RunRead<HeaderView>) -> HeaderView {
         arena.header(self.run)
     }
 
     /// The bytes of the run's values, from its first value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bytes<'a>(&self, arena: &'a impl RunRead<HeaderView>) -> &'a [u8] {
         arena.value_bytes(self.run)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn len(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).len()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_empty(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.len(arena) == 0
     }
@@ -192,31 +192,31 @@ impl ArrayElements {
     }
 
     /// Whether this backing holds narrow values (`NARROW_LEN`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_narrow(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() == Encoding::Narrow
     }
 
     /// Whether this backing holds raw doubles (`DOUBLE_LEN`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_double(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() == Encoding::Double
     }
 
     /// Whether this backing's values are not `Value`s in place: narrow or double.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_encoded(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.view(arena).encoding() != Encoding::Wide
     }
 
     /// The values the run has room for, after its header, flags cleared.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn capacity(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).capacity()
     }
 
     /// The words of front room before the run's header (a front removal's gain).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn front(&self, arena: &impl RunRead<HeaderView>) -> usize {
         self.view(arena).front()
     }
@@ -228,13 +228,13 @@ impl ArrayElements {
     }
 
     /// The count of values below `len` that are not int32s (`OTHERS_UNKNOWN` when uncounted).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn others_count(&self, arena: &impl RunRead<HeaderView>) -> u32 {
         self.view(arena).others()
     }
 
     /// Whether this array alone owns its run, so writes reach no other array.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_unique(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.owner_count(arena) == 1 && !self.is_encoded(arena)
     }
@@ -248,51 +248,51 @@ impl ArrayElements {
     }
 
     /// The wide values' first slot, for a backing of wide values (`value_bytes`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn wide_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const Value {
         debug_assert!(!self.is_encoded(arena), "a narrow or double backing read as wide values");
         self.bytes(arena).as_ptr().cast()
     }
 
     /// `wide_ptr`, writable.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn wide_ptr_mut(&self, arena: &mut ElementArena) -> *mut Value {
         debug_assert!(!self.is_encoded(arena), "a narrow or double backing written as wide values");
         arena.value_bytes_mut(self.run).as_mut_ptr().cast()
     }
 
     /// The double words' first slot, for a double backing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn double_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const u64 {
         self.bytes(arena).as_ptr().cast()
     }
 
     /// The narrow words' first slot, for a narrow backing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn narrow_ptr(&self, arena: &impl RunRead<HeaderView>) -> *const u32 {
         self.bytes(arena).as_ptr().cast()
     }
 
     /// `narrow_ptr`, writable.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn narrow_ptr_mut(&self, arena: &mut ElementArena) -> *mut u32 {
         arena.value_bytes_mut(self.run).as_mut_ptr().cast()
     }
 
     /// `double_ptr`, writable.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn double_ptr_mut(&self, arena: &mut ElementArena) -> *mut u64 {
         arena.value_bytes_mut(self.run).as_mut_ptr().cast()
     }
 
     /// The raw word an array record holds for this backing (`into_raw`'s inverse, `from_raw`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn into_raw(self) -> u64 {
         u64::from(self.run.raw())
     }
 
     /// The backing an array record's word holds (`into_raw`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn from_raw(raw: u64) -> Self {
         debug_assert!(raw >> 32 == 0, "array elements outside the 32-bit run space");
         Self {
@@ -305,7 +305,7 @@ impl ArrayElements {
     ///
     /// # Safety
     /// `raw` holds an `into_raw` word for the borrow's whole lifetime.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) unsafe fn from_raw_ref<'a>(raw: *const u64) -> &'a Self {
         // SAFETY: `ArrayElements` is a `u32` run id, aligned within a record's payload word.
         unsafe { &*raw.cast::<Self>() }
@@ -315,21 +315,21 @@ impl ArrayElements {
     ///
     /// # Safety
     /// As `from_raw_ref`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) unsafe fn from_raw_mut<'a>(raw: *mut u64) -> &'a mut Self {
         // SAFETY: as in `from_raw_ref`; the caller holds the word uniquely.
         unsafe { &mut *raw.cast::<Self>() }
     }
 
     /// The backing an extras record's `elements` word names, borrowed in place.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn from_record(raw: &u32) -> &Self {
         // SAFETY: `ArrayElements` is a transparent `u32` run id, as the record's word is.
         unsafe { &*std::ptr::from_ref(raw).cast::<Self>() }
     }
 
     /// `from_record`, mutably.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn from_record_mut(raw: &mut u32) -> &mut Self {
         // SAFETY: as in `from_record`; `&mut` makes the borrow unique.
         unsafe { &mut *std::ptr::from_mut(raw).cast::<Self>() }
@@ -338,7 +338,7 @@ impl ArrayElements {
 
 /// An array record keeps its elements' run id as a raw word where it has no extras
 /// (`ArrayObject`): the word an `ArrayElements` is, owned by whoever holds it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn empty_run_word() -> u64 {
     u64::from(EMPTY_RUN.raw())
 }

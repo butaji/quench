@@ -19,7 +19,7 @@ impl Object {
     /// element run it holds) and rare extras in `extras`. Inline values hold no arena words;
     /// without extras the payload word is the storage position alone, upper half zero
     /// (`plain_storage_start`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn release_storage(
         &self,
         values: &mut ValueArena,

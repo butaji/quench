@@ -185,7 +185,7 @@ pub(super) struct OperandLayout {
 }
 
 impl OperandLayout {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) const fn field(self, field: InstructionField) -> FieldLayout {
         match field {
             InstructionField::A => self.a,
@@ -206,7 +206,7 @@ pub enum RowCompletion {
 }
 
 impl ResultLayout {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn completion(self, flags: u16) -> Option<RowCompletion> {
         if flags & !self.allowed_flags() != 0 {
             return None;
@@ -220,7 +220,7 @@ impl ResultLayout {
         })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn allowed_flags(self) -> u16 {
         match self {
             Self::Register => NO_RESULT_FLAGS,
@@ -249,7 +249,7 @@ impl ResultLayout {
         matches!(self, Self::RegisterReadWrite)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn allows_numeric_local(self) -> bool {
         matches!(self, Self::NumericReturnable)
     }
@@ -270,7 +270,7 @@ impl ImmediateLayout {
     pub(super) const PAIR_SECOND_SHIFT: u32 = u16::BITS;
     pub(super) const PAIR_FIELD_MASK: u32 = u16::MAX as u32;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn uses_packed_pair(self) -> bool {
         matches!(
             self,

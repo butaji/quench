@@ -26,7 +26,7 @@ pub fn word_members(index: usize, mut word: u64) -> impl Iterator<Item = usize> 
     })
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) const fn slot_bit(index: usize) -> (usize, u64) {
     (index / WORD_BITS, 1_u64 << (index % WORD_BITS))
 }
@@ -48,7 +48,7 @@ pub(crate) fn words_from_le_bytes(len: usize, bytes: &[u8]) -> Vec<u64> {
 
 /// Whether bit `index` of the membership words `words` (`BitSet::words`) is set; false past
 /// their end. For a set stored as its words alone, as a compact record keeps one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn words_contain(words: &[u64], index: usize) -> bool {
     let (word, bit) = slot_bit(index);
     words.get(word).is_some_and(|&word| word & bit != 0)
@@ -81,13 +81,13 @@ impl<const WORDS: usize> ConstBitSet<WORDS> {
         set
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) const fn insert(&mut self, index: usize) {
         let (word, bit) = slot_bit(index);
         self.0[word] |= bit;
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn contains(&self, index: usize) -> bool {
         let (word, bit) = slot_bit(index);
         word < WORDS && self.0[word] & bit != 0
@@ -136,14 +136,14 @@ impl BitSet {
         self.words.iter().all(|&word| word == 0)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn contains(&self, index: usize) -> bool {
         let (word, bit) = slot_bit(index);
         index < self.len && self.words[word] & bit != 0
     }
 
     /// Adds `index`, which must be below `len`; whether it was absent.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn insert(&mut self, index: usize) -> bool {
         debug_assert!(index < self.len, "bit {index} of a set of {}", self.len);
         let (word, bit) = slot_bit(index);
@@ -165,7 +165,7 @@ impl BitSet {
         self.insert(index)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn remove(&mut self, index: usize) {
         if index < self.len {
             let (word, bit) = slot_bit(index);

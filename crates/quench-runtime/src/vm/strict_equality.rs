@@ -5,14 +5,14 @@ use super::*;
 impl Vm {
     /// `strict_equal` of two values that are no Numbers and not identical: equal strings or
     /// BigInts, of equal contents.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn heap_values_strictly_equal(&self, a: Value, b: Value) -> bool {
         a.is_heap() && b.is_heap() && self.distinct_heap_values_equal(a, b)
     }
 
     /// `heap_values_strictly_equal` of two distinct heap values, as the lane's `===` proved
     /// them before it left a pair of strings or BigInt cells here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn distinct_heap_values_equal(&self, a: Value, b: Value) -> bool {
         use crate::value::DistinctHeapPair::{Slots, Strings, Unequal};
         match a.distinct_heap_pair(b) {

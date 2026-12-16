@@ -77,7 +77,7 @@ impl Vm {
     /// the prototype's shapes: `Some(None)` where a recorded proof's value no longer holds (the
     /// method or `exec` was replaced), `None` where a proof is not recorded yet, which the
     /// general route records.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn steady_symbol_matcher_proven(
         &mut self,
         search: Value,

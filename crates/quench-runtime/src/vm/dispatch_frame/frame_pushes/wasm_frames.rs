@@ -10,7 +10,7 @@ impl Vm {
     /// A known call stays within its instance, and a Wasm frame is never
     /// captured nor enters a `with` scope, so the callee's environment is
     /// the caller's: the instance environment.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn push_wasm_frame(
         &mut self,
         p: &ResidualProgram,
@@ -38,7 +38,7 @@ impl Vm {
     /// `env`, passed the encoded `arguments`: the frame a Wasm call pushes
     /// (`push_wasm_frame`), or a JavaScript call of an exported function
     /// (`dispatch_fast::lane_wasm_export_frame`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn push_wasm_frame_over(
         &mut self,
         p: &ResidualProgram,

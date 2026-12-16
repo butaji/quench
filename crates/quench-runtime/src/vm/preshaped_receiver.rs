@@ -107,7 +107,7 @@ impl PreshapedReceiver {
         values: [Value::UNDEFINED; PRESHAPED_FIELDS],
     };
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(constructor: Value, start: ShapeId) -> usize {
         let handle = constructor.heap_index().unwrap_or_default() as usize;
         (handle ^ start.index()) & (PRESHAPED_RECEIVER_ENTRIES - 1)
@@ -161,7 +161,7 @@ impl LearnedReceiver {
         samples: 0,
     };
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(new_target: Value) -> usize {
         new_target.heap_index().unwrap_or_default() as usize & (LEARNED_RECEIVER_ENTRIES - 1)
     }
@@ -215,7 +215,7 @@ impl Vm {
     /// the one the run's first define, through cache site `site`, found already holding its name
     /// (`field_define_overwrite`), as only a receiver made in the constant layout does. One cache
     /// entry and one shape are read; anything else, an empty entry included, answers `false`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn constant_fields_held(&self, receiver: Value, site: u16) -> bool {
         let Some(record_id) = receiver.direct_object_index() else {
             return false;

@@ -21,7 +21,7 @@ impl CallArguments {
 
     /// A copy of `values`: one in place, by a loop of word copies, where they fit the inline
     /// capacity (a call's usual count), else the vector's.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn from_slice(values: &[Value]) -> Self {
         if values.len() > INLINE_ARGUMENTS {
             return Self::spilled(values);

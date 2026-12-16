@@ -55,7 +55,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// an optional point, when it has at most `JSON_SHORT_NUMBER_DIGITS` digits and no exponent.
     /// Its mantissa is exact in a `u64` and a double; a fraction is one correctly rounded division
     /// by an exact power of ten, the Clinger fast path. `None` otherwise, and for `-0`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn short_number(&self, negative: bool, digits: usize) -> Option<JsonNumber> {
         let literal = &self.units[digits..self.index];
         let point = literal
@@ -91,7 +91,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// The integer part of a number from the current unit, which the parse moves past. A
     /// leading zero ends the part, so a digit after it is an error.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn integer_part(&mut self) -> Result<(), JsonParseError> {
         match self.peek() {
             Some(JSON_DIGIT_START) => {
@@ -156,7 +156,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The decimal digits from the current unit, which the parse moves past.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn skip_digits(&mut self) {
         let units = self.units;
         let mut at = self.index;
@@ -170,14 +170,14 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     }
 
     /// The value of the current unit when it is a decimal digit.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn digit_value(&self) -> Option<u64> {
         self.peek().and_then(decimal_digit)
     }
 }
 
 /// The value of `unit` when it is a decimal digit.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn decimal_digit(unit: u16) -> Option<u64> {
     let digit = unit.wrapping_sub(JSON_DIGIT_START);
     (digit <= JSON_DIGIT_END - JSON_DIGIT_START).then_some(u64::from(digit))

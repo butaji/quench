@@ -63,7 +63,7 @@ impl FieldAddCache {
         proved: None,
     };
     /// The shape transition the entry caches, as the staged add row takes it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn transition(&self) -> Transition {
         Transition {
             before: self.source_shape,
@@ -72,13 +72,13 @@ impl FieldAddCache {
             layouts: self.layouts,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn matches(&self, shape: ShapeId, atom: Atom) -> bool {
         self.source_shape == shape && self.atom == atom
     }
 
     /// Whether the entry's chain was proved for a receiver whose prototype `link` names.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn proved_for(&self, link: ProtoLink) -> bool {
         self.proved == Some(link)
     }
@@ -106,7 +106,7 @@ impl FieldAddCacheSet {
         rest: None,
     };
     /// The entries after the first, as many as the set holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn rest(&self) -> &[FieldAddCache] {
         match &self.rest {
             Some(rest) => &rest[..usize::from(self.len).saturating_sub(1)],
@@ -118,7 +118,7 @@ impl FieldAddCacheSet {
         let first = (self.len > 0).then_some(&self.first);
         first.into_iter().chain(self.rest())
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
@@ -131,7 +131,7 @@ impl FieldAddCacheSet {
     /// `link` names: receivers of one shape under different prototypes (subclasses whose
     /// constructors share their parent's stores) each keep an entry of their chain. With the
     /// entry, whether its proof holds, read once here.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn find_for(
         &self,
         source_shape: ShapeId,

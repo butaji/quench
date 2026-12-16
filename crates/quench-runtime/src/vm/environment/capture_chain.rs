@@ -73,7 +73,7 @@ impl Vm {
         Some(env)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn capture(
         &mut self,
         p: &ResidualProgram,
@@ -91,7 +91,7 @@ impl Vm {
     /// or lexical-this wrapper is skipped, and the binding is an initialized slot its
     /// environment owns: a non-root slot, or a root slot no projection reads through. One cell
     /// read per layer; anything else is `None`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn direct_capture(
         &self,
         owner: VarOwner,
@@ -107,7 +107,7 @@ impl Vm {
     /// `slot` of a capture walk's environment when the environment owns the binding: any slot
     /// of a non-root function's environment; of a root environment (`root` names its program),
     /// only a slot no projection reads through.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn owned_capture(
         &self,
         slots: crate::heap::EnvironmentRun,
@@ -126,7 +126,7 @@ impl Vm {
     /// code and throws nothing (`plain_projected_root_binding`): one decision per read, from
     /// the slot's rule (`ProgramStore::root_slot`); with the global var whose global object
     /// property answered it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_capture(
         &self,
         slots: crate::heap::EnvironmentRun,
@@ -239,7 +239,7 @@ impl Vm {
 
     /// `slot` at the end of a capture walk `walked_capture_slots` remembers, when that end is
     /// a function environment holding the slot densely; `None` leaves the read to the walk.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn remembered_capture(
         &self,
         env: Value,
@@ -266,7 +266,7 @@ impl Vm {
     /// from the same environment, equally its own or not, to the same depth in the same
     /// collection ends at the same live cell, whose slot storage never moves. A collection clears
     /// every walk (`Vm::forget_capture_walks`), so a hit compares no epoch.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn walked_capture_slots(
         &mut self,
         env: Value,
@@ -320,7 +320,7 @@ impl Vm {
 
     /// The frame's cached innermost slots and root program while the cache is current
     /// (`cached_direct_capture`). A collection clears it (`Vm::forget_capture_walks`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn current_capture_slots(
         &self,
         frame: usize,
@@ -336,7 +336,7 @@ impl Vm {
     /// `direct_capture` through the frame's cached innermost slots. The cache names the
     /// environment and whether it is the frame's own, and a collection clears it: while both are
     /// unchanged the walk ends at the same live cell, whose slot storage never moves.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_direct_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
         self.cached_capture(frame, depth, slot, Self::owned_capture)
             .flatten()
@@ -344,13 +344,13 @@ impl Vm {
 
     /// `cached_direct_capture` that also answers a root projection's plain read
     /// (`plain_capture`), for the interpreter's reads, which take the value however held.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_plain_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
         self.cached_capture(frame, depth, slot, Self::plain_capture)
             .flatten()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn cached_capture<R>(
         &mut self,
         frame: usize,

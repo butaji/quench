@@ -10,7 +10,7 @@ impl ValueArena {
         self.values.len()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn release(&mut self, vector: ValueVec) {
         if !self.young_runs().hold(vector) {
             self.release_ordinary(vector);
@@ -22,7 +22,7 @@ impl ValueArena {
     /// arena words, as most arrays' and functions' does, is the inlined test alone, where the
     /// call cost a dead array 20 Ir (array-callback); a range or dictionary takes the call
     /// (`release_held`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn release_ordinary(&mut self, vector: ValueVec) {
         debug_assert!(!self.holds_young_run(vector));
         // Inline storage and an empty vector without a range hold no arena words.
@@ -35,7 +35,7 @@ impl ValueArena {
     }
 
     /// Links the released run at `start` into `bucket`'s list (`FreeRuns`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn push_free(&mut self, bucket: usize, start: u32) {
         let list = &mut self.free[bucket];
         self.values[start as usize] = Value::from_bits(u64::from(list.head));
@@ -47,7 +47,7 @@ impl ValueArena {
     }
 
     /// The last run released into `bucket`, unlinked.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn pop_free(&mut self, bucket: usize) -> Option<u32> {
         let list = self.free[bucket];
         if list.is_empty() {

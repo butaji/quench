@@ -40,7 +40,7 @@ impl Vm {
     /// `as_native_activation` with its stack check: a `StackGuard` (`None`), or the compare of
     /// bounds a lane read at its entry (`Some`, `Vm::call_native_activated`), which enters no
     /// transition of its own.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn native_activation_within<R>(
         &mut self,
         native: Native,
