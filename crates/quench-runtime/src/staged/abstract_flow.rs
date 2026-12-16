@@ -54,6 +54,8 @@ pub struct Solved {
     /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
+    /// The join of the second result of every return (`Flow::extra_result`): bottom where no return has one.
+    pub extra_result: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
     /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
@@ -175,6 +177,7 @@ impl<'code> Body<'code> {
             entries,
             before: std::mem::take(&mut flow.before),
             returned: flow.returned,
+            extra_result: flow.extra_result,
             exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
             caught: flow.caught_targets(),
             count: flow.count,
@@ -198,6 +201,8 @@ struct Flow<'a> {
     sent: Vec<AbstractFrame>,
     induction: induction::Induction,
     returned: Slot,
+    /// The join of the second result each return gives (`record_return`), bottom where none has one.
+    extra_result: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
     /// The kinds of the values in `thrown` (`escape`).
@@ -254,6 +259,7 @@ impl<'a> Flow<'a> {
             sent: Vec::new(),
             induction: induction.clone(),
             returned: Slot::UNSET,
+            extra_result: Slot::UNSET,
             thrown: Slot::UNSET,
             thrown_kinds: quench_facts::thrown::Caught::NONE,
             caught,
