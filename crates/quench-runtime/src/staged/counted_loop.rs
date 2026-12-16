@@ -8,19 +8,19 @@
 //! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN counter
 //! or step, and a counter or step at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer
 //! arithmetic makes exact, with an unsigned count of any size, and the row's boxed words are exact only inside the
-//! `i32` range. A limit takes no guard: `limit::saturate` clamps it into that range, as Lua's `forlimit` does.
+//! `i32` range. A limit takes no clamp into that range: `limit::saturate` brings it to Lua's `forlimit` edges, and
+//! `limit::exact_count` leaves the row where its count is not exact in binary64.
 //! A prepare whose operands the frame's type facts prove small integers skips that operand check.
 
 use crate::staged::ArenaStage;
 use super::math::FloatUnary;
-use super::register_frame::{Effects, Frame, Row};
+use super::register_frame::{Effects, Row};
 use super::value::{Kind, is_kind};
-use super::{Domain, NumericFrame, NumericStage, Stage, Step};
+use super::{Domain, NumericFrame, NumericStage, Step};
 pub(crate) use crate::bytecode::LoopWindow;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
-use crate::typed_ir::IntRange;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
 /// Only the step writes a visible register.
@@ -45,13 +45,6 @@ pub const MODE_REM: f64 = 2.0;
 /// or a binary64 of the same range, so the counter, limit and count are exact in binary64, and a value the loop
 /// continues with is boxed as the integer Lua holds (`Value::number_inline`).
 const I32_BOUND: f64 = 2_147_483_648.0;
-
-/// The largest magnitude of a loop bound whose type facts prove it small: the counter, limit and count stay well
-/// inside the `i32` range the staged row boxes exactly.
-const PROVEN_LIMIT: i64 = 1_i64 << 29;
-/// The largest magnitude of a step whose type facts prove it small. A proven step is also nonzero.
-const PROVEN_STEP: i64 = 1_i64 << 28;
-const _: () = assert!(PROVEN_LIMIT + PROVEN_STEP <= i32::MAX as i64);
 
 /// The staged row and exact VM fallback use the same decoded edge.
 #[derive(Clone, Copy, Debug)]
@@ -158,7 +151,7 @@ fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
 }
 
 /// Leaves the row where the step is zero or the counter's or step's magnitude is not below `I32_BOUND` (a NaN
-/// included): those are the VM's. The limit takes no guard; `limit::saturate` clamps it instead.
+/// included): those are the VM's. The limit is checked by `limit::exact_count` instead.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn exact_operands<S: NumericStage>(
     stage: &mut S,
@@ -233,28 +226,6 @@ fn remaining_count<S: NumericStage>(
     stage.select(counted, floor, zero)
 }
 
-/// The integer range the frame's type facts give `register`, where it keeps them.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn int_range<S: Stage, F: Frame<S>>(frame: &F, register: Register) -> Option<IntRange> {
-    frame.register_type(register)?.int_range()
-}
-
-/// Whether the frame's type facts prove the window's counter and limit within `PROVEN_LIMIT` and its step within
-/// `PROVEN_STEP` and nonzero. Then the exact operand check cannot leave the row.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn proven_bounds<S: Stage, F: Frame<S>>(frame: &F, window: LoopWindow) -> bool {
-    let within = |register, bound: i64| {
-        int_range::<S, F>(frame, register)
-            .is_some_and(|range| range.min >= -bound && range.max <= bound)
-    };
-    let nonzero_step =
-        int_range::<S, F>(frame, window.step()).is_some_and(|range| range.min > 0 || range.max < 0);
-    within(window.counter(), PROVEN_LIMIT)
-        && within(window.limit(), PROVEN_LIMIT)
-        && within(window.step(), PROVEN_STEP)
-        && nonzero_step
-}
-
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
 /// skip target where the loop runs no iteration. Operands the frame proves small skip the operand check.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -271,10 +242,13 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     ) else {
         return Step::Unresolved;
     };
+    let counted = integer_loop(stage, frame, window);
     if !proven_bounds::<S, F>(frame, window) && exact_operands(stage, miss, [counter, step]).is_none() {
         return Step::Unresolved;
     }
-    let counted = integer_loop(stage, frame, window);
+    if limit::exact_count(stage, miss, counted, bound, step).is_none() {
+        return Step::Unresolved;
+    }
     let zero = stage.f64_constant(0.0);
     let step_positive = stage.relation(NumberRelation::GreaterThan, Domain::Float64, step, zero);
     let bound = limit::saturate(stage, counted, step_positive, bound);
@@ -458,7 +432,13 @@ mod edge_tests;
 mod bounded;
 #[path = "counted_loop/limit.rs"]
 mod limit;
+#[path = "counted_loop/proven.rs"]
+mod proven;
+use proven::{int_range, proven_bounds};
 
+#[cfg(not(stencil_build))]
+#[path = "counted_loop/window.rs"]
+mod window;
 #[cfg(not(stencil_build))]
 #[path = "counted_loop/trips.rs"]
 mod trips;
