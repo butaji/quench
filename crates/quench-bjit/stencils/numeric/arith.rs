@@ -1,5 +1,4 @@
-//! The Number arithmetic and relation rows: `+ - * /` and their exact int32 forms, the relations
-//! (`< <= > >= == !=`) and the jumps that test a relation, nullishness or a boolean identity.
+//! Number arithmetic and exact int32 rows.
 
 use std::marker::PhantomData;
 use super::*;
@@ -11,17 +10,6 @@ const fn arithmetic_of(kind: u8) -> NumberArithmetic {
         SUB | SUB_NO_OVERFLOW | EXACT_SUB => NumberArithmetic::Subtract,
         MUL | EXACT_MUL => NumberArithmetic::Multiply,
         _ => NumberArithmetic::Divide,
-    }
-}
-
-pub(crate) const fn relation_of(kind: u8) -> NumberRelation {
-    match kind {
-        LT => NumberRelation::LessThan,
-        LE => NumberRelation::LessEqual,
-        GT => NumberRelation::GreaterThan,
-        GE => NumberRelation::GreaterEqual,
-        EQ => NumberRelation::Equal,
-        _ => NumberRelation::NotEqual,
     }
 }
 
@@ -78,60 +66,4 @@ pub(super) fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
     });
     let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Arithmetic_>).is_some();
     finish(frame, done)
-}
-
-/// A comparison row, which branches to the taken successor where the relation fails: the
-/// interpreter's `CompareJump` of a Number relation, over the domain the row's places prove.
-#[inline(always)]
-pub(super) fn compare_row<const K: u8, const DOUBLE: bool, const SPEC: bool>(
-    mut frame: Places,
-) -> Out {
-    let domain = if DOUBLE {
-        Domain::Float64
-    } else if SPEC {
-        Domain::Int32
-    } else if frame.prove_ints() {
-        Domain::Int32
-    } else {
-        Domain::Float64
-    };
-    compare_jump(
-        frame,
-        Comparison::Relation {
-            relation: relation_of(K),
-            domain,
-        },
-    )
-}
-
-/// `if (a & b)`: the staged bitwise test of the two operands' ToInt32 (`Comparison::Bitwise`).
-#[inline(always)]
-pub(super) fn bit_test_row(frame: Places) -> Out {
-    compare_jump(frame, Comparison::Bitwise(NumberBitwise::And))
-}
-
-/// `a == null` or `a == undefined` (`NEGATED`: `!=`), loosely: the tested operand's tag decides it, and the row reads
-/// no second operand.
-#[inline(always)]
-pub(super) fn nullish_row<const NEGATED: bool>(frame: Places) -> Out {
-    compare_jump(
-        frame,
-        Comparison::Nullish {
-            expected: crate::ValueType::Null,
-            strict: false,
-            negated: NEGATED,
-        },
-    )
-}
-
-/// `a === true` (`EXPECTED`) or `a === false`: the identity of the tested word.
-#[inline(always)]
-pub(super) fn boolean_row<const EXPECTED: bool>(frame: Places) -> Out {
-    compare_jump(
-        frame,
-        Comparison::Boolean {
-            expected: EXPECTED,
-            negated: false,
-        },
-    )
 }

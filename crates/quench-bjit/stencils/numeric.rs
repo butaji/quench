@@ -14,11 +14,11 @@ use crate::bytecode::Operand;
 use crate::codes::*;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
-    step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
+    step_back_edge_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,
 };
 use crate::staged::{
-    ArithFrame, ArithmeticMode, Comparison, Concrete, Domain, Frame, Int32, NegativeZero,
+    ArithFrame, ArithmeticMode, Concrete, Domain, Frame, Int32, NegativeZero,
     NumberOperation, NumberProof, Overflow, Step, TruthRule, numeric, op_kind,
 };
 use crate::typed_ir::Rep;
@@ -41,22 +41,6 @@ fn branched<V: crate::places::View>(decided: Step<u64, ()>, frame: Places<V>) ->
         Step::Control(()) => Out::Next(frame.s),
         _ => Out::Exit(frame.s),
     }
-}
-
-/// The staged `CompareJump` of `comparison` over the row's registers LEFT and RIGHT, negated: it branches to the taken
-/// successor where the comparison fails. Every jump row runs it, so each test is the staged step's own.
-#[inline(always)]
-fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
-    branched(
-        step_compare_jump_of::<op_kind::kind_types::CompareJump_, _, _>(
-            &mut Concrete::from_hole(0),
-            &mut frame,
-            comparison,
-            LEFT,
-            RIGHT,
-        ),
-        frame,
-    )
 }
 
 /// A move or a spill: the first operand into the destination, converted to its representation.
