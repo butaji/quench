@@ -76,6 +76,10 @@ impl<V: View> ArithFrame<Concrete> for Places<V> {
         _miss: (),
     ) -> Option<Int32<u64>> {
         let (register, ints) = (operand.register_index()?, self.ints);
+        if let Some(word) = self.view.tagged_override(register) {
+            let edge = crate::staged::FactEdge::at(crate::staged::EdgeEvent::Miss);
+            return Int32::guard(&mut stage(), word, (), &edge);
+        }
         by_place!(self, register, int_place(&self.s, ints))
     }
 
@@ -108,6 +112,17 @@ impl<V: View> ArithFrame<Concrete> for Places<V> {
     #[inline(always)]
     fn number_fact(&self) -> Rep {
         Rep::Float64
+    }
+
+    /// A view that keeps its Numbers tagged boxes an int result as the interpreter does.
+    #[inline(always)]
+    fn int_result(&mut self, stage: &mut Concrete, word: u64) -> u64 {
+        if V::TAGGED_NUMBERS { value::int_word(stage, word as u32 as u64) } else { word }
+    }
+
+    #[inline(always)]
+    fn tagged_number_fact(&self) -> Option<Rep> {
+        V::TAGGED_NUMBERS.then_some(Rep::Int32)
     }
 }
 

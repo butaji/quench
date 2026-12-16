@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use rustc_hash::FxHashMap;
 
@@ -63,7 +63,7 @@ impl<'a> TypeNames<'a> {
             names: &mut names,
             top: &top,
         };
-        shadowing.visit_program(program);
+        ast_visit::visit_program(&mut shadowing, program);
         names
     }
 
@@ -392,34 +392,50 @@ impl Shadowing<'_, '_> {
     }
 }
 
-impl<'a> Visit<'a> for Shadowing<'_, 'a> {
-    fn visit_ts_type_parameter(&mut self, parameter: &TSTypeParameter<'a>) {
+impl<'a> AstVisitor<'a> for Shadowing<'_, 'a> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::TSTypeParameter,
+            AstKind::TSTypeAliasDeclaration,
+            AstKind::TSInterfaceDeclaration,
+            AstKind::TSEnumDeclaration,
+            AstKind::Class,
+        ])
+    }
+
+    fn visit_ts_type_parameter(&mut self, parameter: &TSTypeParameter<'a>) -> WalkControl {
         self.names
             .names
             .insert(parameter.name.name.to_string(), Named::Unknown);
-        walk::walk_ts_type_parameter(self, parameter);
+        WalkControl::Continue
     }
 
-    fn visit_ts_type_alias_declaration(&mut self, declaration: &TSTypeAliasDeclaration<'a>) {
+    fn visit_ts_type_alias_declaration(
+        &mut self,
+        declaration: &TSTypeAliasDeclaration<'a>,
+    ) -> WalkControl {
         self.nested(declaration.id.name.as_str(), declaration.span.start);
-        walk::walk_ts_type_alias_declaration(self, declaration);
+        WalkControl::Continue
     }
 
-    fn visit_ts_interface_declaration(&mut self, declaration: &TSInterfaceDeclaration<'a>) {
+    fn visit_ts_interface_declaration(
+        &mut self,
+        declaration: &TSInterfaceDeclaration<'a>,
+    ) -> WalkControl {
         self.nested(declaration.id.name.as_str(), declaration.span.start);
-        walk::walk_ts_interface_declaration(self, declaration);
+        WalkControl::Continue
     }
 
-    fn visit_ts_enum_declaration(&mut self, declaration: &TSEnumDeclaration<'a>) {
+    fn visit_ts_enum_declaration(&mut self, declaration: &TSEnumDeclaration<'a>) -> WalkControl {
         self.nested(declaration.id.name.as_str(), declaration.span.start);
-        walk::walk_ts_enum_declaration(self, declaration);
+        WalkControl::Continue
     }
 
-    fn visit_class(&mut self, class: &Class<'a>) {
+    fn visit_class(&mut self, class: &Class<'a>) -> WalkControl {
         if let Some(id) = &class.id {
             self.nested(id.name.as_str(), class.span.start);
         }
-        walk::walk_class(self, class);
+        WalkControl::Continue
     }
 }
 

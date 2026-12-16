@@ -161,32 +161,39 @@ pub(super) struct ModuleParts {
 }
 
 pub(super) fn has_top_level_await(statements: &[Statement<'_>]) -> bool {
-    struct Finder(bool);
-    impl<'a> oxc_ast_visit::Visit<'a> for Finder {
-        fn visit_await_expression(&mut self, _: &AwaitExpression<'a>) {
-            self.0 = true;
+    struct AwaitFinder;
+    impl<'a> ast_visit::AstVisitor<'a> for AwaitFinder {
+        fn interests(&self) -> ast_visit::AstInterests {
+            ast_visit::AstInterests::visit(&[
+                ast_visit::AstKind::ForOfStatement,
+                ast_visit::AstKind::VariableDeclaration,
+            ])
+            .with_skip(ast_visit::AstMask::FUNCTIONS_AND_ARROWS)
+            .with_stop(ast_visit::AstMask::of(&[ast_visit::AstKind::AwaitExpression]))
         }
 
-        fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+        fn visit_for_of_statement(
+            &mut self,
+            statement: &ForOfStatement<'a>,
+        ) -> ast_visit::WalkControl {
             // `for await` suspends just like an explicit top-level await.
             // Include it in the async-module decision so the root compiler
             // context lowers its loop body with await support enabled.
-            self.0 |= statement.r#await;
-            oxc_ast_visit::walk::walk_for_of_statement(self, statement);
+            ast_visit::WalkControl::stop_if(statement.r#await)
         }
 
-        fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
-            self.0 |= declaration.kind == VariableDeclarationKind::AwaitUsing;
-            oxc_ast_visit::walk::walk_variable_declaration(self, declaration);
+        fn visit_variable_declaration(
+            &mut self,
+            declaration: &VariableDeclaration<'a>,
+        ) -> ast_visit::WalkControl {
+            ast_visit::WalkControl::stop_if(
+                declaration.kind == VariableDeclarationKind::AwaitUsing,
+            )
         }
-
-        stop_at_nested_scopes!(functions_and_arrows);
     }
-    let mut finder = Finder(false);
-    for statement in statements {
-        oxc_ast_visit::walk::walk_statement(&mut finder, statement);
-    }
-    finder.0
+    statements
+        .iter()
+        .any(|statement| ast_visit::visit_statement(&mut AwaitFinder, statement))
 }
 
 pub(super) fn static_module_bindings(

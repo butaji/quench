@@ -16,10 +16,12 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", "vector_own")
 
 
 def cases(stem, full=True):
+    if stem == "vector_own":
+        return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
     if stem == "nested":
         # Each fresh receiver contributes (n-i)+(n+i) on three calls.
         rounds = 18000 if full else 18
@@ -54,7 +56,7 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem == "nested":
+    if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
         # These controls allocate records. JS prints its result as a Number.
         allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
@@ -97,7 +99,7 @@ def short_source(work, stem, lang):
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
     text = source.read_text()
-    if stem == "nested":
+    if stem in ("nested", "vector_own"):
         text = text.replace("18000", "18")
     else:
         text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")
@@ -180,6 +182,26 @@ def verify_nested(q, work, images):
             checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
+def verify_vector_own(q, work, images):
+    """Vary the accumulator register, sign and own value independently of the timed source."""
+    if "lua" not in images:
+        return
+    source = (FIXTURES / "vector_own.lua").read_text()
+    for name, own, seed, padding in (("shift", 1, 0, "local pad = 2\n"), ("zero", 0, 31, ""),
+                                     ("positive", 7, 13, ""), ("negative", -3, 15, "")):
+        directory = work / f"vector-{name}"
+        directory.mkdir()
+        text = source.replace("first_idx = 1", f"first_idx = {own}")
+        text = text.replace("local total = 0", f"{padding}local total = {seed}")
+        (directory / "vector_own.lua").write_text(text)
+        image = directory / "vector"
+        seconds, reason = build(q, "vector_own", "lua", image, directory)
+        if seconds is None:
+            raise RuntimeError((image, reason))
+        for args, count in cases("vector_own"):
+            checked([image, *args], f"{seed + own * int(count)}\n")
+
+
 def verify(q, stem, images, work, full, modes):
     cpp = work / f"{stem}-short"
     if not full:
@@ -212,6 +234,8 @@ def verify(q, stem, images, work, full, modes):
         verify_xor_remainders(q, work, images)
     if stem == "nested":
         verify_nested(q, work, images)
+    if stem == "vector_own":
+        verify_vector_own(q, work, images)
     if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)
     return failures

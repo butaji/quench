@@ -66,28 +66,20 @@ impl super::LoopSite {
         true
     }
 
-    /// Stops entering native code once the entries cost more than the iterations they ran save.
-    /// The check is due only once the entries pass `settle_at`, the count the last check found the
-    /// spare covers: iterations only add, so until then every entry is repaid, and a run or decline
-    /// that cannot change the decision costs one compare.
+    /// Stops entering native code once its recent runs cost more than the iterations they ran save. The site is
+    /// weighed when its entries double (Lindy), past the prior's weight in entries (`prior_runs`), over the runs
+    /// since its last weighing: a loop whose runs stop paying (a value outgrew the region's representation, so
+    /// every run leaves at once) retires within a doubling, and a paying one costs a compare per run.
     fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
-        if entries <= tier.settle_at {
+        let (weighed, from) = tier.weighed;
+        if entries < self.tiers.loops.prior_runs.max(weighed.saturating_mul(2)) {
             return;
         }
-        // Past the prior's weight in entries, a site whose mean run does not repay its entry
-        // (`loop_model::trip_repays_entry`) leaves the loop to the interpreter.
-        if entries >= self.tiers.loops.prior_runs
-            && tier
-                .mean_trip()
-                .is_some_and(|trip| !loop_model::trip_repays_entry(self.tiers, self.span(), trip))
-        {
+        let trip = (tier.iterations() - from) / (entries - weighed);
+        tier.weighed = (entries, tier.iterations());
+        if !loop_model::trip_repays_entry(self.tiers, self.span(), trip) {
             self.entering.set(false);
-            return;
-        }
-        match loop_model::repaid_entries(self.tiers, self.span(), entries, tier.iterations()) {
-            Some(spare) => tier.settle_at = entries.saturating_add(spare),
-            None => self.entering.set(false),
         }
     }
 

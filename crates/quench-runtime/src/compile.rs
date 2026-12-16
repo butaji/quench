@@ -90,25 +90,7 @@ macro_rules! stop_at_nested_scopes {
     };
 }
 
-/// A boolean `Visit` finder `$name(bool)`: each listed node visit ORs its condition into the flag
-/// and walks its children only while the flag is still unset (the flag never clears, so the
-/// result is the same as stopping early).
-macro_rules! probe_visitor {
-    ($name:ident<$lt:lifetime> { $($visit:ident($($arg:ident: $ty:ty),+) => $walk:expr, $cond:expr;)* }) => {
-        struct $name(bool);
-        impl<$lt> oxc_ast_visit::Visit<$lt> for $name {
-            $(
-                fn $visit(&mut self, $($arg: $ty),+) {
-                    self.0 |= $cond;
-                    if !self.0 {
-                        $walk(self, $($arg),+);
-                    }
-                }
-            )*
-        }
-    };
-}
-
+pub(crate) mod ast_visit;
 mod dynamic_functions;
 pub use dynamic_functions::*;
 mod module_declarations;

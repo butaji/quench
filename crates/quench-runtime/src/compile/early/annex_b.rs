@@ -37,20 +37,24 @@ pub(in crate::compile) fn annex_b_function_names(
 ) -> Vec<(u32, String)> {
     #[derive(Default)]
     struct Names(Vec<(u32, String)>);
-    impl<'a> Visit<'a> for Names {
-        fn visit_function(&mut self, function: &Function<'a>, _: ScopeFlags) {
+    impl<'a> AstVisitor<'a> for Names {
+        fn interests(&self) -> AstInterests {
+            // Nested functions own their declarations, not this variable scope.
+            AstInterests::visit(&[AstKind::Function]).with_skip(AstMask::ARROWS_AND_CLASSES)
+        }
+
+        fn visit_function(&mut self, function: &Function<'a>, _: ScopeFlags) -> WalkControl {
             if function.r#type == oxc_ast::ast::FunctionType::FunctionDeclaration
                 && let Some(name) = annex_b_function_name(function)
             {
                 self.0.push((function.span.start, name.to_string()));
             }
-            // Nested functions own their declarations, not this variable scope.
+            WalkControl::Skip
         }
-        stop_at_nested_scopes!(arrows_and_classes);
     }
     let mut names = Names::default();
     for statement in statements {
-        names.visit_statement(statement);
+        ast_visit::visit_statement(&mut names, statement);
     }
     names.0
 }

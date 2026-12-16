@@ -216,31 +216,33 @@ fn full_xor_across_depths() {
 fn nested_payload_requires_exclusive_numeric_reads() {
     let js = include_str!("../../../quench-bench/primitives/cd/nested.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/nested.lua");
-    let check = |js: &str, lua: &str, scalar| {
+    let check = |js: &str, lua: &str, scalar, sum| {
         use quench_runtime::staged::abstract_stage::Abstract;
         let mut host = Abstract::default();
         host.close_host(vec!["console".to_string(), "process".to_string()]);
         let program = Engine::specialize_module(js, "nested.mjs").unwrap();
-        check_payload(host, &program, scalar);
+        check_payload(host, &program, scalar, sum);
         let host = quench_lua::stdlib::LuaHost::new("nested.lua", Vec::new());
         let program = quench_lua::compiler::compile_chunk(lua.as_bytes(), "nested.lua").unwrap();
-        check_payload(Abstract::bare_host(&host, "_G"), &program, scalar);
+        check_payload(Abstract::bare_host(&host, "_G"), &program, scalar, sum);
     };
-    check(js, lua, true);
+    check(js, lua, true, true);
     check(
         &js.replace("return a+b", "return a+a+b"),
         &lua.replace("return a+b", "return a+a+b"),
         true,
+        false,
     );
     check(
         &js.replace("return total", "return receiver"),
         &lua.replace("return total", "return receiver"),
         false,
+        false,
     );
     for write in ["receiver.limit=n+1", "receiver.other=n"] {
         let mutate =
             |text: &str| text.replace("receiver.limit=n", &format!("receiver.limit=n; {write}"));
-        check(&mutate(js), &mutate(lua), false);
+        check(&mutate(js), &mutate(lua), false, false);
     }
 }
 
@@ -248,6 +250,7 @@ fn check_payload(
     mut stage: quench_runtime::staged::abstract_stage::Abstract,
     program: &quench_runtime::ResidualProgram,
     scalar: bool,
+    sum: bool,
 ) {
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Effect, Slot},
@@ -261,6 +264,8 @@ fn check_payload(
         .iter()
         .flatten()
         .flat_map(|body| body.before.iter().flatten());
+    let composed = rows.clone().any(|row| matches!(row.effect, Some(Effect::Sum(_))));
+    assert_eq!(composed, sum);
     let kept = rows
         .clone()
         .any(|row| matches!(row.effect, Some(Effect::EmptyRecord(_))));
@@ -416,4 +421,19 @@ fn forwarded_arguments(js: &str) -> usize {
         }
     }
     forwarded
+}
+
+#[test]
+fn vector_own_field_shadows_default_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_own.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_own.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_own.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 18000), ("'run','alt'", 9, 9)];
+    let js_zero = js.replace("first_idx = 1", "first_idx = 0");
+    let lua_zero = lua.replace("first_idx = 1", "first_idx = 0");
+    let wasm_zero = wasm.replace("(i32.const 8) (i32.const 1)", "(i32.const 8) (i32.const 0)");
+    across_depths(|cap| {
+        check_reduction(cap, "vector_own", js, lua, wasm, &cases);
+        check_reduction(cap, "vector_zero", &js_zero, &lua_zero, &wasm_zero, &[("'run','alt'", 9, 0)]);
+    });
 }

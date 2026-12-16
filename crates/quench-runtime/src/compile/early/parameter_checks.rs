@@ -17,22 +17,35 @@ impl DirectEvalFinder {
     }
 }
 
-impl<'a> Visit<'a> for DirectEvalFinder {
-    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+impl<'a> AstVisitor<'a> for DirectEvalFinder {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::CallExpression,
+            AstKind::WithStatement,
+            AstKind::UnaryExpression,
+        ])
+        .with_skip(AstMask::FUNCTIONS_AND_ARROWS)
+    }
+
+    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) -> WalkControl {
         if is_direct_eval_call(call) {
             self.facts.eval = true;
             self.mark_dynamic();
+            WalkControl::Skip
         } else {
-            walk::walk_call_expression(self, call);
+            WalkControl::Continue
         }
     }
 
-    fn visit_with_statement(&mut self, statement: &oxc_ast::ast::WithStatement<'a>) {
+    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) -> WalkControl {
         self.mark_dynamic();
-        walk::walk_with_statement(self, statement);
+        WalkControl::Continue
     }
 
-    fn visit_unary_expression(&mut self, expression: &oxc_ast::ast::UnaryExpression<'a>) {
+    fn visit_unary_expression(
+        &mut self,
+        expression: &oxc_ast::ast::UnaryExpression<'a>,
+    ) -> WalkControl {
         if expression.operator == oxc_syntax::operator::UnaryOperator::Delete
             && matches!(
                 expression.argument.without_parentheses(),
@@ -41,10 +54,8 @@ impl<'a> Visit<'a> for DirectEvalFinder {
         {
             self.mark_dynamic();
         }
-        walk::walk_unary_expression(self, expression);
+        WalkControl::Continue
     }
-
-    stop_at_nested_scopes!(functions_and_arrows);
 }
 
 pub(super) struct ParameterEarlyErrors {

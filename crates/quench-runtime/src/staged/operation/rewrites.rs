@@ -104,9 +104,7 @@ impl<W, P> Operation<W, P> {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
             (Self::LoadConst { destination, .. }, Some(Effect::Input(crate::staged::abstract_host::Input::FixedArgument(index)))) => {
-                let mut constant = Constant::untyped(crate::Value::UNDEFINED);
-                constant.argument = Some(index);
-                Self::LoadConst { destination, constant }
+                Self::LoadConst { destination, constant: Constant::argument(index) }
             }
             (
                 Self::LoadConst { destination, .. }
@@ -134,6 +132,7 @@ impl<W, P> Operation<W, P> {
                 | Self::LoadEnvLocal { destination, .. } | Self::LoadLocalPlain { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
+            (Self::Call(CallOperation::Site(site)), Some(Effect::Sum(sum))) => Self::Number(sum.operation(site.result)),
             (op, effect) => op.control_effect(effect),
         }
     }

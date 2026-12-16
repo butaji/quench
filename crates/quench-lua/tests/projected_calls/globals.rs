@@ -259,3 +259,32 @@ fn publication_through_a_cached_table_preserves_only_definite_methods() {
         assert_eq!(matches!(effects(root).last(), Some(Effect::Direct(3))), direct);
     }
 }
+
+#[test]
+fn only_definite_own_numbers_shadow_an_index_redirect() {
+    use super::{Effect, effects};
+    for (initializer, write, folded) in [
+        ("17", "", true),
+        ("17", "v.first = 22", false),
+        ("17", "v[arg[1]] = 22", false),
+        ("17", "v.first = nil", false),
+        ("arg[1] and 17 or nil", "", false),
+        ("nil", "", false),
+    ] {
+        let input = format!(
+            "local parent = {{first = 89}}
+             local function new()
+                local obj = {{storage = nil, first = {initializer}, last = 1}}
+                return setmetatable(obj, {{__index = parent}})
+             end
+             local v = new()
+             {write}
+             print(v.first)"
+        );
+        let bodies = project(&input);
+        let entry = bodies[0].as_ref().unwrap();
+        let constant = effects(entry).any(|e| matches!(e,
+            Effect::Constant(value) if value.as_int() == Some(17)));
+        assert_eq!(constant, folded, "{input}");
+    }
+}

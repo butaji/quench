@@ -225,7 +225,8 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
             let Some(PrivateRead { site, atom, reg }) = PrivateRead::of(stage, row) else {
                 continue;
             };
-            if pair[1].register_a() == reg
+            if !stage.objects.links.contains_key(&site)
+                && pair[1].register_a() == reg
                 && !pair[0].returns_from_frame()
                 && source.dead_at(program, body.source, pc + pair.len(), reg)
             {
@@ -236,8 +237,8 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
     }
 }
 
-/// A plain own lookup on a private literal. Neither a prototype nor an
-/// escaped alias can redirect it to user code.
+/// A lookup on a private literal. Each consumer must rule out delegation
+/// before retiring the read.
 struct PrivateRead {
     site: crate::staged::abstract_stage::Site,
     atom: crate::bytecode::Atom,
@@ -252,11 +253,12 @@ impl PrivateRead {
         };
         let site = super::views::single(stage, base)?;
         stage.private_literal(site)?;
-        (!stage.objects.links.contains_key(&site)).then_some(Self { site, atom, reg })
+        stage.data_field(site, atom).then_some(Self { site, atom, reg })
     }
 
     /// Only a definite initializer whose value agrees across every instance
-    /// can replace the read. A later store, including an unknown key, revokes it.
+    /// can replace the read. An exact number is never nil, so the own
+    /// value shadows an index redirect. Even an unknown-key write revokes it.
     fn initializer(&self, stage: &Abstract) -> Option<crate::Value> {
         let key = (self.site, self.atom);
         if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
@@ -313,7 +315,7 @@ fn scalar_effect(effect: Effect) -> bool {
 fn scalar_read_effect(effect: Effect) -> bool {
     match effect {
         Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_)
-        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Align(_) | Effect::Trips(_)
+        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Sum(_) | Effect::Align(_) | Effect::Trips(_)
         | Effect::NumberOr { .. } | Effect::Recognize { .. } | Effect::Predicate(_) | Effect::Branch(_)
         | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_) | Effect::Math { .. }
         | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_) | Effect::Environment { .. }

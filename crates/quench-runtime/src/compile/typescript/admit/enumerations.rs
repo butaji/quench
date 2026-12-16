@@ -95,12 +95,15 @@ impl<'a> Admit<'a, '_> {
                 Some(value) => Member::Constant(value),
                 None => {
                     let mut expression = initializer.take_in(&self.allocator);
-                    Qualify {
+                    let mut qualify = Qualify {
                         allocator: self.allocator,
                         enum_name,
                         names,
-                    }
-                    .visit_expression(&mut expression);
+                    };
+                    crate::compile::ast_visit::mut_visit::visit_expression(
+                        &mut qualify,
+                        &mut expression,
+                    );
                     values.push(expression);
                     Member::Computed(Computed::Initializer(values.len() - 1))
                 }
@@ -164,8 +167,12 @@ struct Qualify<'s, 'a> {
     names: &'s [String],
 }
 
-impl<'a> VisitMut<'a> for Qualify<'_, 'a> {
-    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
+impl<'a> mut_visit::AstMutVisitor<'a> for Qualify<'_, 'a> {
+    fn mask(&self) -> mut_visit::MutMask {
+        mut_visit::MutMask::of(&[mut_visit::MutKind::Expression])
+    }
+
+    fn visit_expression(&mut self, expression: &mut Expression<'a>) -> WalkControl {
         if let Expression::Identifier(identifier) = expression
             && self
                 .names
@@ -178,8 +185,8 @@ impl<'a> VisitMut<'a> for Qualify<'_, 'a> {
                 self.enum_name,
                 identifier.name.as_str(),
             );
-            return;
+            return WalkControl::Skip;
         }
-        walk_mut::walk_expression(self, expression);
+        WalkControl::Continue
     }
 }

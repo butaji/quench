@@ -22,10 +22,8 @@ pub(in crate::compile) fn reaches_scopes_by_name(
     let mut reach = ReachByName {
         source: program.source_text,
         bounded,
-        found: false,
     };
-    oxc_ast_visit::Visit::visit_program(&mut reach, program);
-    reach.found
+    crate::compile::ast_visit::visit_program(&mut reach, program)
 }
 
 /// Whether `text` holds either word a reach by name needs.
@@ -37,7 +35,6 @@ fn names_scope_words(text: &str) -> bool {
 struct ReachByName<'s, 'b> {
     source: &'s str,
     bounded: &'b dyn Fn(u32) -> bool,
-    found: bool,
 }
 
 impl ReachByName<'_, '_> {
@@ -52,60 +49,61 @@ impl ReachByName<'_, '_> {
     }
 }
 
-impl<'a> oxc_ast_visit::Visit<'a> for ReachByName<'_, '_> {
-    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) {
-        self.found = true;
+impl<'a> crate::compile::ast_visit::AstVisitor<'a> for ReachByName<'_, '_> {
+    fn interests(&self) -> crate::compile::ast_visit::AstInterests {
+        use crate::compile::ast_visit::{AstInterests, AstKind, AstMask};
+        AstInterests::visit(&[
+            AstKind::IdentifierReference,
+            AstKind::Function,
+            AstKind::ArrowFunctionExpression,
+        ])
+        .with_stop(AstMask::of(&[AstKind::WithStatement]))
     }
 
-    fn visit_identifier_reference(&mut self, reference: &oxc_ast::ast::IdentifierReference<'a>) {
-        if reference.name.as_str() == "eval" {
-            self.found = true;
-        }
+    fn visit_identifier_reference(
+        &mut self,
+        reference: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> crate::compile::ast_visit::WalkControl {
+        crate::compile::ast_visit::WalkControl::stop_if(reference.name.as_str() == "eval")
     }
 
     fn visit_function(
         &mut self,
         function: &oxc_ast::ast::Function<'a>,
-        flags: oxc_syntax::scope::ScopeFlags,
-    ) {
-        if self.found {
-            return;
-        }
+        _: oxc_syntax::scope::ScopeFlags,
+    ) -> crate::compile::ast_visit::WalkControl {
+        use crate::compile::ast_visit::{WalkControl, visit_formal_parameters};
         match function.body.as_deref() {
             Some(body) if body.statements.is_empty() => {
-                if self.released_reaches(function.span.start, body.span) {
-                    self.found = true;
+                if self.released_reaches(function.span.start, body.span)
+                    || visit_formal_parameters(self, &function.params)
+                {
+                    WalkControl::Stop
                 } else {
-                    oxc_ast_visit::walk::walk_formal_parameters(self, &function.params);
+                    WalkControl::Skip
                 }
             }
-            _ => oxc_ast_visit::walk::walk_function(self, function, flags),
+            _ => WalkControl::Continue,
         }
     }
 
     fn visit_arrow_function_expression(
         &mut self,
         arrow: &oxc_ast::ast::ArrowFunctionExpression<'a>,
-    ) {
-        if self.found {
-            return;
-        }
+    ) -> crate::compile::ast_visit::WalkControl {
+        use crate::compile::ast_visit::{WalkControl, visit_formal_parameters};
         if let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &arrow.body
             && body.statements.is_empty()
         {
-            if self.released_reaches(arrow.span.start, body.span) {
-                self.found = true;
+            if self.released_reaches(arrow.span.start, body.span)
+                || visit_formal_parameters(self, &arrow.params)
+            {
+                WalkControl::Stop
             } else {
-                oxc_ast_visit::walk::walk_formal_parameters(self, &arrow.params);
+                WalkControl::Skip
             }
         } else {
-            oxc_ast_visit::walk::walk_arrow_function_expression(self, arrow);
-        }
-    }
-
-    fn visit_statement(&mut self, statement: &oxc_ast::ast::Statement<'a>) {
-        if !self.found {
-            oxc_ast_visit::walk::walk_statement(self, statement);
+            WalkControl::Continue
         }
     }
 }
