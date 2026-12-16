@@ -63,21 +63,35 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, solution: &mut S
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        for (pc, pair) in source.code.windows(READ_PAIR).enumerate() {
-            if pair[0].op() != Op::GetField || pair[1].op() != Op::GetField { continue }
-            let Some(parent) = literal(stage, body, pc) else { continue };
+        let mut reaching = super::Reaching::default();
+        for (pc, &ins) in source.code.iter().enumerate() {
+            if body.leaders.contains(pc) { reaching = super::Reaching::default(); }
+            let Some(row) = body.before[pc].as_ref() else {
+                reaching = super::Reaching::default();
+                continue;
+            };
+            let stored = reaching.step(stage, pc, ins, row);
+            if ins.op() != Op::GetField { continue }
+            let Some((parent, write)) = origin(stage, body, pc, stored.map(|(s, _)| s)) else { continue };
             let at = (index, pc);
             let readers = &mut solution.readers;
-            if consume(stage, readers, (program, source), body, at, parent.cell).is_some() {
-                body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
-                readers.retire_read(parent.site, parent.atom, at);
+            if consume(stage, readers, (program, source), body, at, parent.cell).is_none() { continue }
+            body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+            readers.retire_read(parent.site, parent.atom, at);
+            if let Some(write) = write && readers.observers(parent.site, parent.atom).next().is_none() {
+                body.before[write].as_mut().unwrap().effect = Some(Effect::Virtual);
             }
         }
     }
 }
 
-fn literal(stage: &Abstract, body: &Solved, pc: usize) -> Option<Own> {
+fn origin(
+    stage: &Abstract, body: &Solved, pc: usize, store: Option<super::reaching::Store>,
+) -> Option<(Own, Option<usize>)> {
+    if let Some(s) = store {
+        return Some((Own { site: s.site, atom: s.atom, cell: s.child }, Some(s.pc)));
+    }
     let parent = Own::read(stage, body.before[pc].as_ref()?)?;
     stage.private_literal(parent.site)?;
-    (!stage.objects.modified.contains(parent.site as usize)).then_some(parent)
+    (!stage.objects.modified.contains(parent.site as usize)).then_some((parent, None))
 }

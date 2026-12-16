@@ -546,3 +546,28 @@ fn guarded_counted_sum_includes_skipped_steps() {
         assert_eq!(output, bounded, "{source}");
     }
 }
+
+#[test]
+fn assignment_keeps_observable_builders_and_aliases() {
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_assign.lua");
+    for (needle, replacement, retained, expected) in [
+        ("alloc_array(10)", "alloc_array(20)", false, Some(20)),
+        ("t.n = n", "print(n) t.n = n", true, None),
+        ("t.n = n", "error(n) t.n = n", true, None),
+        ("__index = Vector", "__index = Vector, __newindex = function(t,k,v) print(17) end", true, None),
+        ("total = total", "local alias = v alias.storage = nil total = total", true, None),
+        ("total = total", "local alias = v alias.storage = {n=11} total = total", true, None),
+        ("total = total", "v = {storage = {n=5}} total = total", true, Some(5)),
+        ("total = total", "print(v.storage == v) total = total", true, None),
+        ("total = total", "v.storage.n = 7 total = total", true, None),
+    ] {
+        let source = lua.replace(needle, replacement);
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = effects(root).any(|e| matches!(e, Effect::Direct(_)));
+        assert_eq!(direct, retained, "{source}");
+        let folded = |value| effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(value)));
+        if let Some(value) = expected { assert!(folded(value), "{source}"); }
+        if needle == "total = total" { assert!(!folded(10), "{source}"); }
+    }
+}

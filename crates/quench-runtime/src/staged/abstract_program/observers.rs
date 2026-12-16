@@ -159,6 +159,7 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
 /// The only identity that leaves this straight-line call is its fresh result.
 /// The caller must separately prove that the result has no remaining uses.
 enum PrivateResult {
+    Builder,
     Literal(Site),
     Constructed(receivers::Initializer),
 }
@@ -251,7 +252,7 @@ pub(super) fn discard_private(
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        for pc in 0..source.code.len().saturating_sub(1) {
+        for pc in (0..source.code.len().saturating_sub(1)).rev() {
             let Some(Effect::Direct(target)) = body.before[pc].as_ref().and_then(|r| r.effect)
             else { continue };
             let Some(result) = &results[target as usize] else { continue };
@@ -270,13 +271,19 @@ impl PrivateResult {
         stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solved: &[Option<Solved>],
     ) -> Vec<Option<Self>> {
         let quiet = quiet::Quiet::new(stage, program, context, solved);
-        solved.iter().map(|body| Self::prove(stage, program, context, body.as_ref()?, &quiet)).collect()
+        solved.iter().enumerate().map(|(id, body)| {
+            if quiet.builds(id) { return Some(Self::Builder) }
+            Self::prove(stage, program, context, body.as_ref()?, &quiet)
+        }).collect()
     }
 
     fn retire(
         &self, stage: &Abstract, readers: &mut Readers, (program, source): (&ResidualProgram, &Body<'_>), body: &mut Solved,
         (index, pc): (usize, usize),
     ) -> Option<()> {
+        if self.discard_store_input(stage, program, source, body, pc).is_some() {
+            return Some(());
+        }
         let reg = self.unused(stage, program, source, body, pc, &source.code[pc..])?;
         if let Self::Constructed(receiver) = self {
             let read = body.before[pc + 1].as_ref()?;
@@ -305,6 +312,7 @@ impl PrivateResult {
         let result = pair[0].defined_register()?;
         let read = body.before[pc + 1].as_ref()?;
         let eligible = match self {
+            Self::Builder => false,
             Self::Literal(site) => plain_call(pair[0]) && matches!(read.effect, Some(Effect::Constant(_) | Effect::Virtual))
                 && views::single(stage, read.slots[result.index()]) == Some(*site),
             Self::Constructed(_) => pair[0].op() == Op::Construct
@@ -313,4 +321,50 @@ impl PrivateResult {
         };
         (eligible && source.dead_at(program, body.source, pc + CALL_AND_READ, result)).then_some(result)
     }
+}
+
+impl PrivateResult {
+    /// Walk backwards over producers, so a retired store can release both
+    /// its value and receiver. No live use may observe either identity.
+    fn discard_store_input(
+        &self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved, pc: usize,
+    ) -> Option<()> {
+        let call = source.code[pc];
+        if call.returns_from_frame() { return None }
+        match self {
+            Self::Constructed(receiver) if call.op() == Op::Construct && receiver.owns(stage, body.source, pc) => {}
+            Self::Builder | Self::Literal(_) if plain_call(call) => {}
+            _ => return None,
+        }
+        let reg = call.defined_register()?;
+        let end = last_virtual_use(program, source, body, pc, reg)?;
+        body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+        for row in body.before[pc + 1..=end].iter_mut().flatten() {
+            row.slots[reg.index()] = Slot::UNSET;
+        }
+        Some(())
+    }
+}
+
+#[cold]
+fn last_virtual_use(
+    program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize, reg: Register,
+) -> Option<usize> {
+    let mut stored = false;
+    for at in pc + 1..source.code.len() {
+        let ins = source.code[at];
+        if body.leaders.contains(at) || ins.returns_from_frame() { return None }
+        let row = body.before[at].as_ref()?;
+        match (ins.op(), row.effect) {
+            (Op::SetField | Op::SetFieldStrict, Some(Effect::Virtual)) =>
+                stored |= [ins.register_a(), ins.register_b()].contains(&reg),
+            (_, Some(Effect::Virtual)) => {}
+            (Op::LoadConst, None) | (Op::LoadEnvLocal | Op::LoadCapture,
+                Some(Effect::Environment { write: false, .. })) => {}
+            _ => return None,
+        }
+        if ins.written_registers().any(|r| r == reg) { return None }
+        if stored && source.dead_at(program, body.source, at + 1, reg) { return Some(at) }
+    }
+    None
 }

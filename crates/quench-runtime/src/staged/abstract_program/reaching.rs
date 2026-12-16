@@ -1,0 +1,85 @@
+//! A store establishes a fact about one receiver instance, not every
+//! instance of its allocation site. Keep it only along a straight-line
+//! path through rows known to preserve that receiver and its field.
+use super::{Abstract, Atom, Effect, Slot, views};
+use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
+use crate::staged::abstract_frame::{Access, Snapshot};
+use crate::staged::abstract_host::HostObject;
+use crate::staged::abstract_keys::ANY_KEY;
+use crate::staged::abstract_objects::Position;
+use crate::staged::abstract_stage::Site;
+
+#[derive(Default)]
+pub(in crate::staged) struct Reaching(Option<Store>);
+
+pub(in crate::staged) struct Store {
+    pub(super) pc: usize,
+    pub(super) site: Site,
+    pub(super) atom: Atom,
+    receiver: Register,
+    pub(in crate::staged) child: Slot,
+}
+
+impl Store {
+    fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        if !matches!(ins.op(), Op::SetField | Op::SetFieldStrict) || ins.returns_from_frame() {
+            return None;
+        }
+        let Effect::Field { base, atom, access: Access::Store(source) } = row.effect? else { return None };
+        let child = *row.slots.get(source.index())?;
+        views::single(stage, child)?;
+        let receiver = ins.register_b();
+        let site = views::single(stage, base)?;
+        Self::private_field(stage, site, atom)?;
+        Some(Self { pc, site, atom, receiver, child })
+    }
+
+    fn private_field(stage: &Abstract, site: Site, atom: Atom) -> Option<()> {
+        if !stage.closed() || stage.escaped() || !stage.data_field(site, atom)
+            || stage.objects.cells.contains_key(&(site, ANY_KEY))
+            || stage.objects.released.contains(site as usize) { return None }
+        if !stage.typed_table(site) {
+            let Position::Construction(..) = stage.sites[site as usize].0 else { return None };
+            let link = *stage.objects.links.get(&site)?;
+            if !stage.private_prototype(link, views::single(stage, link)?) { return None }
+        }
+        Some(())
+    }
+
+    fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let FieldLookup::Atom { base: field, .. } = ins.field_lookup()? else { return None };
+        (ins.op() == Op::GetField && field.register_index()? == self.receiver && atom == self.atom
+            && views::single(stage, base)? == self.site).then_some(dst)
+    }
+
+    #[cold]
+    fn preserved(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> bool {
+        if ins.written_registers().any(|r| r == self.receiver) { return false }
+        match (ins.op(), row.effect) {
+            (Op::LoadConst | Op::Move, None)
+            | (Op::LoadEnvLocal | Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
+            (Op::GetField, Some(Effect::Field { base, access: Access::Read(..), .. })) =>
+                matches!(stage.host_value(base), Some(HostObject::Globals)),
+            _ => false,
+        }
+    }
+}
+
+impl Reaching {
+    pub(in crate::staged) fn step(
+        &mut self, stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot,
+    ) -> Option<(Store, Register)> {
+        if let Some(store) = self.0.take() {
+            if let Some(dst) = store.matches(stage, ins, row) {
+                return Some((store, dst));
+            }
+            if store.preserved(stage, ins, row) {
+                self.0 = Some(store);
+                return None;
+            }
+        }
+        self.0 = Store::prove(stage, pc, ins, row);
+        None
+    }
+}

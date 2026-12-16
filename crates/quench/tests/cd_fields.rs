@@ -546,3 +546,46 @@ fn nullish_equality_preserves_kinds_and_negation() {
         assert_eq!(branches.collect::<Vec<_>>(), [!equal], "{js}");
     }
 }
+
+#[test]
+fn assigned_capacity_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_assign.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_assign.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_assign.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 180000), ("'run','alt'", 9, 90)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_assign", js, lua, wasm, &cases);
+        let js = js.replace("(10)", "(20)");
+        let lua = lua.replace("(10)", "(20)");
+        let wasm = wasm.replace("(i32.const 10)", "(i32.const 20)");
+        check_reduction(cap, "capacity", &js, &lua, &wasm, &[("'run','alt'", 9, 180)]);
+    });
+}
+
+#[test]
+fn assignment_requires_a_private_store_and_quiet_producers() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_assign.js");
+    for (needle, replacement, retained, expected) in [
+        ("allocArray(10)", "allocArray(20)", false, Some(20)),
+        ("return {n};", "console.log(n); return {n};", true, None),
+        ("return {n};", "throw n;", true, None),
+        ("total +=", "let alias = v; alias.storage = undefined; total +=", true, None),
+        ("total +=", "let alias = v; alias.storage = {n:11}; total +=", true, Some(11)),
+        ("total +=", "console.log(v.storage === v); total +=", true, None),
+        ("total +=", "v.storage.n = 7; total +=", true, None),
+        ("const n =", "Object.defineProperty(Vector.prototype, 'storage', {set(x){console.log(x)}}); const n =", true, None),
+    ] {
+        let source = js.replace(needle, replacement);
+        let program = Engine::specialize_module(&source, "assignment.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let direct = root.before.iter().flatten().any(|r| matches!(r.effect, Some(Effect::Direct(_))));
+        assert_eq!(direct, retained, "{source}");
+        let folded = |value| root.before.iter().flatten()
+            .any(|r| matches!(r.effect, Some(Effect::Constant(n)) if n.as_int() == Some(value)));
+        if let Some(value) = expected { assert!(folded(value), "{source}"); }
+        if needle == "total +=" { assert!(!folded(10), "{source}"); }
+    }
+}
