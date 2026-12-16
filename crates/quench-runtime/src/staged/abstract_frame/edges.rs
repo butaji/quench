@@ -64,7 +64,7 @@ fn register_of(operand: Operand) -> Option<Register> {
 impl AbstractFrame {
     /// Narrows binary64 `register` to the Numbers `reals` (an edge's bound).
     pub fn bound(&mut self, register: Register, reals: Reals) {
-        if let Some(slot) = self.slots.get_mut(register.index()) {
+        self.slots.refine(register, |slot| {
             let narrowed = AbstractValue::number(reals);
             slot.value = match narrowed.word.as_constant() {
                 Some(_) => narrowed,
@@ -73,7 +73,7 @@ impl AbstractFrame {
                     ..slot.value
                 },
             };
-        }
+        });
     }
 
     /// Records that the running row read `operand` as the Number word `word`.
