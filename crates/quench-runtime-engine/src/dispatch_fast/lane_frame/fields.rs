@@ -66,6 +66,13 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
     }
     #[inline(always)]
     fn boolean_field(self, field: quench_runtime::bytecode::InstructionField) -> Option<bool> {
+        if const { Self::OPCODE.is_truthiness_jump() } && field == quench_runtime::bytecode::InstructionField::B {
+            match FLAG {
+                FLAG_SET => return Some(true),
+                FLAG_CLEAR => return Some(false),
+                _ => {}
+            }
+        }
         self.wide().boolean_field(field)
     }
     #[inline(always)]
@@ -84,7 +91,8 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
 /// `generated_row`'s `FLAG`: a row whose immediate is a boolean flag (`ImmediateRole::BooleanFlag`) reads it
 /// from the record until its first run, which requickens the record to the instantiation of its flag
 /// (`FLAG_CLEAR`, `FLAG_SET`), so the flag is a static operand the row folds (an increment and a
-/// decrement are two handlers of one row). For any other row, `FLAG_SET` states a fact the view
+/// decrement are two handlers of one row). Truth jumps bind field B the same way, leaving the
+/// jump immediate intact. For other generated rows, `FLAG_SET` states a fact the view
 /// proved of the record's immediate: its high half is zero (`row_near`).
 pub(crate) const FLAG_UNREAD: u8 = 0;
 pub(crate) const FLAG_CLEAR: u8 = 1;
@@ -255,7 +263,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
             (true, _) => self.0.imm().min(1),
             // The view proved the immediate's high half zero (`row_near`): a capture of the running
             // function's own scope, whose depth then folds.
-            (false, FLAG_SET) => self.0.imm() & u32::from(u16::MAX),
+            (false, FLAG_SET) if !Self::OPCODE.is_truthiness_jump() => self.0.imm() & u32::from(u16::MAX),
             // A lane call's result marks are no eval flags: the decode reads the window alone.
             (false, _) if Self::CALL_MARKS => {
                 self.0.imm()

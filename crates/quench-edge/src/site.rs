@@ -24,8 +24,9 @@ impl ArgFactBits {
     pub const NONE: Self = Self { numbers: 0, int32s: 0 };
 
     /// The kinds the argument `words` hold, word `k` at position `k`. Positions past `ARG_SLOTS` are not observed.
-    pub fn of_words(words: &[u64]) -> Self {
-        words.iter().take(ARG_SLOTS).enumerate().fold(Self::NONE, |bits, (k, &word)| {
+    pub fn of_words<W: core::borrow::Borrow<u64>>(words: impl IntoIterator<Item = W>) -> Self {
+        words.into_iter().take(ARG_SLOTS).enumerate().fold(Self::NONE, |bits, (k, word)| {
+            let word = *word.borrow();
             let at = 1 << k;
             let int32 = Value::<Int32>::prove(Value::from_raw(word)).is_some();
             let number = int32 || Value::<Number>::prove(Value::from_raw(word)).is_some();
@@ -203,4 +204,23 @@ impl SiteFact {
 const fn args_from_payload(payload: u32) -> ArgFactBits {
     let slots = ARG_SLOTS as u32;
     ArgFactBits { numbers: payload & ((1 << slots) - 1), int32s: payload >> slots }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding::{TAG_NULL, int_bits};
+
+    #[test]
+    fn argument_facts_read_only_the_represented_prefix() {
+        let mut words = [TAG_NULL; ARG_SLOTS];
+        words[0] = 0.5f64.to_bits();
+        words[ARG_SLOTS - 1] = int_bits(-1);
+        let last = 1 << (ARG_SLOTS - 1);
+        let expected = ArgFactBits { numbers: 1 | last, int32s: last };
+        assert_eq!(ArgFactBits::of_words(&words[..0]), ArgFactBits::NONE);
+        assert_eq!(ArgFactBits::of_words(&words[..]), expected);
+        let extra = core::iter::from_fn(|| panic!("read past the argument fact mask"));
+        assert_eq!(ArgFactBits::of_words(words.into_iter().chain(extra)), expected);
+    }
 }

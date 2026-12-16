@@ -1,6 +1,7 @@
 //! Project only the requested opcode and summary. Each cell holds the
-//! result for the lifetime of the immutable row catalog. Inlining the two
-//! entry points lets an effects-only build omit the cost interpreter.
+//! result for the lifetime of the immutable row catalog. Inline the lookup,
+//! but keep the effects interpreter in its defining crate. The separate cost
+//! projection is only instantiated by builds that request it.
 
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::AbstractValue;
@@ -33,7 +34,14 @@ impl<S: Summary> Summaries<S> {
 #[inline]
 pub fn effects_of_op(op: Op) -> Effects {
     static EFFECTS: Summaries<Effects> = Summaries::empty();
-    EFFECTS.get(op, |op| match op {
+    EFFECTS.get(op, project_effects)
+}
+
+/// A miss runs the whole staged dispatch. Letting an inline closure instantiate
+/// it in every consuming crate duplicates the interpreter even with one cache.
+#[inline(never)]
+fn project_effects(op: Op) -> Effects {
+    match op {
         Op::Wide => Effects::PURE,
         Op::WasmMemoryGrow => HEAP_READ.union(HEAP_WRITE).union(Effects::ALLOCATES),
         Op::WasmUnreachable => Effects::MAY_THROW
@@ -41,7 +49,7 @@ pub fn effects_of_op(op: Op) -> Effects {
             .union(Effects::ALLOCATES),
         Op::WasmSegmentDrop => HEAP_WRITE.union(Effects::ALLOCATES),
         _ => summarize(op),
-    })
+    }
 }
 
 /// The calibrated cost of one execution of this opcode's row.
