@@ -11,13 +11,45 @@ pub(super) type DecodeFn<const OP: u16, const FLAG: u8> =
 pub(super) type StepRowFn<const ACC: u8> =
     fn(&mut Concrete<Arenas>, &mut LaneFrame<ACC>, Operation<u64, ()>) -> Step<u64, LaneControl>;
 
+#[cfg(quench_unoptimized)]
+mod unopt {
+    use super::*;
+
+    macro_rules! unopt_wide_decoders {
+        ($($name:ident => $method:ident),+ $(,)?) => {$(
+            #[inline(never)]
+            pub(super) fn $name(
+                wide: quench_runtime::bytecode::WideInstruction,
+            ) -> Option<Operation<u64, ()>> {
+                Operation::$method(wide)
+            }
+        )+};
+    }
+
+    unopt_wide_decoders! {
+        decode_local => decode_local,
+        decode_value => decode_value,
+        decode_generic => decode_generic,
+        decode_wasm_int => decode_wasm_int,
+        decode_wasm_jump => decode_wasm_jump,
+        decode_names => decode_names,
+        decode_element => decode_element,
+        decode_wasm_float => decode_wasm_float,
+        decode_property => decode_property,
+        decode_lane => decode_lane,
+    }
+}
+
 macro_rules! wide_decoders {
     ($($name:ident => $method:ident),+ $(,)?) => {$(
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         fn $name<const OP: u16, const FLAG: u8>(
             fields: LaneFields<'_, OP, FLAG>,
         ) -> Option<Operation<u64, ()>> {
-            Operation::$method(fields.wide())
+            #[cfg(quench_unoptimized)]
+            { unopt::$name(fields.wide()) }
+            #[cfg(not(quench_unoptimized))]
+            { Operation::$method(fields.wide()) }
         }
     )+};
 }

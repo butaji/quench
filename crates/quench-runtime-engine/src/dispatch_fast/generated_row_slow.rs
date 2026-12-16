@@ -80,13 +80,13 @@ fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(
 miss_projection! { @view
     /// The private and general reads of a field row, out of line: a private read's brand check throws,
     /// and a general read may run a getter, so neither runs in the row (`generated_row`). Its record's
-    /// address is the one the row named; its miss is the row's property miss (`property_miss_of`).
+    /// address is the one the row named; its miss is the row's property miss (`property_miss_dispatch`).
     #[cold]
     #[inline(never)]
     pub(crate) fn field_read_slow_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view)
         chain [
             let Some(resumed) = field_read_slow_step::<OP, ACC, FLAG>(r, ip, i, view),
-                else sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)).dispatch());
+                else sibling!(property_miss_dispatch::<OP, ACC, FLAG>(i));
             resume resumed
         ]
 }
