@@ -7,7 +7,7 @@
 # be an opcode of the runtime's table (`quench-runtime/src/bytecode/opcode_rows.rs`).
 #
 # `pattern | record | feeds | first places | second places | evidence`: the miner's pattern text (`Pattern::render`),
-# the `FUSED_ROWS` record the pattern instantiates (`Row;Row`, a pair of `quench-runtime/src/staged/fused_rows.rs`,
+# the `FUSED_ROWS` record the pattern instantiates (`Row;Row`, a pair of `quench-runtime/src/staged/fused_pairs.rs`,
 # whose rows are the labels' instance rows in order), the operands the first row's result may feed (`A`, `B`, or
 # `A,B`), the place sets of the two rows (names of `supernode_rules.rs`: VALUE_FIRST, INDEX_FIRST, VALUE_SECOND,
 # BRANCH_SECOND), and the evidence of the entry.

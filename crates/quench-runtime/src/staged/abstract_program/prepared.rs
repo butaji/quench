@@ -34,6 +34,7 @@ impl Body<'_> {
     /// A guard literal is a candidate widening threshold, never an
     /// assumption. A transfer that crosses it moves to the next one.
     pub(super) fn thresholds(&self, stage: &mut Abstract, context: DecodeContext<'_>) {
+        let mut dynamic = false;
         for block in &self.blocks.ranges {
             let Some(&test) = self.code[block.clone()].last() else {
                 continue;
@@ -41,11 +42,31 @@ impl Body<'_> {
             if let Some(Operation::CompareJump { left, right, .. }) =
                 Operation::<AbstractValue, ()>::decode_projected(test, context, (|| (), ()), false)
             {
+                dynamic |= left.register_index().is_some() && right.register_index().is_some();
                 for operand in [left, right] {
                     if let Some(value) = self.constants.integer(operand) {
                         stage.thresholds.insert(i64::from(value));
                     }
                 }
+            }
+        }
+        if dynamic {
+            self.loaded_thresholds(stage, context);
+        }
+    }
+
+    /// A comparison against a register can select different literal bounds
+    /// along different paths. Only code literals provide cuts, so even a
+    /// moving bound in a recursive call cannot grow the cut set indefinitely.
+    #[cold]
+    fn loaded_thresholds(&self, stage: &mut Abstract, context: DecodeContext<'_>) {
+        use crate::staged::meaning_facts::loaded_constant_index;
+        for &ins in self.code.iter() {
+            if let Some(index) = loaded_constant_index(ins)
+                && let Some(value) = context.constant(index).and_then(|c| c.immediate())
+                && let Some(integer) = value.as_int()
+            {
+                stage.thresholds.insert(i64::from(integer));
             }
         }
     }

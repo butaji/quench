@@ -12,7 +12,7 @@ impl Dataflow for Flow<'_> {
         &self.edges
     }
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
-        (block == 0).then(|| self.entry.clone())
+        (block == 0).then(|| self.entry.successor())
     }
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
         into.join(&mut self.stage.borrow_mut(), incoming)
@@ -40,7 +40,7 @@ impl Dataflow for Flow<'_> {
         frame
     }
     fn transfer_edge_at(&self, _block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
-        self.sent[index].clone()
+        self.sent[index].successor()
     }
 }
 
@@ -66,4 +66,13 @@ pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
         frame.bound(register, reals);
     }
     frame
+}
+
+
+impl AbstractFrame {
+    /// Widening counts growth at the destination join. A caller's entry
+    /// count and a preceding loop's visits are not facts about this join.
+    fn successor(&self) -> Self {
+        Self { rounds: 0, ..self.clone() }
+    }
 }
