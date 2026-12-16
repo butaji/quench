@@ -32,6 +32,15 @@ impl LaneView {
         declined
     }
 
+    /// A leaf form keeps the view from ever claiming a body: the body is declined, once, so it reads as no
+    /// longer warming.
+    pub(crate) fn decline_leaf_body(&self) {
+        if !self.tier().history.get().declined {
+            crate::dispatch_fast::lane_body_stats::decline("leaf form");
+            self.declined_compile();
+        }
+    }
+
     /// The body epoch: how many state changes of the view's body it has made (`specialize_lane_body`).
     pub(crate) fn body_epoch(&self) -> u32 {
         self.tier().body_epoch.get()

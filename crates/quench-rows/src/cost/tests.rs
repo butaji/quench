@@ -151,3 +151,16 @@ fn entry_cost_is_subtracted_before_narrowing() {
     assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::MAX, Ir::MAX), Some(Ir::MAX));
     assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::ZERO, Ir::ZERO), None);
 }
+
+#[test]
+fn repeated_probes_can_use_up_the_savings_of_a_body_or_region() {
+    let table = &CALIBRATED;
+    for unit in [Unit::body(72, DependencyClass::Shape), Unit::region(17, runs(2))] {
+        let pays = |probes| repays_with_probes(table, unit, Depth::Zero, Depth::Stencil, runs(probes));
+        // Each unit saves 120 Ir before probes. Five probes consume the entire saving.
+        assert_eq!(pays(0), repays_entry(table, unit, Depth::Zero, Depth::Stencil));
+        assert!(pays(4));
+        assert!(!pays(5));
+        assert!(!pays(6));
+    }
+}

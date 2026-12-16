@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::vm::back_pressure::BackPressure;
+use quench_rows::cost::Runs;
 use crate::vm::memo_entry::MemoEntry;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
@@ -238,7 +239,26 @@ impl LoopRegion {
     }
 }
 
+impl LoopTier {
+    /// Iterations per native run, or `None` before the first run.
+    pub fn mean_trip(&self) -> Option<u64> {
+        self.iterations.checked_div(u64::from(self.runs))
+    }
+}
+
 impl LoopSite {
+    /// The bytecodes of one iteration, from the header to the backward jump.
+    pub fn span(&self) -> u64 {
+        u64::from(self.backedge - self.header + 1)
+    }
+
+    /// A first region run can begin partway through an activation. Only repeated
+    /// samples establish the loop work attributable to one whole body entry.
+    pub fn body_trips(&self) -> Runs {
+        let tier = self.tier.borrow();
+        body_trips(Runs::measured(u64::from(tier.runs)), tier.mean_trip())
+    }
+
     /// The admitted region of this loop, as the memo of `specializations` holds it (`region_at`).
     #[inline]
     pub fn region_in(&self, specializations: &crate::vm::specializations::Specializations) -> Option<std::rc::Rc<LoopRegion>> {
@@ -318,5 +338,25 @@ impl LoopTier {
     #[inline]
     pub fn is_published(&self) -> bool {
         self.code().is_some_and(|code| code.is_published())
+    }
+}
+
+fn body_trips(samples: Runs, mean: Option<u64>) -> Runs {
+    match mean {
+        Some(trips) if samples > Runs::ONE => Runs::measured(trips),
+        _ => Runs::ONE,
+    }
+}
+
+#[cfg(test)]
+mod trip_tests {
+    use super::*;
+
+    #[test]
+    fn one_partial_region_run_does_not_establish_body_work() {
+        assert_eq!(body_trips(Runs::ZERO, None), Runs::ONE);
+        assert_eq!(body_trips(Runs::ONE, Some(120)), Runs::ONE);
+        assert_eq!(body_trips(Runs::measured(2), Some(6)), Runs::measured(6));
+        assert_eq!(body_trips(Runs::measured(2), Some(0)), Runs::ZERO);
     }
 }

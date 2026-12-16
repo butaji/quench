@@ -228,13 +228,6 @@ pub(crate) fn lane_view_loop_work(view: &LaneView, memo: &std::cell::RefCell<que
 }
 const _: [fn(&LaneView, &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64; 2] = [lane_view_loop_work, crate::compiled::lane_interface::lane_view_loop_work];
 
-/// `LaneView::entry_loop_work`: the bytecodes one entry runs in the view's loops.
-#[unsafe(export_name = "quench_lane_lane_view_entry_loop_work")]
-pub(crate) fn lane_view_entry_loop_work(view: &LaneView) -> u64 {
-    view.entry_loop_work()
-}
-const _: [fn(&LaneView) -> u64; 2] = [lane_view_entry_loop_work, crate::compiled::lane_interface::lane_view_entry_loop_work];
-
 /// `LaneView::demand_body`: whether the view's body is demanded.
 #[unsafe(export_name = "quench_lane_lane_view_demand_body")]
 pub(crate) fn lane_view_demand_body(view: &LaneView) -> bool {

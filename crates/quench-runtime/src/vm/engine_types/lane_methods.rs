@@ -309,9 +309,12 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
-    /// The leaves and completions at the body's last leave weighing (`LaneView::leave_window`), reset with the body's
-    /// evidence at each publication.
+    /// The leaves and completions at the body's last leave weighing (`LaneView::note_leave_pressure`), reset with the
+    /// body's evidence at each publication.
     pub pressure: BackPressure,
+    /// The completions and leaves at the body's last completion weighing (`LaneView::note_completion_pressure`), reset
+    /// with the body's evidence at each publication.
+    pub completed_pressure: BackPressure,
 }
 
 /// A view's lane-body report facts, which only a diagnostics run keeps
