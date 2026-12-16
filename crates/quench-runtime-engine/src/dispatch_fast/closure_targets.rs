@@ -94,10 +94,12 @@ impl Vm {
             return None;
         }
         if let Some(target) = self.sibling_closure_target(&entry, callee, env) {
-            // The site's entry turns to the closure in hand in place: a site meeting each
-            // fresh closure of one function in turn keeps one entry, with no set displaced.
-            self.lane_stack.resolved.script_targets.entries[linked] = target;
-            return Some(linked);
+            // The sibling takes its own entry, made from the linked one's proofs: a site that
+            // alternates closures of one function then finds each in the cache (`relink_callee`)
+            // instead of relinking on every call. The cache's sets bound the entries fresh
+            // closures take.
+            self.remember_target(target, false, false);
+            return self.script_call_index(callee);
         }
         let known = self.lane_stack.function_target(program, function, false)?;
         // SAFETY: no program is installed or retired while a call resolves.
