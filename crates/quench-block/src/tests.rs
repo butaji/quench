@@ -79,6 +79,7 @@ impl Machine for Record {
         vec![self.value(format!("call {callee:?}"))]
     }
     fn raise(&mut self, _: Raise<u32>, _: u32) {}
+    fn tail(&mut self, _: u32, _: &[u32]) {}
 }
 
 /// A toy language: integer rows, and deferred code that is a constant.
