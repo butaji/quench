@@ -1,6 +1,7 @@
 //! Builtin modules: which module a specifier names, how each is cached, and the host loads that build them.
 
 use super::*;
+use crate::modules::module_shared_vm::sorted_order;
 
 /// How a builtin is kept: under a shared cache key, built fresh under its own key, built fresh
 /// under the key its specifier names it by, or neither cached nor keyed.
@@ -66,43 +67,28 @@ macro_rules! builtin_table {
         ];
         /// `BUILTIN_SPECIFIERS` sorted by name at compile time, for `from_specifier`'s binary search.
         const SORTED_SPECIFIERS: [(&str, BuiltinModule); BUILTIN_SPECIFIERS.len()] =
-            sorted_by_name(BUILTIN_SPECIFIERS);
+            sorted_specifiers(BUILTIN_SPECIFIERS);
     };
 }
 
-const fn sorted_by_name<const N: usize>(
+/// `table`'s names in byte order (`sorted_order`), each row kept with its name.
+const fn sorted_specifiers<const N: usize>(
     table: &[(&'static str, BuiltinModule)],
 ) -> [(&'static str, BuiltinModule); N] {
-    let mut sorted = [("", BuiltinModule::Process); N];
+    let mut names = [""; N];
     let mut index = 0;
     while index < N {
-        sorted[index] = table[index];
+        names[index] = table[index].0;
         index += 1;
     }
-    let mut next = 1;
-    while next < N {
-        let mut at = next;
-        while at > 0 && name_before(sorted[at].0, sorted[at - 1].0) {
-            let swapped = sorted[at];
-            sorted[at] = sorted[at - 1];
-            sorted[at - 1] = swapped;
-            at -= 1;
-        }
-        next += 1;
+    let order: [usize; N] = sorted_order(&names);
+    let mut sorted = [("", BuiltinModule::Process); N];
+    index = 0;
+    while index < N {
+        sorted[index] = table[order[index]];
+        index += 1;
     }
     sorted
-}
-
-const fn name_before(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut index = 0;
-    while index < a.len() && index < b.len() {
-        if a[index] != b[index] {
-            return a[index] < b[index];
-        }
-        index += 1;
-    }
-    a.len() < b.len()
 }
 
 impl BuiltinModule {
@@ -122,8 +108,9 @@ impl BuiltinModule {
         };
         listed(specifier).or_else(|| {
             let name = specifier.strip_prefix("node:")?;
-            crate::modules::module_shared_vm::BUILTIN_MODULES
-                .contains(&name)
+            crate::modules::module_shared_vm::SORTED_BUILTIN_MODULES
+                .binary_search(&name)
+                .is_ok()
                 .then(|| listed(name))
                 .flatten()
         })
@@ -289,16 +276,11 @@ pub fn is_builtin_specifier(specifier: &str) -> bool {
     BuiltinModule::from_specifier(specifier).is_some()
 }
 
-pub(super) fn builtin_cache_key(builtin: BuiltinModule) -> Result<String, RootedError> {
-    let canonical = builtin
+/// The builtin-cache key of a builtin: its canonical name, which is its cache entry.
+pub(super) fn builtin_cache_key(builtin: BuiltinModule) -> Result<&'static str, RootedError> {
+    builtin
         .cache_key()
-        .ok_or_else(|| RootedError::host("builtin module has no canonical cache key"))?;
-    Ok(entry_key(canonical))
-}
-
-/// The `builtin_cache` key of the builtin `key` names.
-fn entry_key(key: &str) -> String {
-    format!("\0builtin:{key}")
+        .ok_or_else(|| RootedError::host("builtin module has no canonical cache key"))
 }
 
 /// Rebind process-dependent state without loading an otherwise unused module.
@@ -310,7 +292,7 @@ pub(in crate::host::shared_vm) fn refresh_module_paths(
         .borrow()
         .apis
         .builtin_cache
-        .get(&key)
+        .get(key)
         .copied();
     if let Some(module) = module {
         crate::modules::module_shared_vm::install_global_paths(context, module)?;
@@ -337,16 +319,13 @@ pub(super) fn cached_builtin(
     context: &mut Context<'_>,
     builtin: BuiltinModule,
 ) -> Result<RootId, RootedError> {
-    let key = builtin
-        .cache_key()
-        .ok_or_else(|| RootedError::host("builtin module has no canonical cache key"))?;
-    let entry = entry_key(key);
-    if let Some(module) = cached_module(context, &entry) {
+    let key = builtin_cache_key(builtin)?;
+    if let Some(module) = cached_module(context, key) {
         return Ok(module);
     }
     let operation = builtin_operation(key)
         .ok_or_else(|| RootedError::host(format!("node:{key} has no builder")))?;
-    build_module(context, &entry, operation)
+    build_module(context, key, operation)
 }
 
 /// The builtin `key` (a module with no shared cache entry: it keeps its own, or makes a fresh
@@ -384,10 +363,9 @@ pub(crate) fn keyed_builtin(
     key: &str,
     operation: quench_runtime::HostFunctionId,
 ) -> Result<RootId, RootedError> {
-    let entry = entry_key(key);
-    match cached_module(context, &entry) {
+    match cached_module(context, key) {
         Some(module) => Ok(module),
-        None => build_module(context, &entry, operation),
+        None => build_module(context, key, operation),
     }
 }
 
