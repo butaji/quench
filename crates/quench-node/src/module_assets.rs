@@ -192,16 +192,29 @@ impl EmbeddedModules {
             .map(|index| &self.files[index])
     }
 
+    /// `resolutions` is sorted by `resolution_cmp`, so a lookup compares bytes. A parent that is
+    /// not UTF-8 is in no table.
     pub(crate) fn resolve(&self, parent: &Path, specifier: &str) -> Option<&'static Path> {
+        let parent = parent.to_str()?;
         self.resolutions
-            .binary_search_by(|edge| {
-                Path::new(edge.parent)
-                    .cmp(parent)
-                    .then_with(|| edge.specifier.cmp(specifier))
-            })
+            .binary_search_by(|edge| resolution_cmp(edge.parent, edge.specifier, parent, specifier))
             .ok()
             .map(|index| Path::new(self.resolutions[index].target))
     }
+}
+
+/// The order of `EmbeddedModules::resolutions`: the bytes of the parent path, then of the
+/// specifier. `compiler::module_assets` sorts the entries by it, and `resolve` searches by it.
+pub fn resolution_cmp(
+    parent: &str,
+    specifier: &str,
+    other_parent: &str,
+    other_specifier: &str,
+) -> std::cmp::Ordering {
+    parent
+        .as_bytes()
+        .cmp(other_parent.as_bytes())
+        .then_with(|| specifier.as_bytes().cmp(other_specifier.as_bytes()))
 }
 
 #[derive(Default)]
