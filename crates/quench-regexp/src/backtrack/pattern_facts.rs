@@ -250,7 +250,7 @@ pub(super) fn code_of(expr: &Expr, flags: RegExpFlags, capture_count: usize) -> 
 /// scan its starts allow.
 pub(super) fn start_facts(expr: &Expr, flags: RegExpFlags) -> (Option<Starts>, bool, AsciiScan) {
     let starts = starts(expr, flags);
-    let anchored = starts.as_ref().is_some_and(|starts| starts.only_at_start);
+    let anchored = starts.as_ref().is_some_and(Starts::only_at_start);
     let scan = starts.as_ref().map_or(AsciiScan::Nothing, |starts| {
         AsciiScan::of(starts.units.ascii)
     });
