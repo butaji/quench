@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
+use quench_stack::lazy::{Fresh, SharedLazy};
 
 /// The argument position of `_write`'s callback.
 const WRITE_CALLBACK_INDEX: usize = 2;
@@ -10,10 +11,10 @@ const WRITE_CALLBACK_INDEX: usize = 2;
 /// The terminal settings a stream had before it entered raw mode.
 #[cfg(unix)]
 fn saved_terminals() -> &'static std::sync::Mutex<std::collections::HashMap<i32, libc::termios>> {
-    static SAVED: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<i32, libc::termios>>,
-    > = std::sync::OnceLock::new();
-    SAVED.get_or_init(Default::default)
+    static SAVED: SharedLazy<
+        Fresh<std::sync::Mutex<std::collections::HashMap<i32, libc::termios>>>,
+    > = SharedLazy::new(());
+    SAVED.get(())
 }
 
 /// Enter or leave raw mode on `fd`, as `uv_tty_set_mode` does; the OS error on failure.

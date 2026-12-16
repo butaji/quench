@@ -1,7 +1,9 @@
 //! Configuration values are read once; public native-method hooks retain their effects.
 
 use quench_runtime::{NativeContext, RootId, RootedError};
+use quench_stack::lazy::{Block, SharedLazy};
 use std::cell::RefCell;
+use std::convert::Infallible;
 #[path = "configuration/material.rs"]
 mod material;
 #[path = "configuration/protocol.rs"]
@@ -37,29 +39,49 @@ pub(crate) const METHODS: &[&str] = &[
 ];
 use crate::modules::js::call_method;
 
-// Immutable trust material is Node product data, not test or host path policy.
-fn bundled_roots() -> Result<&'static [openssl::x509::X509], openssl::error::ErrorStack> {
-    static ROOTS: std::sync::OnceLock<
-        Result<Vec<openssl::x509::X509>, openssl::error::ErrorStack>,
-    > = std::sync::OnceLock::new();
-    match ROOTS
-        .get_or_init(|| openssl::x509::X509::stack_from_pem(include_bytes!("bundled-roots.pem")))
-    {
-        Ok(roots) => Ok(roots),
-        Err(error) => Err(error.clone()),
+/// Immutable trust material is Node product data, not test or host path policy. Parsed on
+/// first use; a failed parse is kept, as the first result is.
+struct BundledRoots;
+
+impl Block for BundledRoots {
+    type Source = &'static [u8];
+    type Ready = Vec<openssl::x509::X509>;
+    type Ctx<'c> = ();
+    type Error = openssl::error::ErrorStack;
+
+    fn materialize(pem: &&'static [u8], (): ()) -> Result<Self::Ready, Self::Error> {
+        openssl::x509::X509::stack_from_pem(pem)
     }
+}
+
+static BUNDLED_ROOTS: SharedLazy<BundledRoots> =
+    SharedLazy::new(include_bytes!("bundled-roots.pem"));
+
+fn bundled_roots() -> Result<&'static [openssl::x509::X509], openssl::error::ErrorStack> {
+    BUNDLED_ROOTS
+        .demand(())
+        .map(Vec::as_slice)
+        .map_err(Clone::clone)
 }
 
 /// The `NODE_EXTRA_CA_CERTS` certificates, read once as Node reads them at startup; an
 /// unreadable file adds none.
-fn extra_roots() -> &'static [openssl::x509::X509] {
-    static ROOTS: std::sync::OnceLock<Vec<openssl::x509::X509>> = std::sync::OnceLock::new();
-    ROOTS.get_or_init(|| {
-        super::discovery::extra_certificates_pem()
+struct ExtraRoots;
+
+impl Block for ExtraRoots {
+    type Source = ();
+    type Ready = Vec<openssl::x509::X509>;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<Self::Ready, Infallible> {
+        Ok(super::discovery::extra_certificates_pem()
             .and_then(|pem| super::trusted_certificates_from_pem(pem.as_bytes()).ok())
-            .unwrap_or_default()
-    })
+            .unwrap_or_default())
+    }
 }
+
+static EXTRA_ROOTS: SharedLazy<ExtraRoots> = SharedLazy::new(());
 
 use crate::modules::js::{get, node_state};
 fn absent(context: &NativeContext<'_>, value: RootId) -> bool {

@@ -1,13 +1,14 @@
 //! Real host work shared by VM isolates; callbacks and guest roots stay on the VM thread.
 use crate::modules::native_task_pool::{Completion, Pool};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
-use std::sync::{Mutex, OnceLock};
+use quench_stack::lazy::{Fresh, SharedLazy};
+use std::sync::Mutex;
 
 /// The process-wide native pool, started by the first submission.
-static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+static POOL: SharedLazy<Fresh<Mutex<Pool>>> = SharedLazy::new(());
 
 fn with_pool<R>(use_pool: impl FnOnce(&mut Pool) -> R) -> R {
-    let pool = POOL.get_or_init(|| Mutex::new(Pool::default()));
+    let pool = POOL.get(());
     use_pool(&mut pool.lock().unwrap_or_else(|e| e.into_inner()))
 }
 

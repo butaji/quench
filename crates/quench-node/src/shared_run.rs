@@ -4,7 +4,9 @@ use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
 pub use quench_runtime::native_link::ImageExit;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
+use quench_stack::lazy::{Block, SharedLazy};
 use std::{
+    convert::Infallible,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -42,10 +44,26 @@ const PRINT_SWITCHES: &[&str] = &["-p", "--print"];
 /// The forms that carry the inline source after an equals sign.
 const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
 
-/// The process's memory policy. Every runtime the process starts (its entry's, a restore's
-/// replacement, its Workers') uses it: the pages a policy returns at collections
-/// (`resident_pages`) are the process's, not one runtime's. The first selection holds.
-static PROCESS_MEMORY_POLICY: std::sync::OnceLock<MemoryPolicy> = std::sync::OnceLock::new();
+/// The process's memory policy, selected once: the default, applied to the allocator when it is
+/// selected. Every runtime the process starts (its entry's, a restore's replacement, its
+/// Workers') uses it: the pages a policy returns at collections (`resident_pages`) are the
+/// process's, not one runtime's. The first selection holds.
+struct ProcessMemoryPolicy;
+
+impl Block for ProcessMemoryPolicy {
+    type Source = ();
+    type Ready = MemoryPolicy;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<MemoryPolicy, Infallible> {
+        let policy = MemoryPolicy::default();
+        crate::allocator_policy::apply(policy);
+        Ok(policy)
+    }
+}
+
+static PROCESS_MEMORY_POLICY: SharedLazy<ProcessMemoryPolicy> = SharedLazy::new(());
 
 /// The policy this process selected, once `select_memory_policy` has run.
 #[cfg_attr(
@@ -53,16 +71,12 @@ static PROCESS_MEMORY_POLICY: std::sync::OnceLock<MemoryPolicy> = std::sync::Onc
     allow(dead_code)
 )]
 pub(crate) fn process_memory_policy() -> Option<MemoryPolicy> {
-    PROCESS_MEMORY_POLICY.get().copied()
+    PROCESS_MEMORY_POLICY.peek().copied()
 }
 
 /// Selects the process's memory policy once: the default.
 pub fn select_memory_policy() -> MemoryPolicy {
-    *PROCESS_MEMORY_POLICY.get_or_init(|| {
-        let policy = MemoryPolicy::default();
-        crate::allocator_policy::apply(policy);
-        policy
-    })
+    *PROCESS_MEMORY_POLICY.get(())
 }
 
 /// How many V8 call records one of Quench's recursive Rust dispatch frames weighs: those
@@ -265,16 +279,24 @@ fn enable_loading_frontends() {
 /// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
 /// kernel seven times (2026-11-29).
 pub fn current_executable() -> std::io::Result<PathBuf> {
-    static EXECUTABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    EXECUTABLE
-        .get_or_init(|| std::env::current_exe().ok())
-        .clone()
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "the executable's path is unknown",
-            )
-        })
+    struct Executable;
+    impl Block for Executable {
+        type Source = ();
+        type Ready = Option<PathBuf>;
+        type Ctx<'c> = ();
+        type Error = Infallible;
+
+        fn materialize((): &(), (): ()) -> Result<Option<PathBuf>, Infallible> {
+            Ok(std::env::current_exe().ok())
+        }
+    }
+    static EXECUTABLE: SharedLazy<Executable> = SharedLazy::new(());
+    EXECUTABLE.get(()).clone().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the executable's path is unknown",
+        )
+    })
 }
 
 /// Resolve the Node executable used by embeddings and guest child launches.

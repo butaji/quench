@@ -1,6 +1,9 @@
 //! HPACK's Huffman code (RFC 7541 Appendix B): the canonical code of each octet and of
 //! end-of-string, from which encoding writes and decoding reads.
 
+use quench_stack::lazy::{Block, SharedLazy};
+use std::convert::Infallible;
+
 /// The octets and end-of-string.
 const SYMBOLS: usize = 257;
 /// End-of-string, the symbol whose code prefix pads a string to its last octet.
@@ -311,9 +314,16 @@ struct Canonical {
     symbols: [u16; SYMBOLS],
 }
 
-fn canonical() -> &'static Canonical {
-    static CANONICAL: std::sync::OnceLock<Canonical> = std::sync::OnceLock::new();
-    CANONICAL.get_or_init(|| {
+/// The canonical code's table, built from `CODES` on the first decode.
+struct CanonicalCode;
+
+impl Block for CanonicalCode {
+    type Source = ();
+    type Ready = Canonical;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<Canonical, Infallible> {
         let mut order: Vec<usize> = (0..SYMBOLS).collect();
         order.sort_by_key(|&symbol| (CODES[symbol].1, CODES[symbol].0));
         let mut table = Canonical {
@@ -332,8 +342,13 @@ fn canonical() -> &'static Canonical {
             table.count[length] += 1;
             table.symbols[index] = symbol as u16;
         }
-        table
-    })
+        Ok(table)
+    }
+}
+
+fn canonical() -> &'static Canonical {
+    static CANONICAL: SharedLazy<CanonicalCode> = SharedLazy::new(());
+    CANONICAL.get(())
 }
 
 /// The octets `encoded` holds, or `None` when it is not a valid encoding: a code for

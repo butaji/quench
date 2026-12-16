@@ -2,6 +2,8 @@
 //! plus the environment-level queries that need no JavaScript.
 
 use super::{api, out, Env};
+use quench_stack::lazy::{Block, SharedLazy};
+use std::convert::Infallible;
 use std::ffi::{c_char, c_void, CStr};
 
 /// `napi_value`: a 1-based handle index; null means "no value".
@@ -169,21 +171,31 @@ unsafe impl Sync for StaticNodeVersion {}
 // SAFETY: as above; the record holds no thread-affine state.
 unsafe impl Send for StaticNodeVersion {}
 
+/// The version record, parsed from the process's Node version on first use.
+struct NodeVersionBlock;
+
+impl Block for NodeVersionBlock {
+    type Source = ();
+    type Ready = StaticNodeVersion;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<StaticNodeVersion, Infallible> {
+        let mut parts = crate::modules::process_state::NODE_VERSION
+            .split(['.', '-'])
+            .map(|part| part.parse().unwrap_or(0));
+        Ok(StaticNodeVersion(NodeVersion {
+            major: parts.next().unwrap_or(0),
+            minor: parts.next().unwrap_or(0),
+            patch: parts.next().unwrap_or(0),
+            release: c"node".as_ptr(),
+        }))
+    }
+}
+
 fn node_version() -> &'static NodeVersion {
-    static VERSION: std::sync::OnceLock<StaticNodeVersion> = std::sync::OnceLock::new();
-    &VERSION
-        .get_or_init(|| {
-            let mut parts = crate::modules::process_state::NODE_VERSION
-                .split(['.', '-'])
-                .map(|part| part.parse().unwrap_or(0));
-            StaticNodeVersion(NodeVersion {
-                major: parts.next().unwrap_or(0),
-                minor: parts.next().unwrap_or(0),
-                patch: parts.next().unwrap_or(0),
-                release: c"node".as_ptr(),
-            })
-        })
-        .0
+    static VERSION: SharedLazy<NodeVersionBlock> = SharedLazy::new(());
+    &VERSION.get(()).0
 }
 
 /// Stand-in for `uv_loop_t`: addons may only compare or pass the pointer; Quench's

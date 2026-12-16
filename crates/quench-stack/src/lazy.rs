@@ -9,6 +9,7 @@
 //! process-wide one (`static`s), which runs `materialize` once and keeps its result, error included.
 
 use std::cell::UnsafeCell;
+use std::convert::Infallible;
 use std::sync::OnceLock;
 
 /// A block kind: what its source is, what it materializes into, and how.
@@ -145,7 +146,7 @@ impl<T: Default> Block for Fresh<T> {
     type Source = ();
     type Ready = T;
     type Ctx<'c> = ();
-    type Error = std::convert::Infallible;
+    type Error = Infallible;
 
     fn materialize((): &(), (): ()) -> Result<T, Self::Error> {
         Ok(T::default())
@@ -183,6 +184,17 @@ impl<B: Block> SharedLazy<B> {
     /// The ready block, without materializing it.
     pub fn peek(&self) -> Option<&B::Ready> {
         self.cell.get().and_then(|built| built.as_ref().ok())
+    }
+}
+
+impl<B: Block<Error = Infallible>> SharedLazy<B> {
+    /// The ready block of an infallible block, materialized on first use.
+    #[inline]
+    pub fn get(&self, ctx: B::Ctx<'_>) -> &B::Ready {
+        match self.demand(ctx) {
+            Ok(ready) => ready,
+            Err(never) => match *never {},
+        }
     }
 }
 

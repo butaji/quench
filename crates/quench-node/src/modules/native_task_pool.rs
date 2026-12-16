@@ -1,8 +1,10 @@
 //! Native worker pools: bounded workers, unbounded owned FIFO. A process-wide pool and each
 //! environment's own pool share this implementation.
 //! No guest roots or runtime callbacks may cross this boundary.
+use quench_stack::lazy::{Block, Lazy};
 use std::{
     collections::VecDeque,
+    convert::Infallible,
     ffi::{CString, c_char, c_int},
     io,
     sync::{Arc, Condvar, Mutex, mpsc},
@@ -33,8 +35,22 @@ enum Startup {
 pub(crate) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<thread::JoinHandle<()>>,
-    configured: Option<usize>,
+    configured: Lazy<ConfiguredWorkers>,
     startup: Startup,
+}
+
+/// The worker count the environment configures, read when the pool first starts.
+struct ConfiguredWorkers;
+
+impl Block for ConfiguredWorkers {
+    type Source = ();
+    type Ready = usize;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<usize, Infallible> {
+        Ok(configured_workers())
+    }
 }
 fn worker_count(value: Option<&[u8]>) -> usize {
     let Some(value) = value.filter(|v| v.len() < LIBUV_ENV_BUFFER_BYTES) else {
@@ -70,7 +86,7 @@ impl Default for Pool {
                 ready: Condvar::new(),
             }),
             workers: Vec::new(),
-            configured: None,
+            configured: Lazy::new(()),
             startup: Startup::NotStarted,
         }
     }
@@ -84,7 +100,7 @@ impl Pool {
                 ready: Condvar::new(),
             }),
             workers: Vec::new(),
-            configured: Some(configured),
+            configured: Lazy::ready(configured),
             startup: Startup::NotStarted,
         }
     }
@@ -98,7 +114,7 @@ impl Pool {
                 "native pool stopped",
             ));
         }
-        let configured = *self.configured.get_or_insert_with(configured_workers);
+        let Ok(&configured) = self.configured.demand(());
         for index in 0..configured {
             let shared = self.shared.clone();
             match thread::Builder::new()
