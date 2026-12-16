@@ -44,6 +44,17 @@ impl Facts {
         Self::with(ty, Basis::Observed(Deps::of(dep)))
     }
 
+    /// Facts read back from the cross-run memo. Opening the memo is the edge that checks them
+    /// (the engine and program digests match), so this is a proof like `proven`.
+    pub fn restored(ty: Ty, repr: Repr, life: Lifetime, basis: Basis) -> Self {
+        Self {
+            ty,
+            repr,
+            life,
+            basis,
+        }
+    }
+
     fn with(ty: Ty, basis: Basis) -> Self {
         Self {
             repr: representation(&ty),

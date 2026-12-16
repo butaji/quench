@@ -180,6 +180,20 @@ impl Terms {
         self.make(head, atom, sig, children)
     }
 
+    /// A digest of `term` that is the same in every run: heads by name, signatures by value,
+    /// so the cross-run memo can key residuals by it.
+    pub fn digest(&self, term: TermId) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.name(self.head_of(term)).hash(&mut hasher);
+        self.atom(term).hash(&mut hasher);
+        self.signature(term).hash(&mut hasher);
+        for child in self.children(term) {
+            self.digest(*child).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// Size in terms, counting shared subterms each time they occur.
     pub fn size(&self, term: TermId) -> u32 {
         1 + self

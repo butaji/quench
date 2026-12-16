@@ -115,6 +115,15 @@ fn terms_are_hash_consed_and_rules_rewrite_under_their_guard() {
     let unknown = terms.node(Head::VAR, 0, &[]);
     let typed = terms.node(add, 0, &[two, two]);
     assert_eq!(terms.node(add, 0, &[two, two]), typed);
+    let mut other = Terms::default();
+    let (later, sum) = (other.head("later"), other.head("add"));
+    assert_ne!((later, sum).1, add);
+    let small_again = other.sign(Signature::value(Facts::constant(Ty::int(Interval::point(
+        2,
+    )))));
+    let two_again = other.make(Head::LIT, 2, small_again, &[]);
+    let same = other.node(sum, 0, &[two_again, two_again]);
+    assert_eq!(other.digest(same), terms.digest(typed));
     let untyped = terms.node(add, 0, &[two, unknown]);
     let rule = add_rule(&mut terms, add);
     let mut engine = Engine::new(terms, Regions::default());
