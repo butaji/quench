@@ -218,6 +218,33 @@ pub(super) fn define_value(
     define_data(c, holder, &[(Key::Rooted(key), value)], attrs)
 }
 
+/// Defines `binding.constants`: an enumerable object holding each `(name, number)` row, in order.
+pub(crate) fn define_constants<N: Copy + Into<f64>>(
+    c: &mut Context<'_>,
+    binding: RootId,
+    rows: &[(&str, N)],
+) -> Result<(), RootedError> {
+    let constants = c.object_rooted()?;
+    define_table(c, constants, rows, Attrs::ENUMERABLE)?;
+    define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)
+}
+
+/// Creates the host constructor `name` running `operation`, chains its prototype to the one `parent`
+/// returns, and defines it enumerable on `binding` under `name`.
+pub(crate) fn wrap_class(
+    c: &mut Context<'_>,
+    binding: RootId,
+    name: &'static str,
+    operation: HostFunctionId,
+    parent: fn(&mut Context<'_>) -> Result<RootId, RootedError>,
+) -> Result<(), RootedError> {
+    let class = c.host_constructor_named(operation, name)?;
+    let prototype = get(c, class, "prototype")?;
+    let parent = parent(c)?;
+    c.set_prototype_rooted(prototype, parent)?;
+    define_data(c, binding, &[(Key::Name(name), class)], Attrs::ENUMERABLE)
+}
+
 /// Defines each `(name, number)` row on `holder` as a number data member with `attrs`, in order.
 pub(super) fn define_table<N: Copy + Into<f64>>(
     c: &mut Context<'_>,
