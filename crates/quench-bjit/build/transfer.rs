@@ -26,14 +26,14 @@ const IMM64_BYTES: usize = 8;
 /// One decode per row for all transfer and value checks. Fixed-width AArch64
 /// instructions can be addressed directly in the original byte slice.
 pub(super) enum Instructions<'a> {
-    X86(Vec<Instruction>),
+    X86(crate::layout::Decoded<'a>),
     Arm(&'a [u8]),
 }
 
 impl<'a> Instructions<'a> {
-    pub(super) fn read(arch: Arch, code: &'a [u8]) -> Self {
+    pub(super) fn read(arch: Arch, code: &'a [u8], buffer: &'a mut Vec<Instruction>) -> Self {
         match arch {
-            Arch::X86_64 => Self::X86(crate::layout::decode(code)),
+            Arch::X86_64 => Self::X86(crate::layout::Decoded::read(buffer, code)),
             Arch::Aarch64 => Self::Arm(code),
         }
     }
@@ -82,8 +82,8 @@ pub(super) fn check_transfer(
 ) {
     let row = &source.name;
     let ok = match decoded {
-        Instructions::X86(instructions) => {
-            ends_at(instructions, at, REL32_BYTES).is_some_and(|instr| {
+        Instructions::X86(decoded) => {
+            ends_at(decoded.instructions(), at, REL32_BYTES).is_some_and(|instr| {
                 instr.is_jmp_short_or_near()
                     || instr.is_jcc_short_or_near()
                     || may_call(row) && instr.is_call_near()
@@ -115,7 +115,8 @@ pub(super) fn check_call(decoded: &Instructions, row: &str) {
         return;
     }
     let calls = match decoded {
-        Instructions::X86(instructions) => instructions
+        Instructions::X86(decoded) => decoded
+            .instructions()
             .iter()
             .any(|instr| instr.code() == Code::Call_rm64),
         Instructions::Arm(code) => code.as_chunks::<A64_WORD>().0.iter().any(|word| {
@@ -129,7 +130,8 @@ pub(super) fn check_call(decoded: &Instructions, row: &str) {
 /// A row that is not a returning routine contains no return.
 pub(super) fn check_no_return(decoded: &Instructions, row: &str) {
     let returns = match decoded {
-        Instructions::X86(instructions) => instructions
+        Instructions::X86(decoded) => decoded
+            .instructions()
             .last()
             .is_some_and(|instr| instr.code() == Code::Retnq),
         Instructions::Arm(code) => code
@@ -148,8 +150,8 @@ pub(super) fn check_no_return(decoded: &Instructions, row: &str) {
 /// (x86-64) or a move-wide (`MOVW`, AArch64).
 pub(super) fn check_value_field(decoded: &Instructions, row: &str, at: usize, class: u8) {
     match decoded {
-        Instructions::X86(instructions) if class == ABS64 => {
-            let movabs = ends_at(instructions, at, IMM64_BYTES)
+        Instructions::X86(decoded) if class == ABS64 => {
+            let movabs = ends_at(decoded.instructions(), at, IMM64_BYTES)
                 .is_some_and(|instr| instr.code() == Code::Mov_r64_imm64);
             assert!(
                 movabs,
@@ -174,24 +176,27 @@ mod tests {
     #[test]
     fn fields_must_end_at_an_instruction_and_fit_inside_it() {
         let bytes = [0x90, 0xe9, 0, 0, 0, 0, 0x90];
-        let Instructions::X86(decoded) = Instructions::read(Arch::X86_64, &bytes) else {
+        let mut buffer = Vec::new();
+        let Instructions::X86(decoded) = Instructions::read(Arch::X86_64, &bytes, &mut buffer)
+        else {
             unreachable!()
         };
         assert!(
-            ends_at(&decoded, 2, REL32_BYTES)
+            ends_at(decoded.instructions(), 2, REL32_BYTES)
                 .unwrap()
                 .is_jmp_short_or_near()
         );
-        assert!(ends_at(&decoded, 1, REL32_BYTES).is_none());
-        assert!(ends_at(&decoded, 3, REL32_BYTES).is_none());
-        assert!(ends_at(&decoded, usize::MAX, REL32_BYTES).is_none());
+        assert!(ends_at(decoded.instructions(), 1, REL32_BYTES).is_none());
+        assert!(ends_at(decoded.instructions(), 3, REL32_BYTES).is_none());
+        assert!(ends_at(decoded.instructions(), usize::MAX, REL32_BYTES).is_none());
     }
 
     #[test]
     #[should_panic(expected = "not a movabs")]
     fn reject_value_field_across_instructions() {
         let bytes = [0x90; IMM64_BYTES];
-        let decoded = Instructions::read(Arch::X86_64, &bytes);
+        let mut buffer = Vec::new();
+        let decoded = Instructions::read(Arch::X86_64, &bytes, &mut buffer);
         check_value_field(&decoded, "invalid", 0, ABS64);
     }
 }
