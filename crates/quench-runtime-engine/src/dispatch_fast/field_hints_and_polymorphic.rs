@@ -394,6 +394,11 @@ pub(super) fn holder_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Optio
     }
 }
 
+/// The initial and retired state of a read through the inherited chain.
+pub(super) const fn inherited_walk_row() -> LaneRow {
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false)
+}
+
 /// The inherited entry of `object` walked past its immediate prototype (`INHERITED_WALK_SITE`): the
 /// entry that answers is the record's inherited hint, and its answer is baked into the record, which
 /// holds the entry's fact (`Vm::inherited_rests`) as the entry does, and moves to the inherited row that reads the
@@ -410,13 +415,14 @@ pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Op
         return Some(value);
     }
     set_inherited_hint(cx, ip, entry);
-    let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
+    let refresh = inherited_walk_row();
+    let base = quench_runtime::bytecode::FieldBase(i.b);
     if let Some(rests) = rests
         && let Ok(index) = u16::try_from(entry)
         && bake_hint_answer(cx, ip, ShapeId::from_raw(INHERITED_HINT), index, vm.receiver_layout_hint(object), rests, value.to_bits(), refresh)
     {
-        // The baked record reads its answer on the inherited row of any receiver, as the holder's does on its held row.
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_OTHER_THIS, false), crate::dispatch_fast::rewrite::Why::INSTALL);
+        let held = super::field_tier_rows::single_tier_row(FieldSiteTier::Inherited, base, refresh);
+        requicken(cx, ip, held, crate::dispatch_fast::rewrite::Why::INSTALL);
     }
     Some(value)
 }
