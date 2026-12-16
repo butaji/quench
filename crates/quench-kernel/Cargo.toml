@@ -1,0 +1,12 @@
+[package]
+name = "quench-kernel"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The one executor: every depth of every block runs on one frame and one entry table"
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

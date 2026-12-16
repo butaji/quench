@@ -35,11 +35,17 @@ pub fn eval(m: &mut Machine, expr: T) -> Result<T, Fault> {
     }
 }
 
-/// Reads and evaluates every top-level form of `src`, returning the last value.
+/// How many rewrites one top-level form may take before it runs as it stands.
+pub const EXPAND_BUDGET: usize = 1 << 16;
+
+/// Reads every top-level form of `src`, rewrites it by the live rules (rules are the
+/// macros), and evaluates it, returning the last value.
 pub fn run(m: &mut Machine, src: &str) -> Result<T, Fault> {
     let forms = crate::read::read_all(&mut m.store, src).map_err(|_| Fault::Syntax(m.store.nil))?;
     let mut last = m.store.nil;
     for form in forms {
+        let mut budget = EXPAND_BUDGET;
+        let form = m.rules.rewrite(&mut m.store, &m.facts, form, &mut budget);
         last = eval(m, form)?;
     }
     Ok(last)

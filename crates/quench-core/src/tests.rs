@@ -101,6 +101,21 @@ fn rules_retire_like_any_dependent() {
     assert_eq!(eval_str(src), "((g 1) (f 1))");
 }
 
+#[test]
+fn byte_strings_and_output() {
+    let mut m = Machine::default();
+    let src = r#"(out! (bytes-concat "n=" (num->bytes (+ 40 2)))) (out! "\n") (bytes-len "héllo")"#;
+    let v = run(&mut m, src).unwrap();
+    assert_eq!(print(&m.store, v), "6");
+    assert_eq!(m.out, b"n=42\n");
+}
+
+#[test]
+fn primitives_describe_themselves() {
+    assert_eq!(eval_str("(prim-info '+)"), "(+ 2 pure num)");
+    assert_eq!(eval_str("(prim-info 'store!)"), "(store! 3 write any)");
+}
+
 mod sites {
     use crate::eval::run;
     use crate::kernel::Machine;

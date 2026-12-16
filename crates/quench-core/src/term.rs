@@ -21,6 +21,8 @@ pub enum Node {
     /// Bits of an `f64`, so nodes hash and compare structurally.
     F64(u64),
     Sym(Sym),
+    /// A byte string: source text, Lua strings, JS string storage before a layout fact.
+    Bytes(Box<[u8]>),
     List(Box<[T]>),
 }
 
@@ -100,6 +102,18 @@ impl Store {
 
     pub fn sym_term(&mut self, s: Sym) -> T {
         self.intern(Node::Sym(s))
+    }
+
+    pub fn bytes(&mut self, b: &[u8]) -> T {
+        self.intern(Node::Bytes(b.into()))
+    }
+
+    #[must_use]
+    pub fn as_bytes(&self, t: T) -> Option<&[u8]> {
+        match self.node(t) {
+            Node::Bytes(b) => Some(b),
+            _ => None,
+        }
     }
 
     pub fn list(&mut self, items: &[T]) -> T {

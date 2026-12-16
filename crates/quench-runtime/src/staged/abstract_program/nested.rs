@@ -219,7 +219,7 @@ fn initial_reads(
     for (at, pair) in source.code.windows(READ_PAIR).enumerate() {
         let pc = at + 1;
         if pair[1].op() != Op::GetField || body.leaders.contains(pc) { continue }
-        let Some(read) = super::fresh::Initial::prove(stage, fresh, body.source, at, [pair[0], pair[1]], &body.before[at..=pc]) else { continue };
+        let Some(read) = super::fresh::Initial::prove(stage, fresh, body.source, at, [pair[0], pair[1]], [&body.before[at], &body.before[pc]]) else { continue };
         let (site, atom) = (read.site, read.atom);
         if super::reaching::Store::private_field(stage, site, atom).is_none() { continue }
         let Some(effect) = initial_effect(program, source, body, pc, read) else { continue };
