@@ -331,7 +331,7 @@ fn finish_head(
     this: RootId,
     state: &mut HeaderState,
 ) -> Result<(), RootedError> {
-    ensure(!(truthy_member(c, this, "chunkedEncoding")? && state.trailer), || throw_coded(
+    ensure(!(!truthy_member(c, this, "chunkedEncoding")? && state.trailer), || throw_coded(
             c,
             ErrorClass::Error,
             crate::modules::codes::HTTP_TRAILER_INVALID,

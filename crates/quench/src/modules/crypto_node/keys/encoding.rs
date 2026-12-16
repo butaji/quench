@@ -213,7 +213,7 @@ fn output_cipher(
     object: Option<&str>,
 ) -> Result<Option<String>, RootedError> {
     if is_nullish(c, cipher_value) {
-        ensure(!is_undefined(c, passphrase_value), || errors::invalid_value(
+        ensure(is_undefined(c, passphrase_value), || errors::invalid_value(
                 c,
                 cipher_value,
                 &option_name("cipher", object),

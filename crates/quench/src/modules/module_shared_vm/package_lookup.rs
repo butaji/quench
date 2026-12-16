@@ -17,7 +17,7 @@ pub(super) fn find_specifier_package(
     match Specifier::classify(specifier) {
         Specifier::Absolute => {
             let path = PathBuf::from(specifier);
-            ensure_built(!path.exists(), || {
+            ensure_built(path.exists(), || {
                 module_not_found(context, &path, Some(&base_path.path))})?;
             Ok(package_scope(&path))
         }
@@ -67,7 +67,7 @@ pub(super) fn find_package_base(base: &str) -> Result<PackageBase, BasePathError
         });
     }
     let path = PathBuf::from(base);
-    ensure(!path.is_absolute(), || BasePathError::InvalidUrl)?;
+    ensure(path.is_absolute(), || BasePathError::InvalidUrl)?;
     Ok(PackageBase {
         path,
         is_directory: base.ends_with(std::path::MAIN_SEPARATOR),

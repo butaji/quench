@@ -103,8 +103,7 @@ fn expected_properties(
             continue;
         }
         let present = c.has_property_rooted(actual, key)?;
-        ensure_built(
-            !(present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)?),
+        ensure_built(!(!present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)?),
             || property_mismatch(c, call, (actual, expected), &keys, message),)?;
     }
     Ok(())

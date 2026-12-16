@@ -102,7 +102,7 @@ impl<T> Pipe<T> {
     /// Try ordinary bytes before allocating a native request, as StreamBase does.
     /// A queued write owns ordering; only its front may touch the kernel.
     pub(crate) fn try_write(&self, bytes: &[u8]) -> io::Result<usize> {
-        ensure(!matches!(self.phase, Phase::Open(_)), || {
+        ensure(matches!(self.phase, Phase::Open(_)), || {
             io::Error::from_raw_os_error(libc::EPIPE)
         })?;
         if !self.writes.is_empty() || bytes.is_empty() {

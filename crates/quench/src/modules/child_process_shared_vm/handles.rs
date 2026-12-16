@@ -101,7 +101,7 @@ fn handle_owner(
 ) -> Result<(u64, RootId), RootedError> {
     let data = context.host_function_data()?;
     let handle = property(context, data, "1")?;
-    ensure(!context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
+    ensure(context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = property(context, data, "0")?;
     let id = context
         .rooted_value(id)

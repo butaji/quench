@@ -41,7 +41,7 @@ impl State {
     }
     pub(crate) fn update(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let context = self.context.as_mut().ok_or(Error::NotInitialized)?;
-        ensure(!context.update(bytes)?, || Error::Digest(DigestError::OpenSsl(
+        ensure(context.update(bytes)?, || Error::Digest(DigestError::OpenSsl(
                 openssl::error::ErrorStack::get(),
             )))?;
         Ok(())

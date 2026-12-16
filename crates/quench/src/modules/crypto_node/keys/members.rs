@@ -18,7 +18,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         c.string_text(type_value)?.as_deref(),
         Some("secret" | "public" | "private")
     );
-    ensure(!known, || errors::invalid_value(c, type_value, "type", "is invalid"))?;
+    ensure(known, || errors::invalid_value(c, type_value, "type", "is invalid"))?;
     Err(errors::invalid_type(c, handle, "handle", "of type object"))
 }
 
@@ -150,7 +150,7 @@ pub(crate) fn export_asymmetric(c: &mut Context<'_>, this: RootId, args: &[RootI
         let format = get(c, options, "format")?;
         if c.string_text(format)?.as_deref() == Some("jwk") {
             let passphrase = get(c, options, "passphrase")?;
-            ensure(!(public && !is_undefined(c, passphrase)), || errors::throw(
+            ensure(!(!public && !is_undefined(c, passphrase)), || errors::throw(
                     c,
                     CryptoError::IncompatibleKeyOptions("jwk", "does not support encryption"),
                 ))?;

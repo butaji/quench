@@ -271,7 +271,7 @@ fn skips_colors(
     } else {
         stream
     };
-    ensure_built(!valid_stream(context, stream)?, || super::util_shared_vm::argument_type_error(
+    ensure_built(valid_stream(context, stream)?, || super::util_shared_vm::argument_type_error(
             context,
             stream,
             "stream",

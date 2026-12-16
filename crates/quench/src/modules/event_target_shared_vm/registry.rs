@@ -89,7 +89,7 @@ pub(super) fn listener_options(
     if is_nullish(c, options) {
         return Ok(ListenerOptions::none(undefined));
     }
-    ensure_built(!is_object_like(c, options)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(is_object_like(c, options)?, || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
         ))?;
     let data = api(c)?;

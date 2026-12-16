@@ -16,7 +16,7 @@ pub(super) fn clone_options(
         define_data(context, options, &[(Key::Name("encoding"), value)], Attrs::ENUMERABLE)?;
         return Ok(options);
     }
-    ensure_built(!context.is_object_rooted(value)?, || 
+    ensure_built(context.is_object_rooted(value)?, || 
             super::super::util_shared_vm::argument_type_error_with_expected(
                 context,
                 value,

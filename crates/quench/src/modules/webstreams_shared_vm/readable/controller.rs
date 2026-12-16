@@ -257,7 +257,7 @@ pub(super) fn default_pull_steps(c: &mut Context<'_>, controller: RootId, reques
 
 /// Errors when the controller's stream can no longer close or enqueue.
 pub(super) fn ensure_open(c: &mut Context<'_>, controller: RootId) -> Done {
-    ensure(!can_close_or_enqueue(c, controller)?, || throw(
+    ensure(can_close_or_enqueue(c, controller)?, || throw(
             c,
             WebError::InvalidState("Controller is already closed"),
         ))?;

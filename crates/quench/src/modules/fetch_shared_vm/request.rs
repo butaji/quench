@@ -145,7 +145,7 @@ pub(crate) fn construct(
     input: RootId,
     init: RootId,
 ) -> Result<RootId, RootedError> {
-    ensure(!(is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
+    ensure(!(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
             c,
             "Request constructor: Expected init (\"Argument 2\") to be an object.",
         ))?;

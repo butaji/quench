@@ -10,7 +10,7 @@ pub(super) fn format_operation_result(
     flavor: Flavor,
 ) -> Result<RootId, RootedError> {
     let object = argument.unwrap_or_else(|| context.undefined());
-    ensure_built(!context.is_object_rooted(object)?, || {
+    ensure_built(context.is_object_rooted(object)?, || {
         non_object_error(context, object)})?;
     let (directory, root) = directory_and_root(context, object)?;
     let base = format_base(context, object)?;

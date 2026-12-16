@@ -8,7 +8,7 @@ use crate::modules::node_errors_shared_vm::ensure;
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     crate::modules::util_shared_vm::require_new(c, "FormData", None)?;
     let form = arg(c, args, 0);
-    ensure(!is_undefined(c, form), || type_error(
+    ensure(is_undefined(c, form), || type_error(
             c,
             "FormData constructor: Argument 1 could not be converted to: undefined.",
         ))?;
@@ -120,7 +120,7 @@ pub(super) fn has_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
 pub(super) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = slots(c, this)?;
     let callback = arg(c, args, 0);
-    ensure(!c.is_callable_rooted(callback)?, || type_error(
+    ensure(c.is_callable_rooted(callback)?, || type_error(
             c,
             "Failed to execute 'forEach' on 'FormData': parameter 1 is not of type 'Function'.",
         ))?;

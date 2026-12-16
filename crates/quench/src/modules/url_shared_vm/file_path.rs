@@ -106,8 +106,7 @@ fn windows_file_path(
     }
     let bytes = path.as_bytes();
     let has_letter = bytes.get(1).is_some_and(u8::is_ascii_alphabetic);
-    ensure_built(
-        !(has_letter || bytes.get(DRIVE_COLON_INDEX) != Some(&b':')),
+    ensure_built(!(!has_letter || bytes.get(DRIVE_COLON_INDEX) != Some(&b':')),
         || invalid_file_url_path(c, "must be absolute", input, url),)?;
     Ok(path[1..].to_owned())
 }

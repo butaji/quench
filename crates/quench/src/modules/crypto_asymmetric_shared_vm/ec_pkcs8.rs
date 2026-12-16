@@ -53,7 +53,7 @@ fn with_public_point(private_info: &[u8], public_point: &[u8]) -> Result<Vec<u8>
         outer_items.extend_from_slice(&encode_tlv(TAG_OCTET_STRING, &key));
         inserted_public = true;
     }
-    ensure(!inserted_public, || der_error())?;
+    ensure(inserted_public, || der_error())?;
     Ok(encode_tlv(TAG_SEQUENCE, &outer_items))
 }
 

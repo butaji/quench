@@ -205,7 +205,7 @@ pub(crate) fn mode(
     let value = match c.string_text(value)? {
         Some(text) => {
             let octal = !text.is_empty() && text.bytes().all(|byte| (b'0'..=b'7').contains(&byte));
-            ensure_built(!octal, || util::argument_value_error(
+            ensure_built(octal, || util::argument_value_error(
                     c,
                     value,
                     name,

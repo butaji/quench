@@ -117,7 +117,7 @@ fn view_argument_bytes(
     value: RootId,
     name: &str,
 ) -> Result<Vec<u8>, RootedError> {
-    ensure(!c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
+    ensure(c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
@@ -155,7 +155,7 @@ fn secure_buffer(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedE
 fn set_fips_crypto(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = args.first().copied().unwrap_or_else(|| c.undefined());
     let enable = c.truthy_rooted(arg)?;
-    ensure(!native::set_fips(enable), || super::crypto_error_shared_vm::decorated(
+    ensure(native::set_fips(enable), || super::crypto_error_shared_vm::decorated(
             c,
             openssl::error::ErrorStack::get(),
         ))?;

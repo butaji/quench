@@ -362,7 +362,7 @@ pub(super) fn unpacked(c: &mut Context<'_>, buffer: RootId, options: RootId) -> 
             )?,
         );
     };
-    ensure(!bytes.len().is_multiple_of(frame::SETTING_LENGTH), || super::throw(c, Fault::InvalidPackedSettingsLength, &[]))?;
+    ensure(bytes.len().is_multiple_of(frame::SETTING_LENGTH), || super::throw(c, Fault::InvalidPackedSettingsLength, &[]))?;
     let settings = c.object_rooted()?;
     let mut custom: Option<RootId> = None;
     for (id, value) in frame::settings_entries(&bytes) {

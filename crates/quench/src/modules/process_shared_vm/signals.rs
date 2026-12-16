@@ -173,7 +173,7 @@ pub(crate) fn kill(
     let pid = args.first().copied().unwrap_or(undefined);
     let zero = context.number(0.0);
     let integer = context.bitwise_or_rooted(pid, zero)?;
-    ensure_built(!context.equal_rooted(pid, integer)?, || {
+    ensure_built(context.equal_rooted(pid, integer)?, || {
         super::super::util_shared_vm::argument_type_error(context, pid, "pid", "number")})?;
     let signal = args.get(1).copied().unwrap_or(undefined);
     let signal = resolve_kill_signal(context, signals, signal, zero)?;
@@ -214,7 +214,7 @@ fn resolve_kill_signal(
         context.string_rooted("SIGTERM")
     };
     let number = context.get_property_rooted(signals, signal)?;
-    ensure_built(!context.truthy_rooted(number)?, || {
+    ensure_built(context.truthy_rooted(number)?, || {
         unknown_signal_error(context, signal)})?;
     Ok(KillSignal::Name(signal))
 }

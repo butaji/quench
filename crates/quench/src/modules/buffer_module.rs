@@ -187,7 +187,7 @@ fn zeroed(c: &mut Context<'_>, size: usize) -> Result<RootId, RootedError> {
 /// `validateNumber(size, 'size', 0, kMaxLength)`.
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
-    ensure(!(0.0..=MAX_LENGTH).contains(&number), || out_of_range(
+    ensure((0.0..=MAX_LENGTH).contains(&number), || out_of_range(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
@@ -322,7 +322,7 @@ pub(crate) fn compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
-    ensure_built(!is_uint8_array(c, target)?, || not_a_buffer(c, target, "target"))?;
+    ensure_built(is_uint8_array(c, target)?, || not_a_buffer(c, target, "target"))?;
     let missing = c.undefined();
     if args.len() <= 1 {
         return binding::compare(c, missing, &[this, target]);

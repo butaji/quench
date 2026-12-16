@@ -170,7 +170,7 @@ pub(crate) fn encode_into(
         return Err(error);
     }
     let destination = args.get(1).copied().unwrap_or(undefined);
-    ensure_built(!c.has_builtin_brand_rooted(destination, BuiltinBrand::Uint8Array)?, || super::util_shared_vm::argument_type_error(
+    ensure_built(c.has_builtin_brand_rooted(destination, BuiltinBrand::Uint8Array)?, || super::util_shared_vm::argument_type_error(
             c,
             destination,
             "dest",

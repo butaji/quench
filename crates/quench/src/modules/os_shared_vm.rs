@@ -170,7 +170,7 @@ pub(crate) fn signal_constants(
     }
     let attrs = Attrs::of(&[Attr::Enumerable]);
     install_members(context, signals, &members, attrs, &[])?;
-    ensure(!context.prevent_extensions_rooted(signals)?, || RootedError::host("cannot seal OS signal constants"))?;
+    ensure(context.prevent_extensions_rooted(signals)?, || RootedError::host("cannot seal OS signal constants"))?;
     Ok(signals)
 }
 

@@ -119,7 +119,7 @@ pub(crate) fn iterator_return(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
 /// `throw(err)`.
 pub(crate) fn iterator_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let error = arg(c, args, 0);
-    ensure(!c.is_error_rooted(error)?, || invalid_type(
+    ensure(c.is_error_rooted(error)?, || invalid_type(
             c,
             error,
             "EventEmitter.AsyncIterator",

@@ -338,7 +338,7 @@ node_api! {
         api(env, |_, _| {
             // SAFETY: a live item created by `napi_create_async_work`.
             let item = unsafe { work.as_ref() }.ok_or(Status::InvalidArg)?;
-            ensure(!item.transition(WorkState::Queued, WorkState::Cancelled), || Status::GenericFailure)?;
+            ensure(item.transition(WorkState::Queued, WorkState::Cancelled), || Status::GenericFailure)?;
             push(&item.events, Event::WorkComplete(work));
             Ok(())
         })

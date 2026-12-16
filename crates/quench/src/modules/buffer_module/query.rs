@@ -121,8 +121,8 @@ pub(crate) fn static_compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (first, second) = (arg(c, args, 0), arg(c, args, 1));
-    ensure_built(!is_uint8_array(c, first)?, || not_a_buffer(c, first, "buf1"))?;
-    ensure_built(!is_uint8_array(c, second)?, || not_a_buffer(c, second, "buf2"))?;
+    ensure_built(is_uint8_array(c, first)?, || not_a_buffer(c, first, "buf1"))?;
+    ensure_built(is_uint8_array(c, second)?, || not_a_buffer(c, second, "buf2"))?;
     let missing = c.undefined();
     binding::compare(c, missing, &[first, second])
 }
@@ -153,7 +153,7 @@ pub(crate) fn concat(
 
 /// The Uint8Array of each buffer in a `Buffer.concat` list, read in place later.
 fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<RootId>, RootedError> {
-    ensure_built(!c.is_array_rooted(list)?, || 
+    ensure_built(c.is_array_rooted(list)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 list,
@@ -163,7 +163,7 @@ fn concat_parts(c: &mut Context<'_>, list: RootId) -> Result<Vec<RootId>, Rooted
     let items = c.array_like_values_rooted(list)?;
     let mut parts = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
-        ensure_built(!is_uint8_array(c, *item)?, || not_a_buffer(c, *item, &format!("list[{index}]")))?;
+        ensure_built(is_uint8_array(c, *item)?, || not_a_buffer(c, *item, &format!("list[{index}]")))?;
         parts.push(*item);
     }
     Ok(parts)
@@ -203,7 +203,7 @@ pub(crate) fn equals(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let other = arg(c, args, 0);
-    ensure_built(!is_uint8_array(c, other)?, || not_a_buffer(c, other, "otherBuffer"))?;
+    ensure_built(is_uint8_array(c, other)?, || not_a_buffer(c, other, "otherBuffer"))?;
     let same = view_bytes_equal(c, this, other);
     Ok(c.boolean(same))
 }

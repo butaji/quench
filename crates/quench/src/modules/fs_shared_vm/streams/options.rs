@@ -79,7 +79,7 @@ fn import_fd(c: &mut Context<'_>, stream: RootId, options: RootId) -> Result<Roo
         put_slot(c, stream, Slot::Fs, operations)?;
         return get(c, fd, "fd");
     }
-    ensure(!is_number(c, fd), || invalid_type(
+    ensure(is_number(c, fd), || invalid_type(
             c,
             fd,
             "options.fd",

@@ -217,7 +217,7 @@ fn owner(
 ) -> Result<(u64, RootId, EndpointKind), RootedError> {
     let data = context.host_function_data()?;
     let handle = get(context, data, "1")?;
-    ensure(!context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
+    ensure(context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = get(context, data, "0")?;
     let id = context
         .rooted_value(id)

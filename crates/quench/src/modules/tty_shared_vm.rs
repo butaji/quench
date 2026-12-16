@@ -127,7 +127,7 @@ fn terminal_descriptor(c: &mut Context<'_>, value: RootId) -> Result<i32, Rooted
         return Err(thrown(c, built));
     };
     let fd = fd as i32;
-    ensure(!super::tty_state::is_terminal_fd(fd), || init_failed(c))?;
+    ensure(super::tty_state::is_terminal_fd(fd), || init_failed(c))?;
     Ok(fd)
 }
 

@@ -13,7 +13,7 @@ pub(crate) fn create(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let options = args.first().copied().unwrap_or(absent);
-    ensure_built(!(context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(!(!context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
             context, options, "options", "Object",
         ))?;
     let categories = get(context, options, "categories")?;
@@ -21,7 +21,7 @@ pub(crate) fn create(
     let categories = get(context, options, "categories")?;
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
-    ensure(!context.greater_than_rooted(length, zero)?, || throw_plain_coded(
+    ensure(context.greater_than_rooted(length, zero)?, || throw_plain_coded(
             context,
             ErrorClass::TypeError,
             crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED,

@@ -45,7 +45,7 @@ pub(super) fn set_cipher_policy(
                 .errors()
                 .first()
                 .is_some_and(|error| error.reason_code() == SSL_R_NO_CIPHER_MATCH);
-        ensure(!cleared, || {
+        ensure(cleared, || {
             if op.action == "setECDHCurve" {
                 throw_plain_coded(
                     context,

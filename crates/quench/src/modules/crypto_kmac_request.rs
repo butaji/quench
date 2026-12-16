@@ -91,7 +91,7 @@ impl Request {
                 parameters.as_ptr(),
             )
         } == 1;
-        ensure(!initialized, || ErrorStack::get())?;
+        ensure(initialized, || ErrorStack::get())?;
         if unsafe {
             openssl_sys::EVP_MAC_update(owner.context, self.data.as_ptr(), self.data.len())
         } != 1
