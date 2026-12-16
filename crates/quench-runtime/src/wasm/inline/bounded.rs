@@ -426,6 +426,23 @@ impl Addresses {
     }
 }
 
+/// Select the continuation of an empty-result if whose condition is false.
+/// A nested else belongs to its own block. An outer else is live and must
+/// stay in the normal stream until we can represent its continuation.
+fn after_false_if<'r, 'a>(arm: &'r [Operator<'a>]) -> Option<&'r [Operator<'a>]> {
+    let mut depth = 1;
+    for (index, op) in arm.iter().enumerate() {
+        if depth == 1 && matches!(op, Operator::Else) {
+            return None;
+        }
+        depth = super::nesting_after(depth, op);
+        if depth == 0 {
+            return Some(&arm[index + 1..]);
+        }
+    }
+    None
+}
+
 pub(super) fn isolated<'a>(
     rows: &[Operator<'a>],
     memories: &[super::WasmMemory],
@@ -508,9 +525,10 @@ pub(super) fn isolated<'a>(
         // Delay the nonzero proof until the caller prefix resolves the base.
         let mut callee = callee;
         while let [LocalGet { local_index }, I32Eqz, If { blockty: BlockType::Empty },
-            Br { relative_depth: 1 }, End, rest @ ..] = callee
+            arm @ ..] = callee
         {
             if local_index != param { return Ok(false) }
+            let Some(rest) = after_false_if(arm) else { return Ok(false) };
             requires_base = true;
             callee = rest;
         }

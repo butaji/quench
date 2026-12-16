@@ -55,3 +55,5 @@ impl View for Window {
         true
     }
 }
+
+impl crate::places::StepView for Window {}

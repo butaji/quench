@@ -28,7 +28,7 @@ pub const IC_SET_WEIGHT: usize = 15;
 pub const FIELD_READ_WEIGHT: usize = 55;
 
 /// A direct call row (`direct_row!`): its frame's facts leave only the script call path in its IR
-/// (`CallFrame::NATIVE_CALLEES` and the facts beside it), 5.7k instructions inlined where the whole staged call path
+/// (`CallFrame::CALL_FORMS` and the facts beside it), 5.7k instructions inlined where the whole staged call path
 /// was 1.28M; 16 of them took 3.3 s and 0.43 GB (Nov 29), so every call row fits one shard. A reload row weighs a
 /// number row.
 pub const DIRECT_CALL_WEIGHT: usize = 1;

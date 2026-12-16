@@ -143,20 +143,18 @@ macro_rules! modules {
 }
 
 #[cfg(stencil_js)]
-modules!(
-    places, places_call, places_environment, places_guard, places_heap, places_names,
-    places_proof, stage,
-);
+modules!(places, places_guard, places_proof, stage);
 
 #[cfg(stencil_family = "numeric")]
 mod numeric;
 
 #[cfg(stencil_family = "element")]
-modules!(element_rows, places_view);
+modules!(element_rows, places_heap, places_view);
 
 #[cfg(stencil_family = "heap")]
 modules!(
-    environment_rows, heap_rows, ic_rows, key_rows, name_rows, places_property, site_rows,
+    environment_rows, heap_rows, ic_rows, key_rows, name_rows, places_environment,
+    places_names, places_property, site_rows,
 );
 
 #[cfg(stencil_family = "staged")]

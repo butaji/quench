@@ -137,7 +137,9 @@ impl Store {
             || stage.objects.cells.contains_key(&(site, ANY_KEY))
             || stage.objects.released.contains(site as usize) { return None }
         if !stage.typed_table(site) {
-            let Position::Construction(..) = stage.sites[site as usize].0 else { return None };
+            let Position::Construction(..) = stage.sites[site as usize].0 else {
+                return Self::own_literal(stage, site, atom);
+            };
             let link = *stage.objects.links.get(&site)?;
             if !stage.private_prototype(link, views::single(stage, link)?) { return None }
         }

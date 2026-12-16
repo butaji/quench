@@ -1,28 +1,19 @@
-//! The hooks a row's frame answers apart from `Places`. `Places<V>` is the one frame of a stencil row: each
-//! frame trait is one impl on it, and where a row's frame differed (a loop entry's view of an array, a
-//! property plan, a direct call's record) that impl calls the view's hook. Every hook defaults to `Places`'
-//! own answer, so `Plain` is a row's places as they are. A view holds the row's data; the places' machine
-//! state is passed in as `s`, so the frame's fields stay disjoint.
+//! A row keeps its machine state in `Places<V>` and its row-specific data in `V`.
+//! Shared hooks default to the plain frame. Ordinary views implement `StepView`.
+//! Only the direct call frame has a callee record and implements script entry.
 
 use crate::bytecode::{FieldLookup, Register};
 use crate::staged::element_rows::ElementView;
-use crate::staged::invoke::{Entered, Room};
-use crate::staged::plan::WordList;
 use crate::staged::property::PlanSource;
-use crate::staged::{CallEntry, Concrete, Invocation, NoPlans};
+use crate::staged::{Concrete, NoPlans};
 use crate::words::S;
 
 /// The answers of a row's frame that differ from `Places`' own (see the module docs). The defaults are `Places`'.
 pub(crate) trait View: Sized {
-    /// The forms the direct call hooks of this view can select (`CallFrame::CALL_FORMS`).
-    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::General;
     /// The property plan the frame answers (`PropertyFrame::Plans`).
     type Plans: PlanSource + Copy;
     /// The plan the frame's property operations read (`PropertyFrame::plans`).
     fn plans(&self) -> Self::Plans;
-
-    /// The frame's type-level call facts (`CallFrame`'s consts).
-    const NATIVE_CALLEES: bool = true;
 
     /// The word `Frame::read` answers for `register` instead of the places.
     #[inline(always)]
@@ -57,67 +48,6 @@ pub(crate) trait View: Sized {
     fn typed_values(&self) -> bool {
         true
     }
-    /// The base of the caller's register file (`CallFrame::call_registers`).
-    #[inline(always)]
-    fn call_registers(&self, s: &S) -> Option<u64> {
-        Some(s.frame as u64)
-    }
-    /// How the call of `site` reaches its callee (`CallFrame::call_entry`).
-    #[inline(always)]
-    fn call_entry(&self, _site: &Invocation) -> CallEntry {
-        CallEntry::Helper
-    }
-    #[inline(always)]
-    fn call_constants(&self, _list: WordList) -> Option<&[u64]> {
-        None
-    }
-    #[inline(always)]
-    fn call_words(&self) -> Option<&[u64]> {
-        None
-    }
-    #[inline(always)]
-    fn call_fill(&self) -> Option<u16> {
-        None
-    }
-    #[inline(always)]
-    fn call_identity(&self, _stage: &mut Concrete) -> Option<u64> {
-        None
-    }
-    #[inline(always)]
-    fn call_global(&self, _stage: &mut Concrete) -> Option<u64> {
-        None
-    }
-    #[inline(always)]
-    fn call_this_bound(&self, _stage: &mut Concrete, _this: u64, _miss: ()) -> Option<()> {
-        Some(())
-    }
-    #[inline(always)]
-    fn call_room(&mut self, _s: &S, _stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
-        None
-    }
-    #[inline(always)]
-    fn call_enter(
-        &mut self,
-        _s: &S,
-        _stage: &mut Concrete,
-        _this: u64,
-        _room: Room<u64>,
-    ) -> Option<Entered<u64, ()>> {
-        None
-    }
-    #[inline(always)]
-    fn call_settle(
-        &mut self,
-        _s: &S,
-        _stage: &mut Concrete,
-        _site: &Invocation,
-        _entered: Entered<u64, ()>,
-        _room: Room<u64>,
-        _value: u64,
-    ) -> Option<()> {
-        None
-    }
-
     /// The receiver `this` reads as its property base (`PropertyFrame::field_this`).
     #[inline(always)]
     fn field_this(&self, _s: &S) -> Option<u64> {
@@ -165,3 +95,5 @@ impl View for Plain {
         NoPlans
     }
 }
+
+impl super::StepView for Plain {}
