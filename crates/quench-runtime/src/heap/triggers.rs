@@ -157,10 +157,22 @@ impl Heap {
     pub fn release_root(&mut self, root: RootId) -> bool {
         self.roots.remove(root)
     }
-    /// A root that lasts until its native scope ends (`RootTable::insert_scoped`).
+    /// A handle for a native scope, lasting until the scope ends: the value itself where it is
+    /// an immediate, else a scoped root (`RootTable::insert_scoped`).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn root_scoped_or_immediate(&mut self, value: Value) -> RootId {
+        match RootTable::immediate(value) {
+            Some(root) => root,
+            None => self.roots.insert_scoped(value),
+        }
+    }
     #[inline]
-    pub(crate) fn root_scoped(&mut self, value: Value) -> RootId {
-        self.roots.insert_scoped(value)
+    pub(crate) fn borrow_roots(&mut self, values: &[Value], into: &mut impl Extend<RootId>) -> bool {
+        self.roots.borrow(values, into)
+    }
+    #[inline]
+    pub(crate) fn end_borrowed_roots(&mut self) {
+        self.roots.end_borrow();
     }
     #[inline]
     pub(crate) fn scoped_root_height(&self) -> usize {

@@ -8,6 +8,12 @@ static NEXT_ROOT_TABLE_ID: AtomicU64 = AtomicU64::new(FIRST_ROOT_TABLE_ID);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct RootTableId(u64);
 
+/// The table of handles that carry their value: an immediate (no heap reference), which no
+/// collection traces, so it needs no root. No table takes this id (`FIRST_ROOT_TABLE_ID`).
+const IMMEDIATE_TABLE: RootTableId = RootTableId(0);
+/// The table of handles naming a borrowed call window (`RootTable::borrow`).
+const BORROWED_TABLE: RootTableId = RootTableId(u64::MAX);
+
 impl RootTableId {
     fn fresh() -> Self {
         // Keep the atomic update API available at the declared Rust 1.97 MSRV.
@@ -44,6 +50,18 @@ pub struct RootTable {
     free: Vec<u32>,
     live: LiveRoots,
     scope: ScopedRoots,
+    borrowed: BorrowedWindow,
+}
+
+/// The values of the leaf call running now (`RootTable::borrow`), which its handles name
+/// in place of scoped roots: a leaf reaches no collection safepoint, so its window's values
+/// stay as they are until it returns. Each borrow takes a new generation, so a handle kept
+/// past its call names nothing.
+#[derive(Default)]
+struct BorrowedWindow {
+    values: Vec<Value>,
+    generation: u32,
+    active: bool,
 }
 
 /// A persistent root slot: its generation, and where its value sits in `LiveRoots`
@@ -96,6 +114,7 @@ impl Default for RootTable {
             free: Vec::new(),
             live: LiveRoots::default(),
             scope: ScopedRoots::default(),
+            borrowed: BorrowedWindow::default(),
         }
     }
 }
@@ -220,6 +239,47 @@ impl RootTable {
         }
     }
 
+    /// A handle carrying `value` itself, where it is an immediate (`IMMEDIATE_TABLE`).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn immediate(value: Value) -> Option<RootId> {
+        value.heap_index().is_none().then(|| {
+            let bits = value.to_bits();
+            RootId {
+                table: IMMEDIATE_TABLE,
+                slot: bits as u32,
+                generation: (bits >> u32::BITS) as u32,
+            }
+        })
+    }
+
+    /// Lends `values` (a leaf call's window) to handles until `end_borrow`, one handle per
+    /// value in order into `into`; `false`, lending nothing, while another window is lent.
+    pub(crate) fn borrow(&mut self, values: &[Value], into: &mut impl Extend<RootId>) -> bool {
+        let window = &mut self.borrowed;
+        if window.active {
+            return false;
+        }
+        window.active = true;
+        window.generation = window.generation.wrapping_add(1);
+        window.values.clear();
+        window.values.extend_from_slice(values);
+        let generation = window.generation;
+        into.extend((0..values.len() as u32).map(|slot| RootId {
+            table: BORROWED_TABLE,
+            slot,
+            generation,
+        }));
+        true
+    }
+
+    /// Ends the lent window: its handles name nothing from now on.
+    pub(crate) fn end_borrow(&mut self) {
+        let window = &mut self.borrowed;
+        window.active = false;
+        window.generation = window.generation.wrapping_add(1);
+        window.values.clear();
+    }
+
     /// The scoped stack's height, where a scope's own scoped roots begin.
     pub(crate) fn scoped_height(&self) -> usize {
         self.scope.entries.len()
@@ -286,6 +346,17 @@ impl RootTable {
                 .then_some(entry.value)
                 .flatten();
         }
+        if root.table == IMMEDIATE_TABLE {
+            return Some(Value::from_bits(
+                u64::from(root.generation) << u32::BITS | u64::from(root.slot),
+            ));
+        }
+        if root.table == BORROWED_TABLE {
+            let window = &self.borrowed;
+            return (root.generation == window.generation)
+                .then(|| window.values.get(root.slot as usize).copied())
+                .flatten();
+        }
         self.held_slot(root).and_then(|slot| self.slot_value(slot))
     }
 
@@ -323,11 +394,13 @@ impl RootTable {
             .iter()
             .copied()
             .chain(self.scope.entries.iter().filter_map(|entry| entry.value))
+            .chain(self.borrowed.values.iter().copied())
     }
 
     pub(crate) fn clear(&mut self) {
         // A fresh scoped table, so no handle made before the reset names a later root.
         self.scope = ScopedRoots::default();
+        self.borrowed = BorrowedWindow::default();
         self.free.clear();
         self.live = LiveRoots::default();
         for (slot, entry) in self.slots.iter_mut().enumerate() {
