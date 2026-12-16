@@ -159,7 +159,7 @@ fn rare_free_list_round_trips_without_consuming_the_next_field() {
     let mut reader = Reader::new(&bytes, None).unwrap();
     let mut restored = ExtrasArena::default();
     read_rare_table(&mut reader, &mut restored).unwrap();
-    assert_eq!(restored.rare_free(), extras.rare_free());
+    assert_eq!(restored.rare.free(), extras.rare.free());
     assert_eq!(reader.u32().unwrap(), u32::MAX);
     reader.finish().unwrap();
 }

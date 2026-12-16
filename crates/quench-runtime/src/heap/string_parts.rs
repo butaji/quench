@@ -1,55 +1,17 @@
 //! Strings of parts (`JsString::from_parts`) and ropes: traced while they hold records of their
 //! own, and written out or flattened to flat text on first read. The parts of a string of parts
-//! are kept in `StringParts`, keyed by its slab slot in `StringRecordHead::parts_slot()`, so the
+//! are kept in a `Slab<Parts>`, keyed by its slot in `StringRecordHead::parts_slot()`, so the
 //! record itself stays 24 bytes. The texts they make are copied into the string arenas
 //! (`string_arena`), and the record takes them in place.
+use super::slab::Slab;
 use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
 
-/// The parts of unwritten strings of parts, stored in a compact free-list slab indexed by
-/// `StringRecord::parts_slot()`.
-#[derive(Default)]
-pub(crate) struct StringParts {
-    slots: Vec<Option<Parts>>,
-    free: Vec<u32>,
-}
-
-impl StringParts {
-    /// The parts at slab index `slot`, if still unwritten.
-    pub(crate) fn get(&self, slot: u32) -> Option<Parts> {
-        self.slots.get(slot as usize).copied().flatten()
-    }
-
-    /// Allocates a slab slot for `parts` and returns its dense index.
-    pub(crate) fn alloc(&mut self, parts: Parts) -> u32 {
-        if let Some(slot) = self.free.pop() {
-            self.slots[slot as usize] = Some(parts);
-            return slot;
-        }
-        let slot = u32::try_from(self.slots.len()).expect("string parts slab exhausted");
-        self.slots.push(Some(parts));
-        slot
-    }
-
-    /// Forgets the parts at slab index `slot` (on write-out or sweep) and recycles the slot.
-    pub(crate) fn forget(&mut self, slot: u32) {
-        if self.slots.get_mut(slot as usize).and_then(Option::take).is_some() {
-            self.free.push(slot);
-        }
-    }
-
-    /// Forgets every string's parts (a restore replaces the records they index).
-    pub(crate) fn clear(&mut self) {
-        self.slots.clear();
-        self.free.clear();
-    }
-}
-
 /// The record ids a record holds: its parts' text ids, or a rope's halves.
 #[inline(always)]
 pub(super) fn for_each_held(
-    parts: &StringParts,
+    parts: &Slab<Parts>,
     record: &StringRecord,
     each: impl FnMut(u32),
 ) {
@@ -95,11 +57,15 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn alloc_parts_string(&mut self, parts: Parts) -> Value {
         self.allocated += 1;
-        let slot = self.string_parts.get_mut().alloc(parts);
+        let slot = self
+            .string_parts
+            .get_mut()
+            .insert(parts)
+            .expect("string parts slab exhausted");
         match self.string_records.try_insert(StringRecord::parts(slot)) {
             Ok(record_id) => Value::direct_string(record_id),
             Err(_) => {
-                self.string_parts.get_mut().forget(slot);
+                self.string_parts.get_mut().remove(slot);
                 panic!("string record space exhausted");
             }
         }
@@ -150,7 +116,7 @@ impl Heap {
             .parts_slot()
             .expect("the caller found parts");
         // The table borrow ends with this statement: `parts_text` may write out other strings.
-        let parts = self
+        let parts = *self
             .string_parts
             .borrow()
             .get(slot)
@@ -158,7 +124,7 @@ impl Heap {
         let text = self.parts_text(&parts);
         let stored = self.string_arenas.store(text.units());
         let ascii = matches!(text.units(), Units::Ascii(_));
-        self.string_parts.borrow_mut().forget(slot);
+        self.string_parts.borrow_mut().remove(slot);
         // SAFETY: the record is live; its parts are forgotten, and nothing owns them.
         unsafe { self.set_record(record_id, StringRecord::flat(stored, ascii)) };
     }

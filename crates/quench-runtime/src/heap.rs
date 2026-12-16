@@ -128,7 +128,6 @@ macro_rules! reset_record_spaces {
 
 mod access;
 mod array_elements;
-pub(crate) mod box_slab;
 mod element_arena;
 mod environment_arena;
 pub use environment_arena::{EnvironmentRun, EnvironmentRuns, IN_PLACE_SLOTS_WORDS};

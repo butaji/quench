@@ -2,7 +2,6 @@
 //! the survivors that a compaction or the young-run evacuation after the sweep needs
 //! (`collect_sweep`). The strings sweep beside them on a pool worker (`StoppedStringSweep`).
 
-use super::box_slab::BoxSlab;
 use super::collection_entries::{CollectionArenas, release_entries};
 use super::element_arena::ElementArena;
 use super::*;
@@ -44,8 +43,8 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) iterator_records: &'a mut IteratorRecordSpace,
     /// The helper states and generator records the iterator records own by id: a dead
     /// iterator releases its ids here.
-    pub(super) iterator_helpers: &'a mut BoxSlab<IteratorHelper>,
-    pub(super) generators: &'a mut BoxSlab<GeneratorRecord>,
+    pub(super) iterator_helpers: &'a mut Slab<Box<IteratorHelper>>,
+    pub(super) generators: &'a mut Slab<Box<GeneratorRecord>>,
     pub(super) collection_records: &'a mut CollectionRecordSpace,
     pub(super) collection_arenas: &'a mut CollectionArenas,
     pub(super) array_records: &'a mut ArrayRecordSpace,
@@ -224,8 +223,8 @@ impl StoppedRecordSweep<'_> {
                     self.properties
                         .release_ordinary(iterator.object.properties(self.extras));
                     // The ids name the slabs' boxes, which these drop with the ids released.
-                    self.iterator_helpers.release(iterator.ext.helper);
-                    self.generators.release(iterator.ext.generator);
+                    self.iterator_helpers.remove(iterator.ext.helper);
+                    self.generators.remove(iterator.ext.generator);
                 }
             })
     }
