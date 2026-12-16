@@ -175,7 +175,7 @@ def verify(q, stem, images, work, full, modes):
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
     if stem == "xor":
         verify_xor_remainders(q, work, images)
-    if stem in ("guard", "field"):
+    if stem in ("guard", "field", "direct"):
         verify_guard_bounds(q, work, images, stem)
     return failures
 
