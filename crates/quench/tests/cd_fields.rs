@@ -3,7 +3,18 @@
 //! Only the argv and output observations are supplied by the test.
 extern crate quench_layers;
 
-use quench_runtime::{jit_mode, DepthCap, Engine, Runtime, SystemHost, TierEvent};
+use quench_runtime::{DepthCap, Engine, Runtime, SystemHost, TierEvent, jit_mode};
+
+// install() changes the process cap, including for tests running on other threads.
+fn across_depths(run: impl Fn(DepthCap)) {
+    static MODES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = MODES.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = jit_mode::process();
+    for cap in [DepthCap::NO_JIT, DepthCap::B_JIT, DepthCap::U_JIT] {
+        run(cap);
+    }
+    jit_mode::set_process(previous);
+}
 
 fn check(name: &str, source: &str, expected: [i32; 2], cap: DepthCap) {
     let mode = jit_mode::install(cap);
@@ -42,7 +53,7 @@ fn field_controls_agree_across_depths() {
     let choice = include_str!("../../../quench-bench/primitives/cd/choice.js");
     let optional = include_str!("../../../quench-bench/primitives/cd/optional.js");
     let nested = include_str!("../../../quench-bench/primitives/cd/nested.js");
-    for cap in [DepthCap::NO_JIT, DepthCap::B_JIT, DepthCap::U_JIT] {
+    across_depths(|cap| {
         xor_cases(cap, 2000, 998);
         check_wasm(
             cap,
@@ -67,28 +78,45 @@ fn field_controls_agree_across_depths() {
         check("choice.js", choice, [1, 0], cap);
         check("optional.js", optional, [33, 37], cap);
         check("nested.js", nested, [36, 270], cap);
-    }
+    });
 }
 
-fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) {
+fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -> (u64, u64) {
     let mode = jit_mode::install(cap);
     let module = quench_wasm::Engine::new().compile_wat(source).unwrap();
-    let function = module.lower_shared_i32(export).unwrap();
+    use quench_runtime::WasmValue::I32;
+    let module = module.lower_shared_module_for(mode).unwrap();
+    let index = module
+        .exports()
+        .iter()
+        .find(|e| e.name == export)
+        .unwrap()
+        .index;
     let mut runtime = Runtime::new(SystemHost);
     runtime.set_execution_mode(mode);
+    let instance = runtime.instantiate_wasm_module(&module).unwrap();
     for &(input, expected) in cases {
         assert_eq!(
-            runtime.execute_wasm_i32(&function, &[input]).unwrap(),
-            Some(expected)
+            runtime
+                .invoke_wasm(&instance, index, &[I32(input)])
+                .unwrap(),
+            Some(I32(expected))
         );
     }
+    assert!(runtime.release_wasm(instance));
+    lane_counts(runtime.tier_events())
+}
+
+fn lane_counts(events: &quench_runtime::TierEvents) -> (u64, u64) {
+    (
+        events.count(TierEvent::Entered),
+        events.count(TierEvent::OsrRun),
+    )
 }
 
 // The three runtimes see the same endpoints. Only the host I/O is replaced
 // by an assertion so a Node initialization failure cannot hide VM regressions.
 fn xor_cases(cap: DepthCap, n: i32, alternate: i32) {
-    use quench_lua::{compiler, stdlib::LuaHost};
-    let mode = jit_mode::install(cap);
     let bounds = |source: &str| {
         source
             .replace("2000000", &n.to_string())
@@ -97,39 +125,87 @@ fn xor_cases(cap: DepthCap, n: i32, alternate: i32) {
     let js = bounds(include_str!("../../../quench-bench/primitives/cd/xor.js"));
     let lua = bounds(include_str!("../../../quench-bench/primitives/cd/xor.lua"));
     let wasm = include_str!("../../../quench-bench/primitives/cd/xor.wat");
-    for (args, bound, expected) in [
+    let cases = [
         ("", 0, 0),
         ("'run'", n, n),
         ("'run','alt'", alternate, alternate + 1),
-    ] {
+    ];
+    check_reduction(cap, "xor", &js, &lua, wasm, &cases);
+}
+
+fn check_reduction(
+    cap: DepthCap,
+    name: &str,
+    js: &str,
+    lua: &str,
+    wasm: &str,
+    cases: &[(&str, i32, i32)],
+) {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    let mode = jit_mode::install(cap);
+    for &(args, bound, expected) in cases {
         let src = format!(
             "let result; const process={{argv:['q','test',{args}]}};
             const console={{log(x){{result=x;}}}}; {js}
-            if (result !== {expected}) throw new Error('xor: ' + result);"
+            if (result !== {expected}) throw new Error('{name}: ' + result);"
         );
-        let program = Engine::specialize(&src, "xor.js").unwrap();
+        let program = Engine::specialize(&src, &format!("{name}.js")).unwrap();
         let mut runtime = Runtime::new(SystemHost);
         runtime.set_execution_mode(mode);
         runtime.execute(&program).unwrap();
-        let js_loops = runtime.tier_events().count(TierEvent::OsrRun);
+        let js_counts = lane_counts(runtime.tier_events());
         let src = format!(
             "local arg={{{args}}} local result
             local function print(x) result=x end\n{lua}\nassert(result=={expected})"
         );
-        let program = compiler::compile_chunk(src.as_bytes(), "xor.lua").unwrap();
-        let mut runtime = Runtime::new_bare(LuaHost::new("xor.lua", Vec::new()));
+        let program = compiler::compile_chunk(src.as_bytes(), &format!("{name}.lua")).unwrap();
+        let mut runtime = Runtime::new_bare(LuaHost::new(&format!("{name}.lua"), Vec::new()));
         runtime.set_execution_mode(mode);
         runtime.execute_bare(std::rc::Rc::new(program)).unwrap();
-        let lua_loops = runtime.tier_events().count(TierEvent::OsrRun);
-        check_wasm(cap, wasm, "reduce", &[(bound, expected)]);
-        eprintln!("xor {} JS/Lua/Wasm n={bound} result={expected} js_loops={js_loops} lua_loops={lua_loops}", jit_mode::name(cap));
+        let lua_counts = lane_counts(runtime.tier_events());
+        let wasm_counts = check_wasm(cap, wasm, "reduce", &[(bound, expected)]);
+        eprintln!(
+            "{name} {} JS/Lua/Wasm n={bound} result={expected} (entries, OSR) JS={js_counts:?} Lua={lua_counts:?} Wasm={wasm_counts:?}",
+            jit_mode::name(cap)
+        );
     }
+}
+
+fn nested_cases(rounds: i32, cases: &[(&str, i32, i32)]) {
+    let scale = |source: &str| source.replace("18000", &rounds.to_string());
+    let js = scale(include_str!(
+        "../../../quench-bench/primitives/cd/nested.js"
+    ));
+    let lua = scale(include_str!(
+        "../../../quench-bench/primitives/cd/nested.lua"
+    ));
+    let wasm = include_str!("../../../quench-bench/primitives/cd/nested.wat");
+    across_depths(|cap| check_reduction(cap, "nested", &js, &lua, wasm, cases));
+}
+
+#[test]
+fn nested_receiver_across_depths() {
+    nested_cases(
+        37,
+        &[
+            ("", 3, 36),
+            ("'run'", 9, 270),
+            ("'run','empty'", 0, 0),
+            ("'run','full','rounds'", 37, 4218),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "full-size nested CD callbacks in every runtime mode"]
+fn full_nested_across_depths() {
+    nested_cases(18000, &[("'run','full','rounds'", 18000, 972054000)]);
 }
 
 #[test]
 #[ignore = "full-size CD reduction in every runtime mode"]
 fn full_xor_across_depths() {
-    for cap in [DepthCap::NO_JIT, DepthCap::B_JIT, DepthCap::U_JIT] {
+    across_depths(|cap| {
         xor_cases(cap, 2000000, 999998);
-    }
+    });
 }

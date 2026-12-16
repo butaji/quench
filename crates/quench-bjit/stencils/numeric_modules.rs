@@ -3,7 +3,7 @@ macro_rules! numeric_modules {
     ($emit:ident) => {
         $emit! {
             arith "arith" "numeric/arith.rs" {
-                ADD..=DIV => arith::arith_row::<K, DOUBLE, SPEC>,
+                ADD..=DIV | EXACT_ADD..=EXACT_MUL => arith::arith_row::<K, DOUBLE, SPEC>,
                 ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>,
                 LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>,
                 BIT_TEST => arith::bit_test_row,
@@ -21,7 +21,7 @@ macro_rules! numeric_modules {
                 UNBOX_INT => guard::unbox_int_row,
             }
             math "math" "numeric/math.rs" {
-                REM => math::remainder_row::<SPEC>,
+                REM | FLOOR_REM => math::remainder_row::<K, SPEC>,
                 MATH_FIRST..=MATH_LAST => math::math_row::<K>,
                 MIN | MAX => math::extreme_row::<K>,
                 IMUL => math::imul_row::<SPEC>,

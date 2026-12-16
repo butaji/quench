@@ -142,6 +142,11 @@ row_kinds! {
     JumpTrueNullishOrFalse = JUMP_TRUE_NF,
     JumpFalseNullishOrFalse = JUMP_FALSE_NF,
     NotNullishOrFalse = NOT_NF,
+    /// The integer arithmetic and floored remainder (`ArithmeticMode::Exact`, Lua's).
+    ExactAdd = EXACT_ADD,
+    ExactSub = EXACT_SUB,
+    ExactMul = EXACT_MUL,
+    FloorRem = FLOOR_REM,
 }
 
 impl Kind {
@@ -150,7 +155,14 @@ impl Kind {
     pub fn commutes(self) -> bool {
         matches!(
             self,
-            Kind::Add | Kind::AddNoOverflow | Kind::Mul | Kind::And | Kind::Or | Kind::Xor
+            Kind::Add
+                | Kind::AddNoOverflow
+                | Kind::Mul
+                | Kind::And
+                | Kind::Or
+                | Kind::Xor
+                | Kind::ExactAdd
+                | Kind::ExactMul
         )
     }
 
