@@ -227,10 +227,6 @@ pub(super) unsafe fn formed_nested_handler(
     let base_record = unsafe { vm(cx) }.heap_reads().record_object_value(base)?;
     let first_class = nested_hop_class(base_record.layout_id())?;
     let second_class = nested_hop_class(second_layout)?;
-    // A loop header keeps its site in the record, and a header's `mode` is the loop's: it keeps the generic row.
-    if holds_loop_site(ip) {
-        return None;
-    }
     let at = super::quickening::field_site_at(cx, ip);
     Some(nested_formed_handler(at, first_class, second_class))
 }

@@ -299,6 +299,8 @@ pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
 #[cfg(not(stencil_build))]
 pub mod affine_store;
+#[cfg(not(stencil_build))]
+pub mod induction;
 pub(crate) mod wasm_state;
 #[cfg(not(stencil_build))]
 pub mod wasm_activation;

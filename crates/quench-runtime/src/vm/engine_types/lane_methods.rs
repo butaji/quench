@@ -242,6 +242,13 @@ impl LaneBody {
     pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
         Self { entries: 0, next_decision_at: 0, recompiles, stuck }
     }
+
+    /// Whether the cost layer holds the body at its depth: no count of entries moves its next decision
+    /// (`Runs::MAX`), so its entries go uncounted until an event re-arms it (`fresh`, a demand, a loop's request).
+    #[inline]
+    pub fn held(&self) -> bool {
+        self.next_decision_at == u64::MAX
+    }
 }
 
 /// A view's lane-body record over the run, which a lifecycle edge keeps: the bodies such

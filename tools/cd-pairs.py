@@ -26,8 +26,24 @@ def checked(cmd, expected="", peak=False):
     return result
 
 
-def build(q, stem, lang, image):
-    source = FIXTURES / f"{stem}.{lang}"
+# Only argument input, integer output and site storage are needed by these loops.
+SUPPORT = {"quench_argument_string", "quench_line_end", "quench_line_integer", "quench_sites"}
+
+
+def check_image(source, report):
+    if (report["execution_mode"] != "residual" or report["residual"]["status"] != "image"
+            or any(report.get(key) is not False for key in FORBIDDEN)):
+        raise RuntimeError((source, "failed pure image check"))
+    functions = report["residual"]["compiled"]["functions"]
+    symbols = {f["symbol"] for f in functions}
+    missing = {call for f in functions for call in f["residual_calls"]} - symbols
+    extra = {edge for f in functions for edge in f["support_edges"]} - SUPPORT
+    if "main" not in symbols or missing or extra:
+        raise RuntimeError((source, "unexpected residual dependencies", missing, extra))
+
+
+def build(q, stem, lang, image, directory=FIXTURES):
+    source = directory / f"{stem}.{lang}"
     if lang == "cpp":
         return checked(["c++", "-O2", "-std=c++17", "-ffp-contract=off",
                         source, "-o", image]).seconds, None
@@ -35,8 +51,9 @@ def build(q, stem, lang, image):
     report = json.loads(Path(str(image) + ".report.json").read_text())
     if report.get("status") == "refused" and not ok and not image.exists():
         return None, reason
-    if reason or not ok or any(report.get(key) is not False for key in FORBIDDEN):
+    if reason or not ok:
         raise RuntimeError((source, reason, "failed pure image check"))
+    check_image(source, report)
     return seconds, None
 
 
@@ -53,17 +70,26 @@ def verify(q, stem, images, work, full):
     cpp = work / f"{stem}-short"
     if not full:
         checked(["c++", "-O2", "-std=c++17", short_source(work, stem, "cpp"), "-o", cpp])
+        for lang in ("js", "lua"):
+            short_source(work, stem, lang)
+            if lang in images:
+                image = work / f"{stem}-{lang}-short"
+                seconds, reason = build(q, stem, lang, image, work)
+                if seconds is None:
+                    raise RuntimeError((image, "short image refused", reason))
     for args, expected in CASES:
         checked([images["cpp"], *args], expected)
         oracle = expected if full else expected.replace("1000003", "1003")
         if not full:
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
-            source = FIXTURES / f"{stem}.{lang}" if full else short_source(work, stem, lang)
+            source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
             for mode in MODES:
                 checked([q, mode, source, *args], oracle)
             if lang in images:
                 checked([images[lang], *args], expected)
+                if not full:
+                    checked([work / f"{stem}-{lang}-short", *args], oracle)
 
 
 def compile_all(q, stem, work, samples):
