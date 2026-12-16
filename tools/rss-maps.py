@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Linux diagnostic: rss-maps.py [--copy-sweep] PROGRAM [ARGS...]. Guest output goes to stderr.
+"""Linux diagnostic: rss-maps.py [--copy-sweep | --accesses] PROGRAM [ARGS...]. Guest output goes to stderr.
 
 VmHWM is the peak. Mapping totals are a separate snapshot just before exit.
 Use the normal board for scores. This launcher also reads smaps while stopped.
 --copy-sweep runs the original and three byte-identical copies in temporary
 directories. Write granularity can affect resident file pages on Linux.
 Use only with relocatable executables that can safely run four times.
+--accesses runs a fixed-address ELF twice. Compare native exit RSS with
+pages touched under Valgrind Lackey. Different runs can take different
+paths. Both columns use the native mapping permissions at exit.
 """
 import collections
 import csv
@@ -20,8 +23,10 @@ import tempfile
 
 from lib.proc import LAUNCHER_C
 
+PAGE = os.sysconf("SC_PAGE_SIZE")
 
-def breakdown(lines, binary):
+
+def breakdown(lines, binary, image=None):
     totals = collections.Counter()
     for line in lines:
         if re.match(r"^[0-9a-f]+-", line):
@@ -31,6 +36,9 @@ def breakdown(lines, binary):
                 group = path or "anonymous"
             elif path == binary:
                 group = "executable " + fields[1]
+                if image is not None:
+                    lo, hi = (int(addr, 16) for addr in fields[0].split("-"))
+                    image[fields[1]].update(page_range(lo, hi - lo))
             else:
                 group = path
         elif line.startswith("Rss:"):
@@ -38,9 +46,9 @@ def breakdown(lines, binary):
     return totals
 
 
-def measure(launcher, peak, binary, argv):
+def measure(launcher, peak, binary, argv, image=None):
     result = subprocess.run([launcher, peak, *argv], stdout=subprocess.PIPE, check=True)
-    totals = breakdown(os.fsdecode(result.stdout).splitlines(), os.path.realpath(binary))
+    totals = breakdown(os.fsdecode(result.stdout).splitlines(), os.path.realpath(binary), image)
     high = int(peak.read_text())
     if not totals or high < 0:
         sys.exit("Could not read VmHWM and smaps at exit")
@@ -75,9 +83,50 @@ def copy_sweep(launcher, peak, binary, args):
             writer.writerow([original, block or "original", high, sum(totals.values()), *pages, anon])
 
 
+def page_range(address, size):
+    return range(address // PAGE, (address + size + PAGE - 1) // PAGE) if size else range(0)
+
+
+def accessed_pages(argv):
+    """Stream Lackey's instruction and data references separately from guest output."""
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as trace:
+        try:
+            process = subprocess.Popen(
+                ["valgrind", "--tool=lackey", "--trace-mem=yes", f"--log-fd={write}", *argv],
+                pass_fds=(write,), stdout=sys.stderr,
+            )
+        finally:
+            os.close(write)
+        pages = set()
+        with process:
+            for line in trace:
+                if line[:3] in (b"I  ", b" L ", b" M ", b" S "):
+                    address, size = line[3:].split(b",")
+                    pages.update(page_range(int(address, 16), int(size)))
+        if process.returncode or not pages:
+            sys.exit(f"Lackey trace failed (exit {process.returncode})")
+    return pages
+
+
+def compare_accesses(launcher, peak, binary, argv):
+    headers = subprocess.check_output(["readelf", "-hW", binary], env=dict(os.environ, LC_ALL="C"))
+    if not re.search(rb"Type:\s+EXEC\b", headers):
+        sys.exit("--accesses needs a fixed-address ELF executable")
+    image = collections.defaultdict(set)
+    high, totals = measure(launcher, peak, binary, argv, image)
+    touched = accessed_pages(argv)
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(["peak_KiB", "exit_KiB", "mapping", "resident_KiB", "traced_KiB"])
+    for mode in ("r-xp", "r--p", "rw-p"):
+        traced = len(touched & image[mode]) * PAGE // 1024
+        writer.writerow([high, sum(totals.values()), mode, totals["executable " + mode], traced])
+
+
 def main(argv):
     sweep = argv[:1] == ["--copy-sweep"]
-    if sweep:
+    accesses = argv[:1] == ["--accesses"]
+    if sweep or accesses:
         argv = argv[1:]
     if not argv or not (binary := shutil.which(argv[0])):
         sys.exit(__doc__)
@@ -86,6 +135,8 @@ def main(argv):
         peak = pathlib.Path(work, "peak")
         subprocess.run(["cc", "-O2", "-DRSS_MAPS", "-x", "c", "-", "-o", launcher],
                        text=True, input=LAUNCHER_C, check=True)
+        if accesses:
+            return compare_accesses(launcher, peak, binary, argv)
         if sweep:
             return copy_sweep(launcher, peak, pathlib.Path(binary), argv[1:])
         high, totals = measure(launcher, peak, binary, argv)
