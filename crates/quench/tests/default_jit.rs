@@ -448,3 +448,16 @@ fn field_read_preserves_distinct_and_replacing_destinations() {
         assert_eq!(out, b"2000\n", "{flag:?}");
     }
 }
+
+/// Strict identity reads a single word in both the loop and its inlined callee.
+/// The callee's constant pool is independent of its caller's register window.
+#[test]
+fn strict_nullish_tests_survive_call_composition() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (out, [_, _, regions, _, _]) = fixture_events(flag, "strict_nullish.js");
+        assert_eq!(out, b"340000 200000 560000 560000 560000 560000 560000\n", "{flag:?}");
+        if cfg!(target_arch = "x86_64") && flag == Some("--b-jit") {
+            assert!(regions > 0, "the strict comparisons must admit the loop");
+        }
+    }
+}

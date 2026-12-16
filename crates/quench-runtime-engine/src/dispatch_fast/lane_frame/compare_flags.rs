@@ -70,16 +70,16 @@ pub(super) const FORMED_COMPARISONS: [u32; 8] = {
 pub(super) const FLAG_COMPARE_FORMED: u8 = FLAG_COMPARE + COMPARE_OPERATORS;
 const _: () = assert!(FLAG_COMPARE_FORMED as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
-/// The nullish tests a comparison jump's instance fixes (`FLAG_COMPARE_NULLISH + entry`): an equality of a
-/// register and a constant `null` or `undefined` (`x == null`, `v === undefined`, `??`'s two tests), as
-/// `(strict, negated, null)`. Loose equality holds for either constant alike, so its entries name `null`.
-pub(super) const NULLISH_TESTS: [(bool, bool, bool); 6] = [
-    (false, false, true),
-    (false, true, true),
-    (true, false, false),
-    (true, true, false),
-    (true, false, true),
-    (true, true, true),
+use quench_runtime::staged::compare::NullishTest;
+
+/// The bound tests in lane flag order.
+pub(super) const NULLISH_TESTS: [(NullishTest, bool); 6] = [
+    (NullishTest::Loose, false),
+    (NullishTest::Loose, true),
+    (NullishTest::Undefined, false),
+    (NullishTest::Undefined, true),
+    (NullishTest::Null, false),
+    (NullishTest::Null, true),
 ];
 /// The first `FLAG` of a nullish test's instance: past the formed instances.
 pub(super) const FLAG_COMPARE_NULLISH: u8 =
@@ -113,19 +113,8 @@ pub(crate) fn nullish_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
-    let (strict, negated) = primitive_equality_operator(operator, constant.is_undefined())?;
-    let null = if constant.is_null() {
-        true
-    } else if constant.is_undefined() {
-        false
-    } else {
-        return None;
-    };
-    test_row::<BACKWARD, _>(
-        &NULLISH_TESTS,
-        FLAG_COMPARE_NULLISH,
-        (strict, negated, null || !strict),
-    )
+    let comparison = quench_runtime::staged::Comparison::of_operator(operator);
+    test_row::<BACKWARD, _>(&NULLISH_TESTS, FLAG_COMPARE_NULLISH, NullishTest::bind(comparison, constant)?)
 }
 
 /// The Boolean tests a comparison jump's instance fixes (`FLAG_COMPARE_BOOLEAN + entry`): an identity test of a
@@ -142,10 +131,11 @@ pub(crate) fn boolean_jump_row<const BACKWARD: bool>(
     operator: u32,
     constant: Value,
 ) -> Option<LaneRow> {
-    let (strict, negated) = primitive_equality_operator(operator, true)?;
-    if !strict {
-        return None;
-    }
+    use quench_runtime::staged::Comparison;
+    let negated = match Comparison::of_operator(operator) {
+        Comparison::Equality { strict: true, negated } | Comparison::ValueEquality { negated } => negated,
+        _ => return None,
+    };
     let expected = constant.as_bool()?;
     test_row::<BACKWARD, _>(&BOOLEAN_TESTS, FLAG_COMPARE_BOOLEAN, (expected, negated))
 }
@@ -219,22 +209,4 @@ pub(super) const fn notes_compare_operands(op: u16, flag: u8) -> bool {
         Some(operator) => matches!(compare_slot(operator), Some(slot) if slot < IN_SLOT),
         None => flag == FLAG_UNREAD,
     }
-}
-
-pub(super) fn primitive_equality_operator(
-    operator: u32,
-    allow_value_equality: bool,
-) -> Option<(bool, bool)> {
-    use quench_runtime::vm::operations::{
-        BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, equality_operator,
-    };
-    if let Some(pair) = equality_operator(operator) {
-        return Some(pair);
-    }
-    if allow_value_equality
-        && (operator == BINARY_OP_VALUE_EQUAL || operator == BINARY_OP_VALUE_NOT_EQUAL)
-    {
-        return Some((true, operator == BINARY_OP_VALUE_NOT_EQUAL));
-    }
-    None
 }

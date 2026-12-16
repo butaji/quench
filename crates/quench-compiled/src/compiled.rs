@@ -31,7 +31,7 @@ use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use quench_emit::codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 use quench_emit::{Builder, Variable};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
+    ControlFlowLayout, FieldLookup, Function, ResidualProgram, WideInstruction,
 };
 use quench_runtime::staged::ConcreteWasm;
 use quench_runtime::staged::Stage as _;
@@ -280,9 +280,6 @@ use field_emit_lanes::*;
 pub mod lane_helpers;
 pub use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
-
-pub mod lane_helper_facts;
-pub use lane_helper_facts::*;
 
 pub mod plan_facts;
 pub use plan_facts::*;

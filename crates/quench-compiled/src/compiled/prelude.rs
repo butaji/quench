@@ -30,7 +30,6 @@ pub(crate) use crate::compiled::lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDI
 pub(crate) use crate::compiled::lane_bookkeeping::*;
 pub(crate) use crate::compiled::lane_callouts::*;
 pub(crate) use crate::compiled::lane_compile::{LaneBodyOutcome, LaneBodyStart};
-pub(crate) use crate::compiled::lane_helper_facts::*;
 pub(crate) use crate::compiled::lane_helpers::*;
 pub(crate) use crate::compiled::lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
 pub(crate) use crate::compiled::lane_method_ext::*;

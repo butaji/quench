@@ -18,6 +18,38 @@ pub fn nullish_of(value: Value) -> Option<ValueType> {
     }
 }
 
+/// The possible tests after binding one equality operand. Loose equality
+/// has one instance for both constants. Strict identity must retain the tag.
+#[cfg(not(stencil_build))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NullishTest {
+    Loose,
+    Null,
+    Undefined,
+}
+
+#[cfg(not(stencil_build))]
+impl NullishTest {
+    /// Bind a constant without converting the remaining operand. Non-coercing
+    /// value equality uses the undefined word for nil.
+    pub fn bind(comparison: Comparison, constant: Value) -> Option<(Self, bool)> {
+        let expected = nullish_of(constant)?;
+        let (strict, negated) = match comparison {
+            Comparison::Equality { strict, negated } => (strict, negated),
+            Comparison::ValueEquality { negated } if expected == ValueType::Undefined => (true, negated),
+            _ => return None,
+        };
+        let test = if !strict {
+            Self::Loose
+        } else if expected == ValueType::Null {
+            Self::Null
+        } else {
+            Self::Undefined
+        };
+        Some((test, negated))
+    }
+}
+
 /// The value of the nullish language type `kind`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn nullish_value(kind: ValueType) -> Value {

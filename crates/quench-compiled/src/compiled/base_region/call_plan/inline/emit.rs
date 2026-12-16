@@ -73,39 +73,6 @@ impl Emitter<'_> {
         ))
     }
 
-    /// A loose test of a register against `null` or `undefined` that jumps where it fails (`x == null`, `x != null`): the
-    /// nullish jump row, as a function's own does (`decode::test_row`).
-    fn nullish_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        let (_, left, right) = quench_runtime::staged::meaning_facts::compared_operands(
-            crate::compiled::decoded(renamed).as_ref(),
-        )?;
-        let nullish = |operand: quench_runtime::bytecode::Operand| {
-            operand
-                .constant_index()
-                .and_then(|index| self.callee.values.get(usize::from(index)).copied().flatten())
-                .filter(|value| value.is_null() || value.is_undefined())
-        };
-        let source = nullish(right)
-            .and_then(|_| left.register_index())
-            .or_else(|| nullish(left).and_then(|_| right.register_index()))?;
-        let (strict, negated) =
-            quench_runtime::vm::operations::equality_operator(renamed.binary_operator_field())?;
-        let kind = if negated {
-            Kind::NullishNe
-        } else {
-            Kind::NullishEq
-        };
-        (!strict).then(|| {
-            Decoded::number(
-                kind,
-                None,
-                Some(Source::Register(source)),
-                None,
-                Some(renamed.jump_target()),
-            )
-        })
-    }
-
     /// A load of an immediate constant that is no Number (`null`, `undefined`, a boolean): a move of its word.
     fn value_row(&self, renamed: WideInstruction) -> Option<Decoded> {
         let (destination, index) =
@@ -187,7 +154,11 @@ impl Emitter<'_> {
             .or_else(|| self.field_row(instruction))
             .or_else(|| self.compare_row(instruction))
             .or_else(|| self.value_row(instruction))
-            .or_else(|| self.nullish_row(instruction))
+            .or_else(|| crate::compiled::base_region::decode::bound_test(
+                instruction,
+                |index| self.callee.values.get(index).copied().flatten(),
+                None,
+            ))
             .or_else(|| self.element_row(instruction))
             .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
         // A row behind which a step helper runs names its record by the running function's PC

@@ -141,6 +141,10 @@ row_kinds! {
     BitTest = BIT_TEST,
     NullishEq = NULLISH_EQ,
     NullishNe = NULLISH_NE,
+    StrictNullEq = STRICT_NULL_EQ,
+    StrictNullNe = STRICT_NULL_NE,
+    StrictUndefinedEq = STRICT_UNDEFINED_EQ,
+    StrictUndefinedNe = STRICT_UNDEFINED_NE,
     BoolTrue = BOOL_TRUE,
     BoolFalse = BOOL_FALSE,
     /// Truth tests under the nullish-or-false rule.

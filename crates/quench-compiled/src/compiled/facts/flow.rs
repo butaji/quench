@@ -28,8 +28,6 @@ pub(super) fn transfer(
         return constant_load_flow(types, instruction, constants);
     }
     let row = RowFacts::of(instruction);
-    // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
-    let compares = quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation);
     if let Some(flow) = value_flow(types, instruction, operation) {
         return flow;
     }
@@ -37,22 +35,11 @@ pub(super) fn transfer(
         _ if row.numeric_binary => {
             binary::numeric_binary(types, instruction, constants, written)
         }
-        _ if compares
-            && super::super::nullish_comparison(constants, instruction, |register| {
-                register_type(types, register)
-            })
-            .is_some() =>
-        {
-            Flow::To(instruction.jump_target() as usize)
+        _ if quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation) => {
+            compare_jump(types, instruction, constants)
         }
-        _ if compares => compare_jump(types, instruction, constants),
         _ => untracked_flow(types, instruction, operation, written, native_calls),
     }
-}
-
-/// The type a register holds in `types`, `Type::ANY` past the tracked registers.
-fn register_type(types: &[Type], register: Register) -> Type {
-    types.get(register.index()).copied().unwrap_or(Type::ANY)
 }
 
 /// The flow of an instruction that copies a register or steps an integer, or `None` for any
@@ -94,6 +81,13 @@ pub(super) fn compare_jump(
     // An equality, loose or strict, and `instanceof` decide operands of any type
     // (`lane_region::relation`: two objects compare by identity) and prove nothing of
     // them; every other relation compares Numbers.
+    let operator = instruction.binary_operator_field();
+    let target = Flow::To(instruction.jump_target() as usize);
+    if quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_none()
+        || quench_runtime::vm::operations::equality_operator(operator).is_some()
+    {
+        return target;
+    }
     let operands = [instruction.operand_b(), instruction.operand_c()];
     let operand_types = operands.map(|operand| {
         operand_type(constants, operand, |register| {
@@ -103,16 +97,12 @@ pub(super) fn compare_jump(
                 .unwrap_or(Type::ANY)
         })
     });
-    let operator = instruction.binary_operator_field();
-    // So does a relation with an operand known to hold no Number (`numberless`), which
-    // the lane decides by the interpreter's rule (`Lowering::decided_relation`).
-    let numeric = quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some()
-        && quench_runtime::vm::operations::equality_operator(operator).is_none()
-        && !operand_types.iter().any(|ty| numberless(*ty));
-    if numeric && !operand_types.iter().all(|ty| ty.is_subtype(Type::INT32)) {
+    if !operand_types.iter().any(|ty| numberless(*ty))
+        && !operand_types.iter().all(|ty| ty.is_subtype(Type::INT32))
+    {
         prove_number(types, operands);
     }
-    Flow::To(instruction.jump_target() as usize)
+    target
 }
 
 /// The flow of an instruction the typed analysis does not model: the registers it writes are
