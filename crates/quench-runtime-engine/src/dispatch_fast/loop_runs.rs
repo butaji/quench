@@ -35,13 +35,13 @@ impl super::LoopSite {
     }
 
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
-    pub(crate) fn note_run(&self, backedges: u64) {
+    pub(crate) fn note_run(&self, region: &crate::compiled::LoopRegion, backedges: u64) {
         self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
         note_executed(self.tiers.priors.costs.ir(CostKind::RegionEntry));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
-        self.settle(&mut tier);
+        self.settle(region, &mut tier);
     }
 
     /// Counts the Ir that `trips` trips of this site's span execute at `depth` (`cost_facts`'s executed total).
@@ -54,14 +54,14 @@ impl super::LoopSite {
     /// untried, so a cause that persists is retried at doubling distances. The entries passed
     /// since the last decline weigh as declined ones too: each took the site's backward jump
     /// and ran no iteration natively, so the site retires where it would retrying every entry.
-    pub(crate) fn note_decline(&self) {
+    pub(crate) fn note_decline(&self, region: &crate::compiled::LoopRegion) {
         let before = self.declines_in_row.get();
         let declines = before.saturating_add(1);
         self.declines_in_row.set(declines);
         self.skipped_entries.set(backoff(declines));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_declines(1 + backoff(before));
-        self.settle(&mut tier);
+        self.settle(region, &mut tier);
     }
 
     /// Whether this entry passes to the interpreter untried, counting it off the backoff.
@@ -79,7 +79,7 @@ impl super::LoopSite {
     /// weighed when its entries double (Lindy), past the prior's weight in entries (`prior_runs`), over the runs
     /// since its last weighing: a loop whose runs stop paying (a value outgrew the region's representation, so
     /// every run leaves at once) retires within a doubling, and a paying one costs a compare per run.
-    fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
+    fn settle(&self, region: &crate::compiled::LoopRegion, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
         let (weighed, from) = tier.weighed;
         if entries < self.tiers.loops.prior_runs.max(weighed.saturating_mul(2)) {
@@ -87,9 +87,16 @@ impl super::LoopSite {
         }
         let trip = (tier.iterations() - from) / (entries - weighed);
         tier.weighed = (entries, tier.iterations());
-        if !loop_model::trip_repays_entry(self.tiers, self.span(), trip) {
+        if !self.repays_region(region, trip) {
             self.entering.set(false);
         }
+    }
+
+    /// Only reads whose receiver changes need a cache probe on every turn.
+    /// Count them at a decision boundary, never on the hot backedge.
+    pub(crate) fn repays_region(&self, region: &crate::compiled::LoopRegion, trip: u64) -> bool {
+        let probes = region.dynamic_field_reads.iter().flatten().count() as u64;
+        loop_model::trip_repays_entry(self.tiers, self.span(), trip, probes)
     }
 
     /// Whether a loop enclosing this one is admitted by the region analysis and still enters native code
