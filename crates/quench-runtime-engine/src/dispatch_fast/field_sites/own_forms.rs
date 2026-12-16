@@ -11,7 +11,10 @@ pub(crate) const fn own_site_this(site: u8) -> bool {
 pub(crate) const fn own_site_form(site: u8) -> u32 {
     let index = (site.wrapping_sub(1) / SITES_PER_FORM) as usize;
     if index < OWN_FORMS.len() {
-        OWN_FORMS[index]
+        match OWN_FORMS[index] {
+            OwnForm::Read(bits) => bits,
+            OwnForm::Replace(base) => own_site_form(own_site(false, base)),
+        }
     } else if index == OWN_FORMS.len() + TAGGED_SLOTS_OFFSET {
         quench_runtime::staged::TAGGED_SLOTS
     } else if index == OWN_FORMS.len() + UNFORMED_OFFSET {
@@ -50,14 +53,39 @@ pub(crate) fn own_form_index(hint: Option<LayoutId>) -> usize {
     }
 }
 
+/// Invert the form table at compile time. Each replacing read must have one ordinary form.
+const REPLACING: [Option<usize>; OWN_FORMS.len()] = {
+    let mut map = [None; OWN_FORMS.len()];
+    let mut i = 0;
+    while i < map.len() {
+        if let OwnForm::Replace(base) = OWN_FORMS[i] {
+            assert!(matches!(OWN_FORMS[base], OwnForm::Read(_)) && map[base].is_none());
+            map[base] = Some(i);
+        }
+        i += 1;
+    }
+    map
+};
+
+pub(crate) const fn own_replaces_base(site: u8) -> bool {
+    let index = (site.wrapping_sub(1) / SITES_PER_FORM) as usize;
+    index < OWN_FORMS.len() && !own_site_this(site) && matches!(OWN_FORMS[index], OwnForm::Replace(_))
+}
+
 /// The generated own-field read (`generated_row` at an `own_site`) for the base `THIS` names and the
 /// storage form the layout id `hint`'s form bits name (`own_form_index`): an arena run, extras or packed
 /// inline values, whose layout it then reads untested; `None` for the form of no particular hint.
-pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<LayoutId>) -> LaneRow {
+pub(crate) fn own_formed_handler<const THIS: bool>(hint: Option<(LayoutId, &LaneInstruction)>) -> LaneRow {
     macro_rules! row {
         ($site:expr) => {
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site, false)
         };
     }
-    own_sites!(row)[own_form_index(hint) * usize::from(SITES_PER_FORM) + usize::from(!THIS)]
+    let form = own_form_index(hint.map(|(layout, _)| layout));
+    let form = if !THIS && hint.is_some_and(|(_, i)| i.a == i.b) {
+        REPLACING[form].unwrap_or(form)
+    } else {
+        form
+    };
+    own_sites!(row)[form * usize::from(SITES_PER_FORM) + usize::from(!THIS)]
 }
