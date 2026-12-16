@@ -16,19 +16,13 @@ impl Vm {
 
     pub(in crate::vm) fn set_named_constant(
         &mut self,
-        program: &ResidualProgram,
+        _program: &ResidualProgram,
         object: Value,
         name: &str,
         value: Value,
     ) -> Result<(), JsError> {
-        self.set_named(program, object, name, value)?;
         let atom = self.intern_atom(name);
-        self.set_property_attributes(
-            object,
-            PropertyKey::string(atom),
-            PropertyAttributes::FROZEN,
-        );
-        Ok(())
+        self.set_property_with_attributes(object, atom, value, PropertyAttributes::FROZEN)
     }
 
     pub fn set_builtin_named(

@@ -89,7 +89,7 @@ impl<V: View> EnvironmentFrame<Concrete> for Places<V> {
     /// The environment window's storage word the payload holds, whose slots are read as tagged
     /// words.
     #[inline(always)]
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Rep)> {
+    fn environment(&mut self, _stage: &mut Concrete, _slot: u16) -> Option<(u64, Rep)> {
         Some((
             word_at(payload(&self.s), JS_STEP_ENV_STORAGE),
             Rep::Tagged,
