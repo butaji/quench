@@ -1,6 +1,6 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
-use super::abstract_frame::{AbstractFrame, Effect, Slot};
+use super::abstract_frame::{AbstractFrame, Effect, Raised, Slot};
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::{Calls, closures};
 use super::abstract_stage::Abstract;
@@ -60,6 +60,11 @@ pub(super) fn realize(
         frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
         return Effect::Callee(Slot::UNSET);
     }
+    if non_callable(&call) {
+        // No code runs: the call raises a TypeError (its text, the `Text` kind) before any argument is read.
+        frame.write(stage, site.result, Slot::UNSET.value, Slot::UNSET.ty);
+        return Effect::Abrupt(Raised::Text);
+    }
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct
@@ -87,6 +92,16 @@ fn awaits_operand(call: &Call, passed: &Passed) -> bool {
     (call.known.is_none() && call.callee.ty == Type::NEVER)
         || call.this.is_some_and(|this| this.ty == Type::NEVER)
         || passed.values().any(|slot| slot.ty == Type::NEVER)
+}
+
+/// Whether `call` certainly calls a value no function or host object is: a String, a Number or a Boolean, whose call
+/// raises a TypeError. A callee that may also be callable (a mix of types, or a nullish value, which keeps its own
+/// case) is left to the solve's other paths.
+fn non_callable(call: &Call) -> bool {
+    let primitives = Type::language(crate::ValueType::String)
+        .join(Type::NUMBER)
+        .join(Type::language(crate::ValueType::Boolean));
+    call.known.is_none() && call.callee.ty != Type::NEVER && call.callee.ty.is_subtype(primitives)
 }
 
 impl Call {
