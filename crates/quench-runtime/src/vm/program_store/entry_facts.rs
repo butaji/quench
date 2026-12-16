@@ -55,18 +55,3 @@ pub(super) fn count_comparison_guard(census: &mut (u32, u32, u32, u32), operator
         census.3 = census.3.saturating_add(1);
     }
 }
-
-/// `len` zero counts on zero pages: a program's per-function counts take a slot for each
-/// function it may append, which a filled table would touch at its load.
-pub(in crate::vm) fn zeroed_counts(len: usize) -> Vec<std::cell::Cell<u8>> {
-    let mut zeros = std::mem::ManuallyDrop::new(vec![0u8; len]);
-    // SAFETY: `Cell<u8>` has the layout of `u8`, so the zeroed buffer is `len` counts of 0,
-    // owned by the new vector alone.
-    unsafe {
-        Vec::from_raw_parts(
-            zeros.as_mut_ptr().cast::<std::cell::Cell<u8>>(),
-            zeros.len(),
-            zeros.capacity(),
-        )
-    }
-}

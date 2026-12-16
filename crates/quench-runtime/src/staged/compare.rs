@@ -26,6 +26,8 @@ use pair::{statically_equal, statically_equal_flags};
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
+#[cfg(not(stencil_build))]
+pub use nullish::NullishTest;
 
 use crate::staged::CallKind;
 use super::numeric::OperandObservation;

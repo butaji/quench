@@ -9,7 +9,7 @@ pub(super) struct FunctionFacts<'a, 'live> {
     pub(super) live: &'a dyn Fn() -> Option<
         &'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>,
     >,
-    pub(super) decoded: Vec<WideInstruction>,
+    pub(super) decoded: std::borrow::Cow<'a, [WideInstruction]>,
     pub(super) wasm: bool,
     pub(super) plan: crate::compiled::admission::RecordPlan,
     pub(super) resolves_names: bool,
@@ -53,7 +53,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
             function.strict,
         );
         // Each pass below reads instructions by PC; they are decoded once, here.
-        let decoded: Vec<WideInstruction> = function.instructions().collect();
+        let decoded = function.lane_instructions();
         // Only Wasm bodies access linear memory.
         let wasm = kind == quench_runtime::bytecode::ProgramKind::Wasm;
         let memory_register = wasm.then(|| memory_register(function)).flatten();

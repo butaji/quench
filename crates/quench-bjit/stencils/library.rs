@@ -47,7 +47,7 @@ fn read_operands<T: Copy>(kind: u8, dst: T, a: T, b: T, mem: T) -> (T, T, T) {
         GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, mem),
         JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (mem, a, mem),
         BIT_TEST => (mem, a, b),
-        NULLISH_EQ | NULLISH_NE | BOOL_TRUE | BOOL_FALSE => (mem, a, mem),
+        NULLISH_EQ..=BOOL_FALSE => (mem, a, mem),
         _ => (dst, a, b),
     }
 }
@@ -326,7 +326,9 @@ fn truthiness(places: &Places, rows: &mut Rows) {
 /// Bitwise tests read either Number place. Identity tests read a truthiness operand.
 fn tests(places: &Places, rows: &mut Rows) {
     product(rows, &[BIT_TEST], &[MEM], &places.src, &[true]);
-    product(rows, &[NULLISH_EQ, NULLISH_NE, BOOL_TRUE, BOOL_FALSE], &[MEM], &places.dst, &[true]);
+    for kind in NULLISH_EQ..=BOOL_FALSE {
+        product(rows, &[kind], &[MEM], &places.dst, &[true]);
+    }
 }
 
 /// `switch`'s case slot (`INT_CASE`): an int destination and int operand, the minimum as the immediate.

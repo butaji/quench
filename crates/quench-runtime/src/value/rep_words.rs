@@ -57,6 +57,7 @@ impl ClosedRep {
             Self::MaybeNumber => encode_maybe_number(value),
             Self::Word => encode_word(value),
             Self::Byte => value.as_bool().map(u64::from),
+            Self::MaybeByte => encode_maybe_byte(value),
             Self::Static => None,
         }
     }
@@ -70,8 +71,38 @@ impl ClosedRep {
             Self::MaybeNumber => decode_maybe_number(word),
             Self::Word => decode_word(word),
             Self::Byte => (word <= BYTE_TRUE).then(|| Value::boolean(word == BYTE_TRUE).to_bits()),
+            Self::MaybeByte => decode_maybe_byte(word),
             Self::Static => None,
         }
+    }
+
+    /// The word of `true` in the `MaybeByte` representation: the runtime's own boolean bits, which no absent word is.
+    pub fn true_word() -> u64 {
+        Value::TRUE.to_bits()
+    }
+
+    /// The word of `false` in the `MaybeByte` representation: the runtime's own boolean bits. `true_word` is this word
+    /// with the low bit set, so a byte of 0 or 1 ORed into it is its boolean word.
+    pub fn false_word() -> u64 {
+        Value::FALSE.to_bits()
+    }
+}
+
+/// A boolean as its runtime bits, and `undefined` or `null` as `Word`'s absent words. The runtime's boolean bits are
+/// tagged, so they are no absent word (`NULL_WORD`, `UNDEFINED_WORD`), and a boolean stays what it is in a word.
+fn encode_maybe_byte(value: Value) -> Option<u64> {
+    if value.as_bool().is_some() {
+        Some(value.to_bits())
+    } else {
+        encode_word(value)
+    }
+}
+
+fn decode_maybe_byte(word: u64) -> Option<u64> {
+    if word == Value::TRUE.to_bits() || word == Value::FALSE.to_bits() {
+        Some(word)
+    } else {
+        decode_word(word)
     }
 }
 
@@ -224,6 +255,7 @@ mod tests {
             ClosedRep::MaybeNumber,
             ClosedRep::Word,
             ClosedRep::Byte,
+            ClosedRep::MaybeByte,
         ];
         for rep in closed {
             for value in held(|bits| rep.encode(bits)) {
@@ -246,6 +278,7 @@ mod tests {
         assert_eq!(held(|bits| ClosedRep::MaybeNumber.encode(bits)), [absent.as_slice(), numbers.as_slice()].concat());
         assert_eq!(held(|bits| ClosedRep::Word.encode(bits)), [Value::UNDEFINED, Value::NULL]);
         assert_eq!(held(|bits| ClosedRep::Byte.encode(bits)), [Value::TRUE]);
+        assert_eq!(held(|bits| ClosedRep::MaybeByte.encode(bits)), [Value::UNDEFINED, Value::NULL, Value::TRUE]);
         assert!(held(|bits| ClosedRep::Static.encode(bits)).is_empty());
     }
 
@@ -270,6 +303,19 @@ mod tests {
         assert_eq!(ClosedRep::Word.encode(Value::TRUE.to_bits()), None);
         assert_eq!(ClosedRep::Byte.encode(Value::integer(5).to_bits()), None);
         assert_eq!(ClosedRep::Static.encode(Value::integer(5).to_bits()), None);
+    }
+
+    #[test]
+    fn maybe_byte_keeps_booleans_apart_from_absent_words() {
+        assert_eq!(ClosedRep::MaybeByte.encode(Value::TRUE.to_bits()), Some(ClosedRep::true_word()));
+        assert_eq!(ClosedRep::MaybeByte.encode(Value::FALSE.to_bits()), Some(Value::FALSE.to_bits()));
+        assert_eq!(ClosedRep::MaybeByte.encode(Value::UNDEFINED.to_bits()), Some(ValueLayout::UNDEFINED_WORD as u64));
+        assert_eq!(ClosedRep::MaybeByte.encode(Value::NULL.to_bits()), Some(ValueLayout::NULL_WORD as u64));
+        assert_eq!(ClosedRep::MaybeByte.decode(ValueLayout::UNDEFINED_WORD as u64), Some(Value::UNDEFINED.to_bits()));
+        assert_eq!(ClosedRep::MaybeByte.decode(ClosedRep::true_word()), Some(Value::TRUE.to_bits()));
+        assert_eq!(ClosedRep::MaybeByte.encode(Value::integer(5).to_bits()), None);
+        // A byte of 0 or 1 ORed into the false word is its boolean word.
+        assert_eq!(ClosedRep::false_word() | 1, ClosedRep::true_word());
     }
 
     #[test]

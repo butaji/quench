@@ -8,7 +8,7 @@ use super::{Definer, Signature};
 use quench_facts::thrown::Thrown;
 use quench_layers::engine::closed::{
     AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, FieldAt,
-    Made, Receiving, StoreAt,
+    LiteralField, Made, Receiving, StoreAt,
 };
 use quench_runtime::bytecode::{Atom, Register, WideInstruction};
 use quench_runtime::staged::lifetime::{Passable, ProofTable, passable as held_passable};
@@ -30,7 +30,7 @@ impl Definer<'_, '_, '_> {
         let static_result = self.static_result_at(pc, instruction)?;
         let (named, field, store, (element_read, element_store, element_write)) =
             self.property_plans(pc, static_result.is_some(), &mut tickets)?;
-        let made = self.making(pc)?;
+        let (made, literal) = self.making(pc, &mut tickets)?;
         let environment = self.environment_plan(
             self.proven(|proofs| proofs.environment_at(self.index, pc)),
             &mut tickets,
@@ -39,6 +39,7 @@ impl Definer<'_, '_, '_> {
         Ok(ClosedPlans {
             assertion: self.assertion_word(pc)?,
             allocated: made.as_ref().map(Emitted::record),
+            literal,
             named,
             slot: environment,
             truncated_sum: self.signature.wraps.proof_at(pc),
@@ -352,16 +353,19 @@ impl Definer<'_, '_, '_> {
         }
     }
 
-    /// The record the row at `pc` makes, where the solve proves one: an empty record's or an array's (`Making`).
-    fn making(&mut self, pc: usize) -> Result<Option<Emitted>, Missing> {
-        Ok(
-            match self.proven(|proofs| proofs.making_at(self.index, pc)) {
-                Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
-                Some(Making::Array(site)) => {
-                    Some(self.allocate_array(site).map_err(Missing::Storage)?)
-                }
-                None => None,
-            },
-        )
+    /// The record the row at `pc` makes, where the solve proves one: an empty record's, a populated literal's or an
+    /// array's (`Making`), with the field stores a populated literal makes into its record (`literal_fields`).
+    fn making(&mut self, pc: usize, tickets: &mut ClosedProofs) -> Result<(Option<Emitted>, Vec<LiteralField>), Missing> {
+        match self.proven(|proofs| proofs.making_at(self.index, pc)) {
+            Some(Making::Record(site)) => {
+                let record = self.record(self.proof_of(site));
+                Ok((Some(record), self.literal_fields(pc, site, tickets)?))
+            }
+            Some(Making::Array(site)) => {
+                let array = self.allocate_array(site).map_err(Missing::Storage)?;
+                Ok((Some(array), Vec::new()))
+            }
+            None => Ok((None, Vec::new())),
+        }
     }
 }

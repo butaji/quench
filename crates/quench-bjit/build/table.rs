@@ -59,17 +59,23 @@ fn checked_row(
         || (row.code.to_vec(), relocs, row.code.len()),
         |l| (l.code, l.relocs, l.hot_len),
     );
-    counts.framed += usize::from(is_row && checks::has_stack_frame(&code));
-    counts.unchained +=
-        usize::from(is_row && !checks::ends_in_continuation(&code[..hot_len], &relocs));
-    TableRow {
-        code,
-        hot_len,
-        relocs,
+    let entry = TableRow { code, hot_len, relocs };
+    if is_row {
+        entry.count(counts, 1);
     }
+    entry
 }
 
 impl TableRow {
+    pub(super) fn count(&self, counts: &mut Counts, names: usize) {
+        if checks::has_stack_frame(&self.code) {
+            counts.framed += names;
+        }
+        if !checks::ends_in_continuation(&self.code[..self.hot_len], &self.relocs) {
+            counts.unchained += names;
+        }
+    }
+
     /// The relocation column uses the little-endian layout read by RawLibrary.
     fn write_relocs(&self, out: &mut BufWriter<fs::File>) -> std::io::Result<()> {
         for &(offset, class, index, addend) in &self.relocs {

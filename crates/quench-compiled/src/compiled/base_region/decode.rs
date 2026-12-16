@@ -122,43 +122,52 @@ pub fn relation_jump(
     ))
 }
 
-/// The row of a comparison jump no Number relation names (`BIT_TEST`, `NULLISH_EQ`/`NULLISH_NE`, `BOOL_TRUE`/`BOOL_FALSE`):
-/// `if (a & b)`, a loose test against `null` or `undefined` (`nullish_comparison`, the one derivation the lane
-/// shares), and `a === true` or `a === false` against a constant Boolean. The row runs the staged step of the same
-/// comparison, so each test reads only the operands it names.
+/// A bit test or an equality with one constant operand.
 pub fn test_row(
     numbers: Numbers,
     known: Known,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    use quench_runtime::{staged::compare::Comparison, vm::operations::NumberBitwise};
+    bound_test(instruction, |index| known.constants.get(index).copied(), Some(numbers))
+}
+
+/// A callee's constant indices still name its own pool after register renaming.
+/// Only the source of the constants changes when a call is unfolded.
+pub(super) fn bound_test(
+    instruction: WideInstruction,
+    constant: impl Fn(usize) -> Option<Value>,
+    numbers: Option<Numbers>,
+) -> Option<Decoded> {
+    use quench_runtime::staged::compare::{Comparison, NullishTest};
+    use quench_runtime::vm::operations::NumberBitwise;
     let (comparison, left, right) = quench_runtime::staged::meaning_facts::negated_comparison_jump(
         crate::compiled::decoded(instruction).as_ref(),
     )?;
-    match comparison {
-        Comparison::Bitwise(NumberBitwise::And) => bit_test_row(numbers, instruction, (left, right)),
-        Comparison::Equality { strict: false, .. } => nullish_test(known, instruction),
-        Comparison::Equality {
-            strict: true,
-            negated: false,
-        } => boolean_row(known, instruction, (left, right)),
-        Comparison::Relation { .. }
-        | Comparison::Equality { strict: true, negated: true }
-        | Comparison::ValueEquality { .. }
-        | Comparison::Nullish { .. }
-        | Comparison::Bitwise(
-            NumberBitwise::Or
-            | NumberBitwise::Xor
-            | NumberBitwise::ShiftLeft
-            | NumberBitwise::ShiftRight
-            | NumberBitwise::ShiftRightUnsigned,
-        )
-        | Comparison::Boolean { .. }
-        | Comparison::Instanceof
-        | Comparison::Membership
-        | Comparison::Decided(_)
-        | Comparison::Operator(_) => None,
+    if let Comparison::Bitwise(NumberBitwise::And) = comparison {
+        return bit_test_row(numbers?, instruction, (left, right));
     }
+    let (register, index) = left.register_index().zip(right.constant_index())
+        .or_else(|| right.register_index().zip(left.constant_index()))?;
+    let value = constant(usize::from(index))?;
+    let kind = match NullishTest::bind(comparison, value) {
+        Some((NullishTest::Loose, false)) => Kind::NullishEq,
+        Some((NullishTest::Loose, true)) => Kind::NullishNe,
+        Some((NullishTest::Null, false)) => Kind::StrictNullEq,
+        Some((NullishTest::Null, true)) => Kind::StrictNullNe,
+        Some((NullishTest::Undefined, false)) => Kind::StrictUndefinedEq,
+        Some((NullishTest::Undefined, true)) => Kind::StrictUndefinedNe,
+        None if matches!(comparison, Comparison::Equality { strict: true, negated: false }) => {
+            if value.as_bool()? { Kind::BoolTrue } else { Kind::BoolFalse }
+        }
+        None => return None,
+    };
+    Some(Decoded::number(
+        kind,
+        None,
+        Some(Source::Register(register)),
+        None,
+        Some(instruction.jump_target()),
+    ))
 }
 
 /// The row of `if (a & b)`: a bit test of two number operands, leaving at the jump's target.
@@ -174,74 +183,6 @@ fn bit_test_row(
         Some(source(numbers, right).ok()?),
         Some(instruction.jump_target()),
     ))
-}
-
-/// The row of a strict identity test against a constant Boolean (`boolean_test`), leaving at the jump's target.
-fn boolean_row(
-    known: Known,
-    instruction: WideInstruction,
-    operands: (
-        quench_runtime::bytecode::Operand,
-        quench_runtime::bytecode::Operand,
-    ),
-) -> Option<Decoded> {
-    boolean_test(known, operands).map(|(kind, register)| {
-        Decoded::number(
-            kind,
-            None,
-            Some(Source::Register(register)),
-            None,
-            Some(instruction.jump_target()),
-        )
-    })
-}
-
-/// The nullish row of a loose equality with `null` or `undefined` (`nullish_comparison`), negated where it is `!=`.
-fn nullish_test(known: Known, instruction: WideInstruction) -> Option<Decoded> {
-    let nullish =
-        crate::compiled::nullish_comparison(&known.program.constants, instruction, |_| {
-            quench_runtime::typed_ir::Type::ANY
-        })?;
-    let kind = if nullish.negated {
-        Kind::NullishNe
-    } else {
-        Kind::NullishEq
-    };
-    Some(Decoded::number(
-        kind,
-        None,
-        Some(Source::Register(nullish.source)),
-        None,
-        Some(instruction.jump_target()),
-    ))
-}
-
-/// The Boolean identity test a register `===` a constant Boolean is: its row kind and the register.
-fn boolean_test(
-    known: Known,
-    (left, right): (
-        quench_runtime::bytecode::Operand,
-        quench_runtime::bytecode::Operand,
-    ),
-) -> Option<(Kind, Register)> {
-    let constant = |operand: quench_runtime::bytecode::Operand| {
-        operand
-            .constant_index()
-            .and_then(|index| known.constants.get(usize::from(index)).copied())
-            .filter(|value| *value != Value::DELETED)
-    };
-    let (register, expected) = match (left.register_index(), right.register_index()) {
-        (Some(register), None) => (register, constant(right)?),
-        (None, Some(register)) => (register, constant(left)?),
-        _ => return None,
-    };
-    if expected == Value::TRUE {
-        Some((Kind::BoolTrue, register))
-    } else if expected == Value::FALSE {
-        Some((Kind::BoolFalse, register))
-    } else {
-        None
-    }
 }
 
 pub fn load_const(

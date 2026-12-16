@@ -46,15 +46,14 @@ pub(super) fn bit_test_row(frame: Places) -> Out {
     compare_jump(frame, Comparison::Bitwise(NumberBitwise::And))
 }
 
-/// `a == null` or `a == undefined` (`NEGATED`: `!=`), loosely: the tested operand's tag decides it, and the row reads
-/// no second operand.
+/// The interpreter's constant-bound equality, with one live operand.
 #[inline(always)]
-pub(super) fn nullish_row<const NEGATED: bool>(frame: Places) -> Out {
+pub(super) fn nullish_row<const STRICT: bool, const NULL: bool, const NEGATED: bool>(frame: Places) -> Out {
     compare_jump(
         frame,
         Comparison::Nullish {
-            expected: crate::ValueType::Null,
-            strict: false,
+            expected: if NULL { crate::ValueType::Null } else { crate::ValueType::Undefined },
+            strict: STRICT,
             negated: NEGATED,
         },
     )

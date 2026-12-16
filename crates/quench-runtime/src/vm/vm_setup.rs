@@ -161,7 +161,6 @@ impl Vm {
         self.field
             .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
-        program.prime_loop_decoding();
         self.atom.length = self.intern_atom("length");
         self.atom.prototype = self.intern_atom("prototype");
         self.atom.to_fixed = self.intern_atom("toFixed");

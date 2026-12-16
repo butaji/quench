@@ -16,23 +16,28 @@ fn optional_element(
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
         let word = element.element_lens().get(stage, address);
-        let word = held_as_absent(stage, word, absent);
+        let word = held_as_absent(stage, word, element, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
         let word = element.element_lens().get(stage, address);
-        held_as_absent(stage, word, absent)
+        held_as_absent(stage, word, element, absent)
     })
 }
 /// An element `word` in the type of the hole `absent` it meets: an int32 element read as int32-or-absent is its
-/// sign-extended word (`ValueLayout::ABSENT_INT32`'s encoding); any other element already has the hole's type.
-fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, absent: Absent) -> ir::Value {
-    match (stage.builder.func().dfg.value_type(word), absent.ty()) {
-        (ir::types::I32, ir::types::I64) => closed_code::sign_extended(stage.builder, word),
-        _ => word,
+/// sign-extended word (`ValueLayout::ABSENT_INT32`'s encoding); a boolean element read as boolean-or-absent is its
+/// boolean word (`representation::boolean_of_byte`); any other element already has the hole's type.
+fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, element: staged::sealed::Place, absent: Absent) -> ir::Value {
+    let int32 = stage.builder.func().dfg.value_type(word) == ir::types::I32;
+    if int32 && absent.ty() == ir::types::I64 {
+        return closed_code::sign_extended(stage.builder, word);
     }
+    if absent.ty() == ir::types::I64 && element.held == staged::sealed::Held::Byte {
+        return super::representation::boolean_of_byte(stage.builder, word);
+    }
+    word
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
 /// on its own block and the hole built on another, the two words meeting at a parameter of the join.

@@ -17,7 +17,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
             Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
-            Rep::Word | Rep::Static | Rep::Optional | Rep::MaybeNumber => self.homes.proven_type(register),
+            Rep::Word | Rep::Static | Rep::Optional | Rep::MaybeNumber | Rep::MaybeByte => self.homes.proven_type(register),
             Rep::Byte => None,
         }
     }
@@ -82,6 +82,8 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         // are a NaN); a value the build holds whole has no word here.
         match operand {
             (word, Rep::Byte) => Some(word),
+            // A boolean-or-absent word is true only as `true`'s runtime bits (`ClosedRep::true_word`).
+            (word, Rep::MaybeByte) => Some(stage.eq_imm(word, Rep::true_word())),
             (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
             // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
             (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
@@ -108,6 +110,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Word) => Some(staged::closed_words::truth(stage, word, false)),
             (word, Rep::Byte) => Some(word),
+            (word, Rep::MaybeByte) => Some(stage.eq_imm(word, Rep::true_word())),
             (word, Rep::Optional) => Some(closed_code::optional_present(stage.builder, word)),
             (word, Rep::MaybeNumber) => Some(closed_code::maybe_present(stage.builder, word)),
             _ => None,
@@ -334,7 +337,8 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         Some(staged::emitted_words::slot_address(stage.machine(), slot, 0))
     }
 
-    /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
+    /// A literal's record is the word the caller placed it at (`ClosedPlans::allocated`). A populated record literal then
+    /// stores each of its fields into that word at the field's sealed place (`ClosedPlans::literal`), in key order.
     fn allocate_value(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -345,6 +349,18 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         let word = self.plans.allocated?.word();
         self.homes
             .write(stage.builder, destination, word, Rep::Word);
+        let miss = self.miss;
+        for index in 0..self.plans.literal.len() {
+            let field = self.plans.literal[index];
+            let proof = self.plans.proofs.mint(field.proof);
+            staged::property_write::literal_field(
+                stage,
+                self,
+                (destination, field.register),
+                (field.place, proof),
+                miss,
+            )?;
+        }
         Some(word)
     }
 

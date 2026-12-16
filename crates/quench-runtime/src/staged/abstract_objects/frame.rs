@@ -76,11 +76,11 @@ impl AbstractFrame {
         }
     }
 
-    /// The effect an allocation leaves on this frame: the empty record or static descriptor it makes, or an
-    /// array it allocates.
+    /// The effect an allocation leaves on this frame: the record it makes (an empty record, a static descriptor, or a
+    /// populated literal whose fields its stores fill, `Proofs::literal_stores`), or an array it allocates.
     fn note_allocation(&mut self, stage: &mut Abstract, value: AbstractValue, allocation: Allocation, empty: bool) {
         if let &[site] = stage.sites(value) {
-            if empty || stage.static_descriptor(site) {
+            if empty || stage.static_descriptor(site) || stage.private_literal(site).is_some() {
                 self.effect = Some(Effect::EmptyRecord(site));
             } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
                 self.effect = Some(Effect::Allocated(site));

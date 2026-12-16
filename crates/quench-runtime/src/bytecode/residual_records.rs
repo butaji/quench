@@ -140,9 +140,7 @@ impl ResidualProgram {
     pub(super) fn wasm_lazy_record(&self, index: usize) -> Option<Function> {
         #[cfg(feature = "lane")]
         if let Some(lazy) = &self.wasm_lazy {
-            let function = lazy.lower(index, &self.constants);
-            function.decoded.prime_loop(&function.code, &function.wide);
-            return Some(function);
+            return Some(lazy.lower(index, &self.constants));
         }
         #[cfg(not(feature = "lane"))]
         if self.wasm_lazy.is_some() {
@@ -164,9 +162,7 @@ impl ResidualProgram {
                 );
             }
             let rewrites_pending = self.rewrite_ranges.defers(index);
-            let function = self.lower_unlowered(index, unlowered, rewrites_pending);
-            function.decoded.prime_loop(&function.code, &function.wide);
-            return function;
+            return self.lower_unlowered(index, unlowered, rewrites_pending);
         }
         // A Wasm module's function lowers from its bytes through the frontend, which a build
         // without `jit` does not carry: its images archive every record.
@@ -177,13 +173,10 @@ impl ResidualProgram {
             .encoded_records
             .as_deref()
             .and_then(|records| binary::decode_deferred_function(records, index));
-        let function = match deferred {
+        match deferred {
             Some(decoded) => self.archived_record(index, decoded),
             None => self.recompile_record(index),
-        };
-        // As `ResidualProgram::prime_loop_decoding` primes an installed program's records.
-        function.decoded.prime_loop(&function.code, &function.wide);
-        function
+        }
     }
 
     /// The unlowered record `index` for a load of `purpose`, taken from its slot.

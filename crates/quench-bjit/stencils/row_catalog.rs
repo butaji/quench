@@ -195,6 +195,11 @@ macro_rules! catalog {
     /// The tested operand's tag decides it; the row has no second operand.
     NULLISH_EQ twin: kernel(eq_undef_null),
     NULLISH_NE twin: kernel(eq_undef_null),
+    /// Strict identity keeps the two nullish constants distinct.
+    STRICT_NULL_EQ twin: kernel(eq_undef_null),
+    STRICT_NULL_NE twin: kernel(eq_undef_null),
+    STRICT_UNDEFINED_EQ twin: kernel(eq_undef_null),
+    STRICT_UNDEFINED_NE twin: kernel(eq_undef_null),
     /// The jump of `a === true` and of `a === false` (`Comparison::Boolean`): the tested word's identity decides it.
     BOOL_TRUE twin: kernel(c_bool_flag),
     BOOL_FALSE twin: kernel(c_bool_flag),

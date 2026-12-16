@@ -5,7 +5,11 @@ use super::*;
 
 /// Compiles every shard of this CPU variant whose object is not cached (at most `shards::workers` rustc processes at
 /// once), reads each object's rows, and merges them into the sorted library with its counts.
-pub(super) fn compile_shards(jobs: &mut [Shard], (arch, read): StencilTarget) -> (Rows, Counts) {
+pub(super) fn compile_shards(
+    jobs: &mut [Shard],
+    (arch, read): StencilTarget,
+    aliases: &Aliases,
+) -> (Rows, Counts) {
     // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = worker_count();
@@ -20,9 +24,10 @@ pub(super) fn compile_shards(jobs: &mut [Shard], (arch, read): StencilTarget) ->
     if let Some(plan) = pending {
         plan.publish(jobs);
     }
-    let counts = total_counts(&built);
+    let mut counts = total_counts(&built);
+    let extra = aliases.expand(&built, arch, &mut counts);
     (
-        shards::merge(built.into_iter().map(|(rows, _)| rows)),
+        shards::merge(built.into_iter().map(|(rows, _)| rows).chain([extra])),
         counts,
     )
 }

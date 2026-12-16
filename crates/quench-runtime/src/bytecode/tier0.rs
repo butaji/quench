@@ -72,7 +72,6 @@ impl Block for Tier0Block {
         };
         // Every register is a root and starts `undefined`: no liveness runs for it.
         function.register_roots = RegisterRoots::new(false);
-        function.decoded.prime_loop(&function.code, &function.wide);
         Ok(Box::new(Tier0 {
             record: Rc::new(function),
             pinned: Cell::new(false),
