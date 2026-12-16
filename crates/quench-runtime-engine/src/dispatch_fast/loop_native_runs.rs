@@ -260,8 +260,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     rewrite::loop_header(site, RETIRED_HEADER, rewrite::Why::RETIRE.rule());
     // A retired loop enters no native code, so the loops inside it take their own regions (`LoopSite::inside_admitted_loop`).
     site.entering.set(false);
-    // No site holds the header from now on, so its record, which linked this site alone, takes
-    // field hints again (`holds_loop_site`).
+    // No site holds the header from now on: its `call_link`, which linked this site alone, names none.
     if site.hookable {
         unsafe { (*header).call_link.set(NO_CALL_LINK) };
     }

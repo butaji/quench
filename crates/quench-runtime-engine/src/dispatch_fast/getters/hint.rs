@@ -6,9 +6,6 @@ use quench_runtime::vm::Rests;
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
 pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: usize, atom: Atom, base: Value, slot: u16) -> bool {
-    if holds_loop_site(ip) {
-        return false;
-    }
     let Some((rests, index, dependency)) = getter_hint_entry(vm, ip, site, atom, base) else {
         return false;
     };

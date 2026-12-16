@@ -138,13 +138,12 @@ pub(crate) fn prove_narrow_layout(vm: &Vm, layout: u32) -> Option<Proven<NarrowL
 /// A store to an array's own field the VM stored, with its layout and slot (`cell_own_hint`).
 pub(crate) fn prove_cell_store(
     script: *mut LaneContext,
-    ip: Ip,
     object: Value,
     site: u16,
     stored: bool,
     this_store: bool,
 ) -> Option<((u32, u16), Proven<CellStore>)> {
-    let admissible = stored && !this_store && !holds_loop_site(ip);
+    let admissible = stored && !this_store;
     edge::prove_cell_store(&EdgeReads(unsafe { vm(script) }), (object.to_bits(), site), admissible)
 }
 

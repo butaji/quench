@@ -305,7 +305,7 @@ fn held_cell_miss_row(at: FieldSite, i: &LaneInstruction) -> LaneRow {
 fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction, object: Value) -> Option<LaneRow> {
     let vm = unsafe { vm(cx) };
     match vm.cell_own_hint(object, i.c) {
-        Some((layout, slot)) if !holds_loop_site(ip) => {
+        Some((layout, slot)) => {
             set_record_hint(cx, ip, quench_edge::ShapeId::from_raw(layout), slot);
             Some(cell_layout_row(FieldBase(i.b), quench_edge::LayoutId::from_raw(layout), at))
         }
