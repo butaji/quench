@@ -44,7 +44,7 @@ pub enum Demand<'live> {
     LiveOperands(&'live crate::compile::liveness::RegisterMasks),
     /// All operand readers retire together. They need no independent static
     /// basis when the body has no placement consumers. Only the solved
-    /// region reports visits. An independent setup prefix may be omitted.
+    /// region reports visits. Independent setup and output regions may be omitted.
     ReactiveOperands(&'live crate::compile::liveness::RegisterMasks),
     /// A handler can enter between rows, and native exits can expose intermediate values.
     Frame,

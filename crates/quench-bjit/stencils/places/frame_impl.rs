@@ -161,18 +161,21 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.capture_store(stage, depth, slot, value)
     }
 
-    /// A pending interrupt or due collection leaves the row (`numeric::interrupted`).
+    #[cfg(stencil_family = "control")]
     #[inline(always)]
     fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {
-        (!crate::places_guard::interrupted(&self.s)).then_some(())
+        self.poll_interrupt()
     }
+    #[cfg(stencil_family = "heap")]
     #[inline(always)]
     fn realm_globals(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(crate::places_guard::realm_globals(&self.s))
+        let vm = word_at(payload(&self.s), crate::layout::JS_STEP_VM) as usize;
+        Some(word_at(vm, hole::<HOLE_A>()))
     }
+    #[cfg(stencil_family = "control")]
     #[inline(always)]
     fn count_edge(&mut self, _stage: &mut Concrete) -> Option<()> {
-        crate::places_guard::count_edge(&self.s).then_some(())
+        self.spend_budget()
     }
     #[inline(always)]
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Rep) {

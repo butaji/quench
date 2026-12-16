@@ -6,7 +6,7 @@ impl Dataflow for Flow<'_> {
     type State = AbstractFrame;
 
     fn blocks(&self) -> usize {
-        self.blocks.ranges.len()
+        self.end_block
     }
     fn edges(&self, _block: usize) -> &[usize] {
         &self.outgoing.targets
@@ -66,6 +66,23 @@ pub(super) struct Outgoing {
 pub(super) struct Building(Outgoing);
 
 impl Outgoing {
+    /// Induction has seen both branch arms. Publish only demanded edges,
+    /// moving each frame with its target and preserving their order.
+    pub(super) fn restrict(&mut self, end: usize) {
+        let mut kept = 0;
+        for i in 0..self.targets.len() {
+            if self.targets[i] < end {
+                if kept != i {
+                    self.targets.swap(kept, i);
+                    self.frames.swap(kept, i);
+                }
+                kept += 1;
+            }
+        }
+        self.targets.truncate(kept);
+        self.frames.truncate(kept);
+    }
+
     pub(super) fn begin(mut self) -> Building {
         self.targets.clear();
         Building(self)
