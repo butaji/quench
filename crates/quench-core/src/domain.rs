@@ -3,9 +3,9 @@
 //! data). A row builds and takes apart values only through this trait, so it never names a
 //! representation.
 //!
-//! Values are canonical in every world: two values are equal exactly when they are the same
-//! `Value`. Terms are hash-consed; a heap interns byte strings, symbols, tuples and big
-//! integers. So `eq` is `==` on values and `hash` is a function of the value.
+//! Equality is `eq`, and `hash` is a function of the content, equal in every world. Terms are
+//! hash-consed, so `eq` is `==` there; a heap interns byte strings, symbols and big integers,
+//! and compares tuples structurally.
 
 use std::fmt::Debug;
 use std::hash::Hash;

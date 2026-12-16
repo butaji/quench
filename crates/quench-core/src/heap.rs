@@ -1,10 +1,10 @@
 //! The word world: values as `Boxed` words over flat tables (spec rule W1: terms are code,
 //! words are data).
 //!
-//! Interning makes words canonical. A byte string, a symbol (which is its name) and a tuple
-//! each have one index; an integer outside the 48-bit payload has one index in the big table.
-//! So two values are equal exactly when their words are, `eq` is a word comparison and `hash`
-//! is a function of the word. Cells are mutable and not interned; a cell is its address.
+//! Interning makes byte strings, symbols (which are their names) and big integers canonical: each
+//! has one index. Tuples are not interned: each `list` allocates a fresh tuple, and `eq` compares
+//! tuples structurally. `hash` is a function of the content, so equal values hash equal in both
+//! worlds. Cells are mutable and not interned; a cell is its address.
 
 use rustc_hash::FxHashMap;
 
@@ -37,7 +37,6 @@ pub struct Heap {
     /// Every tuple's elements, back to back; `spans` locates each tuple.
     pool: Vec<Boxed>,
     spans: Vec<Span>,
-    tuple_index: FxHashMap<Box<[Boxed]>, u32>,
     bigs: Vec<i64>,
     big_index: FxHashMap<i64, u32>,
     cells: Vec<Vec<Boxed>>,
@@ -64,7 +63,6 @@ impl Heap {
             string_index: FxHashMap::default(),
             pool: Vec::new(),
             spans: Vec::new(),
-            tuple_index: FxHashMap::default(),
             bigs: Vec::new(),
             big_index: FxHashMap::default(),
             cells: Vec::new(),
@@ -87,16 +85,12 @@ impl Heap {
         i
     }
 
-    /// The tuple of `items` (not empty: the empty list is `nil`).
-    fn intern_tuple(&mut self, items: &[Boxed]) -> u32 {
-        if let Some(&i) = self.tuple_index.get(items) {
-            return i;
-        }
+    /// A fresh tuple of `items` (not empty: the empty list is `nil`).
+    fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
         let i = index_of(self.spans.len());
         let start = index_of(self.pool.len());
         self.pool.extend_from_slice(items);
         self.spans.push(Span { start, len: index_of(items.len()) });
-        self.tuple_index.insert(items.into(), i);
         i
     }
 
@@ -207,7 +201,20 @@ impl Domain for Heap {
         if items.is_empty() {
             Boxed::NIL
         } else {
-            Boxed::tuple(self.intern_tuple(items))
+            Boxed::tuple(self.push_tuple(items))
+        }
+    }
+
+    fn eq(&self, a: Boxed, b: Boxed) -> bool {
+        if a == b {
+            return true;
+        }
+        match (a.shape(), b.shape()) {
+            (Shape::Tuple(i), Shape::Tuple(j)) => {
+                let (x, y) = (self.span(i), self.span(j));
+                x.len() == y.len() && x.iter().zip(y).all(|(&p, &q)| self.eq(p, q))
+            }
+            _ => false,
         }
     }
 
