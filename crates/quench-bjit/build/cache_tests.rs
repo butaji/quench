@@ -204,7 +204,8 @@ fn family_proofs_bind_order_paths_and_exact_content() {
     }
     let fold = |paths: [&PathBuf; 2], hit| {
         let mut files = Sources::load(&dir);
-        let digest = files.family(paths.into_iter());
+        let mut prefix = files.prefix([paths[0].clone()].into());
+        let digest = files.family(&mut prefix, paths[1..].iter().copied());
         assert_eq!(matches!(files.files[&rust].body, Body::Rust(_)), hit);
         let mut expected = Inputs::new();
         for path in paths {

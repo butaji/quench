@@ -43,6 +43,19 @@ pub(super) struct Sources {
     files: rustc_hash::FxHashMap<PathBuf, Source>,
 }
 
+/// Partial application of both ordered folds to the unconditional inputs.
+pub(super) struct Prefix {
+    paths: BTreeSet<PathBuf>,
+    raw: Inputs,
+    normalized: Option<Inputs>,
+}
+
+impl Prefix {
+    pub(super) fn into_paths(self) -> BTreeSet<PathBuf> {
+        self.paths
+    }
+}
+
 struct Source {
     raw: [u8; size_of::<u128>()],
     dependency: [u8; size_of::<u128>()],
@@ -115,21 +128,44 @@ impl Sources {
         Some(())
     }
 
+    pub(super) fn prefix(&mut self, paths: BTreeSet<PathBuf>) -> Prefix {
+        let raw = self.extend_key(Inputs(Fnv128(quench_stencil_key::TOKEN_RULE)), paths.iter());
+        Prefix {
+            paths,
+            raw,
+            normalized: None,
+        }
+    }
+
+    fn extend_key<'a>(
+        &mut self,
+        mut key: Inputs,
+        paths: impl Iterator<Item = &'a PathBuf>,
+    ) -> Inputs {
+        for path in paths {
+            self.bind(&mut key, path)
+                .unwrap_or_else(|| panic!("read family input {}", path.display()));
+        }
+        key
+    }
+
     /// Specialize the ordered source fold once per family. The proof binds
     /// raw bytes, paths and the normalization rule. On a miss the normalized
     /// fingerprint still ignores comments and matches existing shard stamps.
     pub(super) fn family<'a>(
         &mut self,
+        prefix: &mut Prefix,
         paths: impl Iterator<Item = &'a PathBuf> + Clone,
     ) -> Inputs {
-        let mut key = Inputs(Fnv128(quench_stencil_key::TOKEN_RULE));
-        for path in paths.clone() {
-            self.bind(&mut key, path)
-                .unwrap_or_else(|| panic!("read family input {}", path.display()));
-        }
-        let Inputs(Fnv128(key)) = key;
+        let Inputs(Fnv128(key)) = self.extend_key(prefix.raw, paths.clone());
         let value = self.proofs.lookup(key).unwrap_or_else(|| {
-            let mut inputs = Inputs::new();
+            let mut inputs = *prefix.normalized.get_or_insert_with(|| {
+                let mut common = Inputs::new();
+                for path in &prefix.paths {
+                    self.add(&mut common, path);
+                }
+                common
+            });
             for path in paths {
                 self.add(&mut inputs, path);
             }
