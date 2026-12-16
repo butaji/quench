@@ -159,7 +159,7 @@ impl Vm {
             let property = self.root_value(*key).expect("own key root is live");
             if !include_indices
                 && let Some(text) = self.heap.string(property)
-                && super::super::object_static::array_index(text.host_string()).is_some()
+                && text.array_index().is_some()
             {
                 continue;
             }

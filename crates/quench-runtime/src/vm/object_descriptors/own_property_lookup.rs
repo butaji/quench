@@ -137,7 +137,7 @@ impl Vm {
         key: &crate::vm::wtf16::JsString,
         atom: Atom,
     ) -> Option<(Value, PropertyAttributes)> {
-        let index = super::super::object_static::array_index(key.host_string())? as usize;
+        let index = key.array_index()? as usize;
         let attributes = self
             .property_attributes(target, PropertyKey::string(atom))
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
