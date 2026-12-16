@@ -56,40 +56,6 @@ fn plain_local_form(op: Op) -> Option<Op> {
     }
 }
 
-/// The three boundary overrides of a `Visit` that stops at nested functions, arrows and classes:
-/// each sets `$field` to `$value` and does not walk the nested scope.
-macro_rules! stop_at_nested_scopes {
-    (functions) => {
-        fn visit_function(&mut self, _: &oxc_ast::ast::Function<'a>, _: oxc_syntax::scope::ScopeFlags) {}
-    };
-    (functions_and_arrows) => {
-        stop_at_nested_scopes!(functions);
-        fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {}
-    };
-    (arrows_and_classes) => {
-        fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {}
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {}
-    };
-    ($field:tt = $value:expr) => {
-        fn visit_function(
-            &mut self,
-            _: &oxc_ast::ast::Function<'a>,
-            _: oxc_syntax::scope::ScopeFlags,
-        ) {
-            self.$field = $value;
-        }
-        fn visit_arrow_function_expression(
-            &mut self,
-            _: &oxc_ast::ast::ArrowFunctionExpression<'a>,
-        ) {
-            self.$field = $value;
-        }
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-            self.$field = $value;
-        }
-    };
-}
-
 pub(crate) mod ast_visit;
 mod dynamic_functions;
 pub use dynamic_functions::*;

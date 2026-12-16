@@ -57,8 +57,13 @@ def check_image(source, report):
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
     if source.stem in CONTROLS or source.stem in ("nested", "vector_own"):
-        # These controls allocate records. JS prints its result as a Number.
-        allowed = allowed | {"quench_arena_allocate"}
+        # An own-field checksum must consume the scalar without allocating
+        # the returned Lua record, even when the register layout changes.
+        if source.name == "vector_own.lua":
+            if reachable_edges(report):
+                raise RuntimeError((source, "unexpected residual constructor call"))
+        else:
+            allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
             allowed = allowed | {"quench_line_number"}
     extra = {edge for f in functions for edge in f["support_edges"]} - allowed

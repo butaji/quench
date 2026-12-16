@@ -2,7 +2,9 @@
 //! its exception payload is dynamic. Elide it only when all its steps
 //! are quiet and the consumer discards that payload.
 use super::*;
-use crate::bytecode::Op;
+use crate::bytecode::{Op, WideInstruction};
+use crate::staged::abstract_stage::Site;
+use crate::staged::abstract_frame::Snapshot;
 use crate::staged::abstract_frame::{Access, TextPart};
 use crate::staged::abstract_host::HostObject;
 use crate::{Value, ValueType};
@@ -152,4 +154,116 @@ pub(super) fn discard(stage: &Abstract, program: &ResidualProgram, solution: &mu
         }
     }
     solution.retain_called(stage);
+}
+
+/// The only identity that leaves this straight-line call is its fresh result.
+/// The caller must separately prove that the result has no remaining uses.
+struct PrivateResult(Site);
+
+impl PrivateResult {
+    fn prove(
+        stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, body: &Solved,
+    ) -> Option<Self> {
+        if !tails::transparent(program, body) || body.exits.abrupt.is_some() {
+            return None;
+        }
+        let site = views::single(stage, body.returned)?;
+        stage.private_literal(site)?;
+        let function = program.function(body.source as usize);
+        let mut fresh = BitSet::new(usize::from(function.registers));
+        for (pc, before) in body.before.iter().enumerate() {
+            let row = before.as_ref()?;
+            let ins = function.instruction_at(pc);
+            if ins.op() == Op::Return || ins.returns_from_frame() {
+                let result = quiet_return(stage, context, ins, row)?;
+                return fresh.contains(result.index()).then_some(Self(site));
+            }
+            let dest = ins.defined_register()?.index();
+            if quiet_step(stage, ins, row.effect, site, &fresh)? {
+                fresh.insert(dest);
+            } else {
+                fresh.remove(dest);
+            }
+        }
+        None
+    }
+}
+
+/// Only an alias of this activation's fresh record can absorb a descriptor
+/// install. In particular an install on a parameter is a visible mutation.
+fn quiet_return(
+    stage: &Abstract, context: DecodeContext<'_>, ins: WideInstruction, row: &Snapshot,
+) -> Option<crate::bytecode::Register> {
+    use crate::staged::host_rows::HostRow;
+    if ins.op() == Op::Return {
+        return row.effect.is_none().then(|| ins.register_a());
+    }
+    let Effect::Alias(source) = row.effect? else { return None };
+    let callee = closed::register_call(crate::staged::Invocation::of(ins, context)?)?;
+    matches!(stage.host_value(row.slots[callee.index()]),
+        Some(HostObject::Operation(_, HostRow::SetDescriptor { .. }))).then_some(source)
+}
+
+/// Track fresh copies by definition, since a parameter may hold an older
+/// instance of the same allocation site. An unclassified row stops the proof.
+fn quiet_step(
+    stage: &Abstract, ins: WideInstruction, effect: Option<Effect>, site: Site, fresh: &BitSet,
+) -> Option<bool> {
+    match (ins.op(), effect) {
+        (Op::Move, None) => Some(fresh.contains(ins.register_b().index())),
+        (Op::LoadConst, None)
+        | (Op::LoadCapture | Op::LoadEnvLocal, Some(Effect::Environment { write: false, .. })) => Some(false),
+        (Op::GetField, Some(Effect::Field { base, access: Access::Read(..), .. }))
+            if plain_read(stage, base) => Some(false),
+        (Op::MakeObjectLiteral, Some(Effect::EmptyRecord(id))) => {
+            stage.private_literal(id)?;
+            Some(id == site)
+        }
+        _ => None,
+    }
+}
+
+const CALL_AND_READ: usize = 2;
+
+#[cold]
+pub(super) fn discard_private(
+    stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, solution: &mut Solution,
+) {
+    let results: Vec<_> = solution.solved.iter().map(|body| {
+        PrivateResult::prove(stage, program, context, body.as_ref()?)
+    }).collect();
+    if results.iter().all(Option::is_none) { return }
+    let mut changed = false;
+    for body in solution.solved.iter_mut().flatten() {
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for (pc, pair) in source.code.windows(CALL_AND_READ).enumerate() {
+            let Some(Effect::Direct(target)) = body.before[pc].as_ref().and_then(|r| r.effect)
+            else { continue };
+            let Some(result) = &results[target as usize] else { continue };
+            if let Some(reg) = result.unused(stage, program, source, body, pc, pair) {
+                body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
+                body.before[pc + 1].as_mut().unwrap().slots[reg.index()] = Slot::UNSET;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        solution.retain_called(stage);
+    }
+}
+
+impl PrivateResult {
+    fn unused(
+        &self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>,
+        body: &Solved, pc: usize, pair: &[WideInstruction],
+    ) -> Option<crate::bytecode::Register> {
+        if !plain_call(pair[0]) || pair[1].op() != Op::GetField || body.leaders.contains(pc + 1) {
+            return None;
+        }
+        let result = pair[0].defined_register()?;
+        let read = body.before[pc + 1].as_ref()?;
+        (matches!(read.effect, Some(Effect::Constant(_)))
+            && views::single(stage, read.slots[result.index()]) == Some(self.0)
+            && source.dead_at(program, body.source, pc + CALL_AND_READ, result)).then_some(result)
+    }
 }

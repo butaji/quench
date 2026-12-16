@@ -41,10 +41,13 @@ pub(in crate::compile) fn arguments_alias<'a>(
         safe: true,
     };
     if let Some(params) = params {
-        uses.visit_formal_parameters(params);
+        uses.safe &= !ast_visit::visit_formal_parameters(&mut uses, params);
     }
     for statement in body {
-        uses.visit_statement(statement);
+        if !uses.safe {
+            break;
+        }
+        uses.safe &= !ast_visit::visit_statement(&mut uses, statement);
     }
     (uses.safe && uses.bindings == 1 && uses.references == uses.reads).then(|| alias.to_owned())
 }
@@ -72,61 +75,80 @@ impl AliasUses<'_> {
     }
 }
 
-impl<'a> Visit<'a> for AliasUses<'_> {
-    fn visit_expression(&mut self, expression: &Expression<'a>) {
+impl<'a> AstVisitor<'a> for AliasUses<'_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::Expression,
+            AstKind::IdentifierReference,
+            AstKind::BindingIdentifier,
+            AstKind::SimpleAssignmentTarget,
+            AstKind::CallExpression,
+            AstKind::NewExpression,
+            AstKind::TaggedTemplateExpression,
+            AstKind::UnaryExpression,
+        ])
+        .with_stop(AstMask::NESTED_SCOPES.or(AstMask::of(&[AstKind::WithStatement])))
+    }
+
+    fn visit_expression(&mut self, expression: &Expression<'a>) -> WalkControl {
         if self.alias_read(expression) {
             self.reads += 1;
         }
-        walk::walk_expression(self, expression);
+        WalkControl::Continue
     }
 
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> WalkControl {
         if identifier.name == self.alias {
             self.references += 1;
             self.safe &= identifier.span.start > self.declared_at;
         }
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_binding_identifier(&mut self, identifier: &oxc_ast::ast::BindingIdentifier<'a>) {
+    fn visit_binding_identifier(
+        &mut self,
+        identifier: &oxc_ast::ast::BindingIdentifier<'a>,
+    ) -> WalkControl {
         self.bindings += usize::from(identifier.name == self.alias);
         self.safe &= identifier.name != ARGUMENTS;
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'a>,
+    ) -> WalkControl {
         if let SimpleAssignmentTarget::AssignmentTargetIdentifier(name) = target {
             self.safe &= name.name != self.alias && name.name != ARGUMENTS;
         }
-        walk::walk_simple_assignment_target(self, target);
+        WalkControl::stop_if(!self.safe)
     }
 
     // A read as a callee binds `this` to the object, and `delete` writes it.
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         self.safe &= !self.alias_read(&call.callee) && !is_direct_eval_call(call);
-        walk::walk_call_expression(self, call);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_new_expression(&mut self, new: &oxc_ast::ast::NewExpression<'a>) {
+    fn visit_new_expression(&mut self, new: &oxc_ast::ast::NewExpression<'a>) -> WalkControl {
         self.safe &= !self.alias_read(&new.callee);
-        walk::walk_new_expression(self, new);
+        WalkControl::stop_if(!self.safe)
     }
 
     fn visit_tagged_template_expression(
         &mut self,
         tagged: &oxc_ast::ast::TaggedTemplateExpression<'a>,
-    ) {
+    ) -> WalkControl {
         self.safe &= !self.alias_read(&tagged.tag);
-        walk::walk_tagged_template_expression(self, tagged);
+        WalkControl::stop_if(!self.safe)
     }
 
-    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) -> WalkControl {
         self.safe &= unary.operator != oxc_syntax::operator::UnaryOperator::Delete
             || !self.alias_read(&unary.argument);
-        walk::walk_unary_expression(self, unary);
+        WalkControl::stop_if(!self.safe)
     }
-
-    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) {
-        self.safe = false;
-    }
-
-    stop_at_nested_scopes!(safe = false);
 }

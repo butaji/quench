@@ -41,7 +41,7 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
 
 /// A family's cfg selects its source modules. Generated rows only invoke macros
 /// in those modules, so discover dependencies with the fixed shard's empty
-/// includes. Each real shard binds its own generated inputs in `shard_inputs`.
+/// includes. Each real shard binds its own generated inputs in `project_shards`.
 pub(super) struct Discovery {
     deps: PathBuf,
     args: Vec<String>,

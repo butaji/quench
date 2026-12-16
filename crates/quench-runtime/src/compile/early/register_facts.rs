@@ -28,54 +28,8 @@ pub(in crate::compile) struct FixedRegisterLocalFacts<'a> {
     pub(super) reached: bool,
 }
 
-/// What functions and classes nested in a body may reach of its bindings, read without
-/// resolving their own scopes: every name any of them assigns, and whether one may observe
-/// the body's `arguments` binding itself (an arrow naming `arguments`, which is the
-/// body's own) or bind dynamically (a direct eval).
-#[derive(Default)]
-pub(super) struct ClosureReach<'a> {
-    pub(super) assigned: FxHashSet<&'a str>,
-    /// Every name any of them references, its own bindings' included (an over-approximation of
-    /// what it reads of the body's).
-    pub(super) referenced: FxHashSet<&'a str>,
-    pub(super) observes_arguments: bool,
-    /// How many ordinary (non-arrow) functions enclose the visit: inside one, `arguments`
-    /// is that function's own.
-    pub(super) ordinary_depth: u32,
-}
-
-impl<'a> Visit<'a> for ClosureReach<'a> {
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
-        self.observes_arguments |= self.ordinary_depth == 0 && identifier.name == ARGUMENTS;
-        self.referenced.insert(identifier.name.as_str());
-    }
-
-    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
-        if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
-            self.assigned.insert(identifier.name.as_str());
-        }
-        walk::walk_simple_assignment_target(self, target);
-    }
-
-    fn visit_assignment_target_property_identifier(
-        &mut self,
-        property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'a>,
-    ) {
-        self.assigned.insert(property.binding.name.as_str());
-        walk::walk_assignment_target_property_identifier(self, property);
-    }
-
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        self.observes_arguments |= is_direct_eval_call(call);
-        walk::walk_call_expression(self, call);
-    }
-
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-        self.ordinary_depth += 1;
-        walk::walk_function(self, function, flags);
-        self.ordinary_depth -= 1;
-    }
-}
+mod closure_reach;
+pub(super) use closure_reach::ClosureReach;
 
 pub(super) struct Facts<'a> {
     pub(super) safe: bool,
@@ -118,10 +72,10 @@ impl<'a> Facts<'a> {
         expression: Option<&Expression<'a>>,
     ) -> Self {
         for statement in body {
-            self.visit_statement(statement);
+            ast_visit::visit_statement(&mut self, statement);
         }
         if let Some(expression) = expression {
-            self.visit_expression(expression);
+            ast_visit::visit_expression(&mut self, expression);
         }
         self
     }
@@ -163,7 +117,7 @@ impl<'a> Facts<'a> {
     pub(super) fn statement_level_container(&mut self, expression: &Expression<'a>) -> bool {
         let statement_level = |facts: &mut Self, part: &Expression<'a>| {
             if !facts.statement_level_write(part) {
-                facts.visit_expression(part);
+                ast_visit::visit_expression(facts, part);
             }
         };
         match expression {
@@ -176,12 +130,12 @@ impl<'a> Facts<'a> {
                 }
             }
             Expression::ConditionalExpression(conditional) => {
-                self.visit_expression(&conditional.test);
+                ast_visit::visit_expression(self, &conditional.test);
                 statement_level(self, &conditional.consequent);
                 statement_level(self, &conditional.alternate);
             }
             Expression::LogicalExpression(logical) => {
-                self.visit_expression(&logical.left);
+                ast_visit::visit_expression(self, &logical.left);
                 statement_level(self, &logical.right);
             }
             _ => return false,
@@ -206,7 +160,7 @@ impl<'a> Facts<'a> {
                         )
                         && self.statement_level_write(&assignment.right);
                     if !chained {
-                        self.visit_expression(&assignment.right);
+                        ast_visit::visit_expression(self, &assignment.right);
                     }
                     Some(target)
                 }
@@ -225,8 +179,39 @@ impl<'a> Facts<'a> {
     }
 }
 
-impl<'a> Visit<'a> for Facts<'a> {
-    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+impl<'a> AstVisitor<'a> for Facts<'a> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::IdentifierReference,
+            AstKind::BindingIdentifier,
+            AstKind::StaticMemberExpression,
+            AstKind::ComputedMemberExpression,
+            AstKind::CallExpression,
+            AstKind::TaggedTemplateExpression,
+            AstKind::SimpleAssignmentTarget,
+            AstKind::AssignmentTargetPropertyIdentifier,
+            AstKind::ExpressionStatement,
+            AstKind::ForStatement,
+            AstKind::WithStatement,
+            AstKind::WhileStatement,
+            AstKind::DoWhileStatement,
+            AstKind::ForInStatement,
+            AstKind::ForOfStatement,
+            AstKind::ArrayAssignmentTarget,
+            AstKind::ObjectAssignmentTarget,
+            AstKind::ArrayPattern,
+            AstKind::ObjectPattern,
+            AstKind::UnaryExpression,
+            AstKind::Function,
+            AstKind::ArrowFunctionExpression,
+            AstKind::Class,
+        ])
+    }
+
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &oxc_ast::ast::IdentifierReference<'a>,
+    ) -> WalkControl {
         if identifier.name == ARGUMENTS {
             self.use_arguments(ArgumentsUse::Passes);
             self.unordered |= self.loops != 0;
@@ -235,37 +220,44 @@ impl<'a> Visit<'a> for Facts<'a> {
             self.last_references
                 .insert(identifier.name.as_str(), identifier.span.start);
         }
+        WalkControl::Continue
     }
 
-    fn visit_binding_identifier(&mut self, identifier: &oxc_ast::ast::BindingIdentifier<'a>) {
+    fn visit_binding_identifier(
+        &mut self,
+        identifier: &oxc_ast::ast::BindingIdentifier<'a>,
+    ) -> WalkControl {
         self.bound_names.insert(identifier.name.as_str());
+        WalkControl::Continue
     }
 
     fn visit_static_member_expression(
         &mut self,
         member: &oxc_ast::ast::StaticMemberExpression<'a>,
-    ) {
+    ) -> WalkControl {
         if names_arguments(&member.object) && member.property.name == LENGTH_NAME {
             self.use_arguments(ArgumentsUse::Reads);
+            WalkControl::Skip
         } else {
-            walk::walk_static_member_expression(self, member);
+            WalkControl::Continue
         }
     }
 
     fn visit_computed_member_expression(
         &mut self,
         member: &oxc_ast::ast::ComputedMemberExpression<'a>,
-    ) {
+    ) -> WalkControl {
         if names_arguments(&member.object) {
             self.use_arguments(ArgumentsUse::Reads);
-            self.visit_expression(&member.expression);
+            ast_visit::visit_expression(self, &member.expression);
+            WalkControl::Skip
         } else {
-            walk::walk_computed_member_expression(self, member);
+            WalkControl::Continue
         }
     }
 
     // A member of `arguments` as a callee or tag passes the object as the receiver.
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) -> WalkControl {
         if call
             .callee
             .without_parentheses()
@@ -274,13 +266,13 @@ impl<'a> Visit<'a> for Facts<'a> {
         {
             self.use_arguments(ArgumentsUse::Escapes);
         }
-        walk::walk_call_expression(self, call);
+        WalkControl::Continue
     }
 
     fn visit_tagged_template_expression(
         &mut self,
         tagged: &oxc_ast::ast::TaggedTemplateExpression<'a>,
-    ) {
+    ) -> WalkControl {
         if tagged
             .tag
             .without_parentheses()
@@ -289,10 +281,13 @@ impl<'a> Visit<'a> for Facts<'a> {
         {
             self.use_arguments(ArgumentsUse::Escapes);
         }
-        walk::walk_tagged_template_expression(self, tagged);
+        WalkControl::Continue
     }
 
-    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'a>,
+    ) -> WalkControl {
         if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
             self.nested_written_names.insert(identifier.name.as_str());
             self.bound_names.insert(identifier.name.as_str());
@@ -303,101 +298,127 @@ impl<'a> Visit<'a> for Facts<'a> {
         {
             self.use_arguments(ArgumentsUse::Escapes);
         }
-        walk::walk_simple_assignment_target(self, target);
+        WalkControl::Continue
     }
 
     fn visit_assignment_target_property_identifier(
         &mut self,
         property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'a>,
-    ) {
+    ) -> WalkControl {
         self.nested_written_names
             .insert(property.binding.name.as_str());
         self.bound_names.insert(property.binding.name.as_str());
-        walk::walk_assignment_target_property_identifier(self, property);
+        WalkControl::Continue
     }
 
-    fn visit_expression_statement(&mut self, statement: &oxc_ast::ast::ExpressionStatement<'a>) {
-        if !self.statement_level_write(&statement.expression) {
-            walk::walk_expression_statement(self, statement);
+    fn visit_expression_statement(
+        &mut self,
+        statement: &oxc_ast::ast::ExpressionStatement<'a>,
+    ) -> WalkControl {
+        if self.statement_level_write(&statement.expression) {
+            WalkControl::Skip
+        } else {
+            WalkControl::Continue
         }
     }
 
-    fn visit_for_statement(&mut self, statement: &oxc_ast::ast::ForStatement<'a>) {
+    fn visit_for_statement(&mut self, statement: &oxc_ast::ast::ForStatement<'a>) -> WalkControl {
         if let Some(init) = &statement.init {
-            self.visit_for_statement_init(init);
+            ast_visit::visit_for_statement_init(self, init);
         }
         self.loops += 1;
         self.loops_seen = true;
         if let Some(test) = &statement.test {
-            self.visit_expression(test);
+            ast_visit::visit_expression(self, test);
         }
         if let Some(update) = &statement.update
             && !self.statement_level_write(update)
         {
-            self.visit_expression(update);
+            ast_visit::visit_expression(self, update);
         }
-        self.visit_statement(&statement.body);
+        ast_visit::visit_statement(self, &statement.body);
         self.loops -= 1;
+        WalkControl::Skip
     }
 
-    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) {
+    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) -> WalkControl {
         self.safe = false;
+        WalkControl::Skip
     }
 
-    fn visit_while_statement(&mut self, statement: &oxc_ast::ast::WhileStatement<'a>) {
+    fn visit_while_statement(
+        &mut self,
+        statement: &oxc_ast::ast::WhileStatement<'a>,
+    ) -> WalkControl {
         self.loops += 1;
         self.loops_seen = true;
-        walk::walk_while_statement(self, statement);
+        ast_visit::walk_while_statement(self, statement);
         self.loops -= 1;
+        WalkControl::Skip
     }
 
-    fn visit_do_while_statement(&mut self, statement: &oxc_ast::ast::DoWhileStatement<'a>) {
+    fn visit_do_while_statement(
+        &mut self,
+        statement: &oxc_ast::ast::DoWhileStatement<'a>,
+    ) -> WalkControl {
         self.loops += 1;
         self.loops_seen = true;
-        walk::walk_do_while_statement(self, statement);
+        ast_visit::walk_do_while_statement(self, statement);
         self.loops -= 1;
+        WalkControl::Skip
     }
 
-    fn visit_for_in_statement(&mut self, statement: &oxc_ast::ast::ForInStatement<'a>) {
+    fn visit_for_in_statement(
+        &mut self,
+        statement: &oxc_ast::ast::ForInStatement<'a>,
+    ) -> WalkControl {
         self.loops += 1;
         self.loops_seen = true;
-        walk::walk_for_in_statement(self, statement);
+        ast_visit::walk_for_in_statement(self, statement);
         self.loops -= 1;
+        WalkControl::Skip
     }
 
-    fn visit_for_of_statement(&mut self, statement: &oxc_ast::ast::ForOfStatement<'a>) {
+    fn visit_for_of_statement(
+        &mut self,
+        statement: &oxc_ast::ast::ForOfStatement<'a>,
+    ) -> WalkControl {
         self.loops += 1;
         self.loops_seen = true;
-        walk::walk_for_of_statement(self, statement);
+        ast_visit::walk_for_of_statement(self, statement);
         self.loops -= 1;
+        WalkControl::Skip
     }
 
     // A destructuring target or binding evaluates its defaults and computed keys after
     // the value it takes apart.
-    fn visit_array_assignment_target(&mut self, target: &oxc_ast::ast::ArrayAssignmentTarget<'a>) {
+    fn visit_array_assignment_target(
+        &mut self,
+        _target: &oxc_ast::ast::ArrayAssignmentTarget<'a>,
+    ) -> WalkControl {
         self.unordered = true;
-        walk::walk_array_assignment_target(self, target);
+        WalkControl::Continue
     }
 
     fn visit_object_assignment_target(
         &mut self,
-        target: &oxc_ast::ast::ObjectAssignmentTarget<'a>,
-    ) {
+        _target: &oxc_ast::ast::ObjectAssignmentTarget<'a>,
+    ) -> WalkControl {
         self.unordered = true;
-        walk::walk_object_assignment_target(self, target);
+        WalkControl::Continue
     }
 
-    fn visit_array_pattern(&mut self, pattern: &oxc_ast::ast::ArrayPattern<'a>) {
+    fn visit_array_pattern(&mut self, _pattern: &oxc_ast::ast::ArrayPattern<'a>) -> WalkControl {
         self.unordered = true;
-        walk::walk_array_pattern(self, pattern);
+        WalkControl::Continue
     }
 
-    fn visit_object_pattern(&mut self, pattern: &oxc_ast::ast::ObjectPattern<'a>) {
+    fn visit_object_pattern(&mut self, _pattern: &oxc_ast::ast::ObjectPattern<'a>) -> WalkControl {
         self.unordered = true;
-        walk::walk_object_pattern(self, pattern);
+        WalkControl::Continue
     }
 
-    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) -> WalkControl {
         // Only `delete name` reaches a binding, and `delete arguments[k]` unmaps a
         // parameter from a mapped `arguments`; deleting any other member (`delete o[k]`)
         // leaves every local where it was.
@@ -412,20 +433,30 @@ impl<'a> Visit<'a> for Facts<'a> {
                 self.safe = false;
             }
         }
-        walk::walk_unary_expression(self, expression);
+        WalkControl::Continue
     }
 
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) -> WalkControl {
         self.make_closure(function.id.as_ref(), |reach| {
-            reach.visit_function(function, flags)
+            ast_visit::visit_function(reach, function, flags);
         });
+        WalkControl::Skip
     }
 
-    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
-        self.make_closure(None, |reach| reach.visit_arrow_function_expression(arrow));
+    fn visit_arrow_function_expression(
+        &mut self,
+        arrow: &ArrowFunctionExpression<'a>,
+    ) -> WalkControl {
+        self.make_closure(None, |reach| {
+            ast_visit::visit_arrow_function_expression(reach, arrow);
+        });
+        WalkControl::Skip
     }
 
-    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) {
-        self.make_closure(class.id.as_ref(), |reach| reach.visit_class(class));
+    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) -> WalkControl {
+        self.make_closure(class.id.as_ref(), |reach| {
+            ast_visit::visit_class(reach, class);
+        });
+        WalkControl::Skip
     }
 }

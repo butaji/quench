@@ -8,7 +8,6 @@
 //! a proof (TypeScript is unsound), so a tier checks it once where a value enters and trusts it.
 
 use oxc_ast::ast::*;
-use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
 
@@ -16,6 +15,7 @@ use super::{
     DECLARED_ANY, Named, TypeNames, declared_language, declared_language_in, element_languages,
 };
 use crate::bytecode::{DeclaredSignature, DeclaredTypes};
+use crate::compile::ast_visit::{self, AstInterests, AstKind, AstVisitor, WalkControl};
 use crate::compile::class::class_method_source_span;
 use crate::typed_ir::language_bit;
 
@@ -38,7 +38,7 @@ pub(super) fn collect<'a>(
         loop_head: false,
         names,
     };
-    collect.visit_program(program);
+    ast_visit::visit_program(&mut collect, program);
 }
 
 struct Collect<'a, 'd> {
@@ -58,14 +58,28 @@ struct Collect<'a, 'd> {
     names: &'d TypeNames<'d>,
 }
 
-impl<'a> Visit<'a> for Collect<'a, '_> {
-    fn visit_class(&mut self, class: &Class<'a>) {
-        let outer = std::mem::replace(&mut self.class, class.span.start);
-        walk::walk_class(self, class);
-        self.class = outer;
+impl<'a> AstVisitor<'a> for Collect<'a, '_> {
+    fn interests(&self) -> AstInterests {
+        AstInterests::visit(&[
+            AstKind::Class,
+            AstKind::MethodDefinition,
+            AstKind::Function,
+            AstKind::ArrowFunctionExpression,
+            AstKind::VariableDeclarator,
+            AstKind::CatchParameter,
+            AstKind::ForOfStatement,
+            AstKind::ForInStatement,
+        ])
     }
 
-    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
+    fn visit_class(&mut self, class: &Class<'a>) -> WalkControl {
+        let outer = std::mem::replace(&mut self.class, class.span.start);
+        ast_visit::walk_class(self, class);
+        self.class = outer;
+        WalkControl::Skip
+    }
+
+    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) -> WalkControl {
         let key = if method.kind.is_constructor() {
             Some(self.class)
         } else {
@@ -73,11 +87,12 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
                 .map(|span| span.start)
         };
         let outer = self.method.replace((method.value.span, key));
-        walk::walk_method_definition(self, method);
+        ast_visit::walk_method_definition(self, method);
         self.method = outer;
+        WalkControl::Skip
     }
 
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) -> WalkControl {
         let key = match self.method {
             Some((span, key)) if span == function.span => key,
             _ => Some(function.span.start),
@@ -92,20 +107,22 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
             self.record(start, returns, &function.params, this);
         }
         let outer = std::mem::replace(&mut self.function, key);
-        walk::walk_function(self, function, flags);
+        ast_visit::walk_function(self, function, flags);
         self.function = outer;
+        WalkControl::Skip
     }
 
-    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
+    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) -> WalkControl {
         let start = arrow.span.start;
         let returns = returns_of(arrow.r#async, arrow.return_type.as_deref(), self.names);
         self.record(start, returns, &arrow.params, DECLARED_ANY);
         let outer = self.function.replace(start);
-        walk::walk_arrow_function_expression(self, arrow);
+        ast_visit::walk_arrow_function_expression(self, arrow);
         self.function = outer;
+        WalkControl::Skip
     }
 
-    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) -> WalkControl {
         if !self.loop_head {
             let name = declarator
                 .id
@@ -120,10 +137,10 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
             };
             self.local(name, ty);
         }
-        walk::walk_variable_declarator(self, declarator);
+        WalkControl::Continue
     }
 
-    fn visit_catch_parameter(&mut self, parameter: &CatchParameter<'a>) {
+    fn visit_catch_parameter(&mut self, parameter: &CatchParameter<'a>) -> WalkControl {
         self.local(
             parameter
                 .pattern
@@ -134,19 +151,21 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
                 .as_deref()
                 .map(|annotation| &annotation.type_annotation),
         );
-        walk::walk_catch_parameter(self, parameter);
+        WalkControl::Continue
     }
 
-    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) -> WalkControl {
         self.visit_loop_head(&statement.left);
-        self.visit_expression(&statement.right);
-        self.visit_statement(&statement.body);
+        ast_visit::visit_expression(self, &statement.right);
+        ast_visit::visit_statement(self, &statement.body);
+        WalkControl::Skip
     }
 
-    fn visit_for_in_statement(&mut self, statement: &ForInStatement<'a>) {
+    fn visit_for_in_statement(&mut self, statement: &ForInStatement<'a>) -> WalkControl {
         self.visit_loop_head(&statement.left);
-        self.visit_expression(&statement.right);
-        self.visit_statement(&statement.body);
+        ast_visit::visit_expression(self, &statement.right);
+        ast_visit::visit_statement(self, &statement.body);
+        WalkControl::Skip
     }
 }
 
@@ -154,7 +173,7 @@ impl<'a> Collect<'a, '_> {
     /// Visit a `for`-`in`/`of` head's binding without recording its annotation.
     fn visit_loop_head(&mut self, left: &ForStatementLeft<'a>) {
         self.loop_head = true;
-        self.visit_for_statement_left(left);
+        ast_visit::visit_for_statement_left(self, left);
         self.loop_head = false;
     }
 
