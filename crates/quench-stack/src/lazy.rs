@@ -29,6 +29,16 @@ pub trait Block {
     fn materialize(source: &Self::Source, ctx: Self::Ctx<'_>) -> Result<Self::Ready, Self::Error>;
 }
 
+/// A block's phase, for blocks whose state lives outside a `Lazy` (a heap-resident group whose
+/// state a collector or a snapshot reads): the same three steps every lazy block goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Phase {
+    Cold,
+    Materializing,
+    Ready,
+}
+
 /// Two states, so a `Ready` value whose type has a niche (a non-null pointer) carries the
 /// state with no tag word: `Lazy<Fresh<Box<T>>>` is one word.
 enum State<B: Block> {
