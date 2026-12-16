@@ -2,14 +2,12 @@
 //! as the shared staged IC (`staged/ic.rs`, `staged/slot_store.rs`) run on `StencilStage`. One
 //! row is one cache entry; a site of several entries is a chain of rows (`CHAINED`).
 //!
-//! Holes. A get: 0 is the destination frame offset with the receiver's above it (`SITE_OBJECT_AT`),
-//! 1 the upper-word table a packed reference decodes through, then the
-//! entry's operands in the order the staged ops name them: the receiver shape (2) and the slot's
-//! byte offset (3); a prototype-held read (`IC_GET_HOLDER_ROW`) names the holder's shape between
-//! them (2, 3 and the slot offset 4). A store: 0 is the receiver's frame offset, 1 the value
-//! (any place), then the atom (2), the shape (3) and the slot's byte offset (4). The shape
-//! ids and slot offsets are values the stitcher patches from the site's IC record
-//! (`base_rows::get_entry_holes`); nothing is read from the record at run time.
+//! A get packs the receiver and destination frame offsets in hole 0. Hole 1 holds the
+//! upper-word table for decoding packed references. The receiver shape is hole 2.
+//! An own read takes the wide and packed byte offsets in holes 3 and 4. A prototype
+//! read takes the holder shape and its wide offset there instead. A store takes
+//! the receiver offset, value, atom, shape and wide offset in that order.
+//! The stitcher supplies these operands from the site's cache record.
 //!
 //! Outcomes. A hit continues at `HOLE_NEXT`, or at `HOLE_TAKEN` where the row is `CHAINED`: the
 //! stitcher points it past the rest of the site's chain. A miss of a `CHAINED` row falls to
@@ -18,20 +16,10 @@
 //! instruction. Receiver proofs (a direct object, the record table present) are per-execution
 //! facts, proved once per row.
 //!
-//! Expected code of a flat own get on a frame destination: load the receiver word, test its
-//! family, mask the id, scale it and add the record table base, compare the record's exact shape
-//! with the patched shape (`jne` miss), load the payload word and test the extras tag and the
-//! inline flag, load the arena base through the allocator header, load `[base + run + slot]`
-//! and store it to the destination: about 25 instructions, four of them branches, no call.
-//!
-//! Re-patching (not implemented). The shape and slot offset are the only operands that change
-//! when a later execution observes another receiver shape at an entry that missed, and each is
-//! one 32-bit field (`Imm32`) of the copied code. A site's miss helper would write the new pair
-//! through the code heap's write view (`vm/code_heap/views.rs`) into the entry's fields, found
-//! from the same relocation table the stitcher patched them from, then re-run the instruction;
-//! the code stays valid because the shape dependency (`OsrFacts::shape_dependencies`) already
-//! covers every id a patch names. The entry's holes would move from `Planned::holes` into a
-//! per-row record of field offsets for this, which the stitcher keeps beside the code.
+//! A dynamic own read checks the shape and supported forms together. The inline
+//! bit selects the load. Each load uses the displacement derived from the same slot
+//! by `SlotOffsets::of`. Any future re-patching must update the shape and both
+//! displacements together under the corresponding shape dependencies.
 
 use quench_edge::ShapeId;
 use crate::codes::{
@@ -120,8 +108,8 @@ fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usi
     finish_chained::<CHAINED>(frame.s, step, |s, _| Out::Next(s))
 }
 
-/// The own slot of the receiver known to be a direct object (`ic::own_field`: hole 2 the shape, hole 3 the
-/// slot's flat byte offset), with no family test. Where `NUMBER`, the slot's type is proved a Number by the
+/// The own slot of the receiver known to be a direct object (`ic::own_field`: hole 2 the shape, holes 3 and 4
+/// the wide and packed byte offsets), with no family test. Where `NUMBER`, the slot's type is proved a Number by the
 /// fact store: the code holds the slot's observed type as a dependency (`SlotDependency`, which a widening
 /// retires it over), and the shape compare proves the slot is that one, so every word the read meets is a
 /// Number (an int word or a double; a narrow form holds int words only) and the destination takes it with

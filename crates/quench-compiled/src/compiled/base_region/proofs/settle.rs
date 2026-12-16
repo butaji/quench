@@ -5,15 +5,13 @@ use super::keys::{frame_facts, object_fact};
 use super::witness::{ShapeWitness, constant_read};
 
 /// Whether every layout of `layouts`, the layouts `row`'s receiver is proved of, places the read where the flat read expects:
-/// the site's own layout hint where it has one (`Decoded::formed`), else arena layouts of the row's exact shape. The shape is
-/// the low half of the inline-cache hole (`decode::fields::ic_hole`), and an arena layout of that shape reads the field at the
-/// hole's offset, so the set is flat as one; a member in another storage form or of another shape keeps the compare.
+/// the site's own layout hint where it has one, else arena layouts of the cached shape.
 pub(super) fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
     layouts.iter().all(|layout| match row.formed {
         Some(formed) => layout.raw() == formed,
         None => {
             form_of_layout(layout) == Form::Arena
-                && row.ic.is_some_and(|hole| layout_shape(layout) == quench_edge::ShapeId::from_raw(hole as u32))
+                && row.ic.is_some_and(|entry| layout_shape(layout) == entry.shape)
         }
     })
 }

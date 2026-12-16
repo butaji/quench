@@ -21,55 +21,53 @@ pub(crate) fn read_slot<S: Stage>(
 ) -> S::Word {
     debug_assert!(usize::from(slot) < layout.storage_len);
     match layout.slots {
-        Slots::Flat(base) => flat_read(stage, base, slot, rep),
+        Slots::Flat(base) => {
+            let wide = stage.site(SlotOffsets::of(slot).wide);
+            flat_slot(stage, base, wide, rep)
+        }
         Slots::Packed(packed) => packed_read(stage, packed, slot, rep),
-        Slots::Either {
-            packed: Packed::Record(record),
-            inline,
-            flat,
-        } => either_read(stage, record, inline, flat, slot, rep),
+        Slots::Either { packed: Packed::Record(record), inline, flat } => {
+            let offsets = SlotOffsets::of(slot);
+            let wide = stage.site(offsets.wide);
+            let half = stage.site(offsets.packed);
+            stage.choose(
+                inline,
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
+                |stage| packed_half(stage, record, half),
+                #[cfg_attr(not(quench_unoptimized), inline(always))]
+                |stage| flat_slot(stage, flat, wide, rep),
+            )
+        }
         Slots::Narrow(base) => narrow_read(stage, base, slot, rep),
     }
 }
 
-/// `read_slot` of an object whose slots are packed in `record`'s payload, or flat at `flat`, as `inline`
-/// says. One operand serves both forms (`site_offset`): a stencil numbers its holes as the row runs.
+/// A site's slot is static even when its storage form is dynamic.
+/// Provide both displacements so each load uses its own addressing mode.
+#[derive(Clone, Copy)]
+pub struct SlotOffsets {
+    pub wide: u64,
+    pub packed: u64,
+}
+
+impl SlotOffsets {
+    pub const fn of(slot: u16) -> Self {
+        Self {
+            wide: slot as u64 * OBJECT.property_value_size as u64,
+            packed: slot as u64 * HALF_BYTES,
+        }
+    }
+}
+
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn either_read<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    inline: S::Cond,
-    flat: S::Word,
-    slot: u16,
-    rep: Rep,
-) -> S::Word {
-    let offset = site_offset(stage, slot);
-    stage.choose(
-        inline,
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| {
-            let half = stage.shr_imm(offset, HALF_SHIFT);
-            let address = stage.add(record, half);
-            let narrow = stage.load_u32(
-                Region::Payload.mutable(),
-                address,
-                OBJECT.payload_offset as i32,
-            );
-            decode_narrow(stage, narrow)
-        },
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| {
-            let address = stage.add(flat, offset);
-            match rep {
-                Rep::Float64 => {
-                    stage.load_f64(Region::ObjectSlots.mutable(), address, 0)
-                }
-                Rep::Int32 | Rep::Int64 | Rep::Tagged => {
-                    stage.load_u64(Region::ObjectSlots.mutable(), address, 0)
-                }
-            }
-        },
-    )
+fn packed_half<S: Stage>(stage: &mut S, record: S::Word, offset: S::Imm) -> S::Word {
+    let address = stage.add_imm(record, offset);
+    let narrow = stage.load_u32(
+        Region::Payload.mutable(),
+        address,
+        OBJECT.payload_offset as i32,
+    );
+    decode_narrow(stage, narrow)
 }
 
 /// The `Value` bits of the word `read_slot` read at `slot` of `layout` in `rep`: a raw double
@@ -99,7 +97,8 @@ pub(crate) fn read_slot_value<S: Stage>(
             |stage| packed_read(stage, packed, slot, Rep::Tagged),
             #[cfg_attr(not(quench_unoptimized), inline(always))]
             |stage| {
-                let number = flat_read(stage, flat, slot, rep);
+                let wide = stage.site(SlotOffsets::of(slot).wide);
+                let number = flat_slot(stage, flat, wide, rep);
                 stage.box_number(super::super::Float64::of_row(number))
             },
         ),
@@ -202,22 +201,9 @@ fn narrow_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, _rep: Rep) -> 
     decode_narrow(stage, narrow)
 }
 
-/// The shift from a slot's byte offset in a flat run to its half's in the packed payload word.
-const HALF_SHIFT: u64 = (OBJECT.property_value_size as u64 / HALF_BYTES).trailing_zeros() as u64;
-
-/// The byte offset of `slot` in a flat run, a per-site operand, as a word: the one operand a read of
-/// either form takes, the packed half's offset being it shifted (`HALF_SHIFT`).
+/// Read a wide slot at its provisioned byte displacement.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn site_offset<S: Stage>(stage: &mut S, slot: u16) -> S::Word {
-    let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
-    let zero = stage.constant(0);
-    stage.add_imm(zero, offset)
-}
-
-/// Flat value `slot`: the slot is a per-site operand, so its byte offset is a hole.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Rep) -> S::Word {
-    let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
+fn flat_slot<S: Stage>(stage: &mut S, base: S::Word, offset: S::Imm, rep: Rep) -> S::Word {
     match rep {
         Rep::Float64 => {
             let address = stage.add_imm(base, offset);

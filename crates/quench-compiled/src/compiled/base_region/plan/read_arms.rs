@@ -14,7 +14,7 @@ const PARTS_PER_ARM: usize = 2;
 /// narrow upper words in `upper` (hole 1) where the row reads a slot.
 fn arm_holes(arm: ReadArm, object: u64, upper: u64) -> [u64; HOLES] {
     padded_holes(match arm {
-        ReadArm::Own { shape, offset } => [object, upper, u64::from(shape), offset, 0],
+        ReadArm::Own(entry) => entry.read_operands(object, upper),
         ReadArm::Holder {
             shape,
             holder,

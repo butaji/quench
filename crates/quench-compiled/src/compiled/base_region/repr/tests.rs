@@ -2,6 +2,13 @@ use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
 use quench_rows::Lattice;
 
 
+fn test_slot() -> crate::compiled::base_region::decode::decoded::OwnSlot {
+    crate::compiled::base_region::decode::decoded::OwnSlot {
+        shape: quench_edge::ShapeId::from_raw(7),
+        slot: 0,
+    }
+}
+
 const INT: OperandKinds = OperandKinds::INT32;
 
 fn variant(kind: Kind, kinds: OperandKinds) -> Variant {
@@ -50,7 +57,7 @@ fn other_kinds_take_the_generic_row() {
 fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
     let (number, object) = typed_dependency_pair();
     let read = |dst: Register, typed: quench_runtime::code_dependencies::SlotDependency| Decoded {
-        ic: Some(7),
+        ic: Some(test_slot()),
         proven: true,
         typed: Some(typed),
         ..Decoded::heap(Heap::Site, Some(dst), Some(Source::Register(2)), None)
@@ -125,7 +132,7 @@ fn a_receiver_guard_requires_the_original_word_after_the_read() {
 
     let mut read = site_read_row(None, 4, 0, 5);
     assert_eq!(surviving_receiver(&read), None);
-    read.ic = Some(7);
+    read.ic = Some(test_slot());
     assert_eq!(surviving_receiver(&read), Some(Register::from_raw(4)));
     read.also = Decoded::also_one(Some(Register::from_raw(4)));
     assert_eq!(surviving_receiver(&read), None);
@@ -137,6 +144,6 @@ fn a_receiver_guard_requires_the_original_word_after_the_read() {
     assert_eq!(surviving_receiver(&read), None);
 
     let mut store = site_store_row(None, Register::from_raw(4), 0, Atom::from_raw(0), Register::from_raw(5));
-    store.ic = Some(7);
+    store.ic = Some(test_slot());
     assert_eq!(surviving_receiver(&store), Some(Register::from_raw(4)));
 }

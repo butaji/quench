@@ -140,7 +140,7 @@ fn loaded_read(
             .is_none()
             .then(|| own_slot_type(reads, first))
             .flatten(),
-        ic: load.as_deref().and_then(ic_hole),
+        ic: load.as_deref().and_then(own_slot),
         formed: load.as_ref().and_then(|load| load.formed),
         typed: load.as_deref().and_then(typed_slot),
         ..row
@@ -250,11 +250,11 @@ pub fn site_store_row(
 /// What `reads` proves of a store through cache `site`: the observed type of its one own slot, and the inline-cache
 /// operands a store into a slot that holds Numbers tries first (`Decoded::ic`): a Number takes the immediate gate, which
 /// that type admits, any other word the barrier's.
-fn store_facts(reads: Reads, site: u16) -> (Option<quench_runtime::typed_ir::Type>, Option<u64>) {
+fn store_facts(reads: Reads, site: u16) -> (Option<quench_runtime::typed_ir::Type>, Option<decoded::OwnSlot>) {
     let ic = own_flat_load(reads, site)
         .filter(|load| stores_number(load.ty))
         .as_deref()
-        .and_then(ic_hole);
+        .and_then(own_slot);
     (own_slot_type(reads, site), ic)
 }
 
@@ -355,15 +355,8 @@ fn typed_slot(
     kept.then(|| load.slot_dependency()).flatten()
 }
 
-/// An inline-cache row's entry operands in one word: the exact shape below 32 bits, the slot's byte
-/// offset in the flat run above (`base_region::plan::site_holes` splits them).
-fn ic_hole(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
-    Some(
-        u64::from(load.shape()?)
-            | (u64::from(load.slot)
-                * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64)
-                << u32::BITS,
-    )
+fn own_slot(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<decoded::OwnSlot> {
+    Some(decoded::OwnSlot { shape: load.shape()?, slot: load.slot })
 }
 
 /// The receivers of a polymorphic read at cache `site` (`ReadArms`), one per load: the value its holder holds where the
@@ -373,22 +366,21 @@ fn ic_hole(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<u64>
 /// no arms.
 fn read_arms(reads: Reads, site: u16) -> Option<ReadArms> {
     let loads = reads?(site);
-    let size = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
     let arms = loads
         .iter()
         .map(|load| {
             if let Some((folded, value)) = folded_load(load) {
                 return Some(ReadArm::Folded { folded, value });
             }
-            let (shape, offset) = (load.shape()?, u64::from(load.slot) * size);
+            let entry = own_slot(load)?;
             (!load.function_shape && !load.absent).then_some(())?;
             match load.holder {
                 Some(holder) => Some(ReadArm::Holder {
-                    shape,
+                    shape: entry.shape,
                     holder,
-                    offset,
+                    offset: entry.flat_offset(),
                 }),
-                None => load.valid().then_some(ReadArm::Own { shape, offset }),
+                None => load.valid().then_some(ReadArm::Own(entry)),
             }
         })
         .collect::<Option<Vec<ReadArm>>>()?;
