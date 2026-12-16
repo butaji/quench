@@ -7,7 +7,7 @@ mod quantities;
 mod table;
 
 pub use quantities::{Bytes, Ir, IrPerByte, Runs};
-pub use table::{CALIBRATED, CostKind, CostTable};
+pub use table::{ByteCost, CALIBRATED, CostKind, CostTable};
 
 use crate::depth::{Depth, DepthCap};
 
@@ -82,11 +82,11 @@ const EXEC_KINDS: [CostKind; 3] = [
 ];
 
 /// The rows a promotion into `to` pays per op: its compile (`c`) and its resident bytes (`m`).
-const fn promotion_kinds(to: Depth) -> (CostKind, CostKind) {
+const fn promotion_kinds(to: Depth) -> (CostKind, ByteCost) {
     match to {
-        Depth::Stencil => (CostKind::CompilePerOpStencil, CostKind::BytesPerOpStencil),
+        Depth::Stencil => (CostKind::CompilePerOpStencil, ByteCost::BytesPerOpStencil),
         Depth::Zero | Depth::Full | Depth::Closed => {
-            (CostKind::CompilePerOpFull, CostKind::BytesPerOpFull)
+            (CostKind::CompilePerOpFull, ByteCost::BytesPerOpFull)
         }
     }
 }
@@ -131,7 +131,7 @@ pub fn threshold(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, to
     };
     let (compile, bytes) = promotion_kinds(to);
     // Per op, scaled by PER_MILLE^2: the compile's (1+p) and wall share, and lambda's per-mille scale.
-    let compile_ir = u128::from(table.ir(compile).0) * u128::from(table.per_mille(CostKind::CompileWallShare));
+    let compile_ir = u128::from(table.ir(compile).0) * u128::from(table.compile_wall_share());
     let per_op = u128::from(PER_MILLE + prices.p(unit.class)) * compile_ir
         + u128::from(PER_MILLE) * u128::from(prices.lambda.0) * u128::from(table.bytes(bytes).0);
     // mu's per-mille scale completes PER_MILLE^3, the scale of the saving's denominator.
