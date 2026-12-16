@@ -249,10 +249,8 @@ pub const EMPTY_SCRIPT_CALL_TARGET: ScriptCallTarget = ScriptCallTarget {
 /// A generation no lane runs under: an empty target entry never matches.
 pub const NO_SCRIPT_GENERATION: ScriptGeneration = 0;
 
-/// Entries a script call cache starts with: a program that calls few distinct callees keeps
-/// 16 KiB per table resident instead of 64 (V8-v7 max RSS, both tables: about 100 KiB per
-/// fixture). A cache grows to `SCRIPT_CALL_TARGETS` by this factor each time it has
-/// displaced more live targets than it holds.
+/// Entries allocated on the first resolution. Both tables can answer misses
+/// before that, using the same set projection as the first insertion.
 pub const SCRIPT_CALL_TARGETS_INITIAL: usize = 16;
 
 impl NativeIdentities {
@@ -267,10 +265,24 @@ impl Default for NativeIdentities {
     }
 }
 
+impl Default for ScriptTargets {
+    fn default() -> Self {
+        Self::from_entries(Box::default())
+    }
+}
+
 impl ScriptTargets {
     pub fn with_len(len: usize) -> Self {
+        Self::from_entries(vec![EMPTY_SCRIPT_CALL_TARGET; len].into_boxed_slice())
+    }
+
+    fn from_entries(entries: Box<[ScriptCallTarget]>) -> Self {
+        let len = match entries.len() {
+            0 => SCRIPT_CALL_TARGETS_INITIAL,
+            n => n,
+        };
         Self {
-            entries: vec![EMPTY_SCRIPT_CALL_TARGET; len].into_boxed_slice(),
+            entries,
             by_function: [NO_CALL_LINK; FUNCTION_TARGETS],
             displaced: 0,
             set_shift: crate::vm::shape_memo::direct_mapped_shift(len / SCRIPT_TARGET_WAYS),
@@ -336,6 +348,12 @@ impl CallTarget {
 }
 
 impl ScriptTargets {
+    /// The link is a hint from a possibly different stack or generation.
+    #[inline]
+    pub fn linked(&self, index: usize, callee: Value) -> Option<&ScriptCallTarget> {
+        self.entries.get(index).filter(|entry| entry.callee == callee)
+    }
+
     /// A function link names a reusable closure. Program and generation belong to
     /// the admission check in the caller.
     #[inline]

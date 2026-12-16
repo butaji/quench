@@ -256,9 +256,8 @@ impl Vm {
         self.lane_stack
             .resolved
             .script_targets
-            .entries
-            .get(index)
-            .is_some_and(|cached| cached.callee == callee)
+            .linked(index, callee)
+            .is_some()
     }
 }
 
