@@ -2,7 +2,6 @@
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::class_step`).
 use crate::bytecode::Atom;
-use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ProtocolClassRoute, WideInstruction};
@@ -56,12 +55,11 @@ type Row = (ClassStep, Option<Register>, [Option<Register>; 2]);
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
-) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
-    let (step, destination, operands) = field_step(instruction)
+) -> Option<Row> {
+    field_step(instruction)
         .or_else(|| private_name_step(instruction))
         .or_else(|| function_name_step(instruction))
-        .or_else(|| class_frame_step(instruction))?;
-    Some((Protocol::Class(step), destination, operands))
+        .or_else(|| class_frame_step(instruction))
 }
 
 #[cfg(not(stencil_build))]

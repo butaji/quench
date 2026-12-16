@@ -40,9 +40,6 @@ pub(crate) enum ValueStep {
     CloseScope { window: RegisterWindow },
 }
 
-impl ValueStep {
-}
-
 #[cfg(not(stencil_build))]
 /// A by-name, environment or iteration step with the register it defines and its operand registers,
 /// as `decode` returns them.
@@ -54,12 +51,11 @@ type Row = (ValueStep, Option<Register>, [Option<Register>; 2]);
 #[inline(always)]
 pub(super) fn decode(
     instruction: WideInstruction,
-) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
-    let (step, destination, operands) = unresolved_name_step(instruction)
+) -> Option<Row> {
+    unresolved_name_step(instruction)
         .or_else(|| resolved_reference_step(instruction))
         .or_else(|| environment_and_iteration_step(instruction))
-        .or_else(|| string_step(instruction))?;
-    Some((Protocol::Value(step), destination, operands))
+        .or_else(|| string_step(instruction))
 }
 
 #[cfg(not(stencil_build))]
@@ -70,10 +66,8 @@ pub fn strict_reference_step(instruction: WideInstruction) -> bool {
     matches!(
         decode(instruction),
         Some((
-            Protocol::Value(
-                ValueStep::ResolveName { strict: true, .. }
-                    | ValueStep::StoreResolvedName { strict: true, .. }
-            ),
+            ValueStep::ResolveName { strict: true, .. }
+                | ValueStep::StoreResolvedName { strict: true, .. },
             ..
         ))
     )
