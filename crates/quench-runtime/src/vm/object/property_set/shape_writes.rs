@@ -18,18 +18,25 @@ impl VacantProperty<'_> {
     pub(in crate::vm) fn define(self, descriptor: DescriptorFields<Value>) {
         let attributes = descriptor.fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true);
         match DataAttributes::of(attributes) {
-            Some(data) => self.data(descriptor.value.unwrap_or(Value::UNDEFINED), data),
+            Some(data) => {
+                self.data(descriptor.value.unwrap_or(Value::UNDEFINED), data);
+            }
             None => self.accessor(attributes),
         }
     }
 
-    pub(in crate::vm) fn data(self, value: Value, attributes: DataAttributes) {
+    pub(in crate::vm) fn data(
+        self,
+        value: Value,
+        attributes: DataAttributes,
+    ) -> (ShapeId, SlotIndex) {
         let Self { vm, object, key, shape } = self;
         let next_shape = vm.transition_data_property_shape(shape, key, attributes);
         let before = vm.prototype_mutations_before_add();
-        vm.heap.property_add(object, value, next_shape);
+        let slot = vm.heap.append_property_slot(object, value, next_shape);
         vm.note_meta_descriptor_write(object, key);
         vm.sync_prototype_nil_invalidation(key, before);
+        (next_shape, slot)
     }
 
     fn accessor(self, attributes: PropertyAttributes) {
@@ -74,6 +81,17 @@ impl Vm {
         key: PropertyKey,
         value: Value,
     ) -> Result<(), JsError> {
+        self.store_property_slot(object, key, value).map(drop)
+    }
+
+    /// Only a shape-backed write produces a slot for a field cache. An indexed
+    /// write publishes its descriptor in the element store instead.
+    pub(in crate::vm::object) fn store_property_slot(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        value: Value,
+    ) -> Result<Option<SlotIndex>, JsError> {
         let (shape, slot, old) = {
             let data = self
                 .object_data(object)
@@ -84,19 +102,11 @@ impl Vm {
             (shape, slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;
-        match slot {
-            Some(slot) => self.write_shape_slot(object, key, slot, value),
-            None => {
-                return self.create_data_on_shape(
-                    object,
-                    shape,
-                    key,
-                    value,
-                    DEFAULT_DATA_ATTRIBUTES,
-                );
-            }
+        if let Some(slot) = slot {
+            self.write_shape_slot(object, key, slot, value);
+            return Ok(Some(slot));
         }
-        Ok(())
+        self.create_data_on_shape(object, shape, key, value, DEFAULT_DATA_ATTRIBUTES)
     }
 
     /// Create a shape-backed property after proving its absence.
@@ -123,6 +133,7 @@ impl Vm {
             .ok_or_else(|| JsError("property write on non-object".into()))?
             .shape();
         self.create_data_on_shape(object, shape, key, value, attributes)
+            .map(drop)
     }
 
     /// Carry the shape that proved absence through key classification. Only a
@@ -134,7 +145,7 @@ impl Vm {
         key: PropertyKey,
         value: Value,
         attributes: DataAttributes,
-    ) -> Result<(), JsError> {
+    ) -> Result<Option<SlotIndex>, JsError> {
         // Under string coercion a canonical index names an element.
         if let PropertyKey::String(atom) = key
             && self.is_array_index_atom(atom)
@@ -147,9 +158,11 @@ impl Vm {
                 configurable: Some(attributes.configurable),
                 ..crate::api::DescriptorFields::data(value)
             };
-            return self.define_array_property(object, index as usize, descriptor).map(drop);
+            self.define_array_property(object, index as usize, descriptor)?;
+            return Ok(None);
         }
         self.add_shape_data_slot(object, shape, key, value, attributes)
+            .map(Some)
     }
 
     /// Adds an absent named key to the receiver's known shape. Key classification
@@ -161,10 +174,11 @@ impl Vm {
         key: PropertyKey,
         value: Value,
         attributes: DataAttributes,
-    ) -> Result<(), JsError> {
+    ) -> Result<SlotIndex, JsError> {
         self.check_property_key_write(object, key, false)?;
-        VacantProperty { vm: self, object, key, shape }.data(value, attributes);
-        Ok(())
+        let vacant = VacantProperty { vm: self, object, key, shape };
+        let (_, slot) = vacant.data(value, attributes);
+        Ok(slot)
     }
 
     /// A new accessor property, reaching the shape `set_shape_property` then
@@ -203,8 +217,7 @@ impl Vm {
         if let Some(add) = AddAttributes::of(recorded) {
             return (self.transition_slot_shape(shape, key, add), recorded);
         }
-        let slot = u32::try_from(self.shapes[shape.index()].storage_len())
-            .expect("object property index exceeds u32");
+        let slot = self.next_shape_slot(shape).word();
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);
         let next_shape = self.append_cached_shape_transition(
             added,

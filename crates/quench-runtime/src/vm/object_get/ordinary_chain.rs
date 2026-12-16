@@ -199,7 +199,7 @@ impl Vm {
         let Some(name) = self.heap.string(key) else {
             return Some(None);
         };
-        let index = super::super::object_static::array_index(name.host_string())?;
+        let index = name.array_index()?;
         // A present dense element is an own data property; any other index is the general read's.
         let element = array
             .element_at(index as usize, &self.heap.extras_arena, &self.heap.element_arena)

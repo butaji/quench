@@ -21,7 +21,7 @@ impl Vm {
         self.native.intrinsics.clear();
         for (id, name) in base.iter().enumerate() {
             let atom = Atom::from_raw(id as u32);
-            self.register_atom_name(name, atom);
+            self.register_atom_index(super::super::object_static::array_index(name), atom);
             self.index_atom_hash(Self::atom_hash_str(name), atom);
         }
     }
@@ -66,16 +66,16 @@ impl Vm {
 
     pub(in crate::vm) fn insert_dynamic_atom(&mut self, name: JsString, hash: u64) -> Atom {
         let atom = Atom::from_raw(self.atom.sequence.len() as u32);
-        self.register_atom_name(name.host_string(), atom);
+        self.register_atom_index(name.array_index(), atom);
         self.atom.sequence.append(name);
         self.index_atom_hash(hash, atom);
         atom
     }
 
     /// Classify the spelling once for both directions of index lookup.
-    fn register_atom_name(&mut self, name: &str, atom: Atom) {
+    fn register_atom_index(&mut self, index: Option<u32>, atom: Atom) {
         debug_assert_eq!(atom.index(), self.atom.classes.len());
-        let class = super::super::object_static::array_index(name).map(|index| {
+        let class = index.map(|index| {
             self.atom.array_index.insert_first(index, atom);
             AtomClass::array_index()
         });

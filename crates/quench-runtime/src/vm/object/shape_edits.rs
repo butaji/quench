@@ -27,6 +27,11 @@ impl Vm {
         self.transition_slot_shape(shape, key, AddAttributes::data(attributes))
     }
 
+    /// An add appends to the source shape, including dictionary edits in place.
+    pub(super) fn next_shape_slot(&self, shape: ShapeId) -> SlotIndex {
+        SlotIndex::from_usize(self.shapes[shape.index()].storage_len())
+    }
+
     pub(super) fn transition_slot_shape(
         &mut self,
         shape: ShapeId,
@@ -39,8 +44,7 @@ impl Vm {
         );
         let transition = ShapeTransition::Add {
             key,
-            slot: u32::try_from(self.shapes[shape.index()].storage_len())
-                .expect("object property index exceeds u32"),
+            slot: self.next_shape_slot(shape).word(),
             attributes,
         };
         self.append_cached_shape_transition(shape, transition)

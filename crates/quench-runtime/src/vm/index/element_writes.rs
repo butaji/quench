@@ -184,7 +184,7 @@ impl Vm {
             return self.set_property_with_program_mode::<S>(p, object, atom, value);
         }
         // An index named by the string settles through the index store, as `set_array_index` does.
-        if let Some(index) = super::super::object_static::array_index(key.host_string())
+        if let Some(index) = key.array_index()
             && self.is_element_store_owner(object)
             && self.set_array_index::<S>(p, object, index as usize, value)?
         {

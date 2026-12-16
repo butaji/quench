@@ -122,7 +122,7 @@ pub(crate) fn static_compare(
 ) -> Result<RootId, RootedError> {
     let (first, second) = (arg(c, args, 0), arg(c, args, 1));
     ensure_built(is_uint8_array(c, first)?, || not_a_buffer(c, first, "buf1"))?;
-    ensure_built(!is_uint8_array(c, second)?, || not_a_buffer(c, second, "buf2"))?;
+    ensure_built(is_uint8_array(c, second)?, || not_a_buffer(c, second, "buf2"))?;
     let missing = c.undefined();
     binding::compare(c, missing, &[first, second])
 }

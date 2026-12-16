@@ -209,7 +209,9 @@ impl Vm {
             return Ok(());
         };
         let Some(slot) = self.property_shape_slot(shape, prop_key) else {
-            return self.add_shape_data_slot(target, shape, prop_key, value, DEFAULT_DATA_ATTRIBUTES);
+            return self
+                .add_shape_data_slot(target, shape, prop_key, value, DEFAULT_DATA_ATTRIBUTES)
+                .map(drop);
         };
         // Replacing the backing value alone would expose it as the getter.
         if self.is_pending_lazy_data_property(target, prop_key) {

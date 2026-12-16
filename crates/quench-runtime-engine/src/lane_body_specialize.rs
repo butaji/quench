@@ -72,13 +72,12 @@ impl LaneView {
     /// entries that decision waits for (`LaneBody::next_decision_at`): whether the body stays warming, so the entry runs
     /// its first record. A promotion the cost layer decided is left to `specialize_lane_body`, which runs it.
     pub(crate) fn counted_warming_entry(&self) -> bool {
-        if !self.warming() {
+        if !self.awaiting_body() {
             return false;
         }
         // SAFETY: as `lane_body`; no lane body runs here.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        body.entries = body.entries.saturating_add(1);
-        if body.entries < body.next_decision_at {
+        if !body.count_entry() {
             return true;
         }
         self.promote(self.priced_runs());
@@ -89,7 +88,7 @@ impl LaneView {
     fn count_entry(&self) {
         // SAFETY: as `lane_body`; no lane body runs here.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        body.entries = body.entries.saturating_add(1);
+        body.count_entry();
     }
 
     /// The compile a decided promotion began: its work's outcome makes the body (`body_after`). Where the mode's

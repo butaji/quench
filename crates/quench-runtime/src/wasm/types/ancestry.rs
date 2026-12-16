@@ -16,10 +16,21 @@ impl WasmTypes {
     /// This table with each declaration's canonical index and parent filled in. Only the
     /// declarations of one fingerprint (`WasmTypes::fingerprint`) are compared.
     pub(super) fn with_ancestry(mut self) -> Self {
+        let canonical = self.classes();
+        let (displays, ancestors) = self.displays(&canonical);
+        let table = Rc::get_mut(&mut self.0).expect("a table being made has one holder");
+        table.canonical = canonical;
+        table.displays = displays;
+        table.ancestors = ancestors;
+        self
+    }
+
+    /// A single declaration is its own class and needs no comparison table.
+    fn classes(&self) -> Box<[u32]> {
         let declarations = self.0.members.len();
-        let parents: Vec<u32> = (0..declarations)
-            .map(|index| self.declared_parent(index))
-            .collect();
+        if declarations == 1 {
+            return Box::new([0]);
+        }
         let mut classes: FxHashMap<Option<u64>, Vec<u32>> = FxHashMap::default();
         let mut canonical = Vec::with_capacity(declarations);
         for index in 0..declarations {
@@ -33,21 +44,17 @@ impl WasmTypes {
                 index as u32
             }));
         }
-        let (displays, ancestors) = Self::displays(&parents, &canonical);
-        let table = Rc::get_mut(&mut self.0).expect("a table being made has one holder");
-        table.canonical = canonical.into();
-        table.displays = displays;
-        table.ancestors = ancestors;
-        self
+        canonical.into()
     }
 
     /// Each declaration's display, from its parent's: validation puts a supertype before
     /// its subtypes, and a parent that does not is a malformed table whose declaration
     /// keeps only itself.
-    fn displays(parents: &[u32], canonical: &[u32]) -> (Box<[(u32, u32)]>, Box<[u32]>) {
-        let mut displays: Vec<(u32, u32)> = Vec::with_capacity(parents.len());
-        let mut ancestors = Vec::with_capacity(parents.len());
-        for (index, &parent) in parents.iter().enumerate() {
+    fn displays(&self, canonical: &[u32]) -> (Box<[(u32, u32)]>, Box<[u32]>) {
+        let mut displays: Vec<(u32, u32)> = Vec::with_capacity(canonical.len());
+        let mut ancestors = Vec::with_capacity(canonical.len());
+        for (index, &class) in canonical.iter().enumerate() {
+            let parent = self.declared_parent(index);
             let start = ancestors.len();
             let depth = match displays.get(parent as usize) {
                 Some(&(from, depth)) if (parent as usize) < index => {
@@ -56,7 +63,7 @@ impl WasmTypes {
                 }
                 _ => 0,
             };
-            ancestors.push(canonical[index]);
+            ancestors.push(class);
             displays.push((start as u32, depth));
         }
         (displays.into(), ancestors.into())

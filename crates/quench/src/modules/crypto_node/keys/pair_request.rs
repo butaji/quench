@@ -259,7 +259,7 @@ fn dh_prime_source(
     let int32 = i32::MAX as f64;
     let (prime_bytes, bits) = if !is_nullish(c, prime) {
         ensure(is_nullish(c, prime_length), || incompatible_pair(c, "prime", "primeLength"))?;
-        ensure(!is_view(c, prime)?, || errors::invalid_type(
+        ensure(is_view(c, prime)?, || errors::invalid_type(
                 c,
                 prime,
                 "options.prime",

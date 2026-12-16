@@ -45,9 +45,8 @@ pub struct EntryCell {
     pub facts: std::cell::Cell<u64>,
     /// The address of the published body's `LaneMethod::recovery_space` (`NO_RECOVERY` for the stub).
     pub recovery: std::cell::Cell<usize>,
-    /// Completions (high half, `EVIDENCE`) of this function's body since it specialized, and the
-    /// raised runs a native caller adds: the one home of its run statistics, written only on paths that
-    /// already do work (a handler's run end), never by a call or a return.
+    /// Per installed body, completions (including raised runs) in the high
+    /// half and leaves in the low half. Publication resets both together.
     pub counters: std::cell::Cell<u64>,
     /// The address of the published body's scalar entry (`LaneMethod::scalar_address`), which a native
     /// caller whose arguments are proved numbers calls instead of `entry`: it takes the numbers in
@@ -331,11 +330,32 @@ impl JsEntryFacts {
 }
 
 impl EntryCell {
-    /// The body's completions and leaves since it specialized: the tier model's one reader.
+    /// Start a new publication with neither completions nor leaves.
+    pub fn reset_evidence(&self) {
+        self.counters.set(0);
+    }
+
+    /// Completions and leaves since this body was published.
     #[inline]
     pub fn evidence(&self) -> (u64, u64) {
-        let word = self.counters.get();
-        (word >> EVIDENCE.half_bits, word & EVIDENCE.half_mask())
+        EVIDENCE.unpack(self.counters.get())
+    }
+
+    #[inline]
+    pub fn note_completions(&self, runs: u64) -> u64 {
+        self.record_runs(runs, 0).0
+    }
+
+    #[inline]
+    pub fn note_leave(&self) -> (u64, u64) {
+        self.record_runs(0, 1)
+    }
+
+    #[inline]
+    fn record_runs(&self, completed: u64, left: u64) -> (u64, u64) {
+        let word = EVIDENCE.add(self.counters.get(), completed, left);
+        self.counters.set(word);
+        EVIDENCE.unpack(word)
     }
 }
 

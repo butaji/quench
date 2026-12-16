@@ -3,6 +3,7 @@
 use super::*;
 use super::property_writes::joined_referent;
 use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
@@ -110,29 +111,21 @@ impl Heap {
     /// is disjoint from the owner.
     #[inline(always)]
     pub fn property_add(&mut self, object: Value, value: Value, shape: ShapeId) {
-        let slot = self.storage_len(object);
-        let referent = self.stored_referent_at(shape, slot, value);
-        if let Some(record_id) = object.direct_object_index() {
-            let Self {
-                object_records,
-                properties,
-                extras_arena: extras,
-                element_arena: elements,
-                ..
-            } = &mut *self;
-            // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-            let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-            let slot = properties.len(data.properties(extras));
-            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
-            slot
-        } else {
-            let (data, properties, extras, elements) = self
-                .object_arenas_mut(object)
-                .expect("property owner is an object");
-            let slot = properties.len(data.properties(extras));
-            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
-            slot
-        };
+        self.append_property_slot(object, value, shape);
+    }
+
+    /// The barrier, append and cache publication all refer to the same slot.
+    /// Neither the barrier nor the exclusive arena borrow changes the run length.
+    #[inline(always)]
+    pub(crate) fn append_property_slot(
+        &mut self,
+        object: Value,
+        value: Value,
+        shape: ShapeId,
+    ) -> SlotIndex {
+        let slot = SlotIndex::from_usize(self.storage_len(object));
+        self.record_property_add_at(object, slot, value, shape);
+        slot
     }
 
     /// The storage length of the property owner `object`: the slot an add to it appends at.
@@ -142,17 +135,16 @@ impl Heap {
         self.properties.len(data.properties(&self.extras_arena))
     }
 
-    /// `property_add` to a direct object's record at `slot`, which the caller proved its
-    /// storage length (a cached add's recorded slot), without deriving it again.
+    /// Append at the slot supplied by the owner or a cached shape transition.
     #[inline(always)]
     pub(crate) fn record_property_add_at(
         &mut self,
         object: Value,
-        slot: usize,
+        slot: SlotIndex,
         value: Value,
         shape: ShapeId,
     ) {
-        self.record_property_add_wanting(object, slot, value, shape, 0);
+        self.record_property_add_wanting(object, slot.index(), value, shape, 0);
     }
 
     /// `record_property_add_at` whose move, if the add makes one, takes the run capacity `want`
@@ -166,10 +158,14 @@ impl Heap {
         shape: ShapeId,
         want: usize,
     ) {
-        let Some(record_id) = object.direct_object_index() else {
-            return self.property_add(object, value, shape);
-        };
         let referent = self.stored_referent_at(shape, slot, value);
+        let Some(record_id) = object.direct_object_index() else {
+            let (data, properties, extras, elements) = self
+                .object_arenas_mut(object)
+                .expect("property owner is an object");
+            debug_assert_eq!(slot, properties.len(data.properties(extras)));
+            return append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
+        };
         let Self {
             object_records,
             properties,

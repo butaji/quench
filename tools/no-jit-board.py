@@ -3,6 +3,9 @@
 
 python3 tools/no-jit-board.py --out work --twins work/twins.json \
     --report work/sieve/board.json --report work/primitives/board.json
+
+For a single step, run lua-board.py and primitive-board.py with --sieve-step.
+Supply their two reports with --update-sieve PREVIOUS_DIR to retain prior measurements.
 """
 import argparse
 import csv
@@ -18,7 +21,11 @@ sys.path.insert(0, str(TOOLS / "lib"))
 import jetstream_board
 
 LUA = runpy.run_path(str(TOOLS / "lua-board.py"))
-CASES = LUA["PRIMITIVES"]
+SIEVE = LUA["SIEVE_STEPS"]
+EVIDENCE = ("q.lua Ir/iter|best Lua Ir/iter|Lua x|q.js Ir/iter|qjs Ir/iter|JS x|q.wasm Ir/iter|"
+            "Lua RSS x|JS RSS x|Lua startup x|JS startup x|N|output|CLI status|rival speed/startup/RSS x|"
+            "CLI build|CLI runs")
+HEADER = f"level|suite|name|{EVIDENCE}|scope|principle|check|steps|probe SHA256 prefix"
 GATES = {"Lua": LUA["RSS_GOALS"]["no-jit"], "LuaJIT": LUA["RSS_GOALS"]["no-jit"],
          "Node": .25, "Bun": .25, "QuickJS": .25}
 
@@ -26,13 +33,9 @@ GATES = {"Lua": LUA["RSS_GOALS"]["no-jit"], "LuaJIT": LUA["RSS_GOALS"]["no-jit"]
 def family(name):
     if name.startswith("list_"):
         return "List", "Compare traversal, allocation and dispatch independently"
-    if name not in CASES:
-        return "Shared", ""
-    if name == "counted_step":
-        return "Sieve", "Prove independent induction at install and verify UnitPrefix::sum on all three frontends"
-    if name in ("boolean_fill", "strided_store"):
-        return "Sieve", "Derive the write range from induction and element facts"
-    return "Sieve", "Separate counter, indexing and conditional flag reads"
+    if name in SIEVE:
+        return "Sieve", SIEVE[name][1][0]
+    return "Shared", ""
 
 
 def ratio(a, b):
@@ -120,12 +123,68 @@ PRINCIPLES = {
 }
 
 
+def score_cells(suite, level, report, measured, values):
+    result, detail, build, runs = "UNTESTED", "", "", None
+    if report:
+        data, build, runs = report
+        rivals = ("Node", "Bun", "QuickJS") if suite == "JetStream 3.0" else ("Lua", "LuaJIT")
+        result, detail = standard(data, rivals)
+    elif level == "principle" or suite == "Training":
+        result = "EXCLUDED"
+    elif measured:
+        result = "DIAGNOSTIC"
+    if measured and values[-1] != "OK":
+        result = "ERROR"
+    return result, detail, build, runs
+
+
+def update_step(previous, rows, reports, digest, raw):
+    """Replace one scored primitive. Keep the original provenance of all other rows."""
+    path = previous / "no-jit-board.csv"
+    with path.open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != HEADER.split("|"):
+            raise ValueError("incompatible board columns")
+        work = list(reader)
+    name = LUA["next_sieve_step"](work)
+    if name is None or set(rows) != {name} or set(reports) != {("primitives", name)}:
+        raise ValueError(f"expected only the first open Sieve primitive ({name})")
+    with (previous / "raw.csv").open(newline="") as stream:
+        prior = list(csv.reader(stream))[1:]
+    target, = [r for r in work if r["suite"] == "Twins" and r["name"] == name]
+    measured = rows[name]
+    values = summary(name, measured)
+    scores = score_cells("Twins", "primitive", reports["primitives", name], measured, values)
+    target.update(zip(EVIDENCE.split("|"), [*values, *scores], strict=True))
+    target["probe SHA256 prefix"] = digest[:12]
+    return work, [r for r in prior if r[0] != name] + list(raw)
+
+
+def order_sieve(work):
+    """Put the active primitive and its dependencies ahead of historical results."""
+    active = LUA["next_sieve_step"](work)
+    steps = {row["name"]: row for row in work if row["suite"] == "Twins"}
+    waiting = False
+    for number, (name, (_, (check, operations))) in enumerate(SIEVE.items(), 1):
+        state = "ACTIVE" if active == name else "WAIT" if waiting else "PASS"
+        waiting |= name == active
+        if name in steps:
+            row = steps[name]
+            row["check"], row["steps"] = f"{number} {state} — {check}", operations
+            yield row
+    for row in work:
+        if row["suite"] == "AWFY" and row["name"] == "sieve":
+            row["check"] = f"WAIT — finish {active} first" if active else "Ready for standard run"
+        if row["suite"] != "Twins" or row["name"] not in SIEVE:
+            yield row
+
+
 def board(rows, reports, checkout, digest):
     # Reuse only the shared inventory. AOT status and measurements never enter no-JIT results.
     with (BENCH / "aot-board.csv").open() as stream:
         catalog = {(r["suite"], r["name"]): r for r in csv.DictReader(stream) if r["suite"] != "AOT"}
     jet = jetstream_board.inventory(BENCH, checkout)
-    for suite, names in [("Twins", rows), ("AWFY", (p.stem for p in (BENCH / "lua/awfy").glob("*.lua"))),
+    for suite, names in [("Twins", dict.fromkeys([*SIEVE, *rows])), ("AWFY", (p.stem for p in (BENCH / "lua/awfy").glob("*.lua"))),
                          ("JetStream 3.0", jet)]:
         for name in names:
             catalog.setdefault((suite, name), {"level": "primitive" if suite == "Twins" else "benchmark"})
@@ -139,19 +198,9 @@ def board(rows, reports, checkout, digest):
             action = PRINCIPLES[name]
         key = {"Twins": "primitives", "AWFY": "awfy", "JetStream 3.0": "jet-stream3"}.get(suite)
         report = reports.pop((key, name), None)
-        result, detail, build, runs = "UNTESTED", "", "", None
-        if report:
-            data, build, runs = report
-            rivals = ("Node", "Bun", "QuickJS") if suite == "JetStream 3.0" else ("Lua", "LuaJIT")
-            result, detail = standard(data, rivals)
-        elif level == "principle" or suite == "Training":
-            result = "EXCLUDED"
-        elif measured:
-            result = "DIAGNOSTIC"
-        if measured and values[-1] != "OK":
-            result = "ERROR"
+        scores = score_cells(suite, level, report, measured, values)
         groups["twins" if measured else level].append([
-            level, suite, name, *values, result, detail, build, runs, scope, meta.get("principle", ""),
+            level, suite, name, *values, *scores, scope, meta.get("principle", ""),
             action, meta.get("steps", ""), digest[:12] if measured else ""])
     if reports:
         raise ValueError(f"unknown fixtures: {list(reports)}")
@@ -176,17 +225,22 @@ def main():
     parser.add_argument("--report", type=Path, action="append", default=[])
     parser.add_argument("--jetstream-dir", type=Path, default=BENCH / "jetstream")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--update-sieve", type=Path, metavar="PREVIOUS_DIR",
+                        help="update only the first open primitive in previous no-jit-board.csv and raw.csv")
     opts = parser.parse_args()
     rows, (digest, runs, _) = twins(opts.twins)
     raw = ([name, runtime, d.get("ir"), d.get("startup"), d.get("rss"), d.get("n"),
             *d.get("totals", [None, None]), " ".join(d.get("error", "OK").split()), runs, digest]
            for name, row in sorted(rows.items()) for runtime, d in row.items())
-    work = list(board(rows, collect(opts.report), opts.jetstream_dir, digest))
+    reports = collect(opts.report)
+    if opts.update_sieve:
+        work, raw = update_step(opts.update_sieve, rows, reports, digest, raw)
+    else:
+        work = [dict(zip(HEADER.split("|"), row, strict=True))
+                for row in board(rows, reports, opts.jetstream_dir, digest)]
+    work = list(order_sieve(work))
     opts.out.mkdir(parents=True, exist_ok=True)
-    write(opts.out / "no-jit-board.csv",
-          "level|suite|name|q.lua Ir/iter|best Lua Ir/iter|Lua x|q.js Ir/iter|qjs Ir/iter|JS x|q.wasm Ir/iter|"
-          "Lua RSS x|JS RSS x|Lua startup x|JS startup x|N|output|CLI status|rival speed/startup/RSS x|"
-          "CLI build|CLI runs|scope|principle|check|steps|probe SHA256 prefix", work)
+    write(opts.out / "no-jit-board.csv", HEADER, (row.values() for row in work))
     write(opts.out / "raw.csv",
           "primitive|runtime|Ir/iter|startup ms|peak KiB|N|Ir at 0|Ir at N|output|median runs|probe SHA256", raw)
 

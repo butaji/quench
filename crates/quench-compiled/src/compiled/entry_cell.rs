@@ -22,8 +22,6 @@ const _: () = {
     assert!(std::mem::offset_of!(EntryCell, invalidation) as i32 == ENTRY_CELL.invalidation_offset);
 };
 
-pub use quench_runtime::vm::engine_types::EVIDENCE;
-
 #[quench_macros::ext(EntryCellOps1)]
 impl EntryCell {
     /// The runs of the body that ended by an exception through a native caller, for tests.
@@ -56,22 +54,6 @@ impl EntryCell {
     /// Records the function's facts, which its native callers admit a call by.
     pub fn set_facts(&self, facts: quench_runtime::staged::call::CellFacts) {
         self.facts.set(facts.word())
-    }
-
-    /// Starts the statistics of a newly specialized body.
-    pub fn reset_evidence(&self) {
-        self.counters.set(0)
-    }
-
-    /// Counts `runs` completions (a handler's run end counts one, a native caller's credit many),
-    /// saturating; returns the completions so far.
-    #[inline]
-    pub fn note_completions(&self, runs: u64) -> u64 {
-        let completions = ((self.counters.get() >> EVIDENCE.half_bits) & EVIDENCE.half_mask())
-            .saturating_add(runs)
-            .min(EVIDENCE.half_mask());
-        self.counters.set(completions << EVIDENCE.half_bits);
-        completions
     }
 }
 

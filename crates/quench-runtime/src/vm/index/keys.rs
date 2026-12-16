@@ -10,10 +10,7 @@ impl Vm {
         let Some(text) = self.heap.string(key) else {
             return key;
         };
-        if !may_name_index(&text) {
-            return key;
-        }
-        super::object_static::array_index(text.host_string())
+        text.array_index()
             .and_then(|index| i32::try_from(index).ok())
             .map_or(key, Value::integer)
     }
@@ -40,15 +37,7 @@ impl Vm {
         if let Some(index) = key.as_int() {
             return u32::try_from(index).ok();
         }
-        let key = self.heap.string(key).filter(may_name_index)?;
-        super::object_static::array_index(key.host_string())
+        let key = self.heap.string(key)?;
+        key.array_index()
     }
-}
-
-/// Whether `text` may spell an array index: only one leading with a digit does. A flat
-/// string answers from its first unit, so a name key costs no host conversion.
-fn may_name_index(text: &super::wtf16::JsString) -> bool {
-    text.existing_flat()
-        .and_then(|units| units.unit(0))
-        .is_none_or(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(&unit))
 }

@@ -1,6 +1,6 @@
 # CD receiver and callback controls
 
-Each timed triplet uses a C++ oracle and the same XOR reduction in JavaScript and Lua.
+Each timed triplet uses a C++ oracle. All except nested reduce by XOR.
 The direct and captured cases differ in how the receiver reaches the comparison.
 The constant case isolates a simpler capture and moves the varying offset to the input.
 
@@ -9,8 +9,11 @@ The constant case isolates a simpler capture and moves the varying offset to the
 | direct | Read the threshold from a record passed to a function |
 | constant | Read an exact integer argument captured by a returned closure |
 | captured | Read the threshold through a nested callback capturing a record parameter |
+| nested | Forward a fresh receiver through synchronous callbacks each round |
 
-Three untimed controls use the same three languages and check the interpreter, both JIT tiers and each admitted standalone image. The nested case forwards one receiver through synchronous callbacks, then replaces it between rounds. Three and nine rounds produce 36 and 270. The optional case exercises a vector with absent or preallocated storage. Thirteen visits grow its capacity to 20 or 24. Adding the length yields 33 or 37. The choice case reads capacity from either an integer or a fractional field through one access. Comparing against nine yields 1 for 10.5 and 0 for 6. A refused control fails the coverage check.
+Nested sums three pairs of callback results per round. Zero rounds measure startup and 18,000 rounds measure time and RSS. Three and nine rounds still produce 36 and 270. An untimed check doubles the first callback's contribution so index errors cannot cancel. The Wasm twin exports `reduce(rounds)`.
+
+Two untimed controls use the same three languages and check the interpreter, both JIT tiers and each admitted standalone image. The optional case exercises a vector with absent or preallocated storage. Thirteen visits grow its capacity to 20 or 24. Adding the length yields 33 or 37. The choice case reads capacity from either an integer or a fractional field through one access. Comparing against nine yields 1 for 10.5 and 0 for 6. A refused control fails the coverage check.
 
 Run both binaries against the same checkout of these fixtures on an otherwise idle machine.
 

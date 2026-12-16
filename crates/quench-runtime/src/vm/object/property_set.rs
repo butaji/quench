@@ -25,7 +25,9 @@ impl Vm {
             && let Some(shape) = self.object_data(object).map(|data| data.shape())
             && self.property_shape_slot(shape, key).is_none()
         {
-            return self.create_data_on_shape(object, shape, key, value, data);
+            return self
+                .create_data_on_shape(object, shape, key, value, data)
+                .map(drop);
         }
         self.set_property(object, atom, value)?;
         self.set_property_attributes(object, key, attributes);

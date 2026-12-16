@@ -6,6 +6,27 @@ use crate::vm::tier_machine::{CodeKey, CodeResidual, Codes};
 
 mod osr_diagnostics;
 
+/// Derived at the observation edge. A held body still has a live memo,
+/// but only new demand can make it count entries again.
+#[derive(Clone, Copy)]
+enum BodyState {
+    Specialized,
+    Declined,
+    Held(quench_rows::cost::Runs),
+    Warming(quench_rows::cost::Runs),
+}
+
+impl BodyState {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Specialized => "specialized",
+            Self::Declined => "declined",
+            Self::Held(_) => "held",
+            Self::Warming(_) => "unspecialized",
+        }
+    }
+}
+
 /// A function's lane view: one record per instruction, and the one register
 /// its direct memory accesses go through. Accesses through any other
 /// register, and lane instructions other than the binding load that would
@@ -230,33 +251,39 @@ impl LaneView {
         }
     }
 
-    /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
     #[inline]
-    pub fn body_state_in_lane(&self) -> &'static str {
+    fn body_state(&self) -> BodyState {
         if self.installed().is_some() {
-            "specialized"
-        } else if self.tier().history.get().declined {
-            "declined"
+            return BodyState::Specialized;
+        }
+        if self.tier().history.get().declined {
+            return BodyState::Declined;
+        }
+        // SAFETY: the lane observes its schedule between memo transitions.
+        let body = unsafe { &*self.tier().tier_lane.get() };
+        if body.held() {
+            BodyState::Held(body.entries())
         } else {
-            "unspecialized"
+            BodyState::Warming(body.entries())
         }
     }
 
-    /// Its body's state, the entries it counted, and whether the tier claimed its prologue and
-    /// is still warming, for the diagnostics report of a view that never compiled
-    /// (`QUENCH_LANE_STATE`).
-    #[inline]
+    pub fn body_state_in_lane(&self) -> &'static str {
+        self.body_state().name()
+    }
+
+    /// Retain the entry count when a hold releases a previously claimed prologue.
     pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
-        let entries = self.warming().then(|| {
-            // SAFETY: as `lane_body`; read only.
-            let body = unsafe { &*self.tier().tier_lane.get() };
-            u32::try_from(body.entries).unwrap_or(u32::MAX)
-        });
+        let state = self.body_state();
+        let entries = match state {
+            BodyState::Warming(count) | BodyState::Held(count) => Some(count.saturating_u32()),
+            BodyState::Specialized | BodyState::Declined => None,
+        };
         (
-            self.body_state_in_lane(),
+            state.name(),
             entries,
             self.start.get() == self.prologue.get().cast_const(),
-            self.warming(),
+            matches!(state, BodyState::Warming(_)),
         )
     }
 
@@ -346,7 +373,18 @@ impl LaneView {
     /// Whether it has no body installed and counts entries toward one, its first or a next.
     #[inline]
     pub fn warming(&self) -> bool {
-        self.installed().is_none() && !self.tier().history.get().declined
+        matches!(self.body_state(), BodyState::Warming(_))
+    }
+
+    #[inline]
+    pub fn held_at_depth(&self) -> bool {
+        matches!(self.body_state(), BodyState::Held(_))
+    }
+
+    /// Backedges can request a decision even when ordinary entries cannot.
+    #[inline]
+    pub fn awaiting_body(&self) -> bool {
+        matches!(self.body_state(), BodyState::Warming(_) | BodyState::Held(_))
     }
 
     #[inline]
@@ -379,8 +417,7 @@ impl LaneView {
         // SAFETY: as `lane_body`.
         unsafe {
             let body = &mut *self.tier().tier_lane.get();
-            body.entries = 0;
-            body.next_decision_at = 0;
+            body.reset_entries();
         }
         let history = self.tier().history.get();
         let body = residual.as_ref().and_then(|residual| residual.body());

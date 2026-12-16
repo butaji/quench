@@ -16,10 +16,15 @@ import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "guard", "field", "direct", "constant", "captured")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested")
 
 
 def cases(stem, full=True):
+    if stem == "nested":
+        # Each fresh receiver contributes (n-i)+(n+i) on three calls.
+        rounds = 18000 if full else 18
+        return [(args, f"{3 * n * (n + 1)}\n") for args, n in (
+            (("run", "empty"), 0), (("run", "full", "rounds"), rounds), ((), 3), (("run",), 9))]
     if stem == "xor":
         scores = (0, 2000000, 999999) if full else (0, 2000, 999)
     else:
@@ -49,7 +54,7 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS:
+    if source.stem in CONTROLS or source.stem == "nested":
         # These controls allocate records. JS prints its result as a Number.
         allowed = allowed | {"quench_arena_allocate"}
         if source.suffix == ".js":
@@ -91,8 +96,12 @@ def short_source(work, stem, lang):
     # Scale iterations and both thresholds together for the interpreter and JIT smoke tests.
     source = FIXTURES / f"{stem}.{lang}"
     path = work / source.name
-    path.write_text(source.read_text().replace("2000000", "2000")
-                    .replace("1000003", "1003").replace("999998", "998"))
+    text = source.read_text()
+    if stem == "nested":
+        text = text.replace("18000", "18")
+    else:
+        text = text.replace("2000000", "2000").replace("1000003", "1003").replace("999998", "998")
+    path.write_text(text)
     return path
 
 
@@ -124,13 +133,19 @@ def verify_guard_bounds(q, work, images, stem):
     """Cross the inclusive loop bound and strict guard in both orders."""
     for n, low, high, seed in ((7, 0, 1, -17), (8, 3, 4, 7), (9, 9, 10, -17),
                                (10, 11, 12, 0), (11, 7, 8, 29), (16, 15, 16, 0),
-                               (65, 5, 62, -23), (32, 4, 48, 13)):
+                               (65, 5, 62, -23), (32, 4, 48, 13),
+                               (12, 7, 7, 3), (13, 8, 7, 5), (17, 0, 0, -9)):
         directory = work / f"{stem}-{n}"
         directory.mkdir()
         for lang in images:
             name = f"{stem}.{lang}"
             source = (FIXTURES / name).read_text()
             text = source.replace("2000000", str(n)).replace("999998", str(low)).replace("1000003", str(high))
+            if stem == "constant":
+                # test(i + offset) with a captured high has strict bound high - offset.
+                offset = high - low
+                text = text.replace("? 5 : 0", f"? ({offset}) : 0")
+                text = text.replace("and 5 or 0", f"and ({offset}) or 0")
             text = text.replace("total = 0", f"total = {seed}").replace("total=0", f"total={seed}")
             (directory / name).write_text(text)
             image = directory / f"{stem}-{lang}"
@@ -143,6 +158,22 @@ def verify_guard_bounds(q, work, images, stem):
                     if i < threshold:
                         total ^= i
                 checked([image, *args], f"{total}\n")
+
+
+def verify_nested(q, work, images):
+    """Weight the first callback twice so a wrong forwarded index cannot cancel."""
+    directory = work / "nested-weighted"
+    directory.mkdir()
+    for lang in images:
+        name = f"nested.{lang}"
+        source = (FIXTURES / name).read_text()
+        (directory / name).write_text(source.replace("18000", "37").replace("return a+b", "return a+a+b"))
+        image = directory / f"nested-{lang}"
+        seconds, reason = build(q, "nested", lang, image, directory)
+        if seconds is None:
+            raise RuntimeError((image, reason))
+        for args, n in (((), 3), (("run",), 9), (("run", "empty"), 0), (("run", "full", "rounds"), 37)):
+            checked([image, *args], f"{9 * n * (n - 1) // 2}\n")
 
 
 def verify(q, stem, images, work, full, modes):
@@ -175,12 +206,14 @@ def verify(q, stem, images, work, full, modes):
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
     if stem == "xor":
         verify_xor_remainders(q, work, images)
-    if stem in ("guard", "field"):
+    if stem == "nested":
+        verify_nested(q, work, images)
+    if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)
     return failures
 
 
-CONTROLS = {"nested": (36, 270), "optional": (33, 37), "choice": (1, 0)}
+CONTROLS = {"optional": (33, 37), "choice": (1, 0)}
 
 
 def verify_control(q, work, stem, expected_pair, modes):
