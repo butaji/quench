@@ -34,7 +34,7 @@ pub(super) fn object_value(
             *args.get(1)?,
         ),
         // Pure of any arguments: SameValue.
-        Native::ObjectIs => vm.call_object_native(code, Native::ObjectIs, args).ok(),
+        Native::ObjectIs => Some(vm.object_is(args)),
         Native::ReflectGet | Native::ReflectHas => reflect_value(vm, native, args),
         _ => object_listing_value(vm, code, native, receiver, argument, args),
     }

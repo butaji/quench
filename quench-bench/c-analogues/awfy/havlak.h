@@ -555,7 +555,7 @@ class Havlak : public Benchmark {
  public:
   bool inner_benchmark_loop(int32_t inner_iterations) override {
     const bool result = verifyResult(
-        LoopTesterApp().main(inner_iterations, 50, 10 /* was 100 */, 10, 5),
+        LoopTesterApp().main(inner_iterations, 50 * scale, 10 /* was 100 */, 10, 5),
         inner_iterations);
     return result;
   }

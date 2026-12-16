@@ -1585,7 +1585,8 @@ function cd:benchmark (num_aircrafts)
 end
 
 function cd:inner_benchmark_loop (inner_iterations)
-    return self:verify_result(self:benchmark(inner_iterations), inner_iterations)
+    local num_aircrafts = inner_iterations * self.scale
+    return self:verify_result(self:benchmark(num_aircrafts), num_aircrafts)
 end
 
 function cd:verify_result (actual_collisions, num_aircrafts)
@@ -1616,7 +1617,9 @@ return cd
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 250
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('cd')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('CD: incorrect result') end
 end

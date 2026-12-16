@@ -44,10 +44,27 @@ impl Vm {
     ) -> Option<Value> {
         // One table read selects the families that can answer `native` (`IN_PLACE_FAMILIES`),
         // tried in the same order the cascade of all eight tried them.
-        let families = IN_PLACE_FAMILIES[native as usize];
         // The in-place bodies build in the running realm: another realm's native takes its
         // general call, which enters that realm (`Vm::native_realm`).
-        if families == 0 || self.native_realm(callee) != self.realm.globals {
+        if IN_PLACE_FAMILIES[native as usize] == 0 || self.native_realm(callee) != self.realm.globals {
+            return None;
+        }
+        self.in_place_native_value_in_realm(code, native, callee, receiver, args)
+    }
+
+    /// `in_place_native_value_inline` of a callee proven a native of the running realm: a lean
+    /// row's admitted identity (`prove_native_identity`), which a realm switch retires.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn in_place_native_value_in_realm(
+        &mut self,
+        code: &ResidualProgram,
+        native: Native,
+        callee: Value,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
+        let families = IN_PLACE_FAMILIES[native as usize];
+        if families == 0 {
             return None;
         }
         // The steady cases are the common ones: tried here, in the caller, so they do not carry
