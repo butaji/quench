@@ -60,16 +60,22 @@ fn revoke_caller_capture_stores(stack: &LaneStack) {
     }
 }
 
-/// Retires the thread's running lane context after a collection ran under it: a native call
-/// out of the lane (`gc()`, a host callback) or an allocation that made one due. The run
-/// continues past the call with nothing it resolved under the epoch before.
-pub(crate) fn retire_running_lane_context() {
-    let cx = tls_lane_context();
-    if cx.is_null() {
+/// Retires the binding of the lane context `cx` when `collected` says a collection ran under it
+/// (`retire_lane_binding`): the context resumes now, dropping what it resolved before. Null `cx`
+/// is no context.
+pub(crate) fn retire_binding(cx: *mut (), collected: bool) {
+    if cx.is_null() || !collected {
         return;
     }
     // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
     unsafe { ((*cx.cast::<LaneContext>()).binding.retire)(cx) };
+}
+
+/// Retires the thread's running lane context after a collection ran under it: a native call
+/// out of the lane (`gc()`, a host callback) or an allocation that made one due. The run
+/// continues past the call with nothing it resolved under the epoch before.
+pub(crate) fn retire_running_lane_context() {
+    retire_binding(tls_lane_context(), true);
 }
 
 /// Whether the running frame of `function` keeps its local `slot` as the binding itself (any slot where
