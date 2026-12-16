@@ -127,9 +127,10 @@ pub(super) fn unobserved(
     super::observers::discard(stage, program, solution);
     unread_stores(context, solution);
     unused_reads(stage, program, solution);
-    super::forward::fields(stage, program, context, solution);
     super::method::fold(stage, program, context, solution);
     super::nested::fold(stage, program, solution);
+    // Resolve exact constructor-relative values before register forwarding.
+    super::forward::fields(stage, program, context, solution);
     literals(stage, solution);
     super::observers::discard_private(stage, program, context, solution);
 }
@@ -142,7 +143,7 @@ pub(super) fn literals(stage: &mut Abstract, solution: &mut super::Solution) {
     unread_literals(stage, solution);
 }
 
-fn private_fields(
+pub(super) fn private_fields(
     stage: &Abstract, site: crate::staged::abstract_stage::Site,
 ) -> Option<&[crate::bytecode::Atom]> {
     let keys = stage.literal_keys(site)?;

@@ -890,6 +890,43 @@ fn vector_literal_across_depths() {
 }
 
 #[test]
+fn vector_size_across_depths() {
+    lookup!("vector_size", 0);
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_size.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_size.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_size.wat");
+    check_lookup(
+        "vector_size_shift",
+        &js.replace("first_idx: 1", "first_idx: -8"),
+        &lua.replace("first_idx = 1", "first_idx = -8"),
+        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
+        9,
+    );
+}
+
+#[test]
+fn vector_size_requires_a_preserved_store() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let input = include_str!("../../../quench-bench/primitives/cd/vector_size.js");
+    for (js, forward) in [
+        (input.to_owned(), true),
+        (format!("console.log = console.log;\n{input}"), false),
+        (input.replace("console.log(", "console.log(n); console.log("), false),
+        (input.replace("console.log(", "if (n) v.last_idx = 3; console.log("), false),
+    ] {
+        let program = Engine::specialize_module(&js, "size.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let reused = program.function(0).instructions().zip(&root.before).any(|(ins, row)| {
+            ins.field_lookup().is_some()
+                && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Alias(_)))
+        });
+        assert_eq!(reused, forward, "{js}");
+    }
+}
+
+#[test]
 fn literal_lookups_follow_the_written_key() {
     use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
     let input = include_str!("../../../quench-bench/primitives/cd/vector_literal.js");
