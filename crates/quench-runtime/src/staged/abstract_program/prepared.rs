@@ -103,6 +103,11 @@ impl Solution {
     pub(super) fn retain_called(&mut self, stage: &Abstract) {
         let mut live = BitSet::new(self.solved.len());
         let mut work = vec![self.entry];
+        // A closure names a lexical source. Only Calls::resolve can select
+        // an argument-specific version, and it records that choice as Direct.
+        // Seed general bodies once on an unknown edge, then follow their
+        // outgoing edges through the same worklist, including recursive ones.
+        let mut general = Some(self.solved[..self.bodies.len()].iter().enumerate());
         while let Some(index) = work.pop() {
             if !live.insert(index) {
                 continue;
@@ -117,7 +122,11 @@ impl Solution {
                     Some(Effect::Callee(slot)) if matches!(
                         stage.host_value(slot), Some(HostObject::Operation(_, HostRow::ExactUnary(_)))
                     ) => {}
-                    Some(Effect::Call(..) | Effect::PendingCall | Effect::Callee(_) | Effect::SuperCall(_)) => return,
+                    Some(Effect::Call(..) | Effect::PendingCall | Effect::Callee(_) | Effect::SuperCall(_)) => {
+                        if let Some(roots) = general.take() {
+                            work.extend(roots.filter_map(|(id, body)| body.as_ref().map(|_| id)));
+                        }
+                    }
                     _ => {}
                 }
             }
