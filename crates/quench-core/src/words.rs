@@ -110,3 +110,34 @@ pub fn out(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
     m.out.extend_from_slice(&b);
     Ok(a[0])
 }
+
+pub fn pow(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let (x, y) = (num(m, a[0])?, num(m, a[1])?);
+    Ok(m.store.f64(x.powf(y)))
+}
+
+pub fn sin(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let x = num(m, a[0])?.sin();
+    Ok(m.store.f64(x))
+}
+
+pub fn cos(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let x = num(m, a[0])?.cos();
+    Ok(m.store.f64(x))
+}
+
+/// `x` in fixed notation with `digits` after the point, as C's `%.<digits>f`.
+pub fn fixed(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let x = num(m, a[0])?;
+    let digits = usize::try_from(int(m, a[1])?).map_err(|_| Fault::Bounds(a[1]))?;
+    let text = format!("{x:.digits$}");
+    Ok(m.store.bytes(text.as_bytes()))
+}
+
+/// `x` in exponent notation with `digits` after the point, as Rust's `{:.<digits>e}`.
+pub fn exp_form(m: &mut Machine, a: &[T]) -> Result<T, Fault> {
+    let x = num(m, a[0])?;
+    let digits = usize::try_from(int(m, a[1])?).map_err(|_| Fault::Bounds(a[1]))?;
+    let text = format!("{x:.digits$e}");
+    Ok(m.store.bytes(text.as_bytes()))
+}
