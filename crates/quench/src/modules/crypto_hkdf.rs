@@ -1,7 +1,7 @@
 //! Native Node HKDF: one-shot HMAC extraction followed by provider HKDF expand.
 //! The fetched digest and every native context have an explicit owning lifetime.
 use super::crypto_digest::Digest;
-use super::crypto_kdf::Context;
+use super::crypto_kdf::{int_param, utf8_param};
 use super::crypto_secret_material::Material;
 use foreign_types::ForeignTypeRef;
 use openssl::error::ErrorStack;
@@ -22,13 +22,6 @@ unsafe extern "C" {
         output: *mut u8,
         output_len: *mut u32,
     ) -> *mut u8;
-    fn EVP_MD_get0_name(md: *const EVP_MD) -> *const c_char;
-    fn OSSL_PARAM_construct_int(name: *const c_char, value: *mut c_int) -> OSSL_PARAM;
-    fn OSSL_PARAM_construct_utf8_string(
-        name: *const c_char,
-        value: *mut c_char,
-        len: usize,
-    ) -> OSSL_PARAM;
 }
 pub(crate) fn maximum(digest: &Digest) -> usize {
     digest.size() * HKDF_COUNTER_VALUES
@@ -52,11 +45,7 @@ pub(crate) fn derive(
     if length == 0 {
         return Err(ErrorStack::get());
     }
-    let context = Context::fetch(c"HKDF")?;
-    let name = unsafe { EVP_MD_get0_name(digest.native_md().as_ptr()) };
-    if name.is_null() {
-        return Err(ErrorStack::get());
-    }
+    let name = digest.provider_name()?;
     let mut mode = HKDF_EXPAND_ONLY;
     let params = expand_params(
         name,
@@ -66,7 +55,7 @@ pub(crate) fn derive(
         info,
     );
     let mut output = Material::new(vec![0; length]);
-    kdf_derive(&context, &mut output, length, &params)?;
+    crate::modules::crypto_kdf::derive(c"HKDF", &mut output, &params)?;
     Ok(output)
 }
 
@@ -111,12 +100,8 @@ fn expand_params(
 ) -> Vec<OSSL_PARAM> {
     let mut params = Vec::with_capacity(HKDF_PARAM_SLOTS);
     unsafe {
-        params.push(OSSL_PARAM_construct_int(c"mode".as_ptr(), mode));
-        params.push(OSSL_PARAM_construct_utf8_string(
-            c"digest".as_ptr(),
-            name.cast_mut(),
-            0,
-        ));
+        params.push(int_param(c"mode", mode));
+        params.push(utf8_param(c"digest", name.cast_mut(), 0));
         params.push(openssl_sys::OSSL_PARAM_construct_octet_string(
             c"key".as_ptr(),
             pseudorandom.as_mut_ptr().cast(),
@@ -132,24 +117,4 @@ fn expand_params(
         params.push(openssl_sys::OSSL_PARAM_construct_end());
     }
     params
-}
-
-fn kdf_derive(
-    context: &Context,
-    output: &mut Material,
-    length: usize,
-    params: &[OSSL_PARAM],
-) -> Result<(), ErrorStack> {
-    if unsafe {
-        openssl_sys::EVP_KDF_derive(
-            context.as_ptr(),
-            output.as_mut_ptr(),
-            length,
-            params.as_ptr(),
-        )
-    } != 1
-    {
-        return Err(ErrorStack::get());
-    }
-    Ok(())
 }

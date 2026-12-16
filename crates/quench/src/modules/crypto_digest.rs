@@ -137,6 +137,14 @@ impl Digest {
             },
         }
     }
+    /// The provider's name for this digest, which KDF parameters select it by.
+    pub(crate) fn provider_name(&self) -> Result<*const c_char, ErrorStack> {
+        let name = unsafe { EVP_MD_get0_name(self.native_md().as_ptr()) };
+        if name.is_null() {
+            return Err(ErrorStack::get());
+        }
+        Ok(name)
+    }
     pub(crate) fn identity(&self) -> usize {
         self.native_md().as_ptr() as usize
     }
