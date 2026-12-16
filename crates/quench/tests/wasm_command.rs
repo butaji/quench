@@ -426,3 +426,24 @@ fn presence_guard_requires_a_proven_nonzero_receiver() {
         .replace("offset=20", "offset=16");
     compile("missing-receiver", &zero, false);
 }
+
+#[test]
+fn cold_initialization_skips_only_the_unselected_arm() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_cold_alloc.wat");
+    let init = "(local.set $this (call $new))";
+    assert!(source.contains(init));
+    let nested = source.replace(init,
+        &format!("(if (local.get $elem) (then {init}) (else (unreachable)))"));
+    for (name, code) in [("cold-init", source), ("cold-nested", nested.as_str())] {
+        let image = compile(name, code, true);
+        for n in [0, 1, 18000, 18001, 65515] {
+            check(&image, n, Some(if n <= 18000 { n & 255 } else { 0 }));
+        }
+        check(&image, 65516, None);
+    }
+    let live = source.replace(&format!("(then {init})"), &format!("(then {init}) (else (return))"));
+    assert_ne!(live, source);
+    compile("live-else", &live, false);
+    let variable = source.replace("i32.eqz (local.get $this)", "i32.eqz (local.get $elem)");
+    compile("variable-init", &variable, false);
+}
