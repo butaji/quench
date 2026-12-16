@@ -1,15 +1,23 @@
 //! Resolve the homes of lexical parameters after the call and binding fixpoint.
 //! A private load can start in its destination. A shared cell may carry a
-//! receiver across activations only when every entry supplies the same object.
+//! receiver across activations only with a unique identity or a proof
+//! that every read belongs to the current invocation.
+mod extent;
 use super::{Abstract, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, views};
-use crate::bytecode::{WideInstruction, unfold};
+use crate::bytecode::{Register, WideInstruction, unfold};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::abstract_bindings::{Binding, ParameterHome};
 use crate::staged::abstract_objects::Position;
-use crate::staged::{Invocation, Operation};
+use crate::staged::{CallOperation, Invocation, Operation};
+use crate::staged::proofs::{ClosedRep, rep_of_slot};
 
 type Row = Operation<(), ()>;
 type Point = (usize, usize);
+
+enum Supply {
+    Copy(Point),
+    Borrow(u16),
+}
 
 struct Parameter {
     owner: u32,
@@ -67,11 +75,31 @@ fn place(
             observe(stage, &mut owners, body.source, point, ins, op);
         }
     }
-    for (id, owner) in owners.into_iter().enumerate() {
+    for id in call_order(s) {
+        let owner = std::mem::take(&mut owners[id]);
         if id != s.entry && owner.bodies == 1 && !owner.calls.is_empty() && !stage.objects.callbacks.contains(id) {
             owner.resolve(id as u32, stage, program, ctx, s);
         }
     }
+}
+
+/// A forwarded cell borrows the caller's already-proved home. Visit the
+/// actual call graph first, independent of lexical declaration order.
+fn call_order(s: &Solution) -> Vec<usize> {
+    let mut seen = crate::bitset::BitSet::new(s.solved.len());
+    let mut work = vec![s.entry];
+    let mut order = Vec::new();
+    while let Some(index) = work.pop() {
+        if !seen.insert(index) { continue }
+        let Some(body) = &s.solved[index] else { continue };
+        order.push(body.source as usize);
+        for row in body.before.iter().flatten() {
+            if let Some(Effect::Direct(target)) = row.effect {
+                work.push(target as usize);
+            }
+        }
+    }
+    order
 }
 
 fn observe(
@@ -114,7 +142,7 @@ impl Owner {
             let Some(value) = stage.captured_parameter(owner, slot) else { continue };
             let parameter = Parameter { owner, slot, value };
             let home = if uses.captures.is_empty() {
-                parameter.register(program, ctx, s, uses)
+                parameter.register(stage, program, ctx, s, uses)
             } else {
                 parameter.cell(stage, program, ctx, s, uses, &self.calls)
             };
@@ -126,47 +154,79 @@ impl Owner {
 }
 
 impl Parameter {
-    /// The initial straight-line prefix neither reads nor defines this
-    /// register. No other use of the binding can need an environment cell.
+    /// Keep a parameter in a register until the last read in the entry
+    /// block. A load already in its home vanishes; other reads become moves.
     fn register(
-        &self, program: &ResidualProgram, ctx: DecodeContext<'_>, s: &mut Solution, uses: Uses,
+        &self, stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>,
+        s: &mut Solution, uses: Uses,
     ) -> Option<ParameterHome> {
-        let &[(index, pc)] = uses.locals.as_slice() else { return None };
-        let function = program.function(self.owner as usize);
+        let &(index, end) = uses.locals.last()?;
         let source = s.bodies[self.owner as usize].as_ref()?;
         let body = s.solved[index].as_mut()?;
-        let (Row::LoadEnvLocal { destination, .. } | Row::LoadLocalPlain { destination, .. }) = Row::decode(source.code[pc], ctx)? else { return None };
-        if !self.value.ty.is_int32() || u32::from(function.registers) > RegisterSet::BITS
-            || function.undefined_register == Some(destination)
+        if !matches!(rep_of_slot(stage, self.value).ok()??, ClosedRep::Int32 | ClosedRep::Float64 | ClosedRep::Byte | ClosedRep::Word)
             || source.blocks.targets.iter().any(|edges| edges.contains(&0))
-            || source.blocks.block_of[pc] != 0 || source.code[pc].returns_from_frame()
-            || body.before[pc].as_ref()?.effect.is_some()
-            || unfold::parameter_homes(function).iter().any(|&(_, r)| r == destination)
+            || source.blocks.block_of[end] != 0
         {
             return None;
         }
-        for &ins in &source.code[..pc] {
-            let (r, w) = transfer(ins, program, &program.field_sites, &program.superinstructions);
-            if (r | w).contains(destination.index()) {
+        let reads = uses.locals.iter().map(|&(i, pc)| {
+            if index != i || source.code[pc].returns_from_frame() || body.before[pc].as_ref()?.effect.is_some() {
                 return None;
             }
+            match Row::decode(source.code[pc], ctx)? {
+                Row::LoadEnvLocal { destination, .. } | Row::LoadLocalPlain { destination, .. } => Some((pc, destination)),
+                _ => None,
+            }
+        }).collect::<Option<Vec<_>>>()?;
+        let home = self.home(stage, program, source, *reads.last()?)?;
+        for row in body.before[..=end].iter_mut().flatten() {
+            row.slots[home.index()] = self.value;
         }
-        for row in body.before[..=pc].iter_mut().flatten() {
-            row.slots[destination.index()] = self.value;
+        for (pc, destination) in reads {
+            let effect = if destination == home { Effect::Virtual } else { Effect::Alias(home) };
+            body.before[pc].as_mut()?.effect = Some(effect);
         }
-        body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
-        Some(ParameterHome::Register(destination))
+        Some(ParameterHome::Register(home))
     }
 
-    /// Store the incoming record as part of its argument copy. The copy
-    /// retains its result. Re-entry cannot change the identity in the cell.
-    fn cell(
-        &self, stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>,
-        s: &mut Solution, uses: Uses, calls: &[Point],
-    ) -> Option<ParameterHome> {
+    fn home(
+        &self, stage: &Abstract, program: &ResidualProgram, source: &super::Body<'_>, (end, dest): (usize, Register),
+    ) -> Option<Register> {
+        let function = program.function(self.owner as usize);
+        if u32::from(function.registers) > RegisterSet::BITS { return None }
+        let mut busy = RegisterSet::default();
+        for &ins in &source.code[..end] {
+            let (r, w) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+            busy |= r | w;
+        }
+        if let Some(reg) = function.undefined_register { busy.insert(reg.index()); }
+        for (_, reg) in unfold::parameter_homes(function) { busy.insert(reg.index()); }
+        for p in 0..function.params {
+            if let Some(ParameterHome::Register(reg)) = stage.bindings().homes.get(&(self.owner, p)) {
+                busy.insert(reg.index());
+            }
+        }
+        if !busy.contains(dest.index()) { return Some(dest) }
+        (0..function.registers).map(Register::from_raw).find(|&reg| {
+            !busy.contains(reg.index()) && source.dead_at(program, self.owner, end, reg)
+        })
+    }
+
+    /// A root allocation has one identity. Repeated activations instead
+    /// need a synchronous call path for every captured read.
+    fn check_extent(
+        &self, stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>,
+        s: &Solution, uses: &Uses, calls: &[Point],
+    ) -> Option<()> {
         let site = views::single(stage, self.value)?;
         let Position::Allocation(owner, pc) = stage.sites[site as usize].0 else { return None };
-        stage.entry_edge((owner, pc))?;
+        if stage.entry_edge((owner, pc)).is_none() {
+            let &[(caller, at)] = calls else { return None };
+            let Effect::Direct(id) = s.solved[caller].as_ref()?.before[at].as_ref()?.effect? else { return None };
+            if !stage.allocated_per_activation(owner, pc) { return None }
+            let scope = extent::Scope { stage, program, ctx, solution: s };
+            scope.confined(id as usize, &uses.captures)?;
+        }
         if stage.objects.released.contains(site as usize) {
             return None;
         }
@@ -179,14 +239,29 @@ impl Parameter {
                 return None;
             }
         }
+        Some(())
+    }
+
+    /// Reuse the incoming cell on a proven forwarding edge. Otherwise
+    /// preserve each original argument copy and install its value there.
+    fn cell(
+        &self, stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>,
+        s: &mut Solution, uses: Uses, calls: &[Point],
+    ) -> Option<ParameterHome> {
+        self.check_extent(stage, program, ctx, s, &uses, calls)?;
         let copies = calls.iter().map(|&(index, pc)| {
             let body = s.solved[index].as_ref()?;
             let code = &s.bodies[body.source as usize].as_ref()?.code;
-            let at = self.copy(stage, program, ctx, body, code, pc)?;
-            Some((index, at))
+            self.supply(stage, program, ctx, body, code, (index, pc))
         }).collect::<Option<Vec<_>>>()?;
         let binding = Binding::Slot { owner: self.owner, slot: self.slot };
-        let slot = stage.binding_address(binding)?;
+        let (slot, copies) = match copies.as_slice() {
+            [Supply::Borrow(slot)] => (*slot, Vec::new()),
+            _ => (stage.binding_address(binding)?, copies.into_iter().map(|s| match s {
+                Supply::Copy(point) => Some(point),
+                Supply::Borrow(_) => None,
+            }).collect::<Option<Vec<_>>>()?),
+        };
         let loads = uses.locals.into_iter().chain(uses.captures);
         for ((index, at), write) in copies.into_iter().map(|p| (p, true)).chain(loads.map(|p| (p, false))) {
             let row = s.solved[index].as_mut().unwrap().before[at].as_mut().unwrap();
@@ -195,31 +270,31 @@ impl Parameter {
         Some(ParameterHome::Cell)
     }
 
-    fn copy(
+    /// A packed final argument has the same register provenance as an
+    /// ordinary call once the row has proved and applied its window.
+    fn supply(
         &self, stage: &Abstract, program: &ResidualProgram, ctx: DecodeContext<'_>, body: &Solved,
-        code: &[WideInstruction], pc: usize,
-    ) -> Option<usize> {
-        let call = Invocation::of(code[pc], ctx)?;
+        code: &[WideInstruction], (index, pc): Point,
+    ) -> Option<Supply> {
         let before = body.before[pc].as_ref()?;
-        if call.forwards || call.constructs() || before.arguments.is_some() {
+        let op = Row::decode(code[pc], ctx)?.project_with(before.arguments, before.effect);
+        let Row::Call(CallOperation::Site(call)) = op else { return None };
+        if call.forwards || call.constructs() {
             return None;
         }
         let arg = call.arguments.registers(&program.method_arguments).nth(self.slot as usize)?;
         let site = views::single(stage, self.value)?;
-        if views::single(stage, before.slots[arg.index()])? != site {
-            return None;
+        if views::single(stage, before.slots[arg.index()])? != site { return None }
+        let at = extent::writer(program, body, code, pc, arg)?;
+        let row = body.before[at].as_ref()?;
+        match (Row::decode(code[at], ctx)?, row.effect) {
+            (Row::Move { destination, source }, None)
+                if destination == arg && views::single(stage, row.slots[source.index()])? == site =>
+                Some(Supply::Copy((index, at))),
+            (Row::LoadEnvLocal { slot: local, destination }, Some(Effect::Environment { slot, write: false, .. }))
+                if destination == arg && matches!(stage.bindings().homes.get(&(body.source, local)),
+                    Some(ParameterHome::Cell)) => Some(Supply::Borrow(slot)),
+            _ => None,
         }
-        for at in (0..pc).rev() {
-            if body.leaders.contains(at + 1) {
-                break;
-            }
-            let Row::Move { destination, source } = Row::decode(code[at], ctx)? else { break };
-            if destination == arg {
-                let row = body.before[at].as_ref()?;
-                return (row.effect.is_none() && views::single(stage, row.slots[source.index()])? == site)
-                    .then_some(at);
-            }
-        }
-        None
     }
 }
