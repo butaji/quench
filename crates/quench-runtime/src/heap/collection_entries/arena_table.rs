@@ -12,11 +12,12 @@ pub(crate) use views::{EntriesView, EntriesViewMut};
 
 use super::{CollectionEntry, HOLE, index};
 use quench_facts::collection::ArenaEntries;
-use crate::heap::side_arena::{ArenaReader, NO_PART, Relocatable, SideArena, default_from_new};
+use crate::heap::side_arena::{ArenaReader, NO_PART, Relocatable, SideArena};
 use crate::heap::{ArenaImage, ArenaKind};
 use crate::value::Value;
 
 /// The side arenas holding every collection's entries, one per kind of run.
+#[derive(Default)]
 pub(crate) struct CollectionArenas {
     /// Each slot's key; a hole holds `HOLE`.
     keys: SideArena<Value>,
@@ -33,18 +34,6 @@ pub(crate) struct CollectionArenas {
 }
 
 impl CollectionArenas {
-    /// Six arenas, or `None` where the system refuses one's reservation.
-    pub(crate) fn new() -> Option<Self> {
-        Some(Self {
-            keys: SideArena::new()?,
-            values: SideArena::new()?,
-            hashes: SideArena::new()?,
-            tags: SideArena::new()?,
-            slots: SideArena::new()?,
-            iterators: SideArena::new()?,
-        })
-    }
-
     /// Every arena with its kind, for the snapshot writer.
     pub(crate) fn kinds(&self) -> [(ArenaKind, &dyn ArenaImage); 6] {
         let arenas: [(ArenaKind, &dyn ArenaImage); 6] = [
@@ -131,9 +120,6 @@ impl CollectionReader {
 
 }
 
-default_from_new! {
-    CollectionArenas => "the system reserves the collection arenas",
-}
 
 
 /// The record's words, in declaration order: what a snapshot writes.
