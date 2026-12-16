@@ -36,13 +36,22 @@ use std::sync::{Mutex, OnceLock};
 
 /// Entries per chunk, allocated on first use.
 const CHUNK_ENTRIES: usize = 1 << 12;
-/// Chunks: enough for every overflow code.
-const CHUNKS: usize = 1 << 12;
+/// Split the chunk number evenly between the root and its on-demand directories.
+/// Only the root occupies space in a process that never issues an overflow link.
+const FANOUT: usize = 1 << 6;
 /// Overflow entries the table can hold.
-pub(super) const OVERFLOW_ENTRIES: usize = CHUNK_ENTRIES * CHUNKS;
+pub(super) const OVERFLOW_ENTRIES: usize = CHUNK_ENTRIES * FANOUT * FANOUT;
 
-static TABLE: [OnceLock<Box<[AtomicU64]>>; CHUNKS] = [const { OnceLock::new() }; CHUNKS];
+type Chunk = OnceLock<Box<[AtomicU64]>>;
+type Directory = [Chunk; FANOUT];
+static TABLE: [OnceLock<Box<Directory>>; FANOUT] = [const { OnceLock::new() }; FANOUT];
 static INTERNED: Mutex<Option<HashMap<u64, u32>>> = Mutex::new(None);
+
+/// Only writers create directories. Readers follow links already published by a writer.
+fn locate(index: usize) -> (&'static OnceLock<Box<Directory>>, usize, usize) {
+    let chunk = index / CHUNK_ENTRIES;
+    (&TABLE[chunk / FANOUT], chunk % FANOUT, index % CHUNK_ENTRIES)
+}
 
 /// The overflow index naming the `Value` with bits `bits`, interned on first use; `None` when
 /// `limit` indices are taken (`limit <= OVERFLOW_ENTRIES`).
@@ -58,9 +67,11 @@ pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
     if index >= limit.min(OVERFLOW_ENTRIES) {
         return None;
     }
-    let chunk = TABLE[index / CHUNK_ENTRIES]
+    let (root, slot, offset) = locate(index);
+    let directory = root.get_or_init(|| Box::new([const { Chunk::new() }; FANOUT]));
+    let chunk = directory[slot]
         .get_or_init(|| (0..CHUNK_ENTRIES).map(|_| AtomicU64::new(0)).collect());
-    chunk[index % CHUNK_ENTRIES].store(bits, Ordering::Release);
+    chunk[offset].store(bits, Ordering::Release);
     let index = index as u32;
     interned.insert(bits, index);
     Some(index)
@@ -69,9 +80,28 @@ pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
 /// The `Value` bits overflow index `index` names (`intern`'s inverse).
 #[inline]
 pub(super) fn bits(index: u32) -> u64 {
-    let index = index as usize;
-    TABLE[index / CHUNK_ENTRIES]
-        .get()
-        .expect("an overflow prototype link names an interned entry")[index % CHUNK_ENTRIES]
+    let (root, slot, offset) = locate(index as usize);
+    root.get()
+        .and_then(|directory| directory[slot].get())
+        .expect("an overflow prototype link names an interned entry")[offset]
         .load(Ordering::Acquire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overflow_addresses_are_distinct_across_directories_and_chunks() {
+        for (page, expected) in TABLE.iter().enumerate() {
+            for slot in 0..FANOUT {
+                let base = (page * FANOUT + slot) * CHUNK_ENTRIES;
+                for offset in [0, CHUNK_ENTRIES - 1] {
+                    let (root, chunk, entry) = locate(base + offset);
+                    assert!(std::ptr::eq(root, expected));
+                    assert_eq!((chunk, entry), (slot, offset));
+                }
+            }
+        }
+    }
 }
