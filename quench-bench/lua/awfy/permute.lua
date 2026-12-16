@@ -83,9 +83,13 @@ local permute = {} do
 setmetatable(permute, {__index = require'benchmark'})
 
 function permute:benchmark ()
+    local size = 6 * self.scale
     self.count = 0
-    self.v = {0, 0, 0, 0, 0, 0}
-    self:permute(6)
+    self.v = {}
+    for i = 1, size do
+        self.v[i] = 0
+    end
+    self:permute(size)
     return self.count
 end
 
@@ -118,7 +122,9 @@ return permute
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('permute')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Permute: incorrect result') end
 end

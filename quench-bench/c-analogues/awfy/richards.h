@@ -124,10 +124,10 @@ class HandlerTaskDataRecord : public RBObject {
 class IdleTaskDataRecord : public RBObject {
  private:
   int32_t _control{1};
-  int32_t _count{10000};
+  int32_t _count{0};
 
  public:
-  IdleTaskDataRecord() = default;
+  explicit IdleTaskDataRecord(int32_t count) : _count(count) {}
 
   [[nodiscard]] int32_t getControl() const { return _control; }
   void setControl(int32_t aNumber) { _control = aNumber; }
@@ -257,10 +257,11 @@ class Scheduler : public RBObject {
   int32_t _queuePacketCount{0};
   int32_t _holdCount{0};
   int32_t _layout{0};
+  int32_t _idleCount{0};
   static const bool TRACING = false;
 
  public:
-  Scheduler() = default;
+  explicit Scheduler(int32_t idleCount) : _idleCount(idleCount) {}
 
   void createDevice(int32_t identity,
                     int32_t priority,
@@ -334,7 +335,7 @@ class Scheduler : public RBObject {
                    int32_t priority,
                    Packet* work,
                    TaskState* state) {
-    auto* data = new IdleTaskDataRecord();
+    auto* data = new IdleTaskDataRecord(_idleCount);
 
     createTask(
         identity, priority, work, state,
@@ -503,7 +504,7 @@ class Richards : public Benchmark {
   }
 
   std::any benchmark() override {
-    auto* scheduler = new Scheduler();
+    auto* scheduler = new Scheduler(10000 * scale);
     const bool result = scheduler->start();
 
     ObjectTracker::releaseAll();
