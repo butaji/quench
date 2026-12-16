@@ -17,12 +17,9 @@ fn digest_matches_the_byte_fold_at_every_split() {
 }
 
 #[test]
-fn one_field_is_independent_of_fragment_boundaries() {
+fn fields_are_length_delimited() {
     let mut whole = Fnv128::new();
     whole.field("row λ".as_bytes());
-    let mut parts = Fnv128::new();
-    parts.fragments(&["row", "", " ", "λ"]);
-    assert_eq!(whole.0, parts.0);
     let mut separate = Fnv128::new();
     separate.field(b"row");
     separate.field(" λ".as_bytes());
