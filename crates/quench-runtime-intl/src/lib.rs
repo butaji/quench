@@ -121,7 +121,9 @@ pub(crate) mod intl_prelude {
     pub(crate) use crate::temporal::bag_fields::{
         BagConversion, BagField, BagFields, BagFieldsVm, BagSpec, DATE_WITH_FIELDS, YEAR_MONTH_WITH_FIELDS,
     };
-    pub(crate) use crate::temporal::calendar_getters::{CalendarGetter, CalendarGettersVm, CalendarView};
+    pub(crate) use crate::temporal::calendar_getters::{
+        CalendarGetter, CalendarGettersVm, CalendarView, getter_row, known_getter,
+    };
     pub(crate) use crate::temporal_date_time::with::TemporalDateTimeWithVm;
     pub(crate) use crate::temporal_plain_time::{
         TemporalPlainTimeDifferenceVm, TemporalPlainTimeStringVm, TemporalPlainTimeWithVm,

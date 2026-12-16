@@ -120,25 +120,7 @@ impl Vm {
             ZonedDateTimeFieldNative::TimeZoneId => {
                 self.temporal_zoned_date_time_time_zone_id_getter(p, this)
             }
-            ZonedDateTimeFieldNative::CalendarId => self
-                .calendar_getter(
-                    p,
-                    this,
-                    CalendarGetter::CalendarId,
-                    Self::temporal_zoned_date_time_view,
-                ),
-            ZonedDateTimeFieldNative::Year => self.calendar_getter(
-                p,
-                this,
-                CalendarGetter::Year,
-                Self::temporal_zoned_date_time_view,
-            ),
-            ZonedDateTimeFieldNative::Month => self.calendar_getter(
-                p,
-                this,
-                CalendarGetter::Month,
-                Self::temporal_zoned_date_time_view,
-            ),
+            _ => self.calendar_route(p, ZONED_FIELD_ROWS, call, this, Self::temporal_zoned_date_time_view),
         }
     }
 
@@ -161,78 +143,16 @@ impl Vm {
             ZonedDateTimeMoreNative::OffsetNanoseconds => {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
-            _ => match zoned_clock_field_for(call) {
+            _ => match getter_row(ZONED_MORE_CLOCK_ROWS, call) {
                 Some(field) => self.zoned_clock_field(p, this, field),
-                None => self.temporal_zoned_date_time_calendar_route(p, call, this),
+                None => self.calendar_route(
+                    p,
+                    ZONED_MORE_CALENDAR_ROWS,
+                    call,
+                    this,
+                    Self::temporal_zoned_date_time_view,
+                ),
             },
         }
     }
-
-    fn temporal_zoned_date_time_calendar_route(
-        &mut self,
-        p: &ResidualProgram,
-        call: ZonedDateTimeMoreNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let getter = calendar_date_getter(call)
-            .or_else(|| calendar_period_getter(call))
-            .unwrap_or_else(|| {
-                unreachable!("the route families before this one route their natives")
-            });
-        self.calendar_getter(p, this, getter, Self::temporal_zoned_date_time_view)
-    }
-}
-
-/// The wall-clock field a `ZonedDateTime` clock getter reads, if it is one.
-fn zoned_clock_field_for(call: ZonedDateTimeMoreNative) -> Option<ClockField> {
-    Some(match call {
-        ZonedDateTimeMoreNative::Hour => ClockField::Hour,
-        ZonedDateTimeMoreNative::Minute => ClockField::Minute,
-        ZonedDateTimeMoreNative::Second => ClockField::Second,
-        ZonedDateTimeMoreNative::Millisecond => ClockField::Millisecond,
-        ZonedDateTimeMoreNative::Microsecond => ClockField::Microsecond,
-        ZonedDateTimeMoreNative::Nanosecond => ClockField::Nanosecond,
-        _ => return None,
-    })
-}
-
-/// The calendar getter of a date-part `ZonedDateTime` getter.
-fn calendar_date_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
-    Some(match call {
-        ZonedDateTimeMoreNative::MonthCode => CalendarGetter::MonthCode,
-        ZonedDateTimeMoreNative::Day => CalendarGetter::Day,
-        ZonedDateTimeMoreNative::Era => CalendarGetter::Era,
-        ZonedDateTimeMoreNative::EraYear => CalendarGetter::EraYear,
-        _ => return None,
-    })
-}
-
-/// The calendar getter of a period-part `ZonedDateTime` getter.
-fn calendar_period_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
-    Some(match call {
-        ZonedDateTimeMoreNative::DayOfWeek => CalendarGetter::DayOfWeek,
-        ZonedDateTimeMoreNative::DayOfYear => CalendarGetter::DayOfYear,
-        ZonedDateTimeMoreNative::WeekOfYear => {
-            CalendarGetter::WeekOfYear
-        }
-        ZonedDateTimeMoreNative::YearOfWeek => {
-            CalendarGetter::YearOfWeek
-        }
-        ZonedDateTimeMoreNative::DaysInWeek => {
-            CalendarGetter::DaysInWeek
-        }
-        ZonedDateTimeMoreNative::DaysInMonth => {
-            CalendarGetter::DaysInMonth
-        }
-        ZonedDateTimeMoreNative::DaysInYear => {
-            CalendarGetter::DaysInYear
-        }
-        ZonedDateTimeMoreNative::MonthsInYear => {
-            CalendarGetter::MonthsInYear
-        }
-        ZonedDateTimeMoreNative::InLeapYear => {
-            CalendarGetter::InLeapYear
-        }
-        _ => return None,
-    })
 }
