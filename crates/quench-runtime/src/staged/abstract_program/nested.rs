@@ -38,26 +38,77 @@ pub(super) fn consume(
     stage: &Abstract, readers: &mut Readers, (program, source): (&ResidualProgram, &Body<'_>),
     body: &mut Solved, (index, pc): (usize, usize), child: Slot,
 ) -> Option<()> {
-    let site = views::single(stage, child)?;
-    let first = source.code[pc];
-    let second = *source.code.get(pc + 1)?;
-    if first.op() != Op::GetField || second.op() != Op::GetField || body.leaders.contains(pc + 1) {
-        return None;
-    }
-    let reg = first.defined_register()?;
-    let FieldLookup::Atom { base, .. } = second.field_lookup()? else { return None };
-    if base.register_index()? != reg || !source.dead_at(program, body.source, pc + READ_PAIR, reg) {
-        return None;
-    }
-    let leaf = Own::read(stage, body.before[pc + 1].as_ref()?, Some(child))?;
-    let result = body.normal_result(pc + 1, second, second.defined_register()?)?;
-    let value = exact_number(leaf.cell)?;
-    if leaf.site != site || exact_number(result)? != value { return None }
-    let row = body.before[pc + 1].as_mut()?;
-    row.effect = Some(Effect::Constant(value));
-    row.slots[reg.index()] = Slot::UNSET;
-    readers.retire_read(leaf.site, leaf.atom, (index, pc + 1));
+    let leaf = Leaf::prove(stage, (program, source), body, pc, child)?;
+    leaf.retire(readers, body, index);
     Some(())
+}
+
+struct Leaf {
+    pc: usize,
+    reg: crate::bytecode::Register,
+    site: Site,
+    atom: Atom,
+    value: crate::Value,
+}
+
+impl Leaf {
+    fn prove(stage: &Abstract, (program, source): (&ResidualProgram, &Body<'_>),
+        body: &Solved, pc: usize, child: Slot) -> Option<Self> {
+        let site = views::single(stage, child)?;
+        let first = source.code[pc];
+        let second = *source.code.get(pc + 1)?;
+        if first.op() != Op::GetField || second.op() != Op::GetField || body.leaders.contains(pc + 1) {
+            return None;
+        }
+        let reg = first.defined_register()?;
+        let FieldLookup::Atom { base, .. } = second.field_lookup()? else { return None };
+        if base.register_index()? != reg || !source.dead_at(program, body.source, pc + READ_PAIR, reg) {
+            return None;
+        }
+        let leaf = Own::read(stage, body.before[pc + 1].as_ref()?, Some(child))?;
+        let result = body.normal_result(pc + 1, second, second.defined_register()?)?;
+        let value = exact_number(leaf.cell)?;
+        if leaf.site != site || exact_number(result)? != value { return None }
+        Some(Self { pc: pc + 1, reg, site, atom: leaf.atom, value })
+    }
+
+    fn retire(self, readers: &mut Readers, body: &mut Solved, index: usize) {
+        let row = body.before[self.pc].as_mut().unwrap();
+        row.effect = Some(Effect::Constant(self.value));
+        row.slots[self.reg.index()] = Slot::UNSET;
+        readers.retire_read(self.site, self.atom, (index, self.pc));
+    }
+}
+
+/// Validate every use before retiring any part of a private receiver.
+pub(super) struct Projection {
+    pc: usize,
+    site: Site,
+    atom: Atom,
+    read: Read,
+}
+
+enum Read {
+    Scalar(crate::Value),
+    Nested(Leaf),
+}
+
+impl Projection {
+    pub(super) fn end(&self) -> usize {
+        match &self.read { Read::Scalar(_) => self.pc, Read::Nested(leaf) => leaf.pc }
+    }
+
+    pub(super) fn retire(self, readers: &mut Readers, body: &mut Solved, index: usize) {
+        let effect = match self.read {
+            Read::Scalar(number) => Effect::Constant(number),
+            Read::Nested(leaf) => {
+                leaf.retire(readers, body, index);
+                Effect::Virtual
+            }
+        };
+        body.before[self.pc].as_mut().unwrap().effect = Some(effect);
+        readers.retire_read(self.site, self.atom, (index, self.pc));
+    }
 }
 
 #[cold]
@@ -129,15 +180,19 @@ impl super::reaching::Store {
         &self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
         body: &mut Solved, at: (usize, usize),
     ) -> Option<()> {
-        let effect = if let Some(number) = super::fresh::exact_int(self.value) {
-            Effect::Constant(number)
-        } else {
-            consume(stage, readers, pair, body, at, self.value)?;
-            Effect::Virtual
-        };
-        body.before[at.1].as_mut()?.effect = Some(effect);
-        readers.retire_read(self.site, self.dependency(), at);
+        self.project(stage, pair, body, at.1)?.retire(readers, body, at.0);
         Some(())
+    }
+
+    pub(super) fn project(&self, stage: &Abstract, pair: (&ResidualProgram, &Body<'_>),
+        body: &Solved, pc: usize) -> Option<Projection> {
+        body.before.get(pc)?.as_ref()?;
+        let read = if let Some(number) = super::fresh::exact_int(self.value) {
+            Read::Scalar(number)
+        } else {
+            Read::Nested(Leaf::prove(stage, pair, body, pc, self.value)?)
+        };
+        Some(Projection { pc, site: self.site, atom: self.dependency(), read })
     }
 }
 

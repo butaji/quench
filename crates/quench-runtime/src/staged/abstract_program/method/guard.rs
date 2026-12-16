@@ -4,15 +4,17 @@ use crate::compile::aot_facts::Blocks;
 /// A decided branch is removable only when evaluating it cannot invoke
 /// a conversion or an equality hook.
 #[derive(Clone, Copy)]
-enum Test {
+enum Transfer {
+    Jump,
     Absence,
     Equality([super::Register; 2]),
     Integers([super::Register; 2]),
 }
 
-impl Test {
+impl Transfer {
     fn decode(context: DecodeContext<'_>, ins: WideInstruction) -> Option<Self> {
         use crate::staged::{Comparison, Operation};
+        if ins.op() == Op::Jump { return Some(Self::Jump) }
         if ins.op() != Op::JumpBinaryFalse { return None }
         let Operation::CompareJump { comparison, left, right, .. } = Operation::<(), ()>::decode(ins, context)? else { return None };
         match comparison {
@@ -29,13 +31,14 @@ impl Test {
     }
 
     fn decision(self, row: &Snapshot) -> Option<bool> {
-        let Effect::Branch(taken) = row.effect? else { return None };
         let silent = match self {
+            Self::Jump => return row.effect.is_none().then_some(true),
             Self::Equality([a, b]) => row.slots[a.index()].ty.is_subtype(super::super::Type::NULLISH)
                 || row.slots[b.index()].ty.is_subtype(super::super::Type::NULLISH),
             Self::Absence => true,
             Self::Integers([a, b]) => row.slots[a.index()].ty.is_int32() && row.slots[b.index()].ty.is_int32(),
         };
+        let Effect::Branch(taken) = row.effect? else { return None };
         silent.then_some(taken)
     }
 }
@@ -50,7 +53,7 @@ impl EntryPath {
     #[cold]
     pub(in crate::staged) fn prepare(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, handlers: bool) -> Self {
         let Some(entry) = blocks.ranges.first() else { return Self(0) };
-        if handlers || Test::decode(context, code[entry.end - 1]).is_none() {
+        if handlers || Transfer::decode(context, code[entry.end - 1]).is_none() {
             return Self(entry.end)
         }
         let mut limit = code.len();
@@ -86,8 +89,8 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
     let mut next = 0;
     move |&(pc, ins)| {
         if pc < next { return false }
-        if let Some(test) = Test::decode(context, ins)
-            && let Some(taken) = rows[pc].as_ref().and_then(|row| test.decision(row)) {
+        if let Some(transfer) = Transfer::decode(context, ins)
+            && let Some(taken) = rows[pc].as_ref().and_then(|row| transfer.decision(row)) {
             let target = if taken { ins.jump_target() as usize } else { pc + 1 };
             if !(pc + 1..=rows.len()).contains(&target) { return true }
             next = target;

@@ -104,8 +104,8 @@ pub(in crate::staged) fn entry(
 ) -> Option<(Register, Slot)> {
     let (ins, prefix) = path.code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
-    for (pc, prior) in path.prior(rows) {
-        field.preserves(stage, pc, prior, rows, stored)?;
+    if let leaf::Definition::Assigned(child) = field.definition(stage, path, rows, stored)? {
+        return Some((field.dst, child))
     }
     stage.watch(super::readers::Location::InitialFields(field.producer));
     let fresh = calls.fresh[field.producer as usize].as_ref()?;
@@ -150,7 +150,6 @@ impl InitialRead {
                 let slot = rows.get(pc + 1)?.as_ref()?.slots[ins.defined_register()?.index()];
                 stage.plain_indexed_literal(views::single(stage, slot)?)
             }
-            (Op::SetField | Op::SetThisFieldStrict, _) => self.sibling(stage, ins, row),
             (Op::SetIndex, _) => {
                 let write = Store::indexed(stage, pc, ins, row)?;
                 (write.site != self.site).then_some(())
@@ -175,16 +174,18 @@ impl InitialRead {
 mod update;
 pub(super) use update::Update;
 
-struct Chain {
+mod projections;
+
+struct Chain<'a> {
     origin: Origin,
     method: Atom,
-    store: Store,
-    element: Option<Element>,
+    pc: usize,
+    update: &'a Update,
 }
 
-impl Chain {
+impl<'a> Chain<'a> {
     fn prove(stage: &Abstract, ctx: DecodeContext<'_>, body: &Solved, source: &Body<'_>,
-        pc: usize, updates: &[Option<Update>], results: &[Option<observers::PrivateResult>]) -> Option<Self> {
+        pc: usize, updates: &'a [Option<Update>], results: &[Option<observers::PrivateResult>]) -> Option<Self> {
         let Effect::Direct(id) = body.before[pc].as_ref()?.effect? else { return None };
         let update = updates[id as usize].as_ref()?;
         let call = Invocation::of(source.code[pc], ctx)?;
@@ -193,12 +194,11 @@ impl Chain {
         let result = results[origin.producer as usize].as_ref()?;
         if !origin.private(stage, body, result) || origin.site != update.site { return None }
         let Effect::Field { atom: method, .. } = body.before[origin.lookup].as_ref()?.effect? else { return None };
-        let store = update.projection(stage, source, body, pc, origin.receiver)?;
-        Some(Self { origin, method, store, element: update.element })
+        Some(Self { origin, method, pc, update })
     }
 
     fn private_uses(&self, program: &ResidualProgram, source: &Body<'_>, body: &Solved, read: usize) -> Option<()> {
-        let pc = self.store.pc;
+        let pc = self.pc;
         if !source.dead_at(program, body.source, read + 1, self.origin.receiver)
             && source.code[read].defined_register() != Some(self.origin.receiver) { return None }
         for ins in &source.code[self.origin.pc + 1..=pc] {
@@ -213,9 +213,10 @@ impl Chain {
         readers: &mut super::Readers, index: usize) -> Option<()> {
         // Either write may be unobserved. Require a proven consumer for
         // at least one, then prove the receiver dies at the last such read.
-        let pc = self.store.pc;
-        let named = self.store.consumer(stage, source, body);
-        let path = self.element.and_then(|child| {
+        let pc = self.pc;
+        let reads = self.projections(stage, program, source, body)?;
+        let named = reads.last().map(super::nested::Projection::end);
+        let path = self.update.element.and_then(|child| {
             let pair = child.consumer(stage, source, body, self.origin.receiver, named.unwrap_or(pc))?;
             Some((child, pair))
         });
@@ -224,15 +225,13 @@ impl Chain {
         if let Some((child, pair)) = path {
             child.retire(stage, readers, (program, source), body, index, pair)?;
         }
-        if let Some(read) = named {
-            self.store.forward(stage, readers, (program, source), body, (index, read))?;
-        }
+        for read in reads { read.retire(readers, body, index); }
         self.retire(stage, body, readers, index);
         Some(())
     }
 
     fn retire(&self, stage: &Abstract, body: &mut Solved, readers: &mut super::Readers, index: usize) {
-        for at in self.origin.pc..=self.store.pc {
+        for at in self.origin.pc..=self.pc {
             body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
         readers.retire_lookup(stage, self.origin.site, self.method, (index, self.origin.lookup));
@@ -271,7 +270,7 @@ pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, ctx: DecodeConte
 fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, quiet: &quiet::Quiet<'_>) -> Vec<Option<Update>> {
     solution.solved.iter().map(|b| {
         let update = Update::prove(stage, program, b.as_ref()?, quiet)?;
-        if let Some(element) = update.element {
+        if let Some(element) = update.element && matches!(element.definition, leaf::Definition::Entry) {
             element.owned(stage, program, solution.solved.get(element.producer as usize)?.as_ref()?)?;
         }
         Some(update)

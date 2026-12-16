@@ -638,7 +638,7 @@ fn private_method_writes_select_the_last_definition_of_the_observed_field() {
     check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
     check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
     check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
-    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), false);
     check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
 }
 
@@ -651,6 +651,30 @@ fn sibling_writes_preserve_only_untouched_receiver_fields() {
     check_increment_source(changed.replace(write, "self.first_idx = 3 self.last_idx = self.last_idx"), false);
     check_increment_source(changed.replace(write, "self.last_idx = 3 self.last_idx = self.last_idx"), true);
     check_increment_source(changed.replace(write, "print(1) self.last_idx = self.last_idx"), true);
+}
+
+#[test]
+fn private_reads_commit_only_after_the_last_use_is_proven() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_pair.lua");
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.last_idx + v.storage.n", "v.storage.n + v.last_idx"), false);
+    check_increment_source(changed.replace("v:init()", "v:init() local alias = v alias.last_idx = 7"), true);
+    check_increment_source(changed.replace("v:init()", "v:init() v.storage.n = 9;"), true);
+    check_increment_source(changed.replace("v.storage.n", "v.storage.absent"), true);
+}
+
+#[test]
+fn assigned_child_reads_require_a_reaching_private_definition() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_load.lua");
+    let changed = src.replace("10}", "6}");
+    let read = "self.last_idx = self.storage.n";
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace(read, &format!("self.first_idx = 4 {read}")), false);
+    check_increment_source(src.replace(read, &format!("self.storage = {{n = 6}} {read}")), false);
+    check_increment_source(changed.replace(read, &format!("print(1) {read}")), true);
+    check_increment_source(changed.replace(read, &format!("self.storage.n = 3 {read}")), true);
+    check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
 fn check_private_increment(lua: &str) {
@@ -768,6 +792,20 @@ fn guarded_method_reads_require_a_silent_path() {
     check_push(&src.replace(bound, &format!("print(1) {bound}")), false);
 }
 
+#[test]
+fn assigned_element_requires_the_same_private_child_and_key() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_write.lua");
+    let write = "self.storage[1] = 7";
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace(write, &format!("print(1) {write}")), false);
+    check_push(&src.replace(write, &format!("{write} self.storage = {{n = 10}}")), false);
+    check_push(&src.replace("v:init()", "v:init() v.storage[1] = 9;"), false);
+    let shared = src.replace("{n = 10}", "shared");
+    check_push(&format!("local shared = {{n = 10}}\n{shared}"), false);
+}
+
 fn check_push(source: &str, folded: bool) {
     let rows = checked_index_rows(source, folded);
     assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");
@@ -788,4 +826,26 @@ fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::byteco
         .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?))).collect();
     assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
     rows
+}
+
+#[test]
+fn assigned_element_composes_with_receiver_increment() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua");
+    let pair = "(v.last_idx + v.storage[1])";
+    check_push(src, true);
+    check_push(&src.replace(pair, "v.storage[1]"), true);
+    check_private_increment(&src.replace(pair, "v.last_idx"));
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace("] = 7", "] = 7; self.storage = {n = 10}"), false);
+}
+
+#[test]
+fn forward_jump_preserves_only_the_selected_arm() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua");
+    check_push(src, true);
+    check_push(&src.replace("else return", "else print(1) return"), true);
+    check_push(&src.replace("self.storage = {n = 10}", "print(1) self.storage = {n = 10}"), false);
+    check_push(&src.replace("self.last_idx = self.last_idx + 1",
+        "while self.last_idx < 3 do self.last_idx = self.last_idx + 1 end"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }

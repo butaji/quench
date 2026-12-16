@@ -347,6 +347,7 @@ fn image_spec<'a>(
         shapes: &[],
     };
     BodySpec {
+        loops: None,
         function,
         registers,
         known,
