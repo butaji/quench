@@ -186,10 +186,8 @@ fn captured_receiver_needs_one_identity_across_activations() {
     assert!(!receiver_cell(&project(&assigned), 0));
 }
 
-#[test]
-fn captured_receiver_reaches_the_same_rows_from_js() {
+fn solve_js(input: &str) -> (quench_runtime::ResidualProgram, Vec<Option<super::super::Solved>>) {
     use super::super::{Abstract, AbstractFrame, DecodeContext, Slot, abstract_program, staged};
-    let input = include_str!("../../../../../quench-bench/primitives/cd/captured.js");
     let source = format!("(function (exports, require, module, __filename, __dirname) {{{input}\n}});");
     let program = quench_runtime::Engine::specialize(&source, "receiver.js").unwrap();
     let constants = |i| staged::Constant::from_pool(&program, i);
@@ -201,6 +199,13 @@ fn captured_receiver_reaches_the_same_rows_from_js() {
     stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
     let entry = AbstractFrame::new(usize::from(program.function(1).registers), Slot::ANY);
     let bodies = abstract_program::solve(&mut stage, &program, context, (1, entry));
+    (program, bodies)
+}
+
+#[test]
+fn captured_receiver_reaches_the_same_rows_from_js() {
+    let input = include_str!("../../../../../quench-bench/primitives/cd/captured.js");
+    let (program, bodies) = solve_js(input);
     assert!(receiver_cell(&bodies, 1));
     assert!(reaches_callback(&bodies, 1));
 
@@ -266,4 +271,35 @@ fn counted_call_sums_require_a_bounded_integer_result() {
     assert_ne!(fractional, input);
     assert!(!integer_output(&overflow));
     assert!(!integer_output(&fractional));
+}
+
+/// visit reads storage, last, storage again, then the capacity of that storage.
+fn capacity_base(bodies: &[Option<super::super::Solved>], source: u32) -> super::Type {
+    use super::super::{Effect, effects};
+    use quench_runtime::staged::abstract_frame::Access;
+    let visit = bodies.iter().flatten().find(|b| b.source == source).unwrap();
+    effects(visit).filter_map(|row| match row {
+        Effect::Field { base, access: Access::Read(..), .. } => Some(base.ty),
+        _ => None,
+    }).nth(3).expect("capacity read")
+}
+
+#[test]
+fn optional_field_is_present_on_the_checked_edge_in_both_languages() {
+    use super::super::{Type, ValueType};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/optional.js");
+    let object = Type::language(ValueType::Object);
+    assert_eq!(capacity_base(&project(lua), 3), object);
+    assert_eq!(capacity_base(&solve_js(js).1, 4), object);
+}
+
+#[test]
+fn optional_field_expires_on_an_alias_write() {
+    use super::super::{NIL, Type, ValueType, Lattice};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua");
+    let changed = lua.replace("if v.storage==nil", "local alias=v if v.storage==nil")
+        .replace("elseif v.last>", "else alias.storage=nil if v.last>")
+        .replace("v.last=v.last+1", "end v.last=v.last+1");
+    assert_eq!(capacity_base(&project(&changed), 3), Type::language(ValueType::Object).join(NIL));
 }
