@@ -138,6 +138,11 @@ impl Specializations {
     /// stamp is already stale.
     pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
         let site = specialization.site();
+        // The fact the site already holds, at the same stamp, is no change: republishing it would free the frame its
+        // dependents rest on and retire them.
+        if self.facts.get(&site) == Some(specialization) {
+            return true;
+        }
         registry(|registry| {
             let stamps = fact_stamps(specialization, &*registry);
             let Ok(entry) = publish(*specialization, Certificate::exact(), &stamps, registry)

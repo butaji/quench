@@ -16,6 +16,17 @@ const fn accumulator_readable(op: Op, acc: u8) -> bool {
     acc == ACC_PAIR && matches!(op.immediate_layout(), ImmediateLayout::RegisterPair)
 }
 
+/// Only element operations and stores consume the program's key rule. An
+/// undecoded boolean flag forwards it to the row installed by requickening.
+const fn uses_key_rule<const OP: u16, const FLAG: u8>() -> bool {
+    let op = LaneFields::<OP, FLAG>::OPCODE;
+    element_row(op)
+        || quench_runtime::staged::element_write_family(op)
+        || op.field_store().is_some()
+        || crate::dispatch_fast::sink_site(FLAG)
+        || (LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD)
+}
+
 /// The generated rows of the `this` sites the lane trusts (`trusted_this_row`): the same body, whose frame
 /// trusts the activation's `this` as a direct object, which every lane binding of `this` checked once
 /// (`dispatch_fast::note_lane_this`). Any requicken or sibling it takes is an untrusted row's.
@@ -44,6 +55,11 @@ macro_rules! untrusted_row_shards {
             // an unread accumulator used to instantiate a handler that just jumped here.
             if ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) {
                 return generated_row_handler::<OP, ACC_NONE, FLAG, TYPED>();
+            }
+            // Keep the installed RowKind, including TYPED, even when both programs
+            // can execute the same handler.
+            if TYPED && !uses_key_rule::<OP, FLAG>() {
+                return generated_row_handler::<OP, ACC, FLAG, false>();
             }
             select_handler!(crate::dispatch_fast::row_shard(&[OP], &[OP as u64, FLAG as u64, ACC as u64]),
                 [$($key $shard)*], [] generated_row [OP, ACC, FLAG, TYPED])

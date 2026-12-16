@@ -156,7 +156,8 @@ fn get_field_miss_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     let base = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) };
     let tier = field_site_tier_in_lane(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
     if let Some((handler, proof)) = prove_field_miss_row(cx, ip, at, i, base, tier) {
-        at.unbake();
+        // A new row reads the record's words its own way: no baked answer survives a tier move.
+        at.retire_baked_hint();
         requicken(cx, ip, handler, Why::quicken(proof));
     }
     // A read the caches answer continues in the lane; only a read they do not answer takes

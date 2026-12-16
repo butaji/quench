@@ -126,10 +126,8 @@ impl<H: Host> Runtime<H> {
     /// language front-end's. Its engine is `new`'s, every tier and lane row installed by the
     /// runtime, so a front-end chooses none of them.
     pub fn new_bare(host: H) -> Self {
-        let mut vm = Vm::new(host);
-        vm.builtins = &crate::BuiltinTable::NONE;
         Self {
-            vm,
+            vm: Vm::new_with_builtins(host, Default::default(), &crate::BuiltinTable::NONE),
             host: std::marker::PhantomData,
         }
     }

@@ -81,22 +81,30 @@ impl Compiler {
             .emit_make_array(dst, false, ONE_BASED_FLAG, length);
     }
 
-    /// A fresh local is invisible to its initializer. For a single field
-    /// supplied by a local register, emit the store without a copy window.
-    /// Pairs and larger records keep their packed constructors.
+    /// A fresh local is invisible to its initializer. With distinct names
+    /// and register inputs every value is already evaluated, so ordinary
+    /// field stores can read the inputs without a temporary copy window.
     pub(super) fn init_register_record(&mut self, regs: &[Register], values: &[Expr]) -> bool {
         let ([dst], [Expr::Table { fields, .. }]) = (regs, values) else {
             return false;
         };
-        let [TableField::Named(name, value)] = fields.as_slice() else { return false };
-        let Expr::Name(key, _) = peel_parens(value) else { return false };
-        let Some((VarStorage::Reg(src), _)) = find_in_fn(self.fn_mut(), key, false) else {
+        let mut sources = Vec::new();
+        for field in fields {
+            let TableField::Named(_, expr) = field else { return false };
+            let Expr::Name(key, _) = peel_parens(expr) else { return false };
+            let Some((VarStorage::Reg(src), _)) = find_in_fn(self.fn_mut(), key, false) else {
+                return false;
+            };
+            sources.push(src);
+        }
+        let Some(atoms) = unique_record_fields(fields, &mut self.prog) else {
             return false;
         };
         self.emit_table_storage(*dst, 0);
-        let atom = self.prog.intern(name);
-        let site = self.prog.next_cache_site();
-        self.fn_mut().code.emit_set_field(src, *dst, site, atom);
+        for (atom, src) in atoms.into_iter().zip(sources) {
+            let site = self.prog.next_cache_site();
+            self.fn_mut().code.emit_set_field(src, *dst, site, atom);
+        }
         true
     }
 

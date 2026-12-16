@@ -233,7 +233,15 @@ pub const fn records_number_operands(op: Op) -> bool {
 pub fn decoded(
     instruction: impl std::borrow::Borrow<WideInstruction>,
 ) -> Option<Operation<(), ()>> {
-    Operation::decode(*instruction.borrow(), DecodeContext::EMPTY)
+    decode_record(*instruction.borrow())
+}
+
+/// Dynamic analysis has one decoder regardless of the caller's borrow or
+/// crate. Stencils know the opcode and can erase the other families.
+#[cfg_attr(stencil_build, inline(always))]
+#[cfg_attr(not(stencil_build), inline(never))]
+fn decode_record(instruction: WideInstruction) -> Option<Operation<(), ()>> {
+    Operation::decode(instruction, DecodeContext::EMPTY)
 }
 
 /// The staged operation a record performs, whatever completion its result flags ask (a result

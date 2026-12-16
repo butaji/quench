@@ -35,13 +35,18 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
 /// Out of line, so the reads that keep their hint keep their registers.
 #[cold]
 #[inline(never)]
-pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
+pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, refresh: LaneRow, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
     if holds_loop_site(ip) {
         return;
     }
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
-    let owned = (unsafe { i.operand.field.shape } == ShapeId::from_raw(HOLDER_HINT)).then(|| i.call_link.get());
+    // A record baked over `refresh` (`bake_hint_answer`) still names its hint by its link: its refresh replaces that
+    // hint in place, so the site's fact keeps its index and the hint table does not grow per retirement.
+    let baked = crate::dispatch_fast::quickening::field_site_at(cx, ip)
+        .baked_over()
+        .is_some_and(|unheld| unheld.kind() == refresh.kind());
+    let owned = (baked || unsafe { i.operand.field.shape } == ShapeId::from_raw(HOLDER_HINT)).then(|| i.call_link.get());
     if let Some(index) = hold(owned) {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*cx).vm };
@@ -107,7 +112,7 @@ pub(super) fn holds_loop_site(ip: Ip) -> bool {
 pub(super) fn hold_primitive_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, value: Value, holder: Value, refresh: LaneRow, held: LaneRow) {
     let vm = unsafe { vm(cx) };
     let mut index = None;
-    set_prototype_hint(cx, ip, |owned| {
+    set_prototype_hint(cx, ip, refresh, |owned| {
         index = vm.hold_primitive_hint(owned, Atom::from_raw(i.imm()), holder, value, NO_CALL_LINK);
         index
     });
@@ -169,7 +174,7 @@ pub(super) fn hold_holder_answer(cx: *mut LaneContext, ip: Ip, i: &LaneInstructi
         return;
     }
     let mut index = None;
-    set_prototype_hint(cx, ip, |owned| {
+    set_prototype_hint(cx, ip, refresh, |owned| {
         index = vm.hold_holder_hint(owned, Atom::from_raw(i.imm()), object, value, NO_CALL_LINK);
         index
     });
@@ -192,11 +197,11 @@ fn second_layout(vm: &Vm, i: &LaneInstruction, object: Value) -> bool {
 }
 
 /// Moves the held record at `ip`, which met a second receiver layout, to the polymorphic row (`POLYMORPHIC_SITE`),
-/// whose arms hold one baked answer per layout (`bake_arm`): its baked answer is dropped first (`FieldSite::unbake`), and `value`, the prototype's answer for `object`, is its first arm.
+/// whose arms hold one baked answer per layout (`bake_arm`): its baked answer is retired first (`FieldSite::retire_baked_hint`), and `value`, the prototype's answer for `object`, is its first arm.
 #[cold]
 #[inline(never)]
 fn widen_to_arms(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value, rests: Rests) {
-    crate::dispatch_fast::quickening::field_site_at(cx, ip).unbake();
+    crate::dispatch_fast::quickening::field_site_at(cx, ip).retire_baked_hint();
     requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false), crate::dispatch_fast::rewrite::Why::WIDEN);
     bake_arm(cx, vm, ip, object, value, rests);
 }

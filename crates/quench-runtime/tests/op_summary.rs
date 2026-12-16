@@ -99,3 +99,19 @@ fn fused_pair_preserves_the_four_rows() {
     };
     assert_eq!(run(&[fused]), run(&expanded));
 }
+
+#[test]
+fn iterator_result_uses_the_source_register_with_either_pattern_flag() {
+    use quench_runtime::bytecode::Register;
+    use quench_runtime::staged::meaning_fast::require_iterator_result_operand;
+
+    for flag in [0, 1] {
+        for source in [0, 1, 256] {
+            let record = WideInstruction::new(Op::RequireIteratorResult, flag, source, 0, 0);
+            assert_eq!(
+                require_iterator_result_operand(record),
+                Some(Register::from_raw(source))
+            );
+        }
+    }
+}

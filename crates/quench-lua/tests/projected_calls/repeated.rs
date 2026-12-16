@@ -477,3 +477,21 @@ fn the_default_factory_summary_owns_its_table_but_not_its_lexical_environment() 
         assert_eq!(root.returned.ty, super::Type::language(super::ValueType::Boolean), "{order}");
     }
 }
+
+#[test]
+fn register_records_initialize_fields_from_the_original_registers() {
+    use quench_runtime::staged::abstract_frame::Access;
+    for (fields, expected) in [("x=x,y=y", vec![0, 1]), ("x=z,y=x,z=y", vec![2, 0, 1])] {
+        let bodies = project(&format!(
+            "local function make(x,y,z) local v={{{fields}}} return v end
+             local t=make(1,2,3) return t.x"
+        ));
+        let sources: Vec<_> = super::effects(bodies[1].as_ref().unwrap())
+            .filter_map(|effect| match effect {
+                Effect::Field { access: Access::Store(reg), .. } => Some(reg.index()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sources, expected, "{fields}");
+    }
+}

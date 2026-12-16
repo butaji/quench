@@ -186,24 +186,24 @@ impl FieldSite {
         views.get(function as usize).and_then(super::program_store::derived_lane_view)
     }
 
+    /// The row a reset of the record's baked answer takes it to (`bake_hint`), where its answer is baked.
+    pub(super) fn baked_over(self) -> Option<LaneRow> {
+        self.view()?.baked_hints.borrow().get(&(self.pc as u32)).copied()
+    }
+
     /// Registers the record's baked answer with its view (`LaneView::bake_hint`): a reset of its hint takes the record
     /// to `unheld`. `false` where the record's view is not the one retirement reaches (`hint_owner`).
     pub(super) fn bake_hint(self, unheld: LaneRow) -> bool {
-        let Some(view) = self.view() else {
-            return false;
-        };
+        let Some(view) = self.view() else { return false };
         view.bake_hint(self.pc as u32, unheld);
         true
     }
 
-    /// Drops the record's baked answer (`bake_hint`) as it leaves its baked row: its word names the baked layout and
-    /// the hint's link, which the row it moves to would read as an own hint (layout, slot). The record's hint is
-    /// cleared with it.
-    pub(super) fn unbake(self) {
-        let Some(view) = self.view() else { return };
-        let pc = self.pc as u32;
-        if view.baked_hints.borrow_mut().remove(&pc).is_some() {
-            view.clear_hints(&[pc]);
+    /// A polymorphic read interprets a layout hint's link as an own slot.
+    /// A held prototype answer uses that same link for a target index.
+    pub(super) fn retire_baked_hint(self) {
+        if let Some(view) = self.view() {
+            view.retire_baked_hint(self.pc as u32);
         }
     }
 

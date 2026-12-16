@@ -14,6 +14,10 @@ fn run_bin(bin: &str, args: &[&str]) -> Output {
 
 /// Check the default invocation as well as every explicit mode against the same oracle.
 fn assert_matches_lua(case_name: &str, script: &str) {
+    // Lua rejects a separate -e argument beginning with '-' (including a
+    // leading comment). Keep line numbers and pass identical source to both.
+    let source = format!(" {script}");
+    let script = source.as_str();
     let ref_out = run_bin(LUA_ORACLE, &["-e", script]);
     for flag in std::iter::once("default").chain(quench_runtime::jit_mode::flags()) {
         let args = [flag, "-e", script];
@@ -64,7 +68,7 @@ lua_cases! {
     numeric_for, counter_domains, bounded_expressions, guarded_counter_limits,
     numeric_for_control_types, counted_edges, constant_store_edges, counted_store_prefix,
     strided_edges, indexed_conditions, fallback_join, version_relations, assert_load_literal, library_exports,
-    lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
+    holder_to_polymorphic, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
     raw_replace_lazy_slot, delete_iteration_cursor, recursive_host_escape, store_protocol,
 }
 

@@ -284,6 +284,14 @@ impl LaneView {
         }
     }
 
+    /// A new read row cannot inherit a baked answer's layout and link.
+    /// Retire the old hint before the new row assigns meaning to those words.
+    pub fn retire_baked_hint(&self, pc: u32) {
+        if self.baked_hints.borrow().contains_key(&pc) {
+            self.reset_field_hint(pc);
+        }
+    }
+
     /// Records that the answer of the field record at `pc` is baked into it, which retires with its hint: the record
     /// takes `unheld` once `reset_field_hint` resets the hint.
     pub fn bake_hint(&self, pc: u32, unheld: LaneRow) {

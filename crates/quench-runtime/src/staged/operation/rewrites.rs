@@ -77,6 +77,8 @@ impl<W, P> Operation<W, P> {
     /// abstract projection decided completely.
     #[cfg(not(stencil_build))]
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
+        use crate::staged::numeric::{ArithmeticOperation, NumberOperation};
+        use crate::staged::Invocation;
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
             (load @ Self::LoadConst { .. }, Some(Effect::LocalBytes { .. })) => load,
@@ -86,19 +88,18 @@ impl<W, P> Operation<W, P> {
                 destination: site.result,
                 constant: Constant::text(index),
             },
-            (Self::Call(CallOperation::Site(site)), Some(Effect::Constant(value))) => Self::LoadConst {
-                destination: site.result,
-                constant: Constant::untyped(value),
-            },
             (
-                Self::Allocate { destination, .. } | Self::GetField { destination, .. }
+                Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
+                | Self::Call(CallOperation::Site(Invocation { result: destination, .. })),
+                Some(Effect::Constant(value)),
+            ) => Self::LoadConst { destination, constant: Constant::untyped(value) },
+            (
+                Self::Number(NumberOperation::Arithmetic(ArithmeticOperation { destination, .. }))
+                | Self::Call(CallOperation::Site(Invocation { result: destination, .. }))
+                | Self::Allocate { destination, .. } | Self::GetField { destination, .. }
                 | Self::ElementRead { destination, .. },
                 Some(Effect::Alias(source)),
             ) => Self::Move { destination, source },
-            (Self::Call(CallOperation::Site(site)), Some(Effect::Alias(source))) => Self::Move {
-                destination: site.result,
-                source,
-            },
             (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
                 edge.trips = Some(count);
                 Self::CountedLoop(edge)

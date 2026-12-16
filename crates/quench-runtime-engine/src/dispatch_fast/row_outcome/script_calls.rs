@@ -18,8 +18,8 @@ use quench_facts::call_facts::ArgFactBits;
 /// # Safety
 /// `cx` is the running lane's context and `ip` a record of its view, with `r` the registers `i` belongs to.
 unsafe fn note_call_arguments(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
-    let words: Vec<u64> = unsafe { call_window_in_lane(r, i) }.iter().map(|value| value.to_bits()).collect();
-    let seen = ArgFactBits::of_words(&words);
+    let window = unsafe { call_window_in_lane(r, i) };
+    let seen = ArgFactBits::of_words(window.iter().map(|value| value.to_bits()));
     let pc = unsafe { record_pc(cx, ip) } as u32;
     let function = crate::dispatch_fast::running_function_in_lane(cx);
     // SAFETY: the context's VM is the running lane's; the retirement reads only the lane's linked calls.

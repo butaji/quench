@@ -71,9 +71,13 @@ impl LaneStack {
             .for_each(|linked| linked.set((0, Value::UNDEFINED)));
     }
 
+    /// Sets condition `bit` of the lane's admission. A condition that starts to hold retires every link, which
+    /// compares its callee alone; one that stops holding retires nothing, as no target resolves while it holds.
     #[inline(always)]
     pub fn set_condition(&mut self, bit: u64, holds: bool) {
-        if (self.refused & bit != 0) != holds {
+        let starts = holds && self.refused & bit == 0;
+        let ends_diagnosed = !holds && bit == Admission::DIAGNOSED && self.refused & bit != 0;
+        if starts || ends_diagnosed {
             self.clear_script_targets();
         }
         self.refused = self.refused & !bit | if holds { bit } else { 0 };
