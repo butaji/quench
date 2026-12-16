@@ -23,18 +23,20 @@ impl Calls {
         Update::prove(stage, program, body, &quiet, &self.proofs).filter(|u| u.element.is_some() || u.fields.single().is_none())
     }
 
-    pub(in crate::staged) fn post(&self, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+    pub(in crate::staged) fn post(&self, stage: &mut Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, context: DecodeContext<'_>, id: u32) -> Option<Post> {
         let update = self.updates[id as usize].as_ref()?;
         let call = Invocation::of(code[pc], context)?;
         let origin = Origin::bind(stage, code, rows, leaders, pc, call)?;
         if origin.site != update.site { return None }
         let receiver = origin.receiver;
+        let producer = origin.producer;
+        stage.watch(super::super::readers::Location::InitialFields(producer));
         let indexed = match update.element {
             Some(element) => Some(self.indexed(stage, origin, element)?),
             None => None,
         };
-        Some(Post { receiver, pc, id, indexed })
+        Some(Post { receiver, producer, pc, id, indexed })
     }
 
     fn indexed(&self, stage: &Abstract, origin: Origin, element: Element) -> Option<Indexed> {
@@ -51,6 +53,7 @@ impl Calls {
 
 pub(in crate::staged) struct Post {
     receiver: Register,
+    producer: u32,
     pc: usize,
     id: u32,
     indexed: Option<Indexed>,
@@ -66,7 +69,8 @@ impl Post {
             return (dst != self.receiver).then_some(self)
         }
         let update = calls.updates[self.id as usize].as_ref()?;
-        update.advance(stage, self.pc, self.receiver, ins, row, frame)?;
+        let initial = calls.fresh[self.producer as usize].as_ref();
+        update.advance(stage, self.pc, self.receiver, ins, row, frame, initial)?;
         Some(self)
     }
 }
@@ -74,9 +78,9 @@ impl Post {
 impl Update {
     #[cold]
     fn advance(&self, stage: &Abstract, pc: usize, receiver: Register, ins: WideInstruction, row: &Snapshot,
-        frame: &mut AbstractFrame) -> Option<()> {
+        frame: &mut AbstractFrame, initial: Option<&super::super::fresh::Fresh>) -> Option<()> {
         if let Some(super::Effect::Field { atom, access: super::Access::Read(..), .. }) = row.effect {
-            if let Some(value) = self.fields.get(atom)
+            if let Some(value) = self.field(stage, atom, initial)
                 && let Some(dst) = Store::returned(pc, self.site, atom, receiver, value).matches(stage, ins, row) {
                 frame.slots[dst.index()] = value;
                 frame.present = None;

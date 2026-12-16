@@ -696,6 +696,15 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
 }
 
 #[test]
+fn private_method_preserves_only_untouched_initial_fields() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_untouched.lua");
+    let changed = src.replace("first_idx = 1", "first_idx = 6");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.first_idx", "v.missing"), true);
+    check_increment_source(src.replace("self.last_idx = self.last_idx + 1", "self.first_idx = 6"), false);
+}
+
+#[test]
 fn independent_callee_lookup_preserves_the_indexed_read() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.lua");
     check_push(src, true);
