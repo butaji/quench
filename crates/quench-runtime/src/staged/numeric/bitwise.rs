@@ -7,14 +7,22 @@ use super::*;
 /// Residual form of a proved int32 AND. Share the bitwise word and result rules.
 #[inline(always)]
 pub(super) fn masked<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S, frame: &mut F, destination: Register, source: Register, mask: i32,
+    stage: &mut S, frame: &mut F, destination: Register, source: Register, ceiling: Option<Register>, mask: i32,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let Some(value) = int32_word(stage, frame, Operand::register(source), miss) else {
         return Step::Unresolved;
     };
+    let value = if let Some(reg) = ceiling {
+        let Some(limit) = int32_word(stage, frame, Operand::register(reg), miss) else {
+            return Step::Unresolved;
+        };
+        super::super::math::int_extreme(stage, false, value.word(), limit.word())
+    } else {
+        value.word()
+    };
     let bits = Int32::constant(stage, mask);
-    let result = stage.int_bitwise(NumberBitwise::And, value.word(), bits.word());
+    let result = stage.int_bitwise(NumberBitwise::And, value, bits.word());
     define_int(stage, frame, destination, result)
 }
 

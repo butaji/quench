@@ -120,6 +120,30 @@ def verify_xor_remainders(q, work, images):
                 checked([image, *args], result)
 
 
+def verify_guard_bounds(q, work, images):
+    """Cross the inclusive loop bound and strict guard in both orders."""
+    for n, low, high, seed in ((7, 0, 1, -17), (8, 3, 4, 7), (9, 9, 10, -17),
+                               (10, 11, 12, 0), (11, 7, 8, 29), (16, 15, 16, 0)):
+        directory = work / f"guard-{n}"
+        directory.mkdir()
+        for lang in images:
+            name = f"guard.{lang}"
+            source = (FIXTURES / name).read_text()
+            text = source.replace("2000000", str(n)).replace("999998", str(low)).replace("1000003", str(high))
+            text = text.replace("total = 0", f"total = {seed}").replace("total=0", f"total={seed}")
+            (directory / name).write_text(text)
+            image = directory / f"guard-{lang}"
+            seconds, reason = build(q, "guard", lang, image, directory)
+            if seconds is None:
+                raise RuntimeError((image, reason))
+            for args, threshold in (((), high), (("run",), high), (("run", "alt"), low)):
+                total = seed
+                for i in range(1, n + 1 if args else 1):
+                    if i < threshold:
+                        total ^= i
+                checked([image, *args], f"{total}\n")
+
+
 def verify(q, stem, images, work, full, modes):
     cpp = work / f"{stem}-short"
     if not full:
@@ -150,6 +174,8 @@ def verify(q, stem, images, work, full, modes):
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
     if stem == "xor":
         verify_xor_remainders(q, work, images)
+    if stem == "guard":
+        verify_guard_bounds(q, work, images)
     return failures
 
 

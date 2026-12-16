@@ -105,7 +105,7 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime, &mut inputs);
     }
-    let layout = cli_layout::link("quench", inputs);
+    let layout = cli_layout::link::<false>("quench", inputs);
     if layout.driver().is_some() {
         align_code_to_huge_pages();
     }
