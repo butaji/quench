@@ -139,6 +139,15 @@ impl<B: Block> Lazy<B> {
     }
 }
 
+impl<B: Block<Error = Infallible>> Lazy<B> {
+    /// The ready block of an infallible block, materialized on first use.
+    #[inline]
+    pub fn get(&self, ctx: B::Ctx<'_>) -> &B::Ready {
+        let Ok(ready) = self.demand(ctx);
+        ready
+    }
+}
+
 impl<B: Block> Default for Lazy<B>
 where
     B::Source: Default,
@@ -187,6 +196,53 @@ impl<T: Default> Block for Fresh<T> {
 
     fn materialize((): &(), (): ()) -> Result<T, Self::Error> {
         Ok(T::default())
+    }
+}
+
+/// The block its source function builds: `static X: SharedLazy<Compute<T>> = SharedLazy::computed(build)`.
+pub struct Compute<T>(std::marker::PhantomData<T>);
+
+impl<T> Block for Compute<T> {
+    type Source = fn() -> T;
+    type Ready = T;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize(build: &fn() -> T, (): ()) -> Result<T, Infallible> {
+        Ok(build())
+    }
+}
+
+/// The block its source function derives from a borrowed context, such as the function or
+/// program that owns the cell: `Lazy::derived(Function::plan)`.
+pub struct Derive<C: ?Sized, T>(std::marker::PhantomData<(fn(&C), T)>);
+
+impl<C: ?Sized + 'static, T> Block for Derive<C, T> {
+    type Source = fn(&C) -> T;
+    type Ready = T;
+    type Ctx<'c> = &'c C;
+    type Error = Infallible;
+
+    fn materialize(derive: &fn(&C) -> T, context: &C) -> Result<T, Infallible> {
+        Ok(derive(context))
+    }
+}
+
+impl<T> Lazy<Compute<T>> {
+    pub const fn computed(build: fn() -> T) -> Self {
+        Self::new(build)
+    }
+}
+
+impl<C: ?Sized + 'static, T> Lazy<Derive<C, T>> {
+    pub const fn derived(derive: fn(&C) -> T) -> Self {
+        Self::new(derive)
+    }
+}
+
+impl<T> SharedLazy<Compute<T>> {
+    pub const fn computed(build: fn() -> T) -> Self {
+        Self::new(build)
     }
 }
 
@@ -287,6 +343,10 @@ mod tests {
         rows.push(1);
         assert_eq!(table.peek(), Some(&vec![1]));
         static SHARED: SharedLazy<Parse> = SharedLazy::new("5");
+        static BUILT: SharedLazy<super::Compute<u32>> = SharedLazy::computed(|| 3);
+        assert_eq!(*BUILT.get(()), 3);
+        let derived = Lazy::<super::Derive<str, usize>>::derived(str::len);
+        assert_eq!(*derived.get("four"), 4);
         assert_eq!(SHARED.demand(()), Ok(&5));
     }
 }
