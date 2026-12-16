@@ -453,7 +453,7 @@ impl Vm {
         let mut prototype = object.proto();
         let mut branded = false;
         while !prototype.is_null() {
-            if prototype == self.proto.temporal_plain_time {
+            if self.is_temporal_prototype(prototype, TemporalPrototype::PlainTime) {
                 branded = true;
                 break;
             }

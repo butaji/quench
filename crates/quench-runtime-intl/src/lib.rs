@@ -67,6 +67,7 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal;
     pub(crate) use crate::temporal::ClockField;
     pub use crate::temporal::TemporalVm;
+    pub(crate) use crate::temporal::TemporalPrototype;
     pub use crate::temporal::native::TemporalDurationNativeVm;
     pub use crate::temporal::now::TemporalNowVm;
     pub use crate::temporal_date;

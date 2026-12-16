@@ -121,7 +121,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (fields, _) = self.zoned_conversion_fields(p, this)?;
-        self.zoned_to_plain_time(fields)
+        self.zoned_to_plain_time(p, fields)
     }
 
     pub(super) fn temporal_zoned_date_time_to_plain_date_time(
@@ -159,9 +159,9 @@ impl Vm {
     }
 
     /// The PlainTime of a ZonedDateTime's local clock.
-    fn zoned_to_plain_time(&mut self, fields: [i32; 9]) -> Result<Value, JsError> {
+    fn zoned_to_plain_time(&mut self, p: &ResidualProgram, fields: [i32; 9]) -> Result<Value, JsError> {
         let [_, _, _, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
-        self.temporal_plain_time_object([
+        self.temporal_plain_time_object(p, [
             hour,
             minute,
             second,

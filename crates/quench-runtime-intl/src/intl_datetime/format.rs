@@ -4,7 +4,7 @@ use super::*;
 impl Vm {
     /// The `Intl.DateTimeFormat` constructor of the current realm, after the intrinsics are set up.
     fn date_time_constructor(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
-        self.ensure_intl_intrinsics(p)?;
+        self.ensure_intl_constructor(p, Native::IntlDateTimeFormat)?;
         self.realm.intrinsics.intl_required(
             self.realm.globals,
             IntlIntrinsic::DateTimeFormatConstructor,

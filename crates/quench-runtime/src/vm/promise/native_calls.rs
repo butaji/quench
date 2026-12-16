@@ -196,7 +196,8 @@ impl Vm {
         );
     }
 
-    pub(in crate::vm) fn active_native_env(&self) -> Option<Value> {
+    /// The environment of the innermost running native, or `None` when that native has none.
+    pub fn active_native_env(&self) -> Option<Value> {
         let callee = self.active_native_callable()?;
         match self.heap.function(callee) {
             Some(record) if !record.env.is_null() => Some(record.env),

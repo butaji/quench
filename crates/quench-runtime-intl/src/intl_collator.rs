@@ -292,7 +292,7 @@ impl Vm {
             return Ok(collation.clone());
         }
         // `localeCompare` runs without observing the global `Intl`: its group may still be lazy.
-        self.ensure_intl_intrinsics(p)?;
+        self.ensure_intl_constructor(p, Native::IntlCollator)?;
         let constructor = self.realm.intrinsics.intl_required(
             self.realm.globals,
             IntlIntrinsic::CollatorConstructor,

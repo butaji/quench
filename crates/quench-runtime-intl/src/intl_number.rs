@@ -194,7 +194,7 @@ impl Vm {
         value: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.ensure_intl_intrinsics(p)?;
+        self.ensure_intl_constructor(p, Native::IntlNumberFormat)?;
         let formatter = if args.is_empty() {
             self.default_number_format(p)?
         } else {

@@ -3,12 +3,18 @@ use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
 
+mod groups;
 mod likely;
 #[quench_macros::test_visible]
 pub(crate) mod locale_object;
 pub(crate) mod tags;
 
+use groups::INTL_GROUPS;
 pub(crate) use locale_object::IntlNamespaceLocaleVm;
+
+/// Where a namespace group keeps its holder and its index (internal keys, not script names).
+pub(crate) const NAMESPACE_GROUP_HOLDER_KEY: &str = "\0quench:namespace-group-holder";
+pub(crate) const NAMESPACE_GROUP_INDEX_KEY: &str = "\0quench:namespace-group-index";
 
 const INTL_LOCALE_SLOT: &str = "\0quench:intl-locale";
 
@@ -55,35 +61,116 @@ const LOCALE_GETTERS: &[(&str, Native)] = &[
 
 #[quench_macros::ext(IntlNamespaceVm)]
 impl Vm {
+    /// The layer's `Intl` initializer. The namespace's own initializer (no environment) builds the
+    /// namespace and binds it; a group's initializer installs that group alone.
     pub(super) fn install_intl_for_realm(
         &mut self,
         program: &ResidualProgram,
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let intl = self.install_intl_intrinsics(program, global, object_prototype)?;
-        self.set_builtin_value_named(global, "Intl", intl)
+        let Some(env) = self.active_native_env() else {
+            let intl = self.build_intl_namespace(program, object_prototype)?;
+            return self.set_builtin_value_named(global, "Intl", intl);
+        };
+        let (intl, index) = self.namespace_group_of_env(program, env)?;
+        let (_, _, install) = INTL_GROUPS[index];
+        install(self, program, intl, global, object_prototype)
     }
 
-    /// Makes `global`'s Intl namespace and the constructor intrinsics its natives build from,
-    /// without binding `Intl` on the global.
-    fn install_intl_intrinsics(
+    /// The Intl namespace with its eager members and one lazy group per constructor, not bound to
+    /// `Intl` on the global.
+    fn build_intl_namespace(
         &mut self,
         program: &ResidualProgram,
-        global: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
+        let global = self.realm.globals;
         let intl = self.allocate_object(Self::empty_object(object_prototype));
-        self.install_intl_namespace_for_realm(program, intl, global, object_prototype)?;
-        self.install_number_format_for_realm(intl, global, object_prototype)?;
-        self.install_intl_collator_for_realm(program, intl, global, object_prototype)?;
-        self.install_intl_plural_rules_for_realm(intl, global, object_prototype)?;
-        self.install_intl_date_time_format_for_realm(intl, global, object_prototype)?;
-        self.install_intl_display_names_for_realm(program, intl, global, object_prototype)?;
-        self.install_intl_duration_format_for_realm(intl, global, object_prototype)?;
-        self.install_intl_list_format_for_realm(intl, global, object_prototype)?;
-        self.install_intl_segmenter_for_realm(intl, global, object_prototype)?;
+        let get_canonical_locales =
+            self.native_in(Native::IntlGetCanonicalLocales, global, Some(global));
+        self.install_builtin_static_function(intl, "getCanonicalLocales", get_canonical_locales)?;
+        let supported_values =
+            self.native_in(Native::IntlSupportedValuesOf, global, Some(global));
+        self.install_builtin_static_function(intl, "supportedValuesOf", supported_values)?;
+        self.install_builtin_to_string_tag(intl, "Intl")?;
+        for (index, &(name, _, _)) in INTL_GROUPS.iter().enumerate() {
+            self.define_namespace_group(program, intl, Native::IntlInitialize, index, &[name])?;
+        }
         Ok(intl)
+    }
+
+    /// Defines `names` on `holder` as lazy group `index` of a namespace. The group's initializer is
+    /// the namespace's `initialize` native, run with an environment that names the holder and the
+    /// group, so it installs that group alone.
+    pub(crate) fn define_namespace_group(
+        &mut self,
+        program: &ResidualProgram,
+        holder: Value,
+        initialize: Native,
+        index: usize,
+        names: &[&str],
+    ) -> Result<(), JsError> {
+        let env = self.namespace_group_env(holder, index)?;
+        let initializer = self.native_in(initialize, env, Some(self.realm.globals));
+        let members = names.iter().map(|name| (*name, false)).collect::<Vec<_>>();
+        self.define_lazy_members(program, holder, &members, initializer)
+    }
+
+    fn namespace_group_env(&mut self, holder: Value, index: usize) -> Result<Value, JsError> {
+        let env = self.allocate_object(Self::empty_object(Value::NULL));
+        self.set_builtin_value_named(env, NAMESPACE_GROUP_HOLDER_KEY, holder)?;
+        self.set_builtin_value_named(env, NAMESPACE_GROUP_INDEX_KEY, Value::number(index as f64))?;
+        Ok(env)
+    }
+
+    /// The holder and group index a group initializer's environment names.
+    pub(crate) fn namespace_group_of_env(
+        &mut self,
+        program: &ResidualProgram,
+        env: Value,
+    ) -> Result<(Value, usize), JsError> {
+        let holder_atom = self.intern_atom(NAMESPACE_GROUP_HOLDER_KEY);
+        let index_atom = self.intern_atom(NAMESPACE_GROUP_INDEX_KEY);
+        let holder = self
+            .own_property(env, holder_atom)
+            .ok_or_else(|| JsError("namespace group without its holder".into()))?;
+        let index = self
+            .own_property(env, index_atom)
+            .ok_or_else(|| JsError("namespace group without its index".into()))?;
+        let index = self.to_number(program, index)?;
+        Ok((holder, index as usize))
+    }
+
+    /// Makes the member `member` of the realm's namespace `namespace` built, unless `built` holds.
+    /// The namespace the realm's global binds builds it; once script no longer reaches one,
+    /// `detached` builds a namespace that holds only the group.
+    pub(crate) fn materialize_namespace_member(
+        &mut self,
+        program: &ResidualProgram,
+        namespace: &str,
+        member: &str,
+        built: impl Fn(&Self) -> bool,
+        detached: impl FnOnce(&mut Self) -> Result<Value, JsError>,
+    ) -> Result<(), JsError> {
+        if built(self) {
+            return Ok(());
+        }
+        let global = self.realm.globals;
+        let namespace_atom = self.intern_atom(namespace);
+        let member_key = PropertyKey::string(self.intern_atom(member));
+        self.materialize_lazy_data_property(program, global, PropertyKey::string(namespace_atom))?;
+        if let Some(holder) = self
+            .own_property(global, namespace_atom)
+            .filter(|&value| self.is_object_like(value))
+        {
+            self.materialize_lazy_data_property(program, holder, member_key)?;
+        }
+        if !built(self) {
+            let holder = detached(self)?;
+            self.materialize_lazy_data_property(program, holder, member_key)?;
+        }
+        Ok(())
     }
 
     fn install_number_format_for_realm(
@@ -167,69 +254,46 @@ impl Vm {
         Ok(())
     }
 
-    /// Makes the current realm's Intl intrinsics exist before a `toLocaleString` native builds
-    /// from them, since such a native runs without observing the global `Intl`. The Intl group
-    /// materializes while its global property is still pending. When script has removed or
-    /// replaced that property first, the group is unreachable, so the intrinsics are built
-    /// without binding `Intl`.
-    pub(super) fn ensure_intl_intrinsics(
+    /// Builds `constructor`'s lazy group of the current realm's Intl when it is not built yet, before
+    /// a native that runs without observing the global `Intl` reads its intrinsics.
+    pub(super) fn ensure_intl_constructor(
         &mut self,
         program: &ResidualProgram,
+        constructor: Native,
     ) -> Result<(), JsError> {
-        let global = self.realm.globals;
-        if self
-            .realm
-            .intrinsics
-            .intl(global, IntlIntrinsic::NumberFormatConstructor)
-            .is_some()
-        {
-            return Ok(());
-        }
-        let atom = self.intern_atom("Intl");
-        self.materialize_lazy_data_property(program, global, PropertyKey::string(atom))?;
-        if self
-            .realm
-            .intrinsics
-            .intl(global, IntlIntrinsic::NumberFormatConstructor)
-            .is_some()
-        {
-            return Ok(());
-        }
-        let object_prototype = self.proto.object;
-        self.install_intl_intrinsics(program, global, object_prototype)
-            .map(|_| ())
+        let Some(&(name, _, _)) = INTL_GROUPS.iter().find(|group| group.1 == constructor) else {
+            return Err(JsError("invalid Intl constructor".into()));
+        };
+        self.materialize_namespace_member(
+            program,
+            "Intl",
+            name,
+            |vm| vm.intl_constructor_built(constructor),
+            |vm| {
+                let object_prototype = vm.proto.object;
+                vm.build_intl_namespace(program, object_prototype)
+            },
+        )
     }
 
-    /// `ensure_intl_intrinsics` for `realm`'s group, run with `realm` as the active realm, so a
+    /// Whether `constructor`'s group has built its prototype in the current realm.
+    fn intl_constructor_built(&self, constructor: Native) -> bool {
+        Self::intl_constructor_prototype(constructor)
+            .is_some_and(|slot| self.realm.intrinsics.intl(self.realm.globals, slot).is_some())
+    }
+
+    /// `ensure_intl_constructor` for `realm`'s group, run with `realm` as the active realm, so a
     /// lazy group materializes in the realm that owns it.
-    pub(super) fn ensure_realm_intl_intrinsics(
+    pub(super) fn ensure_realm_intl_constructor(
         &mut self,
         program: &ResidualProgram,
         realm: Value,
+        constructor: Native,
     ) -> Result<(), JsError> {
         let previous = self.switch_realm_global(realm);
-        let result = self.ensure_intl_intrinsics(program);
+        let result = self.ensure_intl_constructor(program, constructor);
         self.switch_realm_global(previous);
         result
-    }
-
-    pub(super) fn install_intl_namespace_for_realm(
-        &mut self,
-        _program: &ResidualProgram,
-        intl: Value,
-        global: Value,
-        object_prototype: Value,
-    ) -> Result<(), JsError> {
-        let get_canonical_locales =
-            self.native_in(Native::IntlGetCanonicalLocales, global, Some(global));
-        self.install_builtin_static_function(intl, "getCanonicalLocales", get_canonical_locales)?;
-
-        let supported_values =
-            self.native_in(Native::IntlSupportedValuesOf, global, Some(global));
-        self.install_builtin_static_function(intl, "supportedValuesOf", supported_values)?;
-        self.install_builtin_to_string_tag(intl, "Intl")?;
-        self.install_intl_relative_time_format_for_realm(intl, global, object_prototype)?;
-        self.install_intl_locale_for_realm(intl, global, object_prototype)
     }
 
     fn install_intl_locale_for_realm(
@@ -299,7 +363,7 @@ impl Vm {
         // The realm's Intl group may still be lazy, in which case its prototypes do not exist
         // yet: build them in that realm before reading the table, since the table has no entry
         // for it until then.
-        self.ensure_realm_intl_intrinsics(p, realm)?;
+        self.ensure_realm_intl_constructor(p, realm, constructor)?;
         let fallback = self.realm_object_prototype(realm);
         let prototype_slot = Self::intl_constructor_prototype(constructor)
             .ok_or_else(|| JsError("invalid Intl constructor prototype request".into()))?;
