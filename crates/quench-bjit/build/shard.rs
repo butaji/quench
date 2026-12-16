@@ -189,18 +189,32 @@ pub(super) fn shard_job(
     }
 }
 
+/// Shared sources keep their Cargo test gates in standalone rustc invocations.
+pub(super) const TEST_GATES: [&str; 4] = [
+    "--check-cfg",
+    "cfg(test)",
+    "--check-cfg",
+    r#"cfg(feature, values("test-support"))"#,
+];
+
 /// The command a shard's rustc runs under: at the lowest CPU priority where `nice` is on the path (Unix), so the
 /// runtime crates, which compile beside the stencils and are the build's critical path, take the cores first and the
 /// shards fill the cores they leave idle.
 pub(super) fn shard_command() -> Command {
     let nice = Path::new("/usr/bin/nice");
-    if cfg!(unix) && nice.is_file() {
+    let mut command = if cfg!(unix) && nice.is_file() {
         let mut command = Command::new(nice);
         command.arg("-n19").arg(rustc());
         command
     } else {
         Command::new(rustc())
-    }
+    };
+    // Each generated shard uses only a slice of the shared runtime modules.
+    // These diagnostics neither enable a cfg nor change the object key.
+    command
+        .args(TEST_GATES)
+        .args(["--check-cfg", "cfg(quench_unoptimized)", "-Adead_code"]);
+    command
 }
 
 #[test]

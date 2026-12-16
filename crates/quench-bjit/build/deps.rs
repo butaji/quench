@@ -122,7 +122,7 @@ fn library_command(
         .args(rlib_flags(flags))
         .args(["--edition", edition(&manifest_text), "--crate-type", "rlib"])
         .args(["--crate-name", name])
-        .args(["--check-cfg", "cfg(test)", "--check-cfg", "cfg(feature, values(\"test-support\"))"])
+        .args(TEST_GATES)
         .args(linked.iter().flat_map(|(dep, path)| {
             ["--extern".to_string(), format!("{dep}={}", path.display())]
         }))
