@@ -225,7 +225,7 @@ impl Calls {
         }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => known.join_round(stage, &frame, true),
+            Some(known) => known.join_round(stage, &frame, true, None),
             slot => {
                 *slot = Some(frame);
                 true
