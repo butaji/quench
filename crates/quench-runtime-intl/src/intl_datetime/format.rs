@@ -27,7 +27,7 @@ impl Vm {
             .and_then(|value| self.string_value(value))
             .unwrap_or(locale);
         let locale = self.allocate_string(locale.into());
-        self.set_hidden_value(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale)?;
+        self.set_hidden_value(formatter, HiddenSlot::DateTimeFormatOptions, locale)?;
         self.store_formatter_flags(formatter, options)?;
         Ok(formatter)
     }
@@ -39,10 +39,10 @@ impl Vm {
         options: (bool, bool, Value),
     ) -> Result<(), JsError> {
         let date = if options.0 { Value::TRUE } else { Value::FALSE };
-        self.set_hidden_value(formatter, DATE_TIME_FORMAT_DATE_SLOT, date)?;
+        self.set_hidden_value(formatter, HiddenSlot::DateTimeFormatDate, date)?;
         let time = if options.1 { Value::TRUE } else { Value::FALSE };
-        self.set_hidden_value(formatter, DATE_TIME_FORMAT_TIME_SLOT, time)?;
-        self.set_hidden_value(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT, options.2)
+        self.set_hidden_value(formatter, HiddenSlot::DateTimeFormatTime, time)?;
+        self.set_hidden_value(formatter, HiddenSlot::DateTimeFormatResolved, options.2)
     }
 
     pub(super) fn date_time_format_to_parts(
@@ -113,13 +113,13 @@ impl Vm {
         if self.date_time_locale(this).is_none() {
             return Err(self.type_error(p, "incompatible DateTimeFormat receiver".into()));
         }
-        if let Some(bound) = self.date_time_slot(this, DATE_TIME_FORMAT_BOUND_SLOT) {
+        if let Some(bound) = self.date_time_slot(this, HiddenSlot::DateTimeFormatBound) {
             return Ok(bound);
         }
         let function = self.native_in(Native::IntlDateTimeFormatFormat, Value::NULL, Some(self.realm.globals));
         let bound = self.bind_function(p, function, &[this])?;
         self.override_builtin_function_name(bound, "")?;
-        self.set_hidden_value(this, DATE_TIME_FORMAT_BOUND_SLOT, bound)?;
+        self.set_hidden_value(this, HiddenSlot::DateTimeFormatBound, bound)?;
         Ok(bound)
     }
 
@@ -176,10 +176,10 @@ impl Vm {
 
     fn copy_formatter_slots(&mut self, receiver: Value, formatter: Value) -> Result<(), JsError> {
         for slot in [
-            DATE_TIME_FORMAT_OPTIONS_SLOT,
-            DATE_TIME_FORMAT_DATE_SLOT,
-            DATE_TIME_FORMAT_TIME_SLOT,
-            DATE_TIME_FORMAT_RESOLVED_SLOT,
+            HiddenSlot::DateTimeFormatOptions,
+            HiddenSlot::DateTimeFormatDate,
+            HiddenSlot::DateTimeFormatTime,
+            HiddenSlot::DateTimeFormatResolved,
         ] {
             if let Some(value) = self.date_time_slot(formatter, slot) {
                 self.set_hidden_value(receiver, slot, value)?;

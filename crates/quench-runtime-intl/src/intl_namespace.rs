@@ -12,11 +12,7 @@ pub(crate) mod tags;
 use groups::INTL_GROUPS;
 pub(crate) use locale_object::IntlNamespaceLocaleVm;
 
-/// Where a namespace group keeps its holder and its index (internal keys, not script names).
-pub(crate) const NAMESPACE_GROUP_HOLDER_KEY: &str = "\0quench:namespace-group-holder";
-pub(crate) const NAMESPACE_GROUP_INDEX_KEY: &str = "\0quench:namespace-group-index";
 
-const INTL_LOCALE_SLOT: &str = "\0quench:intl-locale";
 
 /// One value of a `plain_object_from_rows` row.
 pub(crate) enum OptionValue {
@@ -119,8 +115,8 @@ impl Vm {
 
     fn namespace_group_env(&mut self, holder: Value, index: usize) -> Result<Value, JsError> {
         let env = self.allocate_object(Self::empty_object(Value::NULL));
-        self.set_builtin_value_named(env, NAMESPACE_GROUP_HOLDER_KEY, holder)?;
-        self.set_builtin_value_named(env, NAMESPACE_GROUP_INDEX_KEY, Value::number(index as f64))?;
+        self.set_hidden_value(env, HiddenSlot::NamespaceGroupHolder, holder)?;
+        self.set_hidden_value(env, HiddenSlot::NamespaceGroupIndex, Value::number(index as f64))?;
         Ok(env)
     }
 
@@ -130,13 +126,11 @@ impl Vm {
         program: &ResidualProgram,
         env: Value,
     ) -> Result<(Value, usize), JsError> {
-        let holder_atom = self.intern_atom(NAMESPACE_GROUP_HOLDER_KEY);
-        let index_atom = self.intern_atom(NAMESPACE_GROUP_INDEX_KEY);
         let holder = self
-            .own_property(env, holder_atom)
+            .hidden_value(env, HiddenSlot::NamespaceGroupHolder)
             .ok_or_else(|| JsError("namespace group without its holder".into()))?;
         let index = self
-            .own_property(env, index_atom)
+            .hidden_value(env, HiddenSlot::NamespaceGroupIndex)
             .ok_or_else(|| JsError("namespace group without its index".into()))?;
         let index = self.to_number(program, index)?;
         Ok((holder, index as usize))
@@ -456,7 +450,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        kind: (&str, &str),
+        kind: (HiddenSlot, &str),
         f: impl FnOnce(&mut Self, String) -> Result<T, JsError>,
     ) -> Result<T, JsError> {
         let locale = intl_slot_string(self, p, this, kind.0, kind.1)?;

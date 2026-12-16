@@ -15,9 +15,6 @@ option_enum! {
     }
 }
 
-const SEGMENTER_LOCALE_SLOT: &str = "\0quench:intl-segmenter-locale";
-const SEGMENTER_GRANULARITY_SLOT: &str = "\0quench:intl-segmenter-granularity";
-const SEGMENTS_DATA_SLOT: &str = "\0quench:intl-segments-data";
 
 #[quench_macros::ext(IntlSegmenterVm)]
 impl Vm {
@@ -101,8 +98,8 @@ impl Vm {
             let granularity = vm.segmenter_granularity(p, args.get(1).copied())?;
 
             let segmenter = vm.allocate_object(Self::empty_object(prototype));
-            vm.set_hidden_string(segmenter, SEGMENTER_LOCALE_SLOT, &locale)?;
-            vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, granularity.name())?;
+            vm.set_hidden_string(segmenter, HiddenSlot::SegmenterLocale, &locale)?;
+            vm.set_hidden_string(segmenter, HiddenSlot::SegmenterGranularity, granularity.name())?;
             Ok(segmenter)
         })
     }
@@ -150,10 +147,10 @@ impl Vm {
         this: Value,
     ) -> Result<(String, SegmenterGranularity), JsError> {
         let locale = self
-            .hidden_string(this, SEGMENTER_LOCALE_SLOT)
+            .hidden_string(this, HiddenSlot::SegmenterLocale)
             .ok_or_else(|| self.type_error(p, "incompatible Segmenter receiver".into()))?;
         let granularity = self
-            .hidden_string(this, SEGMENTER_GRANULARITY_SLOT)
+            .hidden_string(this, HiddenSlot::SegmenterGranularity)
             .and_then(|text| SegmenterGranularity::from_spelling(&text))
             .unwrap_or(SegmenterGranularity::Grapheme);
         Ok((locale, granularity))
@@ -181,7 +178,7 @@ impl Vm {
             )?;
             let object = vm.allocate_object(Self::empty_object(prototype));
             let data = vm.new_array(vec![segmenter, input, boundaries]);
-            vm.set_hidden_value(object, SEGMENTS_DATA_SLOT, data)?;
+            vm.set_hidden_value(object, HiddenSlot::SegmentsData, data)?;
             Ok(object)
         })
     }
@@ -229,7 +226,7 @@ impl Vm {
     }
 
     fn segments_data(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
-        self.hidden_value(this, SEGMENTS_DATA_SLOT)
+        self.hidden_value(this, HiddenSlot::SegmentsData)
             .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))
     }
 
@@ -282,7 +279,7 @@ impl Vm {
             return Ok(None);
         };
         let word = self
-            .hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT)
+            .hidden_string(segmenter, HiddenSlot::SegmenterGranularity)
             .as_deref()
             == Some("word");
         let word_like = text.host_string().chars().any(char::is_alphanumeric);

@@ -99,7 +99,7 @@ impl Vm {
         if temporal_defaults {
             self.set_hidden_value(
                 resolved,
-                DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT,
+                HiddenSlot::DateTimeFormatTemporalDefaults,
                 Value::TRUE,
             )?;
         }

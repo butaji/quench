@@ -161,7 +161,7 @@ fn exponent_text(text: String, exponent: i32, locale: &str) -> String {
 }
 
 /// The hidden option slot `key` of `object`, or `default` where the slot holds none.
-fn hidden_option_or<T: OptionEnum>(vm: &Vm, object: Value, key: &str, default: T) -> T {
+fn hidden_option_or<T: OptionEnum>(vm: &Vm, object: Value, key: HiddenSlot, default: T) -> T {
     hidden_option(vm, object, key).unwrap_or(default)
 }
 
@@ -174,10 +174,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
-            let Some(locale) = vm.hidden_string(this, NUMBER_FORMAT_LOCALE_SLOT) else {
+            let Some(locale) = vm.hidden_string(this, HiddenSlot::NumberFormatLocale) else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
-            let Some(style) = hidden_option::<NumberStyle>(vm, this, NUMBER_FORMAT_STYLE_SLOT)
+            let Some(style) = hidden_option::<NumberStyle>(vm, this, HiddenSlot::NumberFormatStyle)
             else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
@@ -205,28 +205,28 @@ impl Vm {
     fn digit_settings(&self, this: Value) -> DigitSettings {
         DigitSettings {
             minimum_fraction_digits: self
-                .slot_number(this, NUMBER_FORMAT_MIN_FRACTION_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatMinFraction)
                 .unwrap_or_default() as usize,
             maximum_fraction_digits: self
-                .slot_number(this, NUMBER_FORMAT_MAX_FRACTION_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatMaxFraction)
                 .map(|digits| digits as usize),
             rounding_mode: self.rounding_mode_slot(this),
             maximum_significant_digits: self
-                .slot_number(this, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatMaxSignificant)
                 .map(|digits| digits as usize),
             minimum_significant_digits: self
-                .slot_number(this, NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatMinSignificant)
                 .map(|digits| digits as usize),
             rounding_increment: self
-                .slot_number(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatRoundingIncrement)
                 .unwrap_or(1.0) as usize,
             minimum_integer_digits: self
-                .slot_number(this, NUMBER_FORMAT_MIN_INTEGER_SLOT)
+                .slot_number(this, HiddenSlot::NumberFormatMinInteger)
                 .unwrap_or(1.0) as usize,
             rounding_priority: hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT,
+                HiddenSlot::NumberFormatRoundingPriority,
                 RoundingPriority::Auto,
             ),
         }
@@ -237,20 +237,20 @@ impl Vm {
     fn presentation_settings(&self, this: Value) -> PresentationSettings {
         let (currency, currency_display, currency_sign) = self.currency_settings(this);
         PresentationSettings {
-            notation: hidden_option_or(self, this, NUMBER_FORMAT_NOTATION_SLOT, Notation::Standard),
+            notation: hidden_option_or(self, this, HiddenSlot::NumberFormatNotation, Notation::Standard),
             compact_display: hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_COMPACT_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatCompactDisplay,
                 CompactDisplay::Short,
             ),
-            numbering_system: self.slot_text(this, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT, "latn"),
-            grouping_mode: self.slot_text(this, NUMBER_FORMAT_GROUPING_MODE_SLOT, "auto"),
-            unit: self.hidden_string(this, NUMBER_FORMAT_UNIT_SLOT),
+            numbering_system: self.slot_text(this, HiddenSlot::NumberFormatNumberingSystem, "latn"),
+            grouping_mode: self.slot_text(this, HiddenSlot::NumberFormatGroupingMode, "auto"),
+            unit: self.hidden_string(this, HiddenSlot::NumberFormatUnit),
             unit_display: hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_UNIT_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatUnitDisplay,
                 UnitDisplay::Short,
             ),
             currency,
@@ -259,7 +259,7 @@ impl Vm {
             sign_display: hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_SIGN_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatSignDisplay,
                 SignDisplay::Auto,
             ),
         }
@@ -268,36 +268,36 @@ impl Vm {
     /// The currency, its display and its sign, as the hidden slots hold them; an empty currency is none.
     fn currency_settings(&self, this: Value) -> (Option<String>, CurrencyDisplay, CurrencySign) {
         (
-            self.hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
+            self.hidden_string(this, HiddenSlot::NumberFormatCurrency)
                 .filter(|currency| !currency.is_empty()),
             hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatCurrencyDisplay,
                 CurrencyDisplay::Symbol,
             ),
             hidden_option_or(
                 self,
                 this,
-                NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
+                HiddenSlot::NumberFormatCurrencySign,
                 CurrencySign::Standard,
             ),
         )
     }
 
     /// The string a hidden slot holds, or `fallback` when the slot is missing.
-    fn slot_text(&self, this: Value, slot: &str, fallback: &str) -> String {
+    fn slot_text(&self, this: Value, slot: HiddenSlot, fallback: &str) -> String {
         self.hidden_string(this, slot)
             .unwrap_or_else(|| fallback.into())
     }
 
     /// The rounding mode the formatter stored, `HalfExpand` when the slot is missing.
     fn rounding_mode_slot(&self, this: Value) -> RoundingMode {
-        hidden_option_or(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT, RoundingMode::HalfExpand)
+        hidden_option_or(self, this, HiddenSlot::NumberFormatRoundingMode, RoundingMode::HalfExpand)
     }
 
     /// The number a hidden slot holds, if it holds one.
-    fn slot_number(&self, this: Value, slot: &str) -> Option<f64> {
+    fn slot_number(&self, this: Value, slot: HiddenSlot) -> Option<f64> {
         self.hidden_value(this, slot).and_then(Value::as_number)
     }
 

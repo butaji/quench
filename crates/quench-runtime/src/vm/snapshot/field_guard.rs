@@ -20,6 +20,7 @@ macro_rules! vm_field_guard {
                 #[cfg(feature = "native-execution")]
                 program_resolver: _,
                 intrinsics: _,
+                hidden_atoms: _,
                 default_collation: _,
                 // Each process draws its own sequence (`clock::random_seed`).
                 random_state: _,
