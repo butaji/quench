@@ -9,7 +9,7 @@ use quench_stencil_key::tokens;
 #[path = "leaf.rs"]
 mod leaf;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -40,13 +40,13 @@ pub(super) struct Sources {
     proofs: leaf::Proofs,
     root: PathBuf,
     start: std::time::SystemTime,
-    files: BTreeMap<PathBuf, Source>,
+    files: rustc_hash::FxHashMap<PathBuf, Source>,
 }
 
 struct Source {
     raw: [u8; size_of::<u128>()],
     dependency: [u8; size_of::<u128>()],
-    normalized: Vec<u8>,
+    body: Body,
     // Consecutive families share most of their sorted source prefix.
     transition: Option<(Fnv128, Fnv128)>,
 }
@@ -57,7 +57,7 @@ impl Sources {
             proofs: leaf::Proofs::default(),
             root: super::manifest_dir().join("stencils"),
             start: std::time::SystemTime::now(),
-            files: BTreeMap::new(),
+            files: rustc_hash::FxHashMap::default(),
         }
     }
 
@@ -82,7 +82,7 @@ impl Sources {
     }
 
     fn read(&mut self, path: &Path) -> std::io::Result<&mut Source> {
-        use std::collections::btree_map::Entry;
+        use std::collections::hash_map::Entry;
         Ok(match self.files.entry(path.to_owned()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -95,7 +95,7 @@ impl Sources {
                         .proofs
                         .dependency(&self.root, path, &bytes, raw.0)
                         .to_le_bytes(),
-                    normalized: normalize(path, bytes),
+                    body: Body::new(path, bytes),
                     transition: None,
                 })
             }
@@ -103,7 +103,7 @@ impl Sources {
     }
 
     pub(super) fn source(&mut self, path: &Path) -> Option<&str> {
-        std::str::from_utf8(&self.read(path).ok()?.normalized).ok()
+        std::str::from_utf8(self.read(path).ok()?.body.get()).ok()
     }
 
     pub(super) fn invalidate(&mut self, output: &Path) {
@@ -115,7 +115,32 @@ impl Sources {
         Some(())
     }
 
-    pub(super) fn add(&mut self, inputs: &mut Inputs, path: &Path) {
+    /// Specialize the ordered source fold once per family. The proof binds
+    /// raw bytes, paths and the normalization rule. On a miss the normalized
+    /// fingerprint still ignores comments and matches existing shard stamps.
+    pub(super) fn family<'a>(
+        &mut self,
+        paths: impl Iterator<Item = &'a PathBuf> + Clone,
+    ) -> Inputs {
+        let mut key = Inputs(Fnv128(quench_stencil_key::TOKEN_RULE));
+        for path in paths.clone() {
+            self.bind(&mut key, path)
+                .unwrap_or_else(|| panic!("read family input {}", path.display()));
+        }
+        let Inputs(Fnv128(key)) = key;
+        let value = self.proofs.lookup(key).unwrap_or_else(|| {
+            let mut inputs = Inputs::new();
+            for path in paths {
+                self.add(&mut inputs, path);
+            }
+            let Inputs(Fnv128(value)) = inputs;
+            value
+        });
+        self.proofs.record(key, value);
+        Inputs(Fnv128(value))
+    }
+
+    fn add(&mut self, inputs: &mut Inputs, path: &Path) {
         let file = self
             .read(path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
@@ -126,7 +151,7 @@ impl Sources {
         {
             inputs.0 = to;
         } else {
-            inputs.0.field(&file.normalized);
+            inputs.0.field(file.body.get());
             file.transition = Some((prefix, inputs.0));
         }
     }
@@ -162,10 +187,27 @@ impl Sources {
     }
 }
 
-fn normalize(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("rs") => tokens(&bytes),
-        _ => bytes,
+enum Body {
+    Rust(Vec<u8>),
+    Ready(Vec<u8>),
+}
+
+impl Body {
+    fn new(path: &Path, bytes: Vec<u8>) -> Self {
+        match path.extension().and_then(|ext| ext.to_str()) {
+            Some("rs") => Self::Rust(bytes),
+            _ => Self::Ready(bytes),
+        }
+    }
+
+    fn get(&mut self) -> &[u8] {
+        if let Self::Rust(bytes) = self {
+            *self = Self::Ready(tokens(bytes));
+        }
+        let Self::Ready(bytes) = self else {
+            unreachable!()
+        };
+        bytes
     }
 }
 

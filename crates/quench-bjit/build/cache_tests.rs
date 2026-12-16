@@ -190,3 +190,42 @@ fn a_closed_leaf_edit_changes_shard_and_library_but_not_discovery() {
     fs::remove_dir(dir.join("stencils")).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn family_proofs_bind_order_paths_and_exact_content() {
+    let dir = std::env::temp_dir().join(format!("quench-family-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let rust = dir.join("row.rs");
+    let link = dir.join("edge.rlib");
+    let other = dir.join("facts.rlib");
+    fs::write(&rust, "fn run() {}").unwrap();
+    for path in [&link, &other] {
+        fs::write(path, [0, 255]).unwrap();
+    }
+    let fold = |paths: [&PathBuf; 2], hit| {
+        let mut files = Sources::load(&dir);
+        let digest = files.family(paths.into_iter());
+        assert_eq!(matches!(files.files[&rust].body, Body::Rust(_)), hit);
+        let mut expected = Inputs::new();
+        for path in paths {
+            let bytes = fs::read(path).unwrap();
+            let body = if path == &rust { tokens(&bytes) } else { bytes };
+            expected.field(path, &body);
+        }
+        assert_eq!(digest.0.0, expected.0.0);
+        files.save(&dir);
+        digest.0.0
+    };
+    let pair = [&rust, &link];
+    let first = fold(pair, false);
+    assert_eq!(first, fold(pair, true));
+    fs::write(&rust, "fn run() {} // moved").unwrap();
+    assert_eq!(first, fold(pair, false));
+    fs::write(&link, [0, 254]).unwrap();
+    assert_ne!(first, fold(pair, false));
+    assert_ne!(first, fold([&rust, &other], false));
+    assert_ne!(first, fold([&other, &rust], false));
+    fs::write(&rust, "fn changed() {}").unwrap();
+    assert_ne!(first, fold([&other, &rust], false));
+    fs::remove_dir_all(dir).unwrap();
+}

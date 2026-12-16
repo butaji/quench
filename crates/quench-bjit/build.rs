@@ -366,11 +366,8 @@ fn family_inputs(
                 .unwrap_or_else(|| sources::watched(manifest_dir()))
         });
         let sources = selection.project(family, all);
-        let mut digest = cache::Inputs::new();
-        for source in sources.into_iter().chain(dependencies) {
-            files.add(&mut digest, source);
-        }
-        inputs.insert(family, digest);
+        let paths = sources.iter().copied().chain(dependencies);
+        inputs.insert(family, files.family(paths));
     }
     watch(&discovered.into_values().flatten().collect());
     inputs

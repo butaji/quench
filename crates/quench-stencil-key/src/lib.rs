@@ -12,6 +12,10 @@ pub use source::{RowSource, tokens};
 #[path = "../../quench-runtime/src/fnv.rs"]
 pub mod fnv;
 
+/// A change to the token projection retires saved family folds.
+pub const TOKEN_RULE: u128 =
+    fnv::fnv128_bytes(fnv::FNV128_OFFSET_BASIS, include_bytes!("source.rs"));
+
 /// Row functions are the global functions that are not Rust-mangled helpers.
 pub fn is_row_name(name: &str) -> bool {
     !name.starts_with("_R")
