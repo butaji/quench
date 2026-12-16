@@ -23,7 +23,6 @@ mod rare;
 mod round;
 mod visit;
 
-use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionReader;
 use crate::vm::activation::GeneratorRecord;
 use super::element_arena::ElementReader;
@@ -43,7 +42,8 @@ use crate::staged::object_encoding::mark_word_if_new;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::ExtrasReader;
-use super::string_parts::StringParts;
+use super::slab::Slab;
+use crate::vm::wtf16::Parts;
 use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -83,15 +83,15 @@ macro_rules! parallel_mark_view {
             environments_runs: EnvironmentReader,
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
-            string_parts: &'heap StringParts,
+            string_parts: &'heap Slab<Parts>,
             /// The rare parts of promises, read by a promise's trace.
             promise_rare: &'heap PromiseRareTable,
             /// The owned scopes of environments (`Heap::environment_scopes`), read by an environment's trace.
-            environment_scopes: &'heap super::slab::Slab<EnvironmentScope>,
+            environment_scopes: &'heap Slab<EnvironmentScope>,
             /// The helper states and generator records iterators name (`IteratorExt`), read by an
             /// iterator's trace.
-            iterator_helpers: &'heap BoxSlab<IteratorHelper>,
-            generators: &'heap BoxSlab<GeneratorRecord>,
+            iterator_helpers: &'heap Slab<Box<IteratorHelper>>,
+            generators: &'heap Slab<Box<GeneratorRecord>>,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,

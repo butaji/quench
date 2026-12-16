@@ -16,7 +16,7 @@ pub(super) enum PrototypeLookupState {
 }
 
 /// The extras of exotic, branded, host and module objects, and of prototypes (their lookup state
-/// and watch), which the object's `ExtrasRecord` names by index (`RareTable`). The watch holds a
+/// and watch), which the object's `ExtrasRecord` names by index (the rare slab). The watch holds a
 /// table's address, so it lives here and not in the relocatable record.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RareExtras {

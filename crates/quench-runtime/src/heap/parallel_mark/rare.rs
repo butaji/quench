@@ -148,11 +148,11 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         &self.elements
     }
 
-    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper> {
+    fn iterator_helpers(&self) -> &Slab<Box<IteratorHelper>> {
         self.iterator_helpers
     }
 
-    fn generators(&self) -> &BoxSlab<GeneratorRecord> {
+    fn generators(&self) -> &Slab<Box<GeneratorRecord>> {
         self.generators
     }
 
@@ -232,7 +232,7 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.small_strings.get(local) }
     }
 
-    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
+    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_ {
         self.string_parts
     }
 

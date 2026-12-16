@@ -1,4 +1,3 @@
-use super::box_slab::BoxSlab;
 use super::*;
 use crate::vm::activation::GeneratorRecord;
 
@@ -207,8 +206,8 @@ impl Heap {
     /// state and suspended generator.
     pub(super) fn iterator_edges(
         iterator: &IteratorRecord,
-        helpers: &BoxSlab<IteratorHelper>,
-        generators: &BoxSlab<GeneratorRecord>,
+        helpers: &Slab<Box<IteratorHelper>>,
+        generators: &Slab<Box<GeneratorRecord>>,
         work: &mut Vec<Value>,
     ) {
         let ext = &iterator.ext;

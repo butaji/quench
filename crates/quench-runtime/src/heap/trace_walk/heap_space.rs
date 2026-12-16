@@ -64,7 +64,7 @@ impl TraceSpace for Heap {
         unsafe { self.small_strings.get_live(local) }
     }
 
-    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
+    fn string_parts(&self) -> impl Deref<Target = Slab<Parts>> + '_ {
         // A mark walk holds no borrow of the parts mutably (a read writes parts out between walks).
         self.string_parts.borrow()
     }
@@ -156,11 +156,11 @@ impl TraceSpace for Heap {
         &self.element_arena
     }
 
-    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper> {
+    fn iterator_helpers(&self) -> &Slab<Box<IteratorHelper>> {
         &self.iterator_helpers
     }
 
-    fn generators(&self) -> &BoxSlab<GeneratorRecord> {
+    fn generators(&self) -> &Slab<Box<GeneratorRecord>> {
         &self.generators
     }
 

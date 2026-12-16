@@ -1,10 +1,10 @@
 //! Record cells of collections, iterators, functions and views.
 
 use super::*;
+use crate::heap::slab::Slab;
 use crate::heap::collection_entries::payload_bytes_of;
 use crate::staged::record_heads::CollectionHead;
 use quench_facts::collection::ArenaEntries;
-use crate::heap::box_slab::BoxSlab;
 use crate::staged::record_heads::{KindWords, USER_FUNCTION_CODE};
 
 /// The `CollectionRecord::tag` of a Map.
@@ -145,7 +145,7 @@ impl IteratorRecord {
     /// A suspended generator's program, which stays alive with it.
     pub(crate) fn program_references(
         &self,
-        generators: &BoxSlab<crate::vm::activation::GeneratorRecord>,
+        generators: &Slab<Box<crate::vm::activation::GeneratorRecord>>,
         mut visit: impl FnMut(ProgramId),
     ) {
         if let Some(continuation) = generators
