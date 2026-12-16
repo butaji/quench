@@ -204,8 +204,8 @@ fn family_proofs_bind_order_paths_and_exact_content() {
     }
     let fold = |paths: [&PathBuf; 2], hit| {
         let mut files = Sources::load(&dir);
-        let mut prefix = files.prefix([paths[0].clone()].into());
-        let digest = files.family(&mut prefix, paths[1..].iter().copied());
+        let prefix = files.prefix([paths[0].clone()].into());
+        let digest = files.family(&prefix, paths[1..].iter().copied());
         assert_eq!(matches!(files.files[&rust].body, Body::Rust(_)), hit);
         let mut expected = Inputs::new();
         for path in paths {
@@ -223,8 +223,8 @@ fn family_proofs_bind_order_paths_and_exact_content() {
     fs::write(&rust, "fn run() {} // moved").unwrap();
     assert_eq!(first, fold(pair, false));
     fs::write(&link, [0, 254]).unwrap();
-    assert_ne!(first, fold(pair, false));
-    assert_ne!(first, fold([&rust, &other], false));
+    assert_ne!(first, fold(pair, true));
+    assert_ne!(first, fold([&rust, &other], true));
     assert_ne!(first, fold([&other, &rust], false));
     fs::write(&rust, "fn changed() {}").unwrap();
     assert_ne!(first, fold([&other, &rust], false));
