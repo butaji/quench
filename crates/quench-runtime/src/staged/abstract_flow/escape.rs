@@ -108,14 +108,29 @@ impl Flow<'_> {
     }
 
     /// Joins what the row at `pc` of `control` throws out of this function: the value a throw raises, or the kinds of
-    /// the value an always-raising row throws (`Effect::Abrupt`), whose word is unknown here.
+    /// the value an always-raising row throws (`Effect::Abrupt`), whose slot `raised_slot` names.
     pub(super) fn escapes(&mut self, block: usize, pc: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
         if let Some(AbstractControl::Raise(register)) = control {
             self.escape(block, frame.slot(register));
         }
         if let Some(Effect::Abrupt(raised)) = frame.effect {
             let kinds = self.raised_kinds(pc, raised);
-            self.escape_kinds(block, Slot::ANY, kinds);
+            let thrown = self.raised_slot(pc, raised);
+            self.escape_kinds(block, thrown, kinds);
+        }
+    }
+
+    /// The value an always-raising row throws: the slot its message register held before the row (`Raised::Value`),
+    /// or the typed text or nil `assert` and `error` raise without one. Unknown only where no snapshot exists.
+    fn raised_slot(&self, pc: usize, raised: Raised) -> Slot {
+        match raised {
+            Raised::Text => Slot::of_type(crate::typed_ir::Type::language(crate::ValueType::String)),
+            Raised::Nil => crate::staged::abstract_objects::undefined(),
+            Raised::Value(register) => self
+                .before
+                .get(pc)
+                .and_then(Option::as_ref)
+                .map_or(Slot::ANY, |row| row.slots[register.index()]),
         }
     }
 
