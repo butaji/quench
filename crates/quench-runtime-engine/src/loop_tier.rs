@@ -44,7 +44,7 @@ impl LoopTier {
         let trip = self.mean_trip().unwrap_or(0);
         if !self.unbounded
             && self.compilations < site.tiers.loops.max_compilations
-            && site.repays_region(region, trip)
+            && site.repays_region(self, region, trip)
         {
             self.unbounded = true;
         }

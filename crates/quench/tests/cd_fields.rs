@@ -732,6 +732,23 @@ fn indexed_write_across_depths() {
 }
 
 #[test]
+fn indexed_write_then_increment_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_advance.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_advance.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_advance.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 162000), ("'run','alt'", 9, 81)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_advance", js, lua, wasm, &cases);
+        let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21")
+            .replace("last_idx: 1", "last_idx: 4").replace("last_idx = 1", "last_idx = 4");
+        let changed = wasm.replace("(i32.const 12) (i32.const 1)", "(i32.const 12) (i32.const 4)")
+            .replace("(i32.load (local.get $v)) (i32.const 4)", "(i32.load (local.get $v)) (i32.const 16)")
+            .replace("(i32.const 7)", "(i32.const 21)");
+        check_reduction(cap, "rekey_advance", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 234)]);
+    });
+}
+
+#[test]
 fn indexed_store_requires_same_key_and_private_lifetime() {
     let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
     let direct = [
@@ -765,6 +782,16 @@ fn sibling_index_requires_a_stable_key_and_receiver() {
     check_index(&key.replace("total +=", "v.last_idx = 2; total +="), false);
     check_index(&key.replace("total +=", "v.storage = {n: 9}; total +="), false);
     check_index(&key.replace("total +=", "let a = v.storage; a[1] = 9; total +="), false);
+}
+
+#[test]
+fn indexed_write_survives_only_an_independent_update() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_advance.js");
+    check_index(src, true);
+    check_index(&src.replace("storage[1]", "storage[v.last_idx]"), false);
+    check_index(&src.replace("storage[1]", "storage[2]"), false);
+    check_index(&src.replace("total +=", "v.storage = {n: 9}; total +="), false);
+    check_index(&src.replace("total +=", "console.log(v); total +="), false);
 }
 
 fn check_index(source: &str, folded: bool) {
