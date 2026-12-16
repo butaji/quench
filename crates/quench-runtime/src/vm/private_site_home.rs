@@ -173,7 +173,7 @@ impl PrivateClasses {
     /// Whether private name `name` belongs to a class evaluated once (`register`): a site's
     /// entry recorded under its class's home (`SiteHome::unique`), or a record's hint made of
     /// one, then answers from the receiver's shape alone.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn unique_name(&self, name: Atom) -> bool {
         self.unique.contains(name.index())
     }
@@ -222,7 +222,7 @@ impl Vm {
     /// The private brand of `atom` at lane site `site` of `function`, whose frame captures
     /// from `environment`: the home the site found last for that environment, inline, else
     /// `site_private_brand_miss`. `None` leaves the access to the general path.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn site_private_brand(
         &mut self,
         p: &ResidualProgram,

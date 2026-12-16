@@ -56,7 +56,7 @@ pub const UNARY_OP_INT64_NOT: u32 = UNARY_OP_SEQUENCE_LENGTH + 1;
 pub const UNARY_OP_EXACT_NEG: u32 = UNARY_OP_INT64_NOT + 1;
 
 /// The element count a `UNARY_ARRAY_PATTERN` operator tests.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn array_pattern_test(operator: u32) -> Option<usize> {
     let offset = operator
         .checked_sub(UNARY_ARRAY_PATTERN)
@@ -65,7 +65,7 @@ pub fn array_pattern_test(operator: u32) -> Option<usize> {
 }
 
 /// The name index and negation a `UNARY_TYPEOF_IS` operator tests.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn typeof_test(operator: u32) -> Option<(usize, bool)> {
     let offset = operator
         .checked_sub(UNARY_TYPEOF_IS)

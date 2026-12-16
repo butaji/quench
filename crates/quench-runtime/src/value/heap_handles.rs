@@ -10,64 +10,64 @@ impl Value {
         Self::from_bits(TAG_HEAP | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_object(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_OBJECT_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_array(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_ARRAY_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_function(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_FUNCTION_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_iterator(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_collection(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS | u64::from(index))
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_string(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_STRING_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_await(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_v128(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_V128_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_wasm_gc(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_promise(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn heap_index(self) -> Option<u32> {
         ((self.0 & TAG_MASK) == TAG_HEAP).then_some((self.0 & PAYLOAD_MASK) as u32)
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn heap_reference(self) -> Option<HeapReference> {
         if self.0 & TAG_MASK != TAG_HEAP {
             return None;
@@ -109,7 +109,7 @@ impl Value {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn legacy_heap_index(self) -> Option<u32> {
         match self.heap_reference()? {
             HeapReference::LegacySlot(index) => Some(index),
@@ -128,72 +128,72 @@ impl Value {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_environment(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_environment_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Environment)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_symbol(index: u32) -> Self {
         Self::from_bits(TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_symbol_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Symbol)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_v128_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::V128)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_wasm_gc_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::WasmGc)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_object_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Object)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_array_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Array)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_iterator_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Iterator)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_collection_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Collection)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn direct_string_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::String)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_await_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Await)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_promise_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Promise)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn direct_function_index(self) -> Option<u32> {
         quench_edge::direct_index(self.0, quench_edge::Family::Function)
     }
@@ -201,7 +201,7 @@ impl Value {
     /// Whether the value names a direct record of an object family: an ordinary object,
     /// array, function, promise, iterator or collection. Every such value is an object; strings
     /// and await states, the other direct families, are not.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_direct_object_family(self) -> bool {
         quench_edge::is_object_family(self.0)
     }

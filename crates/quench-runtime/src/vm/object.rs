@@ -214,19 +214,19 @@ impl FieldCacheSet {
             overflow: None,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn lookup(&self, receiver: ShapeId, holder: Option<ShapeId>) -> Option<FieldCache> {
         self.get(receiver.raw(), holder.map_or(NO_FIELD_HOLDER, ShapeId::raw))
     }
 
     /// The inline entries recorded so far. A walk of `len` entries without a slice bound,
     /// which would add a panic call to every lane read that inlines it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn recorded(&self) -> impl Iterator<Item = &FieldCache> {
         self.entries.iter().take(usize::from(self.len))
     }
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
         if let Some(entries) = &self.overflow {
             return entries.get(receiver, holder);
@@ -266,7 +266,7 @@ impl FieldCacheSet {
 impl Vm {
     /// The own data field of a direct object that the site's primary entry names: the read
     /// `cached_field_hit` answers first, without its other tiers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_own_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -287,7 +287,7 @@ impl Vm {
 
     /// The two reads of a nested lookup, `base.first.second`, through the primary entries of both
     /// sites: `primary_own_field_hit` of each, the tables proved once (`staged::entry::site_chain`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn primary_own_chain_hit(
         &mut self,
         p: &ResidualProgram,

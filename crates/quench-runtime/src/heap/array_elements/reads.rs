@@ -27,7 +27,7 @@ impl ArrayElements {
     }
 
     /// The value at `index`, below the length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn read(&self, arena: &impl RunRead<HeaderView>, index: usize) -> Value {
         let view = self.view(arena);
         debug_assert!(index < view.len());
@@ -46,7 +46,7 @@ impl ArrayElements {
     }
 
     /// The value at `index`, or `None` past the length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn get(&self, arena: &impl RunRead<HeaderView>, index: usize) -> Option<Value> {
         (index < self.len(arena)).then(|| self.read(arena, index))
     }
@@ -85,7 +85,7 @@ impl ArrayElements {
     }
 
     /// The values of a wide backing as a slice; `None` for an encoded one.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn wide_values<'a>(&self, arena: &'a impl RunRead<HeaderView>) -> Option<&'a [Value]> {
         // SAFETY: the first `len` values of a wide backing are initialized.
         (!self.is_encoded(arena))
@@ -94,7 +94,7 @@ impl ArrayElements {
 
     /// The packed words of a narrow backing (`Value::to_narrow`) as a slice; `None` for any
     /// other. A collection's trace reads them word by word (`read` decodes one at a time).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn narrow_words<'a>(&self, arena: &'a impl RunRead<HeaderView>) -> Option<&'a [u32]> {
         // SAFETY: the first `len` words of a narrow backing are initialized.
         self.is_narrow(arena).then(|| unsafe {
@@ -121,7 +121,7 @@ impl ArrayElements {
 
     /// Whether no value is a hole: the exact count of other values (holes included) is zero.
     /// `OTHERS_UNKNOWN` is never zero, so an unknown count answers no.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds_no_hole(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.others_count(arena) == 0
     }

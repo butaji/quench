@@ -6,7 +6,7 @@ use super::*;
 
 impl Vm {
     /// Enters the native call of `callable`, which keeps `receiver` alive, above `frame_depth` frames.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn push_host_frame(
         &mut self,
         callable: Value,
@@ -23,7 +23,7 @@ impl Vm {
     }
 
     /// Leaves the innermost native call: what it kept alive, if one was running.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn pop_host_frame(&mut self) -> Option<Value> {
         self.realm
             .promise
@@ -34,7 +34,7 @@ impl Vm {
 
     /// The count of native calls running.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn host_frame_count(&self) -> usize {
         self.realm.promise.active_native.len()
     }

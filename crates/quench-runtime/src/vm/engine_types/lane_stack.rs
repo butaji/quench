@@ -312,7 +312,7 @@ impl LaneStack {
     }
 
     /// Notes the program the lane now runs (`Vm::activate_program`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn enter_program(&mut self, program: ProgramId) {
         self.admission = Admission(Admission::new(self.generation, program).0 | self.refused);
     }
@@ -327,20 +327,20 @@ impl LaneStack {
 
     /// Every activation, the plain ones counted without making them records: what the
     /// activation limit bounds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn activation_count(&self) -> usize {
         self.frames_below_plain() + self.plain.depth.get()
     }
 
     /// Every activation, records and plain headers alike (`activation_count`): whether any is.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn has_frames(&self) -> bool {
         self.activation_count() != 0
     }
 
     /// The chain of the activation at `depth`, the innermost, moved off the stack to the end
     /// of `record`'s, the suspending frame's (`FrameRecord::with_objects`); usually none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_with_objects(
         &mut self,
         depth: usize,
@@ -372,7 +372,7 @@ impl LaneStack {
 
     /// The iterators the activation at `depth`, the innermost, pushed (its entries, the last),
     /// moved to the end of `open`, the suspending frame's (`FrameRecord::active_iterators`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_iterators(&mut self, depth: usize, open: &mut Vec<crate::vm::ActiveIterator>) {
         if self
             .iterators

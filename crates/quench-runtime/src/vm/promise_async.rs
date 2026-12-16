@@ -353,7 +353,7 @@ impl Vm {
     /// source's record or enqueues its job; the error of a non-promise object source is a Rust
     /// string. So `state` and `source`, which the caller holds, stay live and unmoved without
     /// the push and pop of the roots.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn attach_await(
         &mut self,
         p: &ResidualProgram,
@@ -423,7 +423,7 @@ impl Vm {
     /// await, `resume`: its spent state takes `kind`, as a fresh one would. That reaction was
     /// the state's only one and is running, so nothing else names the state, and an activation
     /// keeps one state for all its awaits. A request's run has no state to re-arm.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn await_again(
         &mut self,
         p: &ResidualProgram,

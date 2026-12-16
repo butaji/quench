@@ -7,19 +7,19 @@ use crate::heap::mutation::Mutation;
 
 impl Heap {
     /// The arena every array's element run lives in: the reads of `ArrayElements` take it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn element_arena(&self) -> &ElementArena {
         &self.element_arena
     }
 
     /// The element arena for a write: `ArrayElements::set` and `remove` take it mutably.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn element_arena_mut(&mut self) -> &mut ElementArena {
         &mut self.element_arena
     }
 
     /// `record_array_mut` for a store of `stored` into the array's elements.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn record_array_store_mut(
         &mut self,
         value: Value,
@@ -32,7 +32,7 @@ impl Heap {
 
     /// `ArrayObject::replace_in_place` of the direct array `value` at `index`, for a value the
     /// write barrier passes unlogged (`unlogged_array_mutation`); `false` otherwise.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn replace_record_element_unlogged(
         &mut self,
         value: Value,
@@ -44,7 +44,7 @@ impl Heap {
     }
 
     /// `array_mut` for a store of `stored` into the array's elements.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn array_store_mut(
         &mut self,
         value: Value,
@@ -79,7 +79,7 @@ impl Heap {
 
     /// The array a direct-array Value names; `None` for any other value, including an array
     /// in a slot.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_array(&self, value: Value) -> Option<&ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records, retired after weak pruning.
@@ -92,7 +92,7 @@ impl Heap {
     /// `Value`. The heap must remain alive, and the reader must finish before any VM safepoint;
     /// it must resolve the record's current backing for each access because array mutation can
     /// replace that backing.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_record_base(&self) -> Option<*const ArrayObject> {
         self.array_records.base_ptr()
     }
@@ -111,7 +111,7 @@ impl Heap {
 
     /// The dense indexed store of any object (`Object::elements`), an array record's tested
     /// first. Returns `None` for inline-element arrays (`payload` is inline values, not a pointer).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn indexed_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
         if let Some(array) = self.record_array(value) {
             return array.elements_if_backed(&self.extras_arena);
@@ -122,7 +122,7 @@ impl Heap {
     }
 
     /// Reads slot `index` from any object's dense indexed store, honoring inline storage and origin.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn indexed_element_at(&self, value: Value, index: usize) -> Option<Value> {
         let (extras, arena) = (&self.extras_arena, &self.element_arena);
         if let Some(array) = self.record_array(value) {
@@ -137,14 +137,14 @@ impl Heap {
     }
 
     /// Present (non-hole) element at `index` in any object's dense indexed store.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn indexed_present_element(&self, value: Value, index: usize) -> Option<Value> {
         self.indexed_element_at(value, index)
             .filter(|value| !value.is_deleted())
     }
 
     /// Dense element slot length of any object's indexed store, safe for inline arrays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn indexed_element_len(&self, value: Value) -> Option<usize> {
         let (extras, arena) = (&self.extras_arena, &self.element_arena);
         if let Some(array) = self.record_array(value) {
@@ -217,7 +217,7 @@ impl Heap {
     /// Appends the Number `value` to the direct array `array` where its backing is or becomes
     /// double (`ArrayElements::push_double`); `false` changes nothing. A Number is no heap
     /// reference, so the store needs no barrier.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push_double_element(&mut self, array: Value, value: Value) -> bool {
         let Some(record_id) = array.direct_array_index() else {
             return false;
@@ -244,7 +244,7 @@ impl Heap {
 
     /// Appends `value` to the direct array `array`'s elements, through the write barrier of that
     /// one store (`record_array_store_mut`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push_array_element(&mut self, array: Value, value: Value) -> Option<()> {
         if self.push_double_element(array, value) {
             return Some(());
@@ -284,7 +284,7 @@ impl Heap {
     }
 
     /// `record_array`, mutably.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn record_array_mut(&mut self, value: Value) -> Option<&mut ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive.

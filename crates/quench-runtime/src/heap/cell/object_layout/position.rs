@@ -7,7 +7,7 @@ impl Object {
     /// The storage start of an object whose values live in the arena behind extras, as a
     /// prototype's do (its `PrototypeLookupState` lives there): the start the extras hold
     /// (`storage_position`). `None` for inline storage or no extras.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn extras_storage_start(&self, records: &impl ExtrasRead) -> Option<usize> {
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return None;
@@ -19,7 +19,7 @@ impl Object {
     /// `plain_storage_start` of an object outside dictionary storage, whose start bits are
     /// then an arena start rather than a dictionary id (`ValueVec::is_dictionary`): the
     /// fast case of a read that also serves dictionaries (`Heap::property_get_shaped`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn plain_shaped_start(&self) -> Option<usize> {
         if self.aux() & crate::value_vec::DICTIONARY_STORAGE != 0 {
             return None;
@@ -27,7 +27,7 @@ impl Object {
         self.plain_storage_start()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn storage_position(&self, records: &impl ExtrasRead) -> u32 {
         match self.extras(records) {
             Some(record) => record.arena_start,
@@ -37,7 +37,7 @@ impl Object {
 
     /// The storage position an object without extras keeps: its payload word, or for an
     /// array, whose word holds its backing, the empty position (`set_storage_position`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn payload_position(&self) -> u32 {
         if self.meta() & OBJECT_ARRAY != 0 {
             EMPTY_POSITION
@@ -65,7 +65,7 @@ impl Object {
     /// Whether an array's property store at `position`, under its current auxiliary word,
     /// holds anything: an array keeps its payload word for its elements, so such a store,
     /// or dictionary storage, lives behind extras.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn array_store_needs_extras(&self, position: u32) -> bool {
         position != EMPTY_POSITION || self.aux() & crate::value_vec::DICTIONARY_STORAGE != 0
     }

@@ -67,7 +67,7 @@ impl JsBigInt {
     }
 
     /// The magnitude's digits, least significant first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn digits(&self) -> &[Digit] {
         let len = self.len as usize;
         // SAFETY: `len` selects the live union field, and spilled storage holds `len` digits.
@@ -114,7 +114,7 @@ impl JsBigInt {
     /// The value `write` leaves in `capacity` zeroed digits, signed `negative`, of which it
     /// returns the normalized length. Up to one digit past the cell's (a carry), the digits
     /// are written on the stack and taken into the cell whole.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn build(negative: bool, capacity: usize, write: impl FnOnce(&mut [Digit]) -> usize) -> Self {
         if capacity > INLINE_DIGITS + 1 {
             return digits::with_scratch(capacity, |out| {

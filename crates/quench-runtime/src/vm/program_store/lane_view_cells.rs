@@ -61,7 +61,7 @@ impl LaneViewTable {
 impl std::ops::Deref for LaneViewTable {
     type Target = [LaneViewCell];
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &[LaneViewCell] {
         match self {
             Self::Boxed(cells) => cells,
@@ -89,7 +89,7 @@ pub(in crate::vm) type LaneViewCell =
     std::cell::OnceCell<std::ptr::NonNull<crate::vm::engine_types::LaneView>>;
 
 /// The view a cell holds, if its function's was derived.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn derived_lane_view(cell: &LaneViewCell) -> Option<&crate::vm::engine_types::LaneView> {
     // SAFETY: a cell points into its table's arena (`LaneViews::store`), which outlives it.
     cell.get().map(|view| unsafe { view.as_ref() })
@@ -153,7 +153,7 @@ impl LaneViews {
 
     /// The table, one cell per function of `residual`. Its address is fixed once made, as
     /// the lane context's pointer to it requires.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of(&self, residual: &ResidualProgram) -> &[LaneViewCell] {
         self.table
             .get()

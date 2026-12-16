@@ -82,7 +82,7 @@ impl ShapeLookupIndex {
         let stored = (attributes != DEFAULT_SHAPE_ATTRIBUTES).then_some(attributes);
         set_stored_attributes(&mut self.attributes, slot, stored);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn entry_position(&self, key: property_key::PropertyKey) -> Option<usize> {
         self.positions
             .find(Self::key_hash(key), |&position| {
@@ -90,7 +90,7 @@ impl ShapeLookupIndex {
             })
             .map(|&position| position as usize)
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
         self.entry_position(key)
             .map(|position| self.entries[position].1)
@@ -204,7 +204,7 @@ impl ShapeFacts {
     pub(in crate::vm) const CHILDREN_MANY: u16 = 2;
 
     /// The number of shared transitions: 0, 1, or `CHILDREN_MANY`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn children(self) -> u16 {
         (self.0 & Self::CHILDREN_MASK) >> Self::CHILDREN_SHIFT
     }
@@ -231,7 +231,7 @@ impl ShapeFacts {
         Self((self.0 & !Self::DICTIONARY_MASK) | (code << Self::DICTIONARY_SHIFT))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn dictionary_trigger(self) -> Option<DictionaryTrigger> {
         match (self.0 & Self::DICTIONARY_MASK) >> Self::DICTIONARY_SHIFT {
             0 => None,
@@ -247,7 +247,7 @@ impl ShapeFacts {
         self.0 & Self::DICTIONARY_MASK != 0
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn metatable(self) -> bool {
         self.0 & Self::METATABLE != 0
     }
@@ -391,7 +391,7 @@ impl Shape {
     }
 
     /// The shape this one extends; `None` for the root.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn parent(&self) -> Option<ShapeId> {
         (self.parent != NO_PARENT_SHAPE).then(|| ShapeId::from_raw(self.parent))
     }
@@ -403,20 +403,20 @@ impl Shape {
 
     /// What made this shape and its descendants dictionaries, if anything did.
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn dictionary_trigger(&self) -> Option<DictionaryTrigger> {
         self.facts.dictionary_trigger()
     }
 
     /// Whether this shape is a dictionary's (`dictionary_trigger`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn is_dictionary(&self) -> bool {
         self.facts.is_dictionary()
     }
 
     /// The memo of this shape's own data `prototype` slot: `PROTOTYPE_SLOT_UNKNOWN` until
     /// derived, `PROTOTYPE_SLOT_NONE` when absent or an accessor.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn prototype_slot(&self) -> u32 {
         match self.memo.get() & ShapeMemo::PROTOTYPE_MASK {
             ShapeMemo::PROTOTYPE_UNKNOWN => PROTOTYPE_SLOT_UNKNOWN,
@@ -438,7 +438,7 @@ impl Shape {
 
     /// Lookups that walked at least `SHAPE_INDEX_WALK_DISTANCE` transitions from this shape
     /// before it had an index.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn long_walks(&self) -> u8 {
         (self.memo.get() >> ShapeMemo::LONG_WALKS_SHIFT) as u8
     }

@@ -166,7 +166,7 @@ pub(in crate::heap) const NATIVE_OBJECT_AUXILIARY_OFFSET: usize = 0;
 
 /// An object's two header words as its layout's entry holds them (`heap::layouts`): the
 /// auxiliary word low, `meta` high.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) const fn header_word(meta: u32, auxiliary: u32) -> u64 {
     auxiliary as u64 | (meta as u64) << u32::BITS
 }

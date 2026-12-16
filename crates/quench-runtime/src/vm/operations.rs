@@ -99,7 +99,7 @@ impl NumberArithmetic {
 #[cfg(any(test, feature = "test-support"))]
 /// Whether swapping two already-evaluated operands preserves the canonical Number
 /// result. This is not a law for evaluating/coercing guest operands or string addition.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_result_is_commutative(operator: u32) -> bool {
     matches!(
         NumberArithmetic::from_operator(operator),
@@ -129,7 +129,7 @@ impl NumberUnary {
 
 impl NumberBitwise {
     /// `from_operator` of a decoded operator, as one match.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn from_binary_operator(operator: BinaryOperator) -> Option<Self> {
         Self::from_operator(operator as u32)
     }
@@ -164,7 +164,7 @@ impl NumberBitwise {
 /// `OP` on two int32 operands when its Number result is again an int32 (no overflow, no
 /// -0, no `>>>` past 2^31): the raw i32, so a fused second operator reads it without a tag
 /// test. `None` leaves the case to the Number row.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn int32_operator<const OP: u32>(left: i32, right: i32) -> Option<i32> {
     match numeric_binary_operator(OP)? {
         BinaryOperator::Addition => left.checked_add(right),
@@ -184,7 +184,7 @@ pub(super) fn int32_operator<const OP: u32>(left: i32, right: i32) -> Option<i32
 
 /// `operation` of int32 operands as a value: the int32 result as it is, but for a zero-fill
 /// shift above `i32::MAX`, which is the Number of its unsigned bits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_bitwise_result(operation: NumberBitwise, left: i32, right: i32) -> Value {
     let bits = operation.apply(&mut I32BitwiseStage, left, right);
     if operation.keeps_int32(bits) {
@@ -194,12 +194,12 @@ pub fn number_bitwise_result(operation: NumberBitwise, left: i32, right: i32) ->
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_unary_result(operator: u32, value: f64) -> Option<f64> {
     Some(NumberUnary::from_operator(operator)?.apply(&mut NumberF64Stage, value))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_arithmetic_result(operation: NumberArithmetic, left: f64, right: f64) -> f64 {
     operation.apply(&mut NumberF64Stage, left, right)
 }
@@ -208,7 +208,7 @@ fn number_arithmetic_result(operation: NumberArithmetic, left: f64, right: f64) 
 /// comparison's boolean through the shared relation definition, or the integer operators'
 /// result (`numeric_integer_result`); `None` for any other operator and for a result the
 /// integer case leaves to Numbers.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
     if op >= BINARY_OP_EXACT_ADD {
         return super::exact_int::fast_extended_i32(op, left, right);
@@ -223,7 +223,7 @@ pub fn integer_binary(op: u32, left: i32, right: i32) -> Option<Value> {
 
 /// A comparison operator on two Numbers, comparing integers as integers; `None` for any other
 /// operator or value.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_relation(op: u32, left: Value, right: Value) -> Option<bool> {
     let op = equality_comparisons::canonical_relation_op(op);
     if op > LAST_COMPARISON_OPERATOR {
@@ -242,7 +242,7 @@ pub fn number_relation(op: u32, left: Value, right: Value) -> Option<bool> {
 #[cfg(test)]
 mod numeric_instruction_tests;
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn numeric_integer_arithmetic_result(operation: NumberArithmetic, left: i32, right: i32) -> Value {
     match operation.apply(&mut CheckedInt32Stage, left, right) {
         Some(0)
@@ -280,7 +280,7 @@ pub const BITWISE_AND: u32 = BinaryOperator::BitwiseAnd as u32;
 
 /// Operator `OP` on two Numbers through their double values, as ECMA-262 defines it (an
 /// immediate primitive as its ToNumeric, `immediate_number_pair`); `None` for any other.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_value_operator<const OP: u32>(left: Value, right: Value) -> Option<Value> {
     let pair = Value::numeric_pair(left, right);
     if let Some(value) = bitwise_value_operator::<OP>(pair) {
@@ -296,7 +296,7 @@ pub fn number_value_operator<const OP: u32>(left: Value, right: Value) -> Option
 #[quench_macros::test_visible]
 /// Operator `OP` on two Number values, as `number_value_operator` computes it after reading
 /// its operands' doubles; `None` for an operator that is not numeric.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn number_operator<const OP: u32>(left: f64, right: f64) -> Option<f64> {
     Some(numeric_number_result(
         numeric_binary_operator(OP)?,
@@ -309,7 +309,7 @@ pub(super) fn number_operator<const OP: u32>(left: f64, right: f64) -> Option<f6
 /// (an integer as it is, a double by ToInt32), its result made as `number_bitwise_result`
 /// makes it, without the round trip through doubles `numeric_number_result` takes. `None`
 /// for any other operator, which folds away for a constant `OP`, and for other operands.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn bitwise_value_operator<const OP: u32>(pair: NumericPair) -> Option<Value> {
     let operation = NumberBitwise::from_binary_operator(numeric_binary_operator(OP)?)?;
     // An integer operand is its own ToInt32; a double is taken by `number_to_i32`. An int32
@@ -325,7 +325,7 @@ fn bitwise_value_operator<const OP: u32>(pair: NumericPair) -> Option<Value> {
     Some(number_bitwise_result(operation, left, right))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn number_arithmetic_values(
     operation: NumberArithmetic,
     pair: NumericPair,
@@ -339,7 +339,7 @@ fn number_arithmetic_values(
     Some(Value::number(number_arithmetic_result(operation, left, right)))
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn numeric_integer_result(operator: BinaryOperator, left: i32, right: i32) -> Option<Value> {
     Some(match operator {
         BinaryOperator::Addition => {
@@ -400,7 +400,7 @@ impl RelationalOperator {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn compare_numbers(self, left: f64, right: f64) -> bool {
         left.partial_cmp(&right)
             .is_some_and(|ordering| self.matches(ordering))

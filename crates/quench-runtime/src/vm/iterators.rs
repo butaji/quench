@@ -92,12 +92,12 @@ impl RealmNativeProofs {
         Self([const { std::cell::Cell::new((0, Self::NONE)) }; REALM_NATIVE_PROOFS])
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn slot(native: Native) -> usize {
         native as usize & (REALM_NATIVE_PROOFS - 1)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn holds(&self, value: Value, native: Native) -> bool {
         self.0[Self::slot(native)].get() == (value.to_bits(), native as u16)
     }

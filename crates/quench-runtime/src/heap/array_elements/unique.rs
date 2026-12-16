@@ -4,14 +4,14 @@ use super::*;
 
 impl UniqueElements {
     /// The unique run's values, as a slice of this array's arena run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn values<'a>(&'a self, arena: &'a impl RunRead<HeaderView>) -> &'a [Value] {
         // SAFETY: a unique run is wide; its first `len` values are initialized.
         unsafe { std::slice::from_raw_parts(self.0.wide_ptr(arena), self.0.len(arena)) }
     }
 
     /// The number of values the unique run holds.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn len(&self, arena: &ElementArena) -> usize {
         self.0.len(arena)
     }
@@ -22,7 +22,7 @@ impl UniqueElements {
     }
 
     /// Counts `added` other values in and `removed` out.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn recount(&mut self, arena: &mut ElementArena, added: u32, removed: u32) {
         if added != removed {
             let counted = self.0.others_count(arena);
@@ -31,7 +31,7 @@ impl UniqueElements {
     }
 
     /// Writes `value` at `index`, below the length.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn set(&mut self, arena: &mut ElementArena, index: usize, value: Value) {
         assert!(index < self.0.len(arena), "array store index out of bounds");
         let old = self.0.read(arena, index);

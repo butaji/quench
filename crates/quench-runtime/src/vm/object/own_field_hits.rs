@@ -6,7 +6,7 @@ use quench_edge::{LayoutId, ShapeId};
 impl Vm {
 
     /// Probe own and holder entries using the shape pinned by the receiver.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn cached_field_hit(
         &mut self,
         p: &ResidualProgram,
@@ -60,7 +60,7 @@ impl Vm {
     /// The store of `value` through the site's primary entry into the own data field of a direct
     /// object, where the write barrier needs no log (`staged::entry::site_store`): the store
     /// `primary_own_field_store_hit::<false>` makes first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn primary_site_store(&mut self, object: Value, value: Value, site: u16) -> bool {
         let offset =
             usize::from(site) as u64 * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
@@ -78,7 +78,7 @@ impl Vm {
 
     /// The own data field the holderless field cache entry `cache` proves for `receiver`;
     /// `None` where its shape differs.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn own_field_entry_hit(
         &self,
         cache: FieldCache,
@@ -95,7 +95,7 @@ impl Vm {
 
     /// `own_field_entry_hit` through a lane record's own-field hint (`form_hint`), whose
     /// receiver is a layout id: one compare proves the shape and storage form.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn own_field_hint_hit<const FORM: u32>(
         &self,
         hint: FieldCache,
@@ -112,7 +112,7 @@ impl Vm {
     /// object's layout id (`Object::hint_layout`), which the hinted hits compare
     /// whole (`own_field_hint_hit`, `hinted_primary_field_store_hit`,
     /// `hinted_polymorphic_field_hit`). An entry the object does not match stays as recorded.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn form_hint(&self, entry: FieldCache, object: Value) -> FieldCache {
         match self.heap.record_object_value(object) {
             Some(receiver)
@@ -167,7 +167,7 @@ impl Vm {
 
     /// `record_field_entry_hit` of a call memo's step (`formed_entry`), whose shapes are whole
     /// auxiliary words: `None` where either differs, storage form included.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_field_formed_hit(&self, cache: FieldCache, object: Value) -> Option<Value> {
         self.record_field_formed_hit_in(
             cache,
@@ -176,7 +176,7 @@ impl Vm {
     }
 
     /// `record_field_formed_hit` of a direct object's record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_field_formed_hit_in(
         &self,
         cache: FieldCache,
@@ -229,7 +229,7 @@ impl Vm {
     }
 
     /// The field cache entry of the active program's `site`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn field_cache_entry(&self, site: u16) -> FieldCache {
         debug_assert_eq!(
             self.active.field_entries,

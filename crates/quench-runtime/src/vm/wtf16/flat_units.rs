@@ -65,7 +65,7 @@ impl FlatUnits {
     }
 
     /// The unit at `index`, read from the representation without making a view.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn unit(&self, index: usize) -> Option<u16> {
         match self {
             Self::Short(text) => text
@@ -94,7 +94,7 @@ impl FlatUnits {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn view(&self) -> Units<'_> {
         match self {
             Self::Short(text) => Units::Ascii(text.as_str().as_bytes()),

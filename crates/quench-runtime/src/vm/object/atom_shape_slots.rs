@@ -8,7 +8,7 @@ use quench_edge::ShapeId;
 impl Vm {
     /// An index is always classified at registration. Asking only about
     /// indices never forces a numeric parse of an unrelated name.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn is_array_index_atom(&self, atom: Atom) -> bool {
         self.atom.classes[atom.index()]
             .get()
@@ -16,7 +16,7 @@ impl Vm {
     }
 
     /// Name-derived property classes, computed from the atom text once per atom.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
         self.atom.classes[atom.index()]
             .get()
@@ -57,17 +57,17 @@ impl Vm {
         class
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_private_name(&self, atom: Atom) -> bool {
         self.atom_class(atom).contains(AtomClass::PRIVATE)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         self.property_shape_slot(shape, PropertyKey::string(atom))
     }
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn property_shape_slot(
         &self,
         shape: ShapeId,
@@ -206,7 +206,7 @@ impl Vm {
     /// Whether a raw slot read of an object whose shape chain made an accessor with a setter
     /// (`ShapeFacts::ACCESSOR_PAIRS`) met a pair cell (`SLOT_ACCESSOR_PAIR`) rather than a
     /// value: only such a slot holds one, and a value's tag rules out most others at once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn is_accessor_pair(&self, shape: ShapeId, value: Value) -> bool {
         self.shapes[shape.index()].facts.accessor_pairs()
             && matches!(

@@ -162,22 +162,22 @@ pub struct TrapCheck {
 }
 
 impl CallCompletion {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_settling(&self) -> bool {
         matches!(self, Self::Promise(_))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_generator(&self) -> bool {
         matches!(self, Self::Generator(_))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn is_async_request(&self) -> bool {
         matches!(self, Self::AsyncRequest(_))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn take_async_request(&mut self) -> Option<crate::heap::RootId> {
         let Self::AsyncRequest(root) = *self else {
             return None;
@@ -188,7 +188,7 @@ impl CallCompletion {
 
     /// Whether the call's value is made on the general path from what the callee returns:
     /// an async callee's promise settles there, an array step's iteration finishes there.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn completes_on_general_path(&self) -> bool {
         matches!(
             self,
@@ -196,7 +196,7 @@ impl CallCompletion {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn take_array_step(&mut self) -> Option<Box<super::array_indexed::ArrayStepCall>> {
         if !matches!(self, Self::ArrayStep(_)) {
             return None;
@@ -207,7 +207,7 @@ impl CallCompletion {
         Some(step)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn take_promise(&mut self) -> Option<crate::heap::RootId> {
         let Self::Promise(root) = self else {
             return None;
@@ -217,7 +217,7 @@ impl CallCompletion {
         Some(root)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn take_generator(&mut self) -> Option<super::generator::GeneratorResume> {
         if !self.is_generator() {
             return None;
@@ -334,7 +334,7 @@ impl Continuation {
     /// continuation's record: the frame's address, which its box keeps until the run ends,
     /// and the register that takes the value the run resumes with. Every register is live
     /// while it runs: the caller settles them (`FrameRecord::settle_registers`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn begin_window(&mut self) -> (*mut FrameRecord, Option<Register>) {
         (&raw mut *self.frame, self.resume_register)
     }

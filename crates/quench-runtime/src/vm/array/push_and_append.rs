@@ -45,7 +45,7 @@ impl Vm {
 
     /// `push(value)` onto a direct array (`array_push_proved_one`) whose elements the generic path checks are
     /// ordinary (`Heap::holds_ordinary_elements`): the one check of the generic slow path, before any append.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         if !self.heap.holds_ordinary_elements(this) {
             return None;
@@ -60,7 +60,7 @@ impl Vm {
     /// so the steps are one append: in the backing's room by the staged row (`push_in_room`), else through
     /// the heap, which copies a shared backing and logs a store the write barrier needs. `None` leaves any
     /// other call to the general steps.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_push_proved_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
         let elements = object.elements_if_backed(self.heap.extras_arena())?;
@@ -81,7 +81,7 @@ impl Vm {
     /// backing it owns alone and has `room` slots for, as a store the write barrier passes
     /// without logging. The unlogged check is the only mutable access; the append writes
     /// through the record base. A growth adds no payload then, so there is nothing to charge.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn push_in_room(
         &mut self,
         array: Value,
@@ -109,7 +109,7 @@ impl Vm {
     /// `push` onto a dense array as one append: the single-value case is `array_push_one`,
     /// every other dense receiver `array_push_appended`. The one core of `Array.prototype.push`,
     /// called by the general native and the steady call path alike.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_push_dense(&mut self, this: Value, args: &[Value]) -> Option<Value> {
         if let [value] = *args
             && let Some(length) = self.array_push_one(this, value)
@@ -122,7 +122,7 @@ impl Vm {
     /// `array_push_dense` of a receiver whose ordinary-elements proof the call row holds
     /// (`native_calls::quicken_ordinary_native`): one value appended by `array_push_proved_one`. Any other
     /// call (several values, or a case the proved append declines) is `None`, which the generic native takes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_push_proved_dense(&mut self, this: Value, args: &[Value]) -> Option<Value> {
         let [value] = *args else { return None };
         self.array_push_proved_one(this, value)

@@ -25,13 +25,13 @@ const BRAND_ONLY: u32 = 1 << 31;
 const PRIVATE_ATTRIBUTES: DataAttributes = super::DEFAULT_DATA_ATTRIBUTES;
 
 /// The key of the private field `brand` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn private_field_key(brand: PrivateBrand) -> PropertyKey {
     PropertyKey::private(brand.home, brand.name)
 }
 
 /// The key of the brand-only entry of private method or accessor `brand`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn private_brand_key(brand: PrivateBrand) -> PropertyKey {
     PropertyKey::private(brand.home, Atom::from_raw(brand.name.raw() | BRAND_ONLY))
 }
@@ -56,7 +56,7 @@ impl Vm {
     /// The private field `atom` of `object` a `GetField` record's hint names (`FieldCache::own`):
     /// the receiver's shape is the hint's and the name belongs to a class evaluated once, so the
     /// shape's key proves the brand. `None` sends the read on to the site's entries.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn hinted_private_field(&self, hint: FieldCache, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
         if data.shape().raw() != hint.receiver || !self.private.classes.unique_name(atom) {
@@ -146,7 +146,7 @@ impl Vm {
     /// and slot under the home that environment finds (`PrivateSiteHomes::field_slot`), else
     /// the brand (`Vm::site_private_brand`) and the shape's slot, recorded for the site. `None`
     /// for an object without the field, a private method's or accessor's brand included.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn site_private_field_slot(
         &mut self,
         code: &ResidualProgram,
@@ -190,7 +190,7 @@ impl Vm {
     }
 
     /// `site_private_field_slot`'s value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn site_private_field(
         &mut self,
         code: &ResidualProgram,

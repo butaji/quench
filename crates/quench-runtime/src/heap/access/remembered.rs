@@ -5,7 +5,7 @@ use crate::value::{HeapReference, Value};
 
 impl Heap {
     /// `remember` of `value`'s cell, for a write made through a pointer to its storage.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn remember_cell(&mut self, value: Value) {
         match value.heap_reference() {
             Some(HeapReference::LegacySlot(index)) => self.remember(index as usize),
@@ -34,7 +34,7 @@ impl Heap {
     }
 
     /// The write barrier: an old (marked) cell written to joins the remembered set once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn remember(&mut self, index: usize) {
         if !self.tracks_young_cells()
             || index >= self.slots.len()

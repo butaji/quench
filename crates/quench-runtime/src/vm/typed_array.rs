@@ -39,7 +39,7 @@ struct TypedArrayGeometryProof {
 
 /// The proof slot of `atom` read from a receiver of layout `layout`: a lookup and the proof
 /// it finds share it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
     (atom.index() ^ layout.index()) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)

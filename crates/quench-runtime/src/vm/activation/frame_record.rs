@@ -211,7 +211,7 @@ impl FrameRecord {
 
     /// A record at rest over `registers`, with nothing a run derived yet. Its fields are spelled
     /// here alone: the constructors and `clone` set what they carry over, through struct update.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn at_rest(program: ProgramId, function: u32, registers: RegisterFile) -> Self {
         Self {
             receiver: Value::UNDEFINED.to_bits(),
@@ -263,7 +263,7 @@ impl FrameRecord {
     /// at `pc`, in the collection epoch `epoch`, with the registers live there that
     /// `suspension_live` already holds for `pc` (`Vm::park_frame`). The iterators its loops
     /// pushed and the `with` objects its scope chain held while it ran come back first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn suspend_at(&mut self, pc: usize, epoch: u64) {
         debug_assert!(self.suspension_live.as_ref().is_none_or(|live| live.at(pc)));
         self.pc = pc;
@@ -280,7 +280,7 @@ impl FrameRecord {
 
     /// The registers the GC traces alone while the frame is suspended, when liveness covers
     /// its function; `None` traces every register.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn live_registers(&self) -> Option<RegisterSet> {
         if !self.traces_live {
             return None;
@@ -289,7 +289,7 @@ impl FrameRecord {
     }
 
     /// Whether the last suspension, whose live registers the record keeps, was at `pc`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn suspended_live_at(&self, pc: usize) -> bool {
         self.suspension_live
             .as_ref()
@@ -305,7 +305,7 @@ impl FrameRecord {
     /// The frame runs again, where every register is traced: the registers dead at its
     /// suspension are cleared when a collection ran since (epoch `epoch`), as the cells they
     /// named may be gone; with none, each still names a cell.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn settle_registers(&mut self, epoch: u64) {
         if self.suspended_epoch != epoch && self.traces_live {
             self.clear_dead_registers_after_collection();

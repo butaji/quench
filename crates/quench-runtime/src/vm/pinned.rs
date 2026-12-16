@@ -7,7 +7,7 @@
 pub struct Pinned<T>(Box<T>);
 
 impl<T> Pinned<T> {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn new(value: T) -> Self {
         Self(Box::new(value))
     }

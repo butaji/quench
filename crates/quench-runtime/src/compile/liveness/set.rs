@@ -23,7 +23,7 @@ impl RegisterSet {
     pub const MAX: Self = Self([u64::MAX; WORDS]);
 
     /// The set of `register` alone; empty past the covered width.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn bit(register: usize) -> Self {
         let mut set = Self::default();
         set.insert(register);
@@ -48,7 +48,7 @@ impl RegisterSet {
     }
 
     /// Whether `register` is in the set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn contains(self, register: usize) -> bool {
         let Some(word) = self.0.get(register / u64::BITS as usize) else {
             return false;
@@ -57,7 +57,7 @@ impl RegisterSet {
     }
 
     /// Adds `register`; past the covered width the set is unchanged.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn insert(&mut self, register: usize) {
         if let Some(word) = self.0.get_mut(register / u64::BITS as usize) {
             *word |= 1 << (register % u64::BITS as usize);
@@ -65,7 +65,7 @@ impl RegisterSet {
     }
 
     /// The set shifted left by `bits`; `None` when a set bit would leave the width.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn checked_shl(self, bits: u32) -> Option<Self> {
         if bits >= Self::BITS {
             return self.is_empty().then_some(Self::default());
@@ -75,25 +75,25 @@ impl RegisterSet {
     }
 
     /// Whether no register is in the set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_empty(self) -> bool {
         self.0.iter().all(|word| *word == 0)
     }
 
     /// Bits set in the set.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn count_ones(self) -> u32 {
         self.0.iter().map(|word| word.count_ones()).sum()
     }
 
     /// Word `index` of the set, the unit dead registers are found a machine word at a time.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn word(self, index: usize) -> u64 {
         self.0.get(index).copied().unwrap_or(0)
     }
 
     /// The set as one `u128`, when no register past 128 is in it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn as_u128(self) -> Option<u128> {
         (self.0[HALF_WORDS..].iter().all(|word| *word == 0))
             .then(|| u128::from(self.0[0]) | (u128::from(self.0[1]) << u64::BITS))
@@ -101,7 +101,7 @@ impl RegisterSet {
 }
 
 impl From<u64> for RegisterSet {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn from(word: u64) -> Self {
         let mut set = Self::default();
         set.0[0] = word;
@@ -110,7 +110,7 @@ impl From<u64> for RegisterSet {
 }
 
 impl From<u128> for RegisterSet {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn from(bits: u128) -> Self {
         let mut set = Self::default();
         set.0[0] = bits as u64;
@@ -121,7 +121,7 @@ impl From<u128> for RegisterSet {
 
 impl TryFrom<RegisterSet> for u64 {
     type Error = ();
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn try_from(set: RegisterSet) -> Result<Self, Self::Error> {
         (set.0[1..].iter().all(|word| *word == 0))
             .then_some(set.0[0])
@@ -136,7 +136,7 @@ impl std::fmt::Debug for RegisterSet {
 }
 
 impl PartialEq<u32> for RegisterSet {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn eq(&self, other: &u32) -> bool {
         *other == 0 && self.is_empty()
     }
@@ -144,7 +144,7 @@ impl PartialEq<u32> for RegisterSet {
 
 impl BitOr for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bitor(self, other: Self) -> Self {
         let mut words = self.0;
         for (word, other) in words.iter_mut().zip(other.0) {
@@ -156,7 +156,7 @@ impl BitOr for RegisterSet {
 
 impl BitAnd for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bitand(self, other: Self) -> Self {
         let mut words = self.0;
         for (word, other) in words.iter_mut().zip(other.0) {
@@ -168,7 +168,7 @@ impl BitAnd for RegisterSet {
 
 impl BitXor for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn bitxor(self, other: Self) -> Self {
         let mut words = self.0;
         for (word, other) in words.iter_mut().zip(other.0) {
@@ -180,7 +180,7 @@ impl BitXor for RegisterSet {
 
 impl Not for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn not(self) -> Self {
         let mut words = self.0;
         for word in &mut words {
@@ -219,7 +219,7 @@ impl Lattice for RegisterSet {
 
 impl Sub<u32> for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn sub(self, bits: u32) -> Self {
         let mut words = self.0;
         let mut borrow = u64::from(bits);
@@ -234,7 +234,7 @@ impl Sub<u32> for RegisterSet {
 
 impl Shr<u32> for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shr(self, bits: u32) -> Self {
         if bits >= Self::BITS {
             return Self::default();
@@ -255,7 +255,7 @@ impl Shr<u32> for RegisterSet {
 
 impl Shl<u32> for RegisterSet {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn shl(self, bits: u32) -> Self {
         if bits >= Self::BITS {
             return Self::default();

@@ -7,7 +7,7 @@ use quench_rows::Lattice;
 pub use quench_edge::SlotClass as SlotType;
 
 impl From<Value> for SlotType {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn from(value: Value) -> Self {
         *quench_edge::class_of(value.to_bits()).fact()
     }
@@ -96,7 +96,7 @@ impl Referent {
 
     /// The referent a store of a value of `class` joins without reading the heap: `Mixed` where the
     /// class holds direct objects, whose shapes the arena cannot read, and `Unseen` otherwise.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn unread_class(class: SlotType) -> Self {
         if class != SlotType::Tagged && class.contains(SlotType::DirectObject) {
             Self::Mixed
@@ -121,7 +121,7 @@ impl SlotObservation {
 
     /// Product order on class and referent. Only demand a proof when the
     /// recorded class constrains the value, and a referent if the class fits.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn admits(
         self,
         class: impl FnOnce() -> SlotType,

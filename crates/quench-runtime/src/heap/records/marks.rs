@@ -4,7 +4,7 @@ use super::*;
 use std::sync::atomic::Ordering;
 
 /// The block and record index of record `id` within a space's blocks.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn locate(id: RecordId) -> (usize, usize) {
     (id as usize / RECORDS_PER_BLOCK, id as usize % RECORDS_PER_BLOCK)
 }
@@ -12,7 +12,7 @@ fn locate(id: RecordId) -> (usize, usize) {
 /// Sets the mark bit of occupied record `id` in `blocks` when it is clear: `true` for the one
 /// caller that set it. The one mark primitive: a record space's serial mark and a parallel
 /// view's mark both call it.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(in crate::heap) fn mark_in(blocks: &[RecordBlock], id: RecordId) -> bool {
     let (block_index, record_index) = locate(id);
     blocks
@@ -32,7 +32,7 @@ pub(in crate::heap) fn marked_in(blocks: &[RecordBlock], id: RecordId) -> bool {
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Marks record `id` when it is occupied and unmarked: `true` for the caller that set it.
     /// Takes `&self` through the atomic mark words (`mark_in`), as the parallel mark does.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn mark_if_new(&self, id: RecordId) -> bool {
         mark_in(&self.blocks, id)
     }

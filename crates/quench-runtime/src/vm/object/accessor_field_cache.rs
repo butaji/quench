@@ -244,7 +244,7 @@ impl Vm {
     /// with the part, or `Some(None)` for an accessor without it, wherever the table holds an
     /// accessor answer; `None` otherwise. The one decoder of an accessor fact, for both named
     /// and symbol-keyed reads (`Vm::proved_getter`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn fact_accessor(
         &self,
         receiver: &Object,

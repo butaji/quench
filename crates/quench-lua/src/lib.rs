@@ -1,5 +1,6 @@
 //! Minimal Lua 5.4 front-end compiled onto `quench-runtime`'s bare VM realm.
 
+#[cfg(feature = "layers")]
 extern crate quench_layers;
 
 pub mod ast;

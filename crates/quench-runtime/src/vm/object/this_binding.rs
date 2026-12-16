@@ -3,7 +3,7 @@
 use super::*;
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn checked_this_binding(
         &mut self,
         p: &ResidualProgram,
@@ -33,7 +33,7 @@ impl Vm {
 
     /// The frame's `this`, refreshed from its lexical binding; `None` while
     /// a derived constructor has not yet initialized it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn current_this(&mut self, frame: usize) -> Option<Value> {
         if self.frames[frame].fixed_this {
             return Some(self.frames[frame].this);
@@ -59,7 +59,7 @@ impl Vm {
         initialized.then_some(value)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn resolve_field_base(
         &mut self,
         p: &ResidualProgram,

@@ -46,7 +46,7 @@ impl Parts {
         number: [0; NUMBER_BYTES],
     };
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn count(&self) -> usize {
         usize::from(self.shape & COUNT_MASK)
     }
@@ -57,7 +57,7 @@ impl Parts {
     }
 
     /// Appends the string part `id`; `false` past `MAX_PARTS`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push_text(&mut self, id: u32) -> bool {
         let count = self.count();
         if count == MAX_PARTS {
@@ -70,7 +70,7 @@ impl Parts {
     }
 
     /// Appends the Number `value`; `false` past `MAX_PARTS` or for a second Number.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn push_number(&mut self, value: f64) -> bool {
         let count = self.count();
         if count == MAX_PARTS || self.has_number() {
@@ -82,7 +82,7 @@ impl Parts {
     }
 
     /// The string parts' record ids, in order: what a collector traces.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn for_each_text(&self, mut visit: impl FnMut(u32)) {
         // A plain loop: the iterator's fold stayed out of line, a call per string marked.
         let (count, at) = (
@@ -99,7 +99,7 @@ impl Parts {
     }
 
     /// The parts, in order.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn each(&self) -> impl Iterator<Item = Part> + '_ {
         let (count, at) = (
             usize::from(self.shape & COUNT_MASK),

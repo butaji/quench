@@ -18,7 +18,7 @@ const METATABLE_ROLE_HOME: Value = Value::UNDEFINED;
 
 impl Vm {
     /// The private name of a table's metatable slot; `None` before one was ever attached.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn metatable_key(&self) -> Option<PropertyKey> {
         self.atom
             .meta_hooks
@@ -45,7 +45,7 @@ impl Vm {
 
     /// Whether `data`'s layout keeps a metatable slot: a fact of its shape. The slot may hold
     /// `null` after the metatable was removed, which every reader treats as none.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn has_metatable(&self, data: &Object) -> bool {
         let shape = &self.shapes[data.shape().index()];
         shape.facts.metatable()

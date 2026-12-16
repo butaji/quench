@@ -18,7 +18,7 @@ impl ValueArena {
         self.forget_reservations();
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn get(&self, vector: ValueVec, index: usize) -> Option<Value> {
         debug_assert!(!vector.has_inline_property_storage());
         if index >= self.len(vector) {
@@ -41,7 +41,7 @@ impl ValueArena {
 
     /// # Safety
     /// `index` must be within the initialized length recorded by `vector`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn get_unchecked(&self, vector: ValueVec, index: usize) -> Value {
         debug_assert!(!vector.has_inline_property_storage());
         debug_assert!(index < self.len(vector));
@@ -61,7 +61,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// As for `get_flat`: `start` is a live vector's start and `index` one of its values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn get_flat_at(&self, start: usize, index: usize) -> Value {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
         unsafe { *self.values.get_unchecked(start + index) }
@@ -71,7 +71,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// `vector` is a live narrow vector and `index` one of its values.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn narrow_get(&self, vector: ValueVec, index: usize) -> Value {
         debug_assert!(vector.is_narrow() && index < self.len(vector));
         // SAFETY: the caller's run was allocated from `values` and remains reserved.
@@ -82,7 +82,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// As for `narrow_get`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn narrow_set(&mut self, vector: ValueVec, index: usize, narrow: u32) {
         debug_assert!(vector.is_narrow() && index < self.len(vector));
         let half = if cfg!(target_endian = "little") {
@@ -136,7 +136,7 @@ impl ValueArena {
 
     /// # Safety
     /// `index` must be within the initialized length recorded by `vector`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn set_unchecked(&mut self, vector: ValueVec, index: usize, value: Value) {
         debug_assert!(!vector.has_inline_property_storage());
         debug_assert!(!vector.is_narrow(), "a store widens a narrow vector first");
@@ -153,7 +153,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// As for `set_unchecked`, and `vector` is not a dictionary.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn set_flat_unchecked(
         &mut self,
         vector: ValueVec,
@@ -169,7 +169,7 @@ impl ValueArena {
     ///
     /// # Safety
     /// As for `get_flat_at`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn set_flat_at(&mut self, start: usize, index: usize, value: Value) {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
         unsafe { *self.values.get_unchecked_mut(start + index) = value }
@@ -182,7 +182,7 @@ impl ValueArena {
     /// `vector` is a non-inline, non-dictionary vector and `index` is initialized. The caller
     /// must prevent any arena reallocation, collection, or competing access until the pointer
     /// is no longer used.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) unsafe fn flat_mut_ptr_unchecked(
         &mut self,
         vector: ValueVec,

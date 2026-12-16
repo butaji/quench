@@ -3,7 +3,7 @@
 use super::*;
 
 impl Vm {
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn require_source_compilation(
         &mut self,
         p: &ResidualProgram,

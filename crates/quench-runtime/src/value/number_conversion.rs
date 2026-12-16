@@ -6,7 +6,7 @@ use crate::float_layout::{BINARY64, binary64_parts};
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN
 /// inputs give `i32::MIN`), skipping the saturation a Rust cast adds.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn truncate_to_i32(value: f64) -> i32 {
     use std::arch::x86_64::{_mm_cvttsd_si32, _mm_set_sd};
     // SAFETY: SSE2 is part of the x86-64 baseline.
@@ -34,7 +34,7 @@ const EXACT_I64_TRUNCATION_LIMIT_BITS: u64 = 0x43E0_0000_0000_0000;
 /// `exact_uint32`). The hardware conversion, because Rust's `as` saturates, and its bounds would
 /// be loaded from a constant pool, which a stencil may not use.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn truncate_to_i64(value: f64) -> i64 {
     use std::arch::x86_64::{_mm_cvttsd_si64, _mm_set_sd};
     // SAFETY: SSE2 is part of the x86-64 baseline.
@@ -46,7 +46,7 @@ fn truncate_to_i64(value: f64) -> i64 {
 
 /// `fcvtzs` to 64 bits, the same conversion for the stencil build on AArch64 (no constant pool).
 #[cfg(target_arch = "aarch64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn truncate_to_i64(value: f64) -> i64 {
     let out: i64;
     // SAFETY: one scalar conversion, no memory or flags touched.
@@ -66,7 +66,7 @@ fn truncate_to_i64(value: f64) -> i64 {
 /// very bits, which a fraction, a magnitude past `i32`, NaN and `-0` (whose bits differ from `+0`'s)
 /// all fail. The one home of the rule `Value::number` boxes by (an int32 word) and every caller
 /// that asks whether a Number is an int32 (the AOT lattice, small strings, the serializer's Smi).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn exact_int32(value: f64) -> Option<i32> {
     let integer = truncate_to_i32(value);
     (f64::from(integer).to_bits() == value.to_bits()).then_some(integer)
@@ -76,7 +76,7 @@ pub(crate) fn exact_int32(value: f64) -> Option<i32> {
 /// where the truncation's low 32 bits are the value modulo 2^32. `None` for NaN, the infinities
 /// and magnitudes from 2^63 up (-2^63 included), which take `number_to_u32_wide`. The test reads
 /// the bits, so it is one integer compare and needs no float constant.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn exact_uint32(value: f64) -> Option<u32> {
     let magnitude = value.to_bits() & BINARY64.magnitude_mask();
     (magnitude < EXACT_I64_TRUNCATION_LIMIT_BITS).then(|| truncate_to_i64(value) as u32)
@@ -92,7 +92,7 @@ pub fn number_to_u32(value: f64) -> u32 {
 }
 
 /// ToInt32: ToUint32's bits reinterpreted as `i32`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_to_i32(value: f64) -> i32 {
     number_to_u32(value) as i32
 }
@@ -100,7 +100,7 @@ pub fn number_to_i32(value: f64) -> i32 {
 /// ToUint8Clamp, the body `staged::math::clamp_u8` shares with the interpreter and the stencils.
 /// Not in the Wasm rows' stencil family, which does not compile `staged::math` (`stencil_family`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn number_to_uint8_clamp(number: f64) -> u8 {
     crate::staged::math::clamp_u8(number)
 }

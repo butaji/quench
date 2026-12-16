@@ -10,7 +10,7 @@ impl Vm {
     /// for callers whose arguments nothing else holds (the embedding API, host callbacks,
     /// natives calling natives, tests).
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn call_native(
         &mut self,
         p: &ResidualProgram,
@@ -26,7 +26,7 @@ impl Vm {
     /// at the call's own liveness, holds them in its argument registers, or a caller roots them
     /// itself), so only the receiver is rooted. The receiver stays rooted: a method site's
     /// receiver may be a value its path loaded (`CallThisMethod`), held by no register.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn call_native_rooting<const ROOT_ARGUMENTS: bool>(
         &mut self,
         p: &ResidualProgram,
@@ -96,7 +96,7 @@ impl Vm {
     }
 
     /// Runs `native` by its route (`Vm::resolve_native_route`), the one its first call derived.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn call_native_dispatch(
         &mut self,
         p: &ResidualProgram,

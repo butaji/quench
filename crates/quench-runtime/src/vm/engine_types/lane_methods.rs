@@ -68,7 +68,7 @@ impl BodyCalls {
     }
 
     /// Whether a run binds the shadow frames its calls push (`Vm::stack_words_in_lane`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn binds_frames(&self) -> bool {
         !matches!(self, Self::None)
     }

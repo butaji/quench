@@ -123,7 +123,7 @@ impl JsStepDispatch {
     }
 
     /// The run state a region's run leaves, reset to `idle`'s.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn reset_region_run(&mut self) {
         self.set_captures_word(0);
         (self.inlined, self.returned_pc) = (0, 0);

@@ -186,7 +186,7 @@ impl Vm {
     }
 
     /// `extended_number_binary` of operands already classified into `pair`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn extended_number_binary_classified(
         &self,
         op: u32,

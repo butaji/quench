@@ -16,7 +16,7 @@ const LAYOUT_MEMO_ENTRIES: usize = 16;
 impl ArrayObject {
     /// A new array of `prototype` with no properties: `new` of `Object::new(prototype)`,
     /// made with its arena storage at once.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn fresh(
         prototype: Value,
         elements: super::ArrayElements,
@@ -209,20 +209,20 @@ impl ArrayObject {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn elements<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a super::ArrayElements {
         debug_assert!(!self.is_inline_elements());
         self.object.elements_where(true, extras)
     }
 
     /// `Object::announce_shrinking` of this array's object.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn announce_shrinking(&self, extras: &impl ExtrasRead) {
         self.object.announce_shrinking(extras);
     }
 
     /// Whether it owns nothing at all: inline elements, no extras, or the shared empty headers.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn owns_nothing(&self) -> bool {
         self.is_inline_elements()
             || self.object.payload == super::array_elements::empty_run_word()
@@ -280,14 +280,14 @@ impl std::fmt::Debug for ArrayObject {
 
 impl Object {
     /// Whether this object is an array storing narrow elements inline inside `payload`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_inline_array_elements(&self) -> bool {
         self.meta() & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
             == (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
     }
 
     /// Whether this object is a 1-based array (`Origin::One`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_one_based_array(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
         if self.is_inline_array_elements() {
             Origin::of_aux(self.aux()) == Origin::One
@@ -297,7 +297,7 @@ impl Object {
     }
 
     /// Index origin of this object as an array (`1` if 1-based, else `0`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn array_origin(&self, extras: &ExtrasArena, arena: &ElementArena) -> usize {
         usize::from(self.is_one_based_array(extras, arena))
     }
@@ -314,7 +314,7 @@ impl Object {
     }
 
     /// The length of its dense element storage, safe for both backed and inline arrays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn element_len_where(
         &self,
         array: bool,
@@ -329,7 +329,7 @@ impl Object {
     }
 
     /// The dense element at `slot`, safe for both backed and inline arrays.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn element_at_where(
         &self,
         array: bool,

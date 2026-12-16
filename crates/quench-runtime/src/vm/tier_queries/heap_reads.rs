@@ -20,7 +20,7 @@ impl<'a> HeapReads<'a> {
 
 impl HeapReads<'_> {
     /// The read stage of this heap's arenas (`Concrete::reading`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn reading_stage(self) -> crate::staged::Concrete<crate::staged::Arenas> {
         crate::staged::Concrete::reading(self.0)
     }
@@ -165,28 +165,28 @@ heap_reads! {
 impl<'a> HeapReads<'a> {
     /// Whether the array or object `value` keeps ordinary elements (`Heap::holds_ordinary_elements`): the
     /// proof an element store row is made on.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn holds_ordinary_elements(self, value: Value) -> bool {
         self.0.holds_ordinary_elements(value)
     }
 
     /// The dense element count of the array `value` names (`ArrayObject::element_len`), for
     /// the lane's array steps.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_element_len(self, value: Value) -> Option<usize> {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         self.0.record_array(value).map(|array| array.element_len(extras, arena))
     }
 
     /// The element at `slot` of the array `value` names (`ArrayObject::element_at`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_element_at(self, value: Value, slot: usize) -> Option<Value> {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         self.0.record_array(value)?.element_at(slot, extras, arena)
     }
 
     /// The owners of the backing of the array `value` names (`ArrayElements::owner_count`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_owner_count(self, value: Value) -> Option<usize> {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         let elements = self.0.record_array(value)?.elements(extras);
@@ -194,7 +194,7 @@ impl<'a> HeapReads<'a> {
     }
 
     /// Whether the backing of the array `value` names holds raw doubles (`ArrayElements::is_double`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_is_double(self, value: Value) -> bool {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         self.0
@@ -204,7 +204,7 @@ impl<'a> HeapReads<'a> {
 
     /// The raw doubles of the array `value` names, when its backing holds only doubles
     /// (`ArrayElements::packed_double_values`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_packed_doubles(self, value: Value) -> Option<&'a [f64]> {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         self.0.record_array(value)?.elements(extras).packed_double_values(arena)
@@ -212,14 +212,14 @@ impl<'a> HeapReads<'a> {
 
     /// The values of the array `value` names, borrowed where its backing holds wide values
     /// (`ArrayElements::values_cow`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_values_cow(self, value: Value) -> Option<std::borrow::Cow<'a, [Value]>> {
         let arena = &self.0.element_arena;
         self.0.array_elements(value).map(|elements| elements.values_cow(arena))
     }
 
     /// The wide values of the array `value` names (`ArrayElements::wide_values`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn array_wide_values(self, value: Value) -> Option<&'a [Value]> {
         let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
         self.0.record_array(value)?.elements(extras).wide_values(arena)
@@ -231,7 +231,7 @@ impl<'a> HeapReads<'a> {
     ///
     /// # Safety
     /// As `Heap::property_get_shaped`: `slot` lies within the object's shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn property_get_shaped(self, object: &Object, slot: usize) -> Option<Value> {
         unsafe { self.0.property_get_shaped(object, slot) }
     }
@@ -240,7 +240,7 @@ impl<'a> HeapReads<'a> {
     ///
     /// # Safety
     /// As `Heap::string_record_by_id`: `record_id` names a live string record.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn string_record_by_id(self, record_id: u32) -> JsString {
         unsafe { self.0.string_record_by_id(record_id) }
     }
@@ -249,7 +249,7 @@ impl<'a> HeapReads<'a> {
     ///
     /// # Safety
     /// As `Heap::record_units`: `record_id` names a live string retained by a reachable Value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn string_units_by_id(self, record_id: u32) -> Units<'a> {
         unsafe { self.0.record_units(record_id) }
     }

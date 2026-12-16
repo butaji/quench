@@ -6,7 +6,7 @@ impl ArrayElements {
     /// The first value of the run this array alone owns, which a replacement writes in place;
     /// `None` when shared (or the shared empty run), where a write must copy first (`make_mut`).
     /// Taking it changes no run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn unique_values(&self, arena: &mut ElementArena) -> Option<NonNull<Value>> {
         let unique = self.is_unique(arena);
         // SAFETY: a unique run's values follow its header, so the pointer is not null.
@@ -16,7 +16,7 @@ impl ArrayElements {
     /// Replaces the value at `index`, below the length, in place where this array alone owns
     /// its run (`UniqueElements::set`, which keeps the count of other values); `false` changes
     /// nothing where the run is shared. Changes no run.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn replace_in_place(&mut self, arena: &mut ElementArena, index: usize, value: Value) -> bool {
         if !self.is_unique(arena) {
             return self.replace_non_unique_in_place(arena, index, value);

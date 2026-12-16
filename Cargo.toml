@@ -106,6 +106,9 @@ codegen-units = 1024
 [profile.dev.package.quench-compiled]
 codegen-units = 1024
 
+[profile.dev.package.quench-runtime]
+codegen-units = 1024
+
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
 # (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),
 # and target-cpu=x86-64-v3 measured within noise (-0.4% no-JIT, +1.8% JIT), so the binary

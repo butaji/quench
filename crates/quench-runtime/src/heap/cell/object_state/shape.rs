@@ -16,12 +16,12 @@ impl Object {
     /// The shape with its dictionary and exotic bits (`ValueVec::exact_auxiliary`): a cache
     /// entry, which records only shapes, matches it exactly when it matches the shape of an
     /// ordinary object outside dictionary storage.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn exact_shape(&self) -> ShapeId {
         ShapeId::from_raw(ValueVec::from_parts(0, self.aux()).exact_auxiliary())
     }
     /// An in-place layout change (prototype, integrity, storage, mark or extras).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn note_shape_layout_change(&self) {
         Self::retire_shape_layout(self.shape());
     }
@@ -40,7 +40,7 @@ impl Object {
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn holds_constant_mark(&self) -> bool {
         self.aux() & crate::value_vec::CONSTANT_FORM != 0
     }
@@ -60,7 +60,7 @@ impl Object {
     /// code holds its values (`holds_constant_mark`), that code retires, by the object's exact
     /// shape as it subscribed (`record_prototype_values`), and the mark clears, so later stores
     /// take every fast path again. One test of the header word otherwise.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_constant_write(&mut self) {
         if self.holds_constant_mark() {
             self.clear_constant_mark();
@@ -73,7 +73,7 @@ impl Object {
         self.note_shape_layout_change();
         self.set_aux(self.aux() & !crate::value_vec::CONSTANT_FORM);
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn set_shape(
         &mut self,
         shape: ShapeId,

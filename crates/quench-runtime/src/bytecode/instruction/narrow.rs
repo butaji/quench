@@ -53,7 +53,7 @@ impl Instr {
     pub(super) const NARROW_IMMEDIATE_MASK: u32 = (1 << Self::NARROW_IMMEDIATE_BITS) - 1;
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
         Self::try_new(op, a, b, c, imm).expect("instruction exceeds packed domain")
     }
@@ -91,7 +91,7 @@ impl Instr {
         Self::wide(usize::try_from(index).ok()?)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn is_wide(self) -> bool {
         self.op().is_wide_marker()
     }
@@ -104,7 +104,7 @@ impl Instr {
         (self.0 >> Self::OP_BITS) as usize
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn as_wide(self) -> WideInstruction {
         WideInstruction::new(self.op(), self.a(), self.b(), self.c(), self.imm())
     }
@@ -230,7 +230,7 @@ impl Instr {
         )
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn unpack_field(op: Op, position: usize, packed: u16) -> u16 {
         let packed = packed & Self::FIELD_MASK as u16;
         if position == 1
@@ -246,7 +246,7 @@ impl Instr {
         Self::unpack_plain_field(packed)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn unpack_plain_field(packed: u16) -> u16 {
         let packed = packed & Self::FIELD_MASK as u16;
         (packed & Self::FIELD_PAYLOAD_MASK)
@@ -268,7 +268,7 @@ impl Instr {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     const fn unpack_immediate(op: Op, packed: u16) -> u32 {
         if op.immediate_layout().uses_packed_pair() {
             (((packed >> PACKED_PAIR_LOW_BITS) as u32) << PACKED_PAIR_SOURCE_SHIFT)

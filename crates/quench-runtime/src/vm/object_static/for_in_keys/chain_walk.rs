@@ -155,7 +155,7 @@ impl Vm {
     /// Whether `atom`, an own name of chain object `depth`, is shadowed by an earlier object of
     /// the chain. Objects before `last` record their names in `visited` for the objects after
     /// them, whatever the names' enumerability; the last object only checks.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
             !visited.insert_growing(atom.index()) && depth > 0

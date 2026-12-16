@@ -17,7 +17,7 @@ use crate::vm::program_store::ProgramId;
 impl Heap {
 
     /// The extras arena the objects' extras records live in.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn extras_arena(&self) -> &ExtrasArena {
         &self.extras_arena
     }
@@ -28,7 +28,7 @@ impl Heap {
     }
 
     /// The extras arena's record base (`staged::Table::ExtrasRecords`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn extras_record_base(&self) -> *const ExtrasRecord {
         self.extras_arena.records_base()
     }

@@ -29,7 +29,7 @@ const FIELD_DIGITS: usize = 4;
 const FIELD_PRODUCT_DIGITS: usize = 8;
 
 /// `f` over `len` zeroed digits of scratch.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn with_scratch<R>(len: usize, f: impl FnOnce(&mut [Digit]) -> R) -> R {
     if len <= STACK_DIGITS {
         let mut buffer = [0; STACK_DIGITS];
@@ -40,7 +40,7 @@ pub(crate) fn with_scratch<R>(len: usize, f: impl FnOnce(&mut [Digit]) -> R) -> 
 }
 
 /// The length of `digits` without its zero top digits.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn normalized_len(digits: &[Digit]) -> usize {
     digits
         .iter()
@@ -48,12 +48,12 @@ pub(crate) fn normalized_len(digits: &[Digit]) -> usize {
         .map_or(0, |top| top + 1)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn split(wide: Wide) -> (Digit, Digit) {
     (wide as Digit, (wide >> DIGIT_BITS) as Digit)
 }
 
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn join(high: Digit, low: Digit) -> Wide {
     (Wide::from(high) << DIGIT_BITS) | Wide::from(low)
 }
@@ -125,7 +125,7 @@ pub(crate) fn mul(a: &[Digit], b: &[Digit], out: &mut [Digit]) -> usize {
 }
 
 /// `mul` of factors of `M` and `N` digits, or of any lengths for 0.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn mul_digits<const M: usize, const N: usize>(
     a: &[Digit],
     b: &[Digit],
@@ -151,7 +151,7 @@ fn mul_digits<const M: usize, const N: usize>(
 }
 
 /// `a << bits` into `out`, zeroed and `a.len() + bits / DIGIT_BITS + 1` long.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn shl(a: &[Digit], bits: usize, out: &mut [Digit]) -> usize {
     let (whole, part) = (bits / DIGIT_BITS as usize, bits as u32 % DIGIT_BITS);
     let out_digits = &mut out[whole..=whole + a.len()];
@@ -170,7 +170,7 @@ pub(crate) fn shl(a: &[Digit], bits: usize, out: &mut [Digit]) -> usize {
 
 /// `a >> bits` into `out`, at least `a.len() - bits / DIGIT_BITS` long: the length, and
 /// whether any one bit shifted out.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn shr(a: &[Digit], bits: usize, out: &mut [Digit]) -> (usize, bool) {
     let (whole, part) = (bits / DIGIT_BITS as usize, bits as u32 % DIGIT_BITS);
     if whole >= a.len() {
@@ -207,7 +207,7 @@ impl Divisor {
     }
 
     /// (`high`:`low`) / d as quotient and remainder, `high < d`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn div(&self, high: Digit, low: Digit) -> (Digit, Digit) {
         let (q0, q1) = split(Wide::from(self.reciprocal) * Wide::from(high) + join(high, low));
         let mut quotient = q1.wrapping_add(1);
@@ -262,7 +262,7 @@ impl DoubleDivisor {
 
     /// (`u2`:`u1`:`u0`) / d as the quotient digit and the two-digit remainder,
     /// (`u2`:`u1`) < d.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn div(&self, u2: Digit, u1: Digit, u0: Digit) -> (Digit, Wide) {
         let divisor = join(self.high, self.low);
         let (q0, q1) = split(Wide::from(self.reciprocal) * Wide::from(u2) + join(u2, u1));
@@ -333,7 +333,7 @@ fn field_div_rem<const M: usize, const N: usize>(
 }
 
 /// `div_rem` of an `M`-digit dividend by an `N`-digit divisor, or of any lengths for 0.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn div_rem_digits<const M: usize, const N: usize>(
     a: &[Digit],
     b: &[Digit],
@@ -434,7 +434,7 @@ fn divide_by_divisor(
 
 /// `a << shift` into `out[..=a.len()]`, `shift < DIGIT_BITS`: Algorithm D's normalization.
 /// Each carry shifts in two steps, so a zero `shift` carries zero.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn normalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
     let out = &mut out[..=a.len()];
     let mut carry = 0;
@@ -446,7 +446,7 @@ fn normalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
 }
 
 /// `a >> shift` into `out[..a.len()]`, `shift < DIGIT_BITS`: `normalize` undone.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn denormalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
     for (index, slot) in out[..a.len()].iter_mut().enumerate() {
         let next = a
@@ -457,7 +457,7 @@ fn denormalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
 }
 
 /// `u -= v * factor` over `v.len()` digits: the digit borrowed out of the top.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn sub_mul(u: &mut [Digit], v: &[Digit], factor: Digit) -> Digit {
     let mut carry: Digit = 0;
     for (slot, &digit) in u.iter_mut().zip(v) {
@@ -470,7 +470,7 @@ fn sub_mul(u: &mut [Digit], v: &[Digit], factor: Digit) -> Digit {
 }
 
 /// `u += v` over `v.len()` digits: whether it carried out of the top.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn add_into(u: &mut [Digit], v: &[Digit]) -> bool {
     let mut carry = false;
     for (slot, &digit) in u.iter_mut().zip(v) {

@@ -163,14 +163,14 @@ pub use quench_runtime::vm::engine_types::{
 
 
 /// The lane's `in_innermost_frame` for a one-shot helper (`in_innermost_frame_of`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
     let mut helper = Some(helper);
     in_innermost_frame_of(cx, &mut || helper.take().map_or(0, |helper| helper()))
 }
 
 /// The lane's `in_place_in_lane` for a one-shot operation making a value (`in_place_value_in_lane`).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn in_place_in_lane(
     cx: *mut LaneContext,
     ip: Ip,

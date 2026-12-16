@@ -8,7 +8,7 @@ impl JsStepDispatch {
     /// Construct and consume one owned activation in the entry's scope. The
     /// large dispatch does not cross an optional aggregate-return boundary.
     #[cfg(feature = "native-execution")]
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn with<R>(
         vm: &mut Vm,
         program_id: ProgramId,
@@ -34,7 +34,7 @@ impl JsStepDispatch {
     /// The program is held as a local for the run: the payload borrows it (`residual`), and
     /// holding it keeps its record from unique-owner release while the dispatch runs. Reentrant
     /// entries own separate payloads, never a VM-local ID in TLS.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn with_function<R>(
         vm: &mut Vm,
         program_id: ProgramId,

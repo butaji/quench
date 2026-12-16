@@ -9,7 +9,7 @@ impl Object {
     /// `Dependencies::hold_layouts`). A prototype with no subject (a restored heap's, or a copy's)
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
@@ -27,7 +27,7 @@ impl Object {
     }
 
     /// Retires the proofs that read this prototype's elements (`Heap::note_prototype_elements`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn note_prototype_elements_change(&self, extras: &impl ExtrasRead) {
         if self.was_used_as_prototype(extras) {
             self.retire_watch(extras);

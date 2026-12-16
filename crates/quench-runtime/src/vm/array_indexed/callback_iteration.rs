@@ -152,7 +152,7 @@ impl Vm {
     /// makes, unreachable from guest code until it is returned, so its elements are stored as
     /// its own dense storage (`store_fresh_array_element`): a map's over a dense receiver,
     /// which bounds its length, or a filter's. `None` where the species makes the result.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn fresh_array_iteration(
         &mut self,
         native: Native,
@@ -365,7 +365,7 @@ impl Vm {
 
     /// The effect of a callback's `mapped` result for `value` at `index` of `iteration`'s step
     /// (`staged::array_iteration::apply`), which advances a filter's kept count.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn iteration_effect(
         &self,
         iteration: &mut ArrayIteration,
@@ -386,7 +386,7 @@ impl Vm {
     /// Applies `effect` to an iteration whose result, if it makes one, ArrayCreate made
     /// (`fresh_array_iteration`): its store and every answer run no guest code and raise
     /// nothing. The answer is the method's value where the step ends it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn apply_fresh_effect(
         &mut self,
         iteration: &mut ArrayIteration,

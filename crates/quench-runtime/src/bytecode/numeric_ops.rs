@@ -4,7 +4,7 @@ use crate::vm::operations::{LAST_BINARY_OPERATOR, binary_operator};
 impl ImmediateRole {
     /// The catalog fixes the operator on specialized rows. Plain Binary reads its immediate.
     // Staged handlers pass a constant role across crates. Expose it before arithmetic lowering.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub const fn fixed_binary_operator(self) -> Option<u32> {
         match self {
             Self::AdditionOperator => Some(binary_operator::Addition),

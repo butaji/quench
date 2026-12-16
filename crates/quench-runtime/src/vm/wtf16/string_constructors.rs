@@ -22,7 +22,7 @@ impl JsString {
 
     /// The string of at most `SHORT_ASCII_CAPACITY` ASCII `bytes`, held inline: the
     /// canonical storage `from_ascii_bytes` picks for them, with no length dispatch.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn short_ascii(bytes: &[u8]) -> Self {
         debug_assert!(bytes.len() <= SHORT_ASCII_CAPACITY && bytes.is_ascii());
         let mut inline = [0; SHORT_ASCII_CAPACITY];
@@ -54,7 +54,7 @@ impl JsString {
 
     /// The units of `existing_flat` in place, read where the concatenation paths read them
     /// (an `Option::map` of `FlatUnits::view` stayed a call per read).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn existing_units(&self) -> Option<Units<'_>> {
         match &self.repr {
             Repr::Flat(units) => Some(units.view()),

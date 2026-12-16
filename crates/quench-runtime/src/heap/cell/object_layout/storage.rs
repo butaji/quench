@@ -5,19 +5,19 @@ use super::*;
 impl Object {
     /// The property storage descriptor, assembled from the header and, without inline
     /// storage, the payload.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn properties(&self, extras: &impl ExtrasRead) -> ValueVec {
         self.properties_in(|| self.storage_position(extras))
     }
 
     /// `properties` of an object without extras, whose storage position is its payload word.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn properties_plain(&self) -> ValueVec {
         debug_assert!(!self.has_extras());
         self.properties_in(|| self.payload_position())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn properties_in(&self, position: impl FnOnce() -> u32) -> ValueVec {
         let integrity = self.meta() & VALUE_VEC_INTEGRITY_BITS;
         let (position, aux) = match self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) {
@@ -57,7 +57,7 @@ impl Object {
     }
 
     /// Construction before publication has no shape dependents.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap::cell) fn initialize_properties(
         &mut self,
         properties: ValueVec,

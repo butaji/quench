@@ -149,7 +149,7 @@ pub(crate) use op_roles::{
 // reads use the static directly, including in const evaluation.
 macro_rules! opcode_column {
     ($vis:vis $method:ident -> $ty:ty, $values:expr $(, $mode:ident)?) => {
-        #[inline(always)]
+        #[cfg_attr(not(quench_unoptimized), inline(always))]
         $vis const fn $method(self) -> $ty {
             const VALUES: [$ty; Op::COUNT] = $values;
             static COLUMN: [$ty; Op::COUNT] = VALUES;
@@ -221,12 +221,12 @@ macro_rules! opcodes {
                 self.operand_layout().field(field)
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub(crate) const fn is_wide_marker(self) -> bool {
                 matches!(self.immediate_role(), ImmediateRole::WideInstructionIndex)
             }
 
-            #[inline(always)]
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub const fn from_index(index: usize) -> Option<Self> {
                 if index < Self::COUNT {
                     // SAFETY: `opcodes!` emits a contiguous repr(u16) enum.

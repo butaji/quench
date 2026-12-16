@@ -27,11 +27,11 @@ unsafe impl<const N: usize> StoredWords for [u32; N] {}
 /// An index entry whose empty value is `u32::MAX`, stored complemented.
 impl SiteEntry for u32 {
     type Stored = u32;
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn store(self) -> u32 {
         !self
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load(stored: u32) -> Self {
         !stored
     }
@@ -182,14 +182,14 @@ impl<T: SiteEntry> CacheSiteTable<T> {
 
     /// # Safety
     /// `index < self.len()`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn get_unchecked(&self, index: usize) -> T {
         debug_assert!(index < self.len);
         // SAFETY: an index inside the table reads an initialized entry.
         T::load(unsafe { *self.base.as_ptr().add(index) })
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     /// The entries from `index` on, as a pointer `load_from` reads: a caller that holds it
     /// re-derives it whenever the table grows or is replaced, which may move the mapping.
     pub(super) fn entries_from(&self, index: usize) -> *const T::Stored {
@@ -201,7 +201,7 @@ impl<T: SiteEntry> CacheSiteTable<T> {
     /// # Safety
     /// `entries` comes from `entries_from` of a table that has not grown or been replaced
     /// since, and `offset` names one of its entries.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn load_from(entries: *const T::Stored, offset: usize) -> T {
         // SAFETY: per the contract.
         T::load(unsafe { *entries.add(offset) })
@@ -215,14 +215,14 @@ impl<T: SiteEntry> CacheSiteTable<T> {
 
     /// # Safety
     /// `index < self.len()`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) unsafe fn set_unchecked(&mut self, index: usize, value: T) {
         debug_assert!(index < self.len);
         // SAFETY: an index inside the table names an entry of the mapping.
         unsafe { *self.base.as_ptr().add(index) = value.store() };
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn set(&mut self, index: usize, value: T) {
         assert!(index < self.len, "cache site out of range");
         // SAFETY: checked above.

@@ -67,7 +67,7 @@ impl RuleSite for Switch {
 }
 
 /// Gives a record of a view being derived `row`, as the site `R` justifies.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn draft<R: RuleSite>(record: &mut RecordDraft, row: LaneRow, _assumed: Assumes<R::Needs>) {
     record.set_row(row);
 }
@@ -83,7 +83,7 @@ pub fn region<R: RuleSite>(records: &SpecializedRegion, pc: usize, row: LaneRow,
 /// # Safety
 /// `base` is the first record of the view holding `ip`; the lane runs on the view's thread and
 /// no reference to the record's handler is live.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub unsafe fn live<R: RuleSite>(base: Ip, ip: Ip, row: LaneRow, _assumed: Assumes<R::Needs>) {
     // SAFETY: the function's contract.
     unsafe { crate::vm::engine_types::set_record_row(base, ip, row) };

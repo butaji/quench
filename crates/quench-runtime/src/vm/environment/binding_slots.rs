@@ -175,7 +175,7 @@ impl Vm {
     }
 
     /// The initialized binding `slot` of `slots` holds, itself or through its owner.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn slot_binding(
         &self,
         slots: crate::heap::EnvironmentRun,

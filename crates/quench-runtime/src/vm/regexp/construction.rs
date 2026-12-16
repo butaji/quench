@@ -219,7 +219,7 @@ impl Vm {
 
     /// The header of a new RegExp object of `prototype` once one was recorded: another
     /// prototype's (another realm's) shares its shape.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn regexp_object_header(
         &mut self,
         prototype: Value,

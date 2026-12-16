@@ -40,7 +40,7 @@ impl Heap {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn object(&self, value: Value) -> Option<&Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: a direct-object Value is only created after the
@@ -70,7 +70,7 @@ impl Heap {
         self.get(value)?.object()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
@@ -132,7 +132,7 @@ impl Heap {
 
     /// `object_mut` for a store of `stored`: the write barrier applies only when `stored`
     /// is a heap reference.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn object_store_mut(
         &mut self,
         value: Value,
@@ -410,7 +410,7 @@ impl Heap {
     }
 
     /// The object a record holds for `value` (`record_object`), a direct object's first.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn record_object_value(&self, value: Value) -> Option<&Object> {
         match value.direct_object_index() {
             Some(record_id) => Some(self.object_record_by_id(record_id)),
@@ -420,7 +420,7 @@ impl Heap {
 
     /// `object`'s prototype where a record holds it (`record_object_value`): read from the
     /// stored link, an object record's without decoding it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn record_prototype(&self, object: &Object) -> Option<&Object> {
         match object.proto_link().object_record_id() {
             Some(record_id) => Some(self.object_record_by_id(record_id)),
@@ -428,7 +428,7 @@ impl Heap {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn object_record_by_id(&self, record_id: u32) -> &Object {
         // SAFETY: direct-object Values name live records, retired after weak pruning.
         unsafe { self.object_records.get_live(record_id) }

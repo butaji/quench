@@ -26,7 +26,7 @@ pub fn relative_index(number: f64, len: usize) -> usize {
 /// A relative bound of an array or typed-array method, read in place: `default` for an absent or
 /// undefined argument, else `relative_index` of an immediate Number (an int32 is one); `None` for a
 /// value whose ToNumber could run guest code.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn relative_value(value: Option<crate::Value>, default: usize, len: usize) -> Option<usize> {
     let Some(value) = value.filter(|value| !value.is_undefined()) else {
         return Some(default);

@@ -449,7 +449,7 @@ pub type ScalarEntry = unsafe extern "C" fn(*mut CallContext) -> BodyReturn;
 impl CallbackTrampoline {
     /// The callback's own call record and caller registers where `call`, a plain header's, is
     /// the trampoline's call record; `None` for any other plain activation.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn returns(&self, call: Ip) -> Option<(Ip, Registers)> {
         std::ptr::eq(call, self.records.as_ptr())
             .then(|| (self.call.get(), self.caller_registers.get()))
@@ -457,7 +457,7 @@ impl CallbackTrampoline {
 
     /// Whether `call`, a plain header's, is the array steps' call record: the header is an
     /// array step's callback, whose caller base word is its step's index (`LaneArrayStep`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn steps_return(&self, call: Ip) -> bool {
         std::ptr::eq(call, self.steps.as_ptr())
     }

@@ -21,7 +21,7 @@ impl Vm {
         self.collect_slow(program, true);
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn maybe_collect(&mut self, program: &ResidualProgram) {
         if !self.heap.should_collect() {
             return;

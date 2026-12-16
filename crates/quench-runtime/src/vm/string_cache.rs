@@ -38,7 +38,7 @@ impl ConcatMemo {
         self.0.clear();
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn index(left: u64, right: u64) -> usize {
         crate::fibonacci::slot(
             left ^ right.rotate_left(CONCAT_MEMO_ROTATION),
@@ -50,7 +50,7 @@ impl ConcatMemo {
 impl Vm {
     /// The memo key of a concatenation operand: its value's bits, for an integer or a string,
     /// whose slot names it until a collection (`ConcatMemo`); `None` for any other value.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn concat_key(&self, operand: Value) -> Option<u64> {
         (operand.as_int().is_some() || self.heap.is_string(operand)).then(|| operand.to_bits())
     }
@@ -58,7 +58,7 @@ impl Vm {
     /// The string of the atom `left + right` of a string and an integer spelled when it last
     /// ran (`ConcatMemo`), as `"k" + i` keys repeat; `None` for any other pair, or where the
     /// memo has no live string for it.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn memoized_concat(&self, left: Value, right: Value) -> Option<Value> {
         // A key joins a string and an integer, as `"k" + i` does; two strings take the joins.
         if left.as_int().is_none() == right.as_int().is_none() {
@@ -175,7 +175,7 @@ impl Vm {
 
     /// Whether ToString of `value` runs no guest code and raises nothing: a string, number,
     /// boolean, null or undefined.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn converts_to_string_purely(&self, value: Value) -> bool {
         let immediate = value.as_bool().is_some() || value.is_null() || value.is_undefined();
         immediate || value.as_number().is_some() || self.heap.is_string(value)
@@ -214,7 +214,7 @@ impl Vm {
     /// when it is first read (`Heap::record_units`) and costs a record until then. `None`
     /// for any other parts. It is a small string (`Heap::alloc_small_string`), in a smaller
     /// record, while that space has room.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn string_of_parts(
         &mut self,
         count: usize,
@@ -291,7 +291,7 @@ impl Vm {
 
     /// `StringConcat` of `count` parts that `part` reads by position, each read when it is
     /// converted: ToString of each, in order, as one string.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn string_concat(
         &mut self,
         p: &ResidualProgram,

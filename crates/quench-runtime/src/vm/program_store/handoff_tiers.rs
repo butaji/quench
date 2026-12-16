@@ -13,7 +13,7 @@ pub struct HandoffTiers<'a> {
 impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
     type Code = Rc<crate::vm::engine_types::CompiledProgram>;
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn whole(&mut self, function: u32) -> Option<Self::Code> {
         self.store
             .compiled(self.program)
@@ -21,7 +21,7 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
             .filter(|compiled| compiled.has_function(function as usize))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_module_work(&mut self) -> bool {
         self.store.note_wasm_module_entry(self.program)
     }
@@ -30,17 +30,17 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
         crate::staged::wasm_activation::Compile::Leave
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn root(&mut self, function: u32) -> Option<Self::Code> {
         self.store.wasm_tier_containing(self.program, function)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn root_admissible(&mut self, function: u32) -> bool {
         self.store.wasm_root_admissible(self.program, function)
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_root_entry(&mut self, function: u32) -> bool {
         self.store
             .note_wasm_root_entry(self.program, function, true)
@@ -50,7 +50,7 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
         crate::staged::wasm_activation::Compile::Leave
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn note_fallback(&mut self, function: u32) {
         self.store
             .has_compiled_function_or_note_fallback(self.program, function as usize);

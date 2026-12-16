@@ -104,7 +104,7 @@ impl Vm {
 
     /// Take a Wasm conditional jump. Backward edges are collection safepoints,
     /// like the unconditional `Jump` that closes every loop iteration.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn wasm_jump(
         &mut self,
         p: &ResidualProgram,
@@ -126,7 +126,7 @@ impl Vm {
 
     /// Memory32 effective address of a direct access: the i32 operand plus
     /// the static offset, computed without overflow in the 64-bit domain.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn wasm_direct_address(
         &self,
         f: usize,
@@ -139,7 +139,7 @@ impl Vm {
     /// A scalar load of `access` (its width, its type and its sign) at the address of the
     /// instruction: the memory in `b`, the 32-bit address in `c`, the static offset in `imm`.
     /// Out of bounds traps before any value is written.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn wasm_direct_load(
         &mut self,
         f: usize,
@@ -158,7 +158,7 @@ impl Vm {
 
     /// A scalar store of `access` of the value in `a` at the address of the instruction. The
     /// value decodes to the access's type; out of bounds traps before any byte changes.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn wasm_direct_store(
         &mut self,
         f: usize,

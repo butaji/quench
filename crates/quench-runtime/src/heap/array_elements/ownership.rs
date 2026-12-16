@@ -4,7 +4,7 @@ use super::*;
 
 impl ArrayElements {
     /// Whether this backing is a young run (`ArrayElements::young`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn is_young(&self, arena: &impl RunRead<HeaderView>) -> bool {
         self.owner_count(arena) == 0 && self.capacity(arena) != 0
     }
@@ -35,7 +35,7 @@ impl ArrayElements {
 
     /// This array's values for writing: its own run, copied first when shared or young
     /// (or when it is the shared empty run, which only growth replaces).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn make_mut(&mut self, arena: &mut ElementArena) -> &mut UniqueElements {
         if !self.is_unique(arena) && self.capacity(arena) != 0 {
             self.detach(arena);

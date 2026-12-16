@@ -132,7 +132,7 @@ impl<T> PublishedCode<T> {
     pub fn lease(&self) -> Option<Rc<T>> {
         self.code.borrow().clone()
     }
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_published(&self) -> bool {
         !self.invalidation.is_set()
     }
@@ -316,7 +316,7 @@ impl Validity {
         validity
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn is_valid(&self) -> bool {
         self.is_published()
     }

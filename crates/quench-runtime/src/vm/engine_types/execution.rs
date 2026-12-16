@@ -47,7 +47,7 @@ pub enum ExecutionMode {
 impl ExecutionMode {
     // Read only through `ExecutionState::interprets`, so unavailable fallback branches
     // cannot retain an interpreter or source compiler.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn allows_dynamic_execution(self) -> bool {
         crate::DYNAMIC_EXECUTION_ENABLED
             && match self {

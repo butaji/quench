@@ -8,7 +8,7 @@ impl Heap {
     /// Push the values `object` keeps alive. Objects that share a prototype push it once:
     /// `last_proto`, the prototypes pushed last in this walk, are already on the work list or
     /// marked, so a second push would only be popped again.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn object_children(
         owner: Value,
         object: &Object,
@@ -42,7 +42,7 @@ impl Heap {
     /// (`TraceSpace::mark_leaf`): a string's only edges are its parts, which the leaf marks
     /// too, so it never enters the work list (V8-v7 Splay: a string per leaf object, a sixth
     /// of a full collection's pops).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn object_children_marking(
         owner: Value,
         object: &Object,
@@ -132,7 +132,7 @@ impl Heap {
 
     /// An environment's edges: its parent (once per run of siblings), the heap values of its
     /// slots, and its scope's dynamic bindings and `with` objects.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn environment_children(
         environment: &EnvironmentRecord,
         scope: ScopeView<'_>,
@@ -159,7 +159,7 @@ impl Heap {
     /// A direct Array record traces its object part, then its heap-valued elements.
     // Inlined into each mark visit, as the serial mark had it: left to its heuristics, LLVM
     // calls it from `collect_with_object_roots`, which cachegrind measured at more instructions.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn array_children(
         owner: Value,
         array: &ArrayObject,

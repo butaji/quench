@@ -5,13 +5,13 @@ use super::*;
 impl Vm {
     /// The answer of a lookup on `receiver` from its entries, `None` when the receiver does not
     /// hold the lookup's collection. One hash of the key and one probe, whatever the lookup.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn pure_collection_lookup(&self, native: Native, receiver: Value, key: Value) -> Option<Value> {
         self.pure_lookup_member(LookupNative::of(native)?, receiver, key)
     }
 
     /// The answer of a lookup member, as `pure_collection_lookup` gives it for its `Native`.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn pure_lookup_member(
         &self,
         native: LookupNative,
@@ -52,7 +52,7 @@ impl Vm {
 
     /// Whether `key` is an entry of the collection `entries` (`Map.prototype.has`,
     /// `Set.prototype.has`), by one hash and one probe.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn has_key<T: crate::heap::ArenaEntry>(
         &self,
         entries: &crate::heap::EntriesView<'_, T>,
@@ -135,7 +135,7 @@ impl Vm {
 
     /// The slot of the entry whose key is SameValueZero to `key`, whose hash is `key_hash`.
     /// Inlined into every lookup, so a Map or Set read is one probe with no call.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn collection_entry_index<T: crate::heap::ArenaEntry>(
         &self,
         entries: &crate::heap::EntriesView<'_, T>,
@@ -154,7 +154,7 @@ impl Vm {
     }
 
     /// The hash of `key` under which SameValueZero-equal keys agree (`staged::collections::key_hash`).
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::vm) fn same_value_zero_hash(&self, key: Value) -> u64 {
         crate::staged::collections::key_hash(&self.heap, key)
     }

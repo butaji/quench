@@ -6,7 +6,7 @@ use crate::bitset::{ConstBitSet, words_for};
 
 /// Whether byte runs `a` and `b` are equal, compared inline a word at a time: the runs a
 /// parse compares, keys and repeated strings, are mostly a few words long.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn same_ascii(a: &[u8], b: &[u8]) -> bool {
     let length = a.len();
     if length != b.len() {
@@ -31,7 +31,7 @@ pub(super) const SIMD_BLOCK_BYTES: usize = 16;
 
 /// The bytes of `block` in one SSE2 register, read by an unaligned load.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_load(block: &[u8; SIMD_BLOCK_BYTES]) -> __m128i {
     // SAFETY: SSE2 is part of the x86_64 baseline, and the load reads exactly the block's bytes.
     unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
@@ -40,7 +40,7 @@ pub(super) fn sse2_load(block: &[u8; SIMD_BLOCK_BYTES]) -> __m128i {
 /// The mask of the bytes of `block` that end a string run (`ends_string_run`): bit `i` is set
 /// when byte `i` is a quote, an escape or a control byte.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_run_end_mask(block: __m128i) -> u32 {
     // SAFETY: SSE2 is part of the x86_64 baseline, and these intrinsics touch no memory.
     unsafe {
@@ -57,7 +57,7 @@ pub(super) fn sse2_run_end_mask(block: __m128i) -> u32 {
 
 /// The mask of the bytes of `block` that are JSON whitespace: bit `i` is set when byte `i` is one.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_whitespace_mask(block: __m128i) -> u32 {
     // SAFETY: SSE2 is part of the x86_64 baseline, and these intrinsics touch no memory.
     unsafe {
@@ -72,7 +72,7 @@ pub(super) fn sse2_whitespace_mask(block: __m128i) -> u32 {
 /// The length of the run of `units` no byte ends (`ends_string_run`), from whole blocks: `Ok`
 /// of the offset of the first ending byte, else `Err` of the bytes the blocks covered.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_run_blocks(units: &[u8]) -> Result<usize, usize> {
     let (blocks, _) = units.as_chunks::<SIMD_BLOCK_BYTES>();
     for (index, block) in blocks.iter().enumerate() {
@@ -88,7 +88,7 @@ pub(super) fn sse2_run_blocks(units: &[u8]) -> Result<usize, usize> {
 /// tail is padded with quotes, which end a run: an end at or past the tail's length is no end
 /// of the tail's own bytes.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_run_tail(tail: &[u8]) -> Option<usize> {
     let mut block = [JSON_QUOTE as u8; SIMD_BLOCK_BYTES];
     block[..tail.len()].copy_from_slice(tail);
@@ -108,7 +108,7 @@ pub(super) const WIDE_BLOCK_MASK: u32 = (1 << WIDE_BLOCK_UNITS) - 1;
 /// is set when unit `i` is a quote, an escape or a control unit. A unit is a control unit
 /// exactly when none of its bits past the control range is set.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_wide_run_end_mask(block: &[u16; WIDE_BLOCK_UNITS]) -> u32 {
     // SAFETY: SSE2 is part of the x86_64 baseline, and the load reads exactly the block's units.
     unsafe {
@@ -127,7 +127,7 @@ pub(super) fn sse2_wide_run_end_mask(block: &[u16; WIDE_BLOCK_UNITS]) -> u32 {
 
 /// `sse2_run_blocks` of 16-bit units, a block of eight at a time.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_wide_run_blocks(units: &[u16]) -> Result<usize, usize> {
     let (blocks, _) = units.as_chunks::<WIDE_BLOCK_UNITS>();
     for (index, block) in blocks.iter().enumerate() {
@@ -141,7 +141,7 @@ pub(super) fn sse2_wide_run_blocks(units: &[u16]) -> Result<usize, usize> {
 
 /// `sse2_run_tail` of 16-bit units: the tail is padded with quotes, which end a run.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_wide_run_tail(tail: &[u16]) -> Option<usize> {
     let mut block = [JSON_QUOTE; WIDE_BLOCK_UNITS];
     block[..tail.len()].copy_from_slice(tail);
@@ -152,7 +152,7 @@ pub(super) fn sse2_wide_run_tail(tail: &[u16]) -> Option<usize> {
 /// The whitespace bytes at the start of `units` in whole blocks: the count stops in the block
 /// that holds the first byte which is not whitespace, or at the last whole block.
 #[cfg(target_arch = "x86_64")]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn sse2_whitespace_blocks(units: &[u8]) -> usize {
     let (blocks, _) = units.as_chunks::<SIMD_BLOCK_BYTES>();
     for (index, block) in blocks.iter().enumerate() {
@@ -166,7 +166,7 @@ pub(super) fn sse2_whitespace_blocks(units: &[u8]) -> usize {
 }
 
 /// The whitespace bytes at the start of `units`, one table load per byte.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn scalar_whitespace_run(units: &[u8]) -> usize {
     units
         .iter()
@@ -194,7 +194,7 @@ pub(super) fn word_run_length(units: &[u8]) -> Option<usize> {
 
 /// Whether any byte of `text` needs an escape, by words: the last partial word is padded
 /// with spaces, which need none.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn text_needs_json_escape(text: &[u8]) -> bool {
     let (words, rest) = text.as_chunks::<WORD_BYTES>();
     for word in words {
@@ -224,7 +224,7 @@ pub(super) fn word_needs_json_escape(word: u64) -> bool {
 /// The high bit of the bytes of `word` that need an escape (`json_escape_needed`), exact for
 /// the lowest of them: a borrow reaches a byte's high bit only from a lower byte that needs
 /// one, so only bytes above the lowest can be marked without needing one.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn json_escape_bytes(word: u64) -> u64 {
     let below = |bound: u8| word.wrapping_sub(BYTE_ONES * u64::from(bound)) & !word & BYTE_HIGHS;
     let equal = |byte: u8| {
