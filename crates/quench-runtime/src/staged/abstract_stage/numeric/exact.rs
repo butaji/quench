@@ -21,7 +21,9 @@ impl AbstractFrame {
 impl NumberOperation {
     fn integer_proof(self, mut range: impl FnMut(Operand) -> Option<IntRange>) -> Option<ExactInteger> {
         let NumberOperation::Arithmetic(op) = self else { return None };
-        if op.mode != ArithmeticMode::Exact || !op.operation.integral() {
+        // Canonical addition and subtraction of two int32s agree with the
+        // integer row when the result fits. Multiplication can produce -0.
+        if !op.operation.integral() || (op.mode != ArithmeticMode::Exact && !op.operation.is_additive()) {
             return None;
         }
         let mut integer = |operand| range(operand).filter(IntRange::fits_int32);

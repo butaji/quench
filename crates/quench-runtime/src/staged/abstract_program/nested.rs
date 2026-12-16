@@ -82,22 +82,34 @@ fn stored_reads(
             continue;
         };
         let stored = reaching.step(stage, pc, ins, row);
-        if ins.op() != Op::GetField { continue }
+        if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
         if let Some((store, _)) = stored {
-            if store.forward(stage, readers, pair, body, at).is_some()
-                && readers.observers(store.site, store.atom).next().is_none()
-            {
-                body.before[store.pc].as_mut().unwrap().effect = Some(Effect::Virtual);
-            }
-        } else {
+            store.replace(stage, readers, pair, body, at);
+        } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
         }
     }
 }
 
 impl super::reaching::Store {
+    fn replace(&self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
+        body: &mut Solved, at: (usize, usize)) -> Option<()> {
+        let (program, source) = pair;
+        if self.indexed_cell() {
+            if !stage.typed_table(self.site) && body.exits.abrupt.is_some() { return None }
+            let owner = self.local_owner(stage, program, source, body, at.1)?;
+            self.forward(stage, readers, pair, body, at)?;
+            body.before[owner].as_mut()?.effect = Some(Effect::Virtual);
+        } else {
+            self.forward(stage, readers, pair, body, at)?;
+            if readers.observers(self.site, self.dependency()).next().is_some() { return None }
+        }
+        body.before[self.pc].as_mut()?.effect = Some(Effect::Virtual);
+        Some(())
+    }
+
     /// Only a reaching write can supply a scalar directly. A private object
     /// requires consuming the nested read before its identity disappears.
     pub(super) fn forward(
@@ -111,7 +123,7 @@ impl super::reaching::Store {
             Effect::Virtual
         };
         body.before[at.1].as_mut()?.effect = Some(effect);
-        readers.retire_read(self.site, self.atom, at);
+        readers.retire_read(self.site, self.dependency(), at);
         Some(())
     }
 }
