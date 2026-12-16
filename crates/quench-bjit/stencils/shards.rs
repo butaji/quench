@@ -97,47 +97,59 @@ pub fn workers(shards: usize, parallelism: usize) -> usize {
 
 /// The rows (name, table entry) of every shard as one list sorted by name; a name two shards
 /// both define is a build error.
-pub fn merge<T: Ord>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<(String, T)> {
-    let mut rows: Vec<(String, T)> = shards.into_iter().flatten().collect();
-    rows.sort();
-    if let Some((row, _)) = rows
-        .iter()
-        .zip(rows.iter().skip(1))
-        .find(|(row, next)| row.0 == next.0)
-    {
-        panic!("stencil {} is defined by two shards", row.0);
+pub fn merge<T>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<(String, T)> {
+    let shards: Vec<_> = shards.into_iter().collect();
+    let mut rows = Vec::with_capacity(shards.iter().map(Vec::len).sum());
+    for shard in shards {
+        rows.extend(shard);
+    }
+    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for [row, next] in rows.array_windows() {
+        assert!(
+            row.0 != next.0,
+            "stencil {} is defined by two shards",
+            row.0
+        );
     }
     rows
 }
 
 /// The head of a shard's object pack (`pack`): rustc writes a shard as one object per codegen unit, one row each.
 pub const PACK_MAGIC: &[u8; 8] = b"QSTPACK1";
-/// The bytes of an object's length prefix in a pack.
-const LENGTH_PREFIX_BYTES: usize = 8;
 
 /// The objects of one shard as one file: `PACK_MAGIC`, then each object's length (u64, little-endian) and bytes.
-pub fn pack(objects: &[Vec<u8>]) -> Vec<u8> {
-    let mut packed = PACK_MAGIC.to_vec();
-    for object in objects {
-        packed.extend((object.len() as u64).to_le_bytes());
-        packed.extend(object);
+pub fn pack(
+    mut out: impl std::io::Write,
+    objects: impl IntoIterator<Item = (u64, impl std::io::Read)>,
+) -> std::io::Result<()> {
+    out.write_all(PACK_MAGIC)?;
+    for (len, mut object) in objects {
+        out.write_all(&len.to_le_bytes())?;
+        if std::io::copy(&mut object, &mut out)? != len {
+            return Err(std::io::Error::other(
+                "stencil object changed length during packing",
+            ));
+        }
     }
-    packed
+    Ok(())
 }
 
-/// The objects of a pack (`pack`) in order; a file that is not a pack is one object.
-pub fn unpack(data: &[u8]) -> Vec<&[u8]> {
-    let Some(mut rest) = data.strip_prefix(PACK_MAGIC.as_slice()) else {
-        return vec![data];
+/// Each object borrows its bytes in place. An unframed file is one object.
+pub fn unpack(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let (raw, mut rest) = match data.strip_prefix(PACK_MAGIC.as_slice()) {
+        Some(bytes) => (None, bytes),
+        None => (Some(data), &[][..]),
     };
-    let mut objects = Vec::new();
-    while !rest.is_empty() {
-        let (len, tail) = rest.split_at(LENGTH_PREFIX_BYTES);
-        let (object, tail) = tail.split_at(u64::from_le_bytes(len.try_into().unwrap()) as usize);
-        objects.push(object);
+    raw.into_iter().chain(std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let (len, tail) = rest.split_first_chunk().expect("stencil object length");
+        let len = usize::try_from(u64::from_le_bytes(*len)).expect("stencil object size");
+        let (object, tail) = tail.split_at(len);
         rest = tail;
-    }
-    objects
+        Some(object)
+    }))
 }
 
 #[cfg(test)]
@@ -211,12 +223,26 @@ mod tests {
 
     #[test]
     fn packs_round_trip() {
-        let objects = vec![b"one".to_vec(), Vec::new(), b"three".to_vec()];
-        assert_eq!(
-            unpack(&pack(&objects)),
-            objects.iter().map(Vec::as_slice).collect::<Vec<_>>()
-        );
-        assert_eq!(unpack(b"\x7fELF"), [b"\x7fELF".as_slice()]);
+        let objects = [b"one".as_slice(), &[], b"three"];
+        let mut bytes = Vec::new();
+        pack(&mut bytes, objects.map(|b| (b.len() as u64, b))).unwrap();
+        assert!(unpack(&bytes).eq(objects));
+        assert!(unpack(b"\x7fELF").eq([b"\x7fELF".as_slice()]));
+        assert!(unpack(PACK_MAGIC).next().is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "stencil object length")]
+    fn incomplete_length_is_not_an_empty_pack() {
+        let bytes = [PACK_MAGIC.as_slice(), &[1]].concat();
+        let _ = unpack(&bytes).next();
+    }
+
+    #[test]
+    fn wrong_object_length_fails_before_publication() {
+        for len in [2, 4] {
+            assert!(pack(Vec::new(), [(len, b"abc".as_slice())]).is_err());
+        }
     }
 
     #[test]
