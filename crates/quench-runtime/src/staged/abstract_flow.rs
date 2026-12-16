@@ -55,6 +55,8 @@ pub struct Solved {
     /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
+    /// The join of the second result of every return (`Flow::extra_result`): bottom where no return has one.
+    pub extra_result: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
     /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
@@ -161,6 +163,7 @@ impl Flow<'_> {
             entries,
             before: std::mem::take(&mut self.before),
             returned: self.returned,
+            extra_result: self.extra_result,
             exits: Exits::of(self.returned, self.thrown, self.thrown_kinds),
             caught: self.caught_targets(),
             count: self.count,
@@ -190,6 +193,8 @@ struct Flow<'a> {
     sent: Vec<AbstractFrame>,
     induction: induction::Induction,
     returned: Slot,
+    /// The join of the second result each return gives (`record_return`), bottom where none has one.
+    extra_result: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
     /// The kinds of the values in `thrown` (`escape`).
@@ -245,6 +250,7 @@ impl<'a> Flow<'a> {
             sent: Vec::new(),
             induction: induction.clone(),
             returned: Slot::UNSET,
+            extra_result: Slot::UNSET,
             thrown: Slot::UNSET,
             thrown_kinds: quench_facts::thrown::Caught::NONE,
             caught,
@@ -287,7 +293,7 @@ impl<'a> Flow<'a> {
             if let Some(proof) = frame.present.take() {
                 frame.present = self.follow_read(pc, frame, proof);
             }
-            self.escapes(block, frame, control);
+            self.escapes(block, pc, frame, control);
             self.literal_filled(frame, pc, end);
             self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));

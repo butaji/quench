@@ -179,11 +179,7 @@ impl Grammar {
         let zero = s.constant(0);
         s.loop_words([zero; N], |s, mut words| {
             let address = s.add(text, words[0]);
-            let byte = s.load_u8(
-                Region::Fields.readonly(),
-                address,
-                0,
-            );
+            let byte = s.load_u8(Region::HeapMeta.readonly(), address, 0);
             let next = self.step(s, words[1], byte);
             fold(s, next, byte, &mut words);
             words[0] = s.add_imm(words[0], 1u64);

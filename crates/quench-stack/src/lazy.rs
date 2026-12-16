@@ -22,7 +22,9 @@ pub trait Block {
     /// The materialized block.
     type Ready;
     /// The ambient state materializing needs (`()`, `&mut Vm`, a program).
-    type Ctx<'c> where Self: 'c;
+    type Ctx<'c>
+    where
+        Self: 'c;
     /// Why materializing can fail (`Infallible` when it cannot).
     type Error;
 
@@ -67,8 +69,7 @@ impl<B: Block> Lazy<B> {
     }
 
     /// The ready block, materializing it on first use. A failure leaves the source in place, so a
-    /// later demand retries. A demand from inside the block's own `materialize` builds a second
-    /// copy; the first copy to finish stays, and the other is dropped.
+    /// later demand retries. Demanding a block from inside its own `materialize` is a bug and panics.
     #[inline]
     pub fn demand(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
         match self.peek() {
@@ -133,17 +134,45 @@ impl<B: Block> Lazy<B> {
         let State::Cold(source) = (unsafe { &*state }) else {
             unreachable!("demand materializes only a cold block")
         };
-        let built = B::materialize(source, ctx)?;
-        if let Some(ready) = self.peek() {
-            return Ok(ready);
-        }
-        // SAFETY: the borrow of `source` ended with `materialize`, and no `Ready` exists to be
-        // replaced: the state is still `Cold`, so the write drops only the source.
+        let mark = Materializing::enter(state.cast());
+        let built = B::materialize(source, ctx);
+        drop(mark);
+        let built = built?;
+        // SAFETY: the borrow of `source` ended with `materialize`, and no other demand of this
+        // block ran meanwhile (`Materializing` refuses one), so the write drops only the source.
         unsafe { *state = State::Ready(built) };
         let State::Ready(ready) = (unsafe { &*state }) else {
             unreachable!("just made ready")
         };
         Ok(ready)
+    }
+}
+
+/// The blocks this thread is materializing. A demand of one of them from inside its own
+/// `materialize` would replace the source that `materialize` still reads, so it panics instead.
+/// Two block states keep `Lazy` one word for niche-carrying blocks, so the mark lives here.
+struct Materializing(*const ());
+
+thread_local! {
+    static MATERIALIZING: std::cell::RefCell<Vec<*const ()>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Materializing {
+    fn enter(block: *const ()) -> Self {
+        MATERIALIZING.with_borrow_mut(|blocks| {
+            assert!(
+                !blocks.contains(&block),
+                "a lazy block was demanded while it materialized"
+            );
+            blocks.push(block);
+        });
+        Self(block)
+    }
+}
+
+impl Drop for Materializing {
+    fn drop(&mut self) {
+        MATERIALIZING.with_borrow_mut(|blocks| blocks.retain(|block| *block != self.0));
     }
 }
 
@@ -198,7 +227,10 @@ pub struct Fresh<T>(std::marker::PhantomData<T>);
 impl<T: Default> Block for Fresh<T> {
     type Source = ();
     type Ready = T;
-    type Ctx<'c> = () where Self: 'c;
+    type Ctx<'c>
+        = ()
+    where
+        Self: 'c;
     type Error = Infallible;
 
     fn materialize((): &(), (): ()) -> Result<T, Self::Error> {
@@ -212,7 +244,10 @@ pub struct Compute<T>(std::marker::PhantomData<T>);
 impl<T> Block for Compute<T> {
     type Source = fn() -> T;
     type Ready = T;
-    type Ctx<'c> = () where Self: 'c;
+    type Ctx<'c>
+        = ()
+    where
+        Self: 'c;
     type Error = Infallible;
 
     fn materialize(build: &fn() -> T, (): ()) -> Result<T, Infallible> {
@@ -227,7 +262,10 @@ pub struct Derive<C: ?Sized, T>(std::marker::PhantomData<(fn(&C), T)>);
 impl<C: ?Sized + 'static, T> Block for Derive<C, T> {
     type Source = fn(&C) -> T;
     type Ready = T;
-    type Ctx<'c> = &'c C where Self: 'c;
+    type Ctx<'c>
+        = &'c C
+    where
+        Self: 'c;
     type Error = Infallible;
 
     fn materialize(derive: &fn(&C) -> T, context: &C) -> Result<T, Infallible> {
@@ -386,5 +424,26 @@ mod tests {
         let derived = Lazy::<super::Derive<str, usize>>::derived(str::len);
         assert_eq!(*derived.get("four"), 4);
         assert_eq!(SHARED.demand(()), Ok(&5));
+    }
+
+    struct Recur;
+    impl Block for Recur {
+        type Source = ();
+        type Ready = u8;
+        type Ctx<'c>
+            = &'c Lazy<Recur>
+        where
+            Self: 'c;
+        type Error = Infallible;
+        fn materialize((): &(), cell: &Lazy<Recur>) -> Result<u8, Infallible> {
+            Ok(*cell.get(cell))
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "demanded while it materialized")]
+    fn a_reentrant_demand_panics() {
+        let cell = Lazy::<Recur>::new(());
+        cell.get(&cell);
     }
 }
