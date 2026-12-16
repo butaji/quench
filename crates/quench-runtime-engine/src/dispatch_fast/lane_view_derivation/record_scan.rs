@@ -1,8 +1,7 @@
 //! The record scan of `derive_lane_view`: one record per instruction, with its handler and operand.
 use super::*;
 use quench_runtime::bitset::BitSet;
-use quench_stack::lazy::{Block, Lazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Derive, Lazy};
 
 #[cfg(feature = "lane")]
 #[path = "record_scan/selection.rs"]
@@ -28,22 +27,6 @@ pub(super) struct Scanned {
     pub(super) produced: Vec<Option<u16>>,
 }
 
-/// The function's kept `arguments` binding (`Function::kept_arguments`), derived on the first local read that asks.
-#[cfg(feature = "lane")]
-pub(super) struct FunctionKeptArguments;
-
-#[cfg(feature = "lane")]
-impl Block for FunctionKeptArguments {
-    type Source = ();
-    type Ready = Option<quench_runtime::bytecode::KeptArguments>;
-    type Ctx<'c> = &'c Function;
-    type Error = Infallible;
-
-    fn materialize((): &(), function: &Function) -> Result<Self::Ready, Infallible> {
-        Ok(function.kept_arguments())
-    }
-}
-
 /// The function-wide facts every record of one derivation reads.
 #[cfg(feature = "lane")]
 #[derive(Clone, Copy)]
@@ -59,7 +42,7 @@ pub(super) struct Scan<'a, 'live> {
     pub(super) wasm: bool,
     pub(super) resolves_names: bool,
     pub(super) typed: bool,
-    pub(super) kept_arguments: &'a Lazy<FunctionKeptArguments>,
+    pub(super) kept_arguments: &'a Lazy<Derive<Function, Option<quench_runtime::bytecode::KeptArguments>>>,
 }
 
 #[cfg(feature = "lane")]

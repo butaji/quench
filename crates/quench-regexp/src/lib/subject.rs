@@ -104,8 +104,7 @@ impl Subject {
     }
 
     pub(super) fn decoded(&self, unicode: bool) -> &[Unit] {
-        let Ok(units) = self.decoded[usize::from(unicode)].demand((self, unicode));
-        units
+        self.decoded[usize::from(unicode)].get((self, unicode))
     }
 
     /// The UTF-16 units of a subject that is not all ASCII.

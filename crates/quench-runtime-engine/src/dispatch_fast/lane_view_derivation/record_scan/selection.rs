@@ -202,7 +202,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
     if admits_row(op)
         && op.reads_arguments()
         && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
-        && kept_arguments.demand(function).is_ok_and(|kept| kept.is_some())
+        && kept_arguments.get(function).is_some()
     {
         // The count of the function's kept arguments: its row with that fact (`row_near`).
         let row = handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize);
@@ -214,7 +214,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
         )
     } else if quench_runtime::staged::local_read_family(op)
         && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
-        && let Some(kept) = kept_arguments.demand(function).ok().and_then(|kept| *kept)
+        && let Some(kept) = *kept_arguments.get(function)
     {
         kept_local_read_row(sel, kept)
     } else {
