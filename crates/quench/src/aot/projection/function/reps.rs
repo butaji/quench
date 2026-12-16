@@ -8,9 +8,10 @@ use super::super::refusal::{Missing, Refused};
 use super::{catch, proven, source_of};
 use quench_compiled::compiled::base_region::repr::fixpoint::{RepFacts, fixpoint, fixpoint_from, raise};
 use quench_layers::engine::closed::Rep;
-use quench_runtime::bytecode::{Operand, Register, WideInstruction, instruction_successors};
+use quench_runtime::bytecode::{Op, Operand, Register, WideInstruction, instruction_successors};
 use quench_runtime::staged::demand::Wraps;
 use quench_runtime::staged::proofs::HeldClass;
+use quench_runtime::staged::LoopWindow;
 
 /// The closed world's facts of one reached function: its entries and its rows' writers.
 struct Closed<'m> {
@@ -69,12 +70,10 @@ impl<'m> Closed<'m> {
         })
     }
 
-    /// The representations the instruction at `pc` gives the value it defines: the return's, or each successor's.
-    fn produced(&self, pc: usize, instruction: WideInstruction) -> Result<Vec<Option<Rep>>, Missing> {
-        let (row, returning) = instruction.split_return();
-        let Some(register) = row.defined_register() else {
-            return Ok(Vec::new());
-        };
+    /// The representations the instruction at `pc` gives `register`, which it defines: the return's, or each
+    /// successor's.
+    fn produced(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<Vec<Option<Rep>>, Missing> {
+        let (_, returning) = instruction.split_return();
         if returning {
             let returned = proven(self.module, |proofs| proofs.rep_returned(self.index));
             return Ok(vec![homes::proven_rep(returned)?]);
@@ -85,22 +84,23 @@ impl<'m> Closed<'m> {
             .collect()
     }
 
-    /// Row `pc`'s definition raises the register it defines to each of its `produced` representations.
+    /// Row `pc`'s definitions raise each register it defines to each of its `produced` representations.
     fn definitions(&self, pc: usize, reprs: &mut [Option<Reps>]) -> Result<bool, Refused> {
         let instruction = self.code[pc];
         let op = instruction.op();
         let (row, _) = instruction.split_return();
-        let Some(register) = row.defined_register() else {
-            return Ok(false);
-        };
-        if !proven(self.module, |proofs| proofs.reached(self.index, pc)) {
+        let mut registers: Vec<Register> = row.defined_register().into_iter().collect();
+        registers.extend(window_writes(row));
+        if registers.is_empty() || !proven(self.module, |proofs| proofs.reached(self.index, pc)) {
             return Ok(false);
         }
-        let produced = self.produced(pc, instruction).map_err(|why| Refused::at_instruction(pc, op, why))?;
         let mut moved = false;
-        for rep in produced {
-            let slot = &mut reprs[register.index()];
-            moved |= raise(slot, rep.map(Reps::of)).map_err(|why| Refused::at_instruction(pc, op, why))?;
+        for register in registers {
+            let produced = self.produced(pc, instruction, register).map_err(|why| Refused::at_instruction(pc, op, why))?;
+            for rep in produced {
+                let slot = &mut reprs[register.index()];
+                moved |= raise(slot, rep.map(Reps::of)).map_err(|why| Refused::at_instruction(pc, op, why))?;
+            }
         }
         Ok(moved)
     }
@@ -139,6 +139,19 @@ impl RepFacts for Closed<'_> {
             moved |= self.wrap(pc, reprs)?;
         }
         Ok(moved)
+    }
+}
+
+/// The window registers a counted-loop row writes besides its result: the prepare writes the counter, remaining count
+/// and mode, the step the counter and remaining count. Their reps come from the solve like any other definition.
+fn window_writes(row: WideInstruction) -> Vec<Register> {
+    let op = row.op();
+    if op == Op::CountedLoopPrep {
+        LoopWindow::from_base(row.register_a()).prepared().to_vec()
+    } else if op == Op::CountedLoopStep {
+        LoopWindow::from_base(row.register_b()).stepped().to_vec()
+    } else {
+        Vec::new()
     }
 }
 
