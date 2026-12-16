@@ -1,4 +1,4 @@
-//! A private single-result function observed solely through truth tests
+//! A private single-result function observed only through truth tests or discarded results
 //! can represent its explicit nil exits by false. Never change the calls.
 use super::{Abstract, Body, Count, DecodeContext, Effect, ResidualProgram, Slot, Solution, Solved, Type};
 use crate::bytecode::Register;
@@ -33,7 +33,7 @@ impl Body<'_> {
 
 struct Predicate {
     exits: Vec<(usize, Register)>,
-    tests: Vec<(usize, usize, Register)>,
+    uses: Vec<(usize, usize, Register)>,
 }
 
 #[cold]
@@ -88,11 +88,11 @@ impl Predicate {
             }
             exits.push((pc, source));
         }
-        let mut proof = Self { exits, tests: Vec::new() };
+        let mut proof = Self { exits, uses: Vec::new() };
         for &caller in &solution.callers[index] {
             proof.caller(program, context, solution, index as u32, caller as usize)?;
         }
-        (!proof.exits.is_empty() && !proof.tests.is_empty()).then_some(proof)
+        (!proof.exits.is_empty() && !proof.uses.is_empty()).then_some(proof)
     }
 
     fn caller(
@@ -101,7 +101,7 @@ impl Predicate {
     ) -> Option<()> {
         let body = solution.solved[caller].as_ref()?;
         let source = solution.bodies[body.source as usize].as_ref()?;
-        let start = self.tests.len();
+        let start = self.uses.len();
         for (pc, row) in body.before.iter().enumerate() {
             let Some(row) = row else { continue };
             match row.effect {
@@ -114,10 +114,15 @@ impl Predicate {
             if site.returns || site.forwards || ins.writes_current_this() {
                 return None;
             }
-            source.branch_only(program, body, pc + 1, site.result)?;
-            self.tests.push((caller, pc + 1, site.result));
+            if body.before.get(pc + 1)?.is_none() || body.leaders.contains(pc + 1) {
+                return None;
+            }
+            if !source.dead_at(program, body.source, pc + 1, site.result) {
+                source.branch_only(program, body, pc + 1, site.result)?;
+            }
+            self.uses.push((caller, pc + 1, site.result));
         }
-        (self.tests.len() > start).then_some(())
+        (self.uses.len() > start).then_some(())
     }
 
     fn apply(self, solution: &mut Solution, index: usize) {
@@ -129,7 +134,7 @@ impl Predicate {
             body.before[pc - 1].as_mut().unwrap().effect = Some(Effect::Constant(Value::boolean(false)));
             body.before[pc].as_mut().unwrap().slots[reg.index()] = boolean;
         }
-        for (caller, pc, reg) in self.tests {
+        for (caller, pc, reg) in self.uses {
             let row = solution.solved[caller].as_mut().unwrap().before[pc].as_mut().unwrap();
             row.slots[reg.index()] = boolean;
         }

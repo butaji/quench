@@ -27,6 +27,7 @@ use rows::step;
 pub(super) mod coverage;
 mod induction;
 mod propagation;
+mod discriminant;
 use propagation::refined;
 mod escape;
 use escape::escape_tables;
@@ -399,7 +400,9 @@ impl<'a> Flow<'a> {
             (AbstractCond::True, Edge::Target, target),
         ] {
             if condition != taken.not() {
-                push(to, refined(out, edge));
+                let mut send = refined(out, edge);
+                self.narrow_receiver(block, edge, &mut send);
+                push(to, send);
             }
         }
     }
