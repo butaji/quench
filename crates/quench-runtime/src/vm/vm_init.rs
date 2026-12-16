@@ -132,14 +132,13 @@ impl Vm {
 
 impl AtomState {
     fn new(heap: &mut Heap) -> Self {
-        let mut atom = Self {
+        Self {
             name_memo: Default::default(),
             array_index: IndexAtoms::default(),
             sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
             concat_memo: Default::default(),
             classes: vec![],
-            dynamic_strings: None,
-            typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
+            typeof_names: Self::allocate_typeof_names(heap),
             symbol_registry: FxHashMap::default(),
             length: builtins::NO_CACHED_ATOM,
             prototype: builtins::NO_CACHED_ATOM,
@@ -147,8 +146,23 @@ impl AtomState {
             to_precision: builtins::NO_CACHED_ATOM,
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
+        }
+    }
+
+    /// The first string records in every heap. Their permanent roots preserve the
+    /// same slots through collection and snapshot restore.
+    pub(super) fn allocate_typeof_names(heap: &mut Heap) -> [Value; TYPEOF_NAMES] {
+        const ASCII: [&[u8]; TYPEOF_NAMES] = {
+            let mut names = [b"".as_slice(); TYPEOF_NAMES];
+            let mut index = 0;
+            while index < TYPEOF_NAMES {
+                let name = crate::bytecode::TYPEOF_NAMES[index];
+                assert!(name.is_ascii());
+                names[index] = name.as_bytes();
+                index += 1;
+            }
+            names
         };
-        atom.intern_typeof_names(heap);
-        atom
+        ASCII.map(|bytes| heap.alloc_ascii_run(bytes))
     }
 }

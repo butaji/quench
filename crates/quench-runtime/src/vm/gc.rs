@@ -363,7 +363,7 @@ impl Vm {
         if !abandoned.promises.is_empty() {
             self.host.release_promise_contexts(&abandoned.promises);
         }
-        self.prune_dead_promise_and_string_tables();
+        self.prune_dead_promise_tables();
         (self.execution.host_statics.after_collection)(&mut crate::CollectionContext::new(
             &mut *self.host,
             &mut self.heap,

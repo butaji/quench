@@ -117,10 +117,8 @@ pub struct AtomState {
     pub(super) concat_memo: string_cache::ConcatMemo,
     /// Index atoms are classified on insertion. Only a non-index may be pending.
     pub(super) classes: Vec<std::cell::Cell<Option<AtomClass>>>,
-    pub(super) dynamic_strings: Option<Box<FxHashMap<u64, Value>>>,
-    /// The `typeof` result strings, one table indexed as `bytecode::TYPEOF_NAMES`, interned when the
-    /// heap is made (`AtomState::intern_typeof_names`). Rooted, so `typeof` neither hashes nor allocates, and a
-    /// compiled body may name the table (`staged::value::typeof_string`).
+    /// Permanent roots indexed by `bytecode::TYPEOF_NAMES`. Compiled bodies
+    /// address this table directly (`staged::value::typeof_string`).
     pub typeof_names: [Value; TYPEOF_NAMES],
     pub(super) symbol_registry: FxHashMap<String, Value>,
     pub length: Atom,

@@ -224,7 +224,6 @@ macro_rules! vm_field_guard {
                 sequence: _,
                 concat_memo: _,
                 classes: _,
-                dynamic_strings: _,
                 symbol_registry: _,
                 length: _,
                 prototype: _,
