@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -194,9 +195,7 @@ pub(super) fn define_global_process(
         ("configurable", configurable),
     ] {
         let key = context.string_rooted(key);
-        if !context.set_property_rooted(descriptor, key, value, descriptor)? {
-            return Err(RootedError::host("cannot define global process descriptor"));
-        }
+        ensure(!context.set_property_rooted(descriptor, key, value, descriptor)?, || RootedError::host("cannot define global process descriptor"))?;
     }
     context.call_rooted(define, object, &[global, name, descriptor])?;
     Ok(())
@@ -214,9 +213,7 @@ pub(super) fn install_config(
     }
     install_frozen(context, config, "variables", variables)?;
     for object in [variables, config] {
-        if !context.prevent_extensions_rooted(object)? {
-            return Err(RootedError::host("cannot freeze process.config"));
-        }
+        ensure(!context.prevent_extensions_rooted(object)?, || RootedError::host("cannot freeze process.config"))?;
     }
     install(context, process, "config", config)
 }

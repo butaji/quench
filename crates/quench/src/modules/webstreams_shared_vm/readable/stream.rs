@@ -2,6 +2,7 @@
 //! its constructor, `getReader` and inspection.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
@@ -186,9 +187,9 @@ fn setup_byte_source(
     size: RootId,
     high_water: RootId,
 ) -> Done {
-    if !is_undefined(c, size) {
-        return Err(throw(c, WebError::ArgValueRange("strategy.size", size)));
-    }
+    ensure(!is_undefined(c, size), || {
+        throw(c, WebError::ArgValueRange("strategy.size", size))
+    })?;
     let mark = high_water_mark(c, high_water, 0.0)?;
     byte::setup_from_source(c, stream, source, mark)
 }
@@ -202,9 +203,9 @@ fn setup_default_source(
     size: RootId,
     high_water: RootId,
 ) -> Done {
-    if !is_undefined(c, kind) {
-        return Err(throw(c, WebError::ArgValue("source.type", kind)));
-    }
+    ensure(!is_undefined(c, kind), || {
+        throw(c, WebError::ArgValue("source.type", kind))
+    })?;
     let mark = high_water_mark(c, high_water, 1.0)?;
     let size = size_algorithm(c, size)?;
     let start = optional(c, source, "start")?;

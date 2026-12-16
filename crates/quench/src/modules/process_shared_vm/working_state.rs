@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::modules::js::node_state;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{
     ErrorClass, plain_text_coded, throw_plain_coded, throw_with_code,
 };
@@ -81,16 +82,14 @@ fn require_hrtime_tuple(
     context: &mut NativeContext<'_>,
     previous: RootId,
 ) -> Result<(), RootedError> {
-    if !context.is_array_rooted(previous)? {
-        return Err(
-            super::super::util_shared_vm::argument_type_error_with_expected(
-                context,
-                previous,
-                "time",
-                "an instance of Array",
-            )?,
-        );
-    }
+    ensure(!context.is_array_rooted(previous)?, || {
+        super::super::util_shared_vm::argument_type_error_with_expected(
+            context,
+            previous,
+            "time",
+            "an instance of Array",
+        )?
+    })?;
     let length_key = context.string_rooted("length");
     let length = context.get_property_rooted(previous, length_key)?;
     let length = context

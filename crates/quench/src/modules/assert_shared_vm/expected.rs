@@ -6,6 +6,7 @@ use super::{Invocation, is_object_like};
 use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{self as format, Options};
 use crate::modules::js::{Context, cache, cached, get, is_undefined, put};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -102,15 +103,10 @@ fn expected_properties(
             continue;
         }
         let present = c.has_property_rooted(actual, key)?;
-        if !present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)? {
-            return Err(property_mismatch(
-                c,
-                call,
-                (actual, expected),
-                &keys,
-                message,
-            )?);
-        }
+        ensure(
+            !(present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)?),
+            || property_mismatch(c, call, (actual, expected), &keys, message)?,
+        )?;
     }
     Ok(())
 }

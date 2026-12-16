@@ -4,6 +4,7 @@ use super::der::{
     TAG_SEQUENCE,
 };
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Export an EC private key in WebCrypto's PKCS#8 form. Node embeds the public
 /// point in the RFC 5915 ECPrivateKey inside PrivateKeyInfo, retaining the
@@ -52,9 +53,7 @@ fn with_public_point(private_info: &[u8], public_point: &[u8]) -> Result<Vec<u8>
         outer_items.extend_from_slice(&encode_tlv(TAG_OCTET_STRING, &key));
         inserted_public = true;
     }
-    if !inserted_public {
-        return Err(der_error());
-    }
+    ensure(!inserted_public, || der_error())?;
     Ok(encode_tlv(TAG_SEQUENCE, &outer_items))
 }
 

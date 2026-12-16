@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::fetch_shared_vm::response::STATUS_RANGE;
 use crate::modules::http2_shared_vm::{assert_is_object, number_text, throw};
 use crate::modules::js::{is_null, is_nullish, put};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A response head: the headers object or array as sent, its fields and status.
 pub(in crate::modules::http2_shared_vm) struct ResponseHead {
@@ -86,19 +87,22 @@ fn response_array(
 }
 
 fn validate_response(c: &mut Context<'_>, headers: RootId, status: f64) -> Result<(), RootedError> {
-    if !STATUS_RANGE.contains(&status) {
-        return Err(throw(c, Fault::StatusInvalid, &[&number_text(status)]));
-    }
+    ensure(!STATUS_RANGE.contains(&status), || {
+        throw(c, Fault::StatusInvalid, &[&number_text(status)])
+    })?;
     let key = class(c, Class::SensitiveHeaders)?;
     let never_index = c.get_property_rooted(headers, key)?;
-    if !is_undefined(c, never_index) && !c.is_array_rooted(never_index)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(
-            c,
-            never_index,
-            "headers[http2.neverIndex]",
-            "is invalid",
-        )?);
-    }
+    ensure(
+        !(is_undefined(c, never_index) && !c.is_array_rooted(never_index)?),
+        || {
+            crate::modules::util_shared_vm::argument_value_error(
+                c,
+                never_index,
+                "headers[http2.neverIndex]",
+                "is invalid",
+            )?
+        },
+    )?;
     Ok(())
 }
 

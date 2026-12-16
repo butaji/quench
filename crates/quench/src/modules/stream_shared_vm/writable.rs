@@ -40,6 +40,7 @@ use crate::modules::js::{
     Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) const WRITABLE_EVENTS: &[&str] = &["close", "error", "prefinish", "finish", "drain"];
 
@@ -186,12 +187,10 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         arg(c, args, THIRD_ARGUMENT),
     );
     let writev = get(c, this, "_writev")?;
-    if !c.truthy_rooted(writev)? {
-        return Err(errors::throw(
+    ensure(!c.truthy_rooted(writev)?, || errors::throw(
             c,
             StreamError::MethodNotImplemented("_write()"),
-        ));
-    }
+        ))?;
     let request = c.object_rooted()?;
     put(c, request, "chunk", chunk)?;
     put(c, request, "encoding", encoding)?;

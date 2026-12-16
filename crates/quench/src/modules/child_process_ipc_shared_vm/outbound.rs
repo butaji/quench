@@ -5,6 +5,7 @@ use super::handles::{close_transferred_socket_handle, duplicate_native_handle};
 use super::*;
 use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ErrorClass;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::throw_plain_coded;
 use std::cell::RefCell;
 
@@ -82,16 +83,14 @@ fn message_argument(
             "The \"message\" argument must be specified",
         ));
     }
-    if !is_sendable(context, message, value)? {
-        return Err(
-            crate::modules::util_shared_vm::argument_type_error_with_expected(
-                context,
-                message,
-                "message",
-                "one of type string, object, number, or boolean",
-            )?,
-        );
-    }
+    ensure(!is_sendable(context, message, value)?, || {
+        crate::modules::util_shared_vm::argument_type_error_with_expected(
+            context,
+            message,
+            "message",
+            "one of type string, object, number, or boolean",
+        )?
+    })?;
     Ok(message)
 }
 

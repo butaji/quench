@@ -19,6 +19,7 @@ mod iterator;
 pub(crate) use iterator::{
     on, on_abort, on_close, on_error, on_event, on_next, on_return, on_throw,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The fields of a pending `once`.
 mod field {
@@ -40,11 +41,9 @@ fn options_signal(c: &mut Context<'_>, options: RootId) -> Result<RootId, Rooted
     let valid = c.is_object_rooted(options)?
         && !c.is_callable_rooted(options)?
         && !c.is_array_rooted(options)?;
-    if !valid || is_nullish(c, options) {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!(valid || is_nullish(c, options)), || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
-        )?);
-    }
+        )?)?;
     let signal = get(c, options, field::SIGNAL)?;
     crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
     Ok(signal)

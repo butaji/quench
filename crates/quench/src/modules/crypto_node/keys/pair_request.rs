@@ -8,6 +8,7 @@ use crate::modules::crypto_node::{
 };
 use crate::modules::js::{get, is_nullish, is_undefined, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The RSA public exponent Node generates with by default (F4).
 const DEFAULT_PUBLIC_EXPONENT: f64 = 65_537.0;
@@ -35,14 +36,12 @@ pub(super) fn pair_encoding(
         if is_nullish(c, value) {
             continue;
         }
-        if !c.is_object_rooted(value)? {
-            return Err(errors::invalid_value(
+        ensure(!c.is_object_rooted(value)?, || errors::invalid_value(
                 c,
                 value,
                 &format!("options.{name}"),
                 "is invalid",
-            ));
-        }
+            ))?;
         halves[index] = Some(parse_key_encoding(
             c,
             value,
@@ -239,9 +238,7 @@ fn dh_group_request(
     others: [(&'static str, RootId); 3],
 ) -> Result<PairRequest, RootedError> {
     for (name, value) in others {
-        if !is_nullish(c, value) {
-            return Err(incompatible_pair(c, "group", name));
-        }
+        ensure(!is_nullish(c, value), || incompatible_pair(c, "group", name))?;
     }
     let group = string_argument(c, group, "options.group")?;
     Ok(PairRequest::Dh {
@@ -261,17 +258,13 @@ fn dh_prime_source(
 ) -> Result<(Option<Vec<u8>>, Option<u32>), RootedError> {
     let int32 = i32::MAX as f64;
     let (prime_bytes, bits) = if !is_nullish(c, prime) {
-        if !is_nullish(c, prime_length) {
-            return Err(incompatible_pair(c, "prime", "primeLength"));
-        }
-        if !is_view(c, prime)? {
-            return Err(errors::invalid_type(
+        ensure(!is_nullish(c, prime_length), || incompatible_pair(c, "prime", "primeLength"))?;
+        ensure(!is_view(c, prime)?, || errors::invalid_type(
                 c,
                 prime,
                 "options.prime",
                 accepts::VIEW,
-            ));
-        }
+            ))?;
         (buffer_bytes(c, prime), None)
     } else if !is_nullish(c, prime_length) {
         let length = integer_argument(c, prime_length, "options.primeLength", 0.0, int32)?;

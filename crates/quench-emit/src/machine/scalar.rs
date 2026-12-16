@@ -299,65 +299,21 @@ fn unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> i
     {
         return a;
     }
-    match operation {
-        Unary::ZeroExtend(_)
-        | Unary::SignExtend(_)
-        | Unary::Narrow(_)
-        | Unary::Bitcast(_) => width_unary(builder, operation, a),
-        Unary::Promote
-        | Unary::Demote
-        | Unary::FromSigned(_)
-        | Unary::FromUnsigned(_)
-        | Unary::ToSignedSaturating(_)
-        | Unary::ToUnsignedSaturating(_) => conversion_unary(builder, operation, a),
-        Unary::LeadingZeros | Unary::TrailingZeros | Unary::PopulationCount => {
-            bit_unary(builder, operation, a)
-        }
-        _ => float_unary(builder, operation, a),
-    }
-}
-
-/// The integer width changes and the bit reinterpretation, each to the lane's machine type.
-fn width_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
     let ins = builder.ins();
     match operation {
         Unary::ZeroExtend(lane) => ins.uextend(machine_type(lane), a),
         Unary::SignExtend(lane) => ins.sextend(machine_type(lane), a),
         Unary::Narrow(lane) => ins.ireduce(machine_type(lane), a),
         Unary::Bitcast(lane) => ins.bitcast(machine_type(lane), MemFlagsData::new(), a),
-        _ => unreachable!("a row of another family"),
-    }
-}
-
-/// The float width changes and the conversions between integers and floats.
-fn conversion_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Unary::Promote => ins.fpromote(types::F64, a),
         Unary::Demote => ins.fdemote(types::F32, a),
         Unary::FromSigned(lane) => ins.fcvt_from_sint(machine_type(lane), a),
         Unary::FromUnsigned(lane) => ins.fcvt_from_uint(machine_type(lane), a),
         Unary::ToSignedSaturating(lane) => ins.fcvt_to_sint_sat(machine_type(lane), a),
         Unary::ToUnsignedSaturating(lane) => ins.fcvt_to_uint_sat(machine_type(lane), a),
-        _ => unreachable!("a row of another family"),
-    }
-}
-
-/// The bit counts of an integer.
-fn bit_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Unary::LeadingZeros => ins.clz(a),
         Unary::TrailingZeros => ins.ctz(a),
         Unary::PopulationCount => ins.popcnt(a),
-        _ => unreachable!("a row of another family"),
-    }
-}
-
-/// The float negation, absolute value, rounding and square root.
-fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Unary::FloatNegate => ins.fneg(a),
         Unary::FloatAbsolute => ins.fabs(a),
         Unary::Ceiling => ins.ceil(a),
@@ -365,7 +321,6 @@ fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value
         Unary::Truncate => ins.trunc(a),
         Unary::Nearest => ins.nearest(a),
         Unary::SquareRoot => ins.sqrt(a),
-        _ => unreachable!("a row of another family"),
     }
 }
 

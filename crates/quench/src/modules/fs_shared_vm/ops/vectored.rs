@@ -2,6 +2,7 @@
 
 use super::transfer::{number_or, read_into, write_bytes};
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `readv(fd, buffers, position)` and `writev(fd, buffers, position)`.
 pub(super) fn vector(c: &mut Context<'_>, args: &[RootId], kind: Transfer) -> Call {
@@ -33,16 +34,14 @@ fn vector_views(c: &mut Context<'_>, buffers: RootId) -> Result<Vec<RootId>, Roo
     for view in &views {
         valid &= args::is_view(c, *view)?;
     }
-    if !valid {
-        return Err(
-            crate::modules::util_shared_vm::argument_type_error_with_expected(
-                c,
-                buffers,
-                "buffers",
-                "an ArrayBufferView[]",
-            )?,
-        );
-    }
+    ensure(!valid, || {
+        crate::modules::util_shared_vm::argument_type_error_with_expected(
+            c,
+            buffers,
+            "buffers",
+            "an ArrayBufferView[]",
+        )?
+    })?;
     Ok(views)
 }
 

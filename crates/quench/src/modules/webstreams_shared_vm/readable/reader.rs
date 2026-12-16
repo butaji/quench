@@ -2,6 +2,7 @@
 //! and reads, and their class members.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `readableStreamReaderGenericInitialize(reader, stream)` for a new reader of `brand`,
 /// after the lock check.
@@ -33,12 +34,12 @@ pub(super) fn initialize_reader(
 /// A BYOB reader reads only a byte stream.
 fn require_byte_stream(c: &mut Context<'_>, stream: RootId, stream_object: RootId) -> Done {
     let controller = get(c, stream, CONTROLLER)?;
-    if !flag(c, controller, byte::field::BYTE)? {
-        return Err(throw(
+    ensure(!flag(c, controller, byte::field::BYTE)?, || {
+        throw(
             c,
             WebError::ArgValueBecause("stream", stream_object, "must be a byte stream"),
-        ));
-    }
+        )
+    })?;
     Ok(())
 }
 

@@ -8,6 +8,7 @@ use crate::modules::js::{Context, memo};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::node_errors_shared_vm::ensure;
 crate::modules::js::memo_binding!(Context, "\0binding:string_decoder", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -322,14 +323,12 @@ pub(crate) fn write(
     if c.value_type_rooted(input) == Some(quench_runtime::ValueType::String) {
         return Ok(input);
     }
-    if !c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)? {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(
+    ensure(!c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?, || super::util_shared_vm::argument_type_error_with_expected(
             c,
             input,
             "buf",
             "an instance of Buffer, TypedArray, or DataView",
-        )?);
-    }
+        )?)?;
     let state = native_state(c, this)?;
     let undefined = c.undefined();
     decode(c, undefined, &[state, input])

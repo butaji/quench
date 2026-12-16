@@ -1,6 +1,7 @@
 //! `process.env.loadEnvFile`: reading a dotenv file under the permission model into `process.env`.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, plain_text_coded};
 
 pub(crate) fn load_env_file(
@@ -76,9 +77,9 @@ fn check_dotenv_read_permission(
                 .config
                 .cli
                 .enabled("--permission-audit");
-            if !allowed && !audit {
-                return Err(dotenv_permission_error(context, path_text));
-            }
+            ensure(!(allowed && !audit), || {
+                dotenv_permission_error(context, path_text)
+            })?;
         }
     }
     Ok(())
@@ -104,9 +105,9 @@ fn import_dotenv_entries(
             continue;
         }
         let value = context.string_rooted(&value_text);
-        if !context.set_property_rooted(env, key, value, env)? {
-            return Err(RootedError::host("cannot set process.env variable"));
-        }
+        ensure(!context.set_property_rooted(env, key, value, env)?, || {
+            RootedError::host("cannot set process.env variable")
+        })?;
         // SAFETY: this synchronous Node API mirrors Node's process.env update;
         // the environment is observed only at host process boundaries.
         unsafe { std::env::set_var(&key_text, &value_text) };

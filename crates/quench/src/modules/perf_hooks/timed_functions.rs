@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::util_shared_vm::validate_object;
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.
@@ -40,14 +41,12 @@ fn check_histogram(c: &mut Context<'_>, histogram: RootId) -> Result<(), RootedE
     } else {
         c.undefined()
     };
-    if !c.is_callable_rooted(record)? {
-        return Err(type_error_arg(
+    ensure(!c.is_callable_rooted(record)?, || type_error_arg(
             c,
             histogram,
             "options.histogram",
             "RecordableHistogram",
-        ));
-    }
+        ))?;
     Ok(())
 }
 

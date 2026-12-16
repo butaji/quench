@@ -160,7 +160,7 @@ impl Program {
     #[inline(always)]
     pub(super) fn next_candidate<T: Text + ?Sized>(&self, text: &T, failed: usize) -> usize {
         match self.restart_skip {
-            Some(test) => self.run_end(test, text, failed, text.len()) + 1,
+            Some(test) => self.run_end::<false, _>(test, text, failed, text.len()) + 1,
             None => failed + 1,
         }
     }

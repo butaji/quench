@@ -9,6 +9,7 @@ use crate::modules::crypto_node::errors::CryptoError;
 use crate::modules::crypto_node::{buffer, errors, object_argument, web};
 use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `new KeyObject(type, handle)`: Node's validation; handles are never exposed.
 pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -17,9 +18,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         c.string_text(type_value)?.as_deref(),
         Some("secret" | "public" | "private")
     );
-    if !known {
-        return Err(errors::invalid_value(c, type_value, "type", "is invalid"));
-    }
+    ensure(!known, || errors::invalid_value(c, type_value, "type", "is invalid"))?;
     Err(errors::invalid_type(c, handle, "handle", "of type object"))
 }
 
@@ -151,12 +150,10 @@ pub(crate) fn export_asymmetric(c: &mut Context<'_>, this: RootId, args: &[RootI
         let format = get(c, options, "format")?;
         if c.string_text(format)?.as_deref() == Some("jwk") {
             let passphrase = get(c, options, "passphrase")?;
-            if !public && !is_undefined(c, passphrase) {
-                return Err(errors::throw(
+            ensure(!(public && !is_undefined(c, passphrase)), || errors::throw(
                     c,
                     CryptoError::IncompatibleKeyOptions("jwk", "does not support encryption"),
-                ));
-            }
+                ))?;
             return export_jwk(c, &key);
         }
     }

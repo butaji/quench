@@ -1,6 +1,7 @@
 //! `generateKey`: fresh HMAC and AES secret keys, and the asymmetric key pairs.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn generate_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let algorithm = arg(c, args, 0);
@@ -52,9 +53,7 @@ fn generate_aes(
 ) -> Outcome {
     let kind = normalized.algorithm;
     let length = number_member(c, normalized, "AesKeyGenParams", "length")? as u32;
-    if !AES_KEY_BITS.contains(&length) {
-        return Err(invalid_aes_length(c));
-    }
+    ensure(!AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
     check_usages(c, kind, &usages, kind.usages().0)?;
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.length = Some(length);

@@ -16,6 +16,7 @@ use crate::modules::stream_shared_vm::{
 };
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The arguments of `InterfaceConstructor`: input, output, completer and terminal.
 pub(super) const INTERFACE_ARGUMENTS: usize = 4;
@@ -174,9 +175,7 @@ fn read_escape_code_timeout(
 
 /// Checks the completer, history and history size, and derives the defaults of the rest.
 fn check_settings(c: &mut Context<'_>, settings: &mut Settings) -> Result<(), RootedError> {
-    if !is_undefined(c, settings.completer) && !is_function(c, settings.completer) {
-        return Err(invalid_value(c, settings.completer, "completer"));
-    }
+    ensure(!(is_undefined(c, settings.completer) && !is_function(c, settings.completer)), || invalid_value(c, settings.completer, "completer"))?;
     if is_undefined(c, settings.history) {
         settings.history = c.array_rooted(&[])?;
     } else if !c.is_array_rooted(settings.history)? {

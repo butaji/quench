@@ -2,6 +2,7 @@
 //! algorithm it is imported for.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// What an import produced: the key and its algorithm.
 pub(super) struct Imported {
@@ -126,9 +127,7 @@ fn import_aes(
 ) -> Result<Imported, RootedError> {
     check_usages(c, kind, usages, public_usages)?;
     let bytes = secret_input(c, format, data, jwk, kind)?;
-    if !AES_KEY_BITS.contains(&(bytes.len() as u32 * BITS_PER_BYTE)) {
-        return Err(data_error(c, "Invalid key length"));
-    }
+    ensure(!AES_KEY_BITS.contains(&(bytes.len() as u32 * BITS_PER_BYTE)), || data_error(c, "Invalid key length"))?;
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.length = Some(bytes.len() as u32 * BITS_PER_BYTE);
     Ok(Imported {

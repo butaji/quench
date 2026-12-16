@@ -7,6 +7,7 @@ use super::{Invocation, DEFAULT_DIFF};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
 const ERROR_CODE: &str = crate::modules::codes::ASSERTION.as_str();
@@ -81,11 +82,9 @@ pub(crate) fn error_constructor(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = arg(c, args, 0);
-    if !c.is_object_rooted(options)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
+    ensure(!c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
             c, options, "options", "Object",
-        )?);
-    }
+        )?)?;
     let fields = FAILURE_FIELDS.map(|name| get(c, options, name));
     let [message, actual, expected, operator, start, diff] = fields;
     let operator = operator?;

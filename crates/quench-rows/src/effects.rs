@@ -5,7 +5,6 @@
 //! Region `FRAME` is the frame's slots and call records; every other region is heap memory.
 
 use core::marker::PhantomData;
-use core::ops::BitOr;
 
 use crate::lattice::Lattice;
 
@@ -122,11 +121,6 @@ impl Effects {
         self.0 == 0
     }
 
-    /// The effects of `self` and `other` together.
-    pub const fn union(self, other: Effects) -> Self {
-        Effects(self.0 | other.0)
-    }
-
     /// The effects of `self` that `other` does not name.
     pub const fn without(self, other: Effects) -> Self {
         Effects(self.0 & !other.0)
@@ -146,27 +140,7 @@ impl Effects {
     }
 }
 
-/// The effect lattice is the bitset order: `join` is the union of the effects, `meet` what both may do.
-impl Lattice for Effects {
-    /// Every effect bit, the flags and every region.
-    const TOP: Self = Effects(ALL_BITS);
-    const BOTTOM: Self = Effects::PURE;
-
-    fn join(self, other: Self) -> Self {
-        self.union(other)
-    }
-
-    fn meet(self, other: Self) -> Self {
-        Effects(self.0 & other.0)
-    }
-}
-
-impl BitOr for Effects {
-    type Output = Effects;
-    fn bitor(self, other: Effects) -> Effects {
-        self.join(other)
-    }
-}
+quench_edge::bit_lattice!(Effects, top = Effects(ALL_BITS), bottom = Effects::PURE);
 
 /// What a call may do to the state a caller's proofs hold, as data: whether it may change an object's shape, form or
 /// prototype link (`reshapes`), and whether it may write a property or environment slot (`writes_slots`). Derived from the

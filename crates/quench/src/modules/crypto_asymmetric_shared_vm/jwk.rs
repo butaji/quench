@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The largest count of RSA "oth" primes a JWK may carry.
 const MAX_OTHER_PRIMES: f64 = 8.0;
@@ -169,20 +170,14 @@ fn read_other_primes(
     {
         return Ok(());
     }
-    if !c.is_array_rooted(other_primes)? {
-        return Err(invalid_rsa_jwk(c));
-    }
+    ensure(!c.is_array_rooted(other_primes)?, || invalid_rsa_jwk(c))?;
     let length_value = get(c, other_primes, "length")?;
     let length = c.to_number(length_value)?;
-    if !length.is_finite() || length < 0.0 || length > MAX_OTHER_PRIMES {
-        return Err(invalid_rsa_jwk(c));
-    }
+    ensure(!(length.is_finite() || length < 0.0 || length > MAX_OTHER_PRIMES), || invalid_rsa_jwk(c))?;
     for index in 0..length as usize {
         let index = c.number(index as f64);
         let item = c.get_property_rooted(other_primes, index)?;
-        if !c.is_object_rooted(item)? || c.is_array_rooted(item)? {
-            return Err(invalid_rsa_jwk(c));
-        }
+        ensure(!(c.is_object_rooted(item)? || c.is_array_rooted(item)?), || invalid_rsa_jwk(c))?;
         jwk.oth.push(read_prime_components(c, item)?);
     }
     Ok(())

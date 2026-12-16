@@ -58,6 +58,7 @@ mod field {
     pub(super) const REMAINING: &str = "remaining";
 }
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A shutdown action (`shutdownWithAnAction`'s `action`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,12 +100,10 @@ fn pipe_options(
 /// The transform's `readable` and `writable` sides: a ReadableStream and a WritableStream.
 fn transform_ends(c: &mut Context<'_>, transform: RootId) -> Result<(RootId, RootId), RootedError> {
     let readable = optional(c, transform, "readable")?;
-    if !is(c, readable, Brand::ReadableStream)? {
-        return Err(throw(
+    ensure(!is(c, readable, Brand::ReadableStream)?, || throw(
             c,
             WebError::ArgType("transform.readable", "ReadableStream", readable),
-        ));
-    }
+        ))?;
     let writable = optional(c, transform, "writable")?;
     let Some(dest) = state_of(c, writable, Brand::WritableStream)? else {
         return Err(throw(

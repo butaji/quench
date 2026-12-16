@@ -94,26 +94,6 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Appends the decimal digits of `value`, without leading zeros.
-    fn put_decimal(&mut self, value: u64) {
-        let mut digits = [0u8; U64_DECIMAL_MAX];
-        let mut rest = value;
-        let mut start = digits.len();
-        loop {
-            start = start.saturating_sub(1);
-            if let Some(slot) = digits.get_mut(start) {
-                *slot = (rest % u64::from(DECIMAL)) as u8;
-            }
-            rest /= u64::from(DECIMAL);
-            if rest == 0 {
-                break;
-            }
-        }
-        for &digit in digits.iter().skip(start) {
-            self.put(b'0' + digit);
-        }
-    }
-
     /// Returns the number of bytes written.
     fn finish(self) -> usize {
         self.len
@@ -414,16 +394,43 @@ fn put_exponential_form(
     exponent: i64,
     digits: usize,
 ) {
-    writer.put(b'0' + byte_at(rounded, 0));
-    if digits > 1 {
-        writer.put(b'.');
-        for index in 1..significant {
-            writer.put(b'0' + byte_at(rounded, index));
+    let count = significant.max(1);
+    let mut ascii = [0u8; ROUND_MAX];
+    for (index, slot) in ascii.iter_mut().enumerate().take(count) {
+        *slot = b'0' + byte_at(rounded, index);
+    }
+    let text = ascii.get(..count).unwrap_or_default();
+    put_exponential(text, digits > 1, exponent, &mut |bytes| bytes.iter().for_each(|&byte| writer.put(byte)));
+}
+
+/// Writes the exponential form `d.ddd e+x` of the ASCII `digits`: the first digit, then the rest after a point when
+/// `dot` is set, then `e`, the sign of `exponent` and its decimal digits.
+pub fn put_exponential(digits: &[u8], dot: bool, exponent: i64, put: &mut impl FnMut(&[u8])) {
+    put(digits.get(..1).unwrap_or_default());
+    if dot {
+        put(b".");
+        put(digits.get(1..).unwrap_or_default());
+    }
+    put(if exponent < 0 { b"e-" } else { b"e+" });
+    let mut buf = [0u8; U64_DECIMAL_MAX];
+    put(decimal_ascii(exponent.unsigned_abs(), &mut buf));
+}
+
+/// The decimal digits of `value` as ASCII, without leading zeros: the tail of `buf` that holds them.
+fn decimal_ascii(value: u64, buf: &mut [u8; U64_DECIMAL_MAX]) -> &[u8] {
+    let mut rest = value;
+    let mut start = buf.len();
+    loop {
+        start = start.saturating_sub(1);
+        if let Some(slot) = buf.get_mut(start) {
+            *slot = b'0' + (rest % u64::from(DECIMAL)) as u8;
+        }
+        rest /= u64::from(DECIMAL);
+        if rest == 0 {
+            break;
         }
     }
-    writer.put(b'e');
-    writer.put(if exponent < 0 { b'-' } else { b'+' });
-    writer.put_decimal(exponent.unsigned_abs());
+    buf.get(start..).unwrap_or_default()
 }
 
 /// Writes the `significant` rounded digits with the point after the first `exponent + 1` of them (`exponent` >= 0).

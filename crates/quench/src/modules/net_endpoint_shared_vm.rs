@@ -4,6 +4,7 @@ use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn normalize(
     context: &mut NativeContext<'_>,
@@ -160,9 +161,7 @@ fn select_path(
     selection: &mut Selection,
 ) -> Result<(), RootedError> {
     if context.string_text(path)?.is_none() {
-        if !operation.connects() {
-            return Err(invalid_options(context, options)?);
-        }
+        ensure(!operation.connects(), || invalid_options(context, options)?)?;
         return Err(super::util_shared_vm::argument_type_error(
             context,
             path,

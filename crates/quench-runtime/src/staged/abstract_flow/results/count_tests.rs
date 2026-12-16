@@ -10,7 +10,7 @@ fn result_facts_join_independently_of_worklist_order() {
         Multiple(Some(Extra::Nil)),
         Multiple(Some(Extra::Integer(0))),
         Multiple(Some(Extra::Boolean(false))),
-        Multiple(Some(Extra::Text(TextId::new(0)))),
+        Multiple(Some(Extra::Text(TextId::from_raw(0)))),
         Multiple(None),
         Dynamic,
     ];

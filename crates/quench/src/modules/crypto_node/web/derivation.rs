@@ -2,6 +2,7 @@
 //! key a derivation imports from them.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(super) fn derive_bits_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let algorithm_value = arg(c, args, 0);
@@ -9,13 +10,13 @@ pub(super) fn derive_bits_body(c: &mut Context<'_>, call: Call, args: &[RootId])
     let length = argument(c, args, Arg::Third);
     let length = length_argument(c, length)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
-    if !usages.contains(&Usage::DeriveBits) {
-        return Err(errors::dom(
+    ensure(!usages.contains(&Usage::DeriveBits), || {
+        errors::dom(
             c,
             "baseKey does not have deriveBits usage",
             "InvalidAccessError",
-        ));
-    }
+        )
+    })?;
     let bits = derive_bits(c, &normalized, &key, &algorithm, length)?;
     array_buffer(c, bits)
 }
@@ -191,9 +192,7 @@ fn key_length(c: &mut Context<'_>, normalized: &Normalized) -> Result<Option<u32
     match normalized.algorithm {
         kind if kind.is_aes() => {
             let length = number_member(c, normalized, "AesDerivedKeyParams", "length")? as u32;
-            if !AES_KEY_BITS.contains(&length) {
-                return Err(invalid_aes_length(c));
-            }
+            ensure(!AES_KEY_BITS.contains(&length), || invalid_aes_length(c))?;
             Ok(Some(length))
         }
         Algorithm::Hmac => {
@@ -215,16 +214,17 @@ pub(super) fn derive_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) 
     let key_usages = call.usages(c, args, Arg::Fifth)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
     let derived = normalize(c, derived_algorithm, Operation::ImportKey)?;
-    if !supports(Operation::GetKeyLength, derived.algorithm) {
-        return Err(unrecognized(c));
-    }
-    if !usages.contains(&Usage::DeriveKey) {
-        return Err(errors::dom(
+    ensure(
+        !supports(Operation::GetKeyLength, derived.algorithm),
+        || unrecognized(c),
+    )?;
+    ensure(!usages.contains(&Usage::DeriveKey), || {
+        errors::dom(
             c,
             "baseKey does not have deriveKey usage",
             "InvalidAccessError",
-        ));
-    }
+        )
+    })?;
     let length = key_length(c, &derived)?;
     let bits = derive_bits(c, &normalized, &key, &algorithm, length)?;
     let undefined = c.undefined();

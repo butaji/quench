@@ -4,6 +4,7 @@ use super::error_object::{assertion_error, fail_with};
 use super::{Assertion, Invocation, MESSAGE_ARG, OPERAND_COUNT, type_of};
 use crate::modules::console_format_shared_vm::{self as format, Options};
 use crate::modules::js::{Context, arg, get, put};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -125,11 +126,10 @@ pub(super) fn matches(
 ) -> Result<(), RootedError> {
     let (string, regexp, message) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, MESSAGE_ARG));
     let assertion = call.assertion;
-    if !c.has_builtin_brand_rooted(regexp, quench_runtime::BuiltinBrand::RegExp)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c, regexp, "regexp", "RegExp",
-        )?);
-    }
+    ensure(
+        !c.has_builtin_brand_rooted(regexp, quench_runtime::BuiltinBrand::RegExp)?,
+        || crate::modules::util_shared_vm::argument_type_error(c, regexp, "regexp", "RegExp")?,
+    )?;
     let expect_match = assertion == Assertion::Match;
     let is_string = c.value_type_rooted(string) == Some(ValueType::String);
     if is_string && regexp_matches(c, regexp, string)? == expect_match {
