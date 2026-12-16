@@ -827,3 +827,14 @@ fn checked_index_rows(source: &str, folded: bool) -> Vec<(quench_runtime::byteco
     assert_eq!(rows.iter().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
     rows
 }
+
+#[test]
+fn assigned_element_composes_with_receiver_increment() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua");
+    let pair = "(v.last_idx + v.storage[1])";
+    check_push(src, true);
+    check_push(&src.replace(pair, "v.storage[1]"), true);
+    check_private_increment(&src.replace(pair, "v.last_idx"));
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace("] = 7", "] = 7; self.storage = {n = 10}"), false);
+}

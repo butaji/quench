@@ -848,6 +848,9 @@ fn indexed_write_then_increment_across_depths() {
         ("vector_bound", include_str!("../../../quench-bench/primitives/cd/vector_bound.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_bound.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_bound.wat")),
+        ("vector_child_advance", include_str!("../../../quench-bench/primitives/cd/vector_child_advance.js"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.lua"),
+            include_str!("../../../quench-bench/primitives/cd/vector_child_advance.wat")),
         ("vector_guards", include_str!("../../../quench-bench/primitives/cd/vector_guards.js"),
             include_str!("../../../quench-bench/primitives/cd/vector_guards.lua"),
             include_str!("../../../quench-bench/primitives/cd/vector_guards.wat")),
@@ -1036,4 +1039,15 @@ fn signed_join_preserves_the_range_for_word_consumers() {
         assert_eq!(int_range(joined.value), expected);
         assert_eq!(joined.join(&mut stage, a), joined);
     }
+}
+
+#[test]
+fn assigned_element_composes_with_receiver_increment() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_advance.js");
+    let pair = "(v.last_idx + v.storage[1])";
+    check_push(src, true);
+    check_push(&src.replace(pair, "v.storage[1]"), true);
+    check_private_increment(&src.replace(pair, "v.last_idx"));
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&src.replace("] = 7", "] = 7; this.storage = {n: 10}"), false);
 }

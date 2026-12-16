@@ -59,7 +59,7 @@ impl Update {
 
     fn extend(previous: Option<Self>, site: Site, element: Option<Element>, atom: super::Atom, value: Slot) -> Option<Self> {
         if let Some(child) = element {
-            if previous.is_some() || child.parent != site || child.field == atom { return None }
+            if child.parent != site || child.field == atom { return None }
             super::super::fresh::exact_int(value)?;
         }
         let result = previous.unwrap_or_else(|| Self { site, fields: Default::default(), element: None });
