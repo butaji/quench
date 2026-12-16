@@ -1,0 +1,19 @@
+[package]
+name = "quench-memo"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The cross-run memo of the new core: facts and blocks kept per program, keyed by source and facts, retired reactively, loaded lazily and prefetched in first-use order"
+
+[lib]
+doctest = false
+
+[dependencies]
+quench-stack = { path = "../quench-stack" }
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
