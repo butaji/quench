@@ -327,6 +327,26 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     }
 }
 
+/// A proved prefix can be shorter than the backing after an in-place append.
+/// Retire it at the keyed row's unresolved edge so every composition, including
+/// fused reads, can bind the new length on its next access.
+#[inline(always)]
+fn keyed_row<const ACC: u8>(
+    stage: &mut Concrete<Arenas>,
+    frame: &mut LaneFrame<ACC>,
+    operation: Operation<u64, ()>,
+) -> Step<u64, LaneControl> {
+    let base = operation.element_base();
+    let step = quench_runtime::staged::step_keyed(stage, frame, operation);
+    if let Step::Unresolved = step
+        && let (Some(cx), Some(base)) = (frame.element_span, base)
+    {
+        // SAFETY: the row has finished using the running lane's span.
+        unsafe { (*cx).proofs.forget_prefix(base.raw()) };
+    }
+    step
+}
+
 /// Only the opcode and accumulator select the implementation of a step.
 /// Keep the general fallback out of line across all handler instances.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -348,7 +368,7 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
             staged::step_property_of::<staged::op_kind::kind_types::SetField_, _, _>(stage, frame, operation),
         R::Property =>
             staged::step_property_of::<staged::op_kind::kind_types::GetField_, _, _>(stage, frame, operation),
-        R::Keyed => staged::step_keyed(stage, frame, operation),
+        R::Keyed => keyed_row(stage, frame, operation),
         R::Generic => staged::step_generic(stage, frame, operation),
         R::Literal => staged::step_literal(stage, frame, operation),
         R::Arith => staged::step_arith(stage, frame, operation),
