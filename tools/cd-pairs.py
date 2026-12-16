@@ -125,7 +125,7 @@ def verify_guard_bounds(q, work, images, stem):
     for n, low, high, seed in ((7, 0, 1, -17), (8, 3, 4, 7), (9, 9, 10, -17),
                                (10, 11, 12, 0), (11, 7, 8, 29), (16, 15, 16, 0),
                                (65, 5, 62, -23), (32, 4, 48, 13),
-                               (12, 7, 7, 3), (13, 8, 7, 5)):
+                               (12, 7, 7, 3), (13, 8, 7, 5), (17, 0, 0, -9)):
         directory = work / f"{stem}-{n}"
         directory.mkdir()
         for lang in images:
@@ -181,7 +181,7 @@ def verify(q, stem, images, work, full, modes):
                     checked([work / f"{stem}-{lang}-short", *args], oracle)
     if stem == "xor":
         verify_xor_remainders(q, work, images)
-    if stem in ("guard", "field", "direct", "constant"):
+    if stem in ("guard", "field", "direct", "constant", "captured"):
         verify_guard_bounds(q, work, images, stem)
     return failures
 
