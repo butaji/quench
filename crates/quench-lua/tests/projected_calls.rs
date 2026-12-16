@@ -838,3 +838,14 @@ fn assigned_element_composes_with_receiver_increment() {
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
     check_push(&src.replace("] = 7", "] = 7; self.storage = {n = 10}"), false);
 }
+
+#[test]
+fn forward_jump_preserves_only_the_selected_arm() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_skip.lua");
+    check_push(src, true);
+    check_push(&src.replace("else return", "else print(1) return"), true);
+    check_push(&src.replace("self.storage = {n = 10}", "print(1) self.storage = {n = 10}"), false);
+    check_push(&src.replace("self.last_idx = self.last_idx + 1",
+        "while self.last_idx < 3 do self.last_idx = self.last_idx + 1 end"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
