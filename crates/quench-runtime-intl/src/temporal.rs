@@ -48,6 +48,21 @@ impl ClockField {
     }
 }
 
+#[quench_macros::ext(ClockGettersVm)]
+impl Vm {
+    /// The wall-clock field `field` of a receiver, read from the clock record that `clock` takes from it.
+    pub(crate) fn clock_field<T: Copy + Into<f64>>(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        field: ClockField,
+        clock: fn(&mut Vm, &ResidualProgram, Value) -> Result<[T; ClockField::COUNT], JsError>,
+    ) -> Result<Value, JsError> {
+        let record = clock(self, p, this)?;
+        Ok(Value::number(field.read(record).into()))
+    }
+}
+
 const DURATION_MINUTES_FIELD: usize = 5;
 const DURATION_SECONDS_FIELD: usize = 6;
 const DURATION_MILLISECONDS_FIELD: usize = 7;
