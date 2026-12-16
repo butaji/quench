@@ -63,6 +63,10 @@ impl<W, P> Operation<W, P> {
         effect: Option<crate::staged::abstract_frame::Effect>,
     ) -> Self {
         let operation = match (arguments, self.gathered_call()) {
+            (Some(arguments), None) if let Self::Call(CallOperation::Site(mut site)) = self => {
+                site.arguments = arguments;
+                Self::Call(CallOperation::Site(site))
+            }
             (Some(arguments), Some((call, destination))) => {
                 let Some((mut site, _)) = call.applied(destination) else { return self };
                 site.arguments = arguments;
