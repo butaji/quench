@@ -65,7 +65,7 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     // writes: a frame of plain Number words would turn the integer `6` or the float `6.0` into the same Number.
     let tagged = frame.tagged_number_fact();
     if mode == ArithmeticMode::Exact && tagged.is_none() {
-        return None;
+        return exact_untagged(stage, frame, destination, (left, right), operation);
     }
     let Some(fact) = tagged.filter(|_| operation.integral()) else {
         return float_into(stage, frame, destination, (left, right), operation, mode);
@@ -80,6 +80,29 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     };
     frame.write(stage, destination, boxed, fact);
     Some(boxed)
+}
+
+/// An `Exact` row over a frame of plain Number words. Lua's float rule decides it where an operand is a float
+/// constant: the result is a float whatever the other operand is, so it is the binary64 operation with no int32
+/// path and no tagged fact. Where no operand is a float constant the integer subtype is undecided, so `None`.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn exact_untagged<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    (left, right): (Operand, Operand),
+    operation: NumberArithmetic,
+) -> Option<S::Word> {
+    if !float_constant::<S, F>(frame, left) && !float_constant::<S, F>(frame, right) {
+        return None;
+    }
+    float_into(stage, frame, destination, (left, right), operation, ArithmeticMode::Exact)
+}
+
+/// Whether `operand` is a Lua float constant: a double word the constant table holds, which no int32 names.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn float_constant<S: Stage, F: ArithFrame<S>>(frame: &mut F, operand: Operand) -> bool {
+    <F as ArithFrame<S>>::constant_operand(frame, operand).is_some_and(|value| quench_edge::is_double(value.to_bits()))
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]

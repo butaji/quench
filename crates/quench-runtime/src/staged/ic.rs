@@ -7,7 +7,7 @@ use quench_edge::{LayoutId, ShapeId};
 
 use super::ArenaStage;
 use super::object::{
-    Form, PackedAccess, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
+    Form, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
     read_slot, recorded_shape,
 };
 use super::region::Region;
@@ -263,7 +263,6 @@ fn own_field_miss<S: ArenaStage>(
         word,
         Form::Either,
         usize::from(slot) + 1,
-        PackedAccess::Reload,
         miss,
     )?;
     Some(read_slot(stage, layout, slot, Rep::Tagged))

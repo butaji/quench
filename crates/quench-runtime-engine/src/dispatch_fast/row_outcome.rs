@@ -28,7 +28,7 @@ mod script_calls;
 
 pub(crate) use construct::resolve_script_construct_miss;
 pub(crate) use returns::resolve_returning_miss;
-pub(crate) use cross_and_native::{resolve_native_call_miss, resolve_script_call_cross_miss};
+pub(crate) use cross_and_native::{resolve_host_leaf_call, resolve_native_call_miss, resolve_script_call_cross_miss};
 pub(crate) use operators::resolve_operator_row_full;
 pub(crate) use loops::resolve_loop_jump_miss;
 pub(crate) use script_calls::{

@@ -176,7 +176,6 @@ impl<W, P> Operation<W, P> {
     }
 }
 
-#[cfg(not(stencil_build))]
 impl Comparison {
     /// A decoded JumpBinaryFalse, including its polarity. A specialized
     /// projection supplies the comparison and operand kinds at binding time.

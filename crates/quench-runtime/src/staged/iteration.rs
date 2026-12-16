@@ -237,7 +237,6 @@ fn for_in_own_read<S: ArenaStage>(
         inline,
         super::object::Form::Either,
         0,
-        super::object::PackedAccess::Reload,
         miss,
     )?;
     Some(super::object::read_slot_at(

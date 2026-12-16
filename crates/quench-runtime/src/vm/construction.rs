@@ -17,6 +17,8 @@ mod shortcut;
 /// ordinary constructor adds for its prototype and that object's constructor.
 #[derive(Default)]
 pub(super) struct ClosureShapes {
+    /// The shared prefix before a callable acquires its own name.
+    length: Option<ShapeId>,
     info: Option<ShapeId>,
     constructor: Option<(ShapeId, ShapeId)>,
 }

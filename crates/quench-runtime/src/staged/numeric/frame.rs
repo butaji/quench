@@ -126,9 +126,21 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
     /// The word `write` takes for the int32 `word` this frame defines with `int_fact`: the
     /// int32 word itself, unless the frame keeps its registers tagged.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn int_result(&mut self, stage: &mut S, word: S::Word) -> S::Word {
+        if self.boxes_ints() {
+            let payload = stage.uextend32(word);
+            crate::staged::value::int_word(stage, payload)
+        } else {
+            word
+        }
+    }
+
+    /// Integer result encoding is a frame property. Applying it through the
+    /// stage keeps both halves of a guided word in the same representation.
     #[inline]
-    fn int_result(&mut self, _stage: &mut S, word: S::Word) -> S::Word {
-        word
+    fn boxes_ints(&self) -> bool {
+        self.tagged_number_fact().is_some()
     }
 
     fn int_fact(&self) -> Self::Fact;

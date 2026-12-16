@@ -141,10 +141,6 @@ impl<S: NumericStage + ArenaStage, I: Inputs<S>> ArithFrame<S> for Registers<I, 
         let word = self.operand_word(stage, operand)?;
         Float64::guard(stage, word, miss, &FactEdge::at(EdgeEvent::Miss))
     }
-    fn int_result(&mut self, stage: &mut S, word: S::Word) -> S::Word {
-        let payload = stage.uextend32(word);
-        value::int_word(stage, payload)
-    }
     fn tagged_number_fact(&self) -> Option<Self::Fact> {
         Some(InterpreterFact::Value)
     }

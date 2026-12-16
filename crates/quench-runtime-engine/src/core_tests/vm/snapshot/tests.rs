@@ -140,6 +140,8 @@ const SETUP: &str = r#"
         var counter = 0;
         function bump() { return ++counter; }
         var pattern = /a(b+)c/g;
+        var proxied = new Proxy({ key: 1 }, {});
+        if (!('key' in proxied)) throw Error('warm has trap');
         var Point = class Point {
             #x;
             constructor(x) { this.#x = x; }
@@ -174,6 +176,17 @@ const SETUP: &str = r#"
 
 /// The entry a restored runtime runs against the setup's realm.
 const ENTRY: &str = r#"
+        // The has trap was demanded before the snapshot, deleteProperty was not.
+        if (!('key' in proxied) || !delete proxied.key || 'key' in proxied)
+            throw Error('restored trap names');
+        const exec = RegExp.prototype.exec;
+        const length = Object.getOwnPropertyDescriptor(exec, 'length');
+        if (length.value !== 1 || length.writable || length.enumerable || !length.configurable)
+            throw Error('restored native length descriptor');
+        Object.defineProperty(exec, 'length', { value: 7 });
+        if (exec.length !== 7 || !delete exec.length || Object.hasOwn(exec, 'length') ||
+            exec.name !== 'exec' || Object.defineProperty.length !== 3)
+            throw Error('shared native length mutation');
         const branch = root(), again = root();
         branch.sibling = 3;
         again.original = 4;

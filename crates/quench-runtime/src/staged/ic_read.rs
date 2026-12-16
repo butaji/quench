@@ -7,7 +7,7 @@ use quench_edge::{LayoutId, ShapeId};
 use super::Shaped;
 use super::ic::Reached;
 use super::object::{
-    Form, Layout, PackedAccess, arena_run, extras_record, has_extras, inline_storage, own_layout,
+    Form, Layout, arena_run, extras_record, has_extras, inline_storage, own_layout,
     proto_link, read_slot_value,
 };
 use super::region::Region;
@@ -327,7 +327,6 @@ pub(super) fn slot_layout<S: ArenaStage>(
         inline,
         form,
         storage_len,
-        PackedAccess::Reload,
         miss,
     )
 }

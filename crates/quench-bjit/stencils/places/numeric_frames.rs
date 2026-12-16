@@ -114,11 +114,6 @@ impl<V: View> ArithFrame<Concrete> for Places<V> {
         Rep::Float64
     }
 
-    /// A view that keeps its Numbers tagged boxes an int result as the interpreter does.
-    #[inline(always)]
-    fn int_result(&mut self, stage: &mut Concrete, word: u64) -> u64 {
-        if V::TAGGED_NUMBERS { value::int_word(stage, word as u32 as u64) } else { word }
-    }
 
     #[inline(always)]
     fn tagged_number_fact(&self) -> Option<Rep> {

@@ -39,7 +39,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
         PhantomData::<numeric::kind::Bitwise_>,
     )
     .is_some();
-    if done || holds_int(D) || operation != NumberBitwise::ShiftRightUnsigned {
+    if const { holds_int(D) || !matches!(bitwise_of(K), NumberBitwise::ShiftRightUnsigned) } || done {
         return finish(frame, done);
     }
     unsigned_shift_number(frame, left, right, operation)
