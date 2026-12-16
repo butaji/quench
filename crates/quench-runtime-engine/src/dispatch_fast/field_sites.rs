@@ -5,7 +5,7 @@ use quench_edge::{LayoutId, ShapeId};
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
-pub(crate) use own_forms::{own_form_index, own_formed_handler, own_site_form, own_site_this};
+pub(crate) use own_forms::{own_form_index, own_formed_handler, own_replaces_base, own_site_form, own_site_this};
 
 /// Own-field site numbers per storage form: the `this` and register sites of one form (`own_site`).
 const SITES_PER_FORM: u8 = 2;
@@ -16,6 +16,32 @@ const EXTRAS_TAGGED_FORM_INDEX: usize = 7;
 const INLINE_FORM_INDEX: usize = 3;
 const HINTED_TAGGED_FORM_INDEX: usize = 8;
 const NARROW_FORM_INDEX: usize = 5;
+
+/// A register read that replaces its receiver can bind both operands to one
+/// register index. Its storage proof is the ordinary form it refers to.
+#[derive(Clone, Copy)]
+pub(super) enum OwnForm {
+    Read(u32),
+    Replace(usize),
+}
+
+pub(super) const OWN_FORMS: [OwnForm; 9] = {
+    use OwnForm::{Read, Replace};
+    use quench_runtime::staged::TAGGED_SLOTS;
+    use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
+    [
+        Read(HINTED_FORM),
+        Replace(PLAIN_TAGGED_FORM_INDEX),
+        Replace(INLINE_FORM_INDEX),
+        Read(INLINE_FORM),
+        Replace(EXTRAS_TAGGED_FORM_INDEX),
+        Read(NARROW_FORM),
+        Read(TAGGED_SLOTS),
+        Read(EXTRAS_FORM | TAGGED_SLOTS),
+        Read(EXTRAS_FORM | INLINE_FORM | TAGGED_SLOTS),
+    ]
+};
+
 /// Offsets past `OWN_FORMS` of the site indices `own_site_form` names beyond the table.
 const TAGGED_SLOTS_OFFSET: usize = 7;
 const UNFORMED_OFFSET: usize = 31;

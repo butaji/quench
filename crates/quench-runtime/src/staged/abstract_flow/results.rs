@@ -16,6 +16,25 @@ use crate::compile::liveness::RegisterMasks;
 use crate::staged::abstract_frame::NormalResults;
 use quench_facts::ids::TextId;
 
+impl Invocation {
+    /// The only consumer that reads just the first extra result.
+    pub(in crate::staged) fn first_extra(
+        self, stage: &Abstract, read: impl FnOnce(Register) -> Slot,
+    ) -> Option<Register> {
+        if self.forwards || self.receiver == Receiver::Allocated || self.arguments.count() != 0 {
+            return None;
+        }
+        let Callee::Register(reg) = self.callee else {
+            return None;
+        };
+        let host = stage.host_value(read(reg))?;
+        let HostObject::Operation(_, HostRow::TakeFirstExtraReturn) = host else {
+            return None;
+        };
+        Some(self.result)
+    }
+}
+
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
@@ -151,7 +170,7 @@ impl Flow<'_> {
         let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
-        if matches!(self.effect_at(pc), Some(Effect::Abrupt(_))) {
+        if matches!(self.effect_at(pc), Some(Effect::PendingCall | Effect::Abrupt(_))) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else {
@@ -233,7 +252,7 @@ impl Flow<'_> {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
             // A `super(...)` answers its `this` once, whatever the parent returns.
             Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
-            Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
+            Some(Effect::PendingCall) => Count::Pending,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
                 Some(NormalResults::Window(second)) => {
@@ -297,11 +316,11 @@ impl Flow<'_> {
                 site.arguments = arguments;
                 Err(Some(Effect::Call(*site, None)))
             }
-            Some(Effect::Pack(None)) => Ok(Effect::Callee(Slot::UNSET)),
+            Some(Effect::Pack(None)) => Ok(Effect::PendingCall),
             None
             | Some(
                 Effect::Direct { .. }
-                | Effect::Callee { .. }
+                | Effect::PendingCall | Effect::Callee { .. }
                 | Effect::ReturnWindow { .. }
                 | Effect::Assert { .. }
                 | Effect::Virtual
@@ -325,20 +344,11 @@ impl Flow<'_> {
         frame: &mut AbstractFrame,
         site: Invocation,
     ) -> Option<Effect> {
-        if site.forwards || site.receiver == Receiver::Allocated || site.arguments.count() != 0 {
-            return None;
-        }
-        let Callee::Register(reg) = site.callee else {
-            return None;
-        };
-        let host = self.stage.get_mut().host_value(frame.slot(reg))?;
-        let HostObject::Operation(_, HostRow::TakeFirstExtraReturn) = host else {
-            return None;
-        };
+        site.first_extra(self.stage.get_mut(), |reg| frame.slot(reg))?;
         let effect = match self.call_count(pc - 1) {
             Count::Pending => {
                 self.write_first(frame, site.result, Slot::UNSET);
-                Effect::Callee(Slot::UNSET)
+                Effect::PendingCall
             }
             Count::Zero | Count::One => self.first_constant(frame, site.result, Extra::Nil),
             Count::Multiple(Some(value)) => self.first_constant(frame, site.result, value),

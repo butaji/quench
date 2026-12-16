@@ -1,9 +1,11 @@
 //! ECMAScript's StringToNumber over UTF-8 bytes, correctly rounded, with no allocation: a
 //! decimal that fits the exact fast path (Clinger: at most 19 digits, a significand below
 //! 2^53 and a power of ten up to 10^22) converts in one operation, and any other decimal
-//! through a fixed-size big integer (`Big`).
+//! through a fixed-size big integer (`Big`). Lua 5.4's numerals (`numeral` under `LUA`) read the same decimal text
+//! and round the same way; their radix numerals are `numeral_radix`'s.
 
 use super::float_layout::BINARY64;
+use super::numeral_radix::radix_literal;
 
 /// Powers of ten a binary64 holds exactly.
 const EXACT_POWERS: [f64; 23] = [
@@ -23,7 +25,7 @@ pub(super) const INFINITE_EXPONENT: u64 = BINARY64.exponent_mask();
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.
 const MIN_EXPONENT: i32 = 1 - BINARY64.bias();
 /// Bits of a 64-bit word: the width of the top bits `assemble` rounds from.
-const WORD_BITS: i32 = 64;
+pub(super) const WORD_BITS: i32 = 64;
 /// Bits of a `Big` limb.
 const LIMB_BITS: i32 = 32;
 /// The base of decimal digits.
@@ -42,35 +44,65 @@ const MAX_DECIMAL_EXPONENT: i64 = 310;
 const MIN_DECIMAL_EXPONENT: i64 = -330;
 /// The magnitude an exponent part saturates at: past any exponent that decides a value.
 const EXPONENT_LIMIT: i64 = 1 << 40;
-/// Bytes of a `0x`, `0o` or `0b` prefix.
-const PREFIX_BYTES: usize = 2;
-/// The radix of a `0x` literal.
-const RADIX_HEX: u32 = 16;
-/// The radix of a `0o` literal.
-const RADIX_OCTAL: u32 = 8;
-/// The radix of a `0b` literal.
-const RADIX_BINARY: u32 = 2;
+/// The grammar a numeral is read under. ECMAScript's StringToNumber and Lua 5.4's numerals share the decimal reader
+/// (`decimal`) and the rounding (`assemble`), and differ in these flags.
+#[derive(Clone, Copy)]
+pub(super) struct Grammar {
+    /// Unicode white space around the numeral, as well as ASCII white space.
+    pub(super) wide_space: bool,
+    /// The literal `Infinity`, under an optional sign.
+    pub(super) infinity: bool,
+    /// Lua's radix numerals: a sign before `0x`, hexadecimal floats with a `p` exponent, integers that wrap modulo
+    /// 2^64, and no `0o` or `0b`.
+    pub(super) lua_hex: bool,
+}
+
+/// StringToNumber's grammar.
+pub(super) const ECMASCRIPT: Grammar = Grammar {
+    wide_space: true,
+    infinity: true,
+    lua_hex: false,
+};
+
+/// Lua 5.4's numeral grammar.
+pub(super) const LUA: Grammar = Grammar {
+    wide_space: false,
+    infinity: false,
+    lua_hex: true,
+};
 
 /// The Number of `text`, NaN where it is no StringNumericLiteral.
 pub(super) fn parse(text: &[u8]) -> f64 {
-    let text = trim(text);
-    if text.is_empty() {
+    if trim(text, ECMASCRIPT).is_empty() {
         return 0.0;
     }
-    if let Some(value) = radix_literal(text) {
-        return value;
-    }
+    numeral(text, ECMASCRIPT).unwrap_or(f64::NAN)
+}
+
+/// The Number `text` denotes under `grammar`, `None` where it denotes none.
+pub(super) fn numeral(text: &[u8], grammar: Grammar) -> Option<f64> {
+    let text = trim(text, grammar);
     let (negative, body) = match text.split_first() {
         Some((b'-', rest)) => (true, rest),
         Some((b'+', rest)) => (false, rest),
         _ => (false, text),
     };
-    let magnitude = if body == b"Infinity" {
-        f64::INFINITY
+    let magnitude = unsigned_value(body, body.len() != text.len(), grammar)?;
+    Some(if negative { -magnitude } else { magnitude })
+}
+
+/// The value of `body`, the text past its sign when `signed`.
+fn unsigned_value(body: &[u8], signed: bool, grammar: Grammar) -> Option<f64> {
+    if grammar.infinity && body == b"Infinity" {
+        return Some(f64::INFINITY);
+    }
+    // ECMAScript's radix literals take no sign; Lua's take one.
+    let radix = if signed && !grammar.lua_hex {
+        None
     } else {
-        decimal(body).unwrap_or(f64::NAN)
+        radix_literal(body, grammar)
     };
-    if negative { -magnitude } else { magnitude }
+    radix.or_else(|| decimal(body))
 }
 
 /// The UTF-8 encodings of the white space and line terminators past ASCII that StringToNumber trims.
@@ -96,11 +128,14 @@ const WIDE_SPACE: [&[u8]; 18] = [
 ];
 
 /// The length of the white space `text` starts with, if it starts with one.
-fn space_at(text: &[u8], end: bool) -> usize {
+fn space_at(text: &[u8], end: bool, wide: bool) -> usize {
     let ascii = |byte: u8| matches!(byte, b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ');
     let edge = if end { text.last() } else { text.first() };
     if edge.is_some_and(|&byte| ascii(byte)) {
         return 1;
+    }
+    if !wide {
+        return 0;
     }
     let ideographic: &[u8] = b"\xe3\x80\x80";
     WIDE_SPACE
@@ -117,54 +152,14 @@ fn space_at(text: &[u8], end: bool) -> usize {
         .map_or(0, <[u8]>::len)
 }
 
-fn trim(mut text: &[u8]) -> &[u8] {
-    while let length @ 1.. = space_at(text, false) {
+fn trim(mut text: &[u8], grammar: Grammar) -> &[u8] {
+    while let length @ 1.. = space_at(text, false, grammar.wide_space) {
         text = text.get(length..).unwrap_or_default();
     }
-    while let length @ 1.. = space_at(text, true) {
+    while let length @ 1.. = space_at(text, true, grammar.wide_space) {
         text = text.get(..text.len() - length).unwrap_or_default();
     }
     text
-}
-
-/// A `0x`, `0o` or `0b` literal's value: exact to 128 bits, then rounded once, its dropped
-/// bits kept as a sticky bit. `None` for no such prefix.
-fn radix_literal(text: &[u8]) -> Option<f64> {
-    let radix: u32 = match text.get(..PREFIX_BYTES)? {
-        b"0x" | b"0X" => RADIX_HEX,
-        b"0o" | b"0O" => RADIX_OCTAL,
-        b"0b" | b"0B" => RADIX_BINARY,
-        _ => return None,
-    };
-    let digits = text.get(PREFIX_BYTES..)?;
-    let shift = radix.trailing_zeros();
-    let (mut value, mut dropped) = (0u128, 0i32);
-    for &byte in digits {
-        let Some(digit) = (byte as char).to_digit(radix) else {
-            return Some(f64::NAN);
-        };
-        if value >> (u128::BITS - shift) != 0 {
-            // Full: the digit only scales the value, and a nonzero one sets the sticky bit.
-            value |= u128::from(digit != 0);
-            dropped += shift as i32;
-        } else {
-            value = (value << shift) | u128::from(digit);
-        }
-    }
-    if digits.is_empty() {
-        return Some(f64::NAN);
-    }
-    if value == 0 {
-        return Some(0.0);
-    }
-    // The top 64 bits, from the value's highest set bit, and whether any bit below them is set.
-    let (word, lead) = (WORD_BITS, value.leading_zeros() as i32);
-    let normalized = value << lead;
-    Some(assemble(
-        (normalized >> word) as u64,
-        normalized as u64 != 0,
-        word - lead + dropped,
-    ))
 }
 
 /// The significant digits of a decimal and the power of ten that scales them.
@@ -174,8 +169,8 @@ struct Digits {
     exponent: i64,
 }
 
-/// A StrUnsignedDecimalLiteral's value, `None` for any other text.
-pub(super) fn decimal(text: &[u8]) -> Option<f64> {
+/// A StrUnsignedDecimalLiteral's value, `None` for any other text. Lua's decimal numerals are the same text.
+fn decimal(text: &[u8]) -> Option<f64> {
     let mut parsed = Digits {
         digits: [0; MOST_DIGITS + 1],
         count: 0,
@@ -209,14 +204,14 @@ pub(super) fn decimal(text: &[u8]) -> Option<f64> {
     if !seen {
         return None;
     }
-    at += exponent_part(text.get(at..)?, &mut parsed.exponent)?;
+    at += exponent_part(text.get(at..)?, b"eE", &mut parsed.exponent)?;
     (at == text.len()).then(|| digits_value(&mut parsed))
 }
 
-/// The length of an `e` exponent part at the start of `text`, added to `exponent`; 0 for none,
-/// `None` for a malformed one.
-fn exponent_part(text: &[u8], exponent: &mut i64) -> Option<usize> {
-    if !matches!(text.first(), Some(b'e' | b'E')) {
+/// The length of an exponent part at the start of `text` whose marker is one of `markers`, added to `exponent`; 0 for
+/// none, `None` for a malformed one.
+pub(super) fn exponent_part(text: &[u8], markers: &[u8], exponent: &mut i64) -> Option<usize> {
+    if !text.first().is_some_and(|marker| markers.contains(marker)) {
         return Some(0);
     }
     // A sign, if any, sits between the `e` and the digits.
@@ -425,7 +420,7 @@ fn top_bits(value: &Big, top: i32) -> (u64, bool) {
 
 /// The binary64 nearest `bits` × 2^`exponent` (`bits` with its top bit set; `sticky` for a
 /// nonzero remainder below), rounding half to even once, at the precision its exponent leaves.
-fn assemble(bits: u64, sticky: bool, exponent: i32) -> f64 {
+pub(super) fn assemble(bits: u64, sticky: bool, exponent: i32) -> f64 {
     // The value's binary exponent, and the significand bits a normal or subnormal result keeps.
     let unbiased = exponent + WORD_BITS - 1;
     if unbiased > BINARY64.bias() {

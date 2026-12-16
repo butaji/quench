@@ -33,3 +33,23 @@ fn simd_selector_preserves_operator_and_lane() {
     assert_eq!(SimdOperator::from_selector(selector_of(end, 0)), None);
     assert_eq!(SimdOperator::from_selector(u32::MAX), None);
 }
+
+#[test]
+fn a_varying_addend_composes_but_cannot_repeat_as_a_constant() {
+    use quench_runtime::bytecode::{Op, Operand, WideInstruction};
+    use quench_runtime::staged::Operation;
+    use quench_runtime::vm::operations::{BINARY_OP_EXACT_ADD, binary_operator::Addition};
+
+    for op in [Addition, BINARY_OP_EXACT_ADD] {
+        let update = |right| {
+            Operation::<u64, ()>::decode_generic(WideInstruction::new(Op::Binary, 1, 1, right, op))
+                .unwrap()
+        };
+        for register in [1, 2] {
+            assert!(update(register).additive_update().is_some());
+            assert!(update(register).additive_recurrence().is_none());
+        }
+        let constant = Operand::constant(0).unwrap();
+        assert_eq!(update(constant.0).additive_recurrence().unwrap().1, constant);
+    }
+}

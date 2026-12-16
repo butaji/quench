@@ -24,7 +24,7 @@ impl AbstractFrame {
         };
         // The call producing the target has not returned: nothing is installed or released yet.
         if target.ty == Type::NEVER {
-            return Some((Effect::Callee(Slot::UNSET), Slot::UNSET));
+            return Some((Effect::PendingCall, Slot::UNSET));
         }
         let source = site.arguments.registers(&program.method_arguments).next()?;
         let receiver = stage.plain_table(*target)?;
@@ -327,19 +327,50 @@ impl Abstract {
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
+        // Lua reads the own cell first and consults the chain only where it is nil.
+        let (kept, may_fall_through) = Self::split_own(own);
+        if !may_fall_through {
+            return kept;
+        }
+        let read = self.inherited_lookup(parent, at, atom, stored, seen);
+        if kept == Slot::UNSET { read } else { kept.join(self, read) }
+    }
+
+    /// The part of an own cell that is not nil, and whether the chain may answer. A cell that is
+    /// definitely nil, or absent, falls through entirely. A maybe-nil cell keeps its non-nil part.
+    fn split_own(own: Slot) -> (Slot, bool) {
+        if own == Slot::UNSET || own.ty == Type::NEVER || own.ty.is_subtype(Type::NULLISH) {
+            return (Slot::UNSET, true);
+        }
+        if own.ty.meet(Type::NULLISH) == Type::NEVER {
+            return (own, false);
+        }
+        let ty = own.ty.meet(Type::NULLISH.complement_languages());
+        (Slot { value: own.value, ty }, true)
+    }
+
+    /// The lookup through `at` when the receiver's own cell is nil.
+    fn inherited_lookup(
+        &mut self,
+        parent: Slot,
+        at: Site,
+        atom: Atom,
+        stored: &[super::super::abstract_bindings::Stored],
+        seen: &mut Vec<Site>,
+    ) -> Slot {
         // A prototype that delegates further: its own cell shadows its link, and a missing one reads
         // through the rest of the chain. site_load walks that chain and watches every site it consults.
         if self.objects.links.contains_key(&at) {
-            return if own == Slot::UNSET { self.site_load(at, atom, seen, stored) } else { Slot::ANY };
+            return self.site_load(at, atom, seen, stored);
         }
         let inherited = self.own(at, atom);
         // A missing key on a terminal typed table contributes only nil.
         // Reading the parent cell above also watches later writes, including
         // unknown keys. No parent address is needed for this lookup.
         if self.typed_table(at) && inherited == Slot::UNSET {
-            return own.join(self, undefined());
+            return undefined();
         }
-        if own != Slot::UNSET || super::super::abstract_program::closure(self, inherited).is_none() {
+        if super::super::abstract_program::closure(self, inherited).is_none() {
             return Slot::ANY;
         }
         if self

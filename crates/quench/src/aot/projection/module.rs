@@ -204,7 +204,7 @@ fn module_body(program: &ResidualProgram) -> u32 {
 
 /// The programs of `closed` numbered as one set, with each import bound to its exporter's cell (`ModuleLinks::of`).
 fn program_set(closed: &Closed) -> Result<ProgramSet<'_>, Rule> {
-    let programs: Vec<&ResidualProgram> = closed.files().iter().map(|file| &file.program).collect();
+    let programs: Vec<&ResidualProgram> = closed.files().iter().map(|file| file.program()).collect();
     let linked: Vec<LinkedFile> = closed.files().iter().map(|file| file.linked.clone()).collect();
     let links = ModuleLinks::of(&linked).map_err(|gap| Rule::Link(format!("{gap:?}")))?;
     let set = ProgramSet::new(programs).map_err(|error| Rule::Link(format!("{error:?}")))?;
@@ -221,13 +221,51 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
         data: std::cell::RefCell::new(Data::new(&entry.path)),
         several: closed.files().len() > 1,
     };
+    let mut functions = edge_imports(&image);
+    match &entry.input {
+        super::files::Input::Source(_, realm) => {
+            functions.extend(source(closed, &image, *realm)?);
+        }
+        super::files::Input::Command(binding) => {
+            let (body, entry) = command::specialize(binding, &*isa, &image).map_err(Rule::Frontend)?;
+            for (name, function) in [("quench_body", body), ("main", entry)] {
+                functions.push(NativeFunction::Definition {
+                    name: name.into(), function, temperature: Temperature::Once,
+                });
+            }
+        }
+    }
+    let data = image.data.into_inner().finish();
+    emit_native_module("quench_image", functions, data, target, None)
+        .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
+}
+
+use quench_compiled::compiled::wasm_specializer::command;
+
+impl command::Symbols for Image {
+    fn edge(&self, b: &mut Builder<'_>, edge: Edge, args: &[ir::Value]) -> Vec<ir::Value> {
+        self.call_edge(b, edge, args)
+    }
+
+    fn storage(&self, b: &mut Builder<'_>, bytes: usize) -> ir::Value {
+        let memory = self.data.borrow_mut().rooted("quench_memory".into(), vec![0; bytes]);
+        data_address(b, memory.index())
+    }
+
+    fn body(&self, b: &mut Builder<'_>, signature: ir::Signature) -> ir::FuncRef {
+        import(b, Edge::ALL.len() as u32, signature)
+    }
+}
+
+fn source(closed: &Closed, image: &Image, realm: super::Realm) -> Result<Vec<NativeFunction>, ProgramRefusal> {
+    let entry = closed.entry();
     let set = program_set(closed)?;
     let roots = roots(&set, closed.files().len());
-    let world = Global { stage: (entry.realm)(&entry.path), set: &set, roots: &roots }.specialize().map_err(Rule::Storage)?;
+    let world = Global { stage: realm(&entry.path), set: &set, roots: &roots }.specialize().map_err(Rule::Storage)?;
     import_stores(&world)?;
     let storage = Storage::of(world.storage());
     let unit = Unit {
-        image: &image,
+        image,
         set: &set,
         roots,
         declared: vec![None; world.summary_count()],
@@ -236,11 +274,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
         cells: None,
         statics: std::cell::RefCell::new(HashMap::new()),
     };
-    let mut functions = edge_imports(&image);
-    functions.extend(lower(unit)?);
-    let data = image.data.into_inner().finish();
-    emit_native_module("quench_image", functions, data, target, None)
-        .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
+    lower(unit)
 }
 
 /// Declares and defines the image's one unit, then `main` of several files, which calls each root in order.

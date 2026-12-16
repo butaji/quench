@@ -8,6 +8,7 @@
 use super::*;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::specializer::Specializer;
+pub mod command;
 
 /// The tier a Wasm function is specialized for, with the inputs that tier reads.
 pub enum WasmTierChoice<'s, 'a> {
@@ -18,6 +19,7 @@ pub enum WasmTierChoice<'s, 'a> {
         guarded: bool,
         fixed_base: Option<i32>,
         diagnostics: Diagnostics,
+        entry: command::Entry<'s>,
     },
     /// The b-jit: the function's stitched rows, which are its entry (`stitched_entry`).
     Baseline {
@@ -90,11 +92,13 @@ impl Specializer for WasmSpecializer<'_, '_> {
                 guarded,
                 fixed_base,
                 diagnostics,
+                entry,
             } => optimizing_residual(
                 analysis,
                 isa,
                 (index, plans, full_plan),
                 (guarded, fixed_base, diagnostics),
+                entry,
                 reference_site_ids,
             ),
             stitched => stitched_residual(stitched, index, plans, full_plan, reference_site_ids),
@@ -146,6 +150,7 @@ fn optimizing_residual(
     isa: &dyn quench_emit::codegen::isa::TargetIsa,
     (index, plans, full_plan): (usize, &[Option<Plan>], &Plan),
     (guarded, fixed_base, diagnostics): (bool, Option<i32>, Diagnostics),
+    provision: command::Entry<'_>,
     reference_site_ids: &[(usize, usize)],
 ) -> Result<WasmResidual, String> {
     let body = analysis.build_function(
@@ -162,7 +167,11 @@ fn optimizing_residual(
         .get(index)
         .and_then(Option::as_ref)
         .ok_or_else(|| format!("function {index} has no plan"))?;
-    let entry = analysis.build_entry(isa, index, plan, MemoryArguments::of(fixed_base, guarded));
+    let memory = MemoryArguments::of(fixed_base, guarded);
+    let entry = match provision {
+        command::Entry::Vm => analysis.build_entry(isa, index, plan, memory),
+        command::Entry::Process(binding) => binding.entry(isa, plan, memory),
+    };
     let body = body.ok_or_else(|| format!("function {index} does not build a body"))?;
     Ok(WasmResidual::Compiled(Box::new(body), Box::new(entry)))
 }

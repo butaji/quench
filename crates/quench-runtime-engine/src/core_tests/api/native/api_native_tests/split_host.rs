@@ -80,3 +80,41 @@ fn plain_and_captured_callbacks_preserve_unsigned_operation_ids() {
         Runtime::new(host).execute(&program).unwrap();
     }
 }
+
+#[test]
+fn host_record_prefix_and_aliases_survive_collection() {
+    use quench_runtime::{Host, HostFunction, HostFunctionId, HostRecord};
+    struct Catalog;
+    fn echo(cx: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+        Ok(args.first().copied().unwrap_or_else(|| cx.undefined()))
+    }
+    impl Host for Catalog {
+        fn write_line(&mut self, _: &str) { unreachable!() }
+        fn clock_millis(&mut self) -> f64 { 0.0 }
+        fn functions(&self) -> &[HostFunction] {
+            quench_runtime::host_functions![method "echo" (1) => echo,]
+        }
+        fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
+            static NAMES: &[&str] = &["token", "first", "second"];
+            const RECORD: HostRecord<1> = HostRecord::new(NAMES, &[HostFunctionId(0); 2]);
+            let token = cx.object_rooted()?;
+            let short = cx.record_rooted(true, &NAMES[..1], &[token])?;
+            let full = RECORD.create(cx, [token])?;
+            let global = cx.global_root()?;
+            for (name, value) in [("short", short), ("full", full)] {
+                let key = cx.string_rooted(name);
+                assert!(cx.set_property_rooted(global, key, value, global)?);
+            }
+            cx.collect()
+        }
+    }
+    let source = r#"
+        const f = full.first;
+        if (Object.keys(short).join() !== 'token' || Object.getPrototypeOf(full) !== null ||
+            Object.keys(full).join() !== 'token,first,second' || f.name !== 'echo' ||
+            f.length !== 1 || f === full.second || f(short.token) !== full.token) throw Error('record');
+        full.first = 7;
+        if (!delete full.second || full.first !== 7 || 'second' in full) throw Error('mutation');
+    "#;
+    Runtime::new(Catalog).execute(&Engine::specialize(source, "record.js").unwrap()).unwrap();
+}

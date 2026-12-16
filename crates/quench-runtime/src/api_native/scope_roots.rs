@@ -31,17 +31,25 @@ impl<'a> NativeContext<'a> {
         self.vm.embedding_heap_memory_composition()
     }
 
-    /// A callback's context. Its root list comes from the pool `Drop` returns lists to, so
-    /// the pool stays as deep as the native calls nested at once.
+    /// A callback's context. Its root list comes from the pool `Drop` returns lists to on its
+    /// first listed root (`listed_roots`), so a callback that lists none touches no pool, and
+    /// the pool stays as deep as the native calls listing roots at once.
     pub(crate) fn with_new_target(vm: &'a mut Vm, new_target: Option<Value>) -> Self {
-        let roots = vm.native.root_lists.pop().unwrap_or_default();
         let scoped_height = vm.scoped_root_height();
         Self {
             vm,
-            roots,
+            roots: Vec::new(),
             scoped_height,
             new_target,
         }
+    }
+
+    /// The roots this scope releases one by one, its list taken from the pool on first use.
+    pub(super) fn listed_roots(&mut self) -> &mut Vec<RootId> {
+        if self.roots.capacity() == 0 {
+            self.roots = self.vm.native.root_lists.pop().unwrap_or_default();
+        }
+        &mut self.roots
     }
 
     /// A root in this callback's scope naming the same value as `root`, which may be a
@@ -76,7 +84,7 @@ impl<'a> NativeContext<'a> {
         let created = self.roots.split_off(mark.listed);
         for root in created {
             if keep.contains(&root) {
-                self.roots.push(root);
+                self.listed_roots().push(root);
             } else {
                 self.vm.release_root(root);
             }
@@ -84,7 +92,7 @@ impl<'a> NativeContext<'a> {
     }
 
     pub(crate) fn scoped_value(&mut self, value: Value) -> RootId {
-        self.vm.root_scoped(value)
+        self.vm.heap.root_scoped_or_immediate(value)
     }
 
     pub(super) fn completion(

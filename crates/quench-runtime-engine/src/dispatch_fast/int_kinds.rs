@@ -94,7 +94,7 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
 /// its fact holds at every reached pc.
 pub(crate) fn analyze<'live>(
     (function, index): (&Function, u32),
-    decoded: &[WideInstruction],
+    (decoded, records): (&[WideInstruction], &[quench_runtime::vm::engine_types::RecordDraft]),
     constants: &[Value],
     masks: impl FnOnce() -> Option<&'live RegisterMasks>,
     dynamic_scope: bool,
@@ -112,16 +112,31 @@ pub(crate) fn analyze<'live>(
     {
         return None;
     }
+    let handlers = !function.handlers.is_empty();
+    if !handlers && !native_exits && !needs_operand_solve(decoded, records) {
+        return None;
+    }
     let masks = masks()?;
     let width = covered(masks)?.min(registers);
-    let handlers = !function.handlers.is_empty();
     let demand = if handlers || native_exits {
         Demand::Frame
     } else {
-        Demand::LiveOperands(masks)
+        Demand::ReactiveOperands(masks)
     };
     let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
     Some((kinds_of(region, width, decoded.len(), handlers), placements))
+}
+
+/// A composed head has its own handler. Its other links remain independent
+/// entry points, so only the head drops its operand demand. Placement readers
+/// still need the solve even when every operator has been composed.
+fn needs_operand_solve(
+    decoded: &[WideInstruction],
+    records: &[quench_runtime::vm::engine_types::RecordDraft],
+) -> bool {
+    decoded.iter().enumerate().any(|(pc, &instruction)| {
+        reads_operator_operands(instruction) && records[pc].kind().image().as_pair().is_none()
+    }) || quench_runtime::staged::region_facts::has_allocation(decoded)
 }
 
 /// Only immediate constants can enter the open solve as known words.

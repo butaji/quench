@@ -14,7 +14,6 @@ use std::{env, path::Path};
 const SUPERNODES_VAR: &str = "QUENCH_SUPERNODES";
 
 fn main() {
-    catalog::declare_cfg();
     println!("cargo::rerun-if-changed={}", supernodes::LIST);
     let (_, text) = supernodes::load(Path::new(env!("CARGO_MANIFEST_DIR")));
     let out = env::var_os("OUT_DIR").unwrap();

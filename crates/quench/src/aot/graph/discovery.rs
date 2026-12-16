@@ -104,6 +104,7 @@ impl Discovery<'_> {
                 });
                 true
             }
+            Some("wasm") if path == self.entry.as_path() => true,
             Some("wasm") => {
                 self.graph.requirements.push(GraphRequirement::Wasm {
                     path: path.to_path_buf(),

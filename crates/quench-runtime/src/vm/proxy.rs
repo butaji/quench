@@ -65,8 +65,21 @@ impl Vm {
     }
 
     /// The atom naming `trap`, interned once.
-    pub(super) fn trap_atom(&self, trap: ProxyTrap) -> Atom {
-        self.atom.runtime.proxy_traps[trap as usize]
+    pub(super) fn trap_atom(&mut self, trap: ProxyTrap) -> Atom {
+        if let Some(atom) = self.known_trap(trap) {
+            return atom;
+        }
+        let atom = self.intern_atom(trap.name());
+        self.atom.runtime.proxy_traps[trap as usize] = Some(atom);
+        atom
+    }
+
+    fn known_trap(&self, trap: ProxyTrap) -> Option<Atom> {
+        match trap {
+            ProxyTrap::Get => Some(self.atom.runtime.get),
+            ProxyTrap::Set => Some(self.atom.runtime.set),
+            _ => self.atom.runtime.proxy_traps[trap as usize],
+        }
     }
 
     /// `receiver` seen through the proxies whose handlers have neither a `getOwnPropertyDescriptor`
@@ -86,11 +99,14 @@ impl Vm {
     /// data properties that names none. `false` leaves a lookup that may run guest code, or
     /// finds a trap, to the general path.
     pub fn handler_lacks_trap(&self, handler: Value, trap: ProxyTrap) -> bool {
+        // A read-only proof cannot intern. An unknown name alone proves
+        // nothing about exotic handlers that can synthesize a property.
+        let Some(atom) = self.known_trap(trap).or_else(|| self.lookup_atom(trap.name())) else {
+            return false;
+        };
         !handler.is_null()
-            && self.plain_property_lookup(
-                handler,
-                super::property_key::PropertyKey::string(self.trap_atom(trap)),
-            ) == Some(None)
+            && self.plain_property_lookup(handler, super::property_key::PropertyKey::string(atom))
+                == Some(None)
     }
 
     #[quench_macros::test_visible]

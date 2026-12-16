@@ -189,11 +189,12 @@ class NBody : public Benchmark {
  public:
   bool inner_benchmark_loop(int32_t innerIterations) override {
     NBodySystem system{};
-    for (int32_t i = 0; i < innerIterations; i += 1) {
+    const int32_t steps = innerIterations * scale;
+    for (int32_t i = 0; i < steps; i += 1) {
       system.advance(0.01);
     }
 
-    return verify_result(system.energy(), innerIterations);
+    return verify_result(system.energy(), steps);
   }
 
   std::any benchmark() override { throw Error("Should never be reached"); }

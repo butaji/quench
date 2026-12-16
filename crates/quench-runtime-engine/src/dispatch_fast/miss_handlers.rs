@@ -71,23 +71,23 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
     }
     let returns = instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0;
     let mut next = pc + 1;
-    match vm.step(code, frame, instruction, &mut next, false) {
-        Ok(StepResult::Continue) if !returns => {}
-        // A record that returns its result (`RETURN_REGISTER`, a returning `a == b`): its value
-        // completes the activation as a returning row's does, with no exit from the lane.
-        Ok(StepResult::Return(value)) if returns => {
-            if instruction.op().may_allocate() {
-                note_allocation(vm);
-            }
-            return return_value_general_in_lane(cx, ip, value);
-        }
-        Ok(_) => unreachable!("an in-place step only continues: {:?}", instruction.op()),
+    let result = match vm.step(code, frame, instruction, &mut next, false) {
+        Ok(result) => result,
         Err(error) => {
             vm.lane.completion.raise(error);
             return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
         }
+    };
+    // The concrete step has already charged the heap. Poll its debt once,
+    // without interpreting the opcode again to predict whether it could allocate.
+    note_allocation(vm);
+    match result {
+        StepResult::Continue if !returns => stepped_on(cx, r, view, instruction, pc, next),
+        // A record that returns its result (`RETURN_REGISTER`, a returning `a == b`): its value
+        // completes the activation as a returning row's does, with no exit from the lane.
+        StepResult::Return(value) if returns => return_value_general_in_lane(cx, ip, value),
+        _ => unreachable!("an in-place step only continues: {:?}", instruction.op()),
     }
-    stepped_on(cx, r, view, instruction, pc, next)
 }
 
 /// The running frame's record at `ip`: the program, the frame, its PC, published as the general
@@ -107,8 +107,6 @@ fn frame_record(
 }
 
 /// The lane's continuation past a record its general step ran at `pc` and continued at `next`.
-/// A step that may allocate or call guest code can make a collection due. An opcode without
-/// `Op::may_allocate` allocates nothing, so no collection can have become due by it.
 fn stepped_on(
     cx: *mut LaneContext,
     r: Registers,
@@ -117,9 +115,6 @@ fn stepped_on(
     pc: usize,
     next: usize,
 ) -> Resumed {
-    if instruction.op().may_allocate() {
-        note_allocation(unsafe { vm(cx) });
-    }
     // SAFETY: the step continues at a record of the running frame's view.
     let target = unsafe { (*cx).base.add(next) };
     if next > pc {
@@ -199,7 +194,9 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // The hit is the read's value: the record only moves to the receiver's layout, with no
     // step (receivers of one shape under two prototypes alternate layouts at one site).
     crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, hint);
-    requicken(cx, ip, own_formed_handler::<THIS>(Some(quench_edge::LayoutId::from_raw(hint.receiver))), crate::dispatch_fast::rewrite::Why::INSTALL);
+    let layout = quench_edge::LayoutId::from_raw(hint.receiver);
+    let row = own_formed_handler::<THIS>(Some((layout, i)));
+    requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::INSTALL);
     // A record that returns its read completes its activation, which the general step does.
     if i.returns_from_frame() {
         return general_step(cx, r, ip, Carried::script_in(cx, view));

@@ -94,13 +94,6 @@ impl Form {
     }
 }
 
-#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-/// How packed values are read: from the record at each read, since a store may reach them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum PackedAccess {
-    Reload,
-}
-
 /// Packed narrow values: the record that holds them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Packed<W> {

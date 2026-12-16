@@ -9,6 +9,56 @@ use crate::bitset::BitSet;
 use crate::bytecode::ControlEdge;
 use crate::compile::aot_facts::Blocks;
 
+/// What the solved effect of a call row says about the throws of the call. Every effect is classified explicitly,
+/// so a new effect cannot fall into the unresolved case by omission.
+#[derive(Clone, Copy)]
+enum CallThrows {
+    /// The callee or argument pack is not settled yet: the row joins nothing until the solve revisits it.
+    Pending,
+    /// A host edge that declares what it throws (`host_throws`), and completes normally otherwise.
+    Host,
+    /// The row always raises the value `Raised` names.
+    Raised(Raised),
+    /// An undecided assert: it may raise its message, or the assertion text, although its result is normal.
+    Assert(Raised),
+    /// The row completes normally and throws nothing.
+    Normal,
+    /// The callee's body or closure set decides what the call throws (`callee_throws`).
+    Callee,
+    /// The row may throw any kind: an effect the solve does not resolve, or none at all.
+    Any,
+}
+
+/// Classifies the effect of a call row. `None` is an unsolved row, which may throw any kind.
+fn call_throws(effect: Option<Effect>) -> CallThrows {
+    let Some(effect) = effect else {
+        return CallThrows::Any;
+    };
+    match effect {
+        Effect::Pack(_) | Effect::PendingCall => CallThrows::Pending,
+        Effect::Abrupt(raised) => CallThrows::Raised(raised),
+        Effect::Assert { message, .. } => CallThrows::Assert(message.map_or(Raised::Text, Raised::Value)),
+        Effect::Line | Effect::Input(_) | Effect::Clock | Effect::TimeValue => CallThrows::Host,
+        Effect::TextNumber(_) | Effect::Concatenate(_) => CallThrows::Host,
+        Effect::FreshView(_) | Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::Constant(_) => {
+            CallThrows::Normal
+        }
+        Effect::Math { .. } | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::NumberOr { .. } => {
+            CallThrows::Normal
+        }
+        Effect::Sum(_) | Effect::Recognize { .. } | Effect::Alias(_) => CallThrows::Normal,
+        Effect::ReturnWindow { .. } => CallThrows::Normal,
+        Effect::Virtual | Effect::TakeFirst(_) | Effect::Literal(_) => CallThrows::Normal,
+        Effect::Callee(_) | Effect::Direct(_) => CallThrows::Callee,
+        Effect::TimeRecord(_) | Effect::Align(_) | Effect::Trips(_) | Effect::Branch(_) | Effect::Predicate(_) => {
+            CallThrows::Any
+        }
+        Effect::Call(..) | Effect::SuperCall(_) | Effect::Super(_) | Effect::SuperError(_) => CallThrows::Any,
+        Effect::EmptyRecord(_) | Effect::Open(_) | Effect::Environment { .. } | Effect::Field { .. } => CallThrows::Any,
+        Effect::Allocated(_) | Effect::Element { .. } => CallThrows::Any,
+    }
+}
+
 impl Flow<'_> {
     /// Joins what the call at `pc` throws out of this block: what its callee throws out of itself, or the host edge's
     /// declared throws (`host_throws`), and the TypeError of a failed edge test (`escape_edge_test`). A host
@@ -18,39 +68,42 @@ impl Flow<'_> {
             return;
         }
         let effect = self.effect_at(pc);
-        // A proven argument pack only names registers. While the producer
-        // count is pending, its consumer has no callee yet. Joining ALL
-        // here would permanently hide the eventual target's exact exits.
-        if matches!(effect, Some(Effect::Pack(_)))
-            || (pc > 0 && matches!(effect, Some(Effect::Callee(slot)) if slot == Slot::UNSET)
-                && matches!(self.effect_at(pc - 1), Some(Effect::Pack(None))))
-        {
-            return;
-        }
-        // An undecided assert may raise its message: it stays a may-raise row although its result is normal.
-        if let Some(Effect::Assert { message, .. }) = effect {
-            let kinds = self.raised_kinds(pc, message.map_or(Raised::Text, Raised::Value));
-            self.escape_kinds(block, Slot::ANY, kinds);
-            return;
-        }
-        if let Some(declared) = effect.and_then(crate::staged::thrown::host_throws) {
-            if !declared.is_empty() {
-                self.escape_kinds(block, Slot::ANY, declared);
+        match call_throws(effect) {
+            CallThrows::Pending | CallThrows::Normal => {}
+            CallThrows::Host => {
+                if let Some(declared) = effect.and_then(crate::staged::thrown::host_throws) {
+                    if !declared.is_empty() {
+                        self.escape_kinds(block, Slot::ANY, declared);
+                    }
+                }
             }
-            return;
+            CallThrows::Raised(raised) => {
+                let thrown = self.raised_slot(pc, raised);
+                let kinds = self.raised_kinds(pc, raised);
+                self.escape_kinds(block, thrown, kinds);
+            }
+            CallThrows::Assert(raised) => {
+                let kinds = self.raised_kinds(pc, raised);
+                self.escape_kinds(block, Slot::ANY, kinds);
+            }
+            CallThrows::Callee | CallThrows::Any => {
+                let (thrown, kinds) = self.callee_throws(pc);
+                self.escape_kinds(block, thrown, kinds);
+                self.escape_edge_test(block, pc);
+            }
         }
-        if effect.and_then(Effect::normal_results).is_some() {
-            return;
-        }
-        let (thrown, kinds) = match (self.program.as_ref(), self.callee_body(pc)) {
+    }
+
+    /// The value and kinds a call at `pc` throws out of its callee: the callee body's exits where the solve names one,
+    /// else `callee_set_kinds` over the closure set, else any value of any kind.
+    fn callee_throws(&self, pc: usize) -> (Slot, Caught) {
+        match (self.program.as_ref(), self.callee_body(pc)) {
             (Some((_, _, calls)), Some(body)) => {
                 (calls.abrupt[body as usize], calls.abrupt_kinds[body as usize])
             }
             (Some(_), None) => (Slot::ANY, self.callee_set_kinds(pc)),
-            _ => (Slot::ANY, Caught::ALL),
-        };
-        self.escape_kinds(block, thrown, kinds);
-        self.escape_edge_test(block, pc);
+            (None, _) => (Slot::ANY, Caught::ALL),
+        }
     }
 
     /// The kinds a call at `pc` throws where its callee is a set of closures the solve names all of (`Effect::Callee`):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare matched CD primitives in JS and Lua with one C++ oracle per primitive."""
+"""Compare matched CD primitives in JS, Lua and optionally Wasm with one C++ oracle per primitive."""
 import argparse
 import hashlib
 import json
@@ -22,13 +22,15 @@ CHILD_PATHS = ("vector_child_advance", "vector_child_skip", "vector_child_dead_l
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards", *CHILD_PATHS)
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector_child_write", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
-VECTORS = ("vector_lookup", "vector_own", "vector_storage", "vector_empty", *SCALE)
+LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1}
+VECTORS = (*LOOKUPS, "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem == "vector_lookup":
-        return [(args, f"{int(value) + 2}\n") for args, value in cases("vector_storage", full)]
+    if stem in LOOKUPS:
+        offset = LOOKUPS[stem]
+        return [(args, f"{int(value) + offset}\n") for args, value in cases("vector_storage", full)]
     if stem in SCALE:
         scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
@@ -68,9 +70,20 @@ def check_image(source, report):
     symbols = {f["symbol"] for f in functions}
     missing = {call for f in functions for call in f["residual_calls"]} - symbols
     allowed = SUPPORT
-    if source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
+    if source.suffix == ".wasm":
+        # A process calls its sole exported scalar body directly.
+        allowed = allowed | {"quench_string_value_number"}
+        if reachable_edges(report) != 1 or len(symbols) != 2:
+            raise RuntimeError((source, "unexpected Wasm call graph"))
+    elif source.stem in CONTROLS or source.stem in ("nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
-        if source.stem in VECTORS:
+        if source.stem == "vector_return":
+            # A record crossing the constructor's return may need a home.
+            # Only the single constructor edge may remain.
+            if reachable_edges(report) > 1:
+                raise RuntimeError((source, "unexpected calls beyond the constructor"))
+            allowed = allowed | {"quench_arena_allocate"}
+        elif source.stem in VECTORS:
             if reachable_edges(report):
                 raise RuntimeError((source, "unexpected residual constructor call"))
         else:
@@ -233,15 +246,19 @@ def verify_vector(q, work, images, stem):
             values = [("shift", 1, 13), ("rekey", 3, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
-        if stem == "vector_lookup":
-            values = [("shift", 1, 13), ("negative", 1, -5)]
+        if stem in LOOKUPS:
+            values = [("shift", 1, 13), ("negative", 1, -9)]
         if stem == "vector_own":
             values.extend([("zero", 0, 31), ("negative", -3, 15)])
         for case, own, seed in values:
             directory = work / f"{stem}-{lang}-{case}"
             directory.mkdir()
             padding = f"{local} pad = 2;\n" if case == "shift" else ""
-            if stem == "vector_lookup":
+            if stem in ("vector_untouched", "vector_allocator", "vector_allocator_protected", "vector_return"):
+                text = padding + source.replace("first_idx = 1", f"first_idx = {1 + seed}")
+            elif stem == "vector_lookup_index":
+                text = padding + source.replace("storage[1]", "storage[4]").replace("] = 7", f"] = {7 + seed}")
+            elif stem == "vector_lookup":
                 text = padding + source.replace("last_idx = 1", f"last_idx = {1 + seed}")
             elif stem in CAPACITY:
                 text = source.replace("10", str(10 * own))
@@ -294,6 +311,8 @@ def verify(q, stem, images, work, full, modes):
     failures = []
     for (args, expected), (_, oracle) in zip(cases(stem), cases(stem, full), strict=True):
         checked([images["cpp"], *args], expected)
+        if "wasm" in images:
+            checked([images["wasm"], *scalar_args(args)], expected)
         if not full:
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
@@ -349,7 +368,8 @@ def compile_all(q, stem, work, samples):
     for i in range(aot_metrics.COUNTS["compile"]):
         for lang in rotate(list(samples), i):
             image = work / f"{stem}-{lang}-{i}"
-            seconds, reason = build(q, stem, lang, image)
+            directory = work if lang == "wasm" else FIXTURES
+            seconds, reason = build(q, stem, lang, image, directory)
             if i and (lang in refused) != (seconds is None):
                 raise RuntimeError(f"inconsistent compile status for {stem}.{lang}")
             if seconds is None:
@@ -365,10 +385,19 @@ def rotate(items, i):
     return items[at:] + items[:at]
 
 
-def measure(q, stem, work, full, modes=MODES):
+def scalar_args(args):
+    """The Wasm export takes the lookup addend selected by argc in the other twins."""
+    return [str({(): 0, ("run",): 18000, ("run", "alt"): 9}[args])]
+
+
+def measure(q, stem, work, full, modes=MODES, wasm=None):
+    languages = ["cpp", "js", "lua"]
+    if wasm:
+        (work / f"{stem}.wasm").write_bytes(wasm.read_bytes())
+        languages.append("wasm")
     samples = {lang: {k: [] for k in ("compile", "startup", "rss", "runtime")}
-               for lang in ("cpp", "js", "lua")}
-    sources = {lang: hashlib.sha256((FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
+               for lang in languages}
+    sources = {lang: hashlib.sha256((wasm if lang == "wasm" else FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
                for lang in samples}
     images, refused = compile_all(q, stem, work, samples)
     failures = verify(q, stem, images, work, full, modes)
@@ -379,13 +408,14 @@ def measure(q, stem, work, full, modes=MODES):
         for i in range(count):
             for lang in rotate(list(images), i):
                 fresh = board.fresh_copy(str(images[lang]), work)
-                run = checked([fresh, *args], expected, peak=metric == "rss")
+                inputs = scalar_args(args) if lang == "wasm" else args
+                run = checked([fresh, *inputs], expected, peak=metric == "rss")
                 value = run.peak if metric == "rss" else run.seconds
                 if not value or value <= 0:
                     raise RuntimeError(f"missing {metric} for {lang}")
                 samples[lang][metric].append(value)
     metrics = {}
-    for lang in ("js", "lua"):
+    for lang in languages[1:]:
         if lang in refused:
             print(stem, lang, "refused", refused[lang], flush=True)
             continue
@@ -438,7 +468,10 @@ def main():
     mode.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
     parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
+    parser.add_argument("--wasm", type=Path, help="binary assembled from the selected lookup primitive's .wat")
     args = parser.parse_args()
+    if args.wasm and args.primitive not in LOOKUPS:
+        parser.error("--wasm requires a scalar lookup --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
@@ -448,7 +481,7 @@ def main():
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
-        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes)
+        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))

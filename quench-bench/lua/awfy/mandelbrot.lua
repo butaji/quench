@@ -263,7 +263,8 @@ else
 end
 
 function mandelbrot:inner_benchmark_loop (inner_iterations)
-    return self:verify_result(_mandelbrot(inner_iterations), inner_iterations)
+    local size = inner_iterations * self.scale
+    return self:verify_result(_mandelbrot(size), size)
 end
 
 function mandelbrot:verify_result (result, inner_iterations)
@@ -317,7 +318,9 @@ return mandelbrot
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 500
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('mandelbrot')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Mandelbrot: incorrect result') end
 end

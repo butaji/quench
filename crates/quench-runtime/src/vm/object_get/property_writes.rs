@@ -56,11 +56,8 @@ impl Vm {
         property: PropertyKey,
     ) -> Result<bool, JsError> {
         let [target, handler, receiver, key, value] = roots;
-        let trap = self.proxy_trap(
-            p,
-            self.heap.root_value(handler).unwrap(),
-            self.trap_atom(ProxyTrap::Set),
-        )?;
+        let atom = self.trap_atom(ProxyTrap::Set);
+        let trap = self.proxy_trap(p, self.heap.root_value(handler).unwrap(), atom)?;
         if trap.is_null() || trap.is_undefined() {
             let (delegate_target, receiver, value) = (
                 self.heap.root_value(target).unwrap(),

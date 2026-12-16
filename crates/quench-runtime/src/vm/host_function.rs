@@ -1,3 +1,5 @@
+mod catalog;
+
 use super::*;
 use crate::{HostExecutionContext, HostFunctionId, NativeContext};
 
@@ -54,25 +56,6 @@ impl Vm {
         self.host
             .function_descriptor(id.0 as usize)
             .ok_or_else(|| JsError("unknown host function index".into()))
-    }
-
-    pub(crate) fn install_host_function(
-        &mut self,
-        target: Value,
-        key: &str,
-        id: HostFunctionId,
-    ) -> Result<(), JsError> {
-        let binding = crate::HostBinding::named(id, key, self.host_descriptor(id)?);
-        self.install_binding(target, binding)
-    }
-
-    /// Install one resolved member. The property's key can alias the operation.
-    fn install_binding(&mut self, target: Value, binding: crate::HostBinding<'_>) -> Result<(), JsError> {
-        let function = self.host_callback(
-            binding.id(), binding.name, binding.length, Binding::Function(&[]), None,
-        );
-        let atom = self.intern_atom(binding.key());
-        self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
     }
 
     /// A native function's private environment: traced slots outside any scope chain.
@@ -287,15 +270,6 @@ impl Vm {
             .map_err(|error| context.finish_error(error))
     }
 
-    pub(super) fn initialize_host(&mut self) -> Result<(), JsError> {
-        for global in self.host.global_functions().iter() {
-            self.install_binding(self.realm.globals, *global)?;
-        }
-        let mut context = NativeContext::new(self);
-        (context.host_statics().initialize)(&mut context)
-            .map_err(|error| context.finish_error(error))
-    }
-
     /// The rest of the host's installation in a restored VM (`Host::resume`).
     pub(super) fn resume_host(&mut self) -> Result<(), JsError> {
         let mut context = NativeContext::new(self);
@@ -439,16 +413,23 @@ impl Vm {
         }
         crate::clock::note_step();
         let generation = self.call.return_gen;
+        // A leaf reaches no collection safepoint, so its arguments are lent in place
+        // (`RootTable::borrow`) rather than rooted, until its result is read.
+        let mut arguments = smallvec::SmallVec::<[_; HOST_CALL_INLINE_ARGUMENTS]>::new();
+        let borrowed = self.heap.borrow_roots(args, &mut arguments);
         let value = {
             let mut context = NativeContext::with_new_target(self, None);
             let receiver = context.scoped_value(receiver);
-            let arguments = args
-                .iter()
-                .map(|value| context.scoped_value(*value))
-                .collect::<smallvec::SmallVec<[_; HOST_CALL_INLINE_ARGUMENTS]>>();
+            if !borrowed {
+                arguments.extend(args.iter().map(|value| context.scoped_value(*value)));
+            }
             let result = callback(&mut context, receiver, &arguments);
             context.finish(result).ok()
-        }?;
+        };
+        if borrowed {
+            self.heap.end_borrowed_roots();
+        }
+        let value = value?;
         if self.call.return_gen == generation && self.call.last_return_count != 1 {
             self.clear_extra_returns_cold();
         }

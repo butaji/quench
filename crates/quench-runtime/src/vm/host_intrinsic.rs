@@ -56,6 +56,44 @@ impl Vm {
         self.leaf_host_value(index, receiver, args)
     }
 
+    /// The leaf host function a call site may link once (`link_leaf_host_call` in the lane):
+    /// `callee`'s host operation index, where it is a leaf (`Host::host_function_runs_no_guest_code`)
+    /// with no runtime intrinsic, so its every call is `leaf_host_value`, and the index fits a
+    /// call link.
+    pub fn linkable_leaf_host(&self, callee: Value) -> Option<u16> {
+        let record = self.function_record(callee)?;
+        let FunctionKind::Native(Native::HostFunction) = record.kind() else {
+            return None;
+        };
+        let index = self.host_operation_index(record.env)? as usize;
+        let leaf = self.host.host_function_intrinsic(index).is_none()
+            && self.host.host_function_runs_no_guest_code(index);
+        leaf.then(|| u16::try_from(index).ok())
+            .flatten()
+            .filter(|&link| link != crate::vm::engine_types::NO_CALL_LINK)
+    }
+
+    /// A call of `callee` at a site linked to leaf host function `index` (`linkable_leaf_host`):
+    /// `None` where the callee is another function, else the leaf's value as `leaf_host_value`
+    /// gives it (`None` where it raises).
+    #[inline]
+    pub fn linked_leaf_host_value(
+        &mut self,
+        callee: Value,
+        index: u16,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Option<Value>> {
+        let record = self.function_record(callee)?;
+        let FunctionKind::Native(Native::HostFunction) = record.kind() else {
+            return None;
+        };
+        if self.host_operation_index(record.env)? != u32::from(index) {
+            return None;
+        }
+        Some(self.leaf_host_value(usize::from(index), receiver, args))
+    }
+
     /// The value of `intrinsic` over `args` where it answers without a `NativeContext`.
     #[inline(never)]
     pub(in crate::vm) fn host_intrinsic_value(

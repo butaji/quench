@@ -234,9 +234,10 @@ fn pair_stays_unfused(
     loop_sites: bool,
 ) -> bool {
     if decoded[pc + 1].op() == quench_runtime::bytecode::Op::CountedLoopStep {
-        return decoded[pc + 1].jump_target() as usize != pc
-            || Operation::<u64, ()>::decode_generic(decoded[pc])
-                .and_then(Operation::additive_recurrence).is_none();
+        // The pair owns one update and one edge. Only a taken edge back
+        // to this very update can request repeated execution.
+        return Operation::<u64, ()>::decode_generic(decoded[pc])
+            .and_then(Operation::additive_update).is_none();
     }
     [pc, pc + 1]
         .into_iter()

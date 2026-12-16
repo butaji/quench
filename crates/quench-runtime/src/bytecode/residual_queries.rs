@@ -132,17 +132,32 @@ impl ResidualProgram {
                 && self.functions.first().is_some_and(|root| root.strict))
     }
 
-    /// Whether root `slot` of a Script is its binding alone (`RootSlotRule::Binding`) that a store
-    /// also writes plainly: no global var or lexical, import, or immutable global of its name, so the
-    /// root frame's environment slot answers it as a function's does. A Static fact of the slot's
-    /// declaration (`SlotDeclaration::binds_alone`), looked up, never derived per read.
+    /// Whether root `slot` is its binding alone (`RootSlotRule::Binding`) that a store also writes
+    /// plainly, so the root frame's environment slot answers it as a function's does: a Script's
+    /// slot with no global var, lexical or immutable global of its name (a Static fact of its
+    /// declaration, `SlotDeclaration::binds_alone`), or a module's slot that no import binds (an
+    /// import-free module's every slot, as `ProgramStore::root_slots_are_bindings` reads it). An
+    /// eval's slots may stand for its caller's vars, so none is.
     #[inline]
     pub fn root_slot_is_own_binding(&self, slot: usize) -> bool {
-        self.kind == ProgramKind::Script
-            && self
-                .functions
-                .first()
-                .is_some_and(|root| root.slot_declaration(slot).binds_alone())
+        let Some(root) = self.functions.first() else {
+            return false;
+        };
+        match self.kind {
+            ProgramKind::Script => root.slot_declaration(slot).binds_alone(),
+            ProgramKind::Module => {
+                self.module_imports.is_empty() || !self.root_slot_is_import(root, slot)
+            }
+            ProgramKind::Eval | ProgramKind::Wasm => false,
+        }
+    }
+
+    /// Whether a module import binds root `slot` of `root` (its local name is an import's).
+    fn root_slot_is_import(&self, root: &Function, slot: usize) -> bool {
+        root.local_atoms.get(slot).is_none_or(|atom| {
+            let name = &self.atoms[atom.index()];
+            self.module_imports.iter().any(|import| import.local == *name)
+        })
     }
 
     /// What root `slot` of this program holds (`RootSlotRule`), from its declaration.

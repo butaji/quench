@@ -64,8 +64,8 @@ pub const TONUMBER_ID: HostFunctionId = operation("tonumber");
 pub const ERROR_ID: HostFunctionId = operation("error");
 pub const PRINT_ID: HostFunctionId = operation("print");
 pub const LOAD_ID: HostFunctionId = operation(super::base_load::LOAD_GLOBAL);
-/// The initializer of a lazy library member (`define_lazy_library`).
-const LIBRARY_INITIALIZER: HostClosure<3> = HostClosure::new(operation("library_initialize"));
+/// All library bindings share the realm’s table cache.
+const LIBRARY_INITIALIZER: HostClosure<1> = HostClosure::new(operation("library_initialize"));
 
 pub(super) const BODY_INITIALIZER: HostClosure<2> = HostClosure::new(operation("body_initialize"));
 
@@ -79,7 +79,7 @@ fn host_body_initialize(
 
 /// Each field receives its own callback directly. Only globals and bytecode helpers
 /// need global bindings, so library initialization never looks up a private key.
-type Members = &'static [(&'static str, HostFunctionId)];
+type Members = quench_runtime::HostRecord<0>;
 
 type Initialize = fn(&mut NativeContext<'_>, RootId) -> Result<(), RootedError>;
 
@@ -100,7 +100,7 @@ const LIBRARIES: &[(&str, Members, Option<Initialize>)] = &[
 
 pub(super) fn global_methods(visit: &mut quench_runtime::staged::host_rows::MethodVisitor<'_>) {
     for &(table, members, _) in LIBRARIES {
-        for &(key, id) in members {
+        for (key, id) in members.methods() {
             visit(table, key, id);
         }
     }
@@ -111,10 +111,7 @@ pub(super) fn library_names() -> Vec<&'static str> {
 }
 
 fn string_prototype(cx: &mut NativeContext<'_>, string: RootId) -> Result<(), RootedError> {
-    let metatable = cx.create_bare_object();
-    let index = cx.string_rooted(METAMETHOD_NAMES[MetaHook::Index as usize]);
-    cx.raw_set(metatable, index, string)?;
-    cx.install_host_functions(metatable, entries::STRING_ARITH)?;
+    let metatable = entries::STRING_ARITH.create(cx, [string])?;
     cx.set_string_prototype(metatable);
     Ok(())
 }
@@ -132,9 +129,9 @@ fn library_entry(name: &str) -> Option<(Members, Option<Initialize>)> {
 fn library_table(
     cx: &mut NativeContext<'_>,
     cache: RootId,
+    key: RootId,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    let key = cx.string_rooted(name);
     let cached = cx.raw_get(cache, key);
     if !super::helpers::is_nil(cx, cached) {
         return Ok(cached);
@@ -142,8 +139,7 @@ fn library_table(
     let Some((members, initialize)) = library_entry(name) else {
         return Err(raise_msg(cx, &format!("unknown library '{name}'")));
     };
-    let table = cx.create_bare_object();
-    cx.install_host_functions(table, members)?;
+    let table = members.create(cx, [])?;
     cx.raw_set(cache, key, table)?;
     if let Some(initialize) = initialize {
         initialize(cx, table)?;
@@ -155,30 +151,18 @@ fn library_table(
 pub(super) fn host_library_initialize(
     cx: &mut NativeContext<'_>,
     _this: RootId,
-    _args: &[RootId],
+    args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let [name_root, holder, cache] = LIBRARY_INITIALIZER.captures(cx)?;
+    let [holder, name_root] = *args else {
+        return Err(raise_msg(cx, "expected a library holder and key"));
+    };
+    let [cache] = LIBRARY_INITIALIZER.captures(cx)?;
     let Some(name) = cx.string_text(name_root)? else {
         return Err(raise_msg(cx, "library initializer without a name"));
     };
-    let table = library_table(cx, cache, &name)?;
+    let table = library_table(cx, cache, name_root, &name)?;
     cx.raw_set(holder, name_root, table)?;
     Ok(cx.undefined())
-}
-
-/// Defines `name` on `holder` as a lazy data property whose initializer builds library `name`
-/// through the shared `cache`.
-fn define_lazy_library(
-    cx: &mut NativeContext<'_>,
-    holder: RootId,
-    cache: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    let name_value = cx.string_rooted(name);
-    let initializer = LIBRARY_INITIALIZER.bind(cx, [name_value, holder, cache])?;
-    cx.define_lazy_data_properties_rooted(holder, &[name], true, initializer)?;
-    cx.release_root(initializer);
-    Ok(())
 }
 
 /// Builds `string` now, with its metatable, and binds it on `globals` and `loaded`.
@@ -188,8 +172,8 @@ fn install_string_library(
     loaded: RootId,
     cache: RootId,
 ) -> Result<(), RootedError> {
-    let table = library_table(cx, cache, STRING_LIBRARY)?;
     let key = cx.string_rooted(STRING_LIBRARY);
+    let table = library_table(cx, cache, key, STRING_LIBRARY)?;
     cx.raw_set(globals, key, table)?;
     cx.raw_set(loaded, key, table)?;
     string_prototype(cx, table)
@@ -202,9 +186,6 @@ pub(super) fn install_libraries(
 ) -> Result<(), RootedError> {
     let cache = cx.create_bare_object();
     install_string_library(cx, globals, loaded, cache)?;
-    for &(name, _, _) in LIBRARIES.iter().filter(|(name, ..)| *name != STRING_LIBRARY) {
-        define_lazy_library(cx, globals, cache, name)?;
-        define_lazy_library(cx, loaded, cache, name)?;
-    }
-    Ok(())
+    let names = LIBRARIES.iter().map(|&(name, ..)| name).filter(|&name| name != STRING_LIBRARY);
+    LIBRARY_INITIALIZER.define_lazy_members_on(cx, [cache], &[globals, loaded], names, true)
 }

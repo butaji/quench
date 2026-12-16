@@ -191,6 +191,20 @@ impl MemoryArguments {
         }
     }
 
+    /// Arguments of every direct or table-bound entry, in body ABI order.
+    pub(super) fn arguments(
+        self,
+        context: ir::Value,
+        base: ir::Value,
+        length: ir::Value,
+        inputs: impl IntoIterator<Item = ir::Value>,
+    ) -> Vec<ir::Value> {
+        std::iter::once(context)
+            .chain(self.select(base, length))
+            .chain(inputs)
+            .collect()
+    }
+
     /// The passed ones of `base` and `length`, in parameter order.
     pub(super) fn select(
         self,

@@ -64,12 +64,22 @@ fn number_slot(number: f64) -> Slot {
 
 #[test]
 fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
+    // Exact int32 inputs specialize this row to an unboxed integer result.
+    assert_sum(2.0, 3.0, 5);
+    assert_sum(-2.0, -3.0, u64::from((-5_i32) as u32));
+}
+
+#[test]
+fn a_binary64_add_of_two_slots_preserves_the_result_bits() {
+    assert_sum(2.5, 2.5, 5.0_f64.to_bits());
+}
+
+fn assert_sum(left: f64, right: f64, expected: u64) {
     let mut inner = AbstractFrame::new(3, Slot::ANY);
-    inner.slots[0] = number_slot(2.0);
-    inner.slots[1] = number_slot(3.0);
-    let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| match reg.raw() {
-        0 => number_slot(2.0),
-        1 => number_slot(3.0),
+    inner.slots[0] = number_slot(left);
+    inner.slots[1] = number_slot(right);
+    let mut frame = GuidedFrame::new(&mut inner, 3, |source, reg| match reg.index() {
+        i @ 0..=1 => source.slots[i],
         _ => Slot::UNSET,
     });
     let mut stage = Abstract::default();
@@ -80,11 +90,9 @@ fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
             Operation::decode(add, DecodeContext::EMPTY).expect("the add decodes");
         step(guided, &mut frame, operation)
     });
-    // The row runs as a binary64 add (the operator's domain), so its sum is the constant 5.0.
-    assert_eq!(
-        frame.slot(Register::from_raw(2)).value.word.as_constant(),
-        Some(5.0_f64.to_bits())
-    );
+    let sum = frame.slot(Register::from_raw(2)).value.word;
+    assert_eq!(sum.as_constant(), Some(expected));
+    assert_eq!(sum, inner.slots[2].value.word);
 }
 
 #[test]

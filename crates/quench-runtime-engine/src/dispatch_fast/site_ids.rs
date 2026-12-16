@@ -62,25 +62,6 @@ pub(super) const STORE_EXTRAS: usize = OWN_FORMS.len() + 13;
 /// Lua object literal keeps them once it takes a metatable: sites 57 and 58, a free form index.
 pub(super) const STORE_EXTRAS_INLINE: usize = OWN_FORMS.len() + 19;
 
-/// The storage forms an own-field read's hint fixes, by index: the generated row's site fact
-/// (`own_site`) names one, so the row folds the layout it reads (`concrete_hinted_own_field_hit`).
-/// `HINTED_FORM` reads the hint layout's own bits.
-pub(super) const OWN_FORMS: [u32; 9] = {
-    use quench_runtime::staged::TAGGED_SLOTS;
-    use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
-    [
-        HINTED_FORM,
-        0,
-        EXTRAS_FORM,
-        INLINE_FORM,
-        EXTRAS_FORM | INLINE_FORM,
-        NARROW_FORM,
-        TAGGED_SLOTS,
-        EXTRAS_FORM | TAGGED_SLOTS,
-        EXTRAS_FORM | INLINE_FORM | TAGGED_SLOTS,
-    ]
-};
-
 /// The site facts of a generated read through a prototype hint (`IcOp::Held`), of `this` and of
 /// a register: past every own-field site.
 pub(crate) const HELD_SITE_THIS: u8 = own_site(true, OWN_FORMS.len());

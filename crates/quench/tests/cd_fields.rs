@@ -59,20 +59,20 @@ fn field_controls_agree_across_depths() {
             cap,
             include_str!("../../../quench-bench/primitives/cd/choice.wat"),
             "capacity",
-            &[(0, 1), (1, 0)],
+            &[([0], 1), ([1], 0)],
         );
         check_wasm(
             cap,
             include_str!("../../../quench-bench/primitives/cd/xor.wat"),
             "reduce",
             &[
-                (0, 0),
-                (1, 1),
-                (2, 3),
-                (3, 0),
-                (4, 4),
-                (998, 999),
-                (2000, 2000),
+                ([0], 0),
+                ([1], 1),
+                ([2], 3),
+                ([3], 0),
+                ([4], 4),
+                ([998], 999),
+                ([2000], 2000),
             ],
         );
         check("choice.js", choice, [1, 0], cap);
@@ -81,7 +81,24 @@ fn field_controls_agree_across_depths() {
     });
 }
 
-fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -> (u64, u64) {
+#[test]
+fn wasm_predicate_calls_across_depths() {
+    let limits = [([0, 7], 0), ([9, 7], 7), ([9, 10], 1)];
+    across_depths(|cap| {
+        for source in [
+            include_str!("../../../quench-bench/primitives/cd/guard.wat"),
+            include_str!("../../../quench-bench/primitives/cd/field.wat"),
+            include_str!("../../../quench-bench/primitives/cd/direct.wat"),
+            include_str!("../../../quench-bench/primitives/cd/captured.wat"),
+        ] {
+            check_wasm(cap, source, "reduce", &limits);
+        }
+        let offsets = limits.map(|([n, limit], result)| ([n, 1000003 - limit], result));
+        check_wasm(cap, include_str!("../../../quench-bench/primitives/cd/constant.wat"), "reduce", &offsets);
+    });
+}
+
+fn check_wasm<const N: usize>(cap: DepthCap, source: &str, export: &str, cases: &[([i32; N], i32)]) -> u64 {
     let mode = jit_mode::install(cap);
     let buffer = wast::parser::ParseBuffer::new(source).unwrap();
     let mut wat: wast::Wat<'_> = wast::parser::parse(&buffer).unwrap();
@@ -97,17 +114,24 @@ fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -
         .index;
     let mut runtime = Runtime::new(SystemHost);
     runtime.set_execution_mode(mode);
+    // A short fixture must enter compiled code on the very first call.
+    let native = mode == quench_runtime::ExecutionMode::Compiled;
+    if native { runtime.compile_wasm_eagerly(); }
     let instance = runtime.instantiate_wasm_module(&module).unwrap();
+    let before = runtime.tier_events().count(TierEvent::WasmReturned);
     for &(input, expected) in cases {
         assert_eq!(
             runtime
-                .invoke_wasm(&instance, index, &[I32(input)])
+                .invoke_wasm(&instance, index, &input.map(I32))
                 .unwrap(),
             Some(I32(expected))
         );
     }
     assert!(runtime.release_wasm(instance));
-    lane_counts(runtime.tier_events())
+    let returned = runtime.tier_events().count(TierEvent::WasmReturned) - before;
+    let expected = if native { cases.len() as u64 } else { 0 };
+    assert_eq!(returned, expected, "{export} {} native returns", jit_mode::name(cap));
+    returned
 }
 
 fn lane_counts(events: &quench_runtime::TierEvents) -> (u64, u64) {
@@ -166,9 +190,9 @@ fn check_reduction(
         runtime.set_execution_mode(mode);
         runtime.execute_bare(std::rc::Rc::new(program)).unwrap();
         let lua_counts = lane_counts(runtime.tier_events());
-        let wasm_counts = check_wasm(cap, wasm, "reduce", &[(bound, expected)]);
+        let wasm_returns = check_wasm(cap, wasm, "reduce", &[([bound], expected)]);
         eprintln!(
-            "{name} {} JS/Lua/Wasm n={bound} result={expected} (entries, OSR) JS={js_counts:?} Lua={lua_counts:?} Wasm={wasm_counts:?}",
+            "{name} {} JS/Lua/Wasm n={bound} result={expected} (entries, OSR) JS={js_counts:?} Lua={lua_counts:?} Wasm native returns={wasm_returns}",
             jit_mode::name(cap)
         );
     }
@@ -776,6 +800,132 @@ fn assigned_child_reads_require_a_reaching_private_definition() {
     check_increment_source(changed.replace("storage.n", "storage.missing"), true);
 }
 
+/// All three observations use the same receiver and input relation.
+fn check_lookup(name: &str, js: &str, lua: &str, wasm: &str, field: i32) {
+    let cases = [("", 0), ("'run'", 18000), ("'run','alt'", 9)]
+        .map(|(args, n)| (args, n, n + field));
+    across_depths(|cap| check_reduction(cap, name, js, lua, wasm, &cases));
+}
+
+macro_rules! lookup {
+    ($name:literal, $field:expr) => {
+        check_lookup(
+            $name,
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".js")),
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".lua")),
+            include_str!(concat!("../../../quench-bench/primitives/cd/", $name, ".wat")),
+            $field,
+        )
+    };
+}
+
+#[test]
+fn vector_lookup_across_depths() {
+    lookup!("vector_lookup", 2);
+}
+
+#[test]
+fn vector_lookup_index_across_depths() {
+    lookup!("vector_lookup_index", 7);
+}
+
+#[test]
+fn wasm_local_loop_preserves_stack_counter_and_exit() {
+    use quench_runtime::bytecode::for_each_instruction_successor;
+    // The sum and final counter both escape. A back edge discards surplus
+    // operands, and the outer branch skips everything after the inner end.
+    let source = r#"(module
+        (func (export "reduce") (param $n i32) (result i32)
+            (local $i i32) (local $sum i32)
+            (local.set $i (i32.const 1))
+            (block $done
+                (loop $again
+                    (br_if $done (i32.gt_s (local.get $i) (i32.const 3)))
+                    (local.set $sum (i32.add (local.get $sum) (local.get $i)))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br $again)))
+            (i32.add (local.get $i) (local.get $sum))))"#;
+    for (wat, expected, back_edge) in [
+        (source.to_owned(), 10, false),
+        (source.replace("const 3", "const 0"), 1, false),
+        (source.replace("const 3", "const 5"), 21, true),
+        (source.replacen("const 1", "const 2147483647", 1)
+            .replace("gt_s", "lt_s").replace("const 3", "const 0"), -1, false),
+        (source.replacen("const 1", "const 3", 1)
+            .replace("gt_s", "lt_s").replace("get $i) (i32.const 3", "get $i) (i32.const 1")
+            .replace("i32.add (local.get $i) (i32.const 1", "i32.sub (local.get $i) (i32.const 1"), 6, false),
+        (source.replace("const 3", "const 2").replace("gt_s", "ge_u"), 3, false),
+        (source.replace("(i32.const 3)", "(local.get $n)"), 10, true),
+        (source.replace("(br $again)", "(i32.const 9) (br $again)"), 10, true),
+        (source.replace("(br $again))", "(br $again)) (local.set $sum (i32.const 9))"), 10, true),
+        (source.replace("(local.set $sum", "(local.set $i (i32.const 3)) (local.set $sum"), 7, true),
+    ] {
+        let buffer = wast::parser::ParseBuffer::new(&wat).unwrap();
+        let mut text = wast::parser::parse::<wast::Wat>(&buffer).unwrap();
+        let bytes = text.encode().unwrap();
+        let module = quench_wasm::Engine::new().compile(&bytes).unwrap();
+        let lowered = module.lower_shared_module().unwrap();
+        let mut found = false;
+        for (pc, ins) in lowered.residual().function(0).instructions().enumerate() {
+            for_each_instruction_successor(pc, ins, |next| found |= next <= pc);
+        }
+        assert_eq!(found, back_edge, "{wat}");
+        across_depths(|cap| { check_wasm(cap, &wat, "reduce", &[([3], expected)]); });
+    }
+}
+
+#[test]
+fn vector_return_across_depths() {
+    lookup!("vector_return", 1);
+    check_lookup(
+        "vector_return_loop",
+        include_str!("../../../quench-bench/primitives/cd/vector_return.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_return_loop.wat"),
+        1,
+    );
+}
+
+#[test]
+fn vector_allocator_across_depths() {
+    lookup!("vector_allocator_protected", 1);
+    lookup!("vector_allocator", 1);
+}
+
+#[test]
+fn vector_untouched_across_depths() {
+    lookup!("vector_untouched", 1);
+    // Distinguish the initializer from the prototype, increment and stored element.
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_untouched.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_untouched.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_untouched.wat");
+    check_lookup(
+        "shifted_first",
+        &js.replace("first_idx = 1", "first_idx = -8"),
+        &lua.replace("first_idx = 1", "first_idx = -8"),
+        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
+        -8,
+    );
+}
+
+#[test]
+fn private_method_preserves_only_untouched_initial_fields() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_untouched.js");
+    let changed = src.replace("first_idx = 1", "first_idx = 6");
+    check_increment_source(changed.clone(), false);
+    check_increment_source(changed.replace("v.first_idx", "v.missing"), true);
+    check_increment_source(src.replace("this.last_idx = this.last_idx + 1", "this.first_idx = 6"), false);
+}
+
+#[test]
+fn independent_callee_lookup_preserves_the_indexed_read() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup_index.js");
+    check_push(src, true);
+    check_push(&src.replace("storage[1]", "storage[4]"), true);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+    check_push(&format!("console.log = console.log;\n{src}"), false);
+}
+
 #[test]
 fn independent_callee_lookup_preserves_the_receiver_read() {
     let src = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
@@ -783,15 +933,6 @@ fn independent_callee_lookup_preserves_the_receiver_read() {
     check_increment_source(changed.clone(), false);
     check_increment_source(format!("console.log = console.log;\n{changed}"), true);
     check_increment_source(changed.replace("console.log(v.last_idx", "v.last_idx = 9; console.log(v.last_idx"), true);
-}
-
-#[test]
-fn vector_lookup_across_depths() {
-    let js = include_str!("../../../quench-bench/primitives/cd/vector_lookup.js");
-    let lua = include_str!("../../../quench-bench/primitives/cd/vector_lookup.lua");
-    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_lookup.wat");
-    let cases = [("", 0, 2), ("'run'", 18000, 18002), ("'run','alt'", 9, 11)];
-    across_depths(|cap| check_reduction(cap, "vector_lookup", js, lua, wasm, &cases));
 }
 
 #[test]
@@ -1165,4 +1306,93 @@ fn folded_arithmetic_keeps_the_producer_proof() {
     check_push(&src.replace("base() + 2", "base() + base() - 3"), true);
     check_push(&src.replace("return 5", "return 2147483647"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+/// The lookup has no normal result while pending. Only the fallback can
+/// be created after the catch. The private receiver can then fold away.
+#[test]
+fn cd_keeps_only_referenced_call_versions() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let source = include_bytes!("../../../quench-bench/lua/awfy/cd.lua");
+    let program = compiler::compile_chunk(source, "cd.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("cd.lua", Vec::new()), "_G");
+    let entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+
+    // Dynamic calls can select any lexical function. A version, including
+    // a cycle of mutually recursive versions, needs a path from one.
+    let lexical = program.function_count();
+    let mut seen = vec![false; solved.len()];
+    let mut work: Vec<_> = (0..lexical).filter(|&i| solved[i].is_some()).collect();
+    while let Some(id) = work.pop() {
+        if std::mem::replace(&mut seen[id], true) {
+            continue;
+        }
+        let body = solved[id].as_ref().expect("missing direct target");
+        for row in body.before.iter().flatten() {
+            if let Some(Effect::Direct(target) | Effect::Super(target)) = row.effect {
+                work.push(target as usize);
+            }
+        }
+    }
+    assert!(seen[lexical..].contains(&true));
+    for (id, body) in solved.iter().enumerate().skip(lexical) {
+        assert_eq!(seen[id], body.is_some(), "version {id}");
+    }
+}
+
+#[test]
+fn protected_allocator_only_keeps_executable_creations() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let protected = include_str!("../../../quench-bench/primitives/cd/vector_allocator_protected.lua");
+    let program = compiler::compile_chunk(protected.as_bytes(), "allocator.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("allocator.lua", Vec::new()), "_G");
+    let root = program.function(0);
+    let entry = AbstractFrame::new(usize::from(root.registers), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let body = solved[0].as_ref().unwrap();
+    let mut creations = root.instructions().enumerate()
+        .filter(|(_, ins)| ins.op() == quench_runtime::bytecode::Op::MakeClosure)
+        .skip(1).take(2);
+    for live in [false, true] {
+        let (pc, ins) = creations.next().unwrap();
+        assert_eq!(body.before[pc].is_some(), live, "creation at {pc}");
+        if !live {
+            assert!(!solved.iter().flatten().any(|b| b.source == ins.imm()), "unmade allocator at {pc}");
+        }
+    }
+    use quench_runtime::staged::abstract_frame::Effect;
+    assert!(root.instructions().zip(&body.before).any(|(ins, row)| {
+        ins.op() == quench_runtime::bytecode::Op::GetField
+            && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(1))
+    }));
+}
+
+#[test]
+fn protected_status_preserves_effects_before_throw_and_in_catch() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_allocator_protected.js");
+    for (input, fold) in [
+        (source.to_owned(), true),
+        (source.replace("throw 'missing'", "console.log('attempt'); throw 'missing'"), false),
+        (source.replace("return false", "console.log('caught'); return false"), false),
+    ] {
+        let program = Engine::specialize_module(&input, "protected.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let folded = root.before.iter().flatten().any(|row| {
+            matches!(row.effect, Some(Effect::Constant(value)) if value == quench_runtime::Value::FALSE)
+        });
+        assert_eq!(folded, fold, "{input}");
+    }
 }

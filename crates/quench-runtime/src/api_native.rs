@@ -13,7 +13,7 @@ mod collection;
 mod coroutines;
 #[path = "api_native/host_callbacks.rs"]
 mod host_callbacks;
-pub use host_callbacks::HostClosure;
+pub use host_callbacks::{HostClosure, HostRecord};
 #[path = "api_native/lazy_properties.rs"]
 mod lazy_properties;
 #[path = "api_native/promises_and_microtasks.rs"]
@@ -236,7 +236,7 @@ macro_rules! host_functions {
     };
     // Grouped catalogs project the same entries into the dispatch table and named
     // member lists. An underscore group holds only globals and private callbacks.
-    (@catalog $vis:vis $catalog:ident, $beside:ident, $leaf:ident, $intrinsics:ident; $($group:tt {
+    (@catalog $vis:vis $catalog:ident, $beside:ident, $leaf:ident, $intrinsics:ident; $($group:tt $([$($prefix:expr),*])? {
         $($scope:ident $name:literal ($arity:literal $(, $policy:ident)?) => $call:path
             $([$key:expr])? $(as $field:literal)? $(, $intrinsic:ident)?;)*
     })*) => {
@@ -252,15 +252,18 @@ macro_rules! host_functions {
         $vis const $intrinsics: &[Option<$crate::HostIntrinsic>] = &[
             $($($crate::host_functions!(@intrinsic $($intrinsic)?),)*)*
         ];
-        $($crate::host_functions!(@members $group, $catalog; $($(($field, $name),)?)*);)*
+        $($crate::host_functions!(@members $group [$($($prefix),*)?], $catalog; $($(($field, $name),)?)*);)*
     };
     (@intrinsic) => { None };
     (@intrinsic $kind:ident) => { Some($crate::HostIntrinsic::$kind) };
-    (@members _, $catalog:ident;) => {};
-    (@members $table:ident, $catalog:ident; $(($field:literal, $name:expr),)*) => {
-        pub(super) const $table: &[(&str, $crate::HostFunctionId)] = &[
-            $(($field, $crate::host_functions!(@id $catalog, $name)),)*
-        ];
+    (@members _ [], $catalog:ident;) => {};
+    (@members $table:ident [$($prefix:expr),*], $catalog:ident; $(($field:literal, $name:expr),)*) => {
+        pub(super) const $table: $crate::HostRecord<{ <[&str]>::len(&[$($prefix),*]) }> = {
+            const NAMES: &[&str] = &[$($prefix,)* $($field,)*];
+            const METHODS: &[$crate::HostFunctionId] =
+                &[$($crate::host_functions!(@id $catalog, $name),)*];
+            $crate::HostRecord::new(NAMES, METHODS)
+        };
     };
     (@descriptors; $( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal) => $callback:path ),* $(,)?) => {
         &[$($(#[$attribute])* $crate::HostFunctionDescriptor {
@@ -328,7 +331,7 @@ impl Drop for NativeContext<'_> {
             self.vm.release_root(*root);
         }
         let mut roots = std::mem::take(&mut self.roots);
-        if roots.capacity() <= RETAINED_NATIVE_ROOT_LIST_CAPACITY {
+        if roots.capacity() != 0 && roots.capacity() <= RETAINED_NATIVE_ROOT_LIST_CAPACITY {
             roots.clear();
             self.vm.native.root_lists.push(roots);
         }

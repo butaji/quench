@@ -26,6 +26,7 @@ class Run {
   benchmark_suite_ctr suite;
   int32_t num_iterations{1};
   int32_t inner_iterations{1};
+  int32_t scale{1};
   int64_t total{0};
 
  public:
@@ -34,6 +35,7 @@ class Run {
   void run_benchmark() {
     std::cout << "Starting " << name << " benchmark ...\n";
     Benchmark* benchmark = suite();
+    benchmark->scale = scale;
     do_runs(benchmark);
     delete benchmark;
 
@@ -52,6 +54,8 @@ class Run {
   void set_inner_iterations(int32_t inner_iterations) {
     this->inner_iterations = inner_iterations;
   }
+
+  void set_scale(int32_t scale) { this->scale = scale; }
 
  private:
   benchmark_suite_ctr select_benchmark(std::string& name) {

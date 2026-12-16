@@ -83,6 +83,7 @@ local queens = {} do
 setmetatable(queens, {__index = require'benchmark'})
 
 function queens:benchmark ()
+    self.board_size = 8 * self.scale
     local result = true
     for _ = 1, 10 do
         result = result and self:queens()
@@ -95,21 +96,29 @@ function queens:verify_result (result)
 end
 
 function queens:queens ()
-    self.free_rows  = {true, true, true, true, true, true, true, true}
-    self.free_maxs  = {true, true, true, true, true, true, true, true,
-                       true, true, true, true, true, true, true, true}
-    self.free_mins  = {true, true, true, true, true, true, true, true,
-                       true, true, true, true, true, true, true, true}
-    self.queen_rows = {-1,   -1,   -1,   -1,   -1,   -1,   -1,   -1}
+    local n = self.board_size
+    self.free_rows  = {}
+    self.free_maxs  = {}
+    self.free_mins  = {}
+    self.queen_rows = {}
+    for i = 1, n do
+        self.free_rows[i]  = true
+        self.queen_rows[i] = -1
+    end
+    for i = 1, 2 * n do
+        self.free_maxs[i] = true
+        self.free_mins[i] = true
+    end
     return self:place_queen(1)
 end
 
 function queens:place_queen (c)
-    for r = 1, 8 do
+    local n = self.board_size
+    for r = 1, n do
         if self:get_row_column(r, c) then
             self.queen_rows[r] = c
             self:set_row_column(r, c, false)
-            if c == 8 then
+            if c == n then
                 return true
             end
             if self:place_queen(c + 1) then
@@ -122,13 +131,13 @@ function queens:place_queen (c)
 end
 
 function queens:get_row_column (r, c)
-    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + 8]
+    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + self.board_size]
 end
 
 function queens:set_row_column (r, c, v)
     self.free_rows[r        ] = v
     self.free_maxs[c + r    ] = v
-    self.free_mins[c - r + 8] = v
+    self.free_mins[c - r + self.board_size] = v
 end
 
 end -- object queens
@@ -137,7 +146,9 @@ return queens
 end
 local iterations = tonumber(arg and arg[1]) or 1
 local inner = tonumber(arg and arg[2]) or 1000
+local scale = tonumber(arg and arg[3]) or 1
 local bench = require('queens')
+bench.scale = scale
 for _ = 1, iterations do
   if not bench:inner_benchmark_loop(inner) then error('Queens: incorrect result') end
 end

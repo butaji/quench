@@ -914,7 +914,8 @@ class CD : public Benchmark {
 
  public:
   bool inner_benchmark_loop(int32_t innerIterations) override {
-    return verify_result(benchmark(innerIterations), innerIterations);
+    const int32_t numAircrafts = innerIterations * scale;
+    return verify_result(benchmark(numAircrafts), numAircrafts);
   }
 
   static bool verify_result(size_t actualCollisions, int32_t numAircrafts) {
