@@ -6,6 +6,7 @@ use crate::compiled::admission::EntryDemand;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 use quench_rows::cost::{DependencyClass, Unit};
+use quench_runtime::vm::back_pressure::BackPressure;
 use quench_runtime::vm::engine_types::{LaneResidual, LaneRow, PublishedLaneMethod};
 use quench_runtime::vm::tier_machine;
 use std::rc::Rc;
@@ -71,6 +72,7 @@ impl LaneView {
         self.entry.reset_evidence();
         self.tier().history.set(LaneBodyHistory {
             declined: false,
+            pressure: BackPressure::default(),
             ..self.tier().history.get()
         });
         tier_prologue

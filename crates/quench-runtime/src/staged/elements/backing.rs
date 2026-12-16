@@ -88,7 +88,7 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
         |stage| {
             let header = object_header(stage, base, miss)?;
             let (values, length) = header_backing(stage, header);
-            backed_element(stage, values, length, index, miss)
+            inline_backing::backed_element(stage, values, length, index, miss)
         },
     )
 }
@@ -112,34 +112,7 @@ fn array_element<S: ArenaStage>(
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let Backing { values, length, .. } = record_backing(stage, record, miss)?;
-            backed_element(stage, values, length, index, miss)
-        },
-    )
-}
-
-/// Element `index` of the backing whose first value is `values` and whose flagged length word
-/// is `length` (`ENCODED_LEN`, `Origin`): an encoded backing's decoded, a wide one's
-/// at its slot past the origin.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
-fn backed_element<S: Stage>(
-    stage: &mut S,
-    values: S::Word,
-    length: S::Word,
-    index: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    use crate::heap::ENCODED_LEN;
-    let flags = stage.and_imm(length, u64::from(ENCODED_LEN));
-    let encoded = stage.ne_imm(flags, 0u32);
-    stage.choose_leaving(
-        encoded,
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| inline_backing::encoded_element(stage, values, length, index, miss),
-        #[cfg_attr(not(quench_unoptimized), inline(always))]
-        |stage| {
-            let (count, origin) = length_and_origin(stage, length);
-            let slot = stage.sub(index, origin);
-            dense_element(stage, values, count, slot, miss).map(|(_, value)| value)
+            inline_backing::backed_element(stage, values, length, index, miss)
         },
     )
 }

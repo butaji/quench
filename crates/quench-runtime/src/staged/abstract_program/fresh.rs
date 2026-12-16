@@ -14,7 +14,7 @@ pub(super) enum Fresh {
 
 /// Both construction forms preserve definition order. An unknown later
 /// definition hides an earlier constant just as a known one does.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Fields(Vec<(Atom, Slot)>);
 
 impl Fields {
@@ -30,6 +30,11 @@ impl Fields {
 
     pub(super) fn define(&mut self, key: Atom, value: Slot) {
         self.0.push((key, value));
+    }
+
+    pub(super) fn single(&self) -> Option<(Atom, Slot)> {
+        let &[field] = self.0.as_slice() else { return None };
+        Some(field)
     }
 
     #[cold]

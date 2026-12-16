@@ -114,6 +114,27 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         self.edge_call(stage, HostEdge::StringNumber, &[word])
     }
 
+    /// The Number a text converts to by the Lua numeral edges (`Host::ParseNumber`): nil (a `MaybeNumber`) where the
+    /// text is none and no `or` follows, else the `or`'s integer (a Number).
+    fn parse_number(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        source: Operand,
+        default: Option<i32>,
+    ) -> Option<(ir::Value, Rep)> {
+        let word = self.as_rep(stage, source, Rep::Word)?;
+        match default {
+            None => {
+                let (value, _) = self.edge_call(stage, HostEdge::LuaNumber, &[word])?;
+                Some((value, Rep::MaybeNumber))
+            }
+            Some(default) => {
+                let fallback = closed_code::number(stage.builder, f64::from(default));
+                self.edge_call(stage, HostEdge::LuaNumberOr, &[word, fallback])
+            }
+        }
+    }
+
     /// The text of a concatenation (`Host::Concatenate`): its parts appended in order, then the text's word.
     fn concatenate(&mut self, stage: &mut Emit<'_, '_>, parts: [TextPart; 2]) -> Option<(ir::Value, Rep)> {
         self.edge_call(stage, HostEdge::TextBegin, &[])?;
@@ -146,6 +167,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     pub(super) fn host_word(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
         match self.plans.text {
             Some(Host::TextNumber(source)) => self.text_number(stage, source),
+            Some(Host::ParseNumber { source, default }) => self.parse_number(stage, source, default),
             Some(Host::Concatenate(parts)) => self.concatenate(stage, parts),
             _ => self.plans.host,
         }

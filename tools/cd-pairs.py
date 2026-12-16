@@ -17,7 +17,7 @@ import proc
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method", "vector_lazy_init")
-INCREMENTS = ("vector_increment", "vector_step", "vector_last")
+INCREMENTS = ("vector_increment", "vector_step", "vector_last", "vector_sibling", "vector_sibling_step")
 ADVANCING = ("vector_advance", "vector_push", "vector_payload", "vector_guard", "vector_bound", "vector_guards")
 INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", *ADVANCING)
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
@@ -225,6 +225,7 @@ def verify_vector(q, work, images, stem):
                 delta = 2 if case == "step" else 0
                 text = source.replace("last_idx = 1", f"last_idx = {own + delta}")
                 text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
+                text = text.replace("last_idx = 2", f"last_idx = {2 * own}")
             elif stem in INDEXED:
                 key = 4 if case == "rekey" else 1
                 stored = SCALE[stem] * own - (key + 1 if stem in ADVANCING else 0)

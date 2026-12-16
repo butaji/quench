@@ -79,12 +79,14 @@ pub struct Abstract {
 crate::projection!(Abstract => Emit);
 
 /// What steps the stage did not run may have written, a state that only grows: nothing, the heap's
-/// records (a write that runs no guest code and names no environment storage), or every cell.
+/// records (a write that runs no guest code and names no environment storage), the program's own
+/// bindings (guest code the solve already covers), or every cell (environment storage).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Escape {
     #[default]
     None,
     Records,
+    Guest,
     All,
 }
 
@@ -163,9 +165,15 @@ impl Abstract {
         self.escaped != Escape::None
     }
 
-    /// Whether a step the stage does not run may have written any binding: only guest code it may
-    /// have run, or a write of environment storage, reaches one (`Escape::All`).
+    /// Whether a step the stage does not run may have written any binding: guest code it may have
+    /// run, or a write of environment storage, reaches one (`Escape::Guest`, `Escape::All`).
     pub(super) fn bindings_escaped(&self) -> bool {
+        self.escaped >= Escape::Guest
+    }
+
+    /// Whether a step the stage does not run may have written a cell of the environment itself, which
+    /// reaches every global name, including names the closed host does not bind (`Escape::All`).
+    pub(super) fn environment_escaped(&self) -> bool {
         self.escaped == Escape::All
     }
 
@@ -179,20 +187,21 @@ impl Abstract {
         self.escape_to(Escape::All);
     }
 
-    /// Records what a step the stage did not run may have written, as its effect row says: guest
-    /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
+    /// Records what a step the stage did not run may have written, as its effect row says: environment
+    /// storage reaches every cell, guest code it may run reaches every binding, and other heap writes
+    /// reach records alone.
     /// Once all cells have escaped, joining another row cannot grow this fact. Leave its
     /// effect projection unevaluated since the first request runs the staged interpreter.
     pub(super) fn escape_by(&mut self, project: impl FnOnce() -> super::effects::Effects) {
         use quench_rows::Effects;
-        if self.bindings_escaped() {
+        if self.environment_escaped() {
             return;
         }
         let effects = project();
-        let all = effects.contains(Effects::CALLS_JS)
-            || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
-        if all {
+        if effects.contains(Effects::writes_region(super::region::Region::Cells as u32)) {
             self.escape_to(Escape::All);
+        } else if effects.contains(Effects::CALLS_JS) {
+            self.escape_to(Escape::Guest);
         } else if effects.contains(Effects::WRITES_HEAP) {
             self.escape_to(Escape::Records);
         }

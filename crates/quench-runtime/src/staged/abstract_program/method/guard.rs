@@ -6,6 +6,7 @@ use crate::compile::aot_facts::Blocks;
 #[derive(Clone, Copy)]
 enum Test {
     Absence,
+    Equality([super::Register; 2]),
     Integers([super::Register; 2]),
 }
 
@@ -17,7 +18,9 @@ impl Test {
         match comparison {
             Comparison::Relation { .. } => Some(Self::Integers([left.register_index()?, right.register_index()?])),
             Comparison::Equality { .. } | Comparison::ValueEquality { .. } => {
-                let index = left.constant_index().or_else(|| right.constant_index())?;
+                let Some(index) = left.constant_index().or_else(|| right.constant_index()) else {
+                    return Some(Self::Equality([left.register_index()?, right.register_index()?]))
+                };
                 let value = context.constant(usize::from(index))?.immediate()?;
                 (value.is_null() || value.is_undefined()).then_some(Self::Absence)
             }
@@ -25,11 +28,15 @@ impl Test {
         }
     }
 
-    fn taken(self, row: &Snapshot) -> bool {
-        matches!(row.effect, Some(Effect::Branch(true))) && match self {
+    fn decision(self, row: &Snapshot) -> Option<bool> {
+        let Effect::Branch(taken) = row.effect? else { return None };
+        let silent = match self {
+            Self::Equality([a, b]) => row.slots[a.index()].ty.is_subtype(super::super::Type::NULLISH)
+                || row.slots[b.index()].ty.is_subtype(super::super::Type::NULLISH),
             Self::Absence => true,
             Self::Integers([a, b]) => row.slots[a.index()].ty.is_int32() && row.slots[b.index()].ty.is_int32(),
-        }
+        };
+        silent.then_some(taken)
     }
 }
 
@@ -80,9 +87,10 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
     move |&(pc, ins)| {
         if pc < next { return false }
         if let Some(test) = Test::decode(context, ins)
-            && (pc + 1..=rows.len()).contains(&(ins.jump_target() as usize))
-            && rows[pc].as_ref().is_some_and(|row| test.taken(row)) {
-            next = ins.jump_target() as usize;
+            && let Some(taken) = rows[pc].as_ref().and_then(|row| test.decision(row)) {
+            let target = if taken { ins.jump_target() as usize } else { pc + 1 };
+            if !(pc + 1..=rows.len()).contains(&target) { return true }
+            next = target;
             return false
         }
         true

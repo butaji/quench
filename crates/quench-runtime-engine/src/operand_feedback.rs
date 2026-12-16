@@ -55,15 +55,17 @@ const NO_GAIN: u32 = 0;
 /// (`RUNG_BY_KINDS`), or straight to Dyn past a small set (`ADMITTED_KINDS`), and retires the code that read site
 /// `site` (`retire_site_feedback`); a steady site writes nothing. So a site retires at most `RUNGS - 1` times.
 #[inline]
-fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) {
+fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) -> bool {
     let mut held = cell.get();
     if held.settled() {
-        return;
+        return false;
     }
-    if rise(&mut held, fact(), admits).moved() {
+    let moved = rise(&mut held, fact(), admits).moved();
+    if moved {
         cell.set(held);
         retire_site_feedback(site);
     }
+    moved
 }
 
 /// Whether a byte holding `joined` is admitted from `held`: its rung's small set may gain to `ADMITTED_KINDS` kinds.
@@ -94,20 +96,20 @@ unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell
 }
 
 /// Notes the kinds of the operands `left` and `right` on the record at `ip`, where its
-/// quickened handler declined them: a byte read, and written only where it gains a bit.
+/// quickened handler declined them: a byte read, and written only where it gains a bit. Whether it gained.
 ///
 /// # Safety
 /// `ip` is a record of the running view, an arithmetic or comparison record
 /// (`has_operand_feedback`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
+pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
     let site = unsafe { feedback_site(cx, ip) };
     observe(cell, site, || {
         // SAFETY: the lane owns the VM and the feedback byte is in the region.
         OperandKinds::of_pair(unsafe { vm(cx) }.heap_reads(), left, right)
-    });
+    })
 }
 
 /// Whether opcode `op`'s rows note the operand pair of a step they complete past int32
@@ -147,6 +149,22 @@ pub(crate) unsafe fn note_element_kinds(cx: *mut LaneContext, ip: Ip, kinds: Ope
     observe(cell, site, || kinds);
 }
 
+/// What a completed step's note found: an int32 pair (nothing noted), a pair the site's byte already held (the site
+/// is steady: its form stops noting, `OPERANDS_NOTED`), or a pair that gained the byte a kind.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Noted {
+    Int32,
+    Steady,
+    Gained,
+}
+
+impl Noted {
+    #[inline(always)]
+    fn of_gain(gained: bool) -> Self {
+        if gained { Self::Gained } else { Self::Steady }
+    }
+}
+
 /// The operand pair of an arithmetic or comparison record as `note_unless_int32` reads it, before
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
@@ -174,28 +192,25 @@ pub(crate) unsafe fn note_unless_int32(
     ip: Ip,
     (left, right): (Value, Value),
     result: Value,
-) -> bool {
+) -> Noted {
     if Value::int_pair(left, right).is_some()
         && (result.as_int().is_some() || result.as_bool().is_some())
     {
-        return false;
+        return Noted::Int32;
     }
     // SAFETY: the caller's contract.
-    unsafe { note_widened(cx, ip, (left, right)) };
-    true
+    Noted::of_gain(unsafe { note_widened(cx, ip, (left, right)) })
 }
 
 /// A pair the staged row has already established needs feedback, including two
-/// int32 operands whose arithmetic overflowed. The pair's tags need no second guard.
+/// int32 operands whose arithmetic overflowed. The pair's tags need no second guard. Whether the byte gained.
 ///
 /// # Safety
 /// As `note_operands`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (Value, Value)) {
+pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (Value, Value)) -> bool {
     // SAFETY: the caller's contract.
-    if !unsafe { noted_by_words(cx, ip, left, right) } {
-        unsafe { note_completed(cx, ip, left, right) }
-    }
+    !unsafe { noted_by_words(cx, ip, left, right) } && unsafe { note_completed(cx, ip, left, right) }
 }
 
 /// Whether the record's byte holds every class its operator form can still add: a Number form's
@@ -241,7 +256,7 @@ pub(crate) unsafe fn noted_by_words(
 /// The site's first observation of this operand class.
 #[cold]
 #[inline(never)]
-unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
+unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) -> bool {
     // SAFETY: the caller's contract.
     unsafe { note_operands(cx, ip, left, right) }
 }

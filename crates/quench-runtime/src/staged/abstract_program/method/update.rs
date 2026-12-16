@@ -1,12 +1,11 @@
-use super::{Abstract, Access, Atom, Effect, Element, InitialRead, Op, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, clobbers_receiver, quiet, views};
+use super::{Abstract, Body, Register, Access, Effect, Element, InitialRead, Op, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, clobbers_receiver, quiet, views};
 
 /// Private cell effects on a normal exit. An element belongs to a distinct
 /// allocation reached through an unmodified field of the same receiver.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(in crate::staged::abstract_program) struct Update {
     pub(super) site: Site,
-    pub(super) atom: Atom,
-    pub(super) value: Slot,
+    pub(super) fields: super::super::fresh::Fields,
     pub(super) element: Option<Element>,
 }
 
@@ -23,11 +22,11 @@ impl Update {
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
                 (Op::Return, None) => return update,
-                (Op::SetField | Op::SetThisFieldStrict, _) if update.is_none() =>
-                    update = Some(Self::store(stage, ins, row, element)?),
+                (Op::SetField | Op::SetThisFieldStrict, _) =>
+                    update = Some(Self::store(stage, ins, row, element, update)?),
                 (Op::SetIndex, _) if element.is_none() && update.is_none() =>
                     element = Some(Element::prove(stage, program, body, pc, ins, row)?),
-                (Op::GetField, _) if update.is_none() => entry_check(stage, pc, ins, row, body)?,
+                (Op::GetField, _) => entry_check(stage, pc, ins, row, body, update.as_ref())?,
                 _ if silent(stage, body, quiet, pc, ins, row) => {}
                 _ => return None,
             }
@@ -44,19 +43,30 @@ impl Update {
         Some(())
     }
 
-    fn store(stage: &Abstract, ins: WideInstruction, row: &Snapshot, element: Option<Element>) -> Option<Self> {
+    fn extend(previous: Option<Self>, site: Site, element: Option<Element>, atom: super::Atom, value: Slot) -> Option<Self> {
+        if let Some(child) = element {
+            if previous.is_some() || child.parent != site || child.field == atom { return None }
+            super::super::fresh::exact_int(value)?;
+        }
+        let result = previous.unwrap_or_else(|| Self { site, fields: Default::default(), element });
+        (result.site == site).then_some(result)
+    }
+
+    pub(super) fn receiver_store(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, super::Atom, Slot)> {
         let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
         if stage.bare.is_some() {
             if ins.op() != Op::SetField || ins.register_b().index() != 0 { return None }
         } else if ins.op() != Op::SetThisFieldStrict { return None }
         let site = views::single(stage, base)?;
         Store::private_field(stage, site, atom)?;
-        let value = Store::value_at(stage, row, src)?;
-        if let Some(child) = element {
-            if child.parent != site || child.field == atom { return None }
-            super::super::fresh::exact_int(value)?;
-        }
-        Some(Self { site, atom, value, element })
+        Some((site, atom, Store::value_at(stage, row, src)?))
+    }
+
+    fn store(stage: &Abstract, ins: WideInstruction, row: &Snapshot, element: Option<Element>, previous: Option<Self>) -> Option<Self> {
+        let (site, atom, value) = Self::receiver_store(stage, ins, row)?;
+        let mut result = Self::extend(previous, site, element, atom, value)?;
+        result.fields.define(atom, value);
+        Some(result)
     }
 }
 
@@ -70,12 +80,30 @@ fn silent(stage: &Abstract, body: &Solved, quiet: &quiet::Quiet<'_>, pc: usize, 
     }
 }
 
-fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, body: &Solved) -> Option<()> {
-    if super::leaf::silent(stage, row) { return Some(()) }
+fn entry_check(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot, body: &Solved, update: Option<&Update>) -> Option<()> {
+    if update.is_none() && super::leaf::silent(stage, row) { return Some(()) }
     let frame = body.entries.first()?.as_ref()?;
     let field = InitialRead::prove(stage, ins, row, &frame.stored)?;
+    if update.is_some_and(|u| u.site != field.site || u.fields.get(field.atom).is_some()) { return None }
     Store::private_field(stage, field.site, field.atom)?;
     let value = body.normal_result(pc, ins, field.dst)?;
     if let Some(site) = views::single(stage, value) { return stage.plain_indexed_literal(site) }
     (value.ty == super::super::Type::UNDEFINED || super::super::fresh::exact_int(value).is_some()).then_some(())
+}
+
+impl Update {
+    pub(super) fn projection(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, pc: usize, receiver: Register) -> Option<Store> {
+        let (atom, value) = self.fields.single().or_else(|| {
+            let atom = Store::first_field(stage, source, body, pc, receiver)?;
+            Some((atom, self.fields.get(atom)?))
+        })?;
+        Some(Store::returned(pc, self.site, atom, receiver, value))
+    }
+}
+
+impl InitialRead {
+    pub(super) fn sibling(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<()> {
+        let (site, atom, _) = Update::receiver_store(stage, ins, row)?;
+        (site == self.site && atom != self.atom).then_some(())
+    }
 }

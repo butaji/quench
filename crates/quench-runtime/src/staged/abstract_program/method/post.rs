@@ -25,7 +25,7 @@ impl Calls {
 
     pub(in crate::staged) fn post(&self, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, context: DecodeContext<'_>, id: u32) -> Option<Post> {
-        let update = self.updates[id as usize]?;
+        let update = self.updates[id as usize].as_ref()?;
         let element = update.element?;
         let call = Invocation::of(code[pc], context)?;
         let origin = Origin::bind(stage, code, rows, leaders, pc, call)?;
@@ -33,7 +33,8 @@ impl Calls {
         let fresh = self.fresh[origin.producer as usize].as_ref()?;
         let object = fresh.field(stage, origin.site, element.field)?;
         if views::single(stage, object)? != element.store.site { return None }
-        let named = Store::returned(pc, update.site, update.atom, origin.receiver, update.value);
+        let (atom, value) = update.fields.single()?;
+        let named = Store::returned(pc, update.site, atom, origin.receiver, value);
         Some(Post { receiver: origin.receiver, named, element, object, child: None })
     }
 }

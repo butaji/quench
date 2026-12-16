@@ -9,6 +9,9 @@ use crate::staged::abstract_frame::Effect;
 pub enum Target {
     /// The host row proved the call only writes a line.
     Line,
+    /// The host row proved the call is a pure Lua numeral conversion (`Host::ParseNumber`): no callee, answered by the
+    /// host value the row defines.
+    Host,
     /// The one closed body the call's callee names.
     Direct(u32),
     /// A `super(...)` whose parent is the one closed body, entered with the frame's `this`; the construction answers `this`.

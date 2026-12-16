@@ -630,6 +630,29 @@ fn scalar_replacement_requires_a_private_increment() {
     check_increment_source(changed.replace("self.last_idx =", "print(1) self.last_idx ="), true);
 }
 
+#[test]
+fn private_method_writes_select_the_last_definition_of_the_observed_field() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling.lua");
+    let changed = src.replace("last_idx = 2", "last_idx = 6");
+    check_private_increment(&changed);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 4 self.last_idx = 6"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "self.last_idx = 6 self.first_idx = 4"), false);
+    check_increment_source(changed.replace("self.last_idx = 6", "print(1) self.last_idx = 6"), true);
+    check_increment_source(changed.replace("v.last_idx", "(v.last_idx + v.storage.n)"), true);
+    check_increment_source(src.replace("v.last_idx", "v.storage.n").replace("10", "6"), false);
+}
+
+#[test]
+fn sibling_writes_preserve_only_untouched_receiver_fields() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_sibling_step.lua");
+    check_private_increment(src);
+    let changed = src.replace("last_idx + 1", "last_idx + 5");
+    let write = "self.last_idx = self.last_idx";
+    check_increment_source(changed.replace(write, "self.first_idx = 3 self.last_idx = self.last_idx"), false);
+    check_increment_source(changed.replace(write, "self.last_idx = 3 self.last_idx = self.last_idx"), true);
+    check_increment_source(changed.replace(write, "print(1) self.last_idx = self.last_idx"), true);
+}
+
 fn check_private_increment(lua: &str) {
     for (prefix, retained) in [
         ("", false),
