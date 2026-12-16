@@ -289,3 +289,46 @@ fn first_written_byte_is_observable_only_after_a_visit() {
     let moved = moved.replace("const 21)", "const 23)").replace("const 7)", "const 269)");
     check(&compile("moved-first", &moved, true), 9, Some(13));
 }
+
+#[test]
+fn last_byte_requires_the_saved_count_and_unit_stride() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.wat");
+    let image = compile("bound-write", source, true);
+    for n in [0, 1, 9, 18000, 65515] {
+        check(&image, n, Some(if n == 0 { 0 } else { 7 }));
+    }
+    for n in [65516, -1] {
+        check(&image, n, None);
+    }
+    let moved = source.replace("const 12) (i32.const 1)", "const 12) (i32.const 3)");
+    let shifted = moved.replace("offset=20", "offset=22").replace("const 7)", "const 269)");
+    check(&compile("bound-shift", &shifted, true), 9, Some(13));
+    for (name, variant) in [
+        ("bound-seed", moved),
+        ("bound-base", source.replace("offset=20", "offset=19")),
+        ("bound-stride", source.replace("offset=8 (local.get $this)) (i32.const 1)", "offset=8 (local.get $this)) (i32.const 2)")),
+        ("bound-changed", source.replace("(block $done", "(local.set $n (i32.const 3)) (block $done")),
+        ("bound-overwritten", source.replace("(i32.load8_u", "(local.set $limit (i32.const 0)) (i32.load8_u")),
+    ] {
+        assert_ne!(variant, source);
+        compile(name, &variant, false);
+    }
+}
+
+#[test]
+fn indexed_payload_is_evaluated_at_the_observed_byte() {
+    let source = include_str!("../../../quench-bench/primitives/cd/vector_key_write.wat");
+    let last = compile("key-last", source, true);
+    for n in [0, 1, 9, 255, 256, 257, 18000, 65515] {
+        check(&last, n, Some(n & 255));
+    }
+    check(&last, 65516, None);
+    let first = source.replace("offset=20 (local.get $limit)", "(i32.const 21)");
+    check(&compile("key-first", &first, true), 9, Some(1));
+    let moved = source.replace("const 12) (i32.const 1)", "const 12) (i32.const 3)")
+        .replace("offset=20", "offset=22");
+    check(&compile("key-shift", &moved, true), 9, Some(11));
+    let other = source.replace(")) (i32.load offset=8 (local.get $this)))", ")) (i32.load offset=4 (local.get $this)))");
+    assert_ne!(other, source);
+    compile("key-other", &other, false);
+}

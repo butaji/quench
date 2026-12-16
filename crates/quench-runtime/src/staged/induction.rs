@@ -202,3 +202,43 @@ impl RelationalAdd {
         Some(prefix.count())
     }
 }
+
+/// Address of the last write relative to the inclusive loop limit.
+/// A nonempty unit-stride run starting at key K when the first limit
+/// admitting a visit is L ends at key K + (limit - L).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct UnitWrites(());
+
+impl UnitWrites {
+    pub(crate) fn prove(stride: i32) -> Option<Self> {
+        (stride == 1).then_some(Self(()))
+    }
+
+    pub(crate) fn last_offset(self, first_key: i64, first_limit: i64) -> Option<i64> {
+        first_key.checked_sub(first_limit)
+    }
+}
+
+/// A repeated store can vary between visits while remaining a pure
+/// function of its key. Resolve the key only at an observed element.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum IndexedValue<T> {
+    Constant(T),
+    Key,
+}
+
+impl<T> IndexedValue<T> {
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> IndexedValue<U> {
+        match self {
+            Self::Constant(value) => IndexedValue::Constant(f(value)),
+            Self::Key => IndexedValue::Key,
+        }
+    }
+
+    pub(crate) fn at(self, key: impl FnOnce() -> T) -> T {
+        match self {
+            Self::Constant(value) => value,
+            Self::Key => key(),
+        }
+    }
+}

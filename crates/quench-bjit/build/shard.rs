@@ -164,7 +164,12 @@ pub(super) fn shard_job(
 ) -> Shard {
     let Needs { family, weight, .. } = plan.needs;
     let name = cpu.unwrap_or("native");
-    let mut args = Vec::new();
+    // Discard local debug info in both discovery and codegen. Only symbols
+    // and their uses cross the object boundary, never local variable names.
+    let mut args = vec![
+        "-Zmir-strip-debuginfo=all-locals".to_string(),
+        "-Zfewer-names=yes".to_string(),
+    ];
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
