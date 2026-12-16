@@ -23,6 +23,13 @@ pub use numbers::*;
 pub use slots::*;
 pub use value_body::{ValueStep, value_step};
 
+/// The rest-view fact of a record, projected before operand decoding.
+#[cfg(not(stencil_build))]
+#[inline]
+pub fn spreads_rest_view(instruction: WideInstruction) -> bool {
+    matches!(super::spread::passing(instruction), Some(Passing::Rest))
+}
+
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
 pub(crate) fn is_compare_jump(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::CompareJump)

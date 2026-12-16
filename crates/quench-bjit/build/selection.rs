@@ -241,6 +241,7 @@ fn every_projection_keeps_unknown_dependencies() {
         "places.rs",
         "../../aaa_unknown.rs",
         "numeric/relation.rs",
+        "direct_frame.rs",
     ]
     .map(path);
     let all = BTreeSet::from(paths.clone());
@@ -253,8 +254,8 @@ fn every_projection_keeps_unknown_dependencies() {
         assert_eq!(projected, expected);
         assert_eq!(selection.project(family, &all), expected);
     };
-    check(Family::Fixed, &[0, 1, 5, 6]);
-    check(Family::Call, &[1, 5, 6]);
+    check(Family::Fixed, &[0, 1, 5, 6, 9]);
+    check(Family::Call, &[1, 5, 6, 9]);
     let fields = Family::heap(super::library::FIELD_ROW);
     check(fields, &[2, 5, 6]);
     check(Family::number(ADD), &[3, 5, 6]);

@@ -149,3 +149,32 @@ fn decoded_rows_are_independent_of_the_stages_loaded_words() {
         }
     }
 }
+
+#[test]
+fn rest_view_projection_agrees_with_the_decoder_and_the_call_role() {
+    use quench_runtime::bytecode::{ImmediateLayout, Register, Traits};
+    use staged::meaning_facts::{is_rest_spread_operation, spreads_rest_view};
+
+    let mut carriers = 0;
+    for op in (0..Op::COUNT).filter_map(Op::from_index) {
+        let rest = op.traits().has(Traits::REST_SPREAD_CALL);
+        carriers += usize::from(rest);
+        let check = |imm, expected| {
+            let record = WideInstruction::new(op, 0, 0, 0, imm);
+            let decoded = Operation::<u64, ()>::decode_names(record);
+            assert_eq!(spreads_rest_view(record), expected, "{op:?} {imm:#x}");
+            assert_eq!(is_rest_spread_operation(decoded.as_ref()), expected, "{op:?} {imm:#x}");
+        };
+        check(0, rest);
+        if matches!(
+            op.immediate_layout(),
+            ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+        ) {
+            for (direct, parameter) in [(false, false), (true, false), (false, true), (true, true)] {
+                let imm = ImmediateLayout::call_immediate(Register::from_raw(7), 1, direct, parameter);
+                check(imm, rest && !direct && !parameter);
+            }
+        }
+    }
+    assert!(carriers > 0);
+}
