@@ -198,6 +198,11 @@ impl NumberOr {
         Self { grammar, default }
     }
 
+    /// The integer the absent arm writes.
+    pub fn default_value(self) -> i32 {
+        self.default
+    }
+
     pub fn fold<S: NumericStage>(
         self,
         s: &mut S,
