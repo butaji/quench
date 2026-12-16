@@ -139,7 +139,7 @@ impl Abstract {
 
     fn private_indexed_record(&self, site: Site) -> Option<()> {
         // A typed empty table has no shape descriptor.
-        if self.typed_table(site) && self.allocation(site).empty_kind().is_some() {
+        if self.initially_empty_table(site) {
             return (!self.objects.released.contains(site as usize)).then_some(());
         }
         self.literal_keys(site).map(|_| ())
