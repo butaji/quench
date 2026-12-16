@@ -77,6 +77,8 @@ impl Vm {
         let bytes = module.bytes().to_vec();
         let length = bytes.len();
         let kind = crate::heap::TypedArrayKind::Uint8;
+        // Before the buffer: the kind's prototype may be built on this demand.
+        let prototype = self.typed_array_proto(kind);
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(self.proto.array_buffer)),
             bytes: bytes.into(),
@@ -86,7 +88,7 @@ impl Vm {
         self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
-                object: Self::empty_object(self.typed_array_proto(kind)),
+                object: Self::empty_object(prototype),
                 offset: 0,
             }),
             buffer,
