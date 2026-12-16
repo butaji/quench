@@ -12,6 +12,9 @@ use std::cell::UnsafeCell;
 use std::convert::Infallible;
 use std::sync::OnceLock;
 
+mod source;
+pub use source::{Owned, Snapshot};
+
 /// A block kind: what its source is, what it materializes into, and how.
 pub trait Block {
     /// The recipe kept until the first demand: bytes, a span, a key, or `()` when the context
@@ -39,7 +42,10 @@ pub struct Lazy<B: Block> {
     state: UnsafeCell<State<B>>,
 }
 
-impl<B: Block> Lazy<B> {
+impl<B: Block> Lazy<B>
+where
+    B::Source: Snapshot,
+{
     /// A block that materializes from `source` on its first demand.
     pub const fn new(source: B::Source) -> Self {
         Self {
@@ -95,7 +101,7 @@ impl<B: Block> Lazy<B> {
     /// No reference from `peek`, `demand` or `demand_mut` into the block is live.
     pub unsafe fn release_shared(&self, source: B::Source) {
         // SAFETY: per the contract; the write drops the block the state held.
-        unsafe { *self.state.get() = State::Cold(source) };
+        drop(unsafe { self.state.get().replace(State::Cold(source)) });
     }
 
     /// The ready block for mutation, materializing it on first use.
@@ -116,18 +122,19 @@ impl<B: Block> Lazy<B> {
     #[inline(never)]
     fn materialize(&self, ctx: B::Ctx<'_>) -> Result<&B::Ready, B::Error> {
         let state = self.state.get();
-        // SAFETY: the state is `Cold` (`demand` saw no `Ready`) and is only read while the block
-        // builds, so the source stays in place for a retry after a failure.
+        // SAFETY: snapshot cannot call user code. End the borrow before handing
+        // control to a block that may recursively demand and replace this source.
         let State::Cold(source) = (unsafe { &*state }) else {
             unreachable!("demand materializes only a cold block")
         };
-        let built = B::materialize(source, ctx)?;
+        let source = source.snapshot();
+        let built = B::materialize(&source, ctx)?;
         if let Some(ready) = self.peek() {
             return Ok(ready);
         }
-        // SAFETY: the borrow of `source` ended with `materialize`, and no `Ready` exists to be
-        // replaced: the state is still `Cold`, so the write drops only the source.
-        unsafe { *state = State::Ready(built) };
+        // SAFETY: still cold with no outstanding source reference. Publish before
+        // dropping the old recipe, so a destructor also sees the winning value.
+        drop(unsafe { state.replace(State::Ready(built)) });
         let State::Ready(ready) = (unsafe { &*state }) else {
             unreachable!("just made ready")
         };
@@ -135,7 +142,10 @@ impl<B: Block> Lazy<B> {
     }
 }
 
-impl<B: Block<Error = Infallible>> Lazy<B> {
+impl<B: Block<Error = Infallible>> Lazy<B>
+where
+    B::Source: Snapshot,
+{
     /// The ready block of an infallible block, materialized on first use.
     #[inline]
     pub fn get(&self, ctx: B::Ctx<'_>) -> &B::Ready {
@@ -146,7 +156,7 @@ impl<B: Block<Error = Infallible>> Lazy<B> {
 
 impl<B: Block> Default for Lazy<B>
 where
-    B::Source: Default,
+    B::Source: Default + Snapshot,
 {
     fn default() -> Self {
         Self::new(B::Source::default())
@@ -155,14 +165,13 @@ where
 
 impl<B: Block> Clone for Lazy<B>
 where
-    B::Source: Clone,
+    B::Source: Snapshot,
     B::Ready: Clone,
 {
     fn clone(&self) -> Self {
-        // SAFETY: no reference into the state is live across this read, and a clone is never
-        // taken while the block materializes.
+        // SAFETY: snapshot cannot reenter and a published ready value is stable.
         let state = match unsafe { &*self.state.get() } {
-            State::Cold(source) => State::Cold(source.clone()),
+            State::Cold(source) => State::Cold(source.snapshot()),
             State::Ready(ready) => State::Ready(ready.clone()),
         };
         Self {
@@ -173,6 +182,7 @@ where
 
 impl<B: Block> std::fmt::Debug for Lazy<B>
 where
+    B::Source: Snapshot,
     B::Ready: std::fmt::Debug,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
