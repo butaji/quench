@@ -18,6 +18,16 @@ pub(super) enum Fresh {
 pub(super) struct Fields(Vec<(Atom, Slot)>);
 
 impl Fields {
+    pub(super) fn literal(keys: &[Atom], ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        let start = ins.register_b().index();
+        let mut fields = Self::default();
+        for (offset, &key) in keys.iter().enumerate() {
+            if fields.get(key).is_some() { return None }
+            fields.define(key, row.slots[start + offset]);
+        }
+        Some(fields)
+    }
+
     pub(super) fn define(&mut self, key: Atom, value: Slot) {
         self.0.push((key, value));
     }
@@ -117,14 +127,7 @@ impl Fresh {
                 let row = body.before[at as usize].as_ref()?;
                 let ins = program.function(owner as usize).instruction_at(at as usize);
                 let keys = stage.private_literal(site)?;
-                let start = ins.register_b().index();
-                let values = row.slots.iter().skip(start).take(keys.len());
-                let mut fields = Fields::default();
-                for (&key, value) in keys.iter().zip(values) {
-                    if fields.get(key).is_some() { return None }
-                    fields.define(key, *value);
-                }
-                Some(Self::Literal(site, fields))
+                Some(Self::Literal(site, Fields::literal(keys, ins, row)?))
             }
             _ => None,
         }

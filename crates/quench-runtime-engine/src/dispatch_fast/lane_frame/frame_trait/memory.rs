@@ -105,7 +105,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     pub(super) fn frame_environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         let EnvironmentReads { context, window } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
-        let storage = unsafe { environment_read(context, window) }?;
+        let (storage, _) = unsafe { environment_of(context, None, window) }?;
         Some((storage as u64, Boxing::Value))
     }
 

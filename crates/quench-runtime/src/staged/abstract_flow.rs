@@ -338,8 +338,19 @@ impl<'a> Flow<'a> {
         }
     }
 
+    #[cold]
+    fn nested_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
+        if self.blocks.block_of[pc] != 0 { return None }
+        let (set, _, calls) = self.program.as_ref()?;
+        super::abstract_program::nested_field(self.stage.get_mut(), set, self.entry.at.0, calls,
+            &self.code[..=pc], &mut self.before, &frame.stored)
+    }
+
     fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
         let (_, _, calls) = self.program.as_ref()?;
+        if matches!(self.code[pc].field_lookup(), Some(crate::bytecode::FieldLookup::Site(_))) {
+            return self.nested_field(pc, frame);
+        }
         let start = self.blocks.ranges[self.blocks.block_of[pc]].start;
         if let Some(path) = EntryPath::at(start, self.guarded)
             && let Some(read) = super::abstract_program::entry_field(

@@ -93,6 +93,8 @@ impl Origin {
 }
 
 mod guard;
+mod leaf;
+pub(in crate::staged) use leaf::nested;
 pub(in crate::staged) use guard::EntryPath;
 
 /// The origin is stable before the producer has a summary. Subscribe at
@@ -139,6 +141,7 @@ impl InitialRead {
         if ins.returns_from_frame() || ins.writes_current_this() { return None }
         if clobbers_receiver(stage, ins) { return None }
         match (ins.op(), row.effect) {
+            (Op::GetField, _) if leaf::silent(stage, row) => Some(()),
             (Op::GetField, _) => {
                 let read = Self::prove(stage, ins, row, stored)?;
                 Store::private_field(stage, read.site, read.atom)
@@ -157,10 +160,7 @@ impl InitialRead {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
         let site = views::single(stage, base)?;
-        let producer = stored.iter().find_map(|fact| match *fact {
-            Stored::Receiver(at, producer) if at == site => Some(producer),
-            _ => None,
-        })?;
+        let producer = leaf::producer(stored, site)?;
         if stage.bare.is_some() {
             if operand.register_index()?.index() != 0 { return None }
         } else if operand != FieldBase::THIS { return None }

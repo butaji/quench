@@ -722,6 +722,11 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(guarded, true);
     check_push(&guarded.replace("self.storage == nil", "self.storage ~= nil"), false);
     check_push(&guarded.replace("self.storage[", "print(1) self.storage["), false);
+    let bounded = include_str!("../../../quench-bench/primitives/cd/vector_bound.lua");
+    check_push(bounded, true);
+    check_push(&bounded.replace("size = 10", "size = 1"), true);
+    check_push(&bounded.replace("size = 10", "size = 0"), false);
+    check_push(&bounded.replace("storage.n", "storage.absent"), false);
 }
 
 fn check_push(source: &str, folded: bool) {

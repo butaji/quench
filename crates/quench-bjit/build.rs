@@ -408,7 +408,6 @@ type Rows = Vec<(String, TableRow)>;
 
 /// One checked row's table entry: its code laid out hot part first, the hot part's length, and its relocations as
 /// (offset, class, index, addend).
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct TableRow {
     code: Vec<u8>,
     hot_len: usize,
