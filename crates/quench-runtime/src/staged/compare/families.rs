@@ -45,15 +45,28 @@ fn resolve_observed<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     operands: [Operand; 2],
     answer: Option<S::Cond>,
-    operator: Option<u32>,
+    operator: u32,
     negate: bool,
 ) -> Step<S::Word, F::Control> {
-    let holds = match answer {
-        Some(holds) => holds,
-        None => match operator.and_then(|op| vm_general_decision(stage, frame, operands, op)) {
-            Some(holds) => holds,
-            None => return Step::Unresolved,
-        },
+    let answer = match answer {
+        Some(holds) => Some(holds),
+        None => vm_general_decision(stage, frame, operands, operator),
+    };
+    finish_observed(stage, frame, operands, answer, negate)
+}
+
+/// Nullish and boolean tests have no general operator. Keep their decision in the row
+/// so a settled frame can discard observation and branch on the condition directly.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn finish_observed<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: [Operand; 2],
+    answer: Option<S::Cond>,
+    negate: bool,
+) -> Step<S::Word, F::Control> {
+    let Some(holds) = answer else {
+        return Step::Unresolved;
     };
     frame.observe_operands(stage, operands, OperandObservation::GeneralComparison);
     finish_branch(stage, frame, holds, negate)
@@ -75,7 +88,7 @@ pub fn step_compare_nullish_of<
     let answer = nullish::nullish_outcome_instance::<S, F, STRICT, NEGATED>(
         stage, frame, left, expected, negate,
     );
-    resolve_observed(stage, frame, [left, right], answer, None, negate)
+    finish_observed(stage, frame, [left, right], answer, negate)
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -87,7 +100,7 @@ pub fn step_compare_boolean_of<const NEGATED: bool, S: NumericStage, F: ArithFra
     negate: bool,
 ) -> Step<S::Word, F::Control> {
     let answer = identity::<S, F, NEGATED>(stage, frame, left, Value::boolean(expected));
-    resolve_observed(stage, frame, [left, right], answer, None, negate)
+    finish_observed(stage, frame, [left, right], answer, negate)
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -101,7 +114,7 @@ pub fn step_compare_relation_of<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match super::super::numeric::relation_holds(stage, frame, left, right, relation, domain) {
         Some(holds) => finish_branch(stage, frame, holds, negate),
-        None => resolve_observed(stage, frame, [left, right], None, Some(relation.code()), negate),
+        None => resolve_observed(stage, frame, [left, right], None, relation.code(), negate),
     }
 }
 
@@ -123,7 +136,7 @@ pub fn step_compare_equality_of<
                 equality::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, operands)
             });
     let operator = equality_binary_operator(STRICT, NEGATED);
-    resolve_observed(stage, frame, operands, answer, Some(operator), negate)
+    resolve_observed(stage, frame, operands, answer, operator, negate)
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -137,7 +150,7 @@ pub fn step_compare_value_equality_of<const NEGATED: bool, S: NumericStage, F: A
         nullish::refine_equality_instance::<S, F, true, NEGATED>(stage, frame, operands, negate)
             .or_else(|| equality::value_equality_instance::<S, F, NEGATED>(stage, frame, operands));
     let operator = super::value_equality_operator(NEGATED);
-    resolve_observed(stage, frame, operands, answer, Some(operator), negate)
+    resolve_observed(stage, frame, operands, answer, operator, negate)
 }
 
 #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -149,5 +162,5 @@ pub fn step_compare_bitwise_of<S: NumericStage, F: ArithFrame<S>>(
     negate: bool,
 ) -> Step<S::Word, F::Control> {
     let answer = bitwise(stage, frame, operands, operation);
-    resolve_observed(stage, frame, operands, answer, Some(operation.code()), negate)
+    resolve_observed(stage, frame, operands, answer, operation.code(), negate)
 }

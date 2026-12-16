@@ -3,7 +3,7 @@
 //! accessors both share.
 
 use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::construct::stream_class;
 use super::{Slot, invalid_type, slot};
 use crate::modules::js::{Context, Outcome, arg, get, put};
@@ -36,21 +36,11 @@ fn accessor(
 ) -> Result<(), RootedError> {
     let getter = c.host_function_named(getter, "get")?;
     let setter = match setter {
-        Some(operation) => c.host_function_named(operation, "set")?,
-        None => c.undefined(),
+        Some(operation) => Some(c.host_function_named(operation, "set")?),
+        None => None,
     };
     let key = c.string_rooted(name);
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        attrs,
-        &[getter, setter],
-    )
+    crate::modules::js::accessor(c, target, Key::Rooted(key), getter, setter, attrs)
 }
 
 fn class(c: &mut Context<'_>, name: &str, operation: HostFunctionId, parent: &str) -> Outcome {

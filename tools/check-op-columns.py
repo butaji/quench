@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count copies of each generated opcode column in an unstripped Linux ELF.
+"""Count copies of generated opcode columns and the SIMD kernel table in an unstripped Linux ELF.
 
 An inlined const array leaves anonymous copies that nm cannot count. Use the
 named static's bytes as the key, including when inspecting an older binary
@@ -33,12 +33,12 @@ def columns(binary, base, data):
         if len(fields) != 4 or fields[2] not in ("r", "R"):
             continue
         match = re.search(r"quench_runtime::bytecode::opcode_rows::Op>?::(\w+)::COLUMN$", fields[3])
-        if match:
+        if match or fields[3].endswith("::wasm_simd_rules::SIMD_KERNELS"):
             start = int(fields[0], 16) - base
             end = start + int(fields[1], 16)
             if not 0 <= start < end <= len(data):
                 raise SystemExit(f"{fields[3]} outside .rodata")
-            yield match[1], data[start:end]
+            yield match[1] if match else "SIMD_KERNELS", data[start:end]
 
 
 def main():

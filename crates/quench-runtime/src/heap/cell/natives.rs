@@ -4,7 +4,7 @@
 /// the discriminants that tables index and snapshots serialize, so entries never move. Each entry
 /// may carry flags: `: unshared` marks a native that is not a shared function object (`Vm::native_value`
 /// never builds it), and `: intl_temporal` marks an Intl or Temporal native the layer serves.
-/// `Native::COUNT` (`heap/cell/snapshot.rs`) is the list's length: `ALL`'s type states it, so a
+/// `Native::COUNT` is the list's length: `ALL`'s type states it, so a
 /// list of another length does not compile.
 macro_rules! natives {
     ($( $(#[$meta:meta])* $variant:ident $(: $($flag:ident)+)? ),* $(,)?) => {
@@ -15,6 +15,19 @@ macro_rules! natives {
         }
 
         impl Native {
+            /// One past the last native's discriminant.
+            pub const COUNT: u16 = Native::PrintError as u16 + 1;
+
+            #[inline]
+            pub const fn from_discriminant(index: u16) -> Option<Self> {
+                if index >= Self::COUNT {
+                    return None;
+                }
+                // SAFETY: Native is a fieldless repr(u16) enum with consecutive implicit
+                // discriminants from zero to COUNT - 1.
+                Some(unsafe { std::mem::transmute::<u16, Native>(index) })
+            }
+
             /// Every native in discriminant order: `ALL[n as usize]` has discriminant `n`.
             pub const ALL: [Native; Native::COUNT as usize] = [$(Native::$variant),*];
 
@@ -24,8 +37,8 @@ macro_rules! natives {
             /// The native whose code is `code`, the `u16` a function record keeps it as; `None` for a
             /// code no native takes.
             #[inline]
-            pub fn from_code(code: u16) -> Option<Self> {
-                Self::ALL.get(usize::from(code)).copied()
+            pub const fn from_code(code: u16) -> Option<Self> {
+                Self::from_discriminant(code)
             }
 
             /// This native's code: its discriminant, which `from_code` takes back.
