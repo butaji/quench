@@ -193,7 +193,7 @@ macro_rules! heap_rows {
     /// The staged rows (`staged_rows.rs`): a Number operation the planner's operator tables do not name, a relation or
     /// an equality in value form, `~`, `void`, `InitializeTdz` of a frame local and `RequireObjectCoercible`. Each is a
     /// fast arm over register operands, its destination a frame slot; `STAGED_FIRST..=STAGED_LAST` is the run
-    /// `heap_rows::run` routes to `staged_rows::run`.
+    /// the generator routes to `staged_rows::run`.
     STAGED_REMAINDER: uses(Unread, Src, Src, Never) twin: kernel(int_mod),
     STAGED_RELVAL_LT: uses(Unread, Src, Src, Never) twin: kernel(cmp_dbl),
     STAGED_RELVAL_LE: uses(Unread, Src, Src, Never) twin: kernel(cmp_dbl),
