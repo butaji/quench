@@ -40,7 +40,7 @@ fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word => Some(WORD),
+        Rep::Word | Rep::MaybeByte => Some(WORD),
         Rep::Optional | Rep::MaybeNumber => Some(OPTIONAL),
         Rep::Byte => Some(BYTE),
         Rep::Static => None,
@@ -54,6 +54,7 @@ fn class_index(class: HeldClass) -> usize {
         HeldClass::Float64 => FLOAT64,
         HeldClass::Byte => BYTE,
         HeldClass::Optional => OPTIONAL,
+        HeldClass::MaybeByte => WORD,
         HeldClass::Word => WORD,
     }
 }
@@ -75,6 +76,11 @@ impl TryJoin for Reps {
         let mut classes = [None; CLASSES];
         for (at, slot) in classes.iter_mut().enumerate() {
             *slot = join_reps(self.classes[at], other.classes[at]).map_err(Missing::Representation)?;
+        }
+        // A boolean that is also a boolean-or-absent word keeps only that word's home: its byte definitions are
+        // converted into it (`define`), so no byte home is left to go stale beside it.
+        if classes[WORD] == Some(Rep::MaybeByte) {
+            classes[BYTE] = None;
         }
         Ok(Self { classes, held: self.held || other.held })
     }
@@ -139,7 +145,7 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
         Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber => &[INT32, FLOAT64, OPTIONAL],
-        Rep::Word | Rep::Byte | Rep::Static => &[],
+        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static => &[],
     }
 }
 
@@ -148,6 +154,8 @@ fn numeric_homes(rep: Rep) -> &'static [usize] {
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
     vars[class(rep)?].or_else(|| match rep {
         Rep::Word => vars[OPTIONAL],
+        // A boolean's byte in a register whose home is its boolean-or-absent word: converted into that word.
+        Rep::Byte => vars[WORD],
         _ => numeric_homes(rep).iter().find_map(|&at| vars[at]),
     })
 }
@@ -180,7 +188,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
         Rep::Int32 => Some(types::I32),
         Rep::Float64 | Rep::MaybeNumber => Some(types::F64),
         Rep::Byte => Some(types::I8),
-        Rep::Word | Rep::Optional => Some(types::I64),
+        Rep::Word | Rep::Optional | Rep::MaybeByte => Some(types::I64),
         Rep::Static => None,
     }
 }

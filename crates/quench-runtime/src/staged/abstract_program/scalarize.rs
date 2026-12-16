@@ -130,9 +130,31 @@ pub(super) fn unobserved(
     super::forward::fields(stage, program, context, solution);
     super::method::fold(stage, program, context, solution);
     super::nested::fold(stage, program, solution);
+    literals(stage, solution);
+    super::observers::discard_private(stage, program, context, solution);
+}
+
+/// Resolve the reads before retiring any initializer. Both steps require
+/// the same private shape proof, even for a record with no remaining reads.
+#[cold]
+pub(super) fn literals(stage: &mut Abstract, solution: &mut super::Solution) {
     literal_reads(stage, solution);
     unread_literals(stage, solution);
-    super::observers::discard_private(stage, program, context, solution);
+}
+
+fn private_fields(
+    stage: &Abstract, site: crate::staged::abstract_stage::Site,
+) -> Option<&[crate::bytecode::Atom]> {
+    let keys = stage.literal_keys(site)?;
+    if !stage.typed_table(site) {
+        // An ordinary object must have only data properties and no
+        // prototype hooks. Typed tables use the solver's redirect lookup.
+        stage.plain_indexed_literal(site)?;
+        if !keys.iter().all(|&key| stage.data_field(site, key)) {
+            return None;
+        }
+    }
+    Some(keys)
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only
@@ -148,7 +170,7 @@ fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
             continue;
         };
         let id = index as u32;
-        let Some(atoms) = stage.private_literal(id) else {
+        let Some(atoms) = private_fields(stage, id) else {
             continue;
         };
         let observed = |key| solution.readers.observers(id, key).any(live);
@@ -225,7 +247,7 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
             let Some(row) = &mut body.before[pc] else {
                 continue;
             };
-            let Some(PrivateRead { site, atom, reg }) = PrivateRead::of(stage, row) else {
+            let Some(PrivateRead { site, atom, reg, .. }) = PrivateRead::of(stage, row) else {
                 continue;
             };
             if !stage.objects.links.contains_key(&site)
@@ -243,6 +265,7 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
 /// A lookup on a private literal. Each consumer must rule out delegation
 /// before retiring the read.
 struct PrivateRead {
+    base: Slot,
     site: crate::staged::abstract_stage::Site,
     atom: crate::bytecode::Atom,
     reg: crate::bytecode::Register,
@@ -255,19 +278,20 @@ impl PrivateRead {
             return None;
         };
         let site = super::views::single(stage, base)?;
-        stage.private_literal(site)?;
-        stage.data_field(site, atom).then_some(Self { site, atom, reg })
+        private_fields(stage, site)?;
+        stage.data_field(site, atom).then_some(Self { base, site, atom, reg })
     }
 
     /// A nil cell does not shadow an index redirect. Ask the same lookup
     /// that solved the row for its result after all parent writes converged.
-    fn initializer(&self, stage: &mut Abstract, row: &Snapshot) -> Option<crate::Value> {
+    fn initializer(&self, stage: &mut Abstract) -> Option<crate::Value> {
         let key = (self.site, self.atom);
-        if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
+        // A sibling write changes the shape, not this cell. The converged
+        // lookup joins all writes to this atom, including unknown keys.
+        if !stage.objects.definite.contains(&key) {
             return None;
         }
-        let Effect::Field { base, .. } = row.effect? else { return None };
-        scalar_value(stage.named_load(base, self.atom))
+        scalar_value(stage.named_load(self.base, self.atom))
     }
 }
 
@@ -288,7 +312,7 @@ fn literal_reads(stage: &mut Abstract, solution: &mut super::Solution) {
         for (pc, row) in body.before.iter_mut().enumerate() {
             let Some(row) = row else { continue };
             let Some(read) = PrivateRead::of(stage, row) else { continue };
-            let Some(value) = read.initializer(stage, row) else { continue };
+            let Some(value) = read.initializer(stage) else { continue };
             row.effect = Some(Effect::Constant(value));
             solution.readers.retire_read(read.site, read.atom, (index, pc));
         }
@@ -309,28 +333,36 @@ pub(super) fn scalar_calls(solved: &[Option<Solved>]) -> bool {
         .all(scalar_effect)
 }
 
-/// Whether an effect is scalar: every variant is listed by `scalar_effect` or `scalar_read_effect`,
-/// so a new effect must be classified in one of them.
+/// Whether an effect is scalar: its row leaves no result count for a caller to observe.
+/// Every variant is named in this one match, with no wildcard arm, so a new effect
+/// must state its demand here.
 fn scalar_effect(effect: Effect) -> bool {
     match effect {
-        Effect::Abrupt(_) | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::PendingCall | Effect::Callee(_) | Effect::Call(..)
-        | Effect::SuperCall(_) | Effect::TakeFirst(_) | Effect::Pack(None) | Effect::Assert { .. } => false,
-        Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue
-        | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-        _ => scalar_read_effect(effect),
-    }
-}
-
-/// Whether one of the remaining effects, which `scalar_effect` does not list, is scalar: the reads
-/// of a value a row names.
-fn scalar_read_effect(effect: Effect) -> bool {
-    match effect {
-        Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_)
-        | Effect::Constant(_) | Effect::Choice(_) | Effect::ParseNumber { .. } | Effect::Sum(_) | Effect::Align(_) | Effect::Trips(_)
-        | Effect::NumberOr { .. } | Effect::Recognize { .. } | Effect::Predicate(_) | Effect::Branch(_)
-        | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_) | Effect::Math { .. }
-        | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_) | Effect::Environment { .. }
-        | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
-        _ => unreachable!("`scalar_effect` lists the other effects"),
+        // A call, or its callee, leaves the callee's result count to be consumed.
+        Effect::Call(..) | Effect::Callee(..) | Effect::SuperCall(..) | Effect::PendingCall => false,
+        // Each consumes or observes a second result position or an argument window.
+        Effect::TakeFirst(..) | Effect::Pack(None) | Effect::Assert { .. } => false,
+        // A clock or view record is held until its consumers are checked, not by its count.
+        Effect::TimeRecord(..) | Effect::FreshView(..) => false,
+        // A raise has no normal result, so no result count is observed.
+        Effect::Abrupt(..) => true,
+        // Local storage and return windows produce one word, or an alias once `return_windows` runs.
+        Effect::LocalBytes { .. } | Effect::LocalElement(..) | Effect::ReturnWindow { .. } => true,
+        // A time value or clock transports a single number.
+        Effect::TimeValue | Effect::Clock => true,
+        // A transient argument array applied to its window, or an allocation held in the abstract store.
+        Effect::Pack(Some(..)) | Effect::Virtual => true,
+        // Pure operations whose results are one word: constants, numbers, text and predicates.
+        Effect::Constant(..) | Effect::Choice(..) | Effect::ParseNumber { .. } | Effect::NumberOr { .. } => true,
+        Effect::Math { .. } | Effect::Sum(..) | Effect::Align(..) | Effect::Trips(..) => true,
+        Effect::Recognize { .. } | Effect::Predicate(..) | Effect::Branch(..) => true,
+        Effect::Literal(..) | Effect::Input(..) | Effect::TextNumber(..) | Effect::Concatenate(..) => true,
+        // Known call targets, a `super(...)` answering `this` once, and a line write.
+        Effect::Direct(..) | Effect::Super(..) | Effect::SuperError(..) | Effect::Line => true,
+        // Aliases and dead-zone markers, with no value window of their own.
+        Effect::Alias(..) | Effect::Open(..) => true,
+        // Heap reads and writes that name one value.
+        Effect::EmptyRecord(..) | Effect::Environment { .. } | Effect::Field { .. } => true,
+        Effect::Allocated(..) | Effect::Element { .. } => true,
     }
 }

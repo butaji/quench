@@ -224,7 +224,10 @@ const fn select_fixed_comparison_step<const FLAG: u8>(
 }
 
 pub(crate) const fn select_compare_step<const FLAG: u8>() -> CompareStepFn {
-    if let Some((strict, negated, null)) = test_flag(&NULLISH_TESTS, FLAG_COMPARE_NULLISH, FLAG) {
+    if let Some((test, negated)) = test_flag(&NULLISH_TESTS, FLAG_COMPARE_NULLISH, FLAG) {
+        use quench_runtime::staged::compare::NullishTest;
+        let strict = !matches!(test, NullishTest::Loose);
+        let null = !matches!(test, NullishTest::Undefined);
         return select_nullish_step::<FLAG>(strict, negated, null);
     }
     if let Some((expected, negated)) = test_flag(&BOOLEAN_TESTS, FLAG_COMPARE_BOOLEAN, FLAG) {

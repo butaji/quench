@@ -12,7 +12,7 @@ pub use trivial_params::remove_trivial_params;
 mod numbers;
 pub use numbers::{constant, scalar_machine};
 pub use quench_runtime::staged::closed_numbers::{
-    absent_equal, absent_number, absent_word as absent, maybe_equal, maybe_number, maybe_of_absent,
+    absent_equal, absent_number, absent_word as absent, boolean_word, maybe_equal, maybe_number, maybe_of_absent,
     maybe_of_optional, maybe_present, narrow, null_as_zero, number, number_bits, number_from_bits, optional_as_number,
     optional_number, optional_of_absent, optional_of_int32, optional_of_number, optional_present, present, widen,
     word_is,

@@ -875,6 +875,44 @@ fn wasm_local_loop_preserves_stack_counter_and_exit() {
 }
 
 #[test]
+fn vector_literal_across_depths() {
+    lookup!("vector_literal", 1);
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_literal.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_literal.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_literal.wat");
+    check_lookup(
+        "vector_literal_shift",
+        &js.replace("first_idx: 1", "first_idx: -8"),
+        &lua.replace("first_idx = 1", "first_idx = -8"),
+        &wasm.replace("(i32.store (i32.const 8) (i32.const 1))", "(i32.store (i32.const 8) (i32.const -8))"),
+        -8,
+    );
+}
+
+#[test]
+fn literal_lookups_follow_the_written_key() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let input = include_str!("../../../quench-bench/primitives/cd/vector_literal.js");
+    for (write, constant) in [
+        ("v.last_idx = n", true),
+        ("const a = v; a.last_idx = n", true),
+        ("v.first_idx = n", false),
+        ("const a = v; a.first_idx = n", false),
+        ("v[process.argv[2]] = n", false),
+    ] {
+        let js = input.replace("v.last_idx = n", write);
+        let program = Engine::specialize_module(&js, "literal.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let folded = root.before.iter().flatten().any(|row| {
+            matches!(row.effect, Some(Effect::Constant(v)) if v == quench_runtime::Value::number(1.0))
+        });
+        assert_eq!(folded, constant, "{write}");
+    }
+}
+
+#[test]
 fn vector_return_across_depths() {
     lookup!("vector_return", 1);
     check_lookup(

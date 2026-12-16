@@ -9,8 +9,12 @@ macro_rules! numeric_modules {
             relation "relation" "numeric/relation.rs" {
                 LT..=NE => relation::compare_row::<K, DOUBLE, SPEC>,
                 BIT_TEST => relation::bit_test_row,
-                NULLISH_EQ => relation::nullish_row::<false>,
-                NULLISH_NE => relation::nullish_row::<true>,
+                NULLISH_EQ => relation::nullish_row::<false, true, false>,
+                NULLISH_NE => relation::nullish_row::<false, true, true>,
+                STRICT_NULL_EQ => relation::nullish_row::<true, true, false>,
+                STRICT_NULL_NE => relation::nullish_row::<true, true, true>,
+                STRICT_UNDEFINED_EQ => relation::nullish_row::<true, false, false>,
+                STRICT_UNDEFINED_NE => relation::nullish_row::<true, false, true>,
                 BOOL_TRUE => relation::boolean_row::<true>,
                 BOOL_FALSE => relation::boolean_row::<false>,
             }
