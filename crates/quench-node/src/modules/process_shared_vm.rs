@@ -215,9 +215,7 @@ fn install_control_methods(
     install(context, process, "_kill", kill)?;
     #[cfg(target_os = "linux")]
     {
-        let signals =
-            super::os_shared_vm::signal_constants(context, super::process_signals_state::SIGNALS)?;
-        let data = context.array_rooted(&[process, signals])?;
+        let data = context.array_rooted(&[process])?;
         let operation = operation!("processKill");
         let kill = context.host_function_named_with_data(operation, "kill", data)?;
         install(context, process, "kill", kill)?;
@@ -345,12 +343,10 @@ fn install_environment(
     let tag = context.get_property_rooted(symbol, tag_key)?;
     let process_tag = context.string_rooted("process");
     ensure(context.set_property_rooted(process, tag, process_tag, process)?, || RootedError::host("cannot set process toStringTag"))?;
-    context.scoped(|context| install_config(context, process))?;
-    context.scoped(|context| {
-        install_facts(context, process, "features", process_state::feature_facts())
-    })?;
-    context.scoped(|context| install_versions(context, process))?;
-    Ok(())
+    // Built on their first read (`initialize_info`): few runs read them, and each is an
+    // object of a dozen or more members.
+    let info = context.host_function(operation!("processInfoInitialize"))?;
+    context.define_lazy_data_properties_rooted(process, &["config", "features", "versions"], true, info)
 }
 
 /// Makes `process` the realm's: `global`, the `process` global and the host's record.

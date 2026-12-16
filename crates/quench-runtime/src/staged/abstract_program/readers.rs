@@ -179,10 +179,13 @@ impl Abstract {
 impl Readers {
     pub(super) fn retire_lookup(&mut self, stage: &Abstract, site: Site, atom: Atom, point: (usize, usize)) {
         self.retire_read(site, atom, point);
-        if let Some(link) = stage.objects.links.get(&site)
-            && let Some(parent) = super::views::single(stage, *link)
-        {
+        let mut at = site;
+        // The chain is acyclic; the bound on its links keeps the walk finite regardless.
+        for _ in 0..stage.objects.links.len() {
+            let Some(link) = stage.objects.links.get(&at) else { break };
+            let Some(parent) = super::views::single(stage, *link) else { break };
             self.retire_read(parent, atom, point);
+            at = parent;
         }
     }
 

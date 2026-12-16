@@ -8,6 +8,7 @@ use super::*;
 use rows::plain_effects;
 mod observers;
 mod trailing;
+mod extras;
 use super::super::register_frame::Frame;
 use crate::ResidualProgram;
 use crate::bytecode::Register;
@@ -199,6 +200,8 @@ impl Flow<'_> {
             .unwrap_or(Slot::ANY);
         self.returned = self.returned.join(self.stage.get_mut(), slot);
         self.count = self.count.join(self.result_count(pc));
+        let extra = self.result_extra(pc);
+        self.extra_result = self.extra_result.join(self.stage.get_mut(), extra);
         if let Some((_, body, calls)) = self.program.as_mut() {
             calls.normal_exit(*body, frame);
         }
@@ -315,7 +318,7 @@ impl Flow<'_> {
     }
 
     /// Only an adjacent producer in this block owns the extra channel.
-    /// Different returns must agree before its consumer can disappear.
+    /// A pending producer yields bottom, so this row is solved again once its count settles.
     fn take_first(
         &mut self,
         pc: usize,
@@ -332,22 +335,23 @@ impl Flow<'_> {
         let HostObject::Operation(_, HostRow::TakeFirstExtraReturn) = host else {
             return None;
         };
-        let second = match self.call_count(pc - 1) {
-            Count::Zero | Count::One => Extra::Nil,
-            Count::Multiple(Some(value)) => value,
-            _ => {
-                frame.write(
-                    &mut **self.stage.get_mut(),
-                    site.result,
-                    Slot::ANY.value,
-                    Slot::ANY.ty,
-                );
-                return Some(Effect::TakeFirst(site.result));
+        let effect = match self.call_count(pc - 1) {
+            Count::Pending => {
+                self.write_first(frame, site.result, Slot::UNSET);
+                Effect::Callee(Slot::UNSET)
+            }
+            Count::Zero | Count::One => self.first_constant(frame, site.result, Extra::Nil),
+            Count::Multiple(Some(value)) => self.first_constant(frame, site.result, value),
+            Count::Multiple(None) => {
+                let slot = self.call_extra(pc - 1);
+                self.write_first(frame, site.result, slot);
+                Effect::TakeFirst(site.result)
+            }
+            Count::Dynamic => {
+                self.write_first(frame, site.result, Slot::ANY);
+                Effect::TakeFirst(site.result)
             }
         };
-        let (effect, constant) = second.constant();
-        let (value, ty) = super::super::abstract_frame::constant_word(constant);
-        frame.write(&mut **self.stage.get_mut(), site.result, value, ty);
         Some(effect)
     }
 

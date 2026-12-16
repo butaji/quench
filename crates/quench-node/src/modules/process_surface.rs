@@ -76,8 +76,8 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
     inherit_event_emitter(c, global, process)?;
     default_kill(c, process)?;
     // `execArgv` and `argv0` are the process identity's (`process_shared_vm::install_identity`).
-    let features = ensure_features(c, process)?;
-    warn_coverage_without_inspector(c, process, features)?;
+    ensure_features(c, process)?;
+    warn_coverage_without_inspector(c, process)?;
     default_title(c, global, process)?;
     default_load_env_file(c, process)
 }
@@ -150,19 +150,17 @@ fn default_kill(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError>
     Ok(())
 }
 
-/// `process.features`, created when absent, with `inspector` defaulting to `false`.
-fn ensure_features(c: &mut Context<'_>, process: RootId) -> Result<RootId, RootedError> {
-    let mut features = get(c, process, "features")?;
-    if !c.truthy_rooted(features)? {
-        features = c.object_rooted()?;
-        c.assign_named_property_rooted(process, "features", features)?;
+/// `process.features`, created with `inspector: false` when the host defines none. A host's own
+/// `process.features` is left unread: it may be lazy (`initialize_info`), built on first read.
+fn ensure_features(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
+    if c.has_own_property_rooted(process, "features")? {
+        return Ok(());
     }
-    let inspector = get(c, features, "inspector")?;
-    if nullish(c, inspector) {
-        let no = c.boolean(false);
-        c.assign_named_property_rooted(features, "inspector", no)?;
-    }
-    Ok(features)
+    let features = c.object_rooted()?;
+    let no = c.boolean(false);
+    c.assign_named_property_rooted(features, "inspector", no)?;
+    c.assign_named_property_rooted(process, "features", features)?;
+    Ok(())
 }
 
 /// Node's start-up coverage hook warns when NODE_V8_COVERAGE is requested without the
@@ -172,12 +170,12 @@ fn ensure_features(c: &mut Context<'_>, process: RootId) -> Result<RootId, Roote
 fn warn_coverage_without_inspector(
     c: &mut Context<'_>,
     process: RootId,
-    features: RootId,
 ) -> Result<(), RootedError> {
     if !super::process_shared_vm::environment_names(c, V8_COVERAGE_ENV) {
         return Ok(());
     }
     let env = get(c, process, "env")?;
+    let features = get(c, process, "features")?;
     let inspector = get(c, features, "inspector")?;
     if c.is_object_rooted(env)? && !c.truthy_rooted(inspector)? {
         emit_coverage_warning(c, process, env)?;
