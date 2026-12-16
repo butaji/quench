@@ -6,6 +6,7 @@
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::meaning_facts::reads_operator_operands;
 use crate::bitset::{BitSet, word_members};
+use std::num::NonZeroU16;
 use crate::bytecode::Register;
 use crate::bytecode::WideInstruction;
 use crate::typed_ir::Type;
@@ -55,67 +56,98 @@ pub enum Demand<'live> {
 pub struct Int32Facts {
     registers: usize,
     reached: BitSet,
-    int32: BitSet,
+    proofs: Proofs,
+}
+
+// A register operand has a 14-bit payload. One-based numbering leaves
+// zero for an absent proof, including a constant or an unknown operand.
+type Pair = [Option<NonZeroU16>; 2];
+
+#[derive(Clone)]
+enum Proofs {
+    Frame(BitSet),
+    Operands(BitSet),
+    Pairs(Vec<Pair>),
+}
+
+fn proven(slot: &Slot) -> bool {
+    slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32)
 }
 
 impl Int32Facts {
-    pub(super) fn new(instructions: usize, registers: usize) -> Self {
-        Self {
-            registers,
-            reached: BitSet::new(instructions),
-            int32: BitSet::new(instructions * registers),
-        }
+    pub(super) fn new(instructions: usize, registers: usize, demand: Demand<'_>) -> Self {
+        let bits = || BitSet::new(instructions * registers);
+        let proofs = match demand {
+            Demand::Frame => Proofs::Frame(bits()),
+            _ if registers <= size_of::<Pair>() * 8 => Proofs::Operands(bits()),
+            _ => Proofs::Pairs(vec![[None; 2]; instructions]),
+        };
+        Self { registers, reached: BitSet::new(instructions), proofs }
     }
 
-    /// Records `frame` as the frame before the instruction at `pc`, over what an earlier
-    /// transfer of its block recorded. `demand` selects which of its registers are recorded.
-    pub(super) fn record(
-        &mut self,
-        pc: usize,
-        frame: &AbstractFrame,
-        demand: Demand<'_>,
-        instruction: WideInstruction,
-    ) {
+    /// Each visit replaces the previous proof, even if a loop lost precision.
+    pub(super) fn record(&mut self, pc: usize, frame: &AbstractFrame, instruction: WideInstruction) {
         self.reached.insert(pc);
-        let row = pc * self.registers;
-        let mut record = |register: usize, slot: &Slot| {
-            if slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32) {
-                self.int32.insert(row + register);
-            } else {
-                self.int32.remove(row + register);
-            }
+        let inputs = || {
+            [instruction.operand_b(), instruction.operand_c()]
+                .map(|operand| operand.register_index().map(Register::index))
         };
-        match demand {
-            Demand::Frame => {
-                for (register, slot) in frame.slots.iter().take(self.registers).enumerate() {
-                    record(register, slot);
+        match &mut self.proofs {
+            Proofs::Frame(bits) => {
+                for (register, slot) in frame.slots.iter().enumerate() {
+                    write(bits, pc * self.registers + register, slot);
                 }
             }
-            _ if reads_operator_operands(instruction) => {
-                for operand in [instruction.operand_b(), instruction.operand_c()] {
-                    if let Some(register) = operand.register_index().map(Register::index) {
-                        record(register, &frame.slots[register]);
-                    }
+            _ if !reads_operator_operands(instruction) => {}
+            Proofs::Operands(bits) => {
+                for reg in inputs().into_iter().flatten() {
+                    write(bits, pc * self.registers + reg, &frame.slots[reg]);
                 }
             }
-            _ => {}
+            Proofs::Pairs(rows) => {
+                rows[pc] = inputs().map(|input| {
+                    let reg = input?;
+                    proven(&frame.slots[reg]).then(|| NonZeroU16::new(reg as u16 + 1).unwrap())
+                });
+            }
         }
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.int32.is_empty()
+        match &self.proofs {
+            Proofs::Frame(bits) | Proofs::Operands(bits) => bits.is_empty(),
+            Proofs::Pairs(rows) => rows.iter().all(|row| *row == [None; 2]),
+        }
     }
 
-    /// Project just the extra proofs onto registers. Keep the rows packed
-    /// across word boundaries, visiting individual bits only in the difference.
-    pub(super) fn additional_registers(&self, proved: &Self, permitted: &BitSet) -> BitSet {
+    pub(super) fn additional_registers(&self, proved: Option<&Self>, permitted: &BitSet) -> BitSet {
         let mut registers = BitSet::new(permitted.len());
-        let words = self.int32.words().iter().zip(proved.int32.words());
-        for (index, (&assumed, &known)) in words.enumerate() {
-            for bit in word_members(index, assumed & !known) {
-                let register = bit % self.registers;
-                if permitted.contains(register) {
-                    registers.insert(register);
+        let mut mark = |register| {
+            if permitted.contains(register) {
+                registers.insert(register);
+            }
+        };
+        match &self.proofs {
+            Proofs::Frame(bits) | Proofs::Operands(bits) => {
+                let known = proved.map(|p| match &p.proofs {
+                    Proofs::Frame(bits) | Proofs::Operands(bits) => bits.words(),
+                    Proofs::Pairs(_) => unreachable!(),
+                });
+                for (index, &word) in bits.words().iter().enumerate() {
+                    let extra = word & !known.map_or(0, |words| words[index]);
+                    for bit in word_members(index, extra) {
+                        mark(bit % self.registers);
+                    }
+                }
+            }
+            Proofs::Pairs(rows) => {
+                for (pc, row) in rows.iter().enumerate() {
+                    for id in row.iter().flatten() {
+                        let reg = usize::from(id.get() - 1);
+                        if !proved.is_some_and(|p| p.holds(pc, reg)) {
+                            mark(reg);
+                        }
+                    }
                 }
             }
         }
@@ -132,7 +164,19 @@ impl Int32Facts {
     pub fn holds(&self, pc: usize, register: usize) -> bool {
         register < self.registers
             && self.reaches(pc)
-            && self.int32.contains(pc * self.registers + register)
+            && match &self.proofs {
+                Proofs::Frame(bits) | Proofs::Operands(bits) => bits.contains(pc * self.registers + register),
+                Proofs::Pairs(rows) => rows[pc].iter().flatten()
+                    .any(|id| usize::from(id.get() - 1) == register),
+            }
+    }
+}
+
+fn write(bits: &mut BitSet, index: usize, slot: &Slot) {
+    if proven(slot) {
+        bits.insert(index);
+    } else {
+        bits.remove(index);
     }
 }
 
@@ -152,10 +196,10 @@ mod tests {
             WideInstruction::new(Op::Return, 1, 0, 0, 0),
         ];
         let mut frame = AbstractFrame::new(65, Slot::ANY);
-        let mut facts = Int32Facts::new(code.len(), frame.slots.len());
+        let mut facts = Int32Facts::new(code.len(), frame.slots.len(), Demand::Operands);
         frame.slots.fill(Slot::of_ints(IntRange { min: 1, max: 2 }));
         for (pc, instruction) in code.into_iter().enumerate() {
-            facts.record(pc, &frame, Demand::Operands, instruction);
+            facts.record(pc, &frame, instruction);
             assert!(facts.reaches(pc));
             for register in 0..frame.slots.len() {
                 let demanded = matches!((pc, register), (0, 64 | 1) | (1, 2));
@@ -163,7 +207,7 @@ mod tests {
             }
         }
         frame.slots[64] = Slot::ANY;
-        facts.record(0, &frame, Demand::Operands, code[0]);
+        facts.record(0, &frame, code[0]);
         assert!(!facts.holds(0, 64));
         assert!(facts.holds(0, 1));
         assert!(facts.holds(1, 2));
