@@ -325,7 +325,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         slot_types: held_slot_types(&rows.decoded),
         shapes: held_object_shapes(&rows.decoded),
         resumes: placed.linked.resumes, scratch: rows.scratch,
-        names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
+        named_shapes: named_shapes(&rows.decoded),
         number_guards: placed.linked.number_guards,
         proven_entry: placed.linked.proven_entry,
         certificate: placed.linked.certificate,

@@ -146,7 +146,8 @@ impl Emitter<'_> {
     }
 
     /// A plain named field read through a register (a `this` base the unfolding made the receiver register): the site
-    /// read with no facts. A nested field lookup names the program's sites, which an inlined callee does not carry.
+    /// read with what the callee's cache site proves (`Callee::reads`). A nested field lookup names the program's sites,
+    /// which an inlined callee does not carry.
     fn field_row(&self, instruction: WideInstruction) -> Option<Decoded> {
         if instruction.result_flags() != 0 {
             return None;
@@ -157,6 +158,7 @@ impl Emitter<'_> {
             FieldLookup::Atom {
                 base, cache_site, ..
             } => Some(site_read_row(
+                self.callee.reads,
                 base.register_index()?,
                 cache_site,
                 instruction.result_register(),
@@ -172,6 +174,7 @@ impl Emitter<'_> {
                 .field_store_register()
                 .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
             return Ok(site_store_row(
+                self.callee.reads,
                 object,
                 instruction.cache_site_index(),
                 instruction.atom_index(),

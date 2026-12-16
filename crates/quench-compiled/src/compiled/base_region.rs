@@ -81,6 +81,10 @@ use steps::*;
 use stitch::*;
 use webs::*;
 
+/// The loads each field cache site proves for a read (`Known::reads`), where the code may hold them: `None` where no
+/// fact may be held.
+pub type Reads<'a> = Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>>;
+
 /// What a row reads of the running program rather than of the registers: the names its
 /// instructions' atoms are, and whether a store may run in place.
 #[derive(Clone, Copy)]
@@ -96,7 +100,7 @@ pub struct Known<'a> {
     /// prototype chain holds folds to the value the holder holds now (`folded_read`), which a change of the
     /// holder's values or of a layout on the way retires the code over (`Body::holders`, `Body::chains`). `None`
     /// where no fact may be held.
-    pub reads: Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>>,
+    pub reads: Reads<'a>,
     /// The add a cache site recorded for an atom, as a define's (`false`) or an adding store's (`true`,
     /// whose proved prototype chain is then a Stable fact) transition (`Vm::native_field_add`): a
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.

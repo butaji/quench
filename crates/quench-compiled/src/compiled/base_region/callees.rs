@@ -383,10 +383,11 @@ impl Callees {
             })
     }
 
-    /// The call `shape` planned as its callee's rows (`targets`: what each site recorded), in
-    /// `context`, which it spends from; none where the callee stays a call.
+    /// The call `shape` planned as its callee's rows (`targets`: what each site recorded, `reads`: what its
+    /// field sites prove), in `context`, which it spends from; none where the callee stays a call.
     pub fn inlined_call(
         &self,
+        reads: super::Reads<'_>,
         targets: &[Vec<DirectFacts>],
         region: &LoopRegion,
         context: &mut Context,
@@ -395,9 +396,7 @@ impl Callees {
         // A method call's callee is the scratch register its site read writes first (`calls::method_call_inlined`).
         // A site that reached more than one callee calls each by its direct row (`call_plan::plan_call`): an inlined
         // callee stands behind its identity guard, which any other callee would fail, leaving the body at the call.
-        if shares_site(targets, shape.call_pc) {
-            return None;
-        }
+        (!shares_site(targets, shape.call_pc)).then_some(())?;
         let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| {
@@ -419,6 +418,7 @@ impl Callees {
             live: &body.live,
             stable: self.stable[shape.call_pc as usize].and_then(Held::global),
             captures: (callee.capture_values.addr(), callee.capture_len),
+            reads,
         };
         let target = targets[shape.call_pc as usize].first()?;
         plan_inline(shape, target, &inlinable, context)
