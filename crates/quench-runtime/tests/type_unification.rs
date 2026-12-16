@@ -298,3 +298,40 @@ fn unfold_renamed_register_honors_aliases_and_offsets() {
         base.offset(OFFSET_SRC)
     );
 }
+
+/// Restricting a record to a direct read preserves the result and the effects of the full plan.
+#[test]
+fn direct_reads_preserve_the_field_projection() {
+    use quench_runtime::bytecode::Atom;
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::ic::IcOp;
+    use quench_runtime::staged::property::{DirectRead, EntryLookup, FieldPlan, Owner, ReadPlan};
+    use quench_runtime::staged::sem_effects::EffectsStage;
+
+    fn project(plan: impl ReadPlan) -> (bool, Effects) {
+        let mut stage = EffectsStage::default();
+        let mut frame = AbstractFrame::new(1, Slot::ANY);
+        let answer = plan.read(&mut stage, &mut frame, Owner::This, Slot::ANY.value, ());
+        (answer.is_some(), stage.summary())
+    }
+
+    let atom = Atom::from_raw(1);
+    let entry = EntryLookup::Holder;
+    let ops = &[IcOp::LoadSlot {
+        slot: 0,
+        form: quench_runtime::staged::Form::Either,
+        storage_len: 1,
+        rep: Rep::Tagged,
+    }];
+    for (direct, full) in [
+        (DirectRead::ops(ops, None), FieldPlan::Ops(ops)),
+        (DirectRead::ops(&[], Some(entry)), FieldPlan::Entry(entry)),
+        (DirectRead::ops(ops, Some(entry)), FieldPlan::Hinted { ops, entry }),
+        (DirectRead::host(atom, 2), FieldPlan::Host { atom, site: 2 }),
+        (DirectRead::geometry(atom), FieldPlan::Geometry { atom }),
+        (DirectRead::private(atom), FieldPlan::Private { atom }),
+        (DirectRead::LENGTH, FieldPlan::Length),
+    ] {
+        assert_eq!(project(direct), project(full));
+    }
+}

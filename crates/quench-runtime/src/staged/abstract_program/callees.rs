@@ -82,8 +82,8 @@ pub(in crate::staged) struct CallEdge<'a> {
     pub arguments: &'a [Slot],
 }
 
-/// One static argument partitions a function's incoming frames. Choosing
-/// one position avoids a Cartesian product, even on recursive paths.
+/// One static argument partitions incoming frames. A record key also
+/// distinguishes marker payloads without specializing on their truth.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Argument {
     Origin { caller: u32, pc: u32 },
@@ -97,6 +97,7 @@ pub(super) enum Argument {
     Record {
         position: usize,
         sites: super::super::abstract_stage::SiteSet,
+        marker: Option<usize>,
     },
 }
 
@@ -121,15 +122,44 @@ impl Argument {
             // Marker arguments and reference payloads cannot share a
             // storage class. Both truth values enter one summary.
             if boolean.is_none() && slot.ty == boolean_type {
-                boolean = Some(Self::Boolean { position });
+                boolean = Some(position);
             }
             // Preserve the correlation between a view and its other arguments.
             // Key by allocation site, never by a runtime object or index.
             if view.is_none() && view_site(stage, slot).is_some() {
-                view = Some(Self::Record { position, sites: slot.value.points.set() });
+                view = Some(Self::Record { position, sites: slot.value.points.set(), marker: None });
             }
         }
         view.or_else(|| Self::record(stage, args, boolean))
+            .or_else(|| boolean.map(|position| Self::Boolean { position }))
+    }
+
+    /// Separate calls in one factory must not spend each other's context
+    /// budget. Group by lexical instruction, never by a recursive summary.
+    fn origin(self, sources: &[u32]) -> Option<(u32, u32)> {
+        match self {
+            Self::Origin { caller, pc } => Some((sources[caller as usize], pc)),
+            Self::Record { .. } | Self::Boolean { .. } | Self::Text { .. } => None,
+        }
+    }
+
+    pub(super) fn fits(self, versions: &[(Self, u32)], sources: &[u32]) -> bool {
+        use super::MAX_VARIANTS;
+        if versions.len() < MAX_VARIANTS {
+            return true;
+        }
+        let origin = self.origin(sources);
+        let mut groups = smallvec::SmallVec::<[_; MAX_VARIANTS]>::new();
+        let mut count = 0;
+        for &(key, _) in versions {
+            let group = key.origin(sources);
+            if group == origin {
+                count += 1;
+            } else if !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
+        count < MAX_VARIANTS && groups.len() < MAX_VARIANTS
     }
 
     fn numeric_origin(args: &[Slot]) -> bool {
@@ -142,10 +172,10 @@ impl Argument {
 
     /// Partition by one interned set of possible receiver layouts.
     /// An optional receiver can only complete the lookup on its table
-    /// alternatives. A trailing marker instead partitions the payload.
-    fn record(stage: &Abstract, args: &[Slot], marker: Option<Self>) -> Option<Self> {
-        if !stage.typed_keys() || matches!(marker, Some(Self::Boolean { position: 1.. })) {
-            return marker;
+    /// alternatives. Preserve the receiver even when storing a marker.
+    fn record(stage: &Abstract, args: &[Slot], marker: Option<usize>) -> Option<Self> {
+        if !stage.typed_keys() {
+            return None;
         }
         let object = Type::language(crate::ValueType::Object).join(Type::NULLISH);
         for (position, slot) in args.iter().enumerate() {
@@ -153,10 +183,10 @@ impl Argument {
             if slot.ty.is_subtype(object) && !sites.is_empty()
                 && sites.iter().all(|&site| stage.typed_table(site))
             {
-                return Some(Self::Record { position, sites: slot.value.points.set() });
+                return Some(Self::Record { position, sites: slot.value.points.set(), marker });
             }
         }
-        marker
+        None
     }
 }
 

@@ -37,7 +37,7 @@ pub(crate) struct RecordPlan {
     )>,
     /// A read the frame's host answers (`FieldPlan::Geometry`, `FieldPlan::Length`), which addresses
     /// no record: the receiver's word is its operand. `None` for every other plan.
-    pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
+    pub(super) host: Option<quench_runtime::staged::property::DirectRead<'static>>,
     /// The VM's entry lookup the plan takes where its ops miss, or alone where `len` is zero
     /// (`FieldPlan::Entry`, `FieldPlan::Hinted`); `None` for every other plan.
     pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
@@ -74,7 +74,7 @@ impl RecordPlan {
     /// The private name's read of the record (`FieldPlan::Private`), whose atom the lookup names.
     #[inline(always)]
     pub(crate) fn private(atom: Atom) -> Self {
-        Self::host_read(quench_runtime::staged::property::FieldPlan::Private { atom })
+        Self::host_read(quench_runtime::staged::property::DirectRead::private(atom))
     }
 }
 
