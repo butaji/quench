@@ -19,7 +19,7 @@ use crate::staged::edge_checks::EdgeCheck;
 use crate::typed_ir::Type;
 use crate::ValueType;
 
-pub use super::abstract_frame::{Access, LiteralChoice, Slot, TextPart, constant_word, text_word};
+pub use super::abstract_frame::{Access, LiteralChoice, Raised, Slot, TextPart, constant_word, text_word};
 pub use super::abstract_host::Input;
 pub use super::abstract_stage::Site;
 
@@ -87,6 +87,12 @@ pub enum Host {
         thrown: Thrown,
     },
     Concatenate([TextPart; 2]),
+    /// A row that always raises (`Effect::Abrupt`): the value it throws (`raised`), of the kind `thrown` names. The
+    /// lowering emits it as a throw edge, and the block after it is unreachable.
+    Raise {
+        raised: Raised,
+        thrown: Thrown,
+    },
     Other,
 }
 
@@ -209,7 +215,9 @@ impl<'a> Proofs<'a> {
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
-            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Assert { .. }) => Target::Host,
+            Some(Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Assert { .. } | Effect::Abrupt(_)) => {
+                Target::Host
+            }
             _ => Target::Unresolved,
         }
     }
@@ -234,8 +242,13 @@ impl<'a> Proofs<'a> {
     pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
         match self.effect(function, pc) {
             Some(Effect::Abrupt(_)) => Thrown::Other,
-            _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| thrown_of(self.stage, slot)),
+            _ => self.held_thrown(function, pc, register),
         }
+    }
+
+    /// The kind of the value register `register` holds before row `pc` of `function`: `Other` where no path reaches it.
+    fn held_thrown(&self, function: u32, pc: usize, register: Register) -> Thrown {
+        self.slot(function, pc, register).map_or(Thrown::Other, |slot| thrown_of(self.stage, slot))
     }
 
     /// The kinds a handler at `target` (its target pc) of `function` binds: the join of the kinds of every throw that
@@ -267,6 +280,14 @@ impl<'a> Proofs<'a> {
                 },
             },
             Some(Effect::Concatenate(parts)) => Host::Concatenate(parts),
+            Some(Effect::Abrupt(raised)) => Host::Raise {
+                raised,
+                thrown: match raised {
+                    Raised::Value(register) => self.held_thrown(function, pc, register),
+                    Raised::Text => Thrown::Text,
+                    Raised::Nil => Thrown::Nil,
+                },
+            },
             _ => Host::Other,
         }
     }

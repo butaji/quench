@@ -8,7 +8,8 @@ use quench_layers::engine::closed::{CallEmitter, Callee, EdgeEmitter, Rep};
 use quench_layers::engine::closed_code::Builder;
 use quench_layers::engine::closed_code::{self as code, ir};
 
-use quench_runtime::staged::proofs::{Host, Input, RowFacts};
+use quench_facts::thrown::Thrown;
+use quench_runtime::staged::proofs::{Host, Input, Raised, RowFacts};
 
 /// The support edges of the row being defined: each is called under the row's handler where it may throw
 /// (`Image::call_edge_at`). The closed frame reaches them by `EdgeEmitter`, which the row's `emit` hands it.
@@ -51,18 +52,33 @@ impl Definer<'_, '_, '_> {
     ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         match self.proven(|proofs| proofs.host_at(self.index, pc)) {
             Host::Input(input) => self.input(input, before),
+            Host::Raise { raised, thrown } => self.raised(raised, thrown).map(|()| None),
             Host::TextNumber(_) | Host::ParseNumber { .. } | Host::Assert { .. } | Host::Concatenate(_) | Host::Other => {
                 Ok(None)
             }
         }
     }
 
+    /// Checks a raise row the closed frame throws (`Host::Raise`): its value must have a kind a throw edge prints, and an
+    /// Error record leaves the activation with the throw, so its lifetime must allow it (as a return's does).
+    fn raised(&mut self, raised: Raised, thrown: Thrown) -> Result<(), Missing> {
+        if thrown.kind().is_none() {
+            return Err(Missing::ThrowOf(thrown));
+        }
+        if let (Raised::Value(register), Thrown::ErrorRecord) = (raised, thrown) {
+            self.returnable_at(register)?.spend();
+        }
+        Ok(())
+    }
+
     /// The text host row at `pc` the closed frame answers by its edges (`ClosedPlans::text`), if it is one.
     pub(super) fn text_host(&self, pc: usize) -> Option<Host> {
         self.proven(|proofs| match proofs.host_at(self.index, pc) {
-            host @ (Host::TextNumber(_) | Host::ParseNumber { .. } | Host::Assert { .. } | Host::Concatenate(_)) => {
-                Some(host)
-            }
+            host @ (Host::TextNumber(_)
+            | Host::ParseNumber { .. }
+            | Host::Assert { .. }
+            | Host::Concatenate(_)
+            | Host::Raise { .. }) => Some(host),
             Host::Input(_) | Host::Other => None,
         })
     }

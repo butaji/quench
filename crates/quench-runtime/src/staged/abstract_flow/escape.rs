@@ -85,7 +85,7 @@ impl Flow<'_> {
     fn raised_kinds(&self, pc: usize, raised: Raised) -> Caught {
         let register = match raised {
             Raised::Text => return Caught::of(Thrown::Text),
-            Raised::Nil => return Caught::of(Thrown::Other),
+            Raised::Nil => return Caught::of(Thrown::Nil),
             Raised::Value(register) => register,
         };
         let slot = self.before.get(pc).and_then(Option::as_ref).map(|row| row.slots[register.index()]);
