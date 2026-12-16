@@ -46,3 +46,13 @@
 
 ; Prelude functions over dynamic data unfold until recursion, then residualize.
 (pe-law 'fold-dynamic (list 'let (list (list 'c pe-in)) '(fold + 0 (list (load c 0) 2 3))))
+
+; Partially static lists: argument/result lists and tagged records vanish when consumed.
+(define pe-ps (list 'let (list (list 'c pe-in))
+  '(let ((r (list 'rec (load c 0) 2))) (+ (item r 1) (item r 2)))))
+(pe-law 'plist-law pe-ps)
+(check 'plist-no-list (pe-mentions? (pe-program pe-ps) 'list) false)
+(pe-law 'plist-results (list 'let (list (list 'c pe-in))
+  '(let ((f (fn (args) (list (+ (item args 0) 1) (item args 1)))))
+     (item (f (list (load c 0) 5)) 0))))
+(pe-law 'plist-escape (list 'let (list (list 'c pe-in)) '(list 1 (load c 0))))

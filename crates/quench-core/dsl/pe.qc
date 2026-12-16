@@ -5,6 +5,8 @@
 ;   (s v)                 static: the value v is known now
 ;   (d x ty)              dynamic: residual variable x, whose type fact is ty
 ;   (c params body env)   a closure made during specialization; env maps names to PE values
+;   (l pvs)               a partially static list: its length is known, its items are PE values
+;                         (argument and result lists, tagged records such as (lua-table addr))
 ; Residual code is built by let-insertion: every dynamic operation is named and appended to
 ; the current block (a cell holding its bindings, newest first), so effects keep their order.
 ; Type facts on residual variables are asserted into the fact registry (`type` lattice), so
@@ -35,6 +37,14 @@
 (define pe-static? (fn (pv) (eq (pe-kind pv) 's)))
 (define pe-dynamic? (fn (pv) (eq (pe-kind pv) 'd)))
 (define pe-closure? (fn (pv) (eq (pe-kind pv) 'c)))
+(define pe-plist? (fn (pv) (eq (pe-kind pv) 'l)))
+(define pe-items (fn (pv) (item pv 1)))
+; The items of a list-valued PE value, or () when it is not a known-length list.
+(define pe-as-items (fn (pv)
+  (if (pe-plist? pv) (pe-items pv)
+  (if (and (pe-static? pv) (list? (pe-value pv))) (map pe-s (pe-value pv))
+  ()))))
+(define pe-known-list? (fn (pv) (or (pe-plist? pv) (and (pe-static? pv) (list? (pe-value pv))))))
 (define pe-value (fn (pv) (item pv 1)))
 
 (define pe-type-of-value (fn (v)
@@ -45,7 +55,8 @@
   (if (sym? v) 'sym 'list)))))))
 (define pe-type (fn (pv)
   (if (pe-static? pv) (pe-type-of-value (pe-value pv))
-  (if (pe-dynamic? pv) (item pv 2) 'list))))
+  (if (pe-plist? pv) 'list
+  (if (pe-dynamic? pv) (item pv 2) 'list)))))
 (define pe-join (fn (a b) (join 'type a b)))
 
 ; ---- blocks and let-insertion -----------------------------------------------------------
@@ -66,7 +77,8 @@
 (define pe-residual (fn (pv blk)
   (if (pe-static? pv) (pe-quote (pe-value pv))
   (if (pe-dynamic? pv) (item pv 1)
-  (pe-lift pv blk)))))
+  (if (pe-plist? pv) (cons 'list (map (fn (x) (pe-residual x blk)) (pe-items pv)))
+  (pe-lift pv blk))))))
 
 ; A closure that escapes into residual code becomes a residual fn whose parameters are dynamic.
 (define pe-lift (fn (pv blk)
@@ -174,6 +186,40 @@
 
 ; ---- primitives: pure with static arguments fold; type tests fold on known types --------
 (define pe-prim (fn (name args blk)
+  (let ((shaped (pe-list-op name args)))
+    (if (not (nil? shaped)) (first shaped) (pe-prim-row name args blk)))))
+
+; List rows on partially static lists: building one keeps its items; reading a static
+; position, the length, a static slice or a concatenation of known lists folds.
+(define pe-static-int? (fn (pv) (and (pe-static? pv) (int? (pe-value pv)))))
+(define pe-list-op (fn (name args)
+  (if (and (eq name 'list) (not (all? pe-static? args))) (list (list 'l args))
+  (if (not (any? pe-plist? args)) ()
+  (pe-list-read name args)))))
+(define pe-list-read (fn (name args)
+  (let ((xs (pe-as-items (first args))))
+    (if (and (eq name 'item) (pe-static-int? (item args 1))) (pe-item xs (pe-value (item args 1)))
+    (if (eq name 'len) (list (pe-s (len xs)))
+    (if (and (eq name 'slice) (and (pe-static-int? (item args 1)) (pe-static-int? (item args 2))))
+      (list (pe-make-list (slice xs (pe-value (item args 1)) (pe-value (item args 2)))))
+    (if (and (eq name 'concat) (all? pe-known-list? args))
+      (list (pe-make-list (concat xs (pe-as-items (item args 1)))))
+    (if (eq name 'eq) (pe-list-eq args)
+    (if (eq name 'list?) (list (pe-s true))
+    (if (any? (fn (n) (eq n name)) '(int? f64? bytes? sym?)) (list (pe-s false))
+    ()))))))))))
+(define pe-item (fn (xs i) (if (and (<= 0 i) (< i (len xs))) (list (item xs i)) ())))
+(define pe-make-list (fn (pvs) (if (all? pe-static? pvs) (pe-s (map pe-value pvs)) (list 'l pvs))))
+; A known list equals () exactly when it is empty; two lists of different lengths differ.
+(define pe-list-eq (fn (args)
+  (let ((a (item args 0)) (b (item args 1)))
+    (if (and (pe-known-list? a) (pe-known-list? b))
+      (if (eq (len (pe-as-items a)) (len (pe-as-items b)))
+        (if (and (eq (len (pe-as-items a)) 0)) (list (pe-s true)) ())
+        (list (pe-s false)))
+      ()))))
+
+(define pe-prim-row (fn (name args blk)
   (let ((info (prim-info name)))
     (let ((folded (if (and (not (nil? info)) (and (eq (item info 2) 'pure) (all? pe-static? args)))
                       (try-prim name (map pe-value args)) ())))
@@ -205,23 +251,26 @@
 ; residual function is closed and can live at top level.
 (define pe-skel (fn (pv)
   (if (pe-dynamic? pv) (list 'd () (item pv 2))
+  (if (pe-plist? pv) (list 'l (map pe-skel (pe-items pv)))
   (if (pe-closure? pv) (list 'c (item pv 1) (item pv 2) (pe-env-skel (item pv 3)))
-  pv))))
+  pv)))))
 (define pe-env-skel (fn (env) (map (fn (b) (list (item b 0) (pe-skel (item b 1)))) env)))
 
 (define pe-dyns (fn (pv)
   (if (pe-dynamic? pv) (list (item pv 1))
+  (if (pe-plist? pv) (fold (fn (acc x) (concat acc (pe-dyns x))) () (pe-items pv))
   (if (pe-closure? pv) (fold (fn (acc b) (concat acc (pe-dyns (item b 1)))) () (item pv 3))
-  ()))))
+  ())))))
 
 ; Rebuilds pv with its dynamic variables replaced, in traversal order, by the names left in
 ; the cell `names`.
 (define pe-rebuild (fn (pv names)
   (if (pe-dynamic? pv)
     (let ((left (load names 0))) (do (store! names 0 (rest left)) (pe-d (first left) (item pv 2))))
+  (if (pe-plist? pv) (list 'l (map (fn (x) (pe-rebuild x names)) (pe-items pv)))
   (if (pe-closure? pv)
     (list 'c (item pv 1) (item pv 2) (map (fn (b) (list (item b 0) (pe-rebuild (item b 1) names))) (item pv 3)))
-  pv))))
+  pv)))))
 
 (define pe-active (alloc 1))
 (store! pe-active 0 ())
