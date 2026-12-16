@@ -512,7 +512,10 @@ pub(super) fn isolated<'a>(
                 if local_index == elem && *initial == 1 => (rest, Some(I32Const { value: *value })),
             // Once the index exceeds its invariant bound, the early
             // return prevents all further increments.
-            [LocalGet { local_index }, I32Load { memarg: tested }, rhs @ ..] if *initial == 1 => {
+            [LocalGet { local_index }, I32Load { memarg: tested }, rhs @ ..]
+                if *initial == 1 && matches!(rhs,
+                    [I32Const { .. }, I32GtU, ..] | [LocalGet { .. }, I32Load { .. }, I32GtU, ..]) =>
+            {
                 let (limit, rest) = match rhs {
                     [limit @ I32Const { .. }, rest @ ..] => (limit, rest),
                     [LocalGet { local_index: owner }, limit @ I32Load { .. }, rest @ ..]
