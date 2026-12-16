@@ -20,6 +20,13 @@ pub enum Effect {
     },
     /// A typed access whose entire index range is inside that backing.
     LocalElement(crate::staged::abstract_objects::ViewAccess),
+    /// `assert(source, message?)` whose first argument's truthiness is not decided. Its result is `source`, narrowed
+    /// to its truthy part; where `source` is falsy the row throws `message` (or the assertion text) as a raise does.
+    /// The result window's second position is `message` when one is passed.
+    Assert {
+        source: Register,
+        message: Option<Register>,
+    },
     /// The row only transports a time value or uses its numeric conversion.
     TimeValue,
     /// The record has no remaining observers. Preserve the clock read.
@@ -177,6 +184,8 @@ impl Effect {
         Some(match self {
             Effect::Line => NormalResults::Line,
             Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
+            Effect::Assert { message: Some(second), .. } => NormalResults::Window(second),
+            Effect::Assert { message: None, .. } => NormalResults::One,
             Effect::LocalBytes { .. }
             | Effect::LocalElement(_)
             | Effect::Virtual
