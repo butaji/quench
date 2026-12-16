@@ -14,7 +14,7 @@ const fn relation_of(kind: u8) -> NumberRelation {
     }
 }
 
-/// Dynamic domains and value tests use the interpreter's decoded fields directly.
+/// Numeric tests that can widen use the decoded comparison.
 #[inline(always)]
 fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
     let jump = comparison.when_false(Operand::register(LEFT), Operand::register(RIGHT));
@@ -30,14 +30,18 @@ pub(super) fn compare_row<const K: u8, const DOUBLE: bool, const SPEC: bool>(
     let relation = relation_of(K);
     if const { DOUBLE || SPEC } {
         let domain = if DOUBLE { Domain::Float64 } else { Domain::Int32 };
-        let operands = [Operand::register(LEFT), Operand::register(RIGHT)];
         let step = compare::step_compare_relation_of(
-            &mut Concrete::from_hole(0), &mut frame, operands, relation, domain, true,
+            &mut Concrete::from_hole(0), &mut frame, operands(), relation, domain, true,
         );
         return branched(step, frame);
     }
     let domain = if frame.prove_ints() { Domain::Int32 } else { Domain::Float64 };
     compare_jump(frame, Comparison::Relation { relation, domain })
+}
+
+#[inline(always)]
+fn operands() -> [Operand; 2] {
+    [Operand::register(LEFT), Operand::register(RIGHT)]
 }
 
 /// `if (a & b)`: the staged bitwise test of the two operands' ToInt32 (`Comparison::Bitwise`).
@@ -48,25 +52,19 @@ pub(super) fn bit_test_row(frame: Places) -> Out {
 
 /// The interpreter's constant-bound equality, with one live operand.
 #[inline(always)]
-pub(super) fn nullish_row<const STRICT: bool, const NULL: bool, const NEGATED: bool>(frame: Places) -> Out {
-    compare_jump(
-        frame,
-        Comparison::Nullish {
-            expected: if NULL { crate::ValueType::Null } else { crate::ValueType::Undefined },
-            strict: STRICT,
-            negated: NEGATED,
-        },
-    )
+pub(super) fn nullish_row<const STRICT: bool, const NULL: bool, const NEGATED: bool>(mut frame: Places) -> Out {
+    let expected = if NULL { crate::ValueType::Null } else { crate::ValueType::Undefined };
+    let step = compare::step_compare_nullish_of::<STRICT, NEGATED, _, _>(
+        &mut Concrete::from_hole(0), &mut frame, operands(), expected, true,
+    );
+    branched(step, frame)
 }
 
-/// `a === true` (`EXPECTED`) or `a === false`: the identity of the tested word.
+/// The identity of the tested word.
 #[inline(always)]
-pub(super) fn boolean_row<const EXPECTED: bool>(frame: Places) -> Out {
-    compare_jump(
-        frame,
-        Comparison::Boolean {
-            expected: EXPECTED,
-            negated: false,
-        },
-    )
+pub(super) fn boolean_row<const EXPECTED: bool>(mut frame: Places) -> Out {
+    let step = compare::step_compare_boolean_of::<false, _, _>(
+        &mut Concrete::from_hole(0), &mut frame, operands(), EXPECTED, true,
+    );
+    branched(step, frame)
 }

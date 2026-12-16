@@ -62,7 +62,10 @@ fn nullish_value(kind: ValueType) -> Value {
 
 /// The nullish comparison `(expected, strict, negated)` of the tested operand, as a comparison jump that
 /// `negate`s its outcome sees it: the equal edge is the one the jump's taken edge names.
-#[cfg_attr(not(quench_unoptimized), inline(always))]
+// Stencils bind STRICT and NEGATED at the edge. Defer this four-way dispatch
+// so a dynamic Number relation can discard it before expanding its instances.
+#[cfg_attr(not(any(stencil_build, quench_unoptimized)), inline(always))]
+#[cfg_attr(stencil_build, inline)]
 pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
