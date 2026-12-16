@@ -42,13 +42,10 @@ impl Heap {
         }
         // SAFETY: a fresh anonymous mapping for the address stack, faulted as it grows.
         let mapped = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
+            span::anon(
                 DECOMMITTED_CAPACITY * std::mem::size_of::<usize>(),
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
+                libc::MAP_NORESERVE,
             )
         };
         if mapped == libc::MAP_FAILED {

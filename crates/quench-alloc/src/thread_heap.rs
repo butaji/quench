@@ -78,12 +78,9 @@ pub(crate) fn thread_heap_slow() -> *mut Heap {
     let heap = if adopted.is_null() {
         // SAFETY: an anonymous private mapping sized for one heap, owned from now on.
         let mapped = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
+            span::anon(
                 std::mem::size_of::<Heap>(),
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
                 0,
             )
         };
