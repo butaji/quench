@@ -7,7 +7,7 @@ use proc_macro2::{TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote};
 use syn::{Fields, Ident, ItemEnum, Variant};
 
-use crate::{screaming, snake};
+use super::{screaming, snake};
 
 /// Every identifier in `tokens`, nested groups included.
 fn idents(tokens: TokenStream, out: &mut Vec<Ident>) {

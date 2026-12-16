@@ -7,7 +7,7 @@ extern crate quench_runtime_intl;
 #[cfg(not(feature = "intl"))]
 mod intl_stubs;
 extern crate quench_runtime_engine;
-#[cfg(feature = "jit")]
+#[cfg(all(feature = "jit", not(quench_metadata)))]
 extern crate quench_stencils;
 
 /// The engine layer's public surface (`quench_runtime_engine::api`).

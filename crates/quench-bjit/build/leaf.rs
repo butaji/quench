@@ -24,7 +24,7 @@ impl Scope {
         let (file, scope) = match local.strip_prefix(STAGED) {
             Ok(file) if file.starts_with(ROW_BINDINGS) => (file, Self::Plain),
             Ok(file) => (file, Self::Staged),
-            Err(_) if crate::Family::numeric_leaf(path) => (local, Self::Numeric),
+            Err(_) if super::super::Family::numeric_leaf(path) => (local, Self::Numeric),
             Err(_) => (local, Self::Plain),
         };
         let normal = file

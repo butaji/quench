@@ -5,10 +5,6 @@ edition = "2024"
 license = "MIT"
 description = "BaseJIT stencil tables: every row compiled by rustc (quench-bjit/build.rs), apart from the runtime crates"
 
-# quench-bjit's build script: under this package it compiles every stencil row into the table, while the runtime
-# crates, which depend on quench-bjit alone, compile beside it.
-build = "../quench-bjit/build.rs"
-
 [lib]
 doctest = false
 
@@ -19,15 +15,25 @@ test-support = []
 [dependencies]
 quench-bjit = { path = "../quench-bjit" }
 
-[build-dependencies]
-quench-stencil-key = { path = "../quench-stencil-key" }
-rustc-hash = "2.1"
-# The runtime's operation_kinds expander runs once for all JS shards.
-proc-macro2 = "1"
-quote = "1"
-syn = { version = "2", features = ["full"] }
-iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+# qcheck checks the same generator as library code, so rustc only needs
+# dependency metadata. Native builds run it on the host.
+[target.'cfg(not(quench_metadata))'.build-dependencies]
+quench-stencil-key.workspace = true
+rustc-hash.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+iced-x86.workspace = true
+object.workspace = true
+
+[target.'cfg(quench_metadata)'.dependencies]
+quench-stencil-key.workspace = true
+rustc-hash.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+iced-x86.workspace = true
+object.workspace = true
 
 [lints]
 workspace = true
