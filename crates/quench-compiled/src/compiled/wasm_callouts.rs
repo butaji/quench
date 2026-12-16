@@ -69,6 +69,35 @@ pub(super) fn finish_callout(
     }
 }
 
+/// Writes the callout's result `result` to `out`, or finishes its error (`finish_callout`).
+///
+/// # Safety
+/// `context` is the live context of the callout's call, whose VM is suspended in it, and `out` is
+/// the result word the call gives.
+pub(super) unsafe fn write_result(
+    context: &mut CallContext,
+    out: *mut u64,
+    result: Result<u64, JsError>,
+) -> i64 {
+    match result {
+        Ok(bits) => {
+            // SAFETY: the caller passes the result word of its call.
+            unsafe { *out = bits };
+            0
+        }
+        Err(error) => finish_callout(context, Ok(Err(error))),
+    }
+}
+
+/// The VM of a callout's context. The compiled code that calls the callout suspends its VM in it.
+///
+/// # Safety
+/// `context` is the live context of the call that runs the callout.
+pub(super) unsafe fn vm_of<'a>(context: *const CallContext) -> &'a mut Vm {
+    // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
+    unsafe { &mut *(*context).head.vm.cast::<Vm>() }
+}
+
 /// Builds the validation error of a failed Wasm callout check, out of line.
 #[cold]
 #[inline(never)]

@@ -25,7 +25,7 @@
 //! The rules are the ones the interpreter runs (`staged::wasm_gc`, on `HeapStage`), so both tiers
 //! share the checks, their order and their traps.
 
-use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
+use super::{CallContext, JsError, ProgramId, Vm, write_result};
 use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
 use quench_runtime::staged::wasm_gc::{
     Aggregate, WasmGc, array_length, field_read, field_write, non_null,
@@ -214,12 +214,5 @@ pub unsafe extern "C" fn wasm_gc_callout(
     let result = GcCall::from_tag(request & REQUEST_TAG_MASK)
         .ok_or_else(|| JsError::validation("invalid Wasm GC callout".into()))
         .and_then(|call| run(vm, program, call, imm, a, b, c));
-    match result {
-        Ok(word) => {
-            // SAFETY: the row gives `out` a frame slot of its result, or a scratch word.
-            unsafe { *out = word };
-            0
-        }
-        Err(error) => finish_callout(context, Ok(Err(error))),
-    }
+    write_result(context, out, result)
 }
