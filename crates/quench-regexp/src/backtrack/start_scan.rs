@@ -16,7 +16,7 @@ impl Program {
         let mut at = from;
         loop {
             let found = at + find_byte(literal, bytes.get(at..)?)?;
-            let start = self.run_start_back(run, bytes, found, from);
+            let start = self.run_end::<true, _>(run, bytes, found, from);
             if start < found {
                 return (start <= last).then_some(start);
             }
