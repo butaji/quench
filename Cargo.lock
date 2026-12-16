@@ -2322,6 +2322,7 @@ dependencies = [
  "quench-edge",
  "quench-facts",
  "quench-stack",
+ "rustc-hash",
 ]
 
 [[package]]

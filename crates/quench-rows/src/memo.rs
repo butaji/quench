@@ -9,7 +9,7 @@
 //! (specialize on the interpreter), and a code memo whose build specializes on the emitting tier. Code readers are a
 //! fourth, keyed by (code, owner).
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::hash::Hash;
 
 use crate::admission::{Admission, Admitted, CodeBudget, Declined, admit};
@@ -79,8 +79,8 @@ impl<D: DepthLevel, R> Live<D, R> {
 impl<K, D: DepthLevel, R> Default for Memo<K, D, R> {
     fn default() -> Self {
         Self {
-            entries: HashMap::new(),
-            frames: HashMap::new(),
+            entries: HashMap::default(),
+            frames: HashMap::default(),
             installed: Installed::default(),
         }
     }

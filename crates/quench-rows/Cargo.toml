@@ -12,6 +12,7 @@ doctest = true
 quench-edge = { path = "../quench-edge" }
 quench-stack = { path = "../quench-stack" }
 quench-facts = { path = "../quench-facts" }
+rustc-hash = "2.1"
 
 [lints]
 workspace = true

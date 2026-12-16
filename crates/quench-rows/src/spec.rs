@@ -10,7 +10,7 @@
 //! `Id` and `Then` make specializers a category: `Then(Id, s) = s = Then(s, Id)` and `Then` is associative
 //! (`assert_arrow_laws`). A fixpoint is the fold of an endo-arrow (`fix`): apply it until its facts stop moving.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::hash::Hash;
 
 /// Code with the facts it is specialized on: one object of the specialization category.
@@ -157,7 +157,7 @@ pub struct Widening<K> {
 impl<K> Default for Widening<K> {
     fn default() -> Self {
         Self {
-            counts: HashMap::new(),
+            counts: HashMap::default(),
         }
     }
 }
