@@ -246,12 +246,17 @@ pub fn tokens(source: &[u8]) -> Vec<u8> {
     let (mut start, mut at) = (0, 0);
     while at < source.len() {
         let skip = match source[at] {
+            // A single interior space is already canonical. Keep it in the
+            // current run unless the following byte could start a comment.
+            b' ' if at > start && matches!(source.get(at + 1), Some(&next) if next > b' ' && next != b'/') => None,
             b'/' => comment(&source[at..]),
+            b'r' if !matches!(source.get(at + 1), Some(b'"' | b'#')) => None,
             b'"' | b'\'' | b'r' => {
                 at += literal(source, at).unwrap_or(1);
                 continue;
             }
-            byte => byte.is_ascii_whitespace().then_some(1),
+            byte if byte <= b' ' && byte.is_ascii_whitespace() => Some(1),
+            _ => None,
         };
         if let Some(width) = skip {
             append_run(&mut out, &source[start..at]);
