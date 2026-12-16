@@ -23,14 +23,14 @@ use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
 use quench_rows::{Dep, Dependencies, Stamp};
 
-/// Bits of an entry's index (`ShapeKeyIndex`): 4096 entries, mapped on the first record.
-const FIELD_STUB_BITS: u32 = 12;
+/// Entries of the table (`ShapeKeyIndex` places each pair among them): 4096, mapped on the first record.
+const FIELD_STUB_ENTRIES: usize = 1 << 12;
 
 /// The table (`Specializations::stubs`) and `residents`, which maps each recorded slot to the receiver shape its frame
 /// rests on, enrolled on that shape.
 #[derive(Default)]
 pub(super) struct FieldStubs {
-    table: ShapeMemo<Atom, FieldCache, FIELD_STUB_BITS, ShapeKeyIndex>,
+    table: ShapeMemo<Atom, FieldCache, FIELD_STUB_ENTRIES, ShapeKeyIndex>,
     residents: Memo<u32, Zero, ShapeId>,
 }
 
