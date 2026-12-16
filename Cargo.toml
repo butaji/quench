@@ -75,13 +75,29 @@ set_contains_or_insert = "warn"
 
 [workspace.dependencies]
 quench-stencil-key = { path = "crates/quench-stencil-key" }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
+cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
+cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
+cranelift-native = { version = "=0.137.1", default-features = false }
+cranelift-object = { version = "=0.137.1", default-features = false }
+libc = "0.2"
+memchr = "2"
 rustc-hash = "2.1"
 # The runtime's operation_kinds expander runs once for all JS shards.
 proc-macro2 = "1"
 quote = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = { version = "1.15.2", features = ["const_generics"] }
 syn = { version = "2", features = ["full"] }
 iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+# Mach-O, object writing and the other object formats are added by the members that link them.
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
+url = "2"
+wasmparser = "0.247"
+wast = "247"
 
 oxc_allocator = "=0.153.0"
 oxc_ast = "=0.153.0"

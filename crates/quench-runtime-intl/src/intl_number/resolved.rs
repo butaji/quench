@@ -10,18 +10,18 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let this = self.number_format_unwrap_receiver(p, this)?;
         self.with_call_roots([this], |vm| {
-            let Some(locale) = vm.hidden_string(this, NUMBER_FORMAT_LOCALE_SLOT) else {
+            let Some(locale) = vm.hidden_string(this, HiddenSlot::NumberFormatLocale) else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
-            let Some(style) = hidden_option::<NumberStyle>(vm, this, NUMBER_FORMAT_STYLE_SLOT)
+            let Some(style) = hidden_option::<NumberStyle>(vm, this, HiddenSlot::NumberFormatStyle)
             else {
                 return Err(vm.type_error(p, "incompatible NumberFormat receiver".into()));
             };
             let numbering_system = vm
-                .hidden_string(this, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT)
+                .hidden_string(this, HiddenSlot::NumberFormatNumberingSystem)
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| quench_intl::default_numbering_system(&locale).into());
-            let compact = hidden_option::<Notation>(vm, this, NUMBER_FORMAT_NOTATION_SLOT)
+            let compact = hidden_option::<Notation>(vm, this, HiddenSlot::NumberFormatNotation)
                 == Some(Notation::Compact);
             let mut rows = vec![
                 ("locale", OptionValue::Str(locale)),
@@ -43,11 +43,11 @@ impl Vm {
     ) -> Vec<(&'static str, OptionValue)> {
         if style == NumberStyle::Currency {
             let currency = self
-                .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
+                .hidden_string(this, HiddenSlot::NumberFormatCurrency)
                 .unwrap_or_default();
-            let display = hidden_option(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+            let display = hidden_option(self, this, HiddenSlot::NumberFormatCurrencyDisplay)
                 .unwrap_or(CurrencyDisplay::Symbol);
-            let sign = hidden_option(self, this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT)
+            let sign = hidden_option(self, this, HiddenSlot::NumberFormatCurrencySign)
                 .unwrap_or(CurrencySign::Standard);
             vec![
                 ("currency", OptionValue::Str(currency)),
@@ -56,9 +56,9 @@ impl Vm {
             ]
         } else if style == NumberStyle::Unit {
             let unit = self
-                .hidden_string(this, NUMBER_FORMAT_UNIT_SLOT)
+                .hidden_string(this, HiddenSlot::NumberFormatUnit)
                 .unwrap_or_default();
-            let display = hidden_option(self, this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT)
+            let display = hidden_option(self, this, HiddenSlot::NumberFormatUnitDisplay)
                 .unwrap_or(UnitDisplay::Short);
             vec![
                 ("unit", OptionValue::Str(unit)),
@@ -76,7 +76,7 @@ impl Vm {
         style: NumberStyle,
         compact: bool,
     ) -> Vec<(&'static str, OptionValue)> {
-        let number = |vm: &Self, slot: &str, fallback: f64| {
+        let number = |vm: &Self, slot: HiddenSlot, fallback: f64| {
             vm.hidden_value(this, slot)
                 .and_then(Value::as_number)
                 .unwrap_or(fallback)
@@ -89,15 +89,15 @@ impl Vm {
         let mut rows = vec![
             (
                 "minimumIntegerDigits",
-                OptionValue::Num(number(self, NUMBER_FORMAT_MIN_INTEGER_SLOT, 1.0)),
+                OptionValue::Num(number(self, HiddenSlot::NumberFormatMinInteger, 1.0)),
             ),
             (
                 "minimumFractionDigits",
-                OptionValue::Num(number(self, NUMBER_FORMAT_MIN_FRACTION_SLOT, 0.0)),
+                OptionValue::Num(number(self, HiddenSlot::NumberFormatMinFraction, 0.0)),
             ),
             (
                 "maximumFractionDigits",
-                OptionValue::Num(number(self, NUMBER_FORMAT_MAX_FRACTION_SLOT, fraction_default)),
+                OptionValue::Num(number(self, HiddenSlot::NumberFormatMaxFraction, fraction_default)),
             ),
         ];
         rows.extend(self.resolved_significant_rows(this, compact));
@@ -110,8 +110,8 @@ impl Vm {
         this: Value,
         compact: bool,
     ) -> Vec<(&'static str, OptionValue)> {
-        let min_significant = self.hidden_value(this, NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT);
-        let max_significant = self.hidden_value(this, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT);
+        let min_significant = self.hidden_value(this, HiddenSlot::NumberFormatMinSignificant);
+        let max_significant = self.hidden_value(this, HiddenSlot::NumberFormatMaxSignificant);
         let has_min = min_significant.is_some_and(|value| !value.is_undefined());
         let has_max = max_significant.is_some_and(|value| !value.is_undefined());
         if !(compact || has_min || has_max) {
@@ -153,14 +153,14 @@ impl Vm {
         compact: bool,
     ) -> Vec<(&'static str, OptionValue)> {
         let grouping = self
-            .hidden_value(this, NUMBER_FORMAT_GROUPING_SLOT)
+            .hidden_value(this, HiddenSlot::NumberFormatGrouping)
             .unwrap_or_else(|| self.allocate_string("auto".into()));
         let notation =
-            hidden_option(self, this, NUMBER_FORMAT_NOTATION_SLOT).unwrap_or(Notation::Standard);
+            hidden_option(self, this, HiddenSlot::NumberFormatNotation).unwrap_or(Notation::Standard);
         let mut rows = vec![("useGrouping", OptionValue::Val(grouping))];
         rows.push(("notation", OptionValue::Str(notation.name().into())));
         if compact {
-            let display = hidden_option(self, this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT)
+            let display = hidden_option(self, this, HiddenSlot::NumberFormatCompactDisplay)
                 .unwrap_or(CompactDisplay::Short);
             rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
         }
@@ -170,15 +170,15 @@ impl Vm {
     /// The sign and rounding fields.
     fn sign_and_rounding_rows(&mut self, this: Value) -> Vec<(&'static str, OptionValue)> {
         let sign_display =
-            hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT).unwrap_or(SignDisplay::Auto);
+            hidden_option(self, this, HiddenSlot::NumberFormatSignDisplay).unwrap_or(SignDisplay::Auto);
         let increment = self
-            .hidden_value(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
+            .hidden_value(this, HiddenSlot::NumberFormatRoundingIncrement)
             .unwrap_or_else(|| Value::number(1.0));
-        let mode = hidden_option(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
+        let mode = hidden_option(self, this, HiddenSlot::NumberFormatRoundingMode)
             .unwrap_or(RoundingMode::HalfExpand);
-        let priority = hidden_option(self, this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT)
+        let priority = hidden_option(self, this, HiddenSlot::NumberFormatRoundingPriority)
             .unwrap_or(RoundingPriority::Auto);
-        let trailing_zero = hidden_option(self, this, NUMBER_FORMAT_TRAILING_ZERO_SLOT)
+        let trailing_zero = hidden_option(self, this, HiddenSlot::NumberFormatTrailingZero)
             .unwrap_or(TrailingZeroDisplay::Auto);
         vec![
             ("signDisplay", OptionValue::Str(sign_display.name().into())),

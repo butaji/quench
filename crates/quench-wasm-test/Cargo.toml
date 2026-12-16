@@ -15,11 +15,11 @@ doctest = false
 quench-wasm = { path = "../quench-wasm" }
 quench-runtime = { path = "../quench-runtime" }
 quench-layers = { path = "../quench-layers" }
-wasmparser = "0.247"
-wast = "247"
+wasmparser = { workspace = true }
+wast = { workspace = true }
 quench-stack = { path = "../quench-stack" }
 quench-harness = { path = "../quench-harness" }
-serde_json = "1"
+serde_json = { workspace = true }
 sha2 = "0.10"
 
 [lints]

@@ -1,4 +1,5 @@
 use super::*;
+use super::trace_walk::VisitParts;
 use crate::vm::activation::GeneratorRecord;
 
 /// What a cell's child walk writes to: the work list, the object walk of a cell's object, and the
@@ -32,16 +33,21 @@ impl<F: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>), 
     }
 
     fn object(&mut self, object: &Object) {
+        let mut parts = VisitParts {
+            work: &mut *self.work,
+            object_roots: &mut *self.object_roots,
+            trace_kind: self.trace_kind,
+            last_proto: &mut *self.last_proto,
+            shape_roots: None,
+        };
         Heap::object_children(
             self.owner,
             object,
             self.properties,
             self.extras,
             self.elements,
-            self.work,
-            self.object_roots,
-            self.trace_kind,
-            self.last_proto,
+            &mut parts,
+            |_, _| false,
         );
     }
 

@@ -258,8 +258,7 @@ fn functions(
 /// The `fs` module.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
-    let promises = promises_module(c)?;
-    let mut other = |c: &mut Context<'_>, name: &str| module_member(c, module, promises, name);
+    let mut other = |c: &mut Context<'_>, name: &str| module_member(c, module, name);
     functions(c, module, MODULE_MEMBERS, &mut other)?;
     for (name, op) in [("realpathSync", Sy), ("realpath", Cb)] {
         let function = get(c, module, name)?;
@@ -267,7 +266,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         put(c, function, "native", native)?;
     }
     let promisify_arguments =
-        crate::modules::util_inspect_shared_vm::primordial(c, "promisifyArgs")?;
+        crate::modules::util_module_shared_vm::primordials::promisify_args_symbol(c)?;
     for (name, values) in PROMISIFY_ARGUMENTS {
         let function = get(c, module, name)?;
         let names = values.map(|value| c.string_rooted(value));
@@ -276,7 +275,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     }
     let exists = get(c, module, "exists")?;
     let promisified = api::function(c, Op::Exists, Pr, "exists", 1)?;
-    let custom = crate::modules::util_inspect_shared_vm::primordial(c, "promisifyCustom")?;
+    let custom = crate::modules::util_module_shared_vm::primordials::promisify_custom_symbol(c)?;
     define_data(c, exists, &[(Key::Rooted(custom), promisified)], Attrs::of(&[]))?;
     Ok(module)
 }
@@ -285,7 +284,6 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 fn module_member(
     c: &mut Context<'_>,
     module: RootId,
-    promises: RootId,
     name: &str,
 ) -> Result<(), RootedError> {
     if let Some(&(_, value)) = ACCESS_CONSTANTS
@@ -300,7 +298,7 @@ fn module_member(
     }
     match name {
         "constants" => define_constants_member(c, module, name),
-        "promises" => define_promises_member(c, module, name, promises),
+        "promises" => define_promises_member(c, module, name),
         _ => {
             let value = builtin_member(c, name)?;
             let key = c.string_rooted(name);
@@ -326,13 +324,8 @@ fn define_promises_member(
     c: &mut Context<'_>,
     module: RootId,
     name: &str,
-    promises: RootId,
 ) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(
-        operation!("fsPromisesGet"),
-        "get promises",
-        promises,
-    )?;
+    let getter = c.host_function_named(operation!("fsPromisesGet"), "get promises")?;
     classes::accessor(c, module, name, getter, None)
 }
 
@@ -415,10 +408,14 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
     Ok(promises)
 }
 
-/// `get promises()`.
+/// `get promises()`: the promise API, built on its first read (`fs/promises` reads it too), not
+/// with `fs`, which most programs require for its synchronous and callback functions.
 pub(crate) fn promises_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    c.host_function_data()
+    crate::modules::js::memo(c, PROMISES_CACHE, promises_module)
 }
+
+/// The builtin cache key of the `fs.promises` object.
+const PROMISES_CACHE: &str = "fs:promises";
 
 /// The stream class an accessor's data names, made on first use.
 fn stream_class(c: &mut Context<'_>, index: usize) -> Outcome {

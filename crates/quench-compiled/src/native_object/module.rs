@@ -54,21 +54,9 @@ impl NativeJsModule {
     }
 }
 
-/// Lowers every function of `program` as one AOT image for the default target.
-pub fn lower_native_js_module(
-    program: &ResidualProgram,
-    namespace: &str,
-) -> Result<NativeJsModule, String> {
-    lower_native_js_module_for(
-        program,
-        namespace,
-        &quench_runtime::vm::native_code::NativeTarget::default(),
-    )
-}
-
 /// Lowers every function of `program` as one AOT image for `target` and emits it as a module
 /// whose symbols the system linker resolves (`aot_image::object`).
-pub fn lower_native_js_module_for(
+pub fn lower_native_js_module(
     program: &ResidualProgram,
     namespace: &str,
     target: &quench_runtime::vm::native_code::NativeTarget,

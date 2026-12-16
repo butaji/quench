@@ -12,20 +12,20 @@ impl Vm {
         numbering_system: &str,
         options: &NumberFormatOptions,
     ) -> Result<(), JsError> {
-        self.set_hidden_string(formatter, NUMBER_FORMAT_LOCALE_SLOT, locale)?;
-        self.set_hidden_string(formatter, NUMBER_FORMAT_STYLE_SLOT, options.style.name())?;
+        self.set_hidden_string(formatter, HiddenSlot::NumberFormatLocale, locale)?;
+        self.set_hidden_string(formatter, HiddenSlot::NumberFormatStyle, options.style.name())?;
         let currency = options.currency.as_deref().unwrap_or("");
-        self.set_hidden_string(formatter, NUMBER_FORMAT_CURRENCY_SLOT, currency)?;
+        self.set_hidden_string(formatter, HiddenSlot::NumberFormatCurrency, currency)?;
         self.set_hidden_string(
             formatter,
-            NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT,
+            HiddenSlot::NumberFormatNumberingSystem,
             numbering_system,
         )?;
         let unit = options.unit.as_deref().unwrap_or("");
-        self.set_hidden_string(formatter, NUMBER_FORMAT_UNIT_SLOT, unit)?;
+        self.set_hidden_string(formatter, HiddenSlot::NumberFormatUnit, unit)?;
         self.set_hidden_string(
             formatter,
-            NUMBER_FORMAT_UNIT_DISPLAY_SLOT,
+            HiddenSlot::NumberFormatUnitDisplay,
             options.unit_display.name(),
         )?;
         Ok(())
@@ -39,12 +39,12 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_hidden_string(
             formatter,
-            NUMBER_FORMAT_SIGN_DISPLAY_SLOT,
+            HiddenSlot::NumberFormatSignDisplay,
             options.sign_display.name(),
         )?;
         self.set_hidden_string(
             formatter,
-            NUMBER_FORMAT_ROUNDING_MODE_SLOT,
+            HiddenSlot::NumberFormatRoundingMode,
             options.rounding_mode.name(),
         )?;
         self.store_option_name_slots(formatter, options)
@@ -58,28 +58,28 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (slot, value) in [
             (
-                NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatCurrencyDisplay,
                 options.currency_display.name(),
             ),
             (
-                NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
+                HiddenSlot::NumberFormatCurrencySign,
                 options.currency_sign.name(),
             ),
-            (NUMBER_FORMAT_NOTATION_SLOT, options.notation.name()),
+            (HiddenSlot::NumberFormatNotation, options.notation.name()),
             (
-                NUMBER_FORMAT_COMPACT_DISPLAY_SLOT,
+                HiddenSlot::NumberFormatCompactDisplay,
                 options.compact_display.name(),
             ),
             (
-                NUMBER_FORMAT_GROUPING_MODE_SLOT,
+                HiddenSlot::NumberFormatGroupingMode,
                 options.grouping_mode.as_str(),
             ),
             (
-                NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT,
+                HiddenSlot::NumberFormatRoundingPriority,
                 options.rounding_priority.name(),
             ),
             (
-                NUMBER_FORMAT_TRAILING_ZERO_SLOT,
+                HiddenSlot::NumberFormatTrailingZero,
                 options.trailing_zero_display.name(),
             ),
         ] {
@@ -95,14 +95,14 @@ impl Vm {
         options: &NumberFormatOptions,
     ) -> Result<(), JsError> {
         let minimum_fraction = Value::number(options.minimum_fraction_digits as f64);
-        self.set_hidden_value(formatter, NUMBER_FORMAT_MIN_FRACTION_SLOT, minimum_fraction)?;
+        self.set_hidden_value(formatter, HiddenSlot::NumberFormatMinFraction, minimum_fraction)?;
         let grouping_value = options.grouping_boolean.map_or_else(
             || self.allocate_string(options.grouping_mode.clone().into()),
             |enabled| if enabled { Value::TRUE } else { Value::FALSE },
         );
-        self.set_hidden_value(formatter, NUMBER_FORMAT_GROUPING_SLOT, grouping_value)?;
+        self.set_hidden_value(formatter, HiddenSlot::NumberFormatGrouping, grouping_value)?;
         let minimum_integer = Value::number(options.minimum_integer_digits as f64);
-        self.set_hidden_value(formatter, NUMBER_FORMAT_MIN_INTEGER_SLOT, minimum_integer)?;
+        self.set_hidden_value(formatter, HiddenSlot::NumberFormatMinInteger, minimum_integer)?;
         self.store_significant_slots(formatter, options)
     }
 
@@ -117,7 +117,7 @@ impl Vm {
             .map_or(Value::UNDEFINED, |digits| Value::number(digits as f64));
         self.set_hidden_value(
             formatter,
-            NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT,
+            HiddenSlot::NumberFormatMaxSignificant,
             maximum_significant,
         )?;
         let minimum_significant = options
@@ -125,15 +125,15 @@ impl Vm {
             .map_or(Value::UNDEFINED, |digits| Value::number(digits as f64));
         self.set_hidden_value(
             formatter,
-            NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT,
+            HiddenSlot::NumberFormatMinSignificant,
             minimum_significant,
         )?;
         let increment = Value::number(options.rounding_increment as f64);
-        self.set_hidden_value(formatter, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT, increment)?;
+        self.set_hidden_value(formatter, HiddenSlot::NumberFormatRoundingIncrement, increment)?;
         let maximum_fraction = options
             .maximum_fraction_digits
             .map_or(Value::UNDEFINED, |digits| Value::number(digits as f64));
-        self.set_hidden_value(formatter, NUMBER_FORMAT_MAX_FRACTION_SLOT, maximum_fraction)?;
+        self.set_hidden_value(formatter, HiddenSlot::NumberFormatMaxFraction, maximum_fraction)?;
         Ok(())
     }
 }

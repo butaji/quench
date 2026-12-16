@@ -38,8 +38,8 @@ impl Vm {
             self.plain_date_integer(p, reference_value)? as u32
         };
         self.validate_plain_year_month_range(p, year, month, reference)?;
-        let prototype =
-            self.constructor_prototype(p, new_target, self.proto.temporal_plain_year_month)?;
+        let fallback = self.temporal_prototype(p, TemporalPrototype::PlainYearMonth)?;
+        let prototype = self.constructor_prototype(p, new_target, fallback)?;
         Ok(self.allocate_cell(Cell::TemporalPlainYearMonth {
             object: Box::new(Self::empty_object(prototype)),
             year,

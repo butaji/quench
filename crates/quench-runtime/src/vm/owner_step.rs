@@ -214,7 +214,7 @@ impl Vm {
         pc: usize,
     ) -> Result<(), JsError> {
         let function = self.owner_view(owner).function();
-        self.staged_load_name(
+        self.staged_row_step(
             p,
             super::call_out::CallSite {
                 owner,

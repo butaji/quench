@@ -11,6 +11,8 @@ macro_rules! slots {
         const DESCRIPTIONS: [&str; [$($description),+].len()] = [$($description),+];
         /// Each slot's description in brackets: the name of the method the slot keys.
         const BRACKETED: [&str; [$($description),+].len()] = [$(concat!("[", $description, "]")),+];
+        /// Each slot's builtin-cache key, in declaration order.
+        const CACHE_KEYS: [&str; [$($description),+].len()] = [$(concat!("\0readline:", $description)),+];
     };
 }
 
@@ -70,7 +72,7 @@ impl Slot {
         BRACKETED[self as usize]
     }
 
-    pub(super) fn cache_key(self) -> String {
-        format!("\0readline:{}", self.description())
+    pub(super) fn cache_key(self) -> &'static str {
+        CACHE_KEYS[self as usize]
     }
 }

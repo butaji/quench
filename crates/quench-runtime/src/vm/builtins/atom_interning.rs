@@ -9,6 +9,7 @@ impl Vm {
     pub(in crate::vm) fn reset_atom_index(&mut self, base: &AtomTable, extra: usize) {
         let capacity = base.len() + extra;
         self.atom.sequence = Rc::new(AtomSequence::new(base.clone()));
+        self.native.forget_hidden_atoms();
         if self.atoms.capacity() < capacity {
             self.atoms = hashbrown::HashTable::with_capacity(capacity);
         } else {

@@ -338,15 +338,6 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
         None
     }
 
-    fn prove_number(
-        &mut self,
-        _stage: &mut Concrete<Arenas>,
-        _register: Register,
-        _miss: (),
-    ) -> Option<quench_edge::Value<quench_edge::Number>> {
-        None
-    }
-
     fn general_operators(&self) -> bool {
         true
     }

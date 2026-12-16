@@ -35,6 +35,12 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
         marked_in(self.blocks, id)
     }
 
+    /// Brings in record `id` for the visit that follows (`crate::prefetch::read`).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(in crate::heap) fn prefetch_record(&self, id: RecordId) {
+        crate::prefetch::read(self.records.wrapping_add(id as usize));
+    }
+
     /// Whether record `id` is occupied.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(in crate::heap) fn occupied(&self, id: RecordId) -> bool {

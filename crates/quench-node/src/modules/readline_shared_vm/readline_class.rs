@@ -39,8 +39,10 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
     Ok(c.undefined())
 }
 
+/// The private symbol of a slot. Slot names begin with `#`, which no builtin's cache key does,
+/// so the name is its own cache key.
 fn private_key(c: &mut Context<'_>, name: &'static str) -> Outcome {
-    memo(c, &format!("\0readline:{name}"), |c| Ok(c.private_symbol_rooted(Some(name))))
+    memo(c, name, |c| Ok(c.private_symbol_rooted(Some(name))))
 }
 
 fn put_slot_named(

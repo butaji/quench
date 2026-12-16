@@ -103,10 +103,86 @@ const DURATION_DAYS_PER_WEEK: i128 = 7;
 pub(crate) mod now;
 use now::TemporalNowVm;
 
+/// Installs one lazy Temporal group: the constructors it defines on the namespace.
+type TemporalGroupInstall = fn(&mut Vm, &ResidualProgram, Value) -> Result<(), JsError>;
+
+/// The Temporal namespace's lazy groups in key order, each with the names it defines. `Now` is
+/// defined eagerly between the first and second groups.
+const TEMPORAL_GROUPS: [(&[&str], TemporalGroupInstall); 7] = [
+    (&["Duration"], |vm, p, temporal| {
+        vm.install_temporal_duration(p, temporal)
+    }),
+    (&["PlainTime"], |vm, p, temporal| {
+        vm.install_temporal_plain_time(p, temporal)
+    }),
+    (&["PlainDate"], |vm, p, temporal| {
+        vm.install_temporal_plain_date(p, temporal)
+    }),
+    (&["PlainMonthDay", "PlainYearMonth"], |vm, p, temporal| {
+        vm.install_temporal_calendar_projections(p, temporal)
+    }),
+    (&["PlainDateTime"], |vm, p, temporal| {
+        vm.install_temporal_plain_date_time(p, temporal)
+    }),
+    (&["Instant"], |vm, p, temporal| {
+        vm.install_temporal_instant(p, temporal)
+    }),
+    (&["ZonedDateTime"], |vm, p, temporal| {
+        vm.install_temporal_zoned_date_time(p, temporal)
+    }),
+];
+
+/// The Temporal prototypes natives build objects from. Each is set by its group's installer.
+#[derive(Clone, Copy)]
+pub(crate) enum TemporalPrototype {
+    PlainDate,
+    PlainTime,
+    PlainMonthDay,
+    PlainYearMonth,
+}
+
+/// The `TEMPORAL_GROUPS` entry that defines each `TemporalPrototype`, in declaration order.
+const TEMPORAL_PROTOTYPE_GROUPS: [usize; 4] = [2, 1, 3, 3];
+
 #[quench_macros::ext(TemporalVm)]
 impl Vm {
+    /// The layer's `Temporal` initializer. The namespace's own initializer (no environment) builds
+    /// the namespace and binds it; a group's initializer installs that group alone.
     pub(super) fn install_temporal(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+        let Some(env) = self.active_native_env() else {
+            let temporal = self.build_temporal_namespace(p)?;
+            let global = self.realm.globals;
+            return self.set_builtin_value_named(global, "Temporal", temporal);
+        };
+        let (temporal, index) = self.namespace_group_of_env(p, env)?;
+        let (_, install) = TEMPORAL_GROUPS[index];
+        install(self, p, temporal)
+    }
+
+    /// The Temporal namespace with one lazy group per constructor group and `Now`, not bound to
+    /// `Temporal` on the global.
+    fn build_temporal_namespace(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
         let temporal = self.object();
+        self.define_namespace_group(
+            p,
+            temporal,
+            Native::TemporalInitialize,
+            0,
+            TEMPORAL_GROUPS[0].0,
+        )?;
+        self.install_builtin_to_string_tag(temporal, "Temporal")?;
+        self.install_temporal_now(p, temporal)?;
+        for (index, (names, _)) in TEMPORAL_GROUPS.into_iter().enumerate().skip(1) {
+            self.define_namespace_group(p, temporal, Native::TemporalInitialize, index, names)?;
+        }
+        Ok(temporal)
+    }
+
+    fn install_temporal_duration(
+        &mut self,
+        p: &ResidualProgram,
+        temporal: Value,
+    ) -> Result<(), JsError> {
         let duration =
             self.native_in(Native::TemporalDuration, temporal, Some(self.realm.globals));
         self.set_builtin_function_name(duration, "Duration")?;
@@ -123,16 +199,40 @@ impl Vm {
         }
         self.install_duration_getters(prototype)?;
         self.install_duration_methods(p, prototype)?;
-        self.set_builtin_value_named(temporal, "Duration", duration)?;
-        self.install_builtin_to_string_tag(temporal, "Temporal")?;
-        self.install_temporal_now(p, temporal)?;
-        self.install_temporal_plain_time(p, temporal)?;
-        self.install_temporal_plain_date(p, temporal)?;
-        self.install_temporal_calendar_projections(p, temporal)?;
-        self.install_temporal_plain_date_time(p, temporal)?;
-        self.install_temporal_instant(p, temporal)?;
-        self.install_temporal_zoned_date_time(p, temporal)?;
-        self.set_builtin_value_named(self.realm.globals, "Temporal", temporal)
+        self.set_builtin_value_named(temporal, "Duration", duration)
+    }
+
+    /// The current value of `kind`'s prototype, `NULL` while its group is not built.
+    pub(crate) fn temporal_prototype_slot(&self, kind: TemporalPrototype) -> Value {
+        match kind {
+            TemporalPrototype::PlainDate => self.proto.temporal_plain_date,
+            TemporalPrototype::PlainTime => self.proto.temporal_plain_time,
+            TemporalPrototype::PlainMonthDay => self.proto.temporal_plain_month_day,
+            TemporalPrototype::PlainYearMonth => self.proto.temporal_plain_year_month,
+        }
+    }
+
+    /// `kind`'s prototype, its group built first when it is not built yet.
+    pub(crate) fn temporal_prototype(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TemporalPrototype,
+    ) -> Result<Value, JsError> {
+        let group = TEMPORAL_PROTOTYPE_GROUPS[kind as usize];
+        self.materialize_namespace_member(
+            p,
+            "Temporal",
+            TEMPORAL_GROUPS[group].0[0],
+            |vm| !vm.temporal_prototype_slot(kind).is_null(),
+            |vm| vm.build_temporal_namespace(p),
+        )?;
+        Ok(self.temporal_prototype_slot(kind))
+    }
+
+    /// Whether `proto` is `kind`'s prototype. An unbuilt prototype matches no object.
+    pub(crate) fn is_temporal_prototype(&self, proto: Value, kind: TemporalPrototype) -> bool {
+        let slot = self.temporal_prototype_slot(kind);
+        !slot.is_null() && proto == slot
     }
 
     /// Installs `name` on `prototype` as an accessor property whose getter is `native`, named

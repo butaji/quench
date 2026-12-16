@@ -450,3 +450,34 @@ impl<W, P> Operation<W, P> {
         record
     }
 }
+
+impl Operation<u64, ()> {
+    /// The staged operation `instruction` denotes for a VM row or a call-out: `decode`, with the decoders
+    /// `decode` leaves to the tier routed here too. A name read decodes under the frame's proof (`()`), and
+    /// a lane's own row (`decode_lane`) decodes as it is.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn decode_routed(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
+        match instruction.op().staged()? {
+            Decoder::Proved => Self::decode_load_name(instruction, ()),
+            Decoder::Lane => Self::decode_lane(instruction),
+            _ => Self::decode(instruction, context),
+        }
+    }
+
+    /// `decode_routed` with the result flags it completes its frame by (`completion_split`). A record whose
+    /// layout allows no flags, or that carries none, decodes as it is.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub fn decode_routed_completed(
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+    ) -> Option<(Self, crate::bytecode::RowCompletion)> {
+        if instruction.result_flags() == 0
+            || instruction.op().result_layout().allowed_flags() == 0
+        {
+            return Self::decode_routed(instruction, context)
+                .map(|operation| (operation, crate::bytecode::RowCompletion::Continue));
+        }
+        let (plain, completion) = Self::completion_split(instruction)?;
+        Some((Self::decode_routed(plain, context)?, completion))
+    }
+}
