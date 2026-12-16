@@ -1764,3 +1764,64 @@ fn first_write_requires_a_visit_and_the_initial_key() {
         }
     }
 }
+
+#[test]
+fn vector_bound_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 7), ("'run','alt'", 9, 7)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_bound_write", js, lua, wasm, &cases);
+        // A zero bound reads the untouched byte even on a reused instance.
+        check_wasm(cap, wasm, "reduce", &[([0], 0), ([9], 7), ([0], 0)]);
+    });
+}
+
+#[test]
+fn bound_write_projection_requires_matching_key_bound_and_visit() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_bound_write.lua");
+    for (from, to, expected) in [
+        ("] = 7", "] = 13", Some(13)),
+        ("n > 0", "n >= 0", None),
+        ("storage[n]", "storage[2]", None),
+        ("last_idx + 1", "last_idx + 2", None),
+        ("i = 1", "i = 2", None),
+        ("last_idx = 1", "last_idx = 2", None),
+        ("storage[n]", "storage[n + 1]", None),
+    ] {
+        for is_js in [true, false] {
+            let source = if is_js { js } else { lua };
+            let changed = if is_js && from == "last_idx = 1" {
+                source.replace("last_idx: 1", "last_idx: 2")
+            } else {
+                source.replace(from, to)
+            };
+            assert_ne!(source, changed, "{from}");
+            let source = changed;
+            let (program, mut stage) = if is_js {
+                let mut stage = Abstract::default();
+                stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+                (Engine::specialize_module(&source, "bound.mjs").unwrap(), stage)
+            } else {
+                let host = LuaHost::new("bound.lua", Vec::new());
+                (compiler::compile_chunk(source.as_bytes(), "bound.lua").unwrap(), Abstract::bare_host(&host, "_G"))
+            };
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let read = program.function(0).instructions().enumerate()
+                .filter(|(_, op)| op.op() == Op::GetIndex).last().unwrap().0;
+            let effect = solved[0].as_ref().unwrap().before[read].as_ref().and_then(|r| r.effect);
+            let value = match effect { Some(Effect::Constant(x)) => x.as_int(), _ => None };
+            assert_eq!(value, expected, "{to} {effect:?}");
+        }
+    }
+}

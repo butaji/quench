@@ -358,7 +358,9 @@ impl super::super::Flow<'_> {
     pub(in crate::staged::abstract_flow) fn counted_element(&mut self, pc: usize) -> Option<(Slot, crate::Value)> {
         use crate::bytecode::Op;
         use crate::staged::{Invocation, abstract_frame::Effect};
-        let load = pc.checked_sub(2)?;
+        let previous = pc.checked_sub(1)?;
+        let load = if self.code[previous].op() == Op::LoadConst { previous.checked_sub(1)? } else { previous };
+        if self.code[load].op() != Op::GetField { return None }
         let exit = self.blocks.ranges[self.blocks.block_of[load]].start.checked_sub(1)?;
         if self.blocks.block_of[load] != self.blocks.block_of[pc]
             || self.code[exit].op() != Op::JumpBinaryFalse
@@ -368,7 +370,9 @@ impl super::super::Flow<'_> {
             let head = step.target as usize;
             let prep = head.checked_sub(COUNTED_ROWS)?;
             let before = self.before.get(prep)?.as_ref()?;
-            let start = before.slots[step.window.counter().index()].ty.int_range()?.max;
+            let range = before.slots[step.window.counter().index()].ty.int_range()?;
+            if range.min != range.max { return None }
+            let start = range.max;
             let begin = prep.checked_sub(2)?;
             let copy = *self.code.get(begin)?;
             if copy.op() != Op::Move || copy.register_a() != step.window.limit() { return None }
@@ -406,6 +410,6 @@ impl super::super::Flow<'_> {
                 || !matches!(op.op(), Op::JumpBinaryFalse | Op::LoadName | Op::LoadEnvLocal | Op::GetField))
         { return None }
         let (_, _, calls) = self.program.as_ref()?;
-        calls.first_element(self.stage.get_mut(), id, origin, receiver, &self.code[load..=pc], &self.before[load..=pc])
+        calls.covered_element(self.stage.get_mut(), id, origin, receiver, (bound, start), &self.code[load..=pc], &self.before[load..=pc])
     }
 }

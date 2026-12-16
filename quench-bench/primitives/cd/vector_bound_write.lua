@@ -1,0 +1,22 @@
+local Vector = {first_idx = 79}
+function Vector:advance()
+    self.storage[self.last_idx] = 7
+    self.last_idx = self.last_idx + 1
+end
+function Vector:size()
+    return self.last_idx - self.first_idx
+end
+function Vector.new()
+    local obj = {
+        storage = {n=18000},
+        first_idx = 1,
+        last_idx = 1
+    }
+    return setmetatable(obj, {__index = Vector})
+end
+local n = arg[2] and 9 or (arg[1] and 18000 or 0)
+local v = Vector.new()
+for i = 1, n do
+    v:advance()
+end
+if n > 0 then print(v.storage[n]) else print(0) end

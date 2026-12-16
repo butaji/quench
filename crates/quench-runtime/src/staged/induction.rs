@@ -202,3 +202,19 @@ impl RelationalAdd {
         Some(prefix.count())
     }
 }
+
+/// Address of the last write relative to the inclusive loop limit.
+/// A nonempty unit-stride run starting at key K when the first limit
+/// admitting a visit is L ends at key K + (limit - L).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct UnitWrites(());
+
+impl UnitWrites {
+    pub(crate) fn prove(stride: i32) -> Option<Self> {
+        (stride == 1).then_some(Self(()))
+    }
+
+    pub(crate) fn last_offset(self, first_key: i64, first_limit: i64) -> Option<i64> {
+        first_key.checked_sub(first_limit)
+    }
+}

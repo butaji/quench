@@ -3,6 +3,7 @@
 use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Slot, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
 use super::leaf::Definition;
+use crate::staged::induction::UnitWrites;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Element {
@@ -224,14 +225,16 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
             let row = body.before[pc].as_ref().unwrap();
             let Some(child) = views::single(stage, row.slots[read.register_b().index()]) else { continue };
             solution.readers.retire_read(child, ELEMENTS, (index, pc));
-            let load = pc - 2;
+            let load = if source.code[pc - 1].op() == Op::LoadConst {
+                if source.code[pc - 1].defined_register() == Some(read.register_b()) { continue }
+                pc - 2
+            } else { pc - 1 };
             let Some(Effect::Field { base, atom, access: Access::Read(dst, _) }) =
                 body.before[load].as_ref().and_then(|r| r.effect) else { continue };
             let Some(parent) = views::single(stage, base) else { continue };
             if dst == read.register_b() && source.code[load].op() == Op::GetField
                 && Store::own_literal(stage, parent, atom).is_some()
-                && source.code[pc - 1].op() == Op::LoadConst && source.code[pc - 1].defined_register() != Some(dst)
-                && !body.leaders.contains(pc - 1) && !body.leaders.contains(pc)
+                && !(load + 1..=pc).any(|at| body.leaders.contains(at))
                 && source.dead_at(program, body.source, pc + 1, dst)
             {
                 body.before[load].as_mut().unwrap().effect = Some(Effect::Virtual);
@@ -339,9 +342,37 @@ pub(super) struct FirstWrite {
     key: Atom,
     child: Site,
     value: Slot,
+    run: Option<UnitWrites>,
 }
 
 impl FirstWrite {
+    // Only a single additive update of the same receiver field can
+    // extend an initial write to a contiguous prefix.
+    fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<UnitWrites> {
+        use crate::staged::{NumberOperation, Operation};
+        use crate::vm::operations::CheckedInt32Stage;
+        let (program, local) = set.function(body.source);
+        let f = program.function(local as usize);
+        if !(8..=9).contains(&body.before.len()) { return None }
+        let [read, arithmetic, write] = [4, 5, 6].map(|pc| f.instruction_at(pc));
+        if read.op() != Op::GetField || (body.before.len() == 9 && f.instruction_at(7).op() != Op::LoadConst)
+            || !matches!(write.op(), Op::SetField | Op::SetThisFieldStrict) { return None }
+        let crate::bytecode::FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
+        match (base, write.op()) {
+            (crate::bytecode::FieldBase::THIS, Op::SetThisFieldStrict) => {}
+            (_, Op::SetField) if base.register_index()?.index() == 0 && write.register_b().index() == 0 => {}
+            _ => return None,
+        }
+        let Operation::Number(NumberOperation::Arithmetic(add)) =
+            Operation::<u64, ()>::decode_generic(arithmetic)? else { return None };
+        if !add.operation.is_additive() || add.left.register_index()? != read.register_a()
+            || write.register_a() != add.destination { return None }
+        let rhs = set.context(body.source).constant(usize::from(add.right.constant_index()?))?.immediate()?.as_int()?;
+        let input = body.before[5].as_ref()?.slots[read.register_a().index()].ty.int_range()?;
+        if !input.fits_int32() || input.max >= i64::from(i32::MAX) { return None }
+        UnitWrites::prove(add.operation.apply(&mut CheckedInt32Stage, 0, rhs)?)
+    }
+
     pub(super) fn prove(stage: &Abstract, set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved) -> Option<Self> {
         use crate::bytecode::{FieldBase, FieldLookup};
         use super::Stored;
@@ -367,7 +398,8 @@ impl FirstWrite {
             if body.leaders.contains(pc) { return None }
             match (ins.op(), row.effect) {
                 (Op::Return, _) if pc + 1 == body.before.len() =>
-                    return Some(Self { parent: path.parent, field: path.atom, key, child: path.child, value }),
+                    return Some(Self { parent: path.parent, field: path.atom, key, child: path.child, value,
+                        run: Self::progression(set, body) }),
                 (Op::Binary | Op::LoadConst, None) => {}
                 (Op::GetField | Op::SetField | Op::SetThisFieldStrict, Some(Effect::Field { base, atom, .. }))
                     if atom == key && views::single(stage, base)? == path.parent => {}
@@ -379,8 +411,8 @@ impl FirstWrite {
 }
 
 impl super::Calls {
-    pub(in crate::staged) fn first_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
-        receiver: Register, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, crate::Value)> {
+    pub(in crate::staged) fn covered_element(&self, stage: &mut Abstract, id: u32, origin: super::Stored,
+        receiver: Register, limit: (Register, i64), code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Slot, crate::Value)> {
         let super::Stored::CountedReceiver { producer, site, .. } = origin else { return None };
         let fact = self.updates[id as usize].first.as_ref()?;
         if fact.parent != site || stage.escaped() { return None }
@@ -388,14 +420,20 @@ impl super::Calls {
         let initial = self.fresh[producer as usize].as_ref()?;
         if views::single(stage, initial.field(stage, site, fact.field)?)? != fact.child { return None }
         let seed = super::super::fresh::exact_int(initial.field(stage, site, fact.key)?)?;
-        let &[load, key, read] = code else { return None };
+        let load = *code.first()?;
+        let read = *code.last()?;
         let (atom, child) = Store::receiver_read(stage, load, rows[0].as_ref()?, receiver, site)?;
-        if atom != fact.field || key.op() != Op::LoadConst || key.defined_register()? == child
-            || read.register_b() != child || read.operand_c().register_index()? != key.defined_register()? { return None }
-        let row = rows[2].as_ref()?;
+        if atom != fact.field || read.register_b() != child { return None }
+        let row = rows.last()?.as_ref()?;
         let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-        if views::single(stage, base)? != fact.child
-            || super::super::fresh::exact_int(row.slots[key.register_a().index()])? != seed { return None }
+        if views::single(stage, base)? != fact.child { return None }
+        let key = read.operand_c().register_index()?;
+        match code {
+            [_, literal, _] if literal.op() == Op::LoadConst && literal.defined_register()? == key
+                && key != child && super::super::fresh::exact_int(row.slots[key.index()])? == seed => {}
+            [_, _] if key == limit.0 && fact.run?.last_offset(i64::from(seed.as_int()?), limit.1)? == 0 => {}
+            _ => return None,
+        }
         Some((fact.value, super::super::fresh::exact_int(fact.value)?))
     }
 }
