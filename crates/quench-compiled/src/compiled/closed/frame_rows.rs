@@ -17,7 +17,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
             Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
-            Rep::Word | Rep::Static | Rep::Optional | Rep::MaybeNumber | Rep::MaybeByte => self.homes.proven_type(register),
+            Rep::Word | Rep::Static | Rep::Optional | Rep::MaybeNumber | Rep::MaybeByte | Rep::Tagged => self.homes.proven_type(register),
             Rep::Byte => None,
         }
     }
@@ -90,6 +90,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             (number, Rep::Float64 | Rep::MaybeNumber) => {
                 Some(quench_runtime::staged::number_machine::number_truthy(stage, number))
             }
+            (word, Rep::Tagged) => Some(super::tagged::truthy(stage, word)),
             (_, Rep::Static) => None,
         }
     }
@@ -113,6 +114,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             (word, Rep::MaybeByte) => Some(stage.eq_imm(word, Rep::true_word())),
             (word, Rep::Optional) => Some(closed_code::optional_present(stage.builder, word)),
             (word, Rep::MaybeNumber) => Some(closed_code::maybe_present(stage.builder, word)),
+            (word, Rep::Tagged) => Some(super::tagged::truthy(stage, word)),
             _ => None,
         }
     }

@@ -365,7 +365,8 @@ pub fn held_of(rep: ClosedRep) -> Option<Held> {
     match rep {
         ClosedRep::Int32 => Some(Held::Int32),
         ClosedRep::Float64 | ClosedRep::MaybeNumber => Some(Held::Float64),
-        ClosedRep::Word | ClosedRep::Optional | ClosedRep::MaybeByte => Some(Held::Word),
+        // A tagged Number keeps its `Value` word, which a `Word` place holds as a word (its reads take it as one).
+        ClosedRep::Word | ClosedRep::Optional | ClosedRep::MaybeByte | ClosedRep::Tagged => Some(Held::Word),
         ClosedRep::Byte => Some(Held::Byte),
         ClosedRep::Static => None,
     }

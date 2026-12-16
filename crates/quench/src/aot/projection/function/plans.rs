@@ -10,9 +10,9 @@ use quench_layers::engine::closed::{
     AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, FieldAt,
     LiteralField, Made, Receiving, StoreAt,
 };
-use quench_runtime::bytecode::{Atom, Register, WideInstruction};
+use quench_runtime::bytecode::{Atom, ImmediateRole, Register, WideInstruction};
 use quench_runtime::staged::lifetime::{Passable, ProofTable, passable as held_passable};
-use quench_runtime::staged::proofs::{BodyExit, Making, Property, RowFacts, StaticResult, Target};
+use quench_runtime::staged::proofs::{BodyExit, HeldClass, Making, Property, RowFacts, StaticResult, Target};
 use quench_runtime::staged::{CallOperation, Invocation, Operation, Receiver};
 
 impl Definer<'_, '_, '_> {
@@ -54,8 +54,18 @@ impl Definer<'_, '_, '_> {
             static_result,
             proofs: tickets,
             passable,
+            tagged: self.tagged_result(pc, instruction),
             ..self.row_marks(pc, instruction, &target)
         })
+    }
+
+    /// Whether the row at `pc` defines a tagged Number (`ClosedRep::Tagged`): a binary operator whose result register
+    /// the solve classes tagged after the row (`HeldClass::Tagged`, `tagged_number`).
+    fn tagged_result(&self, pc: usize, instruction: WideInstruction) -> bool {
+        instruction.op().immediate_role() == ImmediateRole::BinaryOperator
+            && self.proven(|proofs| {
+                proofs.register_facts(self.index, pc + 1, instruction.result_register()).class() == Some(HeldClass::Tagged)
+            })
     }
 
     /// The plans of the row at `pc` that come from its position alone: its text, its target's

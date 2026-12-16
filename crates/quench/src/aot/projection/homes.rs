@@ -43,6 +43,8 @@ fn class(rep: Rep) -> Option<usize> {
         Rep::Word | Rep::MaybeByte => Some(WORD),
         Rep::Optional | Rep::MaybeNumber => Some(OPTIONAL),
         Rep::Byte => Some(BYTE),
+        // A tagged Number is a `Value` word, held in the word class beside the objects' words (`machine`: I64).
+        Rep::Tagged => Some(WORD),
         Rep::Static => None,
     }
 }
@@ -56,6 +58,7 @@ fn class_index(class: HeldClass) -> usize {
         HeldClass::Optional => OPTIONAL,
         HeldClass::MaybeByte => WORD,
         HeldClass::Word => WORD,
+        HeldClass::Tagged => WORD,
     }
 }
 
@@ -145,7 +148,7 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
         Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber => &[INT32, FLOAT64, OPTIONAL],
-        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static => &[],
+        Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static | Rep::Tagged => &[],
     }
 }
 
@@ -156,8 +159,15 @@ pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
         Rep::Word => vars[OPTIONAL],
         // A boolean's byte in a register whose home is its boolean-or-absent word: converted into that word.
         Rep::Byte => vars[WORD],
+        // A Number a register keeps no Number home for is written into its tagged word, where it keeps one.
+        Rep::Int32 | Rep::Float64 => numeric_homes(rep).iter().find_map(|&at| vars[at]).or_else(|| tagged_home(vars)),
         _ => numeric_homes(rep).iter().find_map(|&at| vars[at]),
     })
+}
+
+/// The tagged-word home of a register, where it keeps one (`Rep::Tagged`).
+fn tagged_home(vars: &Vars) -> Option<(Variable, Rep)> {
+    vars[WORD].filter(|&(_, rep)| rep == Rep::Tagged)
 }
 
 /// Return the primary variable, if present, or the first incompatible home.
@@ -179,6 +189,13 @@ pub(super) fn define(
             builder.def_var(other, converted);
         }
     }
+    // A Number a register also keeps tagged is written into its tagged word too, so each reader of either home sees it.
+    if let Some((other, target)) = tagged_home(vars).filter(|&(other, _)| other != variable)
+        && matches!(rep, Rep::Int32 | Rep::Float64)
+    {
+        let converted = convert(builder, value, rep, target)?;
+        builder.def_var(other, converted);
+    }
     Ok(Some(variable))
 }
 
@@ -188,7 +205,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
         Rep::Int32 => Some(types::I32),
         Rep::Float64 | Rep::MaybeNumber => Some(types::F64),
         Rep::Byte => Some(types::I8),
-        Rep::Word | Rep::Optional | Rep::MaybeByte => Some(types::I64),
+        Rep::Word | Rep::Optional | Rep::MaybeByte | Rep::Tagged => Some(types::I64),
         Rep::Static => None,
     }
 }

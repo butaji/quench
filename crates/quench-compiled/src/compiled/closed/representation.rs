@@ -1,6 +1,6 @@
 //! Rep decisions shared by registers, fields and captured cells. The solver decides a slot's representation
 //! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
-use super::{Builder, Rep, closed_code as code, ir};
+use super::{Builder, Rep, closed_code as code, ir, tagged};
 use crate::compiled::base_region::throws::Bound;
 use quench_facts::thrown::Thrown;
 use quench_runtime::typed_ir::Lattice;
@@ -31,6 +31,7 @@ pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep)
         Rep::Optional => to_optional(builder, value, rep),
         Rep::MaybeNumber => to_maybe_number(builder, value, rep),
         Rep::MaybeByte => to_maybe_byte(builder, value, rep),
+        Rep::Tagged => to_tagged(builder, value, rep),
         // A word converts from no other word; a boolean-or-absent word converts to no byte (its absent words are no
         // booleans, and a boolean is a byte only where the facts prove it present: not a conversion).
         Rep::Word | Rep::Byte | Rep::Static => None,
@@ -66,12 +67,24 @@ fn to_int32(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir:
     })
 }
 
-/// `value` of representation `rep` as a binary64: an int32 widened, a Number read out of its optional or maybe form.
+/// `value` of representation `rep` as a tagged Number: an int32 boxed as an int, a binary64 boxed as a float
+/// (`tagged::box_float`, which keeps its subtype). An absent value is no tagged Number, so `None`.
+fn to_tagged(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    Some(match rep {
+        Rep::Int32 => tagged::box_int(builder, value),
+        Rep::Float64 => tagged::box_float(builder, value),
+        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::MaybeByte | Rep::Static | Rep::Tagged => return None,
+    })
+}
+
+/// `value` of representation `rep` as a binary64: an int32 widened, a Number read out of its optional, maybe or
+/// tagged form.
 fn to_float64(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
     Some(match rep {
         Rep::Int32 => code::widen(builder, value),
         Rep::Optional => code::optional_number(builder, value),
         Rep::MaybeNumber => code::maybe_number(builder, value),
+        Rep::Tagged => tagged::unbox_float(builder, value),
         _ => return None,
     })
 }
@@ -94,6 +107,7 @@ fn to_maybe_number(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Opt
         Rep::Float64 => value,
         Rep::Optional => code::maybe_of_optional(builder, value),
         Rep::Word => code::maybe_of_absent(builder, value),
+        Rep::Tagged => tagged::unbox_float(builder, value),
         _ => return None,
     })
 }

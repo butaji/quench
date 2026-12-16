@@ -8,18 +8,26 @@ use crate::staged::abstract_frame::{Slot, text_word};
 use crate::staged::abstract_program::closure;
 use crate::staged::abstract_stage::Abstract;
 use crate::staged::closed_numbers::NumberHeld;
+use crate::staged::numeric::ArithmeticMode;
+use crate::staged::program_set::ProgramSet;
+use crate::bytecode::{ImmediateRole, WideInstruction};
 use crate::typed_ir::{Rep, Type};
+use crate::vm::operations::BINARY_OP_FLOOR_REMAINDER;
 use crate::ValueType;
 
 /// How a value is held in a closed build: the open `Rep` plus the words only a closed world has (an int32 or absent,
 /// a binary64 or absent, a word of an object or string, a byte, a boolean or absent, and a value the build holds whole).
-/// It has no `Int64` and no `Tagged`: the closed lowering never produces them.
+/// It has no `Int64`; its `Tagged` is the one the closed lowering produces only for a Number whose integer subtype its
+/// facts leave open (`tagged_number`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClosedRep {
     /// An int32 word, as `Rep::Int32`.
     Int32,
     /// A binary64 word, as `Rep::Float64`.
     Float64,
+    /// A Number whose integer subtype is open, as the `Value` word `Rep::Tagged` holds: an int32 boxed as an int, a
+    /// binary64 as its own bits (`box_float`). It holds Numbers only, and no absent value.
+    Tagged,
     /// An int32 or `undefined` or `null`, as the int32-or-absent word of `ValueLayout`.
     Optional,
     /// A Number or `undefined` or `null`, as the binary64 word, with `ValueLayout`'s absent constants.
@@ -53,6 +61,7 @@ impl ClosedRep {
         match self {
             Self::Int32 => Some(Rep::Int32),
             Self::Float64 => Some(Rep::Float64),
+            Self::Tagged => Some(Rep::Tagged),
             Self::Optional | Self::MaybeNumber | Self::Word | Self::Byte | Self::MaybeByte | Self::Static => None,
         }
     }
@@ -62,10 +71,11 @@ impl ClosedRep {
     /// and an `Optional` give `Optional`; a Number and an absent value give `MaybeNumber`; a boolean and a boolean or
     /// absent value give `MaybeByte`. No conversion is invented.
     pub fn join(a: Self, b: Self) -> Result<Self, RepRefusal> {
-        use ClosedRep::{Byte, Float64, Int32, MaybeByte, MaybeNumber, Optional, Static};
+        use ClosedRep::{Byte, Float64, Int32, MaybeByte, MaybeNumber, Optional, Static, Tagged};
         Ok(match (a, b) {
             (a, b) if a == b => a,
             (Static, other) | (other, Static) => other,
+            (Tagged, Int32 | Float64) | (Int32 | Float64, Tagged) => Tagged,
             (Int32, Float64) | (Float64, Int32) => Float64,
             (Int32, Optional) | (Optional, Int32) => Optional,
             (Int32 | Float64 | Optional | MaybeNumber, Int32 | Float64 | Optional | MaybeNumber) => MaybeNumber,
@@ -109,6 +119,8 @@ pub enum HeldClass {
     Optional,
     MaybeByte,
     Word,
+    /// A Number whose integer subtype is open, held as its tagged word (`ClosedRep::Tagged`).
+    Tagged,
 }
 
 impl From<NumberHeld> for ClosedRep {
@@ -131,6 +143,9 @@ pub fn rep_of_slot(stage: &Abstract, slot: Slot) -> RepResult {
     if held(stage, slot) || stage.prototype_held(slot, static_field) {
         return Ok(Some(ClosedRep::Static));
     }
+    if tagged_number(stage, slot) {
+        return Ok(Some(ClosedRep::Tagged));
+    }
     if let Some(rep) = scalar(slot) {
         return Ok(Some(rep));
     }
@@ -145,6 +160,36 @@ pub fn rep_of_slot(stage: &Abstract, slot: Slot) -> RepResult {
         return Ok(Some(ClosedRep::Word));
     }
     Err(RepRefusal::NoWord(slot.ty))
+}
+
+/// Whether `slot` is a Number whose integer subtype its facts leave open, so its word is `ClosedRep::Tagged`. The rule:
+/// the program is Lua-exact (`Abstract::exact_numbers`: some row is an `ArithmeticMode::Exact` operation, whose result
+/// is an int32 or a float by the operands' subtypes), and the slot is a Number that is no int32 (`INT32`) and no
+/// value the build holds whole (a constant, or a held value). An int32-proven slot keeps its int32 home, and a
+/// JavaScript program (no Exact row) keeps every Number a binary64 as before.
+pub fn tagged_number(stage: &Abstract, slot: Slot) -> bool {
+    stage.exact_numbers()
+        && slot.ty != Type::NEVER
+        && slot.ty.is_subtype(Type::NUMBER)
+        && !slot.ty.is_subtype(Type::INT32)
+        && slot.value.word.as_constant().is_none()
+        && !held(stage, slot)
+        && !stage.prototype_held(slot, static_field)
+}
+
+/// Whether the program `set` has a Lua-exact Number row (`ArithmeticMode::Exact`, or the floored remainder): the
+/// program whose Numbers keep their integer subtype (`tagged_number`).
+pub fn uses_exact_numbers(set: &ProgramSet<'_>) -> bool {
+    (0..set.function_count()).any(|global| {
+        set.instructions(global as u32).iter().any(|&instruction| exact_row(instruction))
+    })
+}
+
+/// Whether `instruction` is a Binary operator row whose Number operation is exact.
+fn exact_row(instruction: WideInstruction) -> bool {
+    instruction.op().immediate_role() == ImmediateRole::BinaryOperator
+        && (instruction.binary_operator() == BINARY_OP_FLOOR_REMAINDER
+            || ArithmeticMode::from_operator(instruction.binary_operator()).is_some_and(|(_, mode)| mode == ArithmeticMode::Exact))
 }
 
 /// The class of `slot`'s value, as a register holding it keeps it.
