@@ -125,3 +125,82 @@ fn excess_origins_join_the_general_summary() {
     let range = general.entries[0].as_ref().unwrap().slots[0].ty.int_range().unwrap();
     assert!(range.min <= 1 && range.max >= 9);
 }
+
+#[test]
+fn marker_calls_retain_the_receivers_key_method() {
+    let bodies = project(
+        "local A,B={},{}
+         function A:read() return self.x end
+         function B:read() return self.y end
+         local function put(t,k,v) t.value=v return k:read() end
+         local t,u={},{}
+         local a=setmetatable({x=13},{__index=A})
+         local b=setmetatable({y=7},{__index=B})
+         print((put(t,a,true)))
+         print((put(u,b,true)))
+         print((put(t,a,false)))"
+    );
+    let mut targets = bodies.iter().flatten()
+        .filter(|body| body.source == 3)
+        .flat_map(super::effects)
+        .filter_map(|effect| match effect {
+            Effect::Direct(target) => Some(bodies[target as usize].as_ref().unwrap().source),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    targets.sort_unstable();
+    assert_eq!(targets, [1, 2]);
+}
+
+#[test]
+fn optional_boolean_allows_only_branches_and_dead_results() {
+    use super::{Type, ValueType};
+    let boolean = Type::language(ValueType::Boolean);
+    for (observer, reduced) in [
+        ("if get(p) then print(7) else print(3) end", true),
+        ("if not get(p) then print(3) end", true),
+        ("get(p) print(7)", true),
+        ("get(p) if get(p) then print(7) end", true),
+        ("get(p) print(get(p)==nil)", false),
+        ("if get(p)==nil then print(3) end", false),
+        ("local r=get(p) if r then print(7) else print(r==nil) end", false),
+        ("if get(p) then print(7) end print((get(p)))", false),
+        ("return get(p)", false),
+    ] {
+        let bodies = project(&format!(
+            "local function get(p) if p then return true end return nil end
+             local p=arg[1] ~= nil
+             {observer}"
+        ));
+        let get = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        assert_eq!(get.returned.ty == boolean, reduced, "{observer}");
+    }
+}
+
+#[test]
+fn a_boolean_field_selects_only_compatible_receivers() {
+    use super::{Type, ValueType};
+    let boolean = Type::language(ValueType::Boolean);
+    for (mutation, narrowed) in [
+        ("", true),
+        ("local alias=r alias.fresh=false", false),
+        ("r.fresh=arg[2] ~= nil", false),
+        ("r.old=nil", false),
+    ] {
+        let bodies = project(&format!(
+            "local function choose(p)
+                 if p then return {{fresh=true,old=nil}} end
+                 return {{fresh=false,old=false}}
+             end
+             local function read(p)
+                 local r=choose(p)
+                 {mutation}
+                 if not r.fresh then return r.old end
+                 return true
+             end
+             print((read(arg[1] ~= nil)))"
+        ));
+        let read = bodies.iter().flatten().find(|body| body.source == 2).unwrap();
+        assert_eq!(read.returned.ty == boolean, narrowed, "{mutation}");
+    }
+}

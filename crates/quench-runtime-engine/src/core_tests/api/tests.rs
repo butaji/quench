@@ -26,6 +26,31 @@ mod stack_limits;
 mod typed_arrays;
 
 #[test]
+fn scoped_entry_applies_policies_and_releases_the_host_on_return_and_error() {
+    use quench_runtime::{EntryRuntime, ExecutionMode, MemoryPolicy, Teardown};
+    use std::rc::Rc;
+
+    for outcome in [Ok(7), Err("entry failed")] {
+        let state = Rc::new(());
+        let host = TestHost::default().with_state(state.clone());
+        let result = EntryRuntime::with(
+            || Runtime::new_bare(host),
+            ExecutionMode::Interpreted,
+            MemoryPolicy::MemoryFirst,
+            Teardown::Free,
+            |runtime| {
+                assert_eq!(runtime.execution_mode(), ExecutionMode::Interpreted);
+                assert_eq!(runtime.memory_policy(), MemoryPolicy::MemoryFirst);
+                assert_eq!(Rc::strong_count(&state), 2);
+                outcome
+            },
+        );
+        assert_eq!(result, outcome);
+        assert_eq!(Rc::strong_count(&state), 1);
+    }
+}
+
+#[test]
 fn typeof_names_follow_the_heap_across_replacement_and_restore() {
     let source = r#"
         const values = [undefined, null, false, 1, 1n, "", Symbol(), function() {}];

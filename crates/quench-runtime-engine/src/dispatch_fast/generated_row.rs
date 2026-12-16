@@ -221,7 +221,7 @@ view_handler! {
             } else if const { crate::dispatch_fast::cached_field_site(FLAG) } {
                 // The cached read of the site's atom, which the VM answers (`FieldPlan::Host`).
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::host_read(quench_runtime::staged::property::FieldPlan::Host { atom: Atom::from_raw(i.imm()), site: i.c }));
+                frame.plan = Some(RecordPlan::host_read(quench_runtime::staged::property::DirectRead::host(Atom::from_raw(i.imm()), i.c)));
             } else if const { crate::dispatch_fast::returning_field_site(FLAG) } {
                 // A returning own read of the record's hint (`RecordPlan::own`); the lane's unbound
                 // object records are the miss's to bind.
@@ -263,9 +263,9 @@ view_handler! {
                 // `FieldPlan::Geometry`): the frame's host steps make the answer, no record is addressed.
                 frame.geometry = Some(GeometrySteps::of(script));
                 frame.plan = Some(RecordPlan::host_read(if const { FLAG == crate::dispatch_fast::TYPED_LENGTH_SITE } {
-                    quench_runtime::staged::property::FieldPlan::Length
+                    quench_runtime::staged::property::DirectRead::LENGTH
                 } else {
-                    quench_runtime::staged::property::FieldPlan::Geometry { atom: Atom::from_raw(i.imm()) }
+                    quench_runtime::staged::property::DirectRead::geometry(Atom::from_raw(i.imm()))
                 }));
             } else if const { crate::dispatch_fast::getter_site(FLAG) } {
                 // A read that met a getter whose hint returns an own field of the receiver
@@ -415,8 +415,6 @@ view_handler! {
                 let carried = Carried::script_in(cx, view);
                 // Reads keep their result accumulator on the full heap path.
                 if const { FLAG == FLAG_SET } {
-                    // SAFETY: the element row has finished using this span.
-                    unsafe { (*cx).proofs.forget_prefix(i.b) };
                     if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED).dispatch(), r, ip, carried) }
                     sibling!(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch(), r, ip, carried)
                 }

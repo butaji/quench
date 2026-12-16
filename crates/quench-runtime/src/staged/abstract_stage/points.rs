@@ -321,6 +321,12 @@ impl Interner {
 }
 
 impl super::Abstract {
+    /// Keep the receiver form and its definite writes on a narrower edge.
+    pub(in crate::staged) fn restrict_sites(&mut self, value: &mut AbstractValue, sites: &[Site]) {
+        debug_assert!(sites.iter().all(|s| self.sites(*value).contains(s)));
+        value.points.set = SiteSet::from_raw(self.sets.words.intern(sites));
+    }
+
     /// The word naming a fresh record of `site`.
     pub fn record_of(&mut self, site: Site, word: AbstractWord) -> AbstractValue {
         AbstractValue {

@@ -128,9 +128,6 @@ fn span_store<const OP: u16>(
         return Err(general_step_in_lane);
     };
     let Step::Value(word) = step_row::<OP, _>(&mut stage, &mut frame, operation) else {
-        // SAFETY: the row finished using the lane's span. An in-place
-        // append may have extended the backing beyond its proved prefix.
-        unsafe { (*cx).proofs.forget_prefix(i.b) };
         return Err(crate::dispatch_fast::element_protocol_row(false, typed()).dispatch());
     };
     // SAFETY: this is the store's record, including in a fused sequence.
