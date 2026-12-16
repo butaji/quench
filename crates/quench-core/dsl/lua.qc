@@ -21,8 +21,10 @@
 ;                integral value becomes that integer (t[1.0] is t[1]). Hash slots are found by
 ;                term-id, so any term (number, string, boolean, table) is a key. A nil value
 ;                in the hash keeps its key as a tombstone until the next rehash.
-;   errors       `lua-raise v` escapes to the nearest enclosing `reset` (the pcall) with the
-;                result (false v), using `shift` without resuming the continuation.
+;   errors       `lua-raise v` escapes to the nearest enclosing `reset` with the payload
+;                (lua-error v), using `shift` without resuming. pcall turns it into (false v);
+;                a lowered function re-escapes a payload it receives (lua-unwind), so it reaches
+;                the pcall or the chunk's reset.
 ;
 ; Operations: lua-truthy lua-typename lua-tostr lua-tonum lua-add lua-sub lua-mul lua-div
 ; lua-idiv lua-mod lua-pow lua-unm lua-eq lua-lt lua-le lua-concat lua-len lua-new-table
@@ -44,7 +46,12 @@
 (define lua-first (fn (rs) (if (nil? rs) () (item rs 0))))
 (define lua-arg (fn (args i) (if (< i (len args)) (item args i) ())))
 (define lua-tail (fn (args) (if (nil? args) () (rest args))))
-(define lua-raise (fn (v) (shift k (list false v))))
+; An error escapes as the payload (lua-error v). A function's results are never headed by the
+; symbol lua-error, so a reset's value is either results or a payload; lua-unwind re-escapes payloads.
+(define lua-raise (fn (v) (shift k (list 'lua-error v))))
+(define lua-escape (fn (r) (shift k r)))
+(define lua-error-payload? (fn (r) (if (list? r) (if (nil? r) false (eq (item r 0) 'lua-error)) false)))
+(define lua-unwind (fn (r) (if (lua-error-payload? r) (lua-escape r) r)))
 
 (define lua-typename (fn (v)
   (if (nil? v) "nil"
@@ -464,8 +471,8 @@
     (lua-raise (if (< 1 (len args)) (lua-arg args 1) "assertion failed!")))))
 (define lua-error-fn (fn (args) (lua-raise (lua-arg args 0))))
 (define lua-pcall (fn (args)
-  (reset (let ((r (lua-call (lua-arg args 0) (lua-tail args))))
-           (cons true r)))))
+  (let ((r (reset (cons true (lua-call (lua-arg args 0) (lua-tail args))))))
+    (if (lua-error-payload? r) (list false (item r 1)) r))))
 (define lua-xpcall (fn (args)
   (let ((r (lua-pcall (cons (lua-arg args 0) (lua-tail (lua-tail args))))))
     (if (lua-truthy (lua-arg r 0)) r
@@ -491,7 +498,9 @@
 (define lua-getmetatable (fn (args)
   (let ((t (lua-arg args 0)))
     (list (if (lua-table? t) (load (item t 1) 4) ())))))
-(define lua-next-fn (fn (args) (lua-next (lua-arg args 0) (lua-arg args 1))))
+(define lua-next-fn (fn (args)
+  (let ((r (lua-next (lua-arg args 0) (lua-arg args 1))))
+    (if (nil? r) (list ()) r))))
 (define lua-pairs (fn (args)
   (let ((t (lua-arg args 0)) (st (alloc 1)))
     (do (store! st 0 0)
@@ -611,6 +620,68 @@
 (define lua-sin-fn (fn (args) (list (sin (f64 (lua-tonum (lua-arg args 0)))))))
 (define lua-cos-fn (fn (args) (list (cos (f64 (lua-tonum (lua-arg args 0)))))))
 (define lua-clock-fn (fn (args) (list 0.0)))
+
+; ---- bitwise operators (integers; floats with an integral value convert) ---------------
+
+(define lua-band (fn (a b) (band (lua-toint a) (lua-toint b))))
+(define lua-bor (fn (a b) (bor (lua-toint a) (lua-toint b))))
+(define lua-bxor (fn (a b) (bxor (lua-toint a) (lua-toint b))))
+(define lua-bnot (fn (a) (bxor (lua-toint a) -1)))
+; Logical right shift by n in 1..63: the kernel's shr keeps the sign bit.
+(define lua-ushr (fn (x n)
+  (if (< x 0) (band (shr x n) (- (shl 1 (- 64 n)) 1)) (shr x n))))
+; Shifts by n bits (negative n shifts the other way); a shift of 64 or more gives 0.
+(define lua-shift-int (fn (x n)
+  (if (or (< 63 n) (< n -63)) 0
+    (if (eq n 0) x
+      (if (< n 0) (lua-ushr x (- 0 n)) (shl x n))))))
+(define lua-shl (fn (a b) (lua-shift-int (lua-toint a) (lua-toint b))))
+(define lua-shr (fn (a b) (lua-shift-int (lua-toint a) (- 0 (lua-toint b)))))
+
+; ---- loops and table constructors, as the lowering calls them --------------------------
+
+; Stores the values of a list into t from key i on (positional fields, multi-expansion).
+(define lua-setlist (fn (t i xs)
+  (if (nil? xs) () (do (lua-rawset t i (first xs)) (lua-setlist t (+ i 1) (rest xs))))))
+
+(define lua-ceil (fn (x) (- 0.0 (floor (- 0.0 x)))))
+; The integer limit of an integer loop: a float limit is floored (ceiled when stepping down);
+; one outside the integer range clamps to the nearest integer.
+(define lua-for-ilimit (fn (limit step)
+  (if (int? limit) limit
+    (let ((i (int (if (< step 0) (lua-ceil limit) (floor limit)))))
+      (if (nil? i) (if (< 0.0 limit) 9223372036854775807 -9223372036854775807) i)))))
+; Number of steps after the first: (limit - start) / step, for a loop that runs at all.
+(define lua-for-count (fn (start lim step)
+  (if (< 0 step) (/ (- lim start) step) (/ (- start lim) (- 0 step)))))
+(define lua-for-int-go (fn (body i left step)
+  (do (body i)
+      (if (< left 1) () (lua-for-int-go body (+ i step) (- left 1) step)))))
+(define lua-for-int (fn (start limit step body)
+  (if (lua-eq step 0) (lua-raise "'for' step is zero")
+    (let ((lim (lua-for-ilimit limit step)))
+      (if (if (< 0 step) (< lim start) (< start lim)) ()
+        (lua-for-int-go body start (lua-for-count start lim step) step))))))
+(define lua-for-float-go (fn (body i lim st)
+  (if (if (< 0.0 st) (<= i lim) (<= lim i))
+      (do (body i) (lua-for-float-go body (+ i st) lim st))
+      ())))
+(define lua-for-float (fn (start limit step body)
+  (if (lua-eq step 0) (lua-raise "'for' step is zero")
+    (lua-for-float-go body (f64 start) (f64 limit) (f64 step)))))
+; Lua 5.4 numeric for: body is a DSL function of the control value, called once per iteration.
+(define lua-for-num (fn (start limit step body)
+  (if (not (lua-num? start)) (lua-raise "'for' initial value must be a number")
+  (if (not (lua-num? limit)) (lua-raise "'for' limit must be a number")
+  (if (not (lua-num? step)) (lua-raise "'for' step must be a number")
+  (if (and (int? start) (int? step))
+      (lua-for-int start limit step body)
+      (lua-for-float start limit step body)))))))
+; Lua generic for: body is a DSL function of the iterator's result list.
+(define lua-for-in (fn (f s ctl body)
+  (let ((r (lua-call f (list s ctl))))
+    (if (nil? (lua-first r)) ()
+      (do (body r) (lua-for-in f s (lua-first r) body))))))
 
 ; ---- the globals ------------------------------------------------------------------------
 

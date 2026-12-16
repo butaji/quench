@@ -21,6 +21,7 @@ members = [
     "crates/quench-replay",
     "crates/quench-core",
     "crates/quench-lua-syntax",
+    "crates/quench-lua-core",
     "crates/quench-emit",
     "quench-bench",
     "crates/quench-gate",

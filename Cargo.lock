@@ -2301,6 +2301,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-lua-core"
+version = "0.1.0"
+dependencies = [
+ "quench-core",
+ "quench-lua-syntax",
+]
+
+[[package]]
 name = "quench-lua-syntax"
 version = "0.1.0"
 

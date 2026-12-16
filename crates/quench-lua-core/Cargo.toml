@@ -1,0 +1,20 @@
+[package]
+name = "quench-lua-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Lowers a Lua 5.4 AST to quench-core Terms that call the lua.qc value semantics, and runs them"
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "quench-lua-core"
+path = "src/main.rs"
+
+[dependencies]
+quench-core = { path = "../quench-core" }
+quench-lua-syntax = { path = "../quench-lua-syntax" }
+
+[lints]
+workspace = true
