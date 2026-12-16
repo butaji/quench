@@ -24,7 +24,7 @@ proc-macro2.workspace = true
 quote.workspace = true
 syn.workspace = true
 iced-x86.workspace = true
-object.workspace = true
+object = { workspace = true, features = ["macho"] }
 
 [target.'cfg(quench_metadata)'.dependencies]
 quench-stencil-key.workspace = true
@@ -33,7 +33,7 @@ proc-macro2.workspace = true
 quote.workspace = true
 syn.workspace = true
 iced-x86.workspace = true
-object.workspace = true
+object = { workspace = true, features = ["macho"] }
 
 [lints]
 workspace = true
