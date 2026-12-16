@@ -23,7 +23,7 @@ printf 'console.log(1, "ready")\n' >"$work/hello.cjs"
 trace_layout() {
     env -i PATH="$PATH" HOME="$work" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} \
         valgrind --tool=lackey --trace-mem=yes --log-fd=3 \
-        "$target/$LAYOUT_PROFILE/$binary" "${flags[@]}" "$@" 3>&1 >/dev/null
+        "$image" "${flags[@]}" "$@" 3>&1 >/dev/null
 }
 trace_corpus() {
     trace_layout "$work/hello.lua"
@@ -45,9 +45,11 @@ trace_corpus() {
 train() {
     local binary=$1 flags=(--no-jit)
     shift
-    local map="$work/$binary.map"
+    local map="$work/$binary.map" image="$work/$binary"
     cargo rustc "${LAYOUT_BUILD[@]}" -p "$binary" --bin "$binary" "${features[@]}" \
         -- -C "link-arg=-Wl,-Map=$map"
+    # Later builds can replace Cargo's output while the corpus is running.
+    cp "$target/$LAYOUT_PROFILE/$binary" "$image"
     trace_corpus | "$target/$LAYOUT_PROFILE/data-order" "$map" "$@"
 }
 if [[ -z $prefix ]]; then
@@ -56,11 +58,12 @@ if [[ -z $prefix ]]; then
     train quench >"$prefix"
 fi
 # Resolve the host's addresses with its own map. Only immutable section
-# names cross the link boundary, after both CLI profiles.
-binary=examples/primitive_probe
+# selectors cross the link boundary, after both CLI profiles.
+image="$work/primitive_probe"
 flags=()
 cargo rustc "${LAYOUT_HOST[@]}" -- -C "link-arg=-Wl,-Map=$work/host.map"
-layout_embedding "$target/$LAYOUT_PROFILE/$binary" trace_layout | "$target/$LAYOUT_PROFILE/data-order" "$work/host.map" >"$work/host.ld"
+cp "$target/$LAYOUT_PROFILE/examples/primitive_probe" "$image"
+layout_embedding "$image" trace_layout | "$target/$LAYOUT_PROFILE/data-order" "$work/host.map" >"$work/host.ld"
 features=("${LAYOUT_FEATURES[@]}")
 train quench-lua "$prefix" "$work/host.ld" >"$work/data.ld"
 mv "$work/data.ld" "$layout"

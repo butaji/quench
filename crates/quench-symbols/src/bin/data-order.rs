@@ -34,8 +34,7 @@ struct Section {
     size: u64,
 }
 
-/// Accept only exact, immutable input sections, including when combining
-/// profiles from binaries with different crate hashes and address spaces.
+/// Accept only literal names of immutable input sections.
 fn selector(name: &str) -> Option<Region> {
     if !name
         .bytes()
@@ -45,8 +44,40 @@ fn selector(name: &str) -> Option<Region> {
     }
     Region::ALL.into_iter().find(|r| {
         name.strip_prefix(r.name())
-            .is_some_and(|s| s.starts_with('.'))
+            .is_some_and(|s| s.starts_with('.') && s.len() > 1)
     })
+}
+
+/// LLVM appends a per-link numeric promotion suffix. Retain the entire
+/// constant identity, including the crate or anonymous hash and local index.
+/// Only a previously rendered profile can contain the suffix pattern.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Entry<'a> {
+    Exact(&'a str),
+    Promoted(&'a str),
+    Boundary(&'a str),
+}
+
+impl<'a> Entry<'a> {
+    fn input(name: &'a str) -> Self {
+        match name.rsplit_once(".llvm.") {
+            Some((base, id))
+                if selector(base).is_some()
+                    && !id.is_empty()
+                    && id.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                Self::Promoted(base)
+            }
+            _ => Self::Exact(name),
+        }
+    }
+
+    fn profile(name: &'a str) -> Option<(Region, Self)> {
+        if let Some(base) = name.strip_suffix(".llvm.*") {
+            return Some((selector(base)?, Self::Promoted(base)));
+        }
+        Some((selector(name)?, Self::input(name)))
+    }
 }
 
 /// lld map rows are VMA, LMA, size, alignment and archive(member):(section).
@@ -89,7 +120,7 @@ fn order(
 ) -> io::Result<()> {
     let sections = read_sections(map)?;
     let boundaries = Region::ALL.map(|region| format!("/* standalone {} */", region.name()));
-    let mut groups = Region::ALL.map(|_| Vec::<&str>::new());
+    let mut groups = Region::ALL.map(|_| Vec::<Entry<'_>>::new());
     let mut seen = BTreeSet::new();
     if !prefix.is_empty() {
         seed_prefix(prefix, &boundaries, &mut groups, &mut seen)?;
@@ -100,10 +131,10 @@ fn order(
     write_script(output, &groups, &observed)
 }
 
-/// Appends exact immutable input selectors from an independently trained script.
-fn append_extra<'a>(extra: &'a str, groups: &mut [Vec<&'a str>], seen: &mut BTreeSet<&'a str>) {
+/// Appends immutable input selectors from an independently trained script.
+fn append_extra<'a>(extra: &'a str, groups: &mut [Vec<Entry<'a>>], seen: &mut BTreeSet<Entry<'a>>) {
     for name in extra.lines() {
-        if let Some(region) = selector(name)
+        if let Some((region, name)) = Entry::profile(name)
             && seen.insert(name)
         {
             groups[region as usize].push(name);
@@ -128,8 +159,8 @@ fn read_sections(map: impl BufRead) -> io::Result<Vec<(u64, Section)>> {
 fn seed_prefix<'a>(
     prefix: &'a str,
     boundaries: &'a [String],
-    groups: &mut [Vec<&'a str>],
-    seen: &mut BTreeSet<&'a str>,
+    groups: &mut [Vec<Entry<'a>>],
+    seen: &mut BTreeSet<Entry<'a>>,
 ) -> io::Result<()> {
     let mut marked = 0;
     for region in Region::ALL {
@@ -139,14 +170,14 @@ fn seed_prefix<'a>(
                 marked += 1;
                 break;
             }
-            if let Some(found) = selector(name)
+            if let Some((found, name)) = Entry::profile(name)
                 && found == region
                 && seen.insert(name)
             {
                 groups[region as usize].push(name);
             }
         }
-        groups[region as usize].push(end);
+        groups[region as usize].push(Entry::Boundary(end));
     }
     if marked != 0 && marked != Region::ALL.len() {
         return Err(io::Error::other("incomplete data layout prefix"));
@@ -158,20 +189,27 @@ fn seed_prefix<'a>(
 fn observe_trace<'a>(
     trace: impl BufRead,
     sections: &'a [(u64, Section)],
-    groups: &mut [Vec<&'a str>],
-    seen: &mut BTreeSet<&'a str>,
+    groups: &mut [Vec<Entry<'a>>],
+    seen: &mut BTreeSet<Entry<'a>>,
     observed: &mut [bool],
 ) -> io::Result<()> {
+    // Only first touch contributes to placement. Consume each section once,
+    // even when the trace repeatedly reads the same table.
+    let mut pending: Vec<_> = sections
+        .iter()
+        .map(|(base, section)| (*base, Some(section)))
+        .collect();
     for line in trace.lines() {
         let Some(at) = address(&line?) else { continue };
-        let end = sections.partition_point(|&(base, _)| base <= at);
-        if let Some((base, section)) = sections[..end].last()
-            && at - base < section.size
+        let end = pending.partition_point(|&(base, _)| base <= at);
+        if let Some((base, slot)) = pending[..end].last_mut()
+            && let Some(first) = slot.take_if(|section| at - *base < section.size)
         {
-            let index = section.region as usize;
+            let index = first.region as usize;
             observed[index] = true;
-            if seen.insert(&section.name) {
-                groups[index].push(&section.name);
+            let entry = Entry::input(&first.name);
+            if seen.insert(entry) {
+                groups[index].push(entry);
             }
         }
     }
@@ -182,24 +220,31 @@ fn observe_trace<'a>(
 // separate scan of the input sections for every constant.
 const SELECTORS_PER_GROUP: usize = 16;
 
-fn write_selectors(mut output: impl Write, entries: &[&str]) -> io::Result<()> {
+fn write_selectors(mut output: impl Write, entries: &[Entry<'_>]) -> io::Result<()> {
     let mut used = 0;
     for entry in entries {
         // The standalone boundary is a comment, even at the end of a full group.
-        if entry.starts_with('.') {
+        if !matches!(entry, Entry::Boundary(_)) {
             if used == SELECTORS_PER_GROUP {
                 writeln!(output, ") *(")?;
                 used = 0;
             }
             used += 1;
         }
-        writeln!(output, "{entry}")?;
+        match entry {
+            Entry::Exact(name) | Entry::Boundary(name) => writeln!(output, "{name}")?,
+            Entry::Promoted(base) => writeln!(output, "{base}.llvm.*")?,
+        }
     }
     Ok(())
 }
 
 /// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
-fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
+fn write_script(
+    mut output: impl Write,
+    groups: &[Vec<Entry<'_>>],
+    observed: &[bool],
+) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
     // lld skips assigned inputs before testing the data selectors. Claim code
     // first and keep the executable sections in their default relative order.
@@ -251,17 +296,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn promotion_is_stable_across_links_and_retraining() {
+        let map = b"10 10 4 1 a:(.rodata.anon.ab.4.llvm.81)\n20 20 4 1 b:(.data.rel.ro.f.llvm.6)\n";
+        let trace = b" L 19,1\n L 10,1\n L 10,1\n L 20,1\n";
+        let extra = ".rodata.anon.ab.4.llvm.99\n.rodata.anon.ab.5.llvm.81\n";
+        let render = |prefix: &str| {
+            let mut out = Vec::new();
+            order(map.as_slice(), trace.as_slice(), prefix, extra, &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let script = render(".rodata.anon.ab.4.llvm.17");
+        assert_eq!(script.matches(".rodata.anon.ab.4.llvm.*").count(), 1);
+        assert!(script.contains(".rodata.anon.ab.5.llvm.*"));
+        assert!(script.contains(".data.rel.ro.f.llvm.*"));
+        assert_eq!(render(&script), script);
+    }
+
+    #[test]
+    fn only_the_generated_promotion_suffix_can_be_a_pattern() {
+        assert!(input("10 10 8 1 a:(.rodata.f.llvm.*)").is_none());
+        for name in [
+            ".rodata.*.llvm.*",
+            ".data.f.llvm.*",
+            ".rodata.f.llvm.*)",
+            ".rodata.llvm.*",
+        ] {
+            assert!(Entry::profile(name).is_none());
+        }
+        for name in [
+            ".rodata.f.llvm.",
+            ".rodata.f.llvm.12a",
+            ".rodata.llvm.17",
+            ".rodata.f.llvm.3.extra",
+        ] {
+            assert!(matches!(Entry::input(name), Entry::Exact(_)));
+        }
+    }
+
+    #[test]
     fn a_full_group_ends_only_when_another_selector_follows() {
-        let mut entries = vec![".rodata.first"; SELECTORS_PER_GROUP];
-        entries.push("/* standalone .rodata */");
-        let render = |entries: &[&str]| {
+        let mut entries = vec![Entry::Exact(".rodata.first"); SELECTORS_PER_GROUP];
+        entries.push(Entry::Boundary("/* standalone .rodata */"));
+        let render = |entries: &[Entry<'_>]| {
             let mut output = Vec::new();
             write_selectors(&mut output, entries).unwrap();
             String::from_utf8(output).unwrap()
         };
         let prefix = render(&entries);
         assert!(!prefix.contains(") *("));
-        entries.push(".rodata.next");
+        entries.push(Entry::Exact(".rodata.next"));
         assert_eq!(render(&entries), format!("{prefix}) *(\n.rodata.next\n"));
     }
 
