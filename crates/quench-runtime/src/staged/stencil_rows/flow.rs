@@ -2,7 +2,7 @@
 
 use crate::staged::op_kind::KindGroup;
 pub(crate) use super::super::steps::step_back_edge_of;
-use super::super::steps::{step_arith_of, step_flow_of, step_generic_of, step_of};
+use super::super::steps::{step_arith_of, step_flow_of, step_generic_of, register_step_of};
 use super::super::{Comparison, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 
@@ -102,5 +102,5 @@ pub(crate) fn step_safepoint_of<KIND: KindGroup, S: NumericStage + crate::staged
     frame: &mut F,
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(stage, frame, Operation::Safepoint { proof })
+    register_step_of::<KIND, _, _>(stage, frame, Operation::Safepoint { proof })
 }

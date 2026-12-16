@@ -6,7 +6,8 @@ use crate::bytecode::Atom;
 use crate::staged::op_kind::KindGroup;
 use super::super::add::Edge;
 use super::super::object::Form;
-use super::super::steps::{step_names_of, step_of};
+use super::super::steps::step_names_of;
+use super::super::heap::heap_step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
@@ -118,7 +119,7 @@ pub(crate) fn step_add_site_of<KIND: KindGroup, S: NumericStage + crate::staged:
         value,
     };
     matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
+        heap_step_of::<KIND, _, _>(stage, frame, operation),
         Step::Value(_)
     )
 }

@@ -1,7 +1,7 @@
 //! The key rows: property keys, `typeof` tests and names, for-in and iterator results of a stencil, run as each row's own step.
 
 use crate::staged::op_kind::KindGroup;
-use super::super::steps::{step_generic_of, step_names_of, step_of, step_value_of};
+use super::super::steps::{step_generic_of, step_names_of, value_step_of, step_value_of};
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
@@ -41,7 +41,7 @@ pub(crate) fn step_typeof_index_of<KIND: KindGroup, S: NumericStage + crate::sta
     destination: Register,
     source: Register,
 ) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(
+    value_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::TypeofIndex {
@@ -59,7 +59,7 @@ pub(crate) fn step_typeof_string_of<KIND: KindGroup, S: NumericStage + crate::st
     destination: Register,
     source: Register,
 ) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(
+    value_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::TypeofString {

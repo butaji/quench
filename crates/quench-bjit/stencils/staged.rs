@@ -119,8 +119,8 @@ pub(crate) use operation::kind as op_kind;
 #[path = "../../quench-runtime/src/staged/steps.rs"]
 mod steps;
 pub(crate) use steps::{
-    step, step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
-    step_names_of, step_of, step_property_of, step_value_of,
+    step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
+    step_names_of, step_property_of, step_value_of,
 };
 #[path = "../../quench-runtime/src/staged/names.rs"]
 mod names;

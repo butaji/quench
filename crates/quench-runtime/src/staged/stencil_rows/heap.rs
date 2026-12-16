@@ -3,7 +3,7 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::super::object::Form;
-use super::super::steps::{step_local_of, step_of, step_value_of};
+use super::super::steps::{step_local_of, register_step_of, guard_step_of, step_value_of};
 use super::super::{Constant, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
 
@@ -108,7 +108,7 @@ pub(crate) fn step_constant_of<KIND: KindGroup, S: NumericStage + crate::staged:
     destination: Register,
     word: u64,
 ) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(
+    register_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::LoadConst {
@@ -118,7 +118,7 @@ pub(crate) fn step_constant_of<KIND: KindGroup, S: NumericStage + crate::staged:
     )
 }
 
-/// `GuardIdentity`: whether the word `source` holds exactly `expected` (`step_of`).
+/// `GuardIdentity`: whether the word `source` holds exactly `expected` (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_identity_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -126,14 +126,14 @@ pub(crate) fn step_guard_identity_of<KIND: KindGroup, S: NumericStage + crate::s
     source: S::Word,
     expected: u64,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardIdentity { source, expected },
     ))
 }
 
-/// `GuardDeclared`: whether the language bits of `source` meet `mask` (`step_of`).
+/// `GuardDeclared`: whether the language bits of `source` meet `mask` (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_declared_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -141,14 +141,14 @@ pub(crate) fn step_guard_declared_of<KIND: KindGroup, S: NumericStage + crate::s
     source: S::Word,
     mask: u64,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardDeclared { source, mask },
     ))
 }
 
-/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, (`step_of`).
+/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_prototype_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -157,7 +157,7 @@ pub(crate) fn step_guard_prototype_of<KIND: KindGroup, S: NumericStage + crate::
     shape: u64,
     link: u64,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardPrototype {
@@ -168,7 +168,7 @@ pub(crate) fn step_guard_prototype_of<KIND: KindGroup, S: NumericStage + crate::
     ))
 }
 
-/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, (`step_of`).
+/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_shape_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -177,7 +177,7 @@ pub(crate) fn step_guard_shape_of<KIND: KindGroup, S: NumericStage + crate::stag
     shape: u64,
     form: Form,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardShape {
@@ -188,28 +188,28 @@ pub(crate) fn step_guard_shape_of<KIND: KindGroup, S: NumericStage + crate::stag
     ))
 }
 
-/// `GuardStores`: whether the run's dispatch word `specialized` says its stores specialized (`step_of`).
+/// `GuardStores`: whether the run's dispatch word `specialized` says its stores specialized (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_stores_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     specialized: S::Word,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardStores { specialized },
     ))
 }
 
-/// `GuardRealm`: whether the active realm's global object is `expected` (`step_of`).
+/// `GuardRealm`: whether the active realm's global object is `expected` (`guard_step_of`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_guard_realm_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     expected: u64,
 ) -> bool {
-    holds(step_of::<KIND, _, _>(
+    holds(guard_step_of::<KIND, _, _>(
         stage,
         frame,
         Operation::GuardRealm { expected },

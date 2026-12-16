@@ -11,13 +11,17 @@ pub fn step_back_edge_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Numer
     frame: &mut F,
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
-    super::dispatch::step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
+    admitted_arm!(
+        KIND,
+        BackEdge_,
+        guard_step_of::<KIND, _, _>(stage, frame, Operation::BackEdge { proof })
+    )
 }
 
 /// A tier guard, or a taken back edge's poll and count (`step`): `Step::Value` where the proof holds,
 /// `Step::Unresolved` where the row leaves.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
