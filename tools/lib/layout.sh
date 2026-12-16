@@ -44,10 +44,12 @@ layout_install_packages() {
 LAYOUT_FEATURES=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
 LAYOUT_HOST=(--locked --profile experiment -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
 
-# Exercise argument decoding and a small data-dependent loop in each frontend.
+# The text trainer separates entry and execution. Data traces use one visitor
+# to keep the combined first-touch order across both kinds of work.
 layout_embedding() {
-    local visit=$1 guest
+    local visit=$1 run=${2:-$1} guest
     for guest in lua js wat; do
         "$visit" "tools/layout-corpus/embedding/gcd.$guest" 462 1071
+        "$run" "tools/layout-corpus/embedding/energy.$guest" 7 32
     done
 }
