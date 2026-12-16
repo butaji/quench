@@ -18,13 +18,14 @@ FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
 CAPACITY = ("vector_assign", "vector_init", "vector_method")
 INCREMENTS = ("vector_increment", "vector_step")
-VECTORS = ("vector_own", "vector_storage", "vector_empty", *INCREMENTS, *CAPACITY)
+SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_index": 7}
+VECTORS = ("vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in CAPACITY or stem in INCREMENTS:
-        scale = 2 if stem in INCREMENTS else 10
+    if stem in SCALE:
+        scale = SCALE[stem]
         return [(args, f"{scale * int(count)}\n") for args, count in cases("vector_storage", full)]
     if stem in VECTORS:
         return [((), "0\n"), (("run",), "18000\n" if full else "18\n"), (("run", "alt"), "9\n")]
@@ -204,6 +205,8 @@ def verify_vector(q, work, images, stem):
             values = [("shift", 1, 13), ("double", 2, 31)]
         if stem in INCREMENTS:
             values = [("shift", 1, 13), ("step", 5, 31)]
+        if stem == "vector_index":
+            values = [("shift", 1, 13), ("rekey", 3, 31)]
         if stem == "vector_empty":
             values = [("shift", 1, 13), ("present", 0, 31)]
         if stem == "vector_own":
@@ -220,6 +223,9 @@ def verify_vector(q, work, images, stem):
                 delta = 2 if case == "step" else 0
                 text = source.replace("last_idx = 1", f"last_idx = {own + delta}")
                 text = text.replace("last_idx + 1", f"last_idx + {own - delta}")
+            elif stem == "vector_index":
+                key = 4 if case == "rekey" else 1
+                text = source.replace("storage[1]", f"storage[{key}]").replace("] = 7", f"] = {SCALE[stem] * own}")
             elif stem == "vector_empty":
                 missing = "undefined" if lang == "js" else "nil"
                 text = source.replace(f"storage = {missing}", "storage = 7") if not own else source

@@ -83,7 +83,10 @@ fn field_controls_agree_across_depths() {
 
 fn check_wasm(cap: DepthCap, source: &str, export: &str, cases: &[(i32, i32)]) -> (u64, u64) {
     let mode = jit_mode::install(cap);
-    let module = quench_wasm::Engine::new().compile_wat(source).unwrap();
+    let buffer = wast::parser::ParseBuffer::new(source).unwrap();
+    let mut wat: wast::Wat<'_> = wast::parser::parse(&buffer).unwrap();
+    let bytes = wat.encode().unwrap();
+    let module = quench_wasm::Engine::new().compile(&bytes).unwrap();
     use quench_runtime::WasmValue::I32;
     let module = module.lower_shared_module_for(mode).unwrap();
     let index = module
@@ -699,4 +702,90 @@ fn check_increment_source(source: String, retained: bool) {
             && matches!(row.as_ref().and_then(|r| r.effect), Some(Effect::Constant(n)) if n.as_int() == Some(6))
     });
     assert_eq!(reads_six, !retained, "{source}");
+}
+
+#[test]
+fn indexed_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_index.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 126000), ("'run','alt'", 9, 63)];
+    across_depths(|cap| {
+        check_reduction(cap, "vector_index", js, lua, wasm, &cases);
+        let vary = |s: &str| s.replace("storage[1]", "storage[4]").replace("] = 7", "] = 21");
+        let changed = wasm.replace("(i32.const 4)", "(i32.const 16)").replace("(i32.const 7)", "(i32.const 21)");
+        check_reduction(cap, "rekey", &vary(js), &vary(lua), &changed, &[("'run','alt'", 9, 189)]);
+    });
+}
+
+#[test]
+fn indexed_store_requires_same_key_and_private_lifetime() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
+    for (from, to, folded) in [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total +=", "let a = storage; a[1] = 9; total +=", false),
+        ("total +=", "console.log(storage); total +=", false),
+        ("const n =", "Object.defineProperty(Object.prototype,'1',{set(x){console.log(x)}}); const n =", false),
+    ] {
+        let source = js.replace(from, to);
+        let program = Engine::specialize_module(&source, "index.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let rows = || program.function(0).instructions().zip(&root.before)
+            .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
+        use quench_runtime::bytecode::Op;
+        assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+        assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    }
+}
+
+#[test]
+fn canonical_additive_proof_requires_a_fitting_result() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    use quench_runtime::bytecode::Op;
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index.js");
+    for (first, op, expected) in [
+        (7, "+ 2", Some(9)),
+        (7, "- 9", Some(-2)),
+        (i32::MAX, "+ 1", None),
+        (i32::MIN, "- 1", None),
+        (0, "* -1", None),
+    ] {
+        let source = js.replace("] = 7", &format!("] = {first}"))
+            .replace("+= storage[1];", &format!("+= storage[1] {op};"));
+        let program = Engine::specialize_module(&source, "bounds.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let bodies = solve_js(&set);
+        let root = bodies[0].as_ref().unwrap();
+        let (_, row) = program.function(0).instructions().zip(&root.before)
+            .find(|(i, _)| i.op() == Op::Binary).unwrap();
+        let result = match row.as_ref().unwrap().effect {
+            Some(Effect::Constant(value)) => Some(value.as_int().unwrap()),
+            None => None,
+            _ => panic!("unexpected arithmetic effect for {first} {op}"),
+        };
+        assert_eq!(result, expected, "{first} {op}");
+    }
+}
+
+#[test]
+fn signed_join_preserves_the_range_for_word_consumers() {
+    use quench_runtime::staged::{abstract_frame::Slot, abstract_stage::{Abstract, AbstractValue, int_range}};
+    use quench_runtime::typed_ir::{IntRange, Type};
+    let immediate = |n: i32| Slot {
+        value: AbstractValue::constant(u64::from(n as u32)),
+        ty: Type::int(IntRange::singleton(i64::from(n))),
+    };
+    let mut stage = Abstract::default();
+    let (low, high) = (immediate(-3), immediate(17));
+    for (a, b) in [(low, high), (high, low)] {
+        let joined = a.join(&mut stage, b);
+        let expected = IntRange { min: -3, max: 17 };
+        assert_eq!(joined.ty.int_range(), Some(expected));
+        assert_eq!(int_range(joined.value), expected);
+        assert_eq!(joined.join(&mut stage, a), joined);
+    }
 }

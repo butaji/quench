@@ -2,7 +2,7 @@
 //! source is parsed once; its requests are recorded in the graph, and the files and modules it
 //! loads are queued.
 
-use super::super::{ModuleAssetState, ModuleAssets};
+use super::super::ModuleAssets;
 use super::builtins::record_builtin;
 use super::*;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
@@ -35,7 +35,7 @@ pub(in crate::aot) fn discover(
     let entry = entry.canonicalize().map_err(|error| error.to_string())?;
     let assets = Rc::new(RefCell::new(ModuleAssets::default()));
     let mut host = crate::NodeHost::new(vec!["quench".into()]).with_exec_argv(Vec::new())?;
-    host.module_assets = ModuleAssetState::Capture(assets.clone());
+    host.capture_modules(assets.clone());
     let mut walk = Discovery {
         manifest,
         pending_files: BTreeSet::from([entry.clone()]),

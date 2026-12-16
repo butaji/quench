@@ -647,3 +647,25 @@ fn check_increment_source(source: String, retained: bool) {
     });
     assert_eq!(reads_six, !retained, "{source}");
 }
+
+#[test]
+fn indexed_store_requires_same_key_and_private_lifetime() {
+    use quench_runtime::bytecode::Op;
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index.lua");
+    for (from, to, folded) in [
+        ("storage[1]", "storage[4]", true),
+        ("storage[1] =", "storage[2] =", false),
+        ("total = total", "local a=storage a[1]=9 total = total", false),
+        ("total = total", "print(storage) total = total", false),
+        ("storage[1] =", "setmetatable(storage,{__newindex=print}) storage[1] =", false),
+    ] {
+        let source = lua.replace(from, to);
+        let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let rows = || program.function(0).instructions().zip(&root.before)
+            .filter_map(|(i, row)| Some((i.op(), row.as_ref()?.effect?)));
+        assert_eq!(rows().any(|e| matches!(e, (Op::SetIndex, Effect::Virtual))), folded, "{source}");
+        assert_eq!(rows().any(|e| matches!(e, (Op::GetIndex, Effect::Constant(n)) if n.as_int() == Some(7))), folded, "{source}");
+    }
+}

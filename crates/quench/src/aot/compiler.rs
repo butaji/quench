@@ -1,4 +1,4 @@
-use super::{DependencyGraph, ModuleAssetState, ModuleAssets, PreparedModuleSource};
+use super::{DependencyGraph, ModuleAssets, PreparedModuleSource};
 use crate::NodeHost;
 use quench_layers::engine::{emit_native_module_for, lower_native_js_module_for};
 use quench_runtime::native_link::{CATALOG_FILENAME, NativeImageInputs, REQUIRED_EXPORTS_FILENAME};
@@ -352,7 +352,7 @@ Self::capture(graph.snapshot_builtins())
         host.building_snapshot = true;
         host.snapshot_builtins = builtins;
         let assets = Rc::new(RefCell::new(ModuleAssets::default()));
-        host.module_assets = ModuleAssetState::Capture(assets.clone());
+        host.capture_modules(assets.clone());
         let mut runtime = Runtime::new(host);
         let entry =
             Engine::specialize("", NATIVE_ENTRY_NAME).map_err(|errors| format!("{errors:?}"))?;
