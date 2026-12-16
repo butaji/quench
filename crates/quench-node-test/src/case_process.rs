@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use quench_stack::verdict::Verdict;
+use quench_harness::verdict::Verdict;
 mod process_wait;
 mod reaping;
 mod worker;

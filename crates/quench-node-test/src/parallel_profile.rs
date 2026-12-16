@@ -3,7 +3,7 @@
 use crate::case_process::{
     CaseObservation, NODE_PARALLEL_DIR, cleanup_adopted_children, observe_parallel_case,
 };
-use quench_stack::verdict::{Kind, Tally, Verdict};
+use quench_harness::verdict::{Kind, Tally, Verdict};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 const MANIFEST: &str = "crates/quench-node-test/node-tests/parallel.txt";
