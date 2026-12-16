@@ -75,10 +75,10 @@ impl Element {
     }
 
     #[cold]
-    pub(super) fn consumer(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, receiver: Register, read: usize)
+    pub(super) fn consumer(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, receiver: Register, after: usize)
         -> Option<(usize, usize)> {
-        let load = read + 1;
-        if body.leaders.contains(load) || source.code[read].defined_register()? == receiver { return None }
+        let load = after + 1;
+        if body.leaders.contains(load) || source.code[after].defined_register()? == receiver { return None }
         let child = self.projection(stage, *source.code.get(load)?, body.before[load].as_ref()?, receiver)?;
         for pc in load + 1..source.code.len() {
             let ins = source.code[pc];

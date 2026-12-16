@@ -203,26 +203,31 @@ impl Chain {
 
     fn apply(self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
         readers: &mut super::Readers, index: usize) -> Option<()> {
-        let read = self.store.consumer(stage, source, body)?;
-        // An owned child cannot outlive its sole receiver. Without a proven
-        // element read, require the receiver to die at the named read itself.
-        // A later observable use (including a different key) fails private_uses.
+        // Either write may be unobserved. Require a proven consumer for
+        // at least one, then prove the receiver dies at the last such read.
+        let pc = self.store.pc;
+        let named = self.store.consumer(stage, source, body);
         let path = self.element.and_then(|child| {
-            let pair = child.consumer(stage, source, body, self.origin.receiver, read)?;
+            let pair = child.consumer(stage, source, body, self.origin.receiver, named.unwrap_or(pc))?;
             Some((child, pair))
         });
-        let last = path.map_or(read, |(_, (_, end))| end);
+        let last = path.map(|(_, (_, end))| end).or(named)?;
         self.private_uses(program, source, body, last)?;
         if let Some((child, pair)) = path {
             child.retire(stage, readers, (program, source), body, index, pair)?;
         }
-        let pc = self.store.pc;
-        self.store.forward(stage, readers, (program, source), body, (index, read))?;
-        for at in self.origin.pc..=pc {
+        if let Some(read) = named {
+            self.store.forward(stage, readers, (program, source), body, (index, read))?;
+        }
+        self.retire(stage, body, readers, index);
+        Some(())
+    }
+
+    fn retire(&self, stage: &Abstract, body: &mut Solved, readers: &mut super::Readers, index: usize) {
+        for at in self.origin.pc..=self.store.pc {
             body.before[at].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
         readers.retire_lookup(stage, self.origin.site, self.method, (index, self.origin.lookup));
-        Some(())
     }
 }
 

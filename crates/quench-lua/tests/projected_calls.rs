@@ -714,6 +714,10 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(payload, true);
     check_push(&payload.replace("push(x)", "push(unused, x)").replace("push(7)", "push(11, 7)"), true);
     check_push(&payload.replace("v:push(7)", "v:push(i)"), false);
+    let stored = include_str!("../../../quench-bench/primitives/cd/vector_stored.lua");
+    check_push(stored, true);
+    check_push(&stored.replace("storage[1]", "storage[2]"), false);
+    check_push(&stored.replace("v.storage[1]", "v.storage[1] print(v.last_idx)"), false);
 }
 
 fn check_push(source: &str, folded: bool) {
