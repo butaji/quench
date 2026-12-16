@@ -69,7 +69,7 @@ pub(super) fn stage_image(
     Ok((inputs, held))
 }
 
-/// Appends the image's build flags to its catalog: whether it runs WebAssembly and reaches `Intl`.
+/// Appends the image's build flags to its catalog: whether it runs WebAssembly.
 fn append_image_flags(inputs: &NativeImageInputs, graph: &DependencyGraph) -> Result<(), String> {
     fs::OpenOptions::new()
         .append(true)
@@ -77,9 +77,8 @@ fn append_image_flags(inputs: &NativeImageInputs, graph: &DependencyGraph) -> Re
         .and_then(|mut catalog| {
             catalog.write_all(
                 format!(
-                    "const RUNS_WASM: bool = {};\nconst REACHES_INTL: bool = {};\n",
-                    runs_wasm(graph),
-                    reaches_intl(graph)
+                    "const RUNS_WASM: bool = {};\n",
+                    runs_wasm(graph)
                 )
                 .as_bytes(),
             )
