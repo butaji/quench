@@ -391,7 +391,7 @@ impl Vm {
         debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
-            .record_property_add_at(object, slot.index(), value, target_shape);
+            .record_property_add_at(object, slot, value, target_shape);
         self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 }
