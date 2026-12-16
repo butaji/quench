@@ -117,8 +117,9 @@ end -- object permute
 return permute
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 1000
 local bench = require('permute')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(1000) then error('Permute: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Permute: incorrect result') end
 end
 print('Permute ok ' .. iterations)

@@ -79,7 +79,7 @@ pub(super) struct Open {
 pub(super) struct Body<'code> {
     pub(super) code: Cow<'code, [WideInstruction]>,
     pub(super) blocks: Blocks,
-    guarded: Option<EntryPath>,
+    guarded: EntryPath,
     pub(super) constants: Constants,
     pub(super) demand: Demand<'code>,
     masks: LiveMasks,
@@ -94,9 +94,7 @@ impl<'code> Body<'code> {
         code: Cow<'code, [WideInstruction]>,
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
-        let guarded = if function.handlers.is_empty() {
-            EntryPath::guarded(&blocks, &code, context)
-        } else { None };
+        let guarded = EntryPath::prepare(&blocks, &code, context, !function.handlers.is_empty());
         let constants = Constants::collect(&code, context);
         let induction = induction::Induction::discover(
             &blocks,
@@ -191,7 +189,7 @@ struct Flow<'a> {
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
     blocks: &'a Blocks,
-    guarded: Option<EntryPath>,
+    guarded: EntryPath,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
     /// The driver consumes every edge of a transfer before running another.
@@ -339,24 +337,20 @@ impl<'a> Flow<'a> {
     }
 
     #[cold]
-    fn nested_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
-        if self.blocks.block_of[pc] != 0 { return None }
+    fn receiver_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
+        let path = self.guarded.at(pc, self.code, self.context)?;
         let (set, _, calls) = self.program.as_ref()?;
-        super::abstract_program::nested_field(self.stage.get_mut(), set, self.entry.at.0, calls,
-            &self.code[..=pc], &mut self.before, &frame.stored)
+        let stage = self.stage.get_mut();
+        if matches!(self.code[pc].field_lookup(), Some(crate::bytecode::FieldLookup::Site(_))) {
+            return super::abstract_program::nested_field(stage, set, self.entry.at.0, calls,
+                path, &mut self.before, &frame.stored);
+        }
+        super::abstract_program::entry_field(calls, stage, path, &self.before, &frame.stored)
     }
 
     fn fresh_field(&mut self, pc: usize, frame: &AbstractFrame) -> Option<(crate::bytecode::Register, Slot)> {
+        if let Some(read) = self.receiver_field(pc, frame) { return Some(read) }
         let (_, _, calls) = self.program.as_ref()?;
-        if matches!(self.code[pc].field_lookup(), Some(crate::bytecode::FieldLookup::Site(_))) {
-            return self.nested_field(pc, frame);
-        }
-        let start = self.blocks.ranges[self.blocks.block_of[pc]].start;
-        if let Some(path) = EntryPath::at(start, self.guarded)
-            && let Some(read) = super::abstract_program::entry_field(
-                calls, self.stage.get_mut(), &self.code[..=pc], &self.before, &frame.stored, path,
-            )
-        { return Some(read) }
         if pc == 0 || self.blocks.leaders.contains(pc) { return None }
         let rows = self.before.get(pc - 1..=pc)?;
         calls.initial_read(self.stage.get_mut(), self.entry.at.0, pc - 1, [self.code[pc - 1], self.code[pc]], rows)

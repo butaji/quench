@@ -729,6 +729,16 @@ fn method_updates_require_owned_storage_and_a_single_consumer() {
     check_push(&bounded.replace("storage.n", "storage.absent"), false);
 }
 
+#[test]
+fn guarded_method_reads_require_a_silent_path() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_guards.lua");
+    let bound = "if self.last_idx > self.storage.n then return end";
+    check_push(src, true);
+    check_push(&src.replace(bound, &format!("{bound} {bound}")), true);
+    check_push(&src.replace("size = 10", "size = 0"), false);
+    check_push(&src.replace(bound, &format!("print(1) {bound}")), false);
+}
+
 fn check_push(source: &str, folded: bool) {
     let rows = checked_index_rows(source, folded);
     assert_eq!(rows.iter().any(|(_, e)| matches!(e, Effect::Direct(_))), !folded, "{source}");

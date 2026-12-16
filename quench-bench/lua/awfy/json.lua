@@ -1362,8 +1362,9 @@ end -- object json
 return json
 end
 local iterations = tonumber(arg and arg[1]) or 1
+local inner = tonumber(arg and arg[2]) or 100
 local bench = require('json')
 for _ = 1, iterations do
-  if not bench:inner_benchmark_loop(100) then error('Json: incorrect result') end
+  if not bench:inner_benchmark_loop(inner) then error('Json: incorrect result') end
 end
 print('Json ok ' .. iterations)
