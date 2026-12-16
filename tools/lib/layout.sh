@@ -45,7 +45,7 @@ layout_install_packages() {
 LAYOUT_PROFILE=${QUENCH_LAYOUT_PROFILE:-experiment}
 LAYOUT_BUILD=(--locked --profile "$LAYOUT_PROFILE")
 case "$LAYOUT_PROFILE" in
-    experiment) LAYOUT_FEATURES=(--no-default-features --features lane,native-execution) ;;
+    experiment) LAYOUT_FEATURES=(--no-default-features --features layers,lane,native-execution) ;;
     measure) LAYOUT_FEATURES=() ;;
     *) echo "unsupported layout profile: $LAYOUT_PROFILE" >&2; exit 2 ;;
 esac
