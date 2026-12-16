@@ -246,6 +246,12 @@ impl<T> SharedLazy<Compute<T>> {
     }
 }
 
+impl<C: ?Sized + 'static, T> SharedLazy<Derive<C, T>> {
+    pub const fn derived(derive: fn(&C) -> T) -> Self {
+        Self::new(derive)
+    }
+}
+
 /// A process-wide block, materialized once by its first demand from any thread. Its result,
 /// failure included, stays for the life of the process.
 pub struct SharedLazy<B: Block> {

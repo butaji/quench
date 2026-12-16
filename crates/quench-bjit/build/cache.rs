@@ -391,7 +391,7 @@ fn rustc_version(rustc: &Path) -> Vec<u8> {
 }
 
 fn toolchain(rustc: &Path) -> &'static [u8] {
-    static VERSION: SharedLazy<Derive<Path, Vec<u8>>> = SharedLazy::new(rustc_version);
+    static VERSION: SharedLazy<Derive<Path, Vec<u8>>> = SharedLazy::derived(rustc_version);
     VERSION.get(rustc).as_slice()
 }
 
