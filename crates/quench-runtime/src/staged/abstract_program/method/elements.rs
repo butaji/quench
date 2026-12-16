@@ -1,6 +1,6 @@
 //! An indexed effect can leave a method only through a proven child of
 //! its receiver. Site equality alone does not establish that ownership.
-use super::{Abstract, Access, Atom, Body, Effect, FieldLookup, InitialRead, Op, Register, ResidualProgram, Site, Snapshot, Solved, Store, WideInstruction, views};
+use super::{Abstract, Access, Atom, Body, Effect, InitialRead, Op, Register, ResidualProgram, Site, Snapshot, Solved, Store, WideInstruction, views};
 use crate::staged::abstract_objects::Position;
 use super::leaf::Definition;
 
@@ -96,38 +96,45 @@ impl Element {
     }
 
     pub(super) fn projection(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot, receiver: Register) -> Option<Register> {
-        let FieldLookup::Atom { base: operand, .. } = ins.field_lookup()? else { return None };
-        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
-        (ins.op() == Op::GetField && operand.register_index()? == receiver && self.field == atom
-            && views::single(stage, base)? == self.parent).then_some(dst)
+        let (atom, dst) = Store::receiver_read(stage, ins, row, receiver, self.parent)?;
+        (self.field == atom).then_some(dst)
     }
 
     #[cold]
-    pub(super) fn consumer(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, receiver: Register, after: usize)
-        -> Option<(usize, usize)> {
-        let load = after + 1;
-        if body.leaders.contains(load) || source.code[after].defined_register()? == receiver { return None }
-        let child = self.projection(stage, *source.code.get(load)?, body.before[load].as_ref()?, receiver)?;
+    pub(super) fn consumer(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, load: usize, child: Register)
+        -> Option<IndexedRead> {
         for pc in load + 1..source.code.len() {
             let ins = source.code[pc];
             if body.leaders.contains(pc) || ins.returns_from_frame() { return None }
             if ins.op() == Op::LoadConst && ins.defined_register()? != child { continue }
             if ins.operand_b().register_index()? != child { return None }
             self.store.matches(stage, ins, body.before[pc].as_ref()?)?;
-            return Some((load, pc));
+            return Some(IndexedRead { element: *self, load, read: pc });
         }
         None
     }
+}
 
-    pub(super) fn retire(&self, stage: &Abstract, readers: &mut super::super::Readers,
-        pair: (&ResidualProgram, &Body<'_>), body: &mut Solved, index: usize, (load, read): (usize, usize)) -> Option<()> {
+/// Only the matching indexed consumer can authorize retirement of its parent load.
+pub(super) struct IndexedRead {
+    element: Element,
+    load: usize,
+    read: usize,
+}
+
+impl IndexedRead {
+    pub(super) fn end(&self) -> usize { self.read }
+
+    pub(super) fn retire(self, stage: &Abstract, readers: &mut super::super::Readers,
+        pair: (&ResidualProgram, &Body<'_>), body: &mut Solved, index: usize) -> Option<()> {
+        let Self { element, load, read } = self;
         let (program, source) = pair;
         let child = source.code[load].defined_register()?;
         if source.code[read].defined_register() != Some(child)
             && !source.dead_at(program, body.source, read + 1, child) { return None }
-        self.store.forward(stage, readers, pair, body, (index, read))?;
+        element.store.forward(stage, readers, pair, body, (index, read))?;
         body.before[load].as_mut()?.effect = Some(Effect::Virtual);
-        readers.retire_read(self.parent, self.field, (index, load));
+        readers.retire_read(element.parent, element.field, (index, load));
         Some(())
     }
 }

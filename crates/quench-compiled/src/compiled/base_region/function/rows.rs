@@ -168,12 +168,18 @@ impl Sites<'_> {
     }
 }
 
-/// The rows of an instruction a body makes in the scratch registers past the function's own (`scratch`): the comparison and the jump on it
-/// of an `instanceof` or `in` jump (`sites::compare_jump`). A region reads its entry record, and leaves it to `cover`.
+/// The rows of an instruction made in the scratch register past the function's own (`scratch`): a store to `this` through
+/// its receiver read there (`decode::this_store_rows`), and in a body the comparison and the jump on it of an `instanceof`
+/// or `in` jump (`sites::compare_jump`); a region reads that comparison's entry record, and leaves it to `cover`.
 pub fn expanded(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Vec<What>> {
-    (sites.ending == Ending::Body && sites.scratch.raw() < quench_runtime::bytecode::REGISTER_MASK)
-        .then_some(())?;
-    let rows = compare_jump(sites.known, pc, instruction, sites.scratch)?;
+    (sites.scratch.raw() < quench_runtime::bytecode::REGISTER_MASK).then_some(())?;
+    let rows = this_store_rows(sites.known, instruction, sites.scratch)
+        .map(Vec::from)
+        .or_else(|| {
+            (sites.ending == Ending::Body)
+                .then(|| compare_jump(sites.known, pc, instruction, sites.scratch))
+                .flatten()
+        })?;
     #[cfg(feature = "test-support")]
     note_fast(instruction.op());
     Some(rows.into_iter().map(What::Row).collect())

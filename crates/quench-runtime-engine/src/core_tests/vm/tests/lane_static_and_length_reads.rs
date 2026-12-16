@@ -61,8 +61,8 @@ fn lane_array_length_reads_dense_length_only() {
 #[test]
 fn lane_bodies_read_static_methods_after_leave_feedback() {
     // A method reading a captured constructor's own field (a static method) leaves its first
-    // body at that read on every run; the next takes the read through the VM's cache
-    // (`Vm::unit_fields_in_lane`), and a replaced static method reads as the interpreter reads.
+    // body at that read on every run; the next takes the read through the VM's cache, and a
+    // replaced static method reads as the interpreter reads.
     // Inside a function, as a CommonJS module's code is, the constructor is a capture.
     let source = r#"
      (function () {

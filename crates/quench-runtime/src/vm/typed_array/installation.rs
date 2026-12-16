@@ -30,23 +30,42 @@ impl Vm {
             (self.realm.globals, Native::Uint8Array),
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
         );
-        self.install_non_uint8_typed_array_kinds(program)
+        self.install_lazy_typed_array_kinds(program)
     }
 
-    /// Installs every typed array kind but Uint8Array, in `TYPED_ARRAYS` order.
-    fn install_non_uint8_typed_array_kinds(
+    /// Defines every typed array kind but Uint8Array, in `TYPED_ARRAYS` order, as its own lazy
+    /// block: one shared initializer builds the kind its global names on first demand (a read
+    /// of the global, or a native needing its prototype: `Vm::typed_array_proto`).
+    fn install_lazy_typed_array_kinds(
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        for &crate::heap::TypedArrayRow {
-            kind, native, name, ..
-        } in &crate::heap::TYPED_ARRAYS
-        {
-            if kind != TypedArrayKind::Uint8 {
-                self.install_typed_array_kind(program, kind, native, name)?;
+        let global = self.realm.globals;
+        let initializer =
+            self.native_in(Native::TypedArrayKindInitialize, Value::NULL, Some(global));
+        self.with_call_roots([initializer], |vm| {
+            for row in &crate::heap::TYPED_ARRAYS {
+                if row.kind != TypedArrayKind::Uint8 {
+                    vm.define_lazy_builtin_namespace(program, global, row.name, initializer)?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+    }
+
+    /// `Native::TypedArrayKindInitialize`: builds the kind whose global `args[1]` names.
+    pub(in crate::vm) fn install_typed_array_kind_named(
+        &mut self,
+        program: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<(), JsError> {
+        let atom = args.get(1).and_then(|&key| self.string_key_atom(key));
+        let row = crate::heap::TYPED_ARRAYS
+            .iter()
+            .filter(|row| row.kind != TypedArrayKind::Uint8)
+            .find(|row| atom.is_some() && atom == self.lookup_atom(row.name))
+            .ok_or_else(|| JsError("typed array kind initializer names no kind".into()))?;
+        self.install_typed_array_kind(program, row.kind, row.native, row.name)
     }
 
     /// Creates the `%TypedArray%.prototype` and the Uint8Array prototype, chained as the spec has them.

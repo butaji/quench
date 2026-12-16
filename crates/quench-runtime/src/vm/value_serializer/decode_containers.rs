@@ -325,7 +325,7 @@ impl Vm {
         if !offset.is_multiple_of(kind.width()) || !byte_length.is_multiple_of(kind.width()) {
             return Err(ReadFailure::Invalid);
         }
-        let prototype = self.typed_array_proto(kind);
+        let (prototype, buffer) = self.typed_array_proto_over(kind, buffer);
         Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),

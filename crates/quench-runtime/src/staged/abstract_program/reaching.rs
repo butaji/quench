@@ -133,13 +133,13 @@ impl Store {
     /// The first observable receiver read selects the last reaching definition.
     /// Both selection and retirement stop at the same alias and control barriers.
     pub(super) fn first_field(stage: &Abstract, source: &Body<'_>, body: &Solved, start: usize,
-        receiver: Register, site: Site) -> Option<(usize, Atom)> {
+        receiver: Register, site: Site) -> Option<(usize, Atom, Register)> {
         for pc in start + 1..source.code.len() {
             if body.leaders.contains(pc) { return None }
             let row = body.before[pc].as_ref()?;
             let ins = source.code[pc];
-            if let Some((atom, _)) = Self::receiver_read(stage, ins, row, receiver, site) {
-                return Some((pc, atom))
+            if let Some((atom, dst)) = Self::receiver_read(stage, ins, row, receiver, site) {
+                return Some((pc, atom, dst))
             }
             if ins.op() == Op::Move || !Self::preserves(receiver, stage, ins, row) { return None }
         }
@@ -158,7 +158,7 @@ impl Store {
         (self.cell == Cell::Named(atom)).then_some(dst)
     }
 
-    fn receiver_read(stage: &Abstract, ins: WideInstruction, row: &Snapshot, receiver: Register, site: Site)
+    pub(super) fn receiver_read(stage: &Abstract, ins: WideInstruction, row: &Snapshot, receiver: Register, site: Site)
         -> Option<(Atom, Register)> {
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let FieldLookup::Atom { base: field, .. } = ins.field_lookup()? else { return None };
