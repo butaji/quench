@@ -1,13 +1,28 @@
 //! Range searches of a subject: a loop over a subject's matches that reads no captures.
-use super::{literal_finder, Expr, LiteralFinder, Regex, Subject, ASCII_MAX};
-use std::{cell::OnceCell, ops::Range};
+use super::{literal_finder, Block, Expr, Lazy, LiteralFinder, Regex, Subject, ASCII_MAX};
+use std::ops::Range;
 
 /// A pattern that is its `required_literal` alone, in ASCII: literals in sequence, which
 /// match where that byte run occurs and nowhere else, so one search of an ASCII subject's
 /// bytes finds a match's range. The finder is built by the first range search.
 pub(crate) struct LiteralRun {
     whole: bool,
-    finder: OnceCell<LiteralFinder>,
+    finder: Lazy<LiteralRunFinder>,
+}
+
+struct LiteralRunFinder;
+
+impl Block for LiteralRunFinder {
+    type Source = ();
+    type Ready = LiteralFinder;
+    type Ctx<'c> = &'c [u32];
+    type Error = std::convert::Infallible;
+
+    fn materialize((): &(), required: &[u32]) -> Result<LiteralFinder, Self::Error> {
+        Ok(literal_finder(
+            &required.iter().map(|unit| *unit as u8).collect::<Vec<_>>(),
+        ))
+    }
 }
 
 impl LiteralRun {
@@ -26,16 +41,15 @@ impl LiteralRun {
             && literals(program);
         Self {
             whole,
-            finder: OnceCell::new(),
+            finder: Lazy::default(),
         }
     }
 
     /// The finder of the run `required`, for a pattern that is that run.
     pub(crate) fn finder(&self, required: &[u32]) -> Option<&LiteralFinder> {
         self.whole.then(|| {
-            self.finder.get_or_init(|| {
-                literal_finder(&required.iter().map(|unit| *unit as u8).collect::<Vec<_>>())
-            })
+            let Ok(finder) = self.finder.demand(required);
+            finder
         })
     }
 }
