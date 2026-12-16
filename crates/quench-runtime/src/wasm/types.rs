@@ -119,7 +119,7 @@ impl WasmTypes {
 
     /// The payload layout of the struct or array declared at `index`, built once for the module.
     pub(crate) fn layout(&self, index: u32) -> Option<&ObjectLayout> {
-        let Ok(layouts) = self.0.layouts.0.demand(self);
+        let layouts = self.0.layouts.0.get(self);
         layouts.get(index as usize)?.as_ref()
     }
 

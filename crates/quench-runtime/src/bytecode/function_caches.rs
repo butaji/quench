@@ -92,7 +92,7 @@ impl Function {
     /// The caches this function fills on demand, boxed by the first fill.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn caches(&self) -> &FunctionCaches {
-        let Ok(caches) = self.caches.demand(());
+        let caches = self.caches.get(());
         caches
     }
 

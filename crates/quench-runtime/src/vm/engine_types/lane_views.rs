@@ -196,7 +196,7 @@ impl LaneView {
     /// Its lane-body tier state, made on first use.
     #[inline]
     pub fn tier(&self) -> &LaneTier {
-        let Ok(tier) = self.tier.demand(());
+        let tier = self.tier.get(());
         tier
     }
 

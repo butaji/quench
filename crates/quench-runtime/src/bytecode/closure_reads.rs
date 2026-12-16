@@ -309,7 +309,7 @@ impl ClosureReads {
         function: u32,
         derive: impl FnOnce() -> bool,
     ) -> bool {
-        let Ok(words) = self.environment_elision.demand(self.functions.len());
+        let words = self.environment_elision.get(self.functions.len());
         let function = function as usize;
         let Some(word) = words.get(function / ELISION_FUNCTIONS_PER_WORD) else {
             return derive();

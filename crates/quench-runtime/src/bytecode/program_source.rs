@@ -233,8 +233,7 @@ impl ProgramSource {
     /// The line and UTF-16 layout of the kept text.
     #[inline]
     pub(crate) fn layout(&self) -> &SourceLayout {
-        let Ok(layout) = self.layout.demand(&self.text);
-        layout
+        self.layout.get(&self.text)
     }
 
     /// The position of compiled-source byte `offset` (a `SourceOffset`'s), in the coordinates

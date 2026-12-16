@@ -5,8 +5,7 @@
 //! Reports never change what a program computes. Development experiments are typed values
 //! (`experiments`), not environment switches.
 
-use quench_stack::lazy::{Block, SharedLazy};
-use std::convert::Infallible;
+use quench_stack::lazy::{Compute, SharedLazy};
 
 /// The names a setting was given, as bits indexed by its enum, with their arguments.
 struct Named {
@@ -57,21 +56,9 @@ macro_rules! setting {
 
             fn named() -> &'static Named {
                 const _: () = assert!($setting::NAMES.len() <= u64::BITS as usize);
-                struct Parse;
-                impl Block for Parse {
-                    type Source = ();
-                    type Ready = Named;
-                    type Ctx<'c> = ();
-                    type Error = Infallible;
-                    fn materialize((): &(), (): ()) -> Result<Named, Infallible> {
-                        Ok(parse($variable, $setting::NAMES))
-                    }
-                }
-                static NAMED: SharedLazy<Parse> = SharedLazy::new(());
-                match NAMED.demand(()) {
-                    Ok(named) => named,
-                    Err(never) => match *never {},
-                }
+                static NAMED: SharedLazy<Compute<Named>> =
+                    SharedLazy::computed(|| parse($variable, $setting::NAMES));
+                NAMED.get(())
             }
 
             /// Whether the setting names this.

@@ -245,7 +245,7 @@ impl Function {
     /// The memoized `plain_local_slots` projection for this residual's atoms.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn plain_local(&self, tables: &impl FactTables, slot: usize) -> bool {
-        let Ok(words) = self.plain_locals.demand((self, tables.superinstructions()));
+        let words = self.plain_locals.get((self, tables.superinstructions()));
         crate::bitset::words_contain(words, slot)
     }
 

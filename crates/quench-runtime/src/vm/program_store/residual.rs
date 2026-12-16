@@ -82,7 +82,7 @@ impl std::ops::Deref for Residual {
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn deref(&self) -> &Rc<ResidualProgram> {
-        let Ok(program) = self.decoded.demand(self.sites);
+        let program = self.decoded.get(self.sites);
         program
     }
 }

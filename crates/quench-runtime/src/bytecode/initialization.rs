@@ -146,7 +146,7 @@ pub(crate) fn initialized_before_reads(
     }
     let words = count.div_ceil(u64::BITS as usize);
     let decoded: Vec<WideInstruction> = function.instructions().collect();
-    let Ok(blocks) = flow.demand((function, decoded.as_slice()));
+    let blocks = flow.get((function, decoded.as_slice()));
     let mut problem = Definite {
         inputs: SweepInputs {
             decoded: &decoded,

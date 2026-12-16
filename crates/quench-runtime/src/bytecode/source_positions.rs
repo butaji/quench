@@ -86,7 +86,7 @@ impl SourcePositions {
     /// The source byte offset in effect at `pc`: the last entry at or before it, decoded from
     /// the last checkpoint at or before it.
     pub(crate) fn at(&self, pc: u32) -> Option<u32> {
-        let Ok(index) = self.checkpoints.demand(&*self.bytes);
+        let index = self.checkpoints.get(&*self.bytes);
         if let Some((recent, offset)) = index.recent.get()
             && recent == pc
         {

@@ -275,7 +275,7 @@ impl Function {
     /// The function's `initializer_stores`, derived on first use.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn initializer_stores(&self, constants: &[Constant]) -> Option<&[InitializerStore]> {
-        let Ok(stores) = self.caches().initializer.demand((self, constants));
+        let stores = self.caches().initializer.get((self, constants));
         stores.as_deref()
     }
 }

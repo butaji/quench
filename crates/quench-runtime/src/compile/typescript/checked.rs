@@ -66,10 +66,7 @@ struct Entry {
 static REGISTRY: SharedLazy<Fresh<RwLock<Vec<Entry>>>> = SharedLazy::new(());
 
 fn registry() -> &'static RwLock<Vec<Entry>> {
-    match REGISTRY.demand(()) {
-        Ok(registry) => registry,
-        Err(never) => match *never {},
-    }
+    REGISTRY.get(())
 }
 
 fn hash(text: &str) -> u64 {
