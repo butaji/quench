@@ -381,6 +381,9 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Fram
             self.slots[at] = written;
         }
     }
+    fn discard_scratch(&mut self, stage: &mut T, register: Register) {
+        self.write(stage, register, Slot::UNSET.value, Slot::UNSET.ty);
+    }
     fn move_register(&mut self, stage: &mut T, to: Register, from: Register) -> AbstractValue {
         let stage = stage.abstract_half();
         let slot = self.slot(from);
