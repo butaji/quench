@@ -7,6 +7,9 @@ use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
 
+/// The leaves at which a body is first weighed: its first one.
+const FIRST_LEAVE_WEIGHING: u64 = 1;
+
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
 /// (a bound, as the caller's completed runs need not reach each call).
 fn credit_native_callees(method: &quench_runtime::vm::engine_types::PublishedLaneMethod) {
@@ -89,20 +92,30 @@ impl LaneView {
         false
     }
 
+    /// The leaves and completions since the body's last weighing, which this one becomes the baseline for (`BackPressure`).
+    fn leave_window(&self, completions: u64, leaves: u64) -> (u64, u64) {
+        let mut history = self.tier().history.get();
+        let window = history.pressure.window(leaves, completions);
+        self.tier().history.set(history);
+        window
+    }
+
     /// Back pressure on the installed body: a run that left it pays its recovery (the leave's replay and the lane's
     /// entry, `ExitReplay` + `BodyEntry`), a completed run saves what the body saves over the interpreter
-    /// (`entry_saving`). At each doubling of its leaves, a body whose leaves cost more than its completions saved is
-    /// withdrawn and held at the interpreter's depth (`declined`): it no longer pays. Whether it was withdrawn.
+    /// (`entry_saving`). At each doubling of its leaves, a body whose leaves cost more than its completions saved over
+    /// the runs since its last weighing is withdrawn and held at the interpreter's depth (`declined`): it no longer
+    /// pays. Whether it was withdrawn.
     fn note_leave_pressure(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) -> bool {
         let (completions, leaves) = self.entry.note_leave();
-        if !leaves.is_power_of_two() {
+        if !self.tier().history.get().pressure.due(leaves, FIRST_LEAVE_WEIGHING) {
             return false;
         }
         let Some(live) = self.installed() else { return false };
+        let (leaves_since, completions_since) = self.leave_window(completions, leaves);
         let costs = &self.tiers.priors.costs;
         let recovery = costs.ir(CostKind::ExitReplay) + costs.ir(CostKind::BodyEntry);
         let saving = quench_rows::cost::entry_saving(costs, live.unit, Depth::Zero, Depth::Stencil).unwrap_or(quench_rows::cost::Ir::ZERO);
-        if recovery * Runs::measured(leaves) <= saving * Runs::measured(completions) {
+        if recovery * Runs::measured(leaves_since) <= saving * Runs::measured(completions_since) {
             return false;
         }
         let prologue = live.tier_prologue;

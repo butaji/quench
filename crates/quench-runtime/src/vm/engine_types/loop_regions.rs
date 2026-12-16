@@ -1,6 +1,7 @@
 //! Loop regions: loop sites, the regions compiled from them and the loop tier.
 
 use super::*;
+use crate::vm::back_pressure::BackPressure;
 use crate::vm::memo_entry::MemoEntry;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
@@ -210,7 +211,7 @@ pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete
     pub unbounded: bool,
     /// The entries and iterations at the site's last weighing (`LoopSite::settle`): the next one is due once the
     /// entries double, and weighs the runs since this one.
-    pub weighed: (u64, u64),
+    pub pressure: BackPressure,
 }
 
 /// A loop a region runs itself (`VectorRegion::looping`): its closing jump's comparison of
@@ -285,7 +286,7 @@ impl LoopTier {
             iterations: 0,
             declined: 0,
             unbounded: false,
-            weighed: (0, 0),
+            pressure: BackPressure::default(),
         }
     }
 
