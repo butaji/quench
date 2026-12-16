@@ -29,7 +29,6 @@ fn native_cursors_leave_interpreter_decoding_cold() {
 
     let mut interpreter = Vm::new(quench_runtime::test_host::TestHost::default());
     interpreter.initialize_for_snapshot(&program).unwrap();
-    program.prime_loop_decoding();
     let cursor = interpreter.general_cursor(ProgramId::MAIN, &program, 0, false);
     assert!(
         !cursor.decoded.is_null(),
@@ -37,4 +36,37 @@ fn native_cursors_leave_interpreter_decoding_cold() {
     );
     let error = interpreter.execute(&program).unwrap_err();
     assert_eq!(error.thrown_value(), Some(Value::number(0.0)));
+}
+
+#[test]
+fn loop_metadata_follows_interpreted_entries() {
+    use quench_runtime::{Engine, EntryRuntime, ExecutionMode, MemoryPolicy, SystemHost, Teardown};
+    use std::{borrow::Cow, rc::Rc};
+    let source = r#"
+        function dormant() {
+            function nested(n) { while (n > 0) n--; return n; }
+            return nested(2);
+        }
+        let n = 4;
+        while (n > 0) n--;
+        if (n !== 0) throw n;
+    "#;
+    let program = Rc::new(Engine::specialize(source, "cold-records.js").unwrap());
+    assert!(matches!(
+        program.function(0).lane_instructions(),
+        Cow::Owned(_)
+    ));
+    EntryRuntime::run_script(
+        SystemHost,
+        program.clone(),
+        ExecutionMode::Interpreted,
+        MemoryPolicy::MemoryFirst,
+        Teardown::Free,
+    )
+    .unwrap();
+    let root = program.function(0);
+    assert!(matches!(root.lane_instructions(), Cow::Borrowed(_)));
+    let single = root.instruction_at(0);
+    let unit = root.with_unit_code(&[single], root.registers).unwrap();
+    assert_eq!(unit.lane_instructions().as_ref(), &[single]);
 }

@@ -8,12 +8,12 @@ use super::*;
 /// Entries after which a function's packed code is expanded into fixed-width instructions.
 /// Decoding costs 1.5x the packed code's memory, so cold bootstrap and one-shot code keeps
 /// decoding on the fly while repeatedly entered functions skip the per-dispatch unpacking.
-/// A function with a loop is primed to expand on its first entry instead (`prime_loop`):
-/// one entry can dispatch without bound.
+/// An interpreted loop expands on its first entry, which can dispatch without bound.
 pub(super) const HOT_DECODE_ENTRIES: u32 = 64;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct HotDecoding {
+    loops: std::cell::OnceCell<bool>,
     pub(super) entries: std::cell::Cell<u32>,
     // A thin pointer: every `Function` pays for this field, almost all stay cold.
     #[allow(clippy::box_collection)]
@@ -38,43 +38,50 @@ impl Block for HotCode {
     }
 }
 
-impl HotDecoding {
-    /// Counts one entry and returns the expanded code once the function is hot.
+// A clone can acquire different instructions (for instance, an inlining
+// unit). Neither decoded code nor facts about the original may follow it.
+impl Clone for HotDecoding {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Function {
+    /// Only installed bodies ask this question. Compiler rewrites use
+    /// `loops` directly while the instruction stream is still mutable.
+    pub(crate) fn dispatch_loops(&self) -> bool {
+        *self.decoded.loops.get_or_init(|| self.loops())
+    }
+
+    /// Count an interpreted activation. Cold code and native-only programs
+    /// need no decode scan during installation or snapshot restoration.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(crate) fn on_entry(
-        &self,
-        code: &[Instr],
-        wide: &[WideInstruction],
-    ) -> Option<&[WideInstruction]> {
-        if let Some(decoded) = self.code.peek() {
+    pub(crate) fn interpreter_entry(&self) -> Option<&[WideInstruction]> {
+        let cache = &self.decoded;
+        if let Some(decoded) = cache.code.peek() {
             return Some(decoded);
         }
-        let entries = self.entries.get() + 1;
-        self.entries.set(entries);
-        if entries >= HOT_DECODE_ENTRIES {
-            return Some(self.expand(code, wide));
+        let entries = cache.entries.get() + 1;
+        cache.entries.set(entries);
+        if entries >= HOT_DECODE_ENTRIES || (entries == 1 && self.dispatch_loops()) {
+            return Some(self.expand());
         }
         None
     }
 
-    /// Makes a function whose code loops expand on its first entry. Priming at installation
-    /// leaves the entry path itself unchanged.
-    #[inline]
-    pub(crate) fn prime_loop(&self, code: &[Instr], wide: &[WideInstruction]) {
-        if self.entries.get() == 0
-            && back_edges_of(code.iter().map(|&packed| widen(packed, wide)))
-                .next()
-                .is_some()
-        {
-            self.entries.set(HOT_DECODE_ENTRIES - 1);
-        }
-    }
-
     #[cold]
     #[inline(never)]
-    pub(super) fn expand(&self, code: &[Instr], wide: &[WideInstruction]) -> &[WideInstruction] {
-        let expanded = self.code.get((code, wide));
-        expanded.as_slice()
+    fn expand(&self) -> &[WideInstruction] {
+        self.decoded.code.get((&self.code, &self.wide)).as_slice()
+    }
+
+    /// A lane borrows a resident expansion. A cold lane's scratch decode
+    /// dies with its derivation and never promotes the interpreter cache.
+    pub fn lane_instructions(&self) -> std::borrow::Cow<'_, [WideInstruction]> {
+        match self.decoded.code.peek() {
+            Some(code) => std::borrow::Cow::Borrowed(code.as_slice()),
+            None => std::borrow::Cow::Owned(self.instructions().collect()),
+        }
     }
 }
 

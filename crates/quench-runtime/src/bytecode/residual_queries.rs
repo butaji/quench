@@ -267,15 +267,6 @@ impl ResidualProgram {
         }
     }
 
-    /// Primes the loop decoding of every function record the program holds; a released
-    /// record primes as it compiles again (`ResidualProgram::function`).
-    #[quench_macros::test_visible]
-    pub(crate) fn prime_loop_decoding(&self) {
-        for function in self.functions.iter().filter_map(FunctionSlot::record) {
-            function.decoded.prime_loop(&function.code, &function.wide);
-        }
-    }
-
     /// Checks `encode_snapshot`'s bytes as `decode_snapshot` would before decoding them.
     #[inline]
     pub(crate) fn verify_snapshot(bytes: &[u8]) -> Result<(), String> {

@@ -49,13 +49,12 @@ impl Vm {
         Some(id)
     }
 
-    /// Primes every looping function of an installed `program` to expand on first entry.
+    /// Appends only the installed program's cache layout. Function bodies stay deferred.
     pub(in crate::vm) fn append_program_cache_layout(
         &mut self,
         id: ProgramId,
         program: &ResidualProgram,
     ) {
-        program.prime_loop_decoding();
         self.append_cache_layout(id, program.cache_site_counts());
     }
 
