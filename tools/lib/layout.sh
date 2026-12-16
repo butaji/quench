@@ -39,3 +39,15 @@ layout_install_packages() {
     cp tools/layout-corpus/package.json tools/layout-corpus/package-lock.json "$dir/"
     (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund --silent)
 }
+
+# Resolve each embedding's text and constants against the same build.
+LAYOUT_FEATURES=(--no-default-features --features lane,native-execution,quench-runtime/source,quench-layers/intl,quench-layers/wasm)
+LAYOUT_HOST=(--locked --profile experiment -p quench-lua --example primitive_probe "${LAYOUT_FEATURES[@]}")
+
+# Exercise argument decoding and a small data-dependent loop in each frontend.
+layout_embedding() {
+    local visit=$1 guest
+    for guest in lua js wat; do
+        "$visit" "tools/layout-corpus/embedding/gcd.$guest" 462 1071
+    done
+}

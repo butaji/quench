@@ -140,10 +140,21 @@ for program in tools/layout-corpus/rt-*.lua; do
         "$start/bin/quench" --no-jit "$program" >/dev/null 2>&1
 done
 "$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
+# Match the embedding's own symbol table before unifying names across links.
+cargo build "${LAYOUT_HOST[@]}"
+host="$target/experiment/examples/primitive_probe"
+profile_embedding() {
+    local profile="$start/host-${1##*.}.out"
+    env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$start/home" \
+        valgrind --tool=cachegrind --cache-sim=no --demangle=no --cachegrind-out-file="$profile" \
+        "$host" "$@" >/dev/null 2>&1
+}
+layout_embedding profile_embedding
+"$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
 unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
-for set in start interpreter lua lua-run; do unhash "$work/$set.order" >"$work/$set.names"; done
+for set in start interpreter lua lua-run host; do unhash "$work/$set.order" >"$work/$set.names"; done
 # Each start's span (its marks in `host::start_text`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
 # what both run; after the block, the code only a Lua start runs, then a Lua program's.
@@ -163,13 +174,10 @@ only() { grep -vxFf "$2" "$1" || true; }
     echo quench_start_text_end
     only "$work/lua.names" "$work/start.names"
     echo quench_lua_start_text_end
-    if [ "$training" = --lua-only ]; then
-        # Preserve ranks from the full corpus. A single run can miss paths
-        # taken only on hash collisions, which would otherwise move each pass.
-        only "$work/lua-run.names" "$order"
-    else
-        cat "$work/lua-run.names"
-    fi
+    # Common API paths first, then the remaining standalone and embedding
+    # paths. Keep previously trained symbols that this build did not reach.
+    grep -xFf "$work/host.names" "$work/lua-run.names" || true
+    cat "$work/lua-run.names" "$work/host.names"
     unhash "$work/hashed.order"
 } | awk '!seen[$0]++' >"$work/order"
 mv "$work/order" "$order"
