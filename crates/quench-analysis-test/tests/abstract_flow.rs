@@ -489,3 +489,12 @@ fn operand_proofs_agree_with_snapshots_on_call_free_arithmetic() {
         }
     }
 }
+
+#[test]
+fn handler_and_normal_edges_replace_a_wider_branch_batch() {
+    returns(
+        "function f(n) { switch (n) { case 1: case 2: return 7; case 3: return 7; }
+         try { if (n) throw 7; return 7; } catch (x) { return x; } }",
+        "f", 7,
+    );
+}
