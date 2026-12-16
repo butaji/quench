@@ -157,7 +157,7 @@ struct Sites<'a> {
 /// A row that runs no code: a row control never reaches, or one a tile covers.
 pub fn skipped() -> Planned {
     static EMPTY: Stencil = Stencil {
-        code: Vec::new(),
+        code: std::borrow::Cow::Borrowed(&[]),
         relocs: Vec::new(),
         imm32: Vec::new(),
         tail: None,
@@ -170,6 +170,8 @@ pub fn skipped() -> Planned {
 /// (`widened`, by caller PC), the types its entry held by register (`seen`, its declared Numbers joining as Number types), and what
 /// the program holds Stable (`Known`), and the realm its inlined callees belong to (`RealmProof`).
 pub struct BodySpec<'a> {
+    /// The interpreter's loop observations for a whole body, absent for images and regions.
+    pub loops: Option<&'a [quench_runtime::vm::engine_types::LoopSite]>,
     pub function: u32,
     pub registers: u16,
     pub known: Known<'a>,

@@ -28,7 +28,7 @@ const MATCHER_SWEEP_GROWTH: usize = 2;
 /// previous evaluation's RegExps still hold theirs, so the weak entry is what makes them share;
 /// a weak entry keeps nothing alive, and a matcher no RegExp holds compiles again.
 #[derive(Default)]
-pub(in crate::vm) struct RegExpMatcherCache {
+pub(crate) struct RegExpMatcherCache {
     /// Per pattern, its matchers by flags: a lookup hashes the pattern once and clones nothing.
     by_source: rustc_hash::FxHashMap<JsString, Vec<MatcherEntry>>,
     /// Entries holding their matcher strongly.

@@ -1,8 +1,25 @@
 //! The source of a program: retained text, snapshots, and positions.
 
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
+
 use super::*;
 
 /// Compiler source snapshot and wrapper origin, retained for diagnostics.
+/// The line and UTF-16 layout of a program's kept text, derived by its first use (`ProgramSource::layout`).
+pub(crate) struct TextLayout;
+
+impl Block for TextLayout {
+    type Source = ();
+    type Ready = std::sync::Arc<SourceLayout>;
+    type Ctx<'c> = &'c SourceText;
+    type Error = Infallible;
+
+    fn materialize((): &(), text: &SourceText) -> Result<Self::Ready, Infallible> {
+        Ok(std::sync::Arc::new(SourceLayout::of(text)))
+    }
+}
+
 #[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct ProgramSource {
@@ -17,7 +34,7 @@ pub struct ProgramSource {
     /// The text's line and UTF-16 layout (`SourceLayout`), made on the first position or line
     /// that asks for one and shared by every copy of the source, so a copy (an error's captured
     /// call sites, a first-call chunk's program) copies no index.
-    pub(crate) layout: std::cell::OnceCell<std::sync::Arc<SourceLayout>>,
+    pub(crate) layout: Lazy<TextLayout>,
     /// Complete static call-printing facts for native images. An unset cell
     /// leaves the dynamic error-path renderer in charge; an empty table is final.
     pub call_sites: std::cell::OnceCell<std::sync::Arc<[CallSiteDescription]>>,
@@ -28,7 +45,7 @@ impl ProgramSource {
     pub(crate) fn retain_body(&mut self, text: SourceText, base: u32) {
         self.text = text;
         self.base = base;
-        self.layout.take();
+        self.layout.release(());
         if let Some(sites) = self.call_sites.take() {
             self.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(
                 sites
@@ -216,8 +233,7 @@ impl ProgramSource {
     /// The line and UTF-16 layout of the kept text.
     #[inline]
     pub(crate) fn layout(&self) -> &SourceLayout {
-        self.layout
-            .get_or_init(|| std::sync::Arc::new(SourceLayout::of(&self.text)))
+        self.layout.get(&self.text)
     }
 
     /// The position of compiled-source byte `offset` (a `SourceOffset`'s), in the coordinates

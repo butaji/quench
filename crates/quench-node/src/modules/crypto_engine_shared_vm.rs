@@ -108,11 +108,13 @@ pub(crate) fn set_key(
 #[cfg(quench_openssl_engine)]
 mod native {
     use super::Failure;
+    use crate::modules::tls_shared_vm::contexts::ExIndex;
     use foreign_types::ForeignType;
+    use quench_stack::lazy::SharedLazy;
     use std::{
         ffi::{CString, c_char, c_int, c_uint, c_void},
         ptr::NonNull,
-        sync::{Once, OnceLock},
+        sync::Once,
     };
 
     enum Reference {
@@ -255,11 +257,9 @@ mod native {
         configuration: &mut openssl::ssl::SslContextBuilder,
         engine: Engine,
     ) -> Result<(), Failure> {
-        type OwnerIndex = openssl::ex_data::Index<openssl::ssl::SslContext, Engine>;
-        static INDEX: OnceLock<Result<OwnerIndex, openssl::error::ErrorStack>> = OnceLock::new();
+        static INDEX: SharedLazy<ExIndex<openssl::ssl::SslContext, Engine>> = SharedLazy::new(());
         let index = *INDEX
-            .get_or_init(openssl::ssl::SslContext::new_ex_index::<Engine>)
-            .as_ref()
+            .demand(())
             .map_err(|error| Failure::Operation(error.clone()))?;
         configuration.set_ex_data(index, engine);
         Ok(())

@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 pub(super) const TYPE_PASSES: usize = 64;
 
 /// The types one pass found, which the next pass reads.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(crate) struct Types {
     /// Per field name, the join of the values every store of it writes.
     pub(crate) fields: DenseMap<Type>,

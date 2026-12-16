@@ -12,6 +12,8 @@
 use super::buffer_bytes::buffer_relocations;
 use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::cell::{TYPED_ARRAYS, TypedArrayKind};
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 use std::ptr::NonNull;
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::NATIVE_TYPED_ARRAY_LAYOUT;
@@ -138,7 +140,7 @@ const PAGE_SHIFT: u32 = crate::staged::layout_offsets::TYPED_PAGE_SHIFT;
 #[derive(Default)]
 pub(super) struct TypedViewTable {
     pages: Vec<Box<[usize]>>,
-    directory: Option<Reserved<usize>>,
+    directory: Lazy<DirectoryRange>,
 }
 
 /// The pages a `u32` slot can name: the directory's fixed length.
@@ -147,25 +149,37 @@ const _: () = assert!(
     DIRECTORY_PAGES * size_of::<usize>() <= TableKind::TypedViewDirectory.cap_bytes()
 );
 
+/// The directory's reserved range, reserved when the first typed view registers.
+struct DirectoryRange;
+
+impl Block for DirectoryRange {
+    type Source = ();
+    type Ready = Reserved<usize>;
+    type Ctx<'c> = ();
+    type Error = Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<Reserved<usize>, Infallible> {
+        Ok(MetadataBudget::reserve::<usize>(
+            TableKind::TypedViewDirectory,
+            DIRECTORY_PAGES,
+            DIRECTORY_PAGES,
+        )
+        .expect("the typed-array directory reserves its range"))
+    }
+}
+
 impl TypedViewTable {
     /// The directory's base and its page count.
     #[inline]
     pub(super) fn directory(&self) -> (*const usize, usize) {
-        let base = self.directory.as_ref().map_or(NonNull::dangling(), Reserved::base);
+        let base = self.directory.peek().map_or(NonNull::dangling(), Reserved::base);
         (base.as_ptr(), self.pages.len())
     }
 
     /// Names the record `view` of the typed array in legacy slot `slot`.
     pub(super) fn register(&mut self, slot: u32, view: &mut NativeView) {
         let page = slot as usize >> PAGE_SHIFT;
-        let directory = self.directory.get_or_insert_with(|| {
-            MetadataBudget::reserve::<usize>(
-                TableKind::TypedViewDirectory,
-                DIRECTORY_PAGES,
-                DIRECTORY_PAGES,
-            )
-            .expect("the typed-array directory reserves its range")
-        });
+        let Ok(directory) = self.directory.demand_mut(());
         while self.pages.len() <= page {
             let mut entries = vec![0_usize; PAGE_ENTRIES].into_boxed_slice();
             let index = self.pages.len();

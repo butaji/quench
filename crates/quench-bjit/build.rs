@@ -228,7 +228,7 @@ fn build_native(out: &Path, table: &Path, (arch, read): StencilTarget) {
             let mut jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
+                .map(|(index, plan)| shard_job(out, index, plan, cpu, linked.for_family(plan.needs.family)))
                 .collect();
             (name, compile_shards(&mut jobs, (arch, read)))
         })
@@ -300,11 +300,11 @@ fn project_shards(
             _ => [rows.as_str(), ""],
         };
         let mut digest = inputs[&part.needs.family];
-        for (EnvFile(_, path), source) in generated_files(out, shard).into_iter().zip(generated) {
+        for (EnvFile(name, path), source) in generated_files(out, shard).into_iter().zip(generated) {
             if shard != FIXED_ROWS_SHARD {
                 build_write::write_if_changed(&path, source).unwrap();
             }
-            digest.field(&path, &quench_stencil_key::RowSource::tokens(source));
+            digest.field(Path::new(name), &quench_stencil_key::RowSource::tokens(source));
         }
         plans.push(ShardPlan { body: digest, needs: part.needs });
     }
@@ -343,17 +343,15 @@ fn family_inputs(
     let families: BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
-        let deps::Inputs { args, files: dependencies } = linked.for_family(family);
         let group = Discovery::of(family);
         let (prefix, tail) = discovered.entry(group).or_insert_with(|| {
-            let all = group.sources(out, args, files)
+            let all = group.sources(out, linked.for_family(family), files)
                 .unwrap_or_else(|| sources::watched(manifest_dir()));
             let (common, tail) = selection.split(all);
             (files.prefix(common), tail)
         });
         let sources = selection.project(family, tail);
-        let paths = sources.iter().copied().chain(dependencies);
-        inputs.insert(family, files.family(prefix, paths));
+        inputs.insert(family, files.family(prefix, sources.iter().copied()));
     }
     let watched = discovered.into_values()
         .flat_map(|(prefix, tail)| prefix.into_paths().into_iter().chain(tail))

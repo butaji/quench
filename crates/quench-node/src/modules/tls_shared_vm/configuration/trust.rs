@@ -72,7 +72,7 @@ fn root_certificates(
         bundled_roots()
             .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?
             .iter()
-            .chain(extra_roots())
+            .chain(EXTRA_ROOTS.get(()))
             .map(|root| root.to_owned())
             .collect()
     };

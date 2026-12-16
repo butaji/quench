@@ -20,20 +20,6 @@ fn backoff(declines: u8) -> u32 {
 
 #[quench_macros::ext(LoopSiteRunsOps)]
 impl super::LoopSite {
-    /// The bytecodes of one iteration, from the header to the backward jump.
-    pub(crate) fn span(&self) -> u64 {
-        u64::from(self.backedge - self.header + 1)
-    }
-
-    /// Work attributable to a body entry. The first region entry can start partway
-    /// through an activation. It earns credit for the region's own budget immediately,
-    /// but does not establish a repeatable trip count for compiling the whole body.
-    pub(crate) fn body_work(&self) -> u64 {
-        let tier = self.tier.borrow();
-        let trips = body_trips(Runs::measured(tier.runs()), tier.mean_trip());
-        trips.scaled(self.span()).get()
-    }
-
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
     pub(crate) fn note_run(
         &self,
@@ -207,25 +193,5 @@ impl super::LoopSite {
         };
         self.needed.set(needed);
         true
-    }
-}
-
-fn body_trips(samples: Runs, mean: Option<u64>) -> Runs {
-    match mean {
-        Some(trips) if samples > Runs::ONE => Runs::measured(trips),
-        _ => Runs::ONE,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_partial_region_run_does_not_establish_body_work() {
-        assert_eq!(body_trips(Runs::ZERO, None), Runs::ONE);
-        assert_eq!(body_trips(Runs::ONE, Some(120)), Runs::ONE);
-        assert_eq!(body_trips(Runs::measured(2), Some(6)), Runs::measured(6));
-        assert_eq!(body_trips(Runs::measured(2), Some(0)), Runs::ZERO);
     }
 }

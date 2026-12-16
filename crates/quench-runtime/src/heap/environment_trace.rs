@@ -17,7 +17,9 @@
 use super::{EnvironmentBindings, EnvironmentRecord, EnvironmentScope, FunctionKind, Heap, SlotUse};
 use crate::bytecode::{Atom, ClosureReads};
 use crate::value::Value;
+use quench_stack::lazy::{Block, Lazy};
 use smallvec::SmallVec;
+use std::convert::Infallible;
 
 mod edge;
 use edge::EnvironmentEdge;
@@ -75,14 +77,27 @@ impl SlotSet {
     }
 }
 
+/// The slots an environment's initialization reads, made by the first such read.
+struct InitializedSlots;
+
+impl Block for InitializedSlots {
+    type Source = ();
+    type Ready = Box<SlotSet>;
+    type Ctx<'c> = usize;
+    type Error = Infallible;
+
+    fn materialize((): &(), slots: usize) -> Result<Self::Ready, Infallible> {
+        Ok(Box::new(SlotSet::new(slots)))
+    }
+}
+
 /// What the edges traced so far read of an environment.
-#[derive(Debug)]
 struct PartialEnvironment {
     /// Slots whose value is read.
     read: SlotSet,
     /// Slots whose initialization alone is read (`SlotUse::Initialization`): a program
     /// root's projections, which few environments hold.
-    initialization: Option<Box<SlotSet>>,
+    initialization: Lazy<InitializedSlots>,
     lexical_this: bool,
     /// Whether a `Whole` edge reached it.
     whole: bool,
@@ -95,7 +110,7 @@ impl PartialEnvironment {
     fn new(slots: usize) -> Self {
         Self {
             read: SlotSet::new(slots),
-            initialization: None,
+            initialization: Lazy::new(()),
             lexical_this: false,
             whole: false,
             closure_cost: 0,
@@ -115,9 +130,8 @@ impl PartialEnvironment {
 
     /// Records `slot` read for its initialization alone; `false` when it already was.
     fn read_initialization(&mut self, slot: usize, slots: usize) -> bool {
-        self.initialization
-            .get_or_insert_with(|| Box::new(SlotSet::new(slots)))
-            .insert(slot)
+        let Ok(initialization) = self.initialization.demand_mut(slots);
+        initialization.insert(slot)
     }
 
     fn use_of(&self, slot: usize) -> SlotUse {
@@ -125,7 +139,7 @@ impl PartialEnvironment {
             SlotUse::Value
         } else if self
             .initialization
-            .as_ref()
+            .peek()
             .is_some_and(|set| set.contains(slot))
         {
             SlotUse::Initialization

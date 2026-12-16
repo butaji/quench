@@ -2,6 +2,7 @@
 
 use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
+use quench_stack::lazy::Block;
 
 /// The code section of a module whose functions lower on their first calls, kept so each
 /// body can be read again: one copy of its bytes and each body's range in them.
@@ -89,6 +90,49 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
     }
 }
 
+/// The record of one lazily lowered function: its source is the function's index, and it
+/// materializes against the module's state and the program's constants.
+pub(crate) struct WasmLazyFunction;
+
+impl Block for WasmLazyFunction {
+    type Source = usize;
+    type Ready = Function;
+    type Ctx<'c> = (&'c WasmLazy, &'c [Constant]);
+    type Error = Diagnostic;
+
+    fn materialize(
+        index: &usize,
+        (lazy, program_constants): Self::Ctx<'_>,
+    ) -> Result<Function, Diagnostic> {
+        let index = *index;
+        let sources: &WasmLazyCode = &lazy.code;
+        let plan = inline::LeafPlan::resume(
+            &lazy.name,
+            &sources,
+            inline::Bindings {
+                memories: &lazy.memories,
+                globals: lazy.globals.len(),
+            },
+            &lazy.facts,
+        );
+        let mut constants = lazy.constants.borrow_mut();
+        let function = lazy.bindings().lower_defined(
+            index,
+            &plan,
+            SignaturePool::Finished(&lazy.signatures),
+            &mut constants,
+            program_constants,
+        )?;
+        assert_eq!(
+            constants.len(),
+            program_constants.len(),
+            "Wasm function {index} of {} interned a constant its compile did not",
+            lazy.name
+        );
+        Ok(function)
+    }
+}
+
 /// What a module whose functions lower on their first calls keeps to lower them: its code,
 /// its inlining plan's decisions, and the constants and signatures its compile settled.
 pub(crate) struct WasmLazy {
@@ -131,38 +175,11 @@ impl WasmLazy {
     /// The record of function `index`, lowered as the module's compile lowered it, against
     /// a program that holds `program_constants`.
     pub(crate) fn lower(&self, index: usize, program_constants: &[Constant]) -> Function {
-        let sources: &WasmLazyCode = &self.code;
-        let plan = inline::LeafPlan::resume(
-            &self.name,
-            &sources,
-            inline::Bindings {
-                memories: &self.memories,
-                globals: self.globals.len(),
-            },
-            &self.facts,
-        );
-        let mut constants = self.constants.borrow_mut();
-        let function = self
-            .bindings()
-            .lower_defined(
-                index,
-                &plan,
-                SignaturePool::Finished(&self.signatures),
-                &mut constants,
-                program_constants,
+        WasmLazyFunction::materialize(&index, (self, program_constants)).unwrap_or_else(|error| {
+            panic!(
+                "Wasm function {index} of {} lowered at compile but not again: {error:?}",
+                self.name
             )
-            .unwrap_or_else(|error| {
-                panic!(
-                    "Wasm function {index} of {} lowered at compile but not again: {error:?}",
-                    self.name
-                )
-            });
-        assert_eq!(
-            constants.len(),
-            program_constants.len(),
-            "Wasm function {index} of {} interned a constant its compile did not",
-            self.name
-        );
-        function
+        })
     }
 }

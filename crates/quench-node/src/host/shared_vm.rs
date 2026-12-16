@@ -3,6 +3,8 @@
 use super::NodeHost;
 use crate::modules::js::node_host;
 use quench_runtime::{NativeContext, RootedError};
+use quench_stack::lazy::{Block, Compute, SharedLazy};
+use std::convert::Infallible;
 
 mod bootstrap_globals;
 pub mod commonjs;
@@ -132,11 +134,21 @@ pub(crate) struct HostSourceRoutes {
     /// An inline entry's module record and globals (`commonjs::install_inline_entry`).
     pub(crate) inline_entry: fn(&mut quench_runtime::NativeContext<'_>) -> Result<(), RootedError>,
 }
-static SOURCE_ROUTES: std::sync::OnceLock<HostSourceRoutes> = std::sync::OnceLock::new();
+/// The host's source routes, installed by `enable_dynamic_source`.
+static SOURCE_ROUTES: SharedLazy<Compute<HostSourceRoutes>> = SharedLazy::computed(|| {
+    HostSourceRoutes {
+        module_source: NodeHost::module_source_text,
+        failed_wrapper_goal: commonjs::failed_wrapper_goal_parsed,
+        filesystem_import: NodeHost::resolve_filesystem_import,
+        interactive: crate::modules::repl::start_interactive,
+        eval_globals: crate::modules::eval_globals_shared_vm::install,
+        inline_entry: commonjs::install_inline_entry,
+    }
+});
 
 /// The installed host route `pick` names, or `None` in a binary whose program makes no code.
 pub(crate) fn source_route<R>(pick: impl FnOnce(&HostSourceRoutes) -> R) -> Option<R> {
-    SOURCE_ROUTES.get().map(pick)
+    SOURCE_ROUTES.peek().map(pick)
 }
 
 /// Lets this binary compile source after load: the runtime's source routes
@@ -144,18 +156,12 @@ pub(crate) fn source_route<R>(pick: impl FnOnce(&HostSourceRoutes) -> R) -> Opti
 /// enables it (`NodeHost::new`); an image does only where its program can make code.
 pub fn enable_dynamic_source() {
     quench_runtime::enable_dynamic_source();
-    SOURCE_ROUTES.get_or_init(|| HostSourceRoutes {
-        module_source: NodeHost::module_source_text,
-        failed_wrapper_goal: commonjs::failed_wrapper_goal_parsed,
-        filesystem_import: NodeHost::resolve_filesystem_import,
-        interactive: crate::modules::repl::start_interactive,
-        eval_globals: crate::modules::eval_globals_shared_vm::install,
-        inline_entry: commonjs::install_inline_entry,
-    });
+    SOURCE_ROUTES.prefetch(());
 }
 
 /// The WebAssembly frontend, once a host that can reach it installs one (`enable_wasm`).
-static WASM_ROUTES: std::sync::OnceLock<quench_runtime::WasmFrontend> = std::sync::OnceLock::new();
+static WASM_ROUTES: SharedLazy<Compute<quench_runtime::WasmFrontend>> =
+    SharedLazy::computed(|| crate::host::wasm_frontend::FRONTEND);
 
 /// Lets this binary decode, validate and lower WebAssembly. The CLI's host enables it
 /// (`NodeHost::new`); an image does only where its program can reach WebAssembly
@@ -164,7 +170,7 @@ pub fn enable_wasm() {
     // A support built without the Wasm feature (a static image whose program reaches none)
     // installs no frontend, so it links no decoder.
     #[cfg(feature = "wasm")]
-    WASM_ROUTES.get_or_init(|| crate::host::wasm_frontend::FRONTEND);
+    WASM_ROUTES.prefetch(());
     // The WebAssembly JS API links with the frontend (`quench_runtime::enable_wasm_js`).
     #[cfg(feature = "wasm")]
     quench_runtime::enable_wasm_js();
@@ -172,16 +178,21 @@ pub fn enable_wasm() {
 
 /// One export-name authority for Node's ESM facade generation and AOT SDK staging.
 pub(crate) fn builtin_export_names(name: &str) -> &'static [String] {
-    static EXPORTS: std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>> =
-        std::sync::OnceLock::new();
-    EXPORTS
-        .get_or_init(|| {
-            serde_json::from_str(include_str!("builtin_esm_exports.json"))
-                .expect("generated Node builtin export names are valid JSON")
-        })
-        .get(name)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
+    struct BuiltinExports;
+    impl Block for BuiltinExports {
+        type Source = &'static str;
+        type Ready = std::collections::BTreeMap<String, Vec<String>>;
+        type Ctx<'c> = ();
+        type Error = Infallible;
+
+        fn materialize(source: &&'static str, (): ()) -> Result<Self::Ready, Infallible> {
+            Ok(serde_json::from_str(source)
+                .expect("generated Node builtin export names are valid JSON"))
+        }
+    }
+    static EXPORTS: SharedLazy<BuiltinExports> =
+        SharedLazy::new(include_str!("builtin_esm_exports.json"));
+    EXPORTS.get(()).get(name).map(Vec::as_slice).unwrap_or(&[])
 }
 
 impl NodeHost {

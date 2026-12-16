@@ -300,6 +300,7 @@ impl Flow<'_> {
                 Effect::Direct { .. }
                 | Effect::Callee { .. }
                 | Effect::ReturnWindow { .. }
+                | Effect::Assert { .. }
                 | Effect::Virtual
                 | Effect::Alias { .. }
                 | Effect::Constant { .. }

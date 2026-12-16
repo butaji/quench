@@ -91,7 +91,9 @@ pub struct Reloc {
 /// One stencil: its code, relocations and 32-bit hole fields.
 #[derive(Clone, Debug)]
 pub struct Stencil {
-    pub code: Vec<u8>,
+    /// Library text stays in its read-only mapping until placement. Generated
+    /// fragments (such as leave chains) own their bytes.
+    pub code: std::borrow::Cow<'static, [u8]>,
     pub relocs: Vec<Reloc>,
     /// The code's 32-bit hole fields.
     pub imm32: Vec<Imm32>,

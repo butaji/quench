@@ -15,8 +15,8 @@ impl Vm {
     }
 
     /// Whether script's writes and deletes of `holder`'s still-pending member `key` must
-    /// materialize its group first: a binding stands for it, or its group's initializer
-    /// redefines members.
+    /// materialize its group first: a binding stands for it, or its group materializes on
+    /// writes (`GroupSlot::MaterializesOnWrite`).
     pub(in crate::vm) fn watched_lazy_member(&self, holder: Value, key: PropertyKey) -> bool {
         self.lazy_data_accessor(holder, key)
             .and_then(|accessor| self.lazy_member(accessor))
@@ -26,7 +26,7 @@ impl Vm {
                     .is_undefined()
                     || self.group_slot(
                         self.member_slot(member, MemberSlot::Group),
-                        GroupSlot::Redefines,
+                        GroupSlot::MaterializesOnWrite,
                     ) == Value::TRUE
             })
     }

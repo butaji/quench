@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
-use quench_rows::cost::{DependencyClass, Unit, repays_entry};
+use quench_rows::cost::{DependencyClass, Runs, Unit, repays_with_probes};
 use quench_rows::depth::Depth;
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.
@@ -33,8 +33,8 @@ pub enum LoopWork {
     None,
     /// The body loops but no entry has run its loops yet: their trips may repay any entry.
     Unmeasured,
-    /// The lane measured it: each loop's span times its mean trip, in a region or not (`LaneView::entry_loop_work`).
-    Measured(u64),
+    /// Loop bytecodes and remaining cache probes, each weighted by the measured trips.
+    Measured { bytecodes: u64, probes: u64 },
 }
 
 impl LoopWork {
@@ -43,19 +43,11 @@ impl LoopWork {
         if loops { Self::Unmeasured } else { Self::None }
     }
 
-    /// `self`, measured by the lane at `view` where the body loops.
-    pub fn measured_at(self, view: &crate::compiled::lane_interface::LaneView) -> Self {
+    fn costs(self) -> (u64, Runs) {
         match self {
-            Self::None => Self::None,
-            _ => Self::Measured(crate::compiled::lane_interface::lane_view_entry_loop_work(view)),
-        }
-    }
-
-    fn bytecodes(self) -> u64 {
-        match self {
-            Self::None => 0,
-            Self::Unmeasured => u64::MAX,
-            Self::Measured(work) => work,
+            Self::None => (0, Runs::ZERO),
+            Self::Unmeasured => (u64::MAX, Runs::ZERO),
+            Self::Measured { bytecodes, probes } => (bytecodes, Runs::measured(probes)),
         }
     }
 }
@@ -63,15 +55,16 @@ impl LoopWork {
 impl EntryWork {
     /// Whether one entry of `tier`'s body repays its entry: the ops it runs per entry (its length and its loops'
     /// bytecodes) save more Ir going from the interpreter to the tier's depth than `BodyEntry` costs
-    /// (`cost::repays_entry`). A native call, or every compile admitted (`Tiers::admits_all`), forces the tier.
+    /// plus residual probes (`cost::repays_with_probes`). A native call, or every compile admitted (`Tiers::admits_all`), forces the tier.
     /// Unmeasured loops saturate the ops: the tier wins.
     pub fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
         if self.calls || tiers.admits_all {
             return true;
         }
-        let ops = (self.length as u64).saturating_add(self.loop_work.bytecodes());
+        let (bytecodes, probes) = self.loop_work.costs();
+        let ops = (self.length as u64).saturating_add(bytecodes);
         let unit = Unit::body(ops, DependencyClass::Shape);
-        repays_entry(&tiers.priors.costs, unit, Depth::Zero, super::tier_model::depth_of(tier))
+        repays_with_probes(&tiers.priors.costs, unit, Depth::Zero, super::tier_model::depth_of(tier), probes)
     }
 }
 

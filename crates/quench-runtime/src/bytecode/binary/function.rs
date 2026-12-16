@@ -218,7 +218,7 @@ fn write_function_memos(
         return;
     }
     let computed;
-    let plain: &[u64] = match function.plain_locals.get() {
+    let plain: &[u64] = match function.plain_locals.peek() {
         Some(words) => &words[..],
         None => {
             computed = function.plain_local_slots(superinstructions);

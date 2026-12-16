@@ -12,7 +12,7 @@ use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof};
-use quench_runtime::staged::proofs::{MessageSource, Site, Target};
+use quench_runtime::staged::proofs::{Host, MessageSource, Site, Target};
 
 impl Definer<'_, '_, '_> {
     /// The message plan of the row at `pc`: for an Error record its construction makes (`Target::Allocated`) or tags
@@ -87,6 +87,24 @@ impl Definer<'_, '_, '_> {
                 .proven(|proofs| proofs.store_into(self.index, pc, register, &[site]))
                 .ok_or_else(|| Missing::StoreHome { name: "message".to_owned() }),
         }
+    }
+
+    /// The word of the assertion text, where the row is an undecided `assert` with no message (`Host::Assert`): the static
+    /// data the closed program declares once, as the empty string's is. `None` where the row is no such assert.
+    pub(super) fn assertion_word(&mut self, pc: usize) -> Result<Option<ir::Value>, Missing> {
+        let Host::Assert { message: None, .. } = self.proven(|proofs| proofs.host_at(self.index, pc)) else {
+            return Ok(None);
+        };
+        let text = self
+            .module
+            .set
+            .find_text("assertion failed!")
+            .ok_or_else(|| Missing::Storage("the assertion text is not in the program".into()))?;
+        let data = self
+            .module
+            .string_data(text)
+            .ok_or_else(|| Missing::Storage("the assertion text has no data".into()))?;
+        Ok(Some(data_address(self.builder, data)))
     }
 
     /// The word of the empty string: the address of its static data, which the closed program declares once.

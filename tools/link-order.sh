@@ -30,21 +30,21 @@ training=full
 case ${1:-} in
     --start-only|--lua-only) training=$1; shift ;;
 esac
-target="${CARGO_TARGET_DIR:-$root_dir/target}"
+target="$LAYOUT_DIR"
 if [[ $training == --lua-only && $# == 0 ]]; then
     cargo build "${LAYOUT_BUILD[@]}" -p quench-lua --bin quench-lua "${LAYOUT_FEATURES[@]}"
     set -- "$target/$LAYOUT_PROFILE/quench-lua"
 fi
 binary="$(realpath "${1:-$target/$LAYOUT_PROFILE/quench}")"
-symbols="$target/$LAYOUT_PROFILE/symbol-order"
+symbols="$LAYOUT_ROOT/$LAYOUT_PROFILE/symbol-order"
 work="$target/link-order"
-order=crates/quench/link/x86_64-linux.order
+order="$LAYOUT_ORDER"
 corpus="$work/corpus"
 profiles="$work/profiles"
 packages="$work/packages"
 mkdir -p "$work"
 
-cargo build "${LAYOUT_BUILD[@]}" -p quench-symbols --bin symbol-order >/dev/null
+cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin symbol-order >/dev/null
 
 if [ "$training" != full ]; then
     # The corpus part as trained: the order after the start's block.
@@ -162,7 +162,8 @@ layout_embedding "$host" profile_entry profile_run
 "$symbols" "$host" "$work/host.order" --sets "$start"/host-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/cc resolves them in each link).
-unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
+source tools/lib/layout-symbols.sh
+unhash() { layout_symbols "" "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
 for set in start interpreter lua lua-run host; do unhash "$work/$set.order" >"$work/$set.names"; done
 # Each start's span (its marks in `host::start_text`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then

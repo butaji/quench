@@ -117,6 +117,7 @@ where
     type Facts = B::Facts;
     type Refusal = Refused<A::Refusal, B::Refusal>;
 
+    #[inline]
     fn spec(&mut self, input: Staged<C, F>) -> Result<Staged<B::Code, B::Facts>, Self::Refusal> {
         let middle = self.0.spec(input).map_err(Refused::First)?;
         self.1.spec(middle).map_err(Refused::Second)
@@ -125,17 +126,79 @@ where
 
 /// The fixpoint of an endo-arrow, as its fold: apply `step` until its facts stop moving. Terminates where `step` is
 /// monotone over a lattice of finite height, or widens (the instance's law, `WIDENING_ROUNDS` of this module).
-pub fn fix<C, F, S>(step: &mut S, mut staged: Staged<C, F>) -> Result<Staged<C, F>, S::Refusal>
+pub fn fix<C, F, S>(step: &mut S, staged: Staged<C, F>) -> Result<Staged<C, F>, S::Refusal>
 where
     F: Clone + PartialEq,
     S: Spec<C, F, Code = C, Facts = F>,
 {
+    converge(staged, |input| {
+        let before = input.facts.clone();
+        let next = step.spec(input)?;
+        let changed = next.facts != before;
+        Ok((next, changed))
+    })
+}
+
+/// The same loop accepts owned replacements and in-place updates. Its state
+/// can be a borrowed slice; the driver never allocates or copies the facts.
+// Inline before loop optimization so nested closures reduce like direct loops.
+#[inline(always)]
+pub fn converge<T, E>(mut state: T, mut step: impl FnMut(T) -> Result<(T, bool), E>) -> Result<T, E> {
     loop {
-        let before = staged.facts.clone();
-        staged = step.spec(staged)?;
-        if staged.facts == before {
-            return Ok(staged);
+        let (next, changed) = step(state)?;
+        if !changed {
+            return Ok(next);
         }
+        state = next;
+    }
+}
+
+/// A row reports change at the write that proves it. Every writer
+/// must run, including those following a writer that already reported growth.
+pub trait Refine<C, F: ?Sized> {
+    type Refusal;
+    fn refine(&mut self, code: &C, facts: &mut F) -> Result<bool, Self::Refusal>;
+}
+
+impl<C, F: ?Sized, A: Refine<C, F>, B: Refine<C, F>> Refine<C, F> for Then<A, B> {
+    type Refusal = Refused<A::Refusal, B::Refusal>;
+
+    #[inline]
+    fn refine(&mut self, code: &C, facts: &mut F) -> Result<bool, Self::Refusal> {
+        let first = self.0.refine(code, facts).map_err(Refused::First)?;
+        let second = self.1.refine(code, facts).map_err(Refused::Second)?;
+        Ok(first | second)
+    }
+}
+
+/// Close a row over its own output. A closed row can itself participate
+/// in a larger round, reporting all growth to the enclosing specializer.
+/// Nested rows must grow monotonically on the same finite lattice or widen.
+/// A replacement pass must converge or refuse on its own iteration budget.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fixed<A>(pub A);
+
+impl<C, F: ?Sized, A: Refine<C, F>> Refine<C, F> for Fixed<A> {
+    type Refusal = A::Refusal;
+
+    #[inline]
+    fn refine(&mut self, code: &C, facts: &mut F) -> Result<bool, Self::Refusal> {
+        converge(false, |grew| {
+            let changed = self.0.refine(code, facts)?;
+            Ok((grew | changed, changed))
+        })
+    }
+}
+
+impl<C, F, A: Refine<C, F>> Spec<C, F> for Fixed<A> {
+    type Code = C;
+    type Facts = F;
+    type Refusal = A::Refusal;
+
+    #[inline]
+    fn spec(&mut self, mut input: Staged<C, F>) -> Result<Staged<C, F>, Self::Refusal> {
+        self.refine(&input.code, &mut input.facts)?;
+        Ok(input)
     }
 }
 
@@ -314,5 +377,52 @@ mod tests {
             .spec(Staged::new("f", 0))
             .unwrap();
         assert_eq!(meta.code, ("f", 2));
+    }
+}
+
+#[cfg(test)]
+mod fixed_tests {
+    use super::*;
+
+    // No Clone or PartialEq. Each row owns its growth signal.
+    struct Pair(u8, u8);
+    struct Raise;
+    struct CopyLeft;
+
+    impl Refine<u8, Pair> for Raise {
+        type Refusal = ();
+        fn refine(&mut self, limit: &u8, pair: &mut Pair) -> Result<bool, ()> {
+            let changed = pair.0 < *limit;
+            pair.0 += u8::from(changed);
+            Ok(changed)
+        }
+    }
+
+    impl Refine<u8, Pair> for CopyLeft {
+        type Refusal = ();
+        fn refine(&mut self, _: &u8, pair: &mut Pair) -> Result<bool, ()> {
+            let changed = pair.1 < pair.0;
+            pair.1 = pair.1.max(pair.0);
+            Ok(changed)
+        }
+    }
+
+    #[test]
+    fn recursive_growth_reaches_the_enclosing_round() {
+        let mut rows = Fixed(Then(CopyLeft, Fixed(Raise)));
+        let mut pair = Pair(0, 0);
+        assert!(rows.refine(&4, &mut pair).unwrap());
+        assert_eq!((pair.0, pair.1), (4, 4));
+        assert!(!rows.refine(&4, &mut pair).unwrap());
+        assert_eq!(core::mem::size_of_val(&rows), 0);
+    }
+
+    #[test]
+    fn a_changed_left_row_still_runs_the_right_row() {
+        let mut pair = Pair(0, 0);
+        assert!(Then(Raise, CopyLeft).refine(&2, &mut pair).unwrap());
+        assert_eq!((pair.0, pair.1), (1, 1));
+        let result = Fixed(Then(Raise, CopyLeft)).spec(Staged::new(3, pair)).unwrap();
+        assert_eq!((result.facts.0, result.facts.1), (3, 3));
     }
 }

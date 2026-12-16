@@ -167,8 +167,10 @@ pub(crate) fn kill(
     let data = context.host_function_data()?;
     let key = context.string_rooted("0");
     let process = context.get_property_rooted(data, key)?;
-    let key = context.string_rooted("1");
-    let signals = context.get_property_rooted(data, key)?;
+    // The signal table is built per call: `kill` is rare, and building it at startup cost
+    // every run a null-prototype object of every signal name.
+    let signals =
+        super::super::os_shared_vm::signal_constants(context, super::super::process_signals_state::SIGNALS)?;
     let undefined = context.undefined();
     let pid = args.first().copied().unwrap_or(undefined);
     let zero = context.number(0.0);

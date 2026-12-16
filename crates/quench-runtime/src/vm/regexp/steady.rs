@@ -343,7 +343,7 @@ fn steady_search(
     index: f64,
     captures: bool,
 ) -> SteadyRead {
-    let Some(regex) = meta.matcher.0.get() else {
+    let Some(regex) = meta.matcher.0.peek() else {
         return SteadyRead::Prefiltered(slot, last_index, Prefilter::Undecided);
     };
     let Some(units) = input.existing_flat() else {

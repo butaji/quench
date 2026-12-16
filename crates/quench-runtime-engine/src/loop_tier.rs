@@ -74,14 +74,9 @@ impl LoopTier {
         self.iterations
     }
 
-    /// Iterations per native run, or `None` before the first run.
     /// The native runs of its code so far.
     pub(crate) fn runs(&self) -> u64 {
         u64::from(self.runs)
-    }
-
-    pub(crate) fn mean_trip(&self) -> Option<u64> {
-        self.iterations.checked_div(u64::from(self.runs))
     }
 
     /// Whether published code can re-enter `region` at `pc` (`CompiledOsrRegion::can_run_from`).

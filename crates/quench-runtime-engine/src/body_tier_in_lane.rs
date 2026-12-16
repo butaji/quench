@@ -153,16 +153,7 @@ impl LaneView {
         self.loops
             .iter()
             .filter(|site| !site.runs_region(memo))
-            .map(|site| site.body_work())
-            .fold(0, u64::saturating_add)
-    }
-
-    /// The bytecodes one entry runs inside its loops, whether they run in a region or in the
-    /// interpreter: each loop contributes to the body entry budget (`lane_facts::EntryWork`).
-    pub(crate) fn entry_loop_work(&self) -> u64 {
-        self.loops
-            .iter()
-            .map(|site| site.body_work())
+            .map(|site| site.body_trips().scaled(site.span()).get())
             .fold(0, u64::saturating_add)
     }
 

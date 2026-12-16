@@ -411,3 +411,81 @@ fn zero_register_snapshots_are_empty() {
     assert!(frame.slots.is_empty());
     assert_eq!(frame.slots.iter().count(), 0);
 }
+
+#[test]
+fn edge_proofs_and_widening_rounds_are_local_to_their_source() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::staged::{Constant, DecodeContext, Edge, abstract_program};
+    use quench_runtime::typed_ir::{IntRange, Reals, Type};
+
+    let program = common::compile(
+        "function count(n) { let i = 0; while (i < n) i = (i + 1) | 0; return i; }",
+    );
+    let index = common::named(&program, "count");
+    let mut entry = AbstractFrame::entry(program.function(index), Slot::ANY);
+    let constant = |i| Constant::from_pool(&program, i);
+    let solve = |frame| {
+        let mut functions = abstract_program::solve(
+            &mut Abstract::default(),
+            &program,
+            DecodeContext { constant_at: Some(&constant), ..DecodeContext::of(&program) },
+            (index as u32, frame),
+        );
+        functions[index].take().unwrap().entries
+    };
+    let expected = solve(entry.clone());
+    entry.rounds = 101;
+    entry.refinements.push((R0, Type::NEVER, Edge::Target));
+    entry.bounds.push((R0, Reals::of_ints(IntRange { min: 2, max: 4 }), Edge::Following));
+    let actual = solve(entry);
+    assert!(actual.iter().flatten().any(|frame| frame.rounds > 0));
+    for (clean, reached) in expected.iter().zip(&actual) {
+        assert_eq!(clean, reached);
+        if let (Some(clean), Some(reached)) = (clean, reached) {
+            assert_eq!(clean.rounds, reached.rounds);
+            assert!(reached.refinements.is_empty() && reached.bounds.is_empty());
+        }
+    }
+}
+
+#[test]
+fn operand_proofs_agree_with_snapshots_on_call_free_arithmetic() {
+    use quench_runtime::staged::{
+        Constant, DecodeContext, int32_facts::Demand, region_facts::RegionFacts,
+    };
+    use quench_runtime::typed_ir::Type;
+
+    let source = "function sum(n) {
+        let x = 1;
+        if (n) x = 3;
+        for (let i = 0; i < n; ++i) x = (x + i) | 0;
+        return x + 1;
+    }";
+    let (program, _, solved) = common::solve_program(source, Some("sum"));
+    let index = common::named(&program, "sum");
+    let function = program.function(index);
+    let code = function.instructions().collect::<Vec<_>>();
+    let constant_at = |i| Constant::from_pool(&program, i);
+    let context = DecodeContext {
+        constant_at: Some(&constant_at),
+        ..DecodeContext::of(&program)
+    };
+    let (facts, _) = RegionFacts::solve_open(
+        (function, index as u32),
+        context,
+        &code,
+        false,
+        Demand::Frame,
+    );
+    assert!(facts.has_int32());
+    for (pc, snapshot) in solved[index].as_ref().unwrap().before.iter().enumerate() {
+        assert_eq!(facts.reaches(pc), snapshot.is_some(), "pc {pc}");
+        let Some(snapshot) = snapshot else { continue };
+        for (reg, slot) in snapshot.slots.iter().enumerate() {
+            let proved = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32);
+            let folded = facts.int32(pc, reg).is_some();
+            assert_eq!(folded, proved, "pc {pc}, register {reg}");
+        }
+    }
+}

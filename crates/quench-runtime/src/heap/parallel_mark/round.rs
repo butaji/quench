@@ -3,6 +3,7 @@
 
 use super::visit::Visit;
 use super::*;
+use std::sync::Mutex;
 
 /// The divisor of a split: the marker keeps the lower part of its stack, and hands the worker
 /// the upper half.

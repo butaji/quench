@@ -2,7 +2,9 @@
 //! box for the rare fills, one word of bits for the flags, so a function nothing has asked about
 //! pays for neither.
 
-use super::{DeclaredAtomSets, Function, InitializerStore};
+use super::{Constant, Function, InitializerStore};
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 
 /// The caches a function fills only when something asks for them: a call derives its declared
 /// atoms and initializer, a collection its register masks. Most functions never fill one, so
@@ -10,19 +12,31 @@ use super::{DeclaredAtomSets, Function, InitializerStore};
 #[derive(Clone, Debug, Default)]
 pub struct FunctionCaches {
     /// Lazily derived `declared_atoms`; never serialized.
-    pub(crate) declared_atom_sets: std::cell::OnceCell<Box<DeclaredAtomSets>>,
+    pub(crate) declared_atom_sets: Lazy<super::function_locals::DeclaredAtoms>,
     /// Lazily derived `initializer_stores`; never serialized.
-    pub(crate) initializer:
-        std::cell::OnceCell<Option<crate::heap::ThinBoxSlice<InitializerStore>>>,
+    pub(crate) initializer: Lazy<InitializerStores>,
     /// The live register masks, derived when a collection first finds the function running.
-    pub(crate) register_masks:
-        std::cell::OnceCell<std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+    pub(crate) register_masks: Lazy<super::residual_queries::LiveRegisterMasks>,
     /// The int32 `+`/`-` PCs the facts analysis proves exact, ascending (`base_region::exact`), `None` where the
     /// analysis declines the function.
     pub exact_sums: std::cell::OnceCell<Option<Box<[u32]>>>,
     /// The proven-argument masks of b-jit compiles by their seeds (declared and pinned Number registers, pinned int32
     /// registers), at most `PROVEN_ARGS_SEEDS` of them (`base_region::call_args::ProvenArgs`).
     pub proven_args: std::cell::RefCell<Vec<ProvenArgsEntry>>,
+}
+
+/// A function's `initializer_stores`, derived on its first ask (`Function::initializer_stores`).
+pub(crate) struct InitializerStores;
+
+impl Block for InitializerStores {
+    type Source = ();
+    type Ready = Option<crate::heap::ThinBoxSlice<InitializerStore>>;
+    type Ctx<'c> = (&'c Function, &'c [Constant]);
+    type Error = Infallible;
+
+    fn materialize((): &(), (function, constants): Self::Ctx<'_>) -> Result<Self::Ready, Infallible> {
+        Ok(function.derive_initializer_stores(constants).map(Into::into))
+    }
 }
 
 /// One seeding of `FunctionCaches::proven_args`: its Number registers, its int32 registers, the masks per PC.
@@ -78,7 +92,8 @@ impl Function {
     /// The caches this function fills on demand, boxed by the first fill.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn caches(&self) -> &FunctionCaches {
-        self.caches.get_or_init(Box::default)
+        let caches = self.caches.get(());
+        caches
     }
 
     /// The derived boolean `flag`, derived by `derive` on its first ask and kept.
@@ -103,15 +118,15 @@ impl Function {
     /// Whether the live register masks are derived (`RegisterMasks::for_collection`).
     pub(crate) fn register_masks_derived(&self) -> bool {
         self.caches
-            .get()
-            .is_some_and(|caches| caches.register_masks.get().is_some())
+            .peek()
+            .is_some_and(|caches| caches.register_masks.peek().is_some())
     }
 
     /// The bytes of the live register masks derived so far.
     pub(crate) fn register_masks_bytes(&self) -> usize {
         self.caches
-            .get()
-            .and_then(|caches| caches.register_masks.get())
+            .peek()
+            .and_then(|caches| caches.register_masks.peek())
             .map_or(0, |masks| masks.bytes())
     }
 }
