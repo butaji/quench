@@ -342,7 +342,7 @@ fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_war
         .and_then(super::program_store::derived_lane_view)
         .expect("the driver's lane view");
     assert!(
-        !matches!(view.body_state_in_lane(), "unspecialized" | "compiling"),
+        !view.awaiting_body(),
         "eight entries settle the driver's body"
     );
 }

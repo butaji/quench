@@ -3,7 +3,7 @@
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
-use quench_rows::cost::{DependencyClass, Unit};
+use quench_rows::cost::{DependencyClass, Runs, Unit};
 use quench_rows::Dep;
 
 mod inputs;
@@ -227,29 +227,55 @@ pub type LaneMemo = MemoEntry;
 /// counted toward the next body (its runs, priced by `LaneMemo::decide`), and the feedback that body plans around.
 pub struct LaneBody {
     /// Entries the body has taken at its current depth.
-    pub entries: u64,
+    entries: Runs,
     /// The entry count at which the body's next decision runs (`LaneView::promote`): before it, an entry only counts,
     /// as the decision cannot move the body. Zero where the next entry decides.
-    pub next_decision_at: u64,
+    next_decision_at: Runs,
     /// `recompiles` bodies before it were retired for their feedback, and `stuck` the places their leaves named, which
     /// it plans generically.
     pub recompiles: u8,
     pub stuck: LaneLeaves,
-    /// Runs of the installed body that left it rather than completing (`LaneView::note_leave_pressure`).
-    pub leaves: u64,
 }
 
 impl LaneBody {
     /// A body that has taken no entries, carrying `recompiles` and `stuck` on.
     pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
-        Self { entries: 0, next_decision_at: 0, recompiles, stuck, leaves: 0 }
+        Self { entries: Runs::ZERO, next_decision_at: Runs::ZERO, recompiles, stuck }
+    }
+
+    #[inline]
+    pub fn entries(&self) -> Runs {
+        self.entries
+    }
+
+    /// A held body can only be rearmed by a lifecycle event. In particular,
+    /// subtracting retired work cannot turn an unreachable gate into a finite one.
+    pub fn schedule(&mut self, next: Runs, retired: Runs) {
+        self.next_decision_at = if next == Runs::MAX { next } else { next - retired };
+    }
+
+    /// Whether this entry reaches a decision. A previously selected prologue
+    /// may still arrive after the view released its entry.
+    #[inline]
+    pub fn count_entry(&mut self) -> bool {
+        if self.held() {
+            return false;
+        }
+        self.entries = self.entries + Runs::ONE;
+        self.entries >= self.next_decision_at
+    }
+
+    /// Reset entry pricing without discarding call-site feedback.
+    pub fn reset_entries(&mut self) {
+        self.entries = Runs::ZERO;
+        self.next_decision_at = Runs::ZERO;
     }
 
     /// Whether the cost layer holds the body at its depth: no count of entries moves its next decision
     /// (`Runs::MAX`), so its entries go uncounted until an event re-arms it (`fresh`, a demand, a loop's request).
     #[inline]
     pub fn held(&self) -> bool {
-        self.next_decision_at == u64::MAX
+        self.next_decision_at == Runs::MAX
     }
 }
 
@@ -423,5 +449,37 @@ impl LaneMethod {
     #[inline]
     pub fn row_entries(&self) -> Option<RowEntries> {
         self.rows
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[test]
+    fn a_hold_survives_history_and_stale_entries_until_reset() {
+        let mut body = LaneBody::fresh(2, LaneLeaves::Scattered);
+        assert!(body.count_entry());
+        body.schedule(Runs::MAX, Runs::measured(41));
+        assert!(body.held());
+        assert!(!body.count_entry());
+        assert_eq!(body.entries(), Runs::ONE);
+        body.reset_entries();
+        assert_eq!(body.entries(), Runs::ZERO);
+        assert_eq!(body.recompiles, 2);
+        assert!(matches!(body.stuck, LaneLeaves::Scattered));
+        assert!(!body.held());
+        assert!(body.count_entry());
+    }
+
+    #[test]
+    fn a_finite_gate_counts_retired_runs_exactly_once() {
+        for history in 0..=7 {
+            let mut body = LaneBody::fresh(0, LaneLeaves::NONE);
+            body.schedule(Runs::measured(5), Runs::measured(history));
+            for entry in 1..=6 {
+                assert_eq!(body.count_entry(), history + entry >= 5);
+            }
+        }
     }
 }

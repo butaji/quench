@@ -151,7 +151,7 @@ fn callee_is_warming(cx: *mut LaneContext, target: &ScriptCallTarget) -> bool {
     unsafe { &*(*cx).views }
         .get(target.function as usize)
         .and_then(super::program_store::derived_lane_view)
-        .is_some_and(|own| own.warming() && !own.held_at_depth())
+        .is_some_and(|own| own.warming())
 }
 
 /// Whether a loop region of `caller` containing the call at `ip` leaves on it, each loop's
