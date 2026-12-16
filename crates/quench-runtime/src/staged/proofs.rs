@@ -230,10 +230,10 @@ impl<'a> Proofs<'a> {
     }
 
     /// The kind of the value a throw at row `pc` of `function` raises from `register`. `Other` where the row is not a
-    /// throw of its register's value (`Effect::Abrupt`), or no path reaches it.
+    /// throw of its register's value (`Effect::Abrupt(_)`), or no path reaches it.
     pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
         match self.effect(function, pc) {
-            Some(Effect::Abrupt) => Thrown::Other,
+            Some(Effect::Abrupt(_)) => Thrown::Other,
             _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| thrown_of(self.stage, slot)),
         }
     }

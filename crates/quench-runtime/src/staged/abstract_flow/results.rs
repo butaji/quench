@@ -150,7 +150,7 @@ impl Flow<'_> {
         let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
-        if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
+        if matches!(self.effect_at(pc), Some(Effect::Abrupt(_))) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else {
