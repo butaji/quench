@@ -35,6 +35,15 @@ pub enum StoreAt {
     Folded,
 }
 
+/// One field a populated record literal stores into the record it makes (`ClosedPlans::literal`): the field's sealed
+/// place, the register its value is in, and the proof that the value may be stored there.
+#[derive(Debug, Clone, Copy)]
+pub struct LiteralField {
+    pub place: staged::sealed::Place,
+    pub register: Register,
+    pub proof: StoredTicket,
+}
+
 /// A record the lowering emitted for the running instruction: its word, and the lifetime its placement proof gave it.
 /// Built by the lowering from a `Placed` proof only, so the word is never an unproven record's.
 #[derive(Debug, Clone, Copy)]
@@ -280,6 +289,9 @@ pub struct ClosedPlans {
     /// The record the instruction allocates, where the caller placed it (an arena, a stack slot or a static image, by
     /// the literal's lifetime): the row's allocation is that record's word (`AllocationFrame::allocate_value`).
     pub allocated: Option<AllocatedRecord>,
+    /// The fields a populated record literal stores into the record it makes (`allocated`), in key order: each one is
+    /// written after the record's word is placed (`ClosedFrame::allocate_value`), so the literal's record is whole.
+    pub literal: Vec<LiteralField>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
     /// A typed view with a proved index into an activation-local slot.

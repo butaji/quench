@@ -6,7 +6,7 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::Definer;
 use quench_layers::engine::closed::{
-    ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Rep, StoreAt, held_rep, initial_word,
+    ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, LiteralField, Rep, StoreAt, held_rep, initial_word,
 };
 use quench_layers::engine::closed_code::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
@@ -157,6 +157,36 @@ impl Definer<'_, '_, '_> {
             Some(_) => Ok(self.record(self.proof_of(site))),
             None => Err("an array literal whose elements keep no place".into()),
         }
+    }
+
+    /// The field stores of the populated record literal at `pc` makes into `site`'s record (`Proofs::literal_stores`): each
+    /// key's sealed place, the register its value is in and the store's proof. A static record keeps its fields already,
+    /// and a register-placed record has no sealed place (refused by `NoWordField`).
+    pub(super) fn literal_fields(
+        &self,
+        pc: usize,
+        site: Site,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Vec<LiteralField>, Missing> {
+        if matches!(self.proof_of(site), Placed::Static(_)) {
+            return Ok(Vec::new());
+        }
+        let stores = self
+            .proven(|proofs| proofs.literal_stores(self.index, pc, site))
+            .ok_or(Missing::NoLayout)?;
+        let module = self.module;
+        stores
+            .into_iter()
+            .map(|(atom, register, proof)| {
+                let name = module.atom_name(atom).to_owned();
+                let place = module
+                    .storage
+                    .place(&[site], atom)
+                    .map_err(|why| Missing::Place { name: name.clone(), why })?
+                    .ok_or(Missing::NoWordField { name })?;
+                Ok(LiteralField { place, register, proof: tickets.push(proof) })
+            })
+            .collect()
     }
 
     /// The placement proof of `site`, from the solve's plan table: the only source of a site's placement.

@@ -334,7 +334,8 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         Some(staged::emitted_words::slot_address(stage.machine(), slot, 0))
     }
 
-    /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
+    /// A literal's record is the word the caller placed it at (`ClosedPlans::allocated`). A populated record literal then
+    /// stores each of its fields into that word at the field's sealed place (`ClosedPlans::literal`), in key order.
     fn allocate_value(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -345,6 +346,18 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         let word = self.plans.allocated?.word();
         self.homes
             .write(stage.builder, destination, word, Rep::Word);
+        let miss = self.miss;
+        for index in 0..self.plans.literal.len() {
+            let field = self.plans.literal[index];
+            let proof = self.plans.proofs.mint(field.proof);
+            staged::property_write::literal_field(
+                stage,
+                self,
+                (destination, field.register),
+                (field.place, proof),
+                miss,
+            )?;
+        }
         Some(word)
     }
 
