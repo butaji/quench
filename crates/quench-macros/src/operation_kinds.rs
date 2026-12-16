@@ -50,15 +50,12 @@ struct Kind<'a> {
     generics: TokenStream,
     marker: Ident,
     fields: Ident,
-    method: Ident,
-    split: Ident,
 }
 
 impl<'a> Kind<'a> {
     fn new(variant: &'a Variant, number: u16, params: &[&Ident]) -> Self {
         let attrs = variant.attrs.iter().filter(|attr| attr.path().is_ident("cfg"));
         let name = &variant.ident;
-        let stem = snake(name);
         Self {
             variant,
             number,
@@ -66,8 +63,6 @@ impl<'a> Kind<'a> {
             generics: angled(&used_params(variant, params)),
             marker: format_ident!("{}_", name),
             fields: format_ident!("{}Fields", name),
-            method: format_ident!("as_{}", stem),
-            split: format_ident!("split_{}", stem),
         }
     }
 }
@@ -97,7 +92,7 @@ fn variant_pattern(name: &Ident, variant: &Variant, fields_name: &Ident) -> (Tok
             let names: Vec<&Option<Ident>> = named.named.iter().map(|field| &field.ident).collect();
             (
                 quote! { #name::#variant_name { #(#names),* } },
-                quote! { kind_types::#fields_name { #(#names),* } },
+                quote! { #fields_name { #(#names),* } },
             )
         }
         Fields::Unnamed(unnamed) => {
@@ -106,34 +101,26 @@ fn variant_pattern(name: &Ident, variant: &Variant, fields_name: &Ident) -> (Tok
                 .collect();
             (
                 quote! { #name::#variant_name(#(#bindings),*) },
-                quote! { kind_types::#fields_name(#(#bindings),*) },
+                quote! { #fields_name(#(#bindings),*) },
             )
         }
         Fields::Unit => (
             quote! { #name::#variant_name },
-            quote! { kind_types::#fields_name },
+            quote! { #fields_name },
         ),
     }
 }
 
-/// The `as_v` method of a variant: its fields moved out of `self`, under the variant's pattern.
+/// The public accessor delegates to the same marker as row dispatch.
 fn as_method(name: &Ident, impl_generics: &TokenStream, kind: &Kind<'_>) -> TokenStream {
-    let Kind { cfg, method, split, fields: fields_name, generics, variant, .. } = kind;
-    let (pattern, value) = variant_pattern(name, variant, fields_name);
+    let Kind { cfg, marker, fields, generics, variant, .. } = kind;
+    let method = format_ident!("as_{}", snake(&variant.ident));
     quote! {
         #cfg
         impl #impl_generics #name #impl_generics {
             /// The fields of this operation where it is `#variant_name`, else `None`.
-            pub fn #method(self) -> Option<kind_types::#fields_name #generics> {
-                self.#split().ok()
-            }
-
-            #[inline(always)]
-            fn #split(self) -> Result<kind_types::#fields_name #generics, Self> {
-                match self {
-                    #pattern => Ok(#value),
-                    other => Err(other),
-                }
+            pub fn #method(self) -> Option<kind_types::#fields #generics> {
+                <kind_types::#marker as super::kind::OpKind #impl_generics>::split(self).ok()
             }
         }
     }
@@ -141,7 +128,8 @@ fn as_method(name: &Ident, impl_generics: &TokenStream, kind: &Kind<'_>) -> Toke
 
 /// The marker, the fields struct and the `OpKind` impl of one variant.
 fn kind_type(name: &Ident, all_generics: &TokenStream, kind: &Kind<'_>) -> TokenStream {
-    let Kind { cfg, number, marker, fields: fields_name, generics, split, variant, .. } = kind;
+    let Kind { cfg, number, marker, fields: fields_name, generics, variant } = kind;
+    let (pattern, value) = variant_pattern(name, variant, fields_name);
     let fields = fields_struct(variant, fields_name, generics);
     quote! {
         #cfg
@@ -154,7 +142,10 @@ fn kind_type(name: &Ident, all_generics: &TokenStream, kind: &Kind<'_>) -> Token
             type Fields = #fields_name #generics;
             #[inline(always)]
             fn split(op: #name #all_generics) -> Result<Self::Fields, #name #all_generics> {
-                op.#split()
+                match op {
+                    #pattern => Ok(#value),
+                    other => Err(other),
+                }
             }
         }
         #cfg
@@ -164,7 +155,7 @@ fn kind_type(name: &Ident, all_generics: &TokenStream, kind: &Kind<'_>) -> Token
     }
 }
 
-pub(crate) fn derive_operation_kinds(item: ItemEnum) -> TokenStream {
+pub(crate) fn derive_operation_kinds<const ACCESSORS: bool>(item: ItemEnum) -> TokenStream {
     let name = &item.ident;
     let params: Vec<_> = item.generics.type_params().map(|param| &param.ident).collect();
     let generics = angled(&params);
@@ -172,14 +163,14 @@ pub(crate) fn derive_operation_kinds(item: ItemEnum) -> TokenStream {
         .map(|(variant, number)| Kind::new(variant, number, &params))
         .collect();
     let kinds = kind_items(name, &numbered, &generics);
-    let methods = numbered.iter().map(|kind| as_method(name, &generics, kind));
-    quote! {
-        #item
-
-        #kinds
-
-        #(#methods)*
+    let mut output = quote! { #item #kinds };
+    // Stencil dispatch uses the typed markers directly.
+    if ACCESSORS {
+        for kind in &numbered {
+            output.extend(as_method(name, &generics, kind));
+        }
     }
+    output
 }
 
 /// The `kind` method of the operation enum `name`: the number of each variant, its place counted from 1.

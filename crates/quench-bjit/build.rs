@@ -203,27 +203,8 @@ use naming::{screaming, snake};
 #[path = "../quench-macros/src/operation_kinds.rs"]
 mod operation_kinds;
 
-/// Expand the runtime's operation catalog once, before shard rustc invocations.
-/// Keep cfgs on the generated markers so kind numbers match the runtime's.
-fn write_operation_kinds(out: &Path) {
-    use quote::ToTokens;
-    const SOURCE: &str = "../quench-runtime/src/staged/operation/variants.rs";
-    println!("cargo::rerun-if-changed={SOURCE}");
-    let source = fs::read_to_string(SOURCE).expect("read operation variants");
-    let file = syn::parse_file(&source).expect("parse operation variants");
-    let mut tokens = proc_macro2::TokenStream::new();
-    for item in file.items {
-        match item {
-            syn::Item::Enum(mut op) if op.ident == "Operation" => {
-                op.attrs.retain(|attr| !attr.path().segments.last().is_some_and(|s| s.ident == "operation_kinds"));
-                tokens.extend(operation_kinds::derive_operation_kinds(op));
-            }
-            other => other.to_tokens(&mut tokens),
-        }
-    }
-    build_write::write_if_changed(&out.join("operation_kinds.rs"), tokens.to_string())
-        .expect("write stencil operation kinds");
-}
+#[path = "build/operations.rs"]
+mod operations;
 
 fn main() {
     let manifest = manifest_dir();
@@ -330,14 +311,14 @@ fn project_shards(
 /// Finish the CPU-independent work and release the row catalog and source
 /// buffers before any LLVM workers start.
 fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
-    write_operation_kinds(out);
+    let mut files = cache::Sources::load(out);
+    operations::write(out, &mut files);
     let (listed, _) = supernodes::load(manifest_dir());
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
     for EnvFile(_, path) in generated_files(out, FIXED_ROWS_SHARD) {
         build_write::write_if_changed(&path, "").unwrap();
     }
-    let mut files = cache::Sources::load(out);
     let linked = deps::build(out, base_args(), &mut files);
     let inputs = family_inputs(out, &parts, &linked, &mut files);
     files.save(out);

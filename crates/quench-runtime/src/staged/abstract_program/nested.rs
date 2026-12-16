@@ -15,6 +15,10 @@ struct Own {
     cell: Slot,
 }
 
+pub(super) fn own_integer(stage: &Abstract, row: &Snapshot) -> Option<crate::Value> {
+    super::fresh::exact_int(Own::read(stage, row, None)?.cell)
+}
+
 impl Own {
     fn read(stage: &Abstract, row: &Snapshot, known: Option<Slot>) -> Option<Self> {
         let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
@@ -74,42 +78,55 @@ fn stored_reads(
     stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
     index: usize, readers: &mut Readers,
 ) {
-    let mut reaching = super::Reaching::default();
+    let mut reaching = super::Reaching::new(0);
     for (pc, &ins) in source.code.iter().enumerate() {
-        if reaching.pending() && !super::prepared::linear(program, source, body, pc) { reaching = super::Reaching::default(); }
-        let Some(row) = body.before[pc].as_ref() else {
-            reaching = super::Reaching::default();
+        if body.leaders.contains(pc) {
+            reaching.enter(pc, || super::prepared::linear(program, source, body, pc));
+        }
+        if body.before[pc].is_none() {
+            reaching = super::Reaching::new(pc + 1);
             continue;
-        };
-        let stored = reaching.step(stage, pc, ins, row);
+        }
+        let stored = reaching.step(stage, body.source, pc, &source.code, &body.before);
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some((store, _)) = stored {
-            store.replace(stage, readers, pair, body, at);
+        if let Some(proof) = stored {
+            proof.replace(stage, readers, pair, body, at);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
         }
     }
 }
 
-impl super::reaching::Store {
-    fn replace(&self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
+impl super::reaching::Forward {
+    fn replace(self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
         body: &mut Solved, at: (usize, usize)) -> Option<()> {
         let (program, source) = pair;
-        if self.indexed_cell() {
-            if !stage.typed_table(self.site) && body.exits.abrupt.is_some() { return None }
-            let owner = self.local_owner(stage, program, source, body, at.1)?;
-            self.forward(stage, readers, pair, body, at)?;
-            body.before[owner].as_mut()?.effect = Some(Effect::Virtual);
+        let store = self.store;
+        if let Some(path) = self.path {
+            if !stage.typed_table(store.site) && body.exits.abrupt.is_some() { return None }
+            let edits = path.retire(program, source, body, at.1)?;
+            store.forward(stage, readers, pair, body, at)?;
+            for (pc, constant) in edits {
+                let row = body.before[pc].as_mut()?;
+                if let Some(Effect::Field { base, atom, .. }) = row.effect
+                    && let Some(site) = views::single(stage, base)
+                {
+                    readers.retire_read(site, atom, (at.0, pc));
+                }
+                row.effect = Some(constant.map_or(Effect::Virtual, Effect::Constant));
+            }
         } else {
-            self.forward(stage, readers, pair, body, at)?;
-            if readers.observers(self.site, self.dependency()).next().is_some() { return None }
+            store.forward(stage, readers, pair, body, at)?;
+            if readers.observers(store.site, store.dependency()).next().is_some() { return None }
         }
-        body.before[self.pc].as_mut()?.effect = Some(Effect::Virtual);
+        body.before[store.pc].as_mut()?.effect = Some(Effect::Virtual);
         Some(())
     }
+}
 
+impl super::reaching::Store {
     /// Only a reaching write can supply a scalar directly. A private object
     /// requires consuming the nested read before its identity disappears.
     pub(super) fn forward(

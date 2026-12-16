@@ -3,14 +3,33 @@
 //! path through rows known to preserve that receiver and its field.
 use super::{Abstract, Atom, Body, Effect, ResidualProgram, Slot, Solved, views};
 use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
-use crate::staged::abstract_frame::{Access, Snapshot};
+use crate::staged::abstract_frame::{Access, Registers, Snapshot};
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_keys::ANY_KEY;
 use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::Site;
 
-#[derive(Default)]
-pub(in crate::staged) struct Reaching(Option<Store>);
+mod path;
+use path::Path;
+
+/// Only a matched store and read may supply a scalar. Keep the proof
+/// attached until the last live alias has been checked for retirement.
+pub(in crate::staged) struct Forward {
+    pub(super) store: Store,
+    pub(super) path: Option<Path>,
+    dst: Register,
+}
+
+impl Forward {
+    pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
+        slots[self.dst.index()] = self.store.value;
+    }
+}
+
+pub(in crate::staged) struct Reaching {
+    pending: Option<Store>,
+    start: usize,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Cell {
@@ -51,7 +70,7 @@ impl Store {
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })
     }
 
-    pub(super) fn indexed_cell(&self) -> bool {
+    fn indexed_cell(&self) -> bool {
         matches!(self.cell, Cell::Indexed(_))
     }
 
@@ -60,31 +79,6 @@ impl Store {
             Cell::Named(atom) => atom,
             Cell::Indexed(_) => crate::staged::abstract_objects::ELEMENTS,
         }
-    }
-
-    /// An indexed write may disappear with the allocation only if the
-    /// register stays private for its entire lifetime, including aliases.
-    pub(super) fn local_owner(&self, stage: &Abstract, program: &ResidualProgram, source: &Body<'_>,
-        body: &Solved, read: usize) -> Option<usize> {
-        let Cell::Indexed(_) = self.cell else { return None };
-        let Position::Allocation(owner, at) = stage.sites[self.site as usize].0 else { return None };
-        let start = at as usize;
-        if owner != body.source || start >= self.pc || source.code[start].op() != Op::MakeObjectLiteral
-            || source.code[start].defined_register()? != self.receiver { return None }
-        if source.code[read].defined_register() != Some(self.receiver)
-            && !source.dead_at(program, owner, read + 1, self.receiver) { return None }
-        self.isolated(stage, source, body, start, read)?;
-        Some(start)
-    }
-
-    fn isolated(&self, stage: &Abstract, source: &Body<'_>, body: &Solved, start: usize, read: usize) -> Option<()> {
-        for pc in start + 1..=read {
-            if body.leaders.contains(pc) { return None }
-            if pc == self.pc || pc == read { continue }
-            let ins = source.code[pc];
-            if ins.op() == Op::Move || !self.preserved(stage, ins, body.before[pc].as_ref()?) { return None }
-        }
-        Some(())
     }
 
     pub(super) fn value_at(stage: &Abstract, row: &Snapshot, source: Register) -> Option<Slot> {
@@ -124,7 +118,7 @@ impl Store {
     fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         if let Cell::Indexed(index) = self.cell {
             let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-            if ins.op() != Op::GetIndex || ins.operand_b().register_index()? != self.receiver
+            if ins.op() != Op::GetIndex
                 || views::single(stage, base)? != self.site { return None }
             let key = row.slots[ins.operand_c().register_index()?.index()];
             return (super::fresh::exact_int(key)?.as_int()? == index).then_some(ins.register_a());
@@ -149,21 +143,33 @@ impl Store {
 }
 
 impl Reaching {
-    pub(super) fn pending(&self) -> bool { self.0.is_some() }
+    pub(in crate::staged) fn new(start: usize) -> Self { Self { start, pending: None } }
+
+    pub(super) fn enter(&mut self, pc: usize, linear: impl FnOnce() -> bool) {
+        self.start = pc;
+        if self.pending.is_some() && !linear() { self.pending = None }
+    }
 
     pub(in crate::staged) fn step(
-        &mut self, stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot,
-    ) -> Option<(Store, Register)> {
-        if let Some(store) = self.0.take() {
+        &mut self, stage: &Abstract, owner: u32, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
+    ) -> Option<Forward> {
+        let ins = code[pc];
+        let row = rows.get(pc)?.as_ref()?;
+        if let Some(store) = self.pending.take() {
             if let Some(dst) = store.matches(stage, ins, row) {
-                return Some((store, dst));
+                let path = if store.indexed_cell() {
+                    Some(Path::prove(&store, stage, owner, self.start..pc, code, rows)?)
+                } else { None };
+                return Some(Forward { store, dst, path });
             }
-            if store.preserved(stage, ins, row) {
-                self.0 = Some(store);
+            // A field projection can provide a different register for the
+            // same object. Path::prove checks every intervening use.
+            if store.preserved(stage, ins, row) || (store.indexed_cell() && ins.op() == Op::GetField) {
+                self.pending = Some(store);
                 return None;
             }
         }
-        self.0 = Store::prove(stage, pc, ins, row);
+        self.pending = Store::prove(stage, pc, ins, row);
         None
     }
 }
