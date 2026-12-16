@@ -93,21 +93,7 @@ impl Concrete<Arenas> {
     /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn reading(heap: &crate::heap::Heap) -> Self {
-        Self::over(Arenas::of(
-            &heap.properties,
-            heap.object_record_base().map_or(0, |base| base as u64),
-            heap.array_record_base().map_or(0, |base| base as u64),
-            &heap.extras_arena,
-            &heap.element_arena,
-            &heap.environment_runs,
-            heap.function_record_base().map_or(0, |base| base as u64),
-            (
-                heap.string_record_base().map_or(0, |base| base as u64),
-                heap.iterator_record_base().map_or(0, |base| base as u64),
-                heap.collection_record_base().map_or(0, |base| base as u64),
-            ),
-            heap.string_unit_bases().unwrap_or_default(),
-        ))
+        Self::over(Arenas::of(heap))
     }
 
     /// `storing` over the running VM's heap.
