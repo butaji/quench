@@ -26,6 +26,8 @@ pub struct Clif<'f, S: Sink> {
     pub(crate) edges: Edges,
     /// Pointer type of the target ISA.
     pub(crate) pointer: ir::Type,
+    /// Blocks this function calls directly: the closed world grows from them.
+    pub(crate) callees: Vec<u32>,
 }
 
 impl<'f, S: Sink> Clif<'f, S> {

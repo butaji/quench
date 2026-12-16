@@ -39,29 +39,36 @@ pub fn host_isa() -> Result<OwnedTargetIsa, HostIsaError> {
 }
 
 /// Lower one function named `id` with `signature`: `body` emits its Blocks from the entry
-/// parameters, and the finished function goes to `sink`.
-pub fn lower<S: Sink>(
+/// parameters and returns them, and the finished function goes to `sink`. Returns the blocks
+/// the function calls directly, so a driver can lower the closed world they span.
+pub fn lower<S: Sink, E>(
     sink: &mut S,
     isa: &dyn TargetIsa,
     id: u32,
     signature: &quench_machine::Signature,
     edges: Edges,
-    body: impl FnOnce(&mut Clif<'_, S>, &[Value]),
-) {
+    body: impl FnOnce(&mut Clif<'_, S>, &[Value]) -> Result<(), E>,
+) -> Result<Vec<u32>, E> {
     let name = UserFuncName::user(USER_NAMESPACE, id);
+    let call_conv = isa.default_call_conv();
     let mut func = ir::Function::with_name_signature(
         name,
-        ir_signature(signature, isa.default_call_conv(), isa.pointer_type()),
+        ir_signature(signature, call_conv, isa.pointer_type()),
     );
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut func, &mut context);
     let params = enter_entry(&mut builder);
     let mut clif = Clif::new(builder, &mut *sink, edges, isa.pointer_type());
-    body(&mut clif, &params);
-    let Clif { mut builder, .. } = clif;
+    body(&mut clif, &params)?;
+    let Clif {
+        mut builder,
+        callees,
+        ..
+    } = clif;
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     sink.define(isa, id, func);
+    Ok(callees)
 }
 
 /// Create, enter and seal the entry block; return the function's parameters.

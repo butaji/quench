@@ -24,6 +24,7 @@ impl<S: Sink> Clif<'_, S> {
         );
         match callee {
             Callee::Direct(id) => {
+                self.callees.push(id);
                 let f = self.sink.direct(&mut self.builder.func, id, &sig);
                 self.call_func(f, args)
             }

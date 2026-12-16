@@ -88,8 +88,12 @@ fn sum_lowers_to_memory() {
         FN_ID,
         &i64_to_i64(),
         test_edges(),
-        |m, p| sum_body(m, p),
-    );
+        |m, p| {
+            sum_body(m, p);
+            Ok::<(), ()>(())
+        },
+    )
+    .expect("lowered");
     let items = sink.compiled();
     assert_eq!(items.len(), 1);
     assert!(!items[0].bytes.is_empty());
@@ -107,9 +111,13 @@ fn sum_lowers_to_object() {
         FN_ID,
         &i64_to_i64(),
         test_edges(),
-        |m, p| sum_body(m, p),
-    );
-    let bytes = sink.finish();
+        |m, p| {
+            sum_body(m, p);
+            Ok::<(), ()>(())
+        },
+    )
+    .expect("lowered");
+    let bytes = sink.finish().expect("object emitted");
     assert!(!bytes.is_empty());
 }
 
@@ -117,14 +125,19 @@ fn sum_lowers_to_object() {
 fn calls_record_edge_and_direct_relocations() {
     let isa = host_isa().expect("host ISA");
     let mut sink = MemorySink::new();
-    lower(
+    let callees = lower(
         &mut sink,
         &*isa,
         FN_ID,
         &i64_to_i64(),
         test_edges(),
-        |m, p| calls_body(m, p),
-    );
+        |m, p| {
+            calls_body(m, p);
+            Ok::<(), ()>(())
+        },
+    )
+    .expect("lowered");
+    assert_eq!(callees, [CALLED_BLOCK]);
     let items = sink.compiled();
     let relocs = &items[0].relocs;
     assert!(
