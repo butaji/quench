@@ -1,9 +1,9 @@
 //! `util.promisify`: the promisified function, its settle callback and the close and disposal promises.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::modules::host_members::define_data;
 
 /// `util.promisify(original)`.
 pub(crate) fn promisify(
@@ -17,26 +17,36 @@ pub(crate) fn promisify(
     let custom = c.get_property_rooted(original, custom_key)?;
     if type_of(c, custom) != ValueType::Undefined {
         validate_function(c, custom, "util.promisify.custom")?;
-        define_data(c, custom, &[(Key::Rooted(custom_key), custom)], Attrs::CONFIGURABLE)?;
+        define_data(
+            c,
+            custom,
+            &[(Key::Rooted(custom_key), custom)],
+            Attrs::CONFIGURABLE,
+        )?;
         return Ok(custom);
     }
     let names_key = inspect::primordial(c, "promisifyArgs")?;
     let names = c.get_property_rooted(original, names_key)?;
     let data = c.array_rooted(&[original, names])?;
-    let promisified = c.host_function_named_with_data(
-        operation!("utilPromisified"),
-        "fn",
-        data,
-    )?;
+    let promisified = c.host_function_named_with_data(operation!("utilPromisified"), "fn", data)?;
     let prototype = c.prototype_rooted(original)?;
     c.set_prototype_rooted(promisified, prototype)?;
-    define_data(c, promisified, &[(Key::Rooted(custom_key), promisified)], Attrs::CONFIGURABLE)?;
+    define_data(
+        c,
+        promisified,
+        &[(Key::Rooted(custom_key), promisified)],
+        Attrs::CONFIGURABLE,
+    )?;
     copy_own_properties(c, original, promisified)?;
     Ok(promisified)
 }
 
 /// Copies each own property of `original` onto its promisified function.
-fn copy_own_properties(c: &mut Context<'_>, original: RootId, promisified: RootId) -> Result<(), RootedError> {
+fn copy_own_properties(
+    c: &mut Context<'_>,
+    original: RootId,
+    promisified: RootId,
+) -> Result<(), RootedError> {
     for key in c.own_keys_rooted(original)? {
         let copy = Member::Copy {
             from: 0,
@@ -58,10 +68,7 @@ pub(crate) fn promisified(
     let names = get(c, data, "1")?;
     let promise = c.pending_promise_rooted()?;
     let settle_data = c.array_rooted(&[promise, names])?;
-    let settle = c.host_function_with_data(
-        operation!("utilPromisifySettle"),
-        settle_data,
-    )?;
+    let settle = c.host_function_with_data(operation!("utilPromisifySettle"), settle_data)?;
     let mut arguments = args.to_vec();
     arguments.push(settle);
     if let Err(error) = c.call_rooted(original, this, &arguments) {
@@ -109,10 +116,7 @@ pub(crate) fn close_promise(c: &mut Context<'_>, target: RootId) -> Result<RootI
     let promise = c.pending_promise_rooted()?;
     let undefined = c.undefined();
     let data = c.array_rooted(&[promise, undefined])?;
-    let settle = c.host_function_with_data(
-        operation!("utilPromisifySettle"),
-        data,
-    )?;
+    let settle = c.host_function_with_data(operation!("utilPromisifySettle"), data)?;
     let close = get(c, target, "close")?;
     if let Err(error) = c.call_rooted(close, target, &[settle]) {
         let Some(exception) = error.exception else {
@@ -122,4 +126,3 @@ pub(crate) fn close_promise(c: &mut Context<'_>, target: RootId) -> Result<RootI
     }
     Ok(promise)
 }
-

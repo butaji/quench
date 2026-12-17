@@ -8,6 +8,7 @@ use super::net_queue::{
     queue_write_callback, set_number, set_text, tcp_connect_error, NetDelivery,
 };
 use super::transport_error::deliver_error;
+use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::net_connect_error::TcpConnectFailure;
 use crate::modules::net_shared_vm::{self, TransportEvent};
@@ -15,7 +16,6 @@ use crate::modules::shared_event_loop::{CallbackExecution, SharedCallback};
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use crate::host::shared_vm::operation;
 
 /// Delivers one transport event, reporting whether it queued a callback.
 pub(super) fn deliver_event(
@@ -183,7 +183,13 @@ fn deliver_data(
     bytes: Vec<u8>,
 ) -> Result<bool, String> {
     let length = bytes.len();
-    if queue_native_read(runtime, shared_state, socket, Some(bytes.as_slice()), length as i32)? {
+    if queue_native_read(
+        runtime,
+        shared_state,
+        socket,
+        Some(bytes.as_slice()),
+        length as i32,
+    )? {
         return Ok(true);
     }
     if let Some(root) = live_net_socket_root(shared_state, socket) {
@@ -326,7 +332,11 @@ fn native_close_execution(
             .rooted_value(symbol)
             .ok_or("native TCP close symbol expired")?,
     );
-    Ok(Some(CallbackExecution::operation(Some(key), resource.id, owner)))
+    Ok(Some(CallbackExecution::operation(
+        Some(key),
+        resource.id,
+        owner,
+    )))
 }
 
 /// Schedules the socket's close callback, which receives the socket root it transfers.

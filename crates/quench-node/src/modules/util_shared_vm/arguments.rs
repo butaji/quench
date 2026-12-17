@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::modules::codes::Code;
-use crate::modules::node_errors_shared_vm::{throw_coded_type_error, ensure_built};
+use crate::modules::node_errors_shared_vm::{ensure_built, throw_coded_type_error};
 
 /// An argument or property name in an error message, as UTF-16 code units.
 pub(crate) trait ArgName {
@@ -49,7 +49,10 @@ pub(crate) fn validate_abort_signal(
     }
     let valid = context.is_object_rooted(signal)? && !context.is_callable_rooted(signal)?;
     let key = context.string_rooted("aborted");
-    ensure_built(!(!valid || !context.has_property_rooted(signal, key)?), || argument_type_error(context, signal, name, "AbortSignal"))?;
+    ensure_built(
+        !(!valid || !context.has_property_rooted(signal, key)?),
+        || argument_type_error(context, signal, name, "AbortSignal"),
+    )?;
     Ok(())
 }
 
@@ -303,8 +306,7 @@ pub(crate) fn argument_value_error_inspected<N: ArgName>(
     units.extend(detail);
     let message = context.string_units_rooted(&units);
     let error = context.type_error_rooted("")?;
-    let key = context.string_rooted("message");
-    context.set_property_rooted(error, key, message, error)?;
+    context.set_named_property_rooted(error, "message", message)?;
     crate::modules::node_errors_shared_vm::decorate_type_error(
         context,
         error,
@@ -417,7 +419,12 @@ pub(crate) fn validate_encoding<N: ArgName>(
             return Ok(Encoding::Text(canonical));
         }
     }
-    Err(argument_value_error(context, value, name, "is invalid encoding")?)
+    Err(argument_value_error(
+        context,
+        value,
+        name,
+        "is invalid encoding",
+    )?)
 }
 
 /// Node's `requireNew` for a class constructor: its new target, or the `TypeError` for a call

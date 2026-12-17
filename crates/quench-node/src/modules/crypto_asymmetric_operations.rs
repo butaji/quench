@@ -1,10 +1,10 @@
 //! Native consumers borrow canonical PKey owners directly, never serialize or
 //! reinterpret KeyObjects as byte input. SDK modules retain argument policy.
-use crate::modules::crypto_secret_job_shared_vm::BITS_PER_BYTE;
 use super::{
     crypto_asymmetric::{KeyError, OwnedKey},
     crypto_digest::Digest,
 };
+use crate::modules::crypto_secret_job_shared_vm::BITS_PER_BYTE;
 use openssl::{
     bn::BigNum, dsa::DsaSig, ecdsa::EcdsaSig, md_ctx::MdCtx, pkey_ctx::PkeyCtx, rsa::Padding,
 };
@@ -127,9 +127,12 @@ fn private_decrypt(
     input: &[u8],
     options: &RsaOptions<'_>,
 ) -> Result<Vec<u8>, KeyError> {
-    with_private_context(key, options, |c| c.decrypt_init(), |context, output| {
-        context.decrypt_to_vec(input, output)
-    })
+    with_private_context(
+        key,
+        options,
+        |c| c.decrypt_init(),
+        |context, output| context.decrypt_to_vec(input, output),
+    )
 }
 
 fn private_encrypt(
@@ -137,9 +140,12 @@ fn private_encrypt(
     input: &[u8],
     options: &RsaOptions<'_>,
 ) -> Result<Vec<u8>, KeyError> {
-    with_private_context(key, options, |c| c.sign_init(), |context, output| {
-        context.sign_to_vec(input, output)
-    })
+    with_private_context(
+        key,
+        options,
+        |c| c.sign_init(),
+        |context, output| context.sign_to_vec(input, output),
+    )
 }
 
 /// A private-key RSA context: `init`, the padding and digest of `options`, then `run` into
@@ -152,7 +158,10 @@ fn with_private_context<I, R, T>(
 ) -> Result<Vec<u8>, KeyError>
 where
     I: FnOnce(&mut PkeyCtx<openssl::pkey::Private>) -> Result<(), openssl::error::ErrorStack>,
-    R: FnOnce(&mut PkeyCtx<openssl::pkey::Private>, &mut Vec<u8>) -> Result<T, openssl::error::ErrorStack>,
+    R: FnOnce(
+        &mut PkeyCtx<openssl::pkey::Private>,
+        &mut Vec<u8>,
+    ) -> Result<T, openssl::error::ErrorStack>,
 {
     let mut output = Vec::new();
     let key = key

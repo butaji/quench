@@ -2,7 +2,7 @@
 use crate::host::shared_vm::marked_operation;
 use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
 };
 use crate::modules::host_members::define_data;
 use crate::modules::js::Context;

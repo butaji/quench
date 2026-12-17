@@ -1,9 +1,9 @@
 //! `process.allowedNodeEnvironmentFlags`: the frozen flag set that answers for Node's flags, its
 //! read-only overrides, and the accessor that first replaces itself with the set.
-use crate::modules::host_members::{self, define_data, define_value};
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::modules::host_members::{self, define_data, define_value};
 
 /// `process.allowedNodeEnvironmentFlags`'s class prototype methods, each with its operation.
 const FLAG_SET_MEMBERS: &[(&str, MarkedOperation)] = &[
@@ -24,8 +24,7 @@ pub(crate) fn allowed_flags_get(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let flags =
-        crate::modules::js::memo(c, FLAG_SET_CACHE, flag_set)?;
+    let flags = crate::modules::js::memo(c, FLAG_SET_CACHE, flag_set)?;
     let process = process(c)?;
     define_value(c, process, ALLOWED_FLAGS, flags, Attrs::ENUMERABLE)?;
     Ok(flags)
@@ -48,10 +47,7 @@ fn flag_set(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let set = intrinsic(c, "Set", None)?;
     let set_prototype = get(c, set, "prototype")?;
     let inner = inner_flag_set(c, set)?;
-    let class = c.host_constructor_named(
-        operation!("processConstructor"),
-        FLAG_SET_CLASS,
-    )?;
+    let class = c.host_constructor_named(operation!("processConstructor"), FLAG_SET_CLASS)?;
     c.set_prototype_rooted(class, set)?;
     let prototype = get(c, class, "prototype")?;
     c.set_prototype_rooted(prototype, set_prototype)?;
@@ -80,7 +76,15 @@ fn define_flag_set_methods(
 ) -> Result<(), RootedError> {
     for &(name, operation_name) in FLAG_SET_MEMBERS {
         let key = c.string_rooted(name);
-        host_members::method(c, prototype, key, name, operation_name, Some(inner), Attrs::HIDDEN)?;
+        host_members::method(
+            c,
+            prototype,
+            key,
+            name,
+            operation_name,
+            Some(inner),
+            Attrs::HIDDEN,
+        )?;
     }
     Ok(())
 }
@@ -91,10 +95,7 @@ fn define_flag_set_size_and_iterators(
     prototype: RootId,
     inner: RootId,
 ) -> Result<(), RootedError> {
-    let size = c.host_function_named(
-        operation!("processFlagsSize"),
-        "get size",
-    )?;
+    let size = c.host_function_named(operation!("processFlagsSize"), "get size")?;
     let key = c.string_rooted("size");
     let undefined = c.undefined();
     install_members(
@@ -108,11 +109,8 @@ fn define_flag_set_size_and_iterators(
         Attrs::CONFIGURABLE,
         &[size, undefined],
     )?;
-    let values = c.host_function_named_with_data(
-        operation!("processFlagsValues"),
-        "values",
-        inner,
-    )?;
+    let values =
+        c.host_function_named_with_data(operation!("processFlagsValues"), "values", inner)?;
     let symbol = intrinsic(c, "Symbol", None)?;
     let iterator = get(c, symbol, "iterator")?;
     for key in ["values", "keys"]

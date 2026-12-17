@@ -33,18 +33,18 @@ mod queue_sizes;
 #[path = "validation.rs"]
 mod validation;
 
+use crate::host::shared_vm::operation;
 use crate::modules::host_members::{define_data, define_value};
 pub(crate) use buffers::*;
 pub(crate) use class_build::*;
 pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
-use crate::host::shared_vm::operation;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{
-    Context, Done, Outcome, arg, fail, get, is_nullish, is_pending, is_undefined, put, rejected,
-    resolved, resolved_undefined, settle, settle_undefined,
+    arg, fail, get, is_nullish, is_pending, is_undefined, put, rejected, resolved,
+    resolved_undefined, settle, settle_undefined, Context, Done, Outcome,
 };
 use crate::{
     modules::host_members::{self, Members},
@@ -258,7 +258,9 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 
 /// The realm's intrinsics record, built on first use from the startup intrinsics.
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
-    memo(c, INTRINSICS, |c| c.with_startup_intrinsics(build_intrinsics))
+    memo(c, INTRINSICS, |c| {
+        c.with_startup_intrinsics(build_intrinsics)
+    })
 }
 
 pub(crate) fn intrinsic(c: &mut Context<'_>, name: &str) -> Outcome {
@@ -269,7 +271,12 @@ pub(crate) fn intrinsic(c: &mut Context<'_>, name: &str) -> Outcome {
 /// The `[kControllerErrorFunction]` a stream keeps: its controller's `error`, or a no-op.
 pub(crate) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
-    define_data(c, object, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        object,
+        &[(Key::Rooted(key), function)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 
@@ -282,7 +289,11 @@ pub(crate) fn expose_closed_promise(c: &mut Context<'_>, object: RootId, closed:
 }
 
 /// Whether `object[name]` holds a value rather than `undefined`.
-pub(crate) fn present(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
+pub(crate) fn present(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<bool, RootedError> {
     let value = get(c, object, name)?;
     Ok(!is_undefined(c, value))
 }

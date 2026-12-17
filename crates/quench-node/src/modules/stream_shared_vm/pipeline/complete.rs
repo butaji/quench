@@ -1,7 +1,7 @@
 //! A pipeline's completion: the first error it keeps, the stages it destroys, the release of
 //! its signals, and the one callback it finally calls.
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
 use quench_runtime::{RootId, RootedError};
 
 use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
@@ -56,7 +56,13 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     } else {
         get(c, signal, "reason")?
     };
-    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Value(reason)), None)?;
+    let error = abort_error(
+        c,
+        ABORTED,
+        AbortLayout::CauseFirst,
+        Some(Cause::Value(reason)),
+        None,
+    )?;
     finish_impl(c, record, error, false)?;
     Ok(c.undefined())
 }

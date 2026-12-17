@@ -1,8 +1,8 @@
 //! `fs.constants`: the per-platform table Node exposes, and the shared object built from it.
 
-use crate::modules::host_members::define_table;
-use crate::modules::event_target_shared_vm::{Attrs, Attr};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attr, Attrs};
+use crate::modules::host_members::define_table;
 
 /// The owner's read and write permission bits, POSIX's values on every platform.
 const S_IRUSR: i32 = 0o400;
@@ -83,7 +83,12 @@ pub(crate) fn fs_constants(c: &mut Context<'_>) -> Outcome {
 
 fn build_fs_constants(c: &mut Context<'_>) -> Outcome {
     let constants = c.null_object_rooted()?;
-    define_table(c, constants, FS_CONSTANT_VALUES, Attrs::of(&[Attr::Enumerable]))?;
+    define_table(
+        c,
+        constants,
+        FS_CONSTANT_VALUES,
+        Attrs::of(&[Attr::Enumerable]),
+    )?;
     Ok(constants)
 }
 
@@ -178,10 +183,7 @@ mod constants_tests {
     #[test]
     fn the_create_and_write_flag_set_is_usable() {
         for name in ["O_WRONLY", "O_CREAT", "O_TRUNC"] {
-            assert!(
-                names.contains(&name),
-                "fs.constants does not expose {name}"
-            );
+            assert!(names.contains(&name), "fs.constants does not expose {name}");
         }
         let value = |name: &str| {
             FS_CONSTANT_VALUES

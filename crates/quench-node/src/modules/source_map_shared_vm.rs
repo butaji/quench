@@ -1,14 +1,14 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
-use crate::modules::event_target_shared_vm::{
-    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
-};
 use super::util_shared_vm::{validate_boolean, validate_object};
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::js::{Context, arg, functions, get, is_undefined, methods, node_state};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member,
+};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, functions, get, is_undefined, methods, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
 
@@ -77,8 +77,7 @@ pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
         .copied()
     {
         let undefined = c.undefined();
-        let key = c.string_rooted("0");
-        let _ = c.set_property_rooted(cell, key, undefined, cell);
+        let _ = c.set_named_property_rooted(cell, "0", undefined);
     }
 }
 
@@ -190,7 +189,12 @@ pub(crate) fn class_export(
     let data = c.host_function_data()?;
     let target = get(c, data, "target")?;
     let class = source_map_class(c)?;
-    define_data(c, target, &[(Key::Name("SourceMap"), class)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        target,
+        &[(Key::Name("SourceMap"), class)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(c.undefined())
 }
 
@@ -228,7 +232,12 @@ pub(crate) fn maybe_cache(
     let entry = cache_entry(c, &module_url, source, map_url)?;
     let cache = crate::modules::js::memo(c, MODULE_CACHE, |c| c.null_object_rooted())?;
     let install_key = c.string_rooted(module_url.as_str());
-    define_data(c, cache, &[(Key::Rooted(install_key), entry)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        cache,
+        &[(Key::Rooted(install_key), entry)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// A module's cache entry: its `lineLengths`, and the `data` of the source map `map_url` names.
@@ -244,7 +253,12 @@ fn cache_entry(
         .map(|length| c.number(length))
         .collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
-    define_data(c, entry, &[(Key::Name("lineLengths"), lengths)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        entry,
+        &[(Key::Name("lineLengths"), lengths)],
+        Attrs::ENUMERABLE,
+    )?;
     let data = match source_map_data(module_url, map_url) {
         Some(json) => c.parse_json_rooted(&json)?,
         None => c.null(),
@@ -305,10 +319,20 @@ fn entry_source_map(
     }
     let options = c.null_object_rooted()?;
     let lengths = get(c, entry, "lineLengths")?;
-    define_data(c, options, &[(Key::Name("lineLengths"), lengths)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        options,
+        &[(Key::Name("lineLengths"), lengths)],
+        Attrs::ENUMERABLE,
+    )?;
     let constructor = source_map_class(c)?;
     let made = c.construct_rooted(constructor, constructor, &[data, options])?;
-    define_data(c, entry, &[(Key::Name("sourceMap"), made)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        entry,
+        &[(Key::Name("sourceMap"), made)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(made)
 }
 
@@ -340,22 +364,39 @@ fn write_origin(
     line: f64,
     column: f64,
 ) -> Result<(), RootedError> {
-    define_data(c, result, &[(Key::Name("name"), origin.name)], Attrs::ENUMERABLE)?;
-    define_data(c, result, &[(Key::Name("fileName"), origin.source)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        result,
+        &[(Key::Name("name"), origin.name)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        c,
+        result,
+        &[(Key::Name("fileName"), origin.source)],
+        Attrs::ENUMERABLE,
+    )?;
     let line = c.number(origin.original[0] + (line - origin.generated[0]));
-    define_data(c, result, &[(Key::Name("lineNumber"), line)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        result,
+        &[(Key::Name("lineNumber"), line)],
+        Attrs::ENUMERABLE,
+    )?;
     let column = c.number(origin.original[1] + (column - origin.generated[1]));
-    define_data(c, result, &[(Key::Name("columnNumber"), column)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        result,
+        &[(Key::Name("columnNumber"), column)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 
 /// `module.SourceMap`.
 pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0native:SourceMap", |c| {
-        let class = c.host_constructor_named(
-            operation!("sourceMapConstruct"),
-            "SourceMap",
-        )?;
+        let class = c.host_constructor_named(operation!("sourceMapConstruct"), "SourceMap")?;
         let prototype = get(c, class, "prototype")?;
         for (name, operation) in [
             ("payload", marked_operation!("sourceMapPayload")),

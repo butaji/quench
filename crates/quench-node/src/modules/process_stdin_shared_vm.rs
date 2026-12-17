@@ -1,8 +1,8 @@
 //! Lazily created stdin and nonblocking host-loop admission of OS input.
 #[cfg(unix)]
 mod platform {
-    use crate::host::NodeHost;
     use crate::host::shared_vm::operation;
+    use crate::host::NodeHost;
     use crate::modules::handle_state::RefState;
     use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
@@ -395,8 +395,7 @@ mod platform {
         name: &str,
         value: RootId,
     ) -> Result<(), RootedError> {
-        let key = context.string_rooted(name);
-        if context.set_property_rooted(object, key, value, object)? {
+        if context.set_named_property_rooted(object, name, value)? {
             Ok(())
         } else {
             Err(RootedError::host(format!("cannot install stdin {name}")))

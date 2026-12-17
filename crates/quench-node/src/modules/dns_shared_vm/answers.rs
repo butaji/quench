@@ -14,12 +14,12 @@ mod records;
 mod status;
 
 pub(crate) use fields::{Answer, Field, Item, Object, Reply};
-pub(crate) use status::{SET_SERVERS_PENDING, Status, strerror};
+pub(crate) use status::{strerror, Status, SET_SERVERS_PENDING};
 
 use super::wire::{RecordType, Response};
 use any::any;
 use fields::{list, texts};
-use hostent::{Family, addresses, host};
+use hostent::{addresses, host, Family};
 use records::{caa, mx, names, naptr, soa, srv, tlsa, txt};
 
 /// The resolver queries `ChannelWrap` exposes, in Node's prototype order.

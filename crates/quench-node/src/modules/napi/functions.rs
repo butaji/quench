@@ -1,15 +1,15 @@
 //! Native functions, classes, calls and property definition.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::abi::{
-    CONFIGURABLE, Callback, ENUMERABLE, PropertyDescriptor, STATIC, WRITABLE, node_api,
+    node_api, Callback, PropertyDescriptor, CONFIGURABLE, ENUMERABLE, STATIC, WRITABLE,
 };
 use super::values::value_type;
-use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, enter, js_api, out};
+use super::{api, c_text, enter, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::{c_char, c_void};
-use crate::host::shared_vm::operation;
 
 /// What a native function was created with; leaked, since the function may outlive any
 /// owner Quench could observe.
@@ -61,7 +61,7 @@ pub(crate) fn invoke(
         && new_target.is_none()
         && instance_class(c, env, receiver)? != Some(record.signature as usize)
     {
-                return Err(illegal_invocation(c));
+        return Err(illegal_invocation(c));
     }
     if record.class && new_target.is_some() {
         let class = c.external_rooted(address)?;

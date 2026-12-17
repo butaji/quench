@@ -1,14 +1,16 @@
 //! `net.Socket`: the class and its construction, and the members that report or set the
 //! socket's state, address and handle options.
 
-use crate::modules::host_members::define_data;
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, Key as TableKey};
-use crate::modules::js::is_nullish;
-use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs as TableAttrs, Key as TableKey,
+};
+use crate::modules::host_members::define_data;
+use crate::modules::js::is_nullish;
+use crate::modules::node_errors_shared_vm::{build_coded, ErrorClass};
 
 const SOCKET_METHODS: &[Member] = &[
     table_method("_write", marked_operation!("netSocketWriteChunk")),
@@ -70,11 +72,8 @@ pub(super) fn build_class(
     table: RootId,
     operations: &Operations,
 ) -> Result<RootId, RootedError> {
-    let socket = c.host_constructor_named_with_data(
-        operation!("netSocketConstruct"),
-        "Socket",
-        table,
-    )?;
+    let socket =
+        c.host_constructor_named_with_data(operation!("netSocketConstruct"), "Socket", table)?;
     let prototype = get(c, socket, "prototype")?;
     let duplex_prototype = get(c, operations.duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
@@ -166,14 +165,39 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 /// The counters and private slots every new socket starts with.
 fn reset_socket_state(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
     let zero = c.number(0.0);
-    define_data(c, this, &[(TableKey::Name("bytesRead"), zero)], TableAttrs::HIDDEN)?;
-    define_data(c, this, &[(TableKey::Name("bytesWritten"), zero)], TableAttrs::HIDDEN)?;
-    define_data(c, this, &[(TableKey::Name(TIMEOUT), zero)], TableAttrs::HIDDEN)?;
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name("bytesRead"), zero)],
+        TableAttrs::HIDDEN,
+    )?;
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name("bytesWritten"), zero)],
+        TableAttrs::HIDDEN,
+    )?;
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name(TIMEOUT), zero)],
+        TableAttrs::HIDDEN,
+    )?;
     let null = c.null();
     set(c, this, "server", null)?;
-    define_data(c, this, &[(TableKey::Name("_server"), null)], TableAttrs::HIDDEN)?;
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name("_server"), null)],
+        TableAttrs::HIDDEN,
+    )?;
     let null = c.null();
-    define_data(c, this, &[(TableKey::Name(TIMEOUT_TIMER), null)], TableAttrs::HIDDEN)
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name(TIMEOUT_TIMER), null)],
+        TableAttrs::HIDDEN,
+    )
 }
 
 /// `pending`: no connection has been established, or it has closed.
@@ -311,11 +335,7 @@ pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[R
         call_method(c, this, "destroy", &[error])?;
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;
-        let reset = c.host_function_named_with_data(
-            operation!("netSocketReset"),
-            "",
-            table,
-        )?;
+        let reset = c.host_function_named_with_data(operation!("netSocketReset"), "", table)?;
         let event = c.string_rooted("connect");
         call_method(c, this, "once", &[event, reset])?;
     } else {

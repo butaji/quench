@@ -1,13 +1,13 @@
 //! `AssertionError`: its class, its constructor, and the error object every failed assertion
 //! throws.
 use super::exports::function_of;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::message::generated_message;
 use super::{Invocation, DEFAULT_DIFF};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context};
 use crate::modules::node_errors_shared_vm::ensure_built;
+use quench_runtime::{RootId, RootedError};
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
 const ERROR_CODE: &str = crate::modules::codes::ASSERTION.as_str();
@@ -40,22 +40,22 @@ pub(super) fn error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(
-        operation!("assertAssertionError"),
-        ERROR_NAME,
-    )?;
+    let class = c.host_constructor_named(operation!("assertAssertionError"), ERROR_NAME)?;
     let global = c.global_root()?;
     let error = get(c, global, "Error")?;
     c.set_prototype_rooted(class, error)?;
     let prototype = get(c, class, "prototype")?;
     let error_prototype = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
-    let to_string = c.host_function_named(
-        operation!("assertErrorToString"),
-        "toString",
-    )?;
+    let to_string = c.host_function_named(operation!("assertErrorToString"), "toString")?;
     let to_string_member = Member::Data(Key::Name("toString"), DataValue::Capture(0));
-    install_members(c, prototype, &[to_string_member], Attrs::HIDDEN, &[to_string])?;
+    install_members(
+        c,
+        prototype,
+        &[to_string_member],
+        Attrs::HIDDEN,
+        &[to_string],
+    )?;
     let prototype_member = Member::Data(Key::Name("prototype"), DataValue::Capture(0));
     install_members(c, class, &[prototype_member], Attrs::of(&[]), &[prototype])?;
     Ok(class)
@@ -82,9 +82,9 @@ pub(crate) fn error_constructor(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = arg(c, args, 0);
-    ensure_built(c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
-            c, options, "options", "Object",
-        ))?;
+    ensure_built(c.is_object_rooted(options)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, options, "options", "Object")
+    })?;
     let fields = FAILURE_FIELDS.map(|name| get(c, options, name));
     let [message, actual, expected, operator, start, diff] = fields;
     let operator = operator?;

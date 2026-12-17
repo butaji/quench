@@ -116,7 +116,11 @@ impl CliScan {
     }
 
     /// The development experiments and the TypeScript checker options (`--ts-checker=`).
-    fn experiment_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {
+    fn experiment_flag(
+        &mut self,
+        args: &[String],
+        index: usize,
+    ) -> Result<Option<Scanned>, String> {
         let flag = args[index].as_str();
         let (name, value) = flag
             .split_once('=')

@@ -1,12 +1,12 @@
 //! The report document: the report object and its members, the JavaScript stack and heap
 //! of the error it describes, and the environment and resource members.
-use crate::modules::host_members::{define_data, define_value};
 use super::header::{header, Trigger};
 use super::resources::{
     cpu_usage, environment, resource_usage, rusage, shared_objects, user_limits,
 };
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
@@ -38,7 +38,12 @@ pub(super) fn document(
 ) -> Result<RootId, RootedError> {
     let report = context.object_rooted()?;
     let header = header(context, event, trigger, filename)?;
-    define_data(context, report, &[(Key::Name("header"), header)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        report,
+        &[(Key::Name("header"), header)],
+        Attrs::ENUMERABLE,
+    )?;
     define_stack_members(context, report, error)?;
     define_resource_members(context, report)?;
     define_environment_members(context, report)?;
@@ -46,20 +51,44 @@ pub(super) fn document(
 }
 
 /// The stack members: the JavaScript stack of the error, the JavaScript heap, and the empty native stack.
-fn define_stack_members(context: &mut Context<'_>, report: RootId, error: Option<RootId>) -> Result<(), RootedError> {
+fn define_stack_members(
+    context: &mut Context<'_>,
+    report: RootId,
+    error: Option<RootId>,
+) -> Result<(), RootedError> {
     let stack = javascript_stack(context, error)?;
-    define_data(context, report, &[(Key::Name("javascriptStack"), stack)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        report,
+        &[(Key::Name("javascriptStack"), stack)],
+        Attrs::ENUMERABLE,
+    )?;
     let heap = javascript_heap(context)?;
-    define_data(context, report, &[(Key::Name("javascriptHeap"), heap)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        report,
+        &[(Key::Name("javascriptHeap"), heap)],
+        Attrs::ENUMERABLE,
+    )?;
     let native_stack = context.array_rooted(&[])?;
-    define_data(context, report, &[(Key::Name("nativeStack"), native_stack)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        report,
+        &[(Key::Name("nativeStack"), native_stack)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// The resource members: the process's resource usage, the thread's CPU usage, and the empty
 /// `libuv` and `workers` lists.
 fn define_resource_members(context: &mut Context<'_>, report: RootId) -> Result<(), RootedError> {
     let usage = resource_usage(context)?;
-    define_data(context, report, &[(Key::Name("resourceUsage"), usage)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        report,
+        &[(Key::Name("resourceUsage"), usage)],
+        Attrs::ENUMERABLE,
+    )?;
     let thread = rusage(crate::modules::process_metrics_shared_vm::thread_rusage())?;
     let thread = cpu_usage(context, &thread)?;
     define_data(
@@ -90,13 +119,23 @@ fn define_environment_members(
         )?;
     }
     let limits = user_limits(context)?;
-    define_data(context, report, &[(Key::Name("userLimits"), limits)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        report,
+        &[(Key::Name("userLimits"), limits)],
+        Attrs::ENUMERABLE,
+    )?;
     let names: Vec<RootId> = shared_objects()
         .iter()
         .map(|name| context.string_rooted(name))
         .collect();
     let objects = context.array_rooted(&names)?;
-    define_data(context, report, &[(Key::Name("sharedObjects"), objects)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        report,
+        &[(Key::Name("sharedObjects"), objects)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// The report's description of `error`'s stack: its first line, the following lines but
@@ -196,7 +235,12 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_heap_statistics(context, heap, statistics)?;
     let spaces = crate::modules::v8_shared_vm::get_heap_space_statistics(context, undefined, &[])?;
     let report_spaces = heap_spaces(context, spaces)?;
-    define_data(context, heap, &[(Key::Name("heapSpaces"), report_spaces)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        heap,
+        &[(Key::Name("heapSpaces"), report_spaces)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(heap)
 }
 

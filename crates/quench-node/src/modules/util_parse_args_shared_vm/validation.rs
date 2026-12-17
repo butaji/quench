@@ -12,7 +12,8 @@ pub(super) fn validate_array(
     name: &[u16],
 ) -> Result<(), RootedError> {
     ensure_built(c.is_array_rooted(value)?, || {
-        validator_type_error(c, value, name, "Array")})?;
+        validator_type_error(c, value, name, "Array")
+    })?;
     Ok(())
 }
 

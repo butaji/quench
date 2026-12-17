@@ -1,10 +1,10 @@
 //! Socket addressing, queries and lifecycle controls that do not change ownership:
 //! connect, names, receive control, queue sizes, disconnect and open.
 
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::set_ref;
+use crate::modules::host_members::define_data;
 
 fn connect(
     c: &mut Context<'_>,
@@ -104,7 +104,11 @@ pub(crate) fn reference(
 ) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
     if !set_ref(c, referenced, |s| {
-        s.modules.udp.endpoints.get_mut(&id).map(|socket| &mut socket.io.referenced)
+        s.modules
+            .udp
+            .endpoints
+            .get_mut(&id)
+            .map(|socket| &mut socket.io.referenced)
     }) {
         crate::modules::net_shared_vm::udp_close_reference(
             &mut node_state(c).borrow_mut().tcp,
@@ -117,11 +121,13 @@ pub(crate) fn reference(
 pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
     let referenced = crate::modules::handle_state::has_ref(c, |s| {
-        s.modules.udp.endpoints.get(&id).map(|socket| &socket.io.referenced)
+        s.modules
+            .udp
+            .endpoints
+            .get(&id)
+            .map(|socket| &socket.io.referenced)
     })
-    .or_else(|| {
-        crate::modules::net_shared_vm::udp_close_has_ref(&node_state(c).borrow().tcp, id)
-    });
+    .or_else(|| crate::modules::net_shared_vm::udp_close_has_ref(&node_state(c).borrow().tcp, id));
     Ok(c.boolean(referenced.unwrap_or(false)))
 }
 pub(crate) fn recv_start(

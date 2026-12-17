@@ -7,19 +7,19 @@ use super::{
     crypto_asymmetric_shared_vm::native_key_type,
     crypto_signature_state::{Error, State as Signature},
 };
-use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
+use crate::host::NodeHost;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
-    functions, node_state,
+    functions, node_state, Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT,
+    SIXTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 use crate::modules::weak_entries;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use crate::host::shared_vm::operation;
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Handle>,
@@ -96,7 +96,10 @@ pub(crate) fn new(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_signatures.handles, c);
+    weak_entries::prune(
+        &mut shared.borrow_mut().modules.crypto_signatures.handles,
+        c,
+    );
     let identity = c.host_weak_root(receiver)?;
     shared
         .borrow_mut()
@@ -226,10 +229,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             marked_operation!("cryptoNativeVerifyFinal"),
         ),
     ] {
-        let constructor = c.host_constructor_named(
-            operation!("cryptoNativeSignatureNew"),
-            name,
-        )?;
+        let constructor = c.host_constructor_named(operation!("cryptoNativeSignatureNew"), name)?;
         let prototype = c.object_rooted()?;
         functions(
             c,
@@ -253,7 +253,11 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
 
 /// Ties a signature class to its prototype: the prototype's `constructor` and the class's
 /// `prototype`, which is writable.
-fn link_prototype(c: &mut Context<'_>, constructor: RootId, prototype: RootId) -> Result<(), RootedError> {
+fn link_prototype(
+    c: &mut Context<'_>,
+    constructor: RootId,
+    prototype: RootId,
+) -> Result<(), RootedError> {
     define_data(
         c,
         prototype,
@@ -270,12 +274,18 @@ fn link_prototype(c: &mut Context<'_>, constructor: RootId, prototype: RootId) -
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        weak_entries::drain(&mut shared.borrow_mut().modules.crypto_signatures.handles, runtime);
+        weak_entries::drain(
+            &mut shared.borrow_mut().modules.crypto_signatures.handles,
+            runtime,
+        );
     }
 
     fn prune(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        weak_entries::prune(&mut shared.borrow_mut().modules.crypto_signatures.handles, runtime);
+        weak_entries::prune(
+            &mut shared.borrow_mut().modules.crypto_signatures.handles,
+            runtime,
+        );
     }
 }
 

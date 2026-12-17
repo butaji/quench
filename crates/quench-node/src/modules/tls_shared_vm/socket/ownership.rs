@@ -1,9 +1,9 @@
 //! Socket ownership and the option, ALPN and native-owner lookups a TLS socket shares with its
 //! physical transport.
 
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 
 pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u64, RootedError> {
     if let Some(id) = physical_owner(context, socket)? {
@@ -77,7 +77,12 @@ pub(super) fn copy_options(
     }
     for key in context.enumerable_own_keys_rooted(source, true, true)? {
         let value = context.get_property_rooted(source, key)?;
-        define_data(context, target, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            target,
+            &[(Key::Rooted(key), value)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }

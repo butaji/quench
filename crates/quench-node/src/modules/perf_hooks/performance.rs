@@ -2,8 +2,8 @@
 //! buffer-full handler, and `performance.toJSON()`.
 use super::timing::node_timing;
 use super::*;
-use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{install_members, DataValue, Member};
 
 /// `Performance.prototype`'s web members in Node's order: the entry methods around
 /// `timeOrigin`, then `toJSON`. All are enumerable.
@@ -86,12 +86,14 @@ pub(super) fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome 
     install_members(c, prototype, &WEB_MEMBERS, Attrs::ENUMERABLE, &[])?;
     define_tag(c, prototype, "Performance")?;
     install_members(c, prototype, &EXTENSIONS, Attrs::HIDDEN, &[])?;
-    install_members(c, prototype, &BUFFER_FULL_HANDLER_MEMBERS, Attrs::ENUMERABLE, &[])?;
-    define_inspect(
+    install_members(
         c,
         prototype,
-        marked_operation!("perfInspect"),
+        &BUFFER_FULL_HANDLER_MEMBERS,
+        Attrs::ENUMERABLE,
+        &[],
     )?;
+    define_inspect(c, prototype, marked_operation!("perfInspect"))?;
     Ok(class)
 }
 

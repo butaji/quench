@@ -29,7 +29,8 @@ fn install_event(
         Attrs::CONFIGURABLE,
         &[length],
     )?;
-    let phases = PHASES.map(|(name, phase)| Member::Data(Key::Name(name), DataValue::Number(phase)));
+    let phases =
+        PHASES.map(|(name, phase)| Member::Data(Key::Name(name), DataValue::Number(phase)));
     install_members(c, event, &phases, Attrs::of(&[Attr::Enumerable]), &[])?;
     let prototype = get(c, event, "prototype")?;
     install_members(c, prototype, &EVENT_MEMBERS, Attrs::ENUMERABLE, &[])?;

@@ -1,18 +1,18 @@
 //! `WritableStream`, `WritableStreamDefaultWriter` and `WritableStreamDefaultController`
 //! (`lib/internal/webstreams/writablestream.js`).
 
+use super::queue_sizes::{dequeue, desired, enqueue_with_size, peek, queue_length, reset_queue};
 use super::readable::field::{
     CLOSED, CLOSED_PROMISE, CONTROLLER, HIGH_WATER_MARK, QUEUE, QUEUE_SIZE, SELF, SIZE, STARTED,
     STATE, STORED_ERROR, STREAM,
 };
-use super::queue_sizes::{desired, dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
-    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
-    callback, clear, custom_inspect, deferred, dictionary, expose_closed_promise, fail, flag, get,
-    install_symbol_getter, instance, is_pending, is_undefined, key, list, literal,
-    mark_handled, num, optional, present, put, put_flag, put_num, record, rejected, rejected_with,
-    released_error, resolved_undefined, run_algorithm, set_error_function, settle_undefined,
-    size_algorithm, slots, state_of, this_state, throw, upon,
+    algorithm, arg, attach, callback, clear, custom_inspect, deferred, dictionary,
+    expose_closed_promise, fail, flag, get, install_symbol_getter, instance, is_pending,
+    is_undefined, key, list, literal, mark_handled, num, optional, present, put, put_flag, put_num,
+    record, rejected, rejected_with, released_error, resolved_undefined, run_algorithm,
+    set_error_function, settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};

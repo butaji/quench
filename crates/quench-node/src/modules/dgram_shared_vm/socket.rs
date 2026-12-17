@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 pub(crate) fn create_socket(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let socket = intrinsics(c)?.socket;

@@ -23,8 +23,10 @@ pub(crate) fn set_uncaught_exception_capture_callback(
         return Err(uncaught_capture_type_error(context, None)?);
     };
     let is_null = context.rooted_value(callback).is_some_and(Value::is_null);
-    ensure_built(!(!is_null && !context.is_callable_rooted(callback)?), || {
-        uncaught_capture_type_error(context, Some(callback))})?;
+    ensure_built(
+        !(!is_null && !context.is_callable_rooted(callback)?),
+        || uncaught_capture_type_error(context, Some(callback)),
+    )?;
     let state = capture_state(context)?;
     if !is_null {
         reject_active_capture(context, state)?;
@@ -110,7 +112,8 @@ pub(crate) fn add_uncaught_exception_capture_callback(
         return Err(uncaught_capture_type_error(context, None)?);
     };
     ensure_built(context.is_callable_rooted(callback)?, || {
-        uncaught_capture_type_error(context, Some(callback))})?;
+        uncaught_capture_type_error(context, Some(callback))
+    })?;
 
     let state = capture_state(context)?;
     let auxiliary = crate::modules::js::get(context, state, "auxiliaryCallbacks")?;

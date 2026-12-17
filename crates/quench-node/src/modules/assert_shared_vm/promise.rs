@@ -2,9 +2,9 @@
 //! check its settlement as the throws family checks a throw.
 use super::throws::{expects_error, expects_no_error};
 use super::{Assertion, Invocation};
-use crate::modules::js::{Context, arg, get};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// `checkIsPromise`: a promise, or an object with `then` and `catch` methods.
 fn is_promise_like(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
@@ -65,7 +65,8 @@ fn awaited_target(
         source,
         "promiseFn",
         "of type function or an instance of Promise",
-    ).unwrap_or_else(|error| error);
+    )
+    .unwrap_or_else(|error| error);
     Ok(Err(error))
 }
 
@@ -91,10 +92,8 @@ pub(super) fn awaiting(
     let rest = c.array_rooted(args.get(1..).unwrap_or_default())?;
     let code = c.number(call.assertion.code());
     let state = c.array_rooted(&[promise, rest, code, call.diff])?;
-    let fulfilled =
-        c.host_function_with_data(operation!("assertSettled"), state)?;
-    let rejected =
-        c.host_function_with_data(operation!("assertRejected"), state)?;
+    let fulfilled = c.host_function_with_data(operation!("assertSettled"), state)?;
+    let rejected = c.host_function_with_data(operation!("assertRejected"), state)?;
     let then = get(c, target, "then")?;
     c.call_rooted(then, target, &[fulfilled, rejected])?;
     Ok(promise)

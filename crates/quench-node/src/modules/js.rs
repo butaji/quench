@@ -2,7 +2,9 @@
 //! argument reads, predicates and host closures every binding module composes. A module
 //! imports these words; it never re-states them.
 
-use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, Attrs, DataValue, Key, Member,
+};
 use quench_runtime::{HostFunctionId, PromiseSnapshot, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
@@ -100,8 +102,7 @@ pub(crate) fn set_checked(
     value: RootId,
     owner_label: &str,
 ) -> Done {
-    let key = c.string_rooted(name);
-    if c.set_property_rooted(object, key, value, object)? {
+    if c.set_named_property_rooted(object, name, value)? {
         Ok(())
     } else {
         Err(RootedError::host(format!("cannot {owner_label}{name}")))
@@ -146,7 +147,11 @@ pub(crate) fn accessor(
     install_members(
         c,
         target,
-        &[Member::AccessorValues { key, get: Some(0), set: Some(1) }],
+        &[Member::AccessorValues {
+            key,
+            get: Some(0),
+            set: Some(1),
+        }],
         attrs,
         &[get, set],
     )
@@ -267,7 +272,11 @@ pub(crate) fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
 pub(crate) fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Outcome {
     let state = node_state(c);
     let value = c.retain(value)?;
-    state.borrow_mut().apis.builtin_cache.insert(key.into(), value);
+    state
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(key.into(), value);
     Ok(value)
 }
 

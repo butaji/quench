@@ -1,8 +1,8 @@
 //! `crypto.checkPrime` and `crypto.generatePrime`: the candidate and option arguments, and the
 //! primality tests and generation behind them.
 
-use crate::modules::crypto_node::errors::OpenSslResult;
 use super::MAX_LENGTH;
+use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::crypto_node::errors::{self, CryptoError};
 use crate::modules::crypto_node::{
     array_buffer, buffer_bytes, callback_argument, complete_as, integer_argument, object_argument,
@@ -41,9 +41,7 @@ fn check_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Result<bool, Roote
         }
     }
     let mut context = BigNumContext::new().ossl(c)?;
-    number
-        .is_prime(checks, &mut context)
-        .ossl(c)
+    number.is_prime(checks, &mut context).ossl(c)
 }
 
 /// `crypto.checkPrimeSync(candidate[, options])`.
@@ -86,14 +84,10 @@ fn prime_option(
     }
     if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         let text = c.to_string(value)?;
-        return BigNum::from_dec_str(&text)
-            .map(Some)
-            .ossl(c);
+        return BigNum::from_dec_str(&text).map(Some).ossl(c);
     }
     match buffer_bytes(c, value) {
-        Some(bytes) => BigNum::from_slice(&bytes)
-            .map(Some)
-            .ossl(c),
+        Some(bytes) => BigNum::from_slice(&bytes).map(Some).ossl(c),
         None => Err(errors::invalid_type(
             c,
             value,

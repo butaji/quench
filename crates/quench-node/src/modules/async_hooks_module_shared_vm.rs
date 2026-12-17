@@ -1,11 +1,11 @@
 //! The `async_hooks` module's classes over the shared async context state
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
-use crate::modules::host_members::define_data;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// The hook callbacks `AsyncHook` reads, in `initialize_hook`'s argument order.
 const HOOK_CALLBACKS: [&str; 6] = [
@@ -58,10 +58,7 @@ pub(crate) fn storage_snapshot(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let runner = c.host_function_named(
-        operation!("asyncLocalStorageSnapshotRun"),
-        "",
-    )?;
+    let runner = c.host_function_named(operation!("asyncLocalStorageSnapshotRun"), "")?;
     let kind = c.string_rooted(SNAPSHOT_TYPE);
     static_bind(c, runner, Some(kind))
 }
@@ -120,7 +117,11 @@ pub(crate) fn run_in_async_scope(
     let function = arg(c, args, 0);
     super::async_hooks_shared_vm::enter_async_scope(c, receiver, &[function])?;
     let this = arg(c, args, 1);
-    let result = c.call_rooted(function, this, args.get(THIRD_ARGUMENT..).unwrap_or_default());
+    let result = c.call_rooted(
+        function,
+        this,
+        args.get(THIRD_ARGUMENT..).unwrap_or_default(),
+    );
     let exited = super::async_hooks_shared_vm::exit_async_scope(c, receiver, &[]);
     exited.and(result)
 }
@@ -165,14 +166,21 @@ pub(crate) fn resource_bind(
     super::util_shared_vm::validate_function(c, function, "fn")?;
     let this = arg(c, args, 1);
     let binding = c.array_rooted(&[receiver, function, this])?;
-    let bound = c.host_function_named_with_data(
-        operation!("asyncResourceBound"),
-        "bound",
-        binding,
-    )?;
+    let bound =
+        c.host_function_named_with_data(operation!("asyncResourceBound"), "bound", binding)?;
     let length = get(c, function, "length")?;
-    define_data(c, bound, &[(Key::Name("length"), length)], Attrs::CONFIGURABLE)?;
-    define_data(c, bound, &[(Key::Name("asyncResource"), receiver)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        bound,
+        &[(Key::Name("length"), length)],
+        Attrs::CONFIGURABLE,
+    )?;
+    define_data(
+        c,
+        bound,
+        &[(Key::Name("asyncResource"), receiver)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(bound)
 }
 

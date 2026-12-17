@@ -7,8 +7,8 @@ use super::ops::Op;
 use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::{self, define_value};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.

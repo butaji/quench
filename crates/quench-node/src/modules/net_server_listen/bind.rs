@@ -1,10 +1,10 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
-use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass, ensure};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use crate::modules::node_errors_shared_vm::{ensure, plain_text_coded, ErrorClass};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Node's `family` numbers in a `_connectionKey`.
 const IPV4_KEY_FAMILY: u8 = 4;
@@ -76,9 +76,11 @@ pub(super) fn record_connection_key(
     } else {
         IPV4_KEY_FAMILY
     };
-    let key = context.string_rooted("_connectionKey");
     let value = context.string_rooted(&format!("{family}:{}:{port}", bound.ip()));
-    ensure(context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot set net server connection key"))?;
+    ensure(
+        context.set_named_property_rooted(server, "_connectionKey", value)?,
+        || RootedError::host("cannot set net server connection key"),
+    )?;
     Ok(())
 }
 

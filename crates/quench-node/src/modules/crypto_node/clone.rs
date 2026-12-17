@@ -4,13 +4,13 @@
 //! messages) each key travels as a plain record of its encoded material, which the
 //! receiving runtime imports again.
 
-use crate::modules::event_target_shared_vm::{Attrs, Key as PropertyKey};
-use crate::modules::host_members::define_data;
 use super::keys::{self, Key};
 use super::web;
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{Context, get, put};
+use crate::modules::event_target_shared_vm::{Attrs, Key as PropertyKey};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{get, put, Context};
 use quench_runtime::{RootId, RootedError};
 use std::convert::Infallible;
 use std::ops::ControlFlow;
@@ -231,7 +231,12 @@ pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
         let ControlFlow::Continue(()) = for_each_child::<Infallible>(c, value, |c, key, child| {
             let revived = walk(c, child, seen)?;
             if !c.strict_equal_rooted(child, revived)? {
-                define_data(c, value, &[(PropertyKey::Rooted(key), revived)], Attrs::ENUMERABLE)?;
+                define_data(
+                    c,
+                    value,
+                    &[(PropertyKey::Rooted(key), revived)],
+                    Attrs::ENUMERABLE,
+                )?;
             }
             Ok(ControlFlow::Continue(()))
         })?;

@@ -2,12 +2,14 @@
 //! its statics, its prototype and the module's exports. Byte work goes through the buffer
 //! binding (`buffer_binding_shared_vm`) and codecs (`buffer_codec`).
 
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, number_option};
-use crate::modules::node_errors_shared_vm::{throw_with_code, ensure, ensure_built};
+use crate::modules::js::{
+    arg, get, is_undefined, number_option, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+};
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built, throw_with_code};
 use crate::modules::util_shared_vm::validate_number;
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_module/accessors.rs"]
@@ -71,7 +73,6 @@ fn length_of(c: &Context<'_>, view: RootId) -> usize {
     c.with_buffer_bytes_rooted(view, <[u8]>::len)
         .unwrap_or_default()
 }
-
 
 /// `ERR_BUFFER_OUT_OF_BOUNDS`.
 fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError, RootedError> {
@@ -187,11 +188,15 @@ fn zeroed(c: &mut Context<'_>, size: usize) -> Result<RootId, RootedError> {
 /// `validateNumber(size, 'size', 0, kMaxLength)`.
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
-    ensure((0.0..=MAX_LENGTH).contains(&number), || out_of_range(
+    ensure((0.0..=MAX_LENGTH).contains(&number), || {
+        out_of_range(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            size, Decoration::Shown))?;
+            size,
+            Decoration::Shown,
+        )
+    })?;
     Ok(number as usize)
 }
 
@@ -322,7 +327,9 @@ pub(crate) fn compare(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
-    ensure_built(is_uint8_array(c, target)?, || not_a_buffer(c, target, "target"))?;
+    ensure_built(is_uint8_array(c, target)?, || {
+        not_a_buffer(c, target, "target")
+    })?;
     let missing = c.undefined();
     if args.len() <= 1 {
         return binding::compare(c, missing, &[this, target]);

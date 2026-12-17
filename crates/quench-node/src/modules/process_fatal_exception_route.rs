@@ -1,10 +1,10 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::host_members::define_value;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::host_members::define_value;
+use crate::modules::js::{get, node_state, Context};
 use crate::modules::process_state::ProcessControl;
 use quench_runtime::{RootId, RootedError, Value};
-use crate::host::shared_vm::operation;
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
@@ -13,8 +13,7 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    if c.set_property_rooted(object, key, value, object)? {
+    if c.set_named_property_rooted(object, name, value)? {
         return Ok(());
     }
     let error = c.type_error_rooted(&format!(
@@ -37,10 +36,7 @@ pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), Rooted
     } else {
         ""
     };
-    let function = c.host_function_named(
-        operation!("processDefaultFatalException"),
-        name,
-    )?;
+    let function = c.host_function_named(operation!("processDefaultFatalException"), name)?;
     define_value(c, process, "_fatalException", function, Attrs::ENUMERABLE)?;
     Ok(())
 }

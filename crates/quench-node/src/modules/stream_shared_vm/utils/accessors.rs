@@ -2,12 +2,12 @@
 //! and setters that answer them.
 
 use super::*;
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     install_members, Accessor as AccessorMember, AccessorName, Attrs, Key as MemberKey, Member,
     MethodData,
 };
 use std::ops::Range;
-use crate::host::shared_vm::marked_operation;
 
 /// Answers an accessor for the stream `this`.
 type Getter = fn(&mut Context<'_>, RootId) -> Outcome;
@@ -22,38 +22,110 @@ type AccessorRow = (&'static str, Getter, Option<Setter>);
 /// the duplex's.
 const ACCESSORS: [AccessorRow; 27] = [
     ("readable", readable_flag, Some(set_readable)),
-    ("readableDidRead", |c, this| readable_raw(c, this, "dataEmitted"), None),
+    (
+        "readableDidRead",
+        |c, this| readable_raw(c, this, "dataEmitted"),
+        None,
+    ),
     ("readableAborted", readable_aborted, None),
-    ("readableHighWaterMark", |c, this| readable_raw(c, this, "highWaterMark"), None),
-    ("readableBuffer", |c, this| readable_optional(c, this, "buffer"), None),
-    ("readableFlowing", |c, this| readable_raw(c, this, "flowing"), Some(set_readable_flowing)),
-    ("readableLength", |c, this| readable_raw(c, this, "length"), None),
-    ("readableObjectMode", |c, this| readable_member(c, this, "objectMode", Absent::False), None),
-    ("readableEncoding", |c, this| readable_member(c, this, "encoding", Absent::Null), None),
-    ("errored", |c, this| readable_member(c, this, "errored", Absent::Null), None),
-    ("closed", |c, this| readable_member(c, this, "closed", Absent::False), None),
+    (
+        "readableHighWaterMark",
+        |c, this| readable_raw(c, this, "highWaterMark"),
+        None,
+    ),
+    (
+        "readableBuffer",
+        |c, this| readable_optional(c, this, "buffer"),
+        None,
+    ),
+    (
+        "readableFlowing",
+        |c, this| readable_raw(c, this, "flowing"),
+        Some(set_readable_flowing),
+    ),
+    (
+        "readableLength",
+        |c, this| readable_raw(c, this, "length"),
+        None,
+    ),
+    (
+        "readableObjectMode",
+        |c, this| readable_member(c, this, "objectMode", Absent::False),
+        None,
+    ),
+    (
+        "readableEncoding",
+        |c, this| readable_member(c, this, "encoding", Absent::Null),
+        None,
+    ),
+    (
+        "errored",
+        |c, this| readable_member(c, this, "errored", Absent::Null),
+        None,
+    ),
+    (
+        "closed",
+        |c, this| readable_member(c, this, "closed", Absent::False),
+        None,
+    ),
     (
         "destroyed",
         |c, this| readable_member(c, this, "destroyed", Absent::False),
         Some(set_readable_destroyed),
     ),
-    ("readableEnded", |c, this| readable_member(c, this, "endEmitted", Absent::False), None),
-    ("closed", |c, this| writable_bit(c, this, state::CLOSED), None),
+    (
+        "readableEnded",
+        |c, this| readable_member(c, this, "endEmitted", Absent::False),
+        None,
+    ),
+    (
+        "closed",
+        |c, this| writable_bit(c, this, state::CLOSED),
+        None,
+    ),
     (
         "destroyed",
         |c, this| writable_bit(c, this, state::DESTROYED),
         Some(set_writable_destroyed),
     ),
     ("writable", writable_writable, Some(set_writable)),
-    ("writableFinished", |c, this| writable_bit(c, this, w::FINISHED), None),
-    ("writableObjectMode", |c, this| writable_bit(c, this, state::OBJECT_MODE), None),
+    (
+        "writableFinished",
+        |c, this| writable_bit(c, this, w::FINISHED),
+        None,
+    ),
+    (
+        "writableObjectMode",
+        |c, this| writable_bit(c, this, state::OBJECT_MODE),
+        None,
+    ),
     ("writableBuffer", writable_buffer, None),
-    ("writableEnded", |c, this| writable_bit(c, this, w::ENDING), None),
+    (
+        "writableEnded",
+        |c, this| writable_bit(c, this, w::ENDING),
+        None,
+    ),
     ("writableNeedDrain", writable_need_drain, None),
-    ("writableHighWaterMark", |c, this| writable_optional(c, this, "highWaterMark"), None),
-    ("writableCorked", |c, this| writable_member(c, this, "corked", Absent::Zero), None),
-    ("writableLength", |c, this| writable_optional(c, this, "length"), None),
-    ("errored", |c, this| writable_member(c, this, "errored", Absent::Null), None),
+    (
+        "writableHighWaterMark",
+        |c, this| writable_optional(c, this, "highWaterMark"),
+        None,
+    ),
+    (
+        "writableCorked",
+        |c, this| writable_member(c, this, "corked", Absent::Zero),
+        None,
+    ),
+    (
+        "writableLength",
+        |c, this| writable_optional(c, this, "length"),
+        None,
+    ),
+    (
+        "errored",
+        |c, this| writable_member(c, this, "errored", Absent::Null),
+        None,
+    ),
     ("writableAborted", writable_aborted, None),
     ("destroyed", duplex_destroyed, Some(set_duplex_destroyed)),
 ];
@@ -248,7 +320,12 @@ fn duplex_destroyed(c: &mut Context<'_>, this: RootId) -> Outcome {
 }
 
 /// `Readable.prototype.readable = value`, while there is a readable state.
-fn set_readable(c: &mut Context<'_>, r: RootId, _: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_readable(
+    c: &mut Context<'_>,
+    r: RootId,
+    _: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(r)? {
         let flag = c.truthy_rooted(value)?;
         put_bool(c, r, "readable", flag)?;
@@ -256,14 +333,24 @@ fn set_readable(c: &mut Context<'_>, r: RootId, _: RootId, value: RootId) -> Res
     Ok(())
 }
 
-fn set_readable_flowing(c: &mut Context<'_>, r: RootId, _: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_readable_flowing(
+    c: &mut Context<'_>,
+    r: RootId,
+    _: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(r)? {
         put(c, r, "flowing", value)?;
     }
     Ok(())
 }
 
-fn set_readable_destroyed(c: &mut Context<'_>, r: RootId, _: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_readable_destroyed(
+    c: &mut Context<'_>,
+    r: RootId,
+    _: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(r)? {
         put(c, r, "destroyed", value)?;
     }
@@ -271,7 +358,12 @@ fn set_readable_destroyed(c: &mut Context<'_>, r: RootId, _: RootId, value: Root
 }
 
 /// `Writable.prototype.destroyed = value`: sets or clears the state's `DESTROYED` bit.
-fn set_writable_destroyed(c: &mut Context<'_>, _: RootId, state: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_writable_destroyed(
+    c: &mut Context<'_>,
+    _: RootId,
+    state: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(state)? {
         if c.truthy_rooted(value)? {
             change(c, state, state::DESTROYED, 0)?;
@@ -282,7 +374,12 @@ fn set_writable_destroyed(c: &mut Context<'_>, _: RootId, state: RootId, value: 
     Ok(())
 }
 
-fn set_writable(c: &mut Context<'_>, _: RootId, state: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_writable(
+    c: &mut Context<'_>,
+    _: RootId,
+    state: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(state)? {
         let flag = c.truthy_rooted(value)?;
         put_bool(c, state, "writable", flag)?;
@@ -291,7 +388,12 @@ fn set_writable(c: &mut Context<'_>, _: RootId, state: RootId, value: RootId) ->
 }
 
 /// `Duplex.prototype.destroyed = value`: both sides take it.
-fn set_duplex_destroyed(c: &mut Context<'_>, r: RootId, state: RootId, value: RootId) -> Result<(), RootedError> {
+fn set_duplex_destroyed(
+    c: &mut Context<'_>,
+    r: RootId,
+    state: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(r)? && c.truthy_rooted(state)? {
         put(c, r, "destroyed", value)?;
         put(c, state, "destroyed", value)?;

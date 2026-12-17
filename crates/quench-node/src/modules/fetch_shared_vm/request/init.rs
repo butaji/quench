@@ -7,7 +7,7 @@ use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
 use crate::modules::js::{is_undefined, node_state};
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, ErrorClass};
 
 /// The enumerations a RequestInit member must be one of, with their defaults.
 const ENUMS: [(&str, &[&str], &str); 6] = [
@@ -175,7 +175,8 @@ pub(super) fn own_signal(c: &mut Context<'_>, init: RootId, parent_signal: RootI
     } else if is_nullish(c, signal) {
         c.undefined()
     } else {
-        ensure(crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)?,
+        ensure(
+            crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)?,
             || {
                 type_error(
                     c,
@@ -313,7 +314,8 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
         define_value(c, error, "cause", cause, Attrs::HIDDEN)?;
         return Err(c.throw(error));
     };
-    ensure(!(!url.username().is_empty() || url.password().is_some()),
+    ensure(
+        !(!url.username().is_empty() || url.password().is_some()),
         || {
             type_error(
                 c,

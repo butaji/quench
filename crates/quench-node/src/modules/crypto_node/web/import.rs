@@ -127,7 +127,10 @@ fn import_aes(
 ) -> Result<Imported, RootedError> {
     check_usages(c, kind, usages, public_usages)?;
     let bytes = secret_input(c, format, data, jwk, kind)?;
-    ensure(AES_KEY_BITS.contains(&(bytes.len() as u32 * BITS_PER_BYTE)), || data_error(c, "Invalid key length"))?;
+    ensure(
+        AES_KEY_BITS.contains(&(bytes.len() as u32 * BITS_PER_BYTE)),
+        || data_error(c, "Invalid key length"),
+    )?;
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.length = Some(bytes.len() as u32 * BITS_PER_BYTE);
     Ok(Imported {
@@ -201,8 +204,7 @@ fn secret_input(
                 None => Err(data_error(c, "Invalid JWK secret key format")),
             }
         }
-        KeyFormat::Pkcs8
-        | KeyFormat::Spki => Err(errors::dom(
+        KeyFormat::Pkcs8 | KeyFormat::Spki => Err(errors::dom(
             c,
             &unimportable(kind, format),
             "NotSupportedError",

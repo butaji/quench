@@ -1,8 +1,8 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
-use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
+use crate::modules::host_members::define_value;
+use crate::modules::js::{get, is_nullish, is_undefined, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn normalize(

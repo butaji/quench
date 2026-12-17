@@ -3,12 +3,15 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::node_state;
-use crate::modules::js::{Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, methods, put};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::node_state;
+use crate::modules::js::{
+    arg, call_method, get, is_nullish, is_undefined, methods, put, Context, Done, Outcome,
+    FOURTH_ARGUMENT, THIRD_ARGUMENT,
+};
+use quench_runtime::{RootId, RootedError};
 
 #[path = "child_process_class_shared_vm/launch.rs"]
 mod launch;
@@ -91,20 +94,13 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let dispose_key = get(c, emitter_api, "disposeKey")?;
     let child_process = child_process_class(c, emitter, dispose_key)?;
     let module = c.object_rooted()?;
-    let fork_child = c.host_function_named(
-        operation!("childProcessForkChild"),
-        "_forkChild",
-    )?;
+    let fork_child = c.host_function_named(operation!("childProcessForkChild"), "_forkChild")?;
     put(c, module, "_forkChild", fork_child)?;
     put(c, module, "ChildProcess", child_process)?;
     let spawn = spawn_export(c, child_process)?;
     let global = c.global_root()?;
     let buffer = get(c, global, "Buffer")?;
-    let exec = c.host_function_named_with_data(
-        operation!("exec"),
-        "exec",
-        module,
-    )?;
+    let exec = c.host_function_named_with_data(operation!("exec"), "exec", module)?;
     put(c, module, "exec", exec)?;
     let exec_file = super::child_process_exec_shared_vm::function(c, spawn, buffer)?;
     put(c, module, "execFile", exec_file)?;
@@ -144,17 +140,19 @@ fn define_child_methods(c: &mut Context<'_>, prototype: RootId, dispose_key: Roo
             ("__quenchDispatch", operation!("childProcessDispatch")),
         ],
     )?;
-    let dispose = c.host_function_named(
-        operation!("childProcessDisposeMethod"),
-        "[Symbol.dispose]",
-    )?;
-    define_data(c, prototype, &[(Key::Rooted(dispose_key), dispose)], Attrs::HIDDEN)
+    let dispose =
+        c.host_function_named(operation!("childProcessDisposeMethod"), "[Symbol.dispose]")?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(dispose_key), dispose)],
+        Attrs::HIDDEN,
+    )
 }
 
 /// The prototype's `spawn`, which starts the child through the initializer.
 fn define_spawn_method(c: &mut Context<'_>, prototype: RootId) -> Done {
-    let initialize =
-        c.host_function(operation!("childProcessInitialize"))?;
+    let initialize = c.host_function(operation!("childProcessInitialize"))?;
     let spawn_method = c.host_function_named_with_data(
         operation!("childProcessPrototypeSpawn"),
         "spawn",
@@ -168,24 +166,16 @@ fn define_spawn_method(c: &mut Context<'_>, prototype: RootId) -> Done {
 fn spawn_export(c: &mut Context<'_>, child_process: RootId) -> Outcome {
     let spawn_data = c.object_rooted()?;
     put(c, spawn_data, "constructor", child_process)?;
-    let native_spawn = c.host_function_with_data(
-        operation!("childProcessConstruct"),
-        spawn_data,
-    )?;
-    c.host_function_named_with_data(
-        operation!("childProcessSpawnPublic"),
-        "spawn",
-        native_spawn,
-    )
+    let native_spawn =
+        c.host_function_with_data(operation!("childProcessConstruct"), spawn_data)?;
+    c.host_function_named_with_data(operation!("childProcessSpawnPublic"), "spawn", native_spawn)
 }
 
 /// `spawnSync`, and `execSync` and `execFileSync` over it, which are put on `module`.
 fn sync_exports(c: &mut Context<'_>, module: RootId, buffer: RootId) -> Outcome {
     let buffer_prototype = get(c, buffer, "prototype")?;
-    let native_sync = c.host_function_with_data(
-        operation!("childProcessSpawnSync"),
-        buffer_prototype,
-    )?;
+    let native_sync =
+        c.host_function_with_data(operation!("childProcessSpawnSync"), buffer_prototype)?;
     let spawn_sync = c.host_function_named_with_data(
         operation!("childProcessSpawnSyncPublic"),
         "spawnSync",
@@ -205,16 +195,10 @@ fn sync_exports(c: &mut Context<'_>, module: RootId, buffer: RootId) -> Outcome 
 /// `fork`, planned by the fork plan over `Buffer.isBuffer` and started through `spawn`.
 fn fork_export(c: &mut Context<'_>, module: RootId, buffer: RootId, spawn: RootId) -> Done {
     let is_buffer = get(c, buffer, "isBuffer")?;
-    let fork_plan = c.host_function_with_data(
-        operation!("childProcessForkPlan"),
-        is_buffer,
-    )?;
+    let fork_plan = c.host_function_with_data(operation!("childProcessForkPlan"), is_buffer)?;
     let fork_data = c.array_rooted(&[fork_plan, spawn])?;
-    let fork = c.host_function_named_with_data(
-        operation!("childProcessFork"),
-        "fork",
-        fork_data,
-    )?;
+    let fork =
+        c.host_function_named_with_data(operation!("childProcessFork"), "fork", fork_data)?;
     put(c, module, "fork", fork)
 }
 
@@ -234,7 +218,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 
 /// `__quenchDispatch(type, value, value2)`: one host event for this child.
 pub(crate) fn dispatch(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (kind, value, value2) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (kind, value, value2) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let kind = c.to_string(kind)?;
     match kind.as_str() {
         "exit" => exited(c, this, value, value2)?,
@@ -250,15 +238,28 @@ pub(crate) fn dispatch(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 /// `initialize(file, args, started, options)` with the child as receiver: its streams,
 /// its host registration, and its abort and timeout subscriptions.
 pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (spawn_args, started, options) =
-        (arg(c, args, 1), arg(c, args, THIRD_ARGUMENT), arg(c, args, FOURTH_ARGUMENT));
+    let (spawn_args, started, options) = (
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
+    );
     attach_pid(c, this, started)?;
     let id = get(c, started, "id")?;
     define_data(c, this, &[(Key::Name(CHILD_ID), id)], Attrs::HIDDEN)?;
     let streams = attach_streams(c, this, id, started)?;
     let error_code = get(c, started, "errorCode")?;
     let failed = c.truthy_rooted(error_code)?;
-    report_spawn(c, SpawnReport { this, started, spawn_args, id, streams, failed })?;
+    report_spawn(
+        c,
+        SpawnReport {
+            this,
+            started,
+            spawn_args,
+            id,
+            streams,
+            failed,
+        },
+    )?;
     if !c.is_object_rooted(options)? {
         return Ok(c.undefined());
     }
@@ -278,8 +279,14 @@ struct SpawnReport {
 
 /// Reports a failed spawn to the host, or registers a started child with its streams.
 fn report_spawn(c: &mut Context<'_>, report: SpawnReport) -> Done {
-    let SpawnReport { this, started, spawn_args, id, streams: [stdin, stdout, stderr], failed } =
-        report;
+    let SpawnReport {
+        this,
+        started,
+        spawn_args,
+        id,
+        streams: [stdin, stdout, stderr],
+        failed,
+    } = report;
     if failed {
         invoke(
             c,
@@ -292,11 +299,7 @@ fn report_spawn(c: &mut Context<'_>, report: SpawnReport) -> Done {
             operation!("childProcessRegister"),
             &[id, this, stdout, stderr, stdin],
         )?;
-        invoke(
-            c,
-            operation!("childProcessSpawnSucceeded"),
-            &[this],
-        )?;
+        invoke(c, operation!("childProcessSpawnSucceeded"), &[this])?;
     }
     Ok(())
 }

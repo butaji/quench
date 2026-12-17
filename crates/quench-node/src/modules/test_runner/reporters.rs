@@ -1,9 +1,9 @@
 //! `node:test/reporters`: Node's reporter exports. `tap`, `dot` and `junit` are async
 //! generator functions over an event source; `spec` and `lcov` are Transform classes.
 //! Each renders events through [`Reporter`], one at a time, as Node's reporters do.
-use crate::modules::host_members::define_data;
 use super::report::{Directive, Kind, Reporter, Style, TestReport};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 #[path = "reporters_event.rs"]
 mod event;
 #[path = "reporters_failure.rs"]

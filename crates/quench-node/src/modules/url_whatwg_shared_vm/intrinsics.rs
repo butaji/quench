@@ -1,7 +1,10 @@
 //! Building the `URL` and `URLSearchParams` classes and their prototypes once, at startup.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, WellKnown, install_members, plain_method_keyed};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Accessor, AccessorName, Attrs, DataValue, FunctionName,
+    Key, Member, Method, MethodData, WellKnown,
+};
 
 /// The `URLSearchParams.prototype` methods, in Node's order, with the arguments each
 /// requires (`ERR_MISSING_ARGS`) and its length.
@@ -84,8 +87,7 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
 }
 
 fn build_url_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let url =
-        c.host_constructor_named(operation!("urlConstruct"), "URL")?;
+    let url = c.host_constructor_named(operation!("urlConstruct"), "URL")?;
     constructor_length(c, url, 1.0)?;
     let prototype = get(c, url, "prototype")?;
     install_url_prototype(c, prototype)?;
@@ -128,10 +130,7 @@ fn install_url_functions(c: &mut Context<'_>, url: RootId) -> Result<(), RootedE
 }
 
 fn build_params_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let params = c.host_constructor_named(
-        operation!("urlParamsConstruct"),
-        "URLSearchParams",
-    )?;
+    let params = c.host_constructor_named(operation!("urlParamsConstruct"), "URLSearchParams")?;
     constructor_length(c, params, 0.0)?;
     let params_prototype = get(c, params, "prototype")?;
     install_members(c, params_prototype, &PARAMS_SIZE, Attrs::ENUMERABLE, &[])?;

@@ -8,18 +8,18 @@ mod disposable;
 mod listeners;
 mod strict;
 
-pub use classes::{EVENT_GLOBALS, MESSAGING_GLOBALS};
 pub(crate) use classes::{event_family, initialize_event_globals};
+pub use classes::{EVENT_GLOBALS, MESSAGING_GLOBALS};
 pub(crate) use disposable::{disposable_dispose, disposable_factory};
 pub(crate) use listeners::{
-    abort_listener_dispose, add_abort_listener, aborted_listener_job, get_event_listeners,
+    abort_listener_dispose, aborted_listener_job, add_abort_listener, get_event_listeners,
     listener_count,
 };
 pub(crate) use strict::{strict_assign, strict_delete};
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::js::{Context, get, node_state, set_checked};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{get, node_state, set_checked, Context};
 use data::{
     fresh_symbol, install_abort_listener_options, install_dispose_fields,
     install_strict_operations, install_symbol_fields, registered_symbol,
@@ -58,7 +58,13 @@ fn set_field(
     name: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    set_checked(context, object, name, value, "install shared events property ")
+    set_checked(
+        context,
+        object,
+        name,
+        value,
+        "install shared events property ",
+    )
 }
 
 pub(crate) fn module(context: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -110,7 +116,11 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
 
 /// Publishes the data object as the event group's API, and defines the lazy globals that build
 /// the event family and the messaging classes on first use.
-fn publish_targets(context: &mut Context<'_>, global: RootId, data: RootId) -> Result<(), RootedError> {
+fn publish_targets(
+    context: &mut Context<'_>,
+    global: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().apis.event_targets_api = Some(retained);
     // The DOM event family is built on first use.

@@ -1,11 +1,11 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, first_args, get, memo, node_state};
-use quench_runtime::{HostWeakRoot, RootId, RootedError};
+use crate::modules::js::{first_args, get, memo, node_state, Context};
 use crate::modules::native_task_pool::Completion;
+use quench_runtime::{HostWeakRoot, RootId, RootedError};
 
 #[cfg(quench_openssl_provider)]
 #[path = "crypto_secret_job_shared_vm/aes.rs"]
@@ -56,7 +56,7 @@ mod work;
 
 pub(crate) use create::create;
 #[cfg(quench_openssl_provider)]
-pub(crate) use derive::{Derivation, Derived, derive_async, derived_done};
+pub(crate) use derive::{derive_async, derived_done, Derivation, Derived};
 #[cfg(quench_openssl_provider)]
 pub(crate) use encode::encode_bytes;
 pub(crate) use install::install;
@@ -82,11 +82,11 @@ pub(crate) use mac::{create_hmac, create_kmac};
 #[cfg(quench_openssl_provider)]
 pub(crate) use sign::create_sign;
 
+use crate::modules::node_errors_shared_vm::ensure;
 #[cfg(quench_openssl_provider)]
 use crate::modules::node_errors_shared_vm::throw_out_of_range;
 #[cfg(quench_openssl_provider)]
 use requests::{NativeRequest, PlainRequest, RecordedRequest};
-use crate::modules::node_errors_shared_vm::ensure;
 
 const ASYNC: u32 = 0;
 const SYNC: u32 = 1;
@@ -263,7 +263,9 @@ fn record(c: &mut Context<'_>, job: RootId) -> Result<RootId, RootedError> {
     let api = api(c)?;
     let map = get(c, api, "jobs")?;
     let record = c.weak_map_get_rooted(map, job)?;
-    ensure(c.is_object_rooted(record)?, || fail(c, "Invalid SecretKeyGenJob receiver"))?;
+    ensure(c.is_object_rooted(record)?, || {
+        fail(c, "Invalid SecretKeyGenJob receiver")
+    })?;
     Ok(record)
 }
 fn register(
@@ -281,7 +283,12 @@ fn register(
     let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let id_value = c.number(id as f64);
-    define_data(c, record, &[(Key::Name("asyncId"), id_value)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        record,
+        &[(Key::Name("asyncId"), id_value)],
+        Attrs::ENUMERABLE,
+    )?;
     let identity = c.host_weak_root(job)?;
     shared
         .borrow_mut()

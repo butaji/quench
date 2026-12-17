@@ -1,9 +1,9 @@
 //! An EventTarget's listener table: each type's list of records, the registration options,
 //! the listener-limit warning and the count hook.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::target::target_table;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The listener options Node's `validateListenerOptions` derives.
@@ -89,9 +89,9 @@ pub(super) fn listener_options(
     if is_nullish(c, options) {
         return Ok(ListenerOptions::none(undefined));
     }
-    ensure_built(is_object_like(c, options)?, || crate::modules::util_shared_vm::argument_type_error(
-            c, options, "options", "Object",
-        ))?;
+    ensure_built(is_object_like(c, options)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, options, "options", "Object")
+    })?;
     let data = api(c)?;
     let resist_key = get(c, data, "resistKey")?;
     let resist = c.get_property_rooted(options, resist_key)?;

@@ -1,11 +1,11 @@
 //! The channel classes and the module object: the method tables, the prototypes, the exports and the module's own intrinsics.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, WellKnown, install_members,
-};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, WellKnown,
+};
+use crate::modules::host_members::define_data;
 
 /// `Channel.prototype` members in Node's order; `hasSubscribers` answers the captured
 /// flag. `ActiveChannel.prototype` shares the operations with its own lengths.
@@ -234,8 +234,18 @@ fn class(
     let class = c.host_constructor_named(constructor, name)?;
     let length = c.number(length);
     let prototype = get(c, class, "prototype")?;
-    define_data(c, class, &[(Key::Name("length"), length)], Attrs::CONFIGURABLE)?;
-    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+    define_data(
+        c,
+        class,
+        &[(Key::Name("length"), length)],
+        Attrs::CONFIGURABLE,
+    )?;
+    define_data(
+        c,
+        class,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[]),
+    )?;
     Ok(class)
 }
 
@@ -299,12 +309,7 @@ fn keyed_collections(c: &mut Context<'_>, api: RootId, global: RootId) -> Result
     let channels = c.construct_rooted(map, map, &[])?;
     put(c, api, api::CHANNELS, channels)?;
     // Node keeps bound stores in a `SafeMap`, a `Map` its inspection names so.
-    let store_map = class(
-        c,
-        "SafeMap",
-        operation!("diagnosticsInertConstructor"),
-        0.0,
-    )?;
+    let store_map = class(c, "SafeMap", operation!("diagnosticsInertConstructor"), 0.0)?;
     let store_map_prototype = get(c, store_map, "prototype")?;
     c.set_prototype_rooted(store_map_prototype, map_prototype)?;
     put(c, api, api::STORE_MAP_PROTOTYPE, store_map_prototype)

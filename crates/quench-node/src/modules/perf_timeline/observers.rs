@@ -92,14 +92,18 @@ fn validate_entry_selection(
     if is_undefined(c, entry_types) && is_undefined(c, single_type) {
         return Err(missing_args(c, &["options.entryTypes", "options.type"]));
     }
-    ensure(!(!is_nullish(c, entry_types) && !is_nullish(c, single_type)), || 
+    ensure(
+        !(!is_nullish(c, entry_types) && !is_nullish(c, single_type)),
+        || {
             crate::modules::util_shared_vm::argument_value_error(
                 c,
                 entry_types,
                 "options.entryTypes",
                 "options.entryTypes can not set with options.type together",
-            ).unwrap_or_else(|error| error),
-        )?;
+            )
+            .unwrap_or_else(|error| error)
+        },
+    )?;
     Ok(())
 }
 
@@ -142,14 +146,15 @@ fn observe_multiple(
     types: &mut Vec<String>,
     entry_types: RootId,
 ) -> Result<(), RootedError> {
-    ensure(c.is_array_rooted(entry_types)?, || 
-            crate::modules::util_shared_vm::argument_type_error_with_expected(
-                c,
-                entry_types,
-                "options.entryTypes",
-                "string[]",
-            ).unwrap_or_else(|error| error),
-        )?;
+    ensure(c.is_array_rooted(entry_types)?, || {
+        crate::modules::util_shared_vm::argument_type_error_with_expected(
+            c,
+            entry_types,
+            "options.entryTypes",
+            "string[]",
+        )
+        .unwrap_or_else(|error| error)
+    })?;
     count_types(c, types.as_slice(), -1.0)?;
     types.clear();
     for value in c.array_like_values_rooted(entry_types)? {

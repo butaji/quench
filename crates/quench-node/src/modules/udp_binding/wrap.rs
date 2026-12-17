@@ -2,12 +2,12 @@
 //! coercions every socket method shares, the binding's wrapper constructors and the
 //! method table that installs them on the native prototype.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::{define_constants, wrap_class};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
-use crate::modules::js::accessor;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::{define_constants, wrap_class};
+use crate::modules::js::accessor;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
@@ -149,7 +149,14 @@ pub(super) fn install_fd_accessor(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     let getter = c.host_function(operation!("udpFd"))?;
-    accessor(c, prototype, Key::Name("fd"), getter, None, Attrs::of(&[Attr::Enumerable]))
+    accessor(
+        c,
+        prototype,
+        Key::Name("fd"),
+        getter,
+        None,
+        Attrs::of(&[Attr::Enumerable]),
+    )
 }
 
 /// The `SendWrap` class, inheriting the native async wrap prototype.

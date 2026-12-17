@@ -3,18 +3,18 @@
 //! Async identity counters are shared by both adapters; shared roots and the
 //! exported classes live on the shared-VM side of the host boundary.
 
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::Attrs;
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
+use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass},
 };
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};
-use crate::host::shared_vm::operation;
 
 #[path = "async_hooks_shared_vm/promises.rs"]
 mod promises;
@@ -315,9 +315,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 
     let api = super::async_hook_registry_shared_vm::initialize(context)?;
     let module = context.with_startup_intrinsics(|context| public::build(context, api))?;
-    let queue_destroy = context.host_function(operation!(
-        "asyncQueueDestroyAsyncId",
-    ))?;
+    let queue_destroy = context.host_function(operation!("asyncQueueDestroyAsyncId",))?;
     define_value(
         context,
         module,
@@ -325,8 +323,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         queue_destroy,
         Attrs::of(&[]),
     )?;
-    let set_promise_hooks =
-        context.host_function(operation!("asyncSetPromiseHooks"))?;
+    let set_promise_hooks = context.host_function(operation!("asyncSetPromiseHooks"))?;
     define_value(
         context,
         module,

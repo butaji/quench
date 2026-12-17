@@ -4,18 +4,18 @@
 //! A Blob's slots are its binding handle (`internalBinding('blob')`), size and type; the
 //! handle's parts own the bytes, so slices share them.
 
-use crate::modules::host_members::define_data;
 use crate::modules::blob_binding_shared_vm as binding;
 use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key, Member as TableMember, install_members,
+    install_members, Attrs, DataValue, Key, Member as TableMember,
 };
-use crate::modules::js::{Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, memo, put};
+use crate::modules::host_members::define_data;
+use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::js::{
+    arg, call_method, get, is_nullish, is_undefined, memo, put, Context, Outcome, THIRD_ARGUMENT,
+};
 use crate::modules::webstreams_shared_vm::{
-    self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
-    rejected_with, throw,
-};
-use crate::{
-    modules::host_members::{captured, current, function, members},
+    self as web, custom_inspect, deferred, install, literal, record, rejected_with, throw, Brand,
+    ClassMember, WebError,
 };
 use quench_runtime::units::HEX_DIGITS_PER_BYTE;
 use quench_runtime::{RootId, RootedError};
@@ -126,7 +126,13 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let blob = class(c, Member::BlobConstruct, BLOB, 0, Member::BlobInspect)?;
     let prototype = get(c, blob, "prototype")?;
     install(c, prototype, &BLOB_MEMBERS)?;
-    let file = class(c, Member::FileConstruct, FILE, FILE_LENGTH, Member::FileInspect)?;
+    let file = class(
+        c,
+        Member::FileConstruct,
+        FILE,
+        FILE_LENGTH,
+        Member::FileInspect,
+    )?;
     let file_prototype = get(c, file, "prototype")?;
     install(c, file_prototype, &FILE_MEMBERS)?;
     c.set_prototype_rooted(file_prototype, prototype)?;
@@ -140,12 +146,22 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+    define_data(
+        c,
+        constructor,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[]),
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(name);
-    define_data(c, prototype, &[(Key::Rooted(tag), value)], Attrs::CONFIGURABLE)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(tag), value)],
+        Attrs::CONFIGURABLE,
+    )?;
     install_inspect_custom(c, prototype, symbol, inspect)?;
     Ok(constructor)
 }
@@ -300,7 +316,11 @@ fn clamp(
 fn slice(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = this_blob(c, this)?;
     let length = web::num(c, state, LENGTH)?;
-    let (start, end, kind) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    let (start, end, kind) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let start = clamp(c, start, length, 0.0)?;
     let end = clamp(c, end, length, length)?;
     let kind = if is_undefined(c, kind) {

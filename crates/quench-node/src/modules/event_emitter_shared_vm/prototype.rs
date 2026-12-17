@@ -1,7 +1,7 @@
 //! The EventEmitter prototype methods: each passes `this` and its arguments to the shared
 //! listener operations.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 
 /// `EventEmitter.prototype`'s methods, as `(name, operation, length)`; each passes `this`
 /// and its arguments to its operation.

@@ -141,7 +141,11 @@ pub(super) fn is_absolute(
 }
 
 /// The first argument read as the path of a method that takes one; `undefined` throws.
-fn single_path(context: &mut NativeContext<'_>, args: &[RootId], method: Method) -> Result<String, RootedError> {
+fn single_path(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+    method: Method,
+) -> Result<String, RootedError> {
     let Some(&argument) = args.first() else {
         return Err(path_type_error(context, "path", "undefined")?);
     };

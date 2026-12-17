@@ -22,9 +22,11 @@ fn arguments_and_options(
     }
     if strict {
         ensure_built(c.is_object_rooted(args)?, || {
-            super::super::util_shared_vm::argument_type_error(c, args, "args", "Object")})?;
+            super::super::util_shared_vm::argument_type_error(c, args, "args", "Object")
+        })?;
         ensure_built(is_undefined(c, options), || {
-            super::super::util_shared_vm::argument_type_error(c, options, "options", "Object")})?;
+            super::super::util_shared_vm::argument_type_error(c, options, "options", "Object")
+        })?;
     }
     Ok((c.array_rooted(&[])?, args))
 }

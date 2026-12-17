@@ -1,10 +1,10 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
+use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
-use crate::modules::js::{Context, functions, get, memo, node_state};
+use crate::modules::js::{functions, get, memo, node_state, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 include!("uv_errors.rs");
 
@@ -171,8 +171,19 @@ pub(crate) fn coded_system_error(
     let key = c.string_rooted("name");
     define_data(c, error, &[(Key::Rooted(key), name)], Attrs::HIDDEN)?;
     let message = c.string_rooted(&message);
-    define_data(c, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
-    define_value(c, error, "info", ctx, Attrs::of(&[Attr::Enumerable, Attr::Configurable]))?;
+    define_data(
+        c,
+        error,
+        &[(Key::Rooted(message_key), message)],
+        Attrs::HIDDEN,
+    )?;
+    define_value(
+        c,
+        error,
+        "info",
+        ctx,
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+    )?;
     for name in ["errno", "syscall"].into_iter().chain(extras) {
         define_field_accessor(c, error, ctx, name)?;
     }
@@ -235,8 +246,7 @@ fn define_field_accessor(
 ) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
     let data = c.array_rooted(&[ctx, key])?;
-    let accessor =
-        c.host_function_with_data(operation!("systemErrorField"), data)?;
+    let accessor = c.host_function_with_data(operation!("systemErrorField"), data)?;
     install_members(
         c,
         error,
@@ -257,10 +267,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(
-        operation!("systemErrorConstructor"),
-        "SystemError",
-    )?;
+    let class = c.host_constructor_named(operation!("systemErrorConstructor"), "SystemError")?;
     let prototype = c.get_named_property_rooted(class, "prototype")?;
     let global = c.global_root()?;
     let error = c.get_named_property_rooted(global, "Error")?;
@@ -268,11 +275,8 @@ fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedErr
     c.set_prototype_rooted(prototype, error_prototype)?;
     c.set_prototype_rooted(class, error)?;
     let code = c.string_rooted(crate::modules::codes::SYSTEM_ERROR.as_str());
-    let to_string = c.host_function_named_with_data(
-        operation!("nodeErrorToString"),
-        "toString",
-        code,
-    )?;
+    let to_string =
+        c.host_function_named_with_data(operation!("nodeErrorToString"), "toString", code)?;
     define_value(c, prototype, "toString", to_string, Attrs::HIDDEN)?;
     Ok(prototype)
 }

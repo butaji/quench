@@ -65,10 +65,7 @@ fn remove_on_abort(
 ) -> Result<(), RootedError> {
     let capture = c.boolean(capture);
     let registration = c.array_rooted(&[target, kind, listener, capture])?;
-    let remover = c.host_function_with_data(
-        operation!("eventTargetSignalRemove"),
-        registration,
-    )?;
+    let remover = c.host_function_with_data(operation!("eventTargetSignalRemove"), registration)?;
     let signal_options = ListenerOptions {
         once: true,
         resist: true,

@@ -3,8 +3,8 @@
 
 use super::abi::node_api;
 use super::{api, js_api, out, Context, Env, NapiValue, Status, Thrown};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use quench_runtime::{RootId, RootedError};
 
 /// A promise's resolving functions, retained until one settles it.
 pub(crate) struct Deferred {

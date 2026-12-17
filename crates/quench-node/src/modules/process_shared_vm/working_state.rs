@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::modules::js::node_state;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded, throw_plain_coded, throw_with_code, ensure_built};
+use crate::modules::node_errors_shared_vm::{
+    ensure_built, plain_text_coded, throw_plain_coded, throw_with_code, ErrorClass,
+};
 
 pub(crate) fn cwd(
     context: &mut NativeContext<'_>,
@@ -85,7 +87,8 @@ fn require_hrtime_tuple(
             previous,
             "time",
             "an instance of Array",
-        )})?;
+        )
+    })?;
     let length_key = context.string_rooted("length");
     let length = context.get_property_rooted(previous, length_key)?;
     let length = context

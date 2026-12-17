@@ -1,11 +1,11 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
-use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::host_members::define_value;
+use super::{cipher, dh, keys, sign, state, web, x509, Class, Intrinsics};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
+    install_members, Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData,
 };
-use crate::modules::js::{Context, Outcome, call_method, get, put};
+use crate::modules::host_members::define_value;
+use crate::modules::js::{call_method, get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).
@@ -333,10 +333,8 @@ fn export_classes(
 /// `secureHeapUsed`, the `fips` and `constants` properties, the WebCrypto getters and the
 /// `randomBytes` aliases.
 fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    let secure_heap_used = c.host_function_named(
-        operation!("cryptoSecureHeapUsed"),
-        "secureHeapUsed",
-    )?;
+    let secure_heap_used =
+        c.host_function_named(operation!("cryptoSecureHeapUsed"), "secureHeapUsed")?;
     put(c, module, "secureHeapUsed", secure_heap_used)?;
     let get_fips = get(c, module, "getFips")?;
     let set_fips = get(c, module, "setFips")?;
@@ -352,7 +350,13 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         &[get_fips, set_fips],
     )?;
     let constants = crate::modules::crypto_constants::binding(c)?;
-    define_value(c, module, "constants", constants, Attrs::of(&[Attr::Enumerable]))?;
+    define_value(
+        c,
+        module,
+        "constants",
+        constants,
+        Attrs::of(&[Attr::Enumerable]),
+    )?;
     install_getters(c, module)?;
     install_random_bytes_aliases(c, module)
 }
@@ -395,7 +399,13 @@ fn install_random_bytes_aliases(c: &mut Context<'_>, module: RootId) -> Result<(
             setter_data: MethodData::Capture(1),
             naming: AccessorName::Bare,
         });
-        install_members(c, module, &[accessor], Attrs::CONFIGURABLE, &[random_bytes, name])?;
+        install_members(
+            c,
+            module,
+            &[accessor],
+            Attrs::CONFIGURABLE,
+            &[random_bytes, name],
+        )?;
     }
     Ok(())
 }

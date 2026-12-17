@@ -114,8 +114,7 @@ fn buffer_resource(c: &mut Context<'_>, entry: RootId) -> Result<(), RootedError
         !std::mem::replace(&mut timeline.overflow_pending, true)
     });
     if schedule {
-        let callback =
-            c.host_function(operation!("perfResourceBufferFull"))?;
+        let callback = c.host_function(operation!("perfResourceBufferFull"))?;
         let undefined = c.undefined();
         crate::modules::timers_shared_vm::set_immediate(c, undefined, &[callback])?;
     }

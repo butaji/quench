@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 
 /// A legacy `util.is*` predicate: its export name, the deprecation it emits and its test.
 struct Legacy {
@@ -146,20 +146,12 @@ pub(super) fn export_predicates(c: &mut Context<'_>, module: RootId) -> Result<(
             export_functions(
                 c,
                 module,
-                &[(
-                    "isDeepStrictEqual",
-                    operation!("utilIsDeepStrictEqual"),
-                )],
+                &[("isDeepStrictEqual", operation!("utilIsDeepStrictEqual"))],
             )?;
             continue;
         };
         let data = c.number(index as f64);
-        let test = function_with(
-            c,
-            operation!("utilLegacyIs"),
-            legacy.name,
-            data,
-        )?;
+        let test = function_with(c, operation!("utilLegacyIs"), legacy.name, data)?;
         let length = c.number(f64::from(legacy_length(legacy.test)));
         define_value(c, test, "length", length, Attrs::CONFIGURABLE)?;
         let value = deprecated_export(c, test, (legacy.code, legacy.message))?;

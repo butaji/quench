@@ -1,7 +1,7 @@
 //! `stream/promises` `pipeline`: the callback form run with a promise for its settlement.
 
-use quench_runtime::RootId;
 use crate::host::shared_vm::operation;
+use quench_runtime::RootId;
 
 use super::run;
 use crate::modules::js::{arg, captures, closure, get, put, Context, Outcome};

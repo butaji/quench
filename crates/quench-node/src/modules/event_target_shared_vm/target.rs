@@ -1,9 +1,9 @@
 //! An EventTarget object: its constructor, the brand `isEventTarget` reads, access to its
 //! listener table, and its inspection.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::class::{custom_inspect, Shallow};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure;
 
 /// Gives `target` an EventTarget's state: an empty listener table and the default listener
@@ -17,10 +17,20 @@ pub(in crate::modules) fn initialize_target(
     attach_slot(c, target, TARGET_SLOT, table)?;
     let data = api(c)?;
     let max_key = get(c, data, "maxKey")?;
-    define_data(c, target, &[(Key::Rooted(max_key), maximum)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        target,
+        &[(Key::Rooted(max_key), maximum)],
+        Attrs::ENUMERABLE,
+    )?;
     let warned_key = get(c, data, "warnedKey")?;
     let no = c.boolean(false);
-    define_data(c, target, &[(Key::Rooted(warned_key), no)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        target,
+        &[(Key::Rooted(warned_key), no)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 
@@ -40,7 +50,9 @@ pub(crate) fn event_target_constructor(
 /// The receiver's listener table, when it is an EventTarget (`isEventTarget`: its
 /// constructor carries the brand).
 pub(super) fn target_table(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
-    ensure(is_event_target(c, receiver)?, || invalid_this_of(c, "EventTarget"))?;
+    ensure(is_event_target(c, receiver)?, || {
+        invalid_this_of(c, "EventTarget")
+    })?;
     receiver_slot(c, receiver, TARGET_SLOT, "EventTarget")
 }
 

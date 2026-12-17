@@ -102,7 +102,11 @@ impl NewHigh {
             return true;
         }
         self.collections_since_release.load(Relaxed) > REFAULT_BASELINE_COLLECTION
-            && file >= self.refaulted.load(Relaxed).saturating_add(NEW_HIGH_FILE_MARGIN_BYTES)
+            && file
+                >= self
+                    .refaulted
+                    .load(Relaxed)
+                    .saturating_add(NEW_HIGH_FILE_MARGIN_BYTES)
     }
 }
 

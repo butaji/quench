@@ -3,19 +3,21 @@
 //!
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
-use crate::modules::host_members::{define_data, define_value};
 use super::console_shared_vm::Stream;
-use crate::modules::js::{Context, arg, get, memo, node_state, put};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, FunctionName, Key, Member, MethodData,
+};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, get, memo, node_state, put, Context};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use quench_runtime::{RootId, RootedError};
 
+mod construct;
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
-mod construct;
 pub(crate) use construct::constructor;
-use methods::{Method, PROTOTYPE_KEYS, run};
+use methods::{run, Method, PROTOTYPE_KEYS};
 
 /// The cache key of the private symbol naming a console's slot.
 const SLOT_KEY: &str = "\0node/console/slot";
@@ -36,7 +38,9 @@ const INSTANCE_IGNORE_ERRORS_CAPTURE: usize = 2;
 const INSTANCE_TIMES_CAPTURE: usize = 3;
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, SLOT_KEY, |c| Ok(c.private_symbol_rooted(Some("kConsoleState"))))
+    memo(c, SLOT_KEY, |c| {
+        Ok(c.private_symbol_rooted(Some("kConsoleState")))
+    })
 }
 
 /// Gives `console` a fresh state.
@@ -77,7 +81,7 @@ fn state(c: &mut Context<'_>, console: RootId) -> Result<RootId, RootedError> {
     if c.strict_equal_rooted(console, global)? {
         return attach_state(c, console, true, DEFAULT_GROUP_INDENTATION);
     }
-        Err(illegal_invocation(c))
+    Err(illegal_invocation(c))
 }
 
 /// The group indentation `console` writes lines with.
@@ -207,11 +211,7 @@ fn method_function(
     console: Option<RootId>,
 ) -> Result<RootId, RootedError> {
     let data = method_data(c, method, console)?;
-    c.host_function_named_with_data(
-        operation!("consoleMethod"),
-        name,
-        data,
-    )
+    c.host_function_named_with_data(operation!("consoleMethod"), name, data)
 }
 
 /// `Console.prototype`'s methods: each keyed by its key, named by its name, with its length. The
@@ -274,7 +274,11 @@ pub(super) fn install_global_members(
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     for &(key, enumerable) in keys {
         let value = global_member(c, process, console, key)?;
-        let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
+        let attrs = if enumerable {
+            Attrs::ENUMERABLE
+        } else {
+            Attrs::HIDDEN
+        };
         define_value(c, console, key, value, attrs)?;
     }
     Ok(())
@@ -296,12 +300,8 @@ fn global_member(
         "_times" => new_map(c),
         "Console" => class(c),
         "profile" | "profileEnd" | "timeStamp" => noop_named(c, key),
-        "context" => {
-            c.host_function_named(operation!("consoleContext"), key)
-        }
-        "createTask" => {
-            c.host_function_named(operation!("consoleCreateTask"), key)
-        }
+        "context" => c.host_function_named(operation!("consoleContext"), key),
+        "createTask" => c.host_function_named(operation!("consoleCreateTask"), key),
         name => method_function(c, name, prototype_method(name)?, Some(console)),
     }
 }
@@ -407,16 +407,19 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(
-        operation!("consoleConstructor"),
-        "Console",
-    )?;
+    let class = c.host_constructor_named(operation!("consoleConstructor"), "Console")?;
     let prototype = get(c, class, "prototype")?;
     let mut captures = Vec::with_capacity(PROTOTYPE_KEYS.len());
     for &(_, _, method, _) in &PROTOTYPE_KEYS {
         captures.push(method_data(c, method, None)?);
     }
-    install_members(c, prototype, &prototype_members(), Attrs::ENUMERABLE, &captures)?;
+    install_members(
+        c,
+        prototype,
+        &prototype_members(),
+        Attrs::ENUMERABLE,
+        &captures,
+    )?;
     Ok(class)
 }
 
@@ -450,8 +453,14 @@ fn install_instance_members(
         Member::Data(Key::Name("_stderr"), DataValue::Capture(1)),
         noop_error_handler("_stdoutErrorHandler"),
         noop_error_handler("_stderrErrorHandler"),
-        Member::Data(Key::Name("_ignoreErrors"), DataValue::Capture(INSTANCE_IGNORE_ERRORS_CAPTURE)),
-        Member::Data(Key::Name("_times"), DataValue::Capture(INSTANCE_TIMES_CAPTURE)),
+        Member::Data(
+            Key::Name("_ignoreErrors"),
+            DataValue::Capture(INSTANCE_IGNORE_ERRORS_CAPTURE),
+        ),
+        Member::Data(
+            Key::Name("_times"),
+            DataValue::Capture(INSTANCE_TIMES_CAPTURE),
+        ),
     ];
     install_members(c, receiver, &members, Attrs::HIDDEN, &values)
 }

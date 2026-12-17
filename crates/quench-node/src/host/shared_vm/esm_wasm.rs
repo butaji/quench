@@ -17,12 +17,11 @@
 //! module compiles.
 
 use crate::modules::js::{
-    FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, node_state,
+    node_state, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use quench_wasm::ExternKind;
 use serde_json::json;
-
 
 /// The hidden global the facades call.
 pub(crate) const INSTANTIATE: &str = "\0quench:wasmInstantiate";
@@ -187,9 +186,8 @@ fn set(
     key: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(key);
     context
-        .set_property_rooted(object, key, value, object)
+        .set_named_property_rooted(object, key, value)
         .map(drop)
 }
 

@@ -1,10 +1,10 @@
 //! A child's stdio streams: its stdout, stderr and stdin, its extra duplex pipes, and the
 //! stream events the host pushes onto them.
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::Attrs;
 use super::*;
-use crate::modules::js::WRITE_CALLBACK_ARG;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use crate::modules::js::WRITE_CALLBACK_ARG;
 
 /// `chunk` as a Buffer over the same bytes.
 fn as_buffer(c: &mut Context<'_>, view: RootId) -> Outcome {
@@ -134,22 +134,14 @@ fn output(c: &mut Context<'_>, id: RootId, stdout: bool) -> Outcome {
     let readable = stream_class(c, "Readable")?;
     let options = c.object_rooted()?;
     let which = c.boolean(stdout);
-    let read = closure(
-        c,
-        operation!("childProcessOutputRead"),
-        &[id, which],
-    )?;
+    let read = closure(c, operation!("childProcessOutputRead"), &[id, which])?;
     put(c, options, "read", read)?;
     let stream = c.construct_rooted(readable, readable, &[options])?;
     let handle = c.object_rooted()?;
-    let read_start =
-        c.host_function_named(operation!("streamNop"), "readStart")?;
+    let read_start = c.host_function_named(operation!("streamNop"), "readStart")?;
     put(c, handle, "readStart", read_start)?;
     put(c, stream, "_handle", handle)?;
-    let destroy = operation(
-        c,
-        operation!("childProcessDestroyReceiver"),
-    )?;
+    let destroy = operation(c, operation!("childProcessDestroyReceiver"))?;
     let event = c.string_rooted("end");
     call_method(c, stream, "once", &[event, destroy])?;
     Ok(stream)
@@ -158,11 +150,7 @@ fn output(c: &mut Context<'_>, id: RootId, stdout: bool) -> Outcome {
 pub(crate) fn output_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let id = capture(c, 0)?;
     let which = capture(c, 1)?;
-    invoke(
-        c,
-        operation!("childProcessRead"),
-        &[id, which],
-    )
+    invoke(c, operation!("childProcessRead"), &[id, which])
 }
 
 pub(crate) fn destroy_receiver(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -216,22 +204,14 @@ pub(crate) fn input_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let id = capture(c, 0)?;
     let (chunk, callback) = (arg(c, args, 0), arg(c, args, WRITE_CALLBACK_ARG));
     let bytes = bytes_of(c, chunk)?;
-    let result = invoke(
-        c,
-        operation!("childProcessWrite"),
-        &[id, bytes, callback],
-    );
+    let result = invoke(c, operation!("childProcessWrite"), &[id, bytes, callback]);
     complete(c, result, callback)
 }
 
 pub(crate) fn input_final(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let id = capture(c, 0)?;
     let callback = arg(c, args, 0);
-    let result = invoke(
-        c,
-        operation!("childProcessEnd"),
-        &[id, callback],
-    );
+    let result = invoke(c, operation!("childProcessEnd"), &[id, callback]);
     complete(c, result, callback)
 }
 
@@ -264,11 +244,7 @@ fn extra(c: &mut Context<'_>, id: RootId, index: usize) -> Outcome {
 pub(crate) fn extra_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let id = capture(c, 0)?;
     let index = capture(c, 1)?;
-    invoke(
-        c,
-        operation!("childProcessReadExtra"),
-        &[id, index],
-    )
+    invoke(c, operation!("childProcessReadExtra"), &[id, index])
 }
 
 pub(crate) fn extra_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {

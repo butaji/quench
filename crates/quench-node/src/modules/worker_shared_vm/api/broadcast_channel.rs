@@ -1,10 +1,10 @@
 //! `BroadcastChannel` operations: its name record, subscription, posting and references.
 
 use super::*;
-use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 
 /// `new BroadcastChannel(name)`.
 pub(crate) fn broadcast_constructor(

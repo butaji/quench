@@ -33,9 +33,9 @@ pub(crate) use pairs::{generate_key_pair, generate_key_pair_sync};
 use super::errors::{self, CryptoError};
 use super::{with_native, Class, Native};
 use crate::modules::crypto_asymmetric::{KeyKind, OwnedKey};
+use crate::modules::crypto_secret_material::Material;
 use crate::modules::event_target_shared_vm::{Attrs, Key as PropertyKey};
 use crate::modules::host_members::define_data;
-use crate::modules::crypto_secret_material::Material;
 use crate::modules::js::{get, is_string, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
@@ -83,7 +83,12 @@ pub(crate) fn key_object(c: &mut Context<'_>, key: Arc<Key>) -> Outcome {
     c.set_prototype_rooted(object, prototype)?;
     let symbol = super::intrinsics(c)?.key_type;
     let type_name = c.string_rooted(key.type_name());
-    define_data(c, object, &[(PropertyKey::Rooted(symbol), type_name)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        object,
+        &[(PropertyKey::Rooted(symbol), type_name)],
+        Attrs::ENUMERABLE,
+    )?;
     super::attach(c, object, Native::Key(key))?;
     Ok(object)
 }

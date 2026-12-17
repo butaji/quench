@@ -50,7 +50,10 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
 }
 
 /// A copy of the options with every watch default filled in.
-pub(super) fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
+pub(super) fn saved_options(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<RootId, RootedError> {
     let saved = context.object_rooted()?;
     for name in [
         "persistent",

@@ -1,4 +1,4 @@
-use super::util_system_error_shared_vm::{UV_ERRORS, system_error_entry};
+use super::util_system_error_shared_vm::{system_error_entry, UV_ERRORS};
 
 /// Node/libuv-style code and negative errno for an I/O error.
 pub(crate) fn code_for(error: &std::io::Error) -> (&'static str, i32) {

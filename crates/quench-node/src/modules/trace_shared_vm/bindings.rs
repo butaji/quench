@@ -2,8 +2,8 @@
 //! of its operations, and the table that resolves a binding's name to its builder.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 pub(crate) fn internal_binding(
     context: &mut NativeContext<'_>,
@@ -115,11 +115,7 @@ pub(crate) fn binding_modules(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        context,
-        "\0binding:modules",
-        module_protocol_binding,
-    )
+    crate::modules::js::memo(context, "\0binding:modules", module_protocol_binding)
 }
 
 /// The `stream_wrap` binding.
@@ -431,10 +427,16 @@ pub(crate) fn binding_trace_events(
 ) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
     for (name, operation) in [
-        ("getCategoryEnabledBuffer", operation!("traceCategoryBuffer")),
+        (
+            "getCategoryEnabledBuffer",
+            operation!("traceCategoryBuffer"),
+        ),
         ("trace", operation!("traceRecord")),
         ("isTraceCategoryEnabled", operation!("traceCategoryEnabled")),
-        ("getEnabledCategories", operation!("traceGetEnabledCategories")),
+        (
+            "getEnabledCategories",
+            operation!("traceGetEnabledCategories"),
+        ),
     ] {
         let function = context.host_function(operation)?;
         put(context, binding, name, function)?;

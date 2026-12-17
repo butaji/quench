@@ -285,10 +285,8 @@ pub(super) fn set_rooted_text_property(
     name: &str,
     text: &str,
 ) -> Result<(), String> {
-    let key = runtime.string_rooted(name);
     let value = runtime.string_rooted(text);
-    let result = runtime.set_property_rooted(object, key, value, object);
-    runtime.release_root(key);
+    let result = runtime.set_named_property_rooted(object, name, value);
     runtime.release_root(value);
     match result {
         Ok(true) => Ok(()),

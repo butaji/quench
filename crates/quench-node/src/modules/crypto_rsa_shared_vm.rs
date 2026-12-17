@@ -6,11 +6,11 @@ use super::{
     crypto_digest::Digest,
 };
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Member, MethodData};
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
 };
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 use quench_runtime::{RootId, RootedError};
 
 const INPUT_ARG: usize = SIXTH_ARGUMENT;

@@ -6,8 +6,8 @@
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{Context, functions};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
+use crate::modules::js::{functions, Context};
+use crate::modules::node_errors_shared_vm::{ensure, throw_plain_coded, ErrorClass};
 use quench_runtime::{
     DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate, SharedWireInput,
     ValueDeserializer, ValueSerializer, WireInput, WireOutput,
@@ -43,7 +43,8 @@ impl SerializerDelegate for IpcSerializer {
             return Ok(Some(copy));
         }
         quench_runtime::write_uint32(output, ARRAY_BUFFER_VIEW_TAG);
-        ensure(super::serdes_shared_vm::write_view(c, output, object)?,
+        ensure(
+            super::serdes_shared_vm::write_view(c, output, object)?,
             || {
                 throw_plain_coded(
                     c,

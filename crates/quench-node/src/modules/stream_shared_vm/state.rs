@@ -3,12 +3,12 @@
 
 use super::errors::{self, StreamError};
 use super::{get_slot, intrinsic, put_number, put_slot, Class, Slot};
+use crate::host::shared_vm::operation;
 use crate::modules::js::{
     arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome,
     FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 #[path = "state/accessors.rs"]
 mod accessors;
@@ -194,12 +194,7 @@ pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
     writable_options(c, this, options, objects, duplex)?;
     put_number(c, this, "length", 0.0)?;
     put_number(c, this, "corked", 0.0)?;
-    let onwrite = closure(
-        c,
-        operation!("streamOnWrite"),
-        "bound onwrite",
-        &[stream],
-    )?;
+    let onwrite = closure(c, operation!("streamOnWrite"), "bound onwrite", &[stream])?;
     put(c, this, "onwrite", onwrite)?;
     put_number(c, this, "writelen", 0.0)?;
     reset_buffer(c, this)?;

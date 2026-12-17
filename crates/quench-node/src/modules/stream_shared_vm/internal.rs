@@ -4,14 +4,18 @@
 use quench_runtime::{RootId, RootedError};
 
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member,
+};
 use crate::modules::js::{memo, Context, Outcome};
 
 use super::{module, utils};
 
 /// An internal module's export object, made once and kept in the builtin cache.
 pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
-    memo(c, &format!("\0stream:{relative}"), |c| build_internal_module(c, relative))
+    memo(c, &format!("\0stream:{relative}"), |c| {
+        build_internal_module(c, relative)
+    })
 }
 
 fn build_internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {

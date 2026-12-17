@@ -1,14 +1,14 @@
 //! Native TCP binding over Transport's actual socket ownership.
-#[cfg(unix)]
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::{define_constants, define_data, wrap_class};
-use crate::modules::handle_state::status;
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{Context, THIRD_ARGUMENT, node_state};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+#[cfg(unix)]
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::handle_state::status;
+use crate::modules::host_members::{define_constants, define_data, wrap_class};
+use crate::modules::js::{node_state, Context, THIRD_ARGUMENT};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use quench_runtime::{RootId, RootedError};
 
 #[path = "tcp_binding/natives.rs"]
 mod natives;
@@ -31,13 +31,8 @@ crate::modules::js::memo_binding!(Context, "\0binding:tcp_wrap", build_binding);
 /// The `tcp_wrap` binding: the `TCP` and `TCPConnectWrap` classes and the socket constants.
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let b = c.object_rooted()?;
-    let tcp = c.host_constructor_named(
-        operation!("nativeTcpConstruct"),
-        "TCP",
-    )?;
-    crate::modules::js::memo(c, "\0native:TCPConstructor", |_| {
-        Ok(tcp)
-    })?;
+    let tcp = c.host_constructor_named(operation!("nativeTcpConstruct"), "TCP")?;
+    crate::modules::js::memo(c, "\0native:TCPConstructor", |_| Ok(tcp))?;
     let (tp, lp, hp) = native_prototypes(c, tcp)?;
     define_native_surface(c, tp, lp, hp)?;
     define_data(c, b, &[(Key::Name("TCP"), tcp)], Attrs::ENUMERABLE)?;
@@ -115,9 +110,19 @@ fn socket_kind(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<f64>, Root
 /// The enumerable `reading` and `onconnection` fields of a new handle, and its owner symbol set to null.
 fn define_handle_fields(c: &mut Context<'_>, receiver: RootId) -> Result<(), RootedError> {
     let reading = c.boolean(false);
-    define_data(c, receiver, &[(Key::Name("reading"), reading)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        receiver,
+        &[(Key::Name("reading"), reading)],
+        Attrs::ENUMERABLE,
+    )?;
     let null = c.null();
-    define_data(c, receiver, &[(Key::Name("onconnection"), null)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        receiver,
+        &[(Key::Name("onconnection"), null)],
+        Attrs::ENUMERABLE,
+    )?;
     let owner = super::net_reference_shared_vm::owner_symbol(c)?;
     c.set_property_rooted(receiver, owner, null, receiver)?;
     Ok(())
@@ -357,11 +362,9 @@ pub(crate) fn from_owned_descriptor(
     fd: std::os::fd::OwnedFd,
 ) -> Result<RootId, RootedError> {
     binding(c)?;
-    let ctor = crate::modules::js::memo(
-        c,
-        "\0native:TCPConstructor",
-        |_| Err(RootedError::host("TCP constructor authority missing")),
-    )?;
+    let ctor = crate::modules::js::memo(c, "\0native:TCPConstructor", |_| {
+        Err(RootedError::host("TCP constructor authority missing"))
+    })?;
     // Node StreamWrap::AcceptHandle instantiates TCPWRAP even for a listening
     // descriptor. Kernel SO_ACCEPTCONN controls physical ownership, not provider.
     let kind = c.number(SOCKET as f64);

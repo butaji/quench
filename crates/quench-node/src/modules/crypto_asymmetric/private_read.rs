@@ -1,6 +1,6 @@
-use super::KeyError;
-use super::ffi::{PEM_read_bio_PrivateKey, PasswordCallback, d2i_PKCS8PrivateKey_bio};
+use super::ffi::{d2i_PKCS8PrivateKey_bio, PEM_read_bio_PrivateKey, PasswordCallback};
 use super::pqc::{DER_LONG_FORM_FLAG, DER_SEQUENCE, DER_SHORT_FORM_LIMIT};
+use super::KeyError;
 use foreign_types::ForeignType;
 use openssl::{
     error::ErrorStack,

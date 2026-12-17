@@ -2,7 +2,7 @@
 //! its status, and flushing or locating the cache is a no-op.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 /// `module.constants.compileCacheStatus`.
 pub(super) const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[

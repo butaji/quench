@@ -1,8 +1,8 @@
 //! The `ANY` projection: every other projection's entries, in Node's order.
 
 use super::super::wire::{RecordData, RecordType, Response};
-use super::fields::{Item, Reply, list, number, property, text};
-use super::hostent::{Family, host};
+use super::fields::{list, number, property, text, Item, Reply};
+use super::hostent::{host, Family};
 use super::records::{caa, mx, names, naptr, soa_object, srv, tlsa, txt};
 use super::status::Status;
 

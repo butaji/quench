@@ -5,19 +5,19 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::Key;
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_inspect, getter, illegal_constructor, inspect_as,
     invalid_this, method, plain_object, slot, type_error_arg, validate_number,
 };
-use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
+use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::Key;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Member, MethodData};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, ValueType};
-use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "perf_histogram/event_loop_delay.rs"]
 mod event_loop_delay;
@@ -82,45 +82,21 @@ const HISTOGRAM_MEMBERS: [Member; 16] = [
         marked_operation!("perfHistogramPercentiles"),
         MethodData::Capture(1),
     ),
-    method(
-        "reset",
-        marked_operation!("perfHistogramReset"),
-        0,
-    ),
-    method(
-        "toJSON",
-        marked_operation!("perfHistogramToJson"),
-        0,
-    ),
+    method("reset", marked_operation!("perfHistogramReset"), 0),
+    method("toJSON", marked_operation!("perfHistogramToJson"), 0),
 ];
 const RECORDABLE_MEMBERS: [Member; 3] = [
-    method(
-        "record",
-        marked_operation!("perfHistogramRecord"),
-        1,
-    ),
+    method("record", marked_operation!("perfHistogramRecord"), 1),
     method(
         "recordDelta",
         marked_operation!("perfHistogramRecordDelta"),
         0,
     ),
-    method(
-        "add",
-        marked_operation!("perfHistogramAdd"),
-        1,
-    ),
+    method("add", marked_operation!("perfHistogramAdd"), 1),
 ];
 const ELD_MEMBERS: [Member; 2] = [
-    method(
-        "enable",
-        marked_operation!("perfEldEnable"),
-        0,
-    ),
-    method(
-        "disable",
-        marked_operation!("perfEldDisable"),
-        0,
-    ),
+    method("enable", marked_operation!("perfEldEnable"), 0),
+    method("disable", marked_operation!("perfEldDisable"), 0),
 ];
 /// The fields `toJSON` and inspection report, in their orders.
 const JSON_FIELDS: [&str; 6] = ["count", "min", "max", "mean", "exceeds", "stddev"];
@@ -148,28 +124,26 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     define_histogram_members(c, prototype)?;
     let shared = build_recordable(c, histogram)?;
     build_event_loop_delay(c, histogram, shared)?;
-    let create = c.host_function_named(
-        operation!("perfCreateHistogram"),
-        "createHistogram",
-    )?;
+    let create = c.host_function_named(operation!("perfCreateHistogram"), "createHistogram")?;
     let monitor = c.host_function_named(
         operation!("perfMonitorEventLoopDelay"),
         "monitorEventLoopDelay",
     )?;
     for function in [create, monitor] {
         let zero = c.number(0.0);
-        define_data(c, function, &[(Key::Name("length"), zero)], Attrs::CONFIGURABLE)?;
+        define_data(
+            c,
+            function,
+            &[(Key::Name("length"), zero)],
+            Attrs::CONFIGURABLE,
+        )?;
     }
     Ok((create, monitor))
 }
 
 /// `Histogram.prototype`'s inspection and members, with the `percentiles` flags as captures.
 fn define_histogram_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    define_inspect(
-        c,
-        prototype,
-        marked_operation!("perfHistogramInspect"),
-    )?;
+    define_inspect(c, prototype, marked_operation!("perfHistogramInspect"))?;
     let percentiles = c.boolean(false);
     let big_int_percentiles = c.boolean(true);
     install_members(
@@ -192,7 +166,13 @@ fn build_recordable(c: &mut Context<'_>, histogram: RootId) -> Result<RootId, Ro
         Some(histogram),
     )?;
     let recordable_prototype = get(c, recordable, "prototype")?;
-    install_members(c, recordable_prototype, &RECORDABLE_MEMBERS, Attrs::HIDDEN, &[])?;
+    install_members(
+        c,
+        recordable_prototype,
+        &RECORDABLE_MEMBERS,
+        Attrs::HIDDEN,
+        &[],
+    )?;
     let shared = super::perf_hooks::shared_api(c)?;
     put(c, shared, api::RECORDABLE_CLASS, recordable)?;
     put(c, shared, api::RECORDABLE_PROTOTYPE, recordable_prototype)?;

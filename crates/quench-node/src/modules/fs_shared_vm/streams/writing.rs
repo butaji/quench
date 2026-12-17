@@ -8,16 +8,16 @@ use super::options::{
     require_operation,
 };
 use super::{invalid_type, performing_io, Slot};
-use crate::modules::util_shared_vm::validate_function;
+use crate::host::shared_vm::operation;
 use crate::modules::fs_shared_vm::ops;
 use crate::modules::js::{
     arg, call_method, captures, closure, get, get_slot, is_nullish, is_undefined, put, Context,
     Outcome,
 };
-use crate::modules::stream_shared_vm::{next_tick, number, put_bool, put_number, truthy_member};
-use quench_runtime::{RootId, RootedError, ValueType};
-use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::stream_shared_vm::{next_tick, number, put_bool, put_number, truthy_member};
+use crate::modules::util_shared_vm::validate_function;
+use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The writes in a row that may make no progress before a write fails.
 const MAX_WRITE_RETRIES: f64 = 5.0;
@@ -58,12 +58,10 @@ fn require_write_operations(c: &mut Context<'_>, this: RootId) -> Result<(), Roo
         return Ok(());
     };
     let writev = custom_operation(c, this, "writev")?.unwrap_or_else(|| c.undefined());
-    ensure(!(!c.truthy_rooted(write)? && !c.truthy_rooted(writev)?), || invalid_type(
-            c,
-            write,
-            "options.fs.write",
-            "of type function",
-        ))?;
+    ensure(
+        !(!c.truthy_rooted(write)? && !c.truthy_rooted(writev)?),
+        || invalid_type(c, write, "options.fs.write", "of type function"),
+    )?;
     for (name, value) in [("write", write), ("writev", writev)] {
         if c.truthy_rooted(value)? {
             validate_function(c, value, &format!("options.fs.{name}"))?;
@@ -78,7 +76,10 @@ fn initialize_flush(c: &mut Context<'_>, this: RootId, options: RootId) -> Resul
     if is_nullish(c, flush) {
         return put_bool(c, this, "flush", false);
     }
-    ensure(matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)), || invalid_type(c, flush, "options.flush", "of type boolean"))?;
+    ensure(
+        matches!(c.value_type_rooted(flush), Some(ValueType::Boolean)),
+        || invalid_type(c, flush, "options.flush", "of type boolean"),
+    )?;
     put(c, this, "flush", flush)?;
     require_operation(c, this, "fsync")
 }
@@ -221,12 +222,7 @@ fn write_remaining(
 
 /// The callback a stream write finishes with: report, or close a destroyed stream.
 fn write_finished(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Outcome {
-    closure(
-        c,
-        operation!("fsStreamsWriteDone"),
-        "",
-        &[stream, callback],
-    )
+    closure(c, operation!("fsStreamsWriteDone"), "", &[stream, callback])
 }
 
 pub(crate) fn write_done(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {

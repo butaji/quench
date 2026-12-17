@@ -55,7 +55,9 @@ pub fn source_kind_of_real_bytes(
     path: &Path,
     bytes: &[u8],
 ) -> Result<quench_runtime::SourceKind, String> {
-    source_kind_of_real(path, || Ok(detect_source_kind_for_path(path, &source_text(bytes))))
+    source_kind_of_real(path, || {
+        Ok(detect_source_kind_for_path(path, &source_text(bytes)))
+    })
 }
 
 pub(super) fn detect_source_kind_for_path(path: &Path, text: &str) -> quench_runtime::SourceKind {

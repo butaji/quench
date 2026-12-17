@@ -87,16 +87,15 @@ fn between(
 }
 
 pub(super) fn link(c: &mut Context<'_>, args: &[RootId]) -> Call {
-    between(
-        c,
-        args,
-        ("existingPath", "newPath", "link"),
-        |from, to| std::fs::hard_link(from, to),
-    )
+    between(c, args, ("existingPath", "newPath", "link"), |from, to| {
+        std::fs::hard_link(from, to)
+    })
 }
 
 pub(super) fn rename(c: &mut Context<'_>, args: &[RootId]) -> Call {
-    between(c, args, ("oldPath", "newPath", "rename"), |from, to| std::fs::rename(from, to))
+    between(c, args, ("oldPath", "newPath", "rename"), |from, to| {
+        std::fs::rename(from, to)
+    })
 }
 
 pub(super) fn unlink(c: &mut Context<'_>, args: &[RootId]) -> Call {

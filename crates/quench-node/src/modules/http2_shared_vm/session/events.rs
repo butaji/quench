@@ -37,14 +37,34 @@ pub(super) fn dispatch(
 }
 
 /// Delivers the connection events the session itself handles.
-fn dispatch_session_event(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), RootedError> {
+fn dispatch_session_event(
+    c: &mut Context<'_>,
+    session: RootId,
+    event: Event,
+) -> Result<(), RootedError> {
     let event = match event {
         Event::RemoteSettings => SessionEvent::RemoteSettings,
         Event::SettingsAck { duration } => SessionEvent::SettingsAck { duration },
         Event::Ping { payload } => SessionEvent::Ping { payload },
         Event::PingAck { payload, duration } => SessionEvent::PingAck { payload, duration },
-        Event::Goaway { code, last_stream, data } => SessionEvent::Goaway { code, last_stream, data },
-        Event::AltSvc { stream, origin, value } => SessionEvent::AltSvc { stream, origin, value },
+        Event::Goaway {
+            code,
+            last_stream,
+            data,
+        } => SessionEvent::Goaway {
+            code,
+            last_stream,
+            data,
+        },
+        Event::AltSvc {
+            stream,
+            origin,
+            value,
+        } => SessionEvent::AltSvc {
+            stream,
+            origin,
+            value,
+        },
         Event::Origin { origins } => SessionEvent::Origin { origins },
         Event::ConnectionError { code } => SessionEvent::ConnectionError { code },
         _ => unreachable!("dispatch delivers the stream events itself"),
@@ -182,8 +202,7 @@ fn emit_response(
         Category::PushResponse => "push",
         _ if status.is_some_and(|status| status >= INFORMATIONAL.end) => "response",
         _ if end_of_stream => "trailers",
-        Category::Request
-        | Category::Headers => "headers",
+        Category::Request | Category::Headers => "headers",
     };
     emit_next_tick(c, stream, event, &[object, flags_value, raw])
 }

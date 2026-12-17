@@ -1,7 +1,7 @@
 //! Global bindings of the CommonJS host: lazy globals, replaceable globals, web globals, `process.release`, `console`, and the builtin export values.
 
 use super::*;
-use crate::host::shared_vm::{GlobalDefinition, HOST_GLOBALS, marked_operation, operation};
+use crate::host::shared_vm::{marked_operation, operation, GlobalDefinition, HOST_GLOBALS};
 
 /// Installs the replaceable lazy globals of the host table (`defineReplaceableLazyAttribute`):
 /// the `performance` global and the timeline classes, from `perf_hooks`.

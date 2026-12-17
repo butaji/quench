@@ -43,7 +43,8 @@ fn get_async_iterator(c: &mut Context<'_>, iterable: RootId) -> Outcome {
         (method, false)
     };
     let iterator = c.call_rooted(method, iterable, &[])?;
-    ensure(!(!c.is_object_rooted(iterator)? || is_nullish(c, iterator)),
+    ensure(
+        !(!c.is_object_rooted(iterator)? || is_nullish(c, iterator)),
         || {
             throw(
                 c,
@@ -70,7 +71,8 @@ fn iterator_next(c: &mut Context<'_>, iterator: RootId) -> Outcome {
     let target = get(c, iterator, iterator_record::ITERATOR)?;
     let next = get(c, iterator, iterator_record::NEXT)?;
     let result = c.call_rooted(next, target, &[])?;
-    ensure(!(!c.is_object_rooted(result)? || is_nullish(c, result)),
+    ensure(
+        !(!c.is_object_rooted(result)? || is_nullish(c, result)),
         || {
             throw(
                 c,
@@ -101,7 +103,8 @@ pub(super) fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: Root
 }
 
 pub(super) fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outcome {
-    ensure(!(!c.is_object_rooted(result)? || is_nullish(c, result)),
+    ensure(
+        !(!c.is_object_rooted(result)? || is_nullish(c, result)),
         || {
             throw(
                 c,
@@ -144,7 +147,8 @@ pub(super) fn from_cancel(c: &mut Context<'_>, iterator: RootId, reason: RootId)
 
 /// The `return()` result a cancel's reaction receives: it must be an object.
 pub(super) fn from_canceled(c: &mut Context<'_>, result: RootId) -> Outcome {
-    ensure(!(!c.is_object_rooted(result)? || is_nullish(c, result)),
+    ensure(
+        !(!c.is_object_rooted(result)? || is_nullish(c, result)),
         || {
             throw(
                 c,

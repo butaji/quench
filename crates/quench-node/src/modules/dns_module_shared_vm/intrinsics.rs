@@ -1,14 +1,14 @@
 //! The module's fixed members: the cached holder object with the binding, the Resolver
 //! classes and their default instances.
 
-use crate::modules::host_members::method;
-use crate::modules::event_target_shared_vm::Attrs;
 use super::delivery::Delivery;
 use super::tables::{ORDERS, QUERIES};
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::method;
 use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// The module's fixed members.
 pub(super) struct Intrinsics {
@@ -17,8 +17,7 @@ pub(super) struct Intrinsics {
 }
 
 pub(super) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    let holder =
-        crate::modules::js::memo(c, "\0dns:intrinsics", build)?;
+    let holder = crate::modules::js::memo(c, "\0dns:intrinsics", build)?;
     let binding = get(c, holder, "binding")?;
     Ok(Intrinsics { holder, binding })
 }
@@ -51,10 +50,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
 
 /// `ResolverBase`, with the methods every Resolver shares; returns the class and prototype.
 fn resolver_base_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let base = c.host_constructor_named(
-        operation!("dnsResolverBase"),
-        "ResolverBase",
-    )?;
+    let base = c.host_constructor_named(operation!("dnsResolverBase"), "ResolverBase")?;
     let prototype = get(c, base, "prototype")?;
     let undefined = c.undefined();
     for (name, operation) in [
@@ -67,7 +63,15 @@ fn resolver_base_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedEr
         ),
     ] {
         let key = c.string_rooted(name);
-        method(c, prototype, key, name, operation.id(), Some(undefined), Attrs::HIDDEN)?;
+        method(
+            c,
+            prototype,
+            key,
+            name,
+            operation.id(),
+            Some(undefined),
+            Attrs::HIDDEN,
+        )?;
     }
     Ok((base, prototype))
 }

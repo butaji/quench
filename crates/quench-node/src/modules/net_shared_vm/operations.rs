@@ -1,7 +1,7 @@
 //! Guest-facing stream operations: write, end, destroy and server address.
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure;
 
 /// Argument slots of the stream operations: the callback of a write or destroy, the encoding
@@ -150,7 +150,9 @@ fn queue_write_callback(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let state = node_state(context);
-    ensure(state.borrow().net.sockets.contains_key(id), || RootedError::host("socket is closed"))?;
+    ensure(state.borrow().net.sockets.contains_key(id), || {
+        RootedError::host("socket is closed")
+    })?;
     let callback = context.retain(callback)?;
     state
         .borrow_mut()
@@ -227,7 +229,12 @@ pub(crate) fn destroy_operation(
     let had_error = context.truthy_rooted(error)?;
     let value = context.boolean(had_error);
     let key = context.host_function_data()?;
-    define_data(context, socket, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        socket,
+        &[(Key::Rooted(key), value)],
+        Attrs::ENUMERABLE,
+    )?;
     let callback = args
         .get(CALLBACK_SLOT)
         .copied()
@@ -289,11 +296,9 @@ fn destroy_connected(
     node_host(context)
         .net_pending_destroys
         .push((id, was_connected));
-    let key = context.string_rooted("_handle");
     let null = context.null();
-    context.set_property_rooted(socket, key, null, socket)?;
-    let key = context.string_rooted("_sockname");
-    context.set_property_rooted(socket, key, null, socket)?;
+    context.set_named_property_rooted(socket, "_handle", null)?;
+    context.set_named_property_rooted(socket, "_sockname", null)?;
     let undefined = context.undefined();
     context.call_rooted(callback, undefined, &[error])?;
     crate::modules::net_server_admission::socket_destroyed(context, socket, Some(id))?;
@@ -349,17 +354,14 @@ pub(crate) fn server_address_operation(
     };
     let object = context.object_rooted()?;
     let address_value = context.string_rooted(&address.ip().to_string());
-    let key = context.string_rooted("address");
-    context.set_property_rooted(object, key, address_value, object)?;
+    context.set_named_property_rooted(object, "address", address_value)?;
     let family = context.string_rooted(if address.ip().is_ipv4() {
         "IPv4"
     } else {
         "IPv6"
     });
-    let key = context.string_rooted("family");
-    context.set_property_rooted(object, key, family, object)?;
+    context.set_named_property_rooted(object, "family", family)?;
     let port = context.number(address.port() as f64);
-    let key = context.string_rooted("port");
-    context.set_property_rooted(object, key, port, object)?;
+    context.set_named_property_rooted(object, "port", port)?;
     Ok(object)
 }

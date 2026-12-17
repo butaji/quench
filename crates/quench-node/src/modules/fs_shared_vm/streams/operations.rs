@@ -3,6 +3,7 @@
 
 use super::options::custom_operation;
 use super::{slot, Slot};
+use crate::host::shared_vm::operation;
 use crate::modules::fs_shared_vm::{api, ops};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, get_slot, put, Context, Outcome,
@@ -10,7 +11,6 @@ use crate::modules::js::{
 use crate::modules::shared_event_loop::{SharedCallback, SharedImmediateOwner};
 use crate::modules::stream_shared_vm::{attempt, truthy_member};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// Run `callback(...args)` from the immediate queue.
 pub(crate) fn complete(
@@ -20,12 +20,7 @@ pub(crate) fn complete(
 ) -> Result<(), RootedError> {
     let mut values = vec![callback];
     values.extend_from_slice(args);
-    let invoke = closure(
-        c,
-        operation!("fsStreamComplete"),
-        "",
-        &values,
-    )?;
+    let invoke = closure(c, operation!("fsStreamComplete"), "", &values)?;
     let shared = crate::modules::js::node_state(c);
     let id = shared
         .borrow_mut()
@@ -164,12 +159,7 @@ fn finish_close(
     callback: RootId,
 ) -> Result<(), RootedError> {
     let fd = get(c, stream, "fd")?;
-    let after = closure(
-        c,
-        operation!("fsStreamClosed"),
-        "",
-        &[error, callback],
-    )?;
+    let after = closure(c, operation!("fsStreamClosed"), "", &[error, callback])?;
     close_descriptor(c, stream, fd, after)?;
     let null = c.null();
     put(c, stream, "fd", null)

@@ -1,10 +1,10 @@
 //! Pipe progress on the event loop: `poll` collects what each pipe moved, reports writes and
 //! reads to their handles, and `has_work` says whether any pipe still has I/O to do.
-use super::WriteRequest;
-use crate::modules::handle_state::errno_status;
 use super::reads::{deliver_chunk, deliver_end};
+use super::WriteRequest;
 use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
+use crate::modules::handle_state::errno_status;
 use crate::modules::ipc_pipe::Progress;
 use crate::modules::weak_entries;
 use quench_runtime::{RootId, Runtime, Value};

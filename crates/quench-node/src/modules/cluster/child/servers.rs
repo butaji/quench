@@ -1,11 +1,11 @@
 //! The worker's shared servers: listening through the primary, on the handle it sends or on
 //! the connections it hands off round-robin.
 use super::super::{
-    Pending, assign, function, next_tick, number_option, process, send, text, with_state,
+    assign, function, next_tick, number_option, process, send, text, with_state, Pending,
 };
 use crate::host::shared_vm::operation;
-use crate::modules::js::{Context, call_method, get, set};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::js::{call_method, get, set, Context};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 

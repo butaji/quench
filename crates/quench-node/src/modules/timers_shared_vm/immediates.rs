@@ -1,7 +1,7 @@
 //! `setImmediate` and `clearImmediate`: the immediate queue and its guest handles.
 
-use crate::modules::host_members::define_data;
 use super::*;
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure;
 
 fn queued_guest_immediate_id(
@@ -70,8 +70,16 @@ fn init_immediate_handle(
     id: u64,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
-    ensure(context.set_prototype_rooted(handle, api.immediate_prototype)?, || RootedError::host("cannot install Immediate prototype"))?;
+    define_data(
+        context,
+        handle,
+        &[(Key::Name(TIMER_DESTROYED), live)],
+        Attrs::ENUMERABLE,
+    )?;
+    ensure(
+        context.set_prototype_rooted(handle, api.immediate_prototype)?,
+        || RootedError::host("cannot install Immediate prototype"),
+    )?;
     bind_handle(context, handle, HandleKind::Immediate, id, true)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);
@@ -107,7 +115,13 @@ fn queue_immediate(
             id,
             crate::modules::shared_event_loop::SharedImmediateOwner::Guest,
             SharedCallback {
-                execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, async_id, context.retain(handle)?)),
+                execution: Some(
+                    crate::modules::shared_event_loop::CallbackExecution::operation(
+                        None,
+                        async_id,
+                        context.retain(handle)?,
+                    ),
+                ),
                 callback,
                 receiver,
                 args,

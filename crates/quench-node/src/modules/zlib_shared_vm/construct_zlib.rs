@@ -29,8 +29,12 @@ pub(super) fn window_bits_option(
     {
         return Ok(0.0);
     }
-    let minimum =
-        constants::Z_MIN_WINDOWBITS + if mode == Mode::Zlib(ZlibMode::Gzip) { 1.0 } else { 0.0 };
+    let minimum = constants::Z_MIN_WINDOWBITS
+        + if mode == Mode::Zlib(ZlibMode::Gzip) {
+            1.0
+        } else {
+            0.0
+        };
     in_range_or(
         c,
         bits,

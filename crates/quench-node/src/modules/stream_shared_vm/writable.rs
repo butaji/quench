@@ -18,7 +18,6 @@ pub(crate) use completion::{after_write_tick_info, on_write};
 pub(crate) use finish::{finish_if_needed_tick, finish_tick, on_final};
 pub(crate) use prototype::build;
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error, ensure};
 use self::accept::{write_chunk, Written};
 use self::buffer::clear_buffer;
 use self::completion::{after_write, on_write_error};
@@ -39,6 +38,7 @@ use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context,
     Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::{abort_error, ensure, AbortLayout, ABORTED};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) const WRITABLE_EVENTS: &[&str] = &["close", "error", "prefinish", "finish", "drain"];
@@ -186,10 +186,9 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         arg(c, args, THIRD_ARGUMENT),
     );
     let writev = get(c, this, "_writev")?;
-    ensure(c.truthy_rooted(writev)?, || errors::throw(
-            c,
-            StreamError::MethodNotImplemented("_write()"),
-        ))?;
+    ensure(c.truthy_rooted(writev)?, || {
+        errors::throw(c, StreamError::MethodNotImplemented("_write()"))
+    })?;
     let request = c.object_rooted()?;
     put(c, request, "chunk", chunk)?;
     put(c, request, "encoding", encoding)?;

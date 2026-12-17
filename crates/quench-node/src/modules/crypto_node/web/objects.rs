@@ -2,8 +2,10 @@
 //! and the realm's WebCrypto constructors.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, install_members, plain_method_keyed};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Attrs, FunctionName, Key,
+};
 
 /// `crypto` must be the realm's `Crypto` receiver for its methods to run.
 fn require_crypto(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
@@ -64,7 +66,11 @@ pub(super) const SUBTLE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation
     ("sign", marked_operation!("cryptoSubtleSign"), 3),
     ("verify", marked_operation!("cryptoSubtleVerify"), 4),
     ("digest", marked_operation!("cryptoSubtleDigest"), 2),
-    ("generateKey", marked_operation!("cryptoSubtleGenerateKey"), 3),
+    (
+        "generateKey",
+        marked_operation!("cryptoSubtleGenerateKey"),
+        3,
+    ),
     ("deriveKey", marked_operation!("cryptoSubtleDeriveKey"), 5),
     ("deriveBits", marked_operation!("cryptoSubtleDeriveBits"), 2),
     ("importKey", marked_operation!("cryptoSubtleImportKey"), 5),
@@ -86,25 +92,22 @@ pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedE
 }
 
 fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let crypto = c.host_constructor_named(
-        operation!("cryptoWebIllegalConstructor"),
-        "Crypto",
-    )?;
+    let crypto = c.host_constructor_named(operation!("cryptoWebIllegalConstructor"), "Crypto")?;
     let prototype = get(c, crypto, "prototype")?;
     define_getters(
         c,
         prototype,
-        &[(
-            "subtle",
-            marked_operation!("cryptoWebSubtle"),
-        )],
+        &[("subtle", marked_operation!("cryptoWebSubtle"))],
         Members::Assigned,
     )?;
     define_methods(
         c,
         prototype,
         &[
-            ("getRandomValues", marked_operation!("cryptoWebGetRandomValues")),
+            (
+                "getRandomValues",
+                marked_operation!("cryptoWebGetRandomValues"),
+            ),
             ("randomUUID", marked_operation!("cryptoWebRandomUuid")),
         ],
         Members::Assigned,
@@ -114,10 +117,8 @@ fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_subtle_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let subtle = c.host_constructor_named(
-        operation!("cryptoWebIllegalConstructor"),
-        "SubtleCrypto",
-    )?;
+    let subtle =
+        c.host_constructor_named(operation!("cryptoWebIllegalConstructor"), "SubtleCrypto")?;
     let prototype = get(c, subtle, "prototype")?;
     let methods: Vec<(&str, crate::host::shared_vm::MarkedOperation)> = SUBTLE_METHODS
         .iter()
@@ -129,10 +130,7 @@ fn build_subtle_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_crypto_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let key = c.host_constructor_named(
-        operation!("cryptoWebIllegalConstructor"),
-        "CryptoKey",
-    )?;
+    let key = c.host_constructor_named(operation!("cryptoWebIllegalConstructor"), "CryptoKey")?;
     let prototype = get(c, key, "prototype")?;
     define_getters(
         c,

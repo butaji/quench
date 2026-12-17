@@ -1,15 +1,14 @@
 //! Errors and the pending exception.
 
 use super::abi::node_api;
-use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
-use crate::modules::node_errors_shared_vm::ErrorClass;
+use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
 
 fn set_code(c: &mut Context<'_>, error: RootId, code: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted("code");
-    c.set_property_rooted(error, key, code, error).map(drop)
+    c.set_named_property_rooted(error, "code", code).map(drop)
 }
 
 /// A host error carrying Node's `code` property, as C++ `THROW_ERR_*` creates it.

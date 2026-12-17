@@ -4,7 +4,7 @@
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
+use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
 use crate::modules::util_shared_vm::validate_optional_boolean;
 
 /// `storeHTTPOptions.call(server, options)`.
@@ -118,14 +118,13 @@ fn store_upgrade_callback(
     } else if c.is_callable_rooted(should_upgrade)? {
         should_upgrade
     } else {
-        return Err(
-            crate::modules::util_shared_vm::argument_type_error(
-                c,
-                should_upgrade,
-                "options.shouldUpgradeCallback",
-                "function",
-            ).unwrap_or_else(|error| error),
-        );
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c,
+            should_upgrade,
+            "options.shouldUpgradeCallback",
+            "function",
+        )
+        .unwrap_or_else(|error| error));
     };
     put(c, server, "shouldUpgradeCallback", should_upgrade)
 }
@@ -175,11 +174,13 @@ pub(crate) fn server_options(
     if is_nullish(c, options) {
         return Ok((c.object_rooted()?, listener));
     }
-    ensure(!(!c.is_object_rooted(options)? || c.is_array_rooted(options)?), || 
-            crate::modules::util_shared_vm::argument_type_error(
-                c, options, "options", "Object",
-            ).unwrap_or_else(|error| error),
-        )?;
+    ensure(
+        !(!c.is_object_rooted(options)? || c.is_array_rooted(options)?),
+        || {
+            crate::modules::util_shared_vm::argument_type_error(c, options, "options", "Object")
+                .unwrap_or_else(|error| error)
+        },
+    )?;
     Ok((options, listener))
 }
 

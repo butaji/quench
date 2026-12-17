@@ -18,8 +18,8 @@ mod pqc;
 mod private_read;
 mod raw;
 
-use ffi::{EVP_PKEY_eq, EVP_PKEY_private_check};
 use crate::modules::crypto_secret_job_shared_vm::BITS_PER_BYTE;
+use ffi::{EVP_PKEY_eq, EVP_PKEY_private_check};
 use pqc::octet_param;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

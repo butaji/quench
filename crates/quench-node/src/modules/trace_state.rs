@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use quench_runtime::{HostWeakRoot, RootId};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const DEFAULT_FILE_PATTERN: &str = "node_trace.${rotation}.log";
 #[cfg(target_os = "linux")]
@@ -408,4 +408,3 @@ crate::host::startup_snapshot::snap_fields!(TraceState {
     events,
     environment_id: _,
 } quiescent(enabled.is_empty() && events.is_empty(), "trace events") snapped(next_handle, category_buffers));
-

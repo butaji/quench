@@ -107,7 +107,12 @@ fn put(
         // are defined as own data properties.
         context.set_property_rooted(error, key, value, error)?;
     } else {
-        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            error,
+            &[(Key::Rooted(key), value)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }

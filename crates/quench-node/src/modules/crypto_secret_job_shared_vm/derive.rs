@@ -1,10 +1,10 @@
 //! The asynchronous forms of `crypto.pbkdf2`, `crypto.scrypt` and `crypto.hkdf`: each derivation
 //! runs on the native pool as Node's `PBKDF2Job`, `ScryptJob` and `HKDFJob` do, as an async resource
 //! of the job's type, so its callback runs under the context the call was made in.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 
 /// A derivation the pool runs: its bytes, or the OpenSSL stack of its failure.
 pub(crate) type Derivation =
@@ -35,7 +35,12 @@ pub(crate) fn derive_async(
     define_data(c, job, &[(Key::Name("ondone"), done)], Attrs::ENUMERABLE)?;
     let record = record(c, job)?;
     let started = c.boolean(true);
-    define_data(c, record, &[(Key::Name("started"), started)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        record,
+        &[(Key::Name("started"), started)],
+        Attrs::ENUMERABLE,
+    )?;
     let work: Work = Box::new(move || {
         let bytes = derive().map_err(Failure::Derive)?;
         Ok(match derived {

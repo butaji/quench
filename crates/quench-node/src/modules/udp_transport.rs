@@ -15,11 +15,11 @@ mod membership;
 mod multicast;
 #[path = "udp_transport/owned.rs"]
 mod owned;
+use crate::modules::handle_state::RefState;
+use crate::modules::node_errors_shared_vm::ensure;
 use addresses::unspecified_address;
 pub(crate) use addresses::{display_ip, numeric_address};
 pub(crate) use membership::Membership;
-use crate::modules::handle_state::RefState;
-use crate::modules::node_errors_shared_vm::ensure;
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
@@ -303,7 +303,9 @@ pub(crate) enum SocketOption {
 }
 impl<T> Endpoint<T> {
     pub(crate) fn set_option(&self, kind: SocketOption, value: i32) -> io::Result<()> {
-        ensure(option_value_valid(kind, value), || io::Error::from_raw_os_error(libc::EINVAL))?;
+        ensure(option_value_valid(kind, value), || {
+            io::Error::from_raw_os_error(libc::EINVAL)
+        })?;
         let socket = self.socket()?;
         let ipv6 = socket.local_addr()?.is_ipv6();
         let socket = socket2::SockRef::from(&*socket);

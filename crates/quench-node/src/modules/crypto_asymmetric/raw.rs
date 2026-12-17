@@ -1,7 +1,7 @@
 use super::super::crypto_provider_facts::{self, KeyAlgorithm, KeyFamily};
 use super::ffi::OBJ_txt2nid;
 use super::pqc::import_akp_params;
-use super::{KeyError, KeyKind, OwnedKey, RawFormat, curve, secure_bn};
+use super::{curve, secure_bn, KeyError, KeyKind, OwnedKey, RawFormat};
 use openssl::{
     bn::{BigNum, BigNumContext},
     ec::{EcGroup, EcKey, EcPoint},
@@ -28,8 +28,7 @@ fn check_pqc_raw(
         RawFormat::Seed if descriptor.family == KeyFamily::SlhDsa => Err(KeyError::Unsupported(
             "raw seed is not supported for this key family",
         )),
-        RawFormat::Private
-        | RawFormat::Seed => Ok(()),
+        RawFormat::Private | RawFormat::Seed => Ok(()),
     }
 }
 

@@ -1,8 +1,8 @@
 //! The module's construction: its intrinsics, then its classes, then its export object. Each
 //! part reads the ones before it, so they are built in this order.
 
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use quench_runtime::{RootId, RootedError};
 
 use crate::modules::js::{get, node_state, Context, Outcome};
 

@@ -1,8 +1,6 @@
 //! The compatibility members of the current native call, each sent to the handler of its group.
 
-use super::{
-    listeners, request, response, response_head, response_headers, socket, Member, Route,
-};
+use super::{listeners, request, response, response_head, response_headers, socket, Member, Route};
 use crate::modules::host_members::current;
 use crate::modules::js::{Context, Outcome};
 use quench_runtime::RootId;

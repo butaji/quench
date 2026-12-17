@@ -6,12 +6,15 @@
 
 use super::errors;
 use super::{intrinsic, iterator_result, on, remove_listener, Slot};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData, plain_method_keyed};
+use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Attrs, FunctionName, Key as MemberKey, Member, Method,
+    MethodData,
+};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 /// How the generator stands between requests.
 const CREATED: f64 = 0.0;
@@ -201,20 +204,10 @@ fn complete_request(
 fn start(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     set_status(c, record, SUSPENDED)?;
     let stream = get(c, record, "stream")?;
-    let listener = closure(
-        c,
-        operation!("streamIteratorOnReadable"),
-        "next",
-        &[record],
-    )?;
+    let listener = closure(c, operation!("streamIteratorOnReadable"), "next", &[record])?;
     put(c, record, "listener", listener)?;
     on(c, stream, "readable", listener)?;
-    let finished = closure(
-        c,
-        operation!("streamIteratorOnFinished"),
-        "",
-        &[record],
-    )?;
+    let finished = closure(c, operation!("streamIteratorOnFinished"), "", &[record])?;
     let cleanup = super::eos::eos_with(c, stream, None, Some(false), finished)?;
     put(c, record, "cleanup", cleanup)
 }
@@ -253,12 +246,7 @@ fn wake(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
 /// The step an awaited wake resumes, one microtask after the wake (as `await` resumes).
 pub(crate) fn resume(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record] = captures(c)?;
-    let continue_step = closure(
-        c,
-        operation!("streamIteratorContinue"),
-        "",
-        &[record],
-    )?;
+    let continue_step = closure(c, operation!("streamIteratorContinue"), "", &[record])?;
     c.queue_microtask_rooted(continue_step, &[])?;
     Ok(c.undefined())
 }
@@ -319,12 +307,7 @@ fn settle_without_chunk(
         return Ok(());
     }
     set_status(c, record, AWAITING)?;
-    let wake = closure(
-        c,
-        operation!("streamIteratorResume"),
-        "",
-        &[record],
-    )?;
+    let wake = closure(c, operation!("streamIteratorResume"), "", &[record])?;
     put(c, record, "callback", wake)
 }
 

@@ -1,11 +1,11 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
-use crate::modules::node_errors_shared_vm::{illegal_invocation_coded, ensure_built};
-use crate::modules::host_members::{define_data, define_value};
+use super::{accessor, function, with_state, NodeId};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use super::{NodeId, accessor, function, with_state};
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::js::{Context, get, memo};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{get, memo, Context};
+use crate::modules::node_errors_shared_vm::{ensure_built, illegal_invocation_coded};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -122,12 +122,7 @@ fn create(
     } else {
         String::new()
     };
-    let mock = function(
-        c,
-        operation!("nodeTestMockCall"),
-        &name,
-        context,
-    )?;
+    let mock = function(c, operation!("nodeTestMockCall"), &name, context)?;
     define_value(c, mock, "mock", context, Attrs::CONFIGURABLE)?;
     let push = get(c, mocks, "push")?;
     c.call_rooted(push, mocks, &[context])?;
@@ -152,12 +147,7 @@ pub(crate) fn fn_mock(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let noop = function(
-        c,
-        operation!("nodeTestMockNoop"),
-        "",
-        undefined,
-    )?;
+    let noop = function(c, operation!("nodeTestMockNoop"), "", undefined)?;
     let original = callable_or(c, args.first().copied(), noop)?;
     let implementation = callable_or(c, args.get(1).copied(), original)?;
     create(c, this, original, implementation)
@@ -175,9 +165,9 @@ pub(crate) fn method_mock(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let object = args.first().copied().unwrap_or(undefined);
-    ensure_built(c.is_object_rooted(object)?, || crate::modules::util_shared_vm::argument_type_error(
-            c, object, "object", "object",
-        ))?;
+    ensure_built(c.is_object_rooted(object)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, object, "object", "object")
+    })?;
     let key = args.get(1).copied().unwrap_or(undefined);
     let descriptor = property_descriptor(c, object, key, undefined)?;
     let original = if c.is_object_rooted(descriptor)? {
@@ -185,12 +175,14 @@ pub(crate) fn method_mock(
     } else {
         undefined
     };
-    ensure_built(c.is_callable_rooted(original)?, || crate::modules::util_shared_vm::argument_value_error(
+    ensure_built(c.is_callable_rooted(original)?, || {
+        crate::modules::util_shared_vm::argument_value_error(
             c,
             key,
             "methodName",
             "must be a method",
-        ))?;
+        )
+    })?;
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
     let replacement = replacement_descriptor(c, descriptor, mock)?;
@@ -231,7 +223,12 @@ fn replacement_descriptor(
     mock: RootId,
 ) -> Result<RootId, RootedError> {
     let replacement = c.object_rooted()?;
-    define_data(c, replacement, &[(Key::Name("value"), mock)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        replacement,
+        &[(Key::Name("value"), mock)],
+        Attrs::ENUMERABLE,
+    )?;
     for flag in ["writable", "enumerable", "configurable"] {
         let value = get(c, descriptor, flag)?;
         define_value(c, replacement, flag, value, Attrs::ENUMERABLE)?;

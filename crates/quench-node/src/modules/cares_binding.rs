@@ -1,13 +1,11 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
+use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key, Member, install_members,
-};
-use crate::modules::js::{Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, node_state};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{node_state, Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::native_task_pool::Disconnected;
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
-use crate::host::shared_vm::operation;
-use crate::modules::native_task_pool::Disconnected;
 #[path = "dns_backend.rs"]
 mod backend;
 #[path = "dns_service_backend.rs"]
@@ -59,15 +57,39 @@ impl State {
 }
 /// The address-family and DNS order constants.
 const CONSTANTS: [Member; 9] = [
-    Member::Data(Key::Name("AF_INET"), DataValue::Number(libc::AF_INET as f64)),
-    Member::Data(Key::Name("AF_INET6"), DataValue::Number(libc::AF_INET6 as f64)),
-    Member::Data(Key::Name("AF_UNSPEC"), DataValue::Number(libc::AF_UNSPEC as f64)),
-    Member::Data(Key::Name("AI_ADDRCONFIG"), DataValue::Number(libc::AI_ADDRCONFIG as f64)),
+    Member::Data(
+        Key::Name("AF_INET"),
+        DataValue::Number(libc::AF_INET as f64),
+    ),
+    Member::Data(
+        Key::Name("AF_INET6"),
+        DataValue::Number(libc::AF_INET6 as f64),
+    ),
+    Member::Data(
+        Key::Name("AF_UNSPEC"),
+        DataValue::Number(libc::AF_UNSPEC as f64),
+    ),
+    Member::Data(
+        Key::Name("AI_ADDRCONFIG"),
+        DataValue::Number(libc::AI_ADDRCONFIG as f64),
+    ),
     Member::Data(Key::Name("AI_ALL"), DataValue::Number(libc::AI_ALL as f64)),
-    Member::Data(Key::Name("AI_V4MAPPED"), DataValue::Number(libc::AI_V4MAPPED as f64)),
-    Member::Data(Key::Name("DNS_ORDER_VERBATIM"), DataValue::Number(DNS_ORDER_VERBATIM as f64)),
-    Member::Data(Key::Name("DNS_ORDER_IPV4_FIRST"), DataValue::Number(DNS_ORDER_IPV4_FIRST as f64)),
-    Member::Data(Key::Name("DNS_ORDER_IPV6_FIRST"), DataValue::Number(DNS_ORDER_IPV6_FIRST as f64)),
+    Member::Data(
+        Key::Name("AI_V4MAPPED"),
+        DataValue::Number(libc::AI_V4MAPPED as f64),
+    ),
+    Member::Data(
+        Key::Name("DNS_ORDER_VERBATIM"),
+        DataValue::Number(DNS_ORDER_VERBATIM as f64),
+    ),
+    Member::Data(
+        Key::Name("DNS_ORDER_IPV4_FIRST"),
+        DataValue::Number(DNS_ORDER_IPV4_FIRST as f64),
+    ),
+    Member::Data(
+        Key::Name("DNS_ORDER_IPV6_FIRST"),
+        DataValue::Number(DNS_ORDER_IPV6_FIRST as f64),
+    ),
 ];
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -80,10 +102,22 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let name_request = c.host_constructor(operation!("dnsRequestConstruct"))?;
     let getnameinfo = c.host_function(operation!("dnsGetNameInfo"))?;
     let lookups = [
-        Member::Data(Key::Name("GetAddrInfoReqWrap"), DataValue::Capture(CAPTURE_REQUEST)),
-        Member::Data(Key::Name("getaddrinfo"), DataValue::Capture(CAPTURE_GETADDRINFO)),
-        Member::Data(Key::Name("GetNameInfoReqWrap"), DataValue::Capture(CAPTURE_NAME_REQUEST)),
-        Member::Data(Key::Name("getnameinfo"), DataValue::Capture(CAPTURE_GETNAMEINFO)),
+        Member::Data(
+            Key::Name("GetAddrInfoReqWrap"),
+            DataValue::Capture(CAPTURE_REQUEST),
+        ),
+        Member::Data(
+            Key::Name("getaddrinfo"),
+            DataValue::Capture(CAPTURE_GETADDRINFO),
+        ),
+        Member::Data(
+            Key::Name("GetNameInfoReqWrap"),
+            DataValue::Capture(CAPTURE_NAME_REQUEST),
+        ),
+        Member::Data(
+            Key::Name("getnameinfo"),
+            DataValue::Capture(CAPTURE_GETNAMEINFO),
+        ),
     ];
     install_members(
         c,
@@ -350,7 +384,11 @@ fn deliver(
             .expect("retained DNS request"),
     );
     let callback = super::shared_event_loop::SharedCallback {
-        execution: Some(super::shared_event_loop::CallbackExecution::operation(None, pending.async_id, resource)),
+        execution: Some(super::shared_event_loop::CallbackExecution::operation(
+            None,
+            pending.async_id,
+            resource,
+        )),
         callback,
         receiver: pending.request,
         args,

@@ -1,11 +1,11 @@
 //! Chunk processing: the synchronous and asynchronous handle writes and their completion callbacks.
 
+use crate::host::shared_vm::operation;
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, put, set_capture, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_number};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 use super::buffers::{allocate, buffer_too_large, concat, slice};
 use super::tables::THIRD_ARGUMENT_INDEX;
@@ -159,11 +159,8 @@ pub(super) fn listen_for_sync_errors(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let seen = c.array_rooted(&[undefined])?;
-    let listener = c.host_function_named_with_data(
-        operation!("zlibSyncOnError"),
-        "onError",
-        seen,
-    )?;
+    let listener =
+        c.host_function_named_with_data(operation!("zlibSyncOnError"), "onError", seen)?;
     crate::modules::stream_shared_vm::on(c, engine, "error", listener)?;
     Ok(seen)
 }

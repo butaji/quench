@@ -2,8 +2,11 @@
 //! prototype methods, listener aliases and accessors, defined in Node's order.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member, plain_method_keyed};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method, plain_method_keyed, Attrs, DataValue, FunctionName,
+    Key as MemberKey, Member,
+};
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
     let (constructor, prototype) = build_constructor(c, stream, state_class)?;
@@ -22,10 +25,7 @@ fn build_constructor(
     stream: RootId,
     state_class: RootId,
 ) -> Result<(RootId, RootId), RootedError> {
-    let constructor = c.host_constructor_named(
-        operation!("streamReadable"),
-        "Readable",
-    )?;
+    let constructor = c.host_constructor_named(operation!("streamReadable"), "Readable")?;
     let prototype = inherit(c, constructor, stream)?;
     let members = [Member::Data(
         MemberKey::Name("ReadableState"),

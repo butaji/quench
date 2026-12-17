@@ -2,11 +2,11 @@
 use crate::host::shared_vm::marked_operation;
 use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
-    Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
+    install_members, Attrs, FunctionName, Key, Member, Method, MethodData,
 };
-use crate::modules::js::{THIRD_ARGUMENT, call_method, get, is_nullish, number_option, set};
+use crate::modules::js::{call_method, get, is_nullish, number_option, set, THIRD_ARGUMENT};
 
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;

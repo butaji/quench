@@ -4,8 +4,8 @@
 use super::*;
 use crate::modules::http2_shared_vm::faults::Fault;
 use crate::modules::http2_shared_vm::{closure, number_text, throw};
-use crate::modules::stream_shared_vm::on;
 use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::stream_shared_vm::on;
 
 /// The response members that answer its state, its status, its socket and the stream
 /// properties it forwards.
@@ -44,9 +44,7 @@ fn response_record(
         ResponseState::SendDate => state_read(c, this, "sendDate"),
         ResponseState::SetSendDate => undefined_on_ok(set_send_date(c, this, at(0)), undefined),
         ResponseState::StatusCode => state_read(c, this, "statusCode"),
-        ResponseState::SetStatusCode => {
-            undefined_on_ok(set_status_code(c, this, at(0)), undefined)
-        }
+        ResponseState::SetStatusCode => undefined_on_ok(set_status_code(c, this, at(0)), undefined),
         ResponseState::ResponseSocket => response_socket(c, this),
         _ => unreachable!("response_state forwards the stream properties"),
     }
@@ -87,7 +85,9 @@ fn set_status_code(c: &mut Context<'_>, response: RootId, code: RootId) -> Resul
     if INFORMATIONAL.contains(&code) {
         return Err(throw(c, Fault::InfoStatusNotAllowed, &[]));
     }
-    ensure(STATUS_RANGE.contains(&code), || throw(c, Fault::StatusInvalid, &[&number_text(code)]))?;
+    ensure(STATUS_RANGE.contains(&code), || {
+        throw(c, Fault::StatusInvalid, &[&number_text(code)])
+    })?;
     let code = c.number(code);
     set_state(c, response, "statusCode", code)
 }

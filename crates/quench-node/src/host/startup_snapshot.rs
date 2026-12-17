@@ -15,7 +15,10 @@ use crate::modules::js::node_host;
 pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 12;
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
-pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> quench_runtime::snapshot::SnapshotResult<()> {
+pub(crate) fn require_quiescent(
+    quiescent: bool,
+    what: &str,
+) -> quench_runtime::snapshot::SnapshotResult<()> {
     if quiescent {
         Ok(())
     } else {
@@ -170,4 +173,3 @@ pub(crate) fn preload(
     }
     Ok(())
 }
-

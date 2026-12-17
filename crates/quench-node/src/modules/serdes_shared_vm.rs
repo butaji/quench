@@ -5,15 +5,19 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::host::NodeHost;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::js::{Context, arg, functions, node_state};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::handle_table::HandleTable;
-use quench_runtime::{BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput, WireOutput};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, functions, node_state, Context};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use quench_runtime::{
+    BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError,
+    SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput,
+    WireOutput,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -99,7 +103,10 @@ fn handle(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
     } else {
         c.undefined()
     };
-    c.rooted_value(value).and_then(Value::as_number).map(|id| id as u64).ok_or_else(|| illegal_invocation(c))
+    c.rooted_value(value)
+        .and_then(Value::as_number)
+        .map(|id| id as u64)
+        .ok_or_else(|| illegal_invocation(c))
 }
 
 /// ECMAScript ToUint32.
@@ -276,7 +283,12 @@ fn bind_handle(c: &mut Context<'_>, receiver: RootId) -> Result<(u64, HostWeakRo
     match bind_reserved_handle(c, receiver, id) {
         Ok(identity) => Ok((id, identity)),
         Err(error) => {
-            state(c).borrow_mut().modules.serdes.entries.cancel_reserved(id);
+            state(c)
+                .borrow_mut()
+                .modules
+                .serdes
+                .entries
+                .cancel_reserved(id);
             Err(error)
         }
     }
@@ -292,16 +304,21 @@ pub(crate) fn serializer(
     let (id, identity) = bind_handle(c, receiver)?;
     let output = WireOutput::default();
     let serializer = ValueSerializer::new(output.clone());
-    state(c).borrow_mut().modules.serdes.entries.insert_reserved(
-        id,
-        SerdesEntry {
-            identity,
-            kind: SerdesKind::Serializer {
-                serializer: Some(serializer),
-                output,
+    state(c)
+        .borrow_mut()
+        .modules
+        .serdes
+        .entries
+        .insert_reserved(
+            id,
+            SerdesEntry {
+                identity,
+                kind: SerdesKind::Serializer {
+                    serializer: Some(serializer),
+                    output,
+                },
             },
-        },
-    );
+        );
     Ok(receiver)
 }
 
@@ -325,16 +342,21 @@ pub(crate) fn deserializer(
     let (id, identity) = bind_handle(c, receiver)?;
     let input: SharedWireInput = Rc::new(RefCell::new(WireInput::new(bytes)));
     let deserializer = ValueDeserializer::new(input.clone());
-    state(c).borrow_mut().modules.serdes.entries.insert_reserved(
-        id,
-        SerdesEntry {
-            identity,
-            kind: SerdesKind::Deserializer {
-                deserializer: Some(deserializer),
-                input,
+    state(c)
+        .borrow_mut()
+        .modules
+        .serdes
+        .entries
+        .insert_reserved(
+            id,
+            SerdesEntry {
+                identity,
+                kind: SerdesKind::Deserializer {
+                    deserializer: Some(deserializer),
+                    input,
+                },
             },
-        },
-    );
+        );
     Ok(receiver)
 }
 
@@ -363,11 +385,7 @@ fn dead_handles(c: &Context<'_>, table: &crate::host::SharedNodeState) -> Vec<u6
         .collect()
 }
 
-fn release_entry(
-    c: &mut Context<'_>,
-    shared: &Rc<RefCell<crate::host::SharedNodeState>>,
-    id: u64,
-) {
+fn release_entry(c: &mut Context<'_>, shared: &Rc<RefCell<crate::host::SharedNodeState>>, id: u64) {
     let Some(mut entry) = shared.borrow_mut().modules.serdes.entries.remove(id) else {
         return;
     };
@@ -400,4 +418,3 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
 
 // A snapshot point holds no serializer, so the table restores empty and nothing is written.
 crate::host::startup_snapshot::snap_empty!(State { entries } "a v8 serializer");
-

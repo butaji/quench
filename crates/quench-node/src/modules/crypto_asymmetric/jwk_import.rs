@@ -1,6 +1,6 @@
 use super::ffi::RSA_set0_multi_prime_params;
 use super::pqc::import_akp_jwk;
-use super::{Jwk, KeyError, KeyKind, OwnedKey, curve, secure_bn};
+use super::{curve, secure_bn, Jwk, KeyError, KeyKind, OwnedKey};
 use foreign_types::ForeignType;
 use openssl::{
     bn::{BigNum, BigNumContext},

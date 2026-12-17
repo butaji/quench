@@ -1,10 +1,10 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
-use crate::modules::host_members::define_data;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
+use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_plain_coded, ErrorClass};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
-use crate::host::shared_vm::operation;
 
 /// A DNS label Node accepts: non-empty printable ASCII.
 fn is_ascii_label(part: &str) -> bool {
@@ -217,10 +217,7 @@ fn collect_alt_names(
     };
     let for_each = get(context, names, "forEach")?;
     let data = context.array_rooted(&[dns_array, ip_array])?;
-    let collect = context.host_function_with_data(
-        operation!("tlsCollectAltName"),
-        data,
-    )?;
+    let collect = context.host_function_with_data(operation!("tlsCollectAltName"), data)?;
     context.call_rooted(for_each, names, &[collect])?;
     Ok(())
 }
@@ -339,10 +336,25 @@ fn name_mismatch_error(
         &format!("Hostname/IP does not match certificate's altnames: {reason}"),
     )?;
     let reason = context.string_rooted(reason);
-    define_data(context, error, &[(Key::Name("reason"), reason)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("reason"), reason)],
+        Attrs::ENUMERABLE,
+    )?;
     let host = context.string_rooted(hostname);
-    define_data(context, error, &[(Key::Name("host"), host)], Attrs::ENUMERABLE)?;
-    define_data(context, error, &[(Key::Name("cert"), cert)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("host"), host)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("cert"), cert)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(error)
 }
 

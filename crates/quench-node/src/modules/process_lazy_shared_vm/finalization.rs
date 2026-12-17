@@ -1,9 +1,9 @@
 //! `process.finalization`: `register`, `unregister` and the per-event listeners that run the
 //! registered callbacks on `exit` and `beforeExit`.
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 
 /// The events `process.finalization` runs its callbacks on, with their listener names.
 const FINALIZATION_EVENTS: [(&str, &str); 2] = [("exit", "onExit"), ("beforeExit", "onBeforeExit")];
@@ -50,12 +50,15 @@ pub(crate) fn finalization_get(
         define_value(c, state, event, entries, Attrs::ENUMERABLE)?;
         let name = c.string_rooted(event);
         let data = c.array_rooted(&[state, name])?;
-        let function = c.host_function_named_with_data(
-            operation!("processFinalizationRun"),
-            listener,
-            data,
+        let function =
+            c.host_function_named_with_data(operation!("processFinalizationRun"), listener, data)?;
+        define_value(
+            c,
+            state,
+            &format!("{event}{LISTENER_SUFFIX}"),
+            function,
+            Attrs::ENUMERABLE,
         )?;
-        define_value(c, state, &format!("{event}{LISTENER_SUFFIX}"), function, Attrs::ENUMERABLE)?;
     }
     let api = c.object_rooted()?;
     for (name, operation_name, _) in FINALIZATION_FUNCTIONS {

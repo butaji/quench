@@ -1,14 +1,14 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
-use crate::host::NodeHost;
-use crate::modules::js::weak_position;
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, node_state};
-use crate::modules::weak_entries;
-use crate::modules::node_errors_shared_vm::codes::Code;
-use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 use crate::host::shared_vm::operation;
+use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::weak_position;
+use crate::modules::js::{node_state, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::weak_entries;
+use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -56,11 +56,17 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    weak_entries::prune(&mut shared.borrow_mut().modules.icu_converters.entries, runtime);
+    weak_entries::prune(
+        &mut shared.borrow_mut().modules.icu_converters.entries,
+        runtime,
+    );
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    weak_entries::drain(&mut shared.borrow_mut().modules.icu_converters.entries, runtime);
+    weak_entries::drain(
+        &mut shared.borrow_mut().modules.icu_converters.entries,
+        runtime,
+    );
 }
 /// Drops the converter entries whose JavaScript objects have been collected.
 fn prune_converters(c: &mut Context<'_>) {

@@ -104,7 +104,10 @@ impl Codec {
         dictionary: Option<Vec<u8>>,
         reject_garbage_after_end: bool,
     ) -> Result<Self, Failure> {
-        let encoding = matches!(mode, ZlibMode::Deflate | ZlibMode::DeflateRaw | ZlibMode::Gzip);
+        let encoding = matches!(
+            mode,
+            ZlibMode::Deflate | ZlibMode::DeflateRaw | ZlibMode::Gzip
+        );
         let window = window_bits(mode, bits);
         // z_stream's null allocator pair selects the library allocator. The box is
         // stable because zlib keeps a pointer back to this exact stream.
@@ -175,7 +178,9 @@ impl Codec {
                 deflateSetDictionary(&mut *self.stream, data, length)
             },
             // Other inflate modes load the dictionary when inflate asks for it.
-            ZlibMode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
+            ZlibMode::InflateRaw => unsafe {
+                inflateSetDictionary(&mut *self.stream, data, length)
+            },
             ZlibMode::Inflate | ZlibMode::Gzip | ZlibMode::Gunzip | ZlibMode::Unzip => Z_OK,
         };
         if self.err != Z_OK {

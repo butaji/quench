@@ -1,8 +1,8 @@
 //! Moving text in and out of a Buffer: `fill`, `write`, `toString` and the `*Write` and
 //! `*Slice` encoding methods, and `toJSON`.
 use super::*;
-use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
 use crate::modules::buffer_binding_shared_vm::writable_prefix;
+use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
 use crate::modules::js::number_option;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
@@ -283,7 +283,8 @@ fn encoding_write_offset(
         c.to_number(offset)?
     };
     ensure_built((0.0..=length as f64).contains(&start), || {
-        out_of_bounds(c, Some("offset"))})?;
+        out_of_bounds(c, Some("offset"))
+    })?;
     Ok(start as usize)
 }
 
@@ -300,7 +301,8 @@ fn encoding_write_count(
         c.to_number(count)?
     };
     ensure_built((0.0..=(length - start) as f64).contains(&count), || {
-        out_of_bounds(c, Some("length"))})?;
+        out_of_bounds(c, Some("length"))
+    })?;
     Ok(count as usize)
 }
 

@@ -2,11 +2,11 @@
 //! in insertion order, each entry the name as first given and its combined value, with
 //! `set-cookie` values also kept apart; iteration is sorted and lowercase.
 
-use crate::modules::host_members::define_data;
-use crate::modules::http_protocol::is_token;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{iterator_class, private_slot, required, type_error, usv_or_byte_string, Slot};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::host_members::{current, members};
+use crate::modules::http_protocol::is_token;
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     custom_inspect, install, num, put_num, record, ClassMember,
@@ -55,7 +55,12 @@ pub(crate) enum Guard {
 }
 
 /// The guard each stored `guard` discriminant names, in `Guard` declaration order.
-const GUARDS: [Guard; 4] = [Guard::None, Guard::Request, Guard::Response, Guard::Immutable];
+const GUARDS: [Guard; 4] = [
+    Guard::None,
+    Guard::Request,
+    Guard::Response,
+    Guard::Immutable,
+];
 
 /// A header list's fields.
 mod field {
@@ -108,7 +113,12 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Result<RootId, Rooted
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator = get(c, symbol, "iterator")?;
-    define_data(c, prototype, &[(Key::Rooted(iterator), entries)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(iterator), entries)],
+        Attrs::HIDDEN,
+    )?;
     let iterator_prototype = iterator_class(c, Member::IteratorNext, "Headers Iterator")?;
     put(c, table, super::table::HEADERS_ITERATOR, iterator_prototype)?;
     Ok(class)
@@ -182,15 +192,19 @@ fn checked(
         Some(value) => Some(normalize(&usv_or_byte_string(c, value)?).to_owned()),
         None => None,
     };
-    ensure(is_token(&name), || type_error(
+    ensure(is_token(&name), || {
+        type_error(
             c,
             &format!("{operation}: \"{name}\" is an invalid header name."),
-        ))?;
+        )
+    })?;
     if let Some(value) = &value {
-        ensure(is_valid_value(value), || type_error(
+        ensure(is_valid_value(value), || {
+            type_error(
                 c,
                 &format!("{operation}: \"{value}\" is an invalid header value."),
-            ))?;
+            )
+        })?;
     }
     Ok((name, value))
 }
@@ -355,12 +369,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Delete => delete(c, this, args),
         Member::Get | Member::Has => get_or_has(c, this, args, member),
         Member::GetSetCookie => get_set_cookie(c, this),
-        Member::Keys | Member::Values | Member::Entries => {
-            iterator(c, this, view_kind(member))
-        }
+        Member::Keys | Member::Values | Member::Entries => iterator(c, this, view_kind(member)),
         Member::ForEach => for_each(c, this, args),
         Member::Inspect => inspect(c, this, args),
         Member::IteratorNext => iterator_next(c, this),
     }
 }
-

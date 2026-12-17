@@ -12,7 +12,9 @@ fn recursive_state(c: &mut Context<'_>, this: RootId) -> Outcome {
 }
 
 fn state_key(c: &mut Context<'_>) -> Outcome {
-    memo(c, "\0fs:recursiveWatcherState", |c| Ok(c.private_symbol_rooted(Some("#state"))))
+    memo(c, "\0fs:recursiveWatcherState", |c| {
+        Ok(c.private_symbol_rooted(Some("#state")))
+    })
 }
 
 /// `class FSWatcher extends EventEmitter { constructor(options = {}) { super(); this.#state = initialize(options); } }`

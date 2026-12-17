@@ -6,7 +6,7 @@ use super::flush::flush_output;
 use super::*;
 use crate::modules::js::WRITE_CALLBACK_ARG;
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
+use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use quench_runtime::BuiltinBrand;
 
@@ -277,14 +277,18 @@ fn check_chunk(c: &mut Context<'_>, chunk: RootId) -> Result<(), RootedError> {
     if is_null(c, chunk) {
         return Err(errors::throw(c, StreamError::NullValues));
     }
-    ensure(!(!is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)?), || 
+    ensure(
+        !(!is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)?),
+        || {
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 chunk,
                 "chunk",
                 "of type string or an instance of Buffer or Uint8Array",
-            ).unwrap_or_else(|error| error),
-        )?;
+            )
+            .unwrap_or_else(|error| error)
+        },
+    )?;
     Ok(())
 }
 

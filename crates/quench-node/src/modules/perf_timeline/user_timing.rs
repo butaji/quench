@@ -3,7 +3,7 @@
 use super::entries::create_entry;
 use super::*;
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 
 /// `getMark(name)`: a timestamp, a `nodeTiming` milestone, or the named mark's start.
 fn mark_time(c: &mut Context<'_>, value: RootId) -> Result<Option<f64>, RootedError> {

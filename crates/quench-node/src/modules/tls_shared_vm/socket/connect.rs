@@ -1,7 +1,7 @@
 //! `tls.connect`: option normalization and validation, then the client TLS socket.
 use super::*;
 use crate::modules::js::THIRD_ARGUMENT;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 /// The default `minDHSize` of a client TLS connection, in bits.
 const DEFAULT_MIN_DH_SIZE: f64 = 1024.0;

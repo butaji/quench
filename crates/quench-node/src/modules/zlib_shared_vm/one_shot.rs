@@ -1,17 +1,17 @@
 //! One-shot forms: the buffer functions and their `*Sync` variants, the `create*` factories and `crc32`.
 
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{number, put_number};
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 use super::buffers::{buffer_over, concat, create_buffer_too_large, empty_buffer};
 use super::processing::process_chunk_sync;
 use super::tables::THIRD_ARGUMENT_INDEX;
 use super::validation::{brand, invalid_type, is_function};
-use crate::modules::util_shared_vm::validate_function;
 use super::{internal, Internal};
 use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::util_shared_vm::validate_function;
 
 /// `zlibBufferSync(engine, buffer)`.
 pub(super) fn buffer_sync(c: &mut Context<'_>, engine: RootId, buffer: RootId) -> Outcome {
@@ -164,24 +164,36 @@ fn crc_seed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) else {
         return Err(invalid_type(c, value, "value", "of type number"));
     };
-    ensure(!(!number.is_finite() || number.fract() != 0.0), || out_of_range(c, "value", "an integer", value, Decoration::Shown))?;
-    ensure((0.0..=f64::from(u32::MAX)).contains(&number), || out_of_range(
+    ensure(!(!number.is_finite() || number.fract() != 0.0), || {
+        out_of_range(c, "value", "an integer", value, Decoration::Shown)
+    })?;
+    ensure((0.0..=f64::from(u32::MAX)).contains(&number), || {
+        out_of_range(
             c,
             "value",
             &format!(">= 0 && <= {}", u32::MAX),
-            value, Decoration::Shown))?;
+            value,
+            Decoration::Shown,
+        )
+    })?;
     Ok(value)
 }
 
 /// `crc32(data, value = 0)`.
 pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let data = arg(c, args, 0);
-    ensure(!(!crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)?), || invalid_type(
-            c,
-            data,
-            "data",
-            "of type string or an instance of Buffer, TypedArray, or DataView",
-        ))?;
+    ensure(
+        !(!crate::modules::js::is_string(c, data)
+            && !brand(c, data, BuiltinBrand::ArrayBufferView)?),
+        || {
+            invalid_type(
+                c,
+                data,
+                "data",
+                "of type string or an instance of Buffer, TypedArray, or DataView",
+            )
+        },
+    )?;
     let value = crc_seed(c, args)?;
     let undefined = c.undefined();
     crate::modules::zlib_native_shared_vm::crc32(c, undefined, &[data, value])

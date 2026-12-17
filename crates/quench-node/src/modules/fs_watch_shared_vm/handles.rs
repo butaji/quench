@@ -1,10 +1,10 @@
 //! Watch handle identity, reference counting and the FSWatcher close protocol.
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
-use crate::modules::handle_state::{has_ref, set_ref};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::handle_state::{has_ref, set_ref};
+use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 
 pub(super) fn handle_id(
     context: &mut NativeContext<'_>,
@@ -18,7 +18,7 @@ pub(super) fn handle_id(
             }
         }
     }
-        Err(illegal_invocation(context))
+    Err(illegal_invocation(context))
 }
 pub(super) fn stop(state: &mut State, id: u64) -> Option<RootId> {
     let entry = state.handles.get_mut(id)?;
@@ -65,7 +65,15 @@ pub(crate) fn handle_ref(
         .transpose()?
         .unwrap_or(false);
     set_ref(context, refed, |s| {
-        Some(&mut s.modules.fs_watch.handles.get_mut(id).expect("resolved handle").referenced)
+        Some(
+            &mut s
+                .modules
+                .fs_watch
+                .handles
+                .get_mut(id)
+                .expect("resolved handle")
+                .referenced,
+        )
     });
     Ok(context.undefined())
 }
@@ -77,7 +85,14 @@ pub(crate) fn handle_has_ref(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let referenced = has_ref(context, |s| {
-        Some(&s.modules.fs_watch.handles.get(id).expect("resolved handle").referenced)
+        Some(
+            &s.modules
+                .fs_watch
+                .handles
+                .get(id)
+                .expect("resolved handle")
+                .referenced,
+        )
     });
     Ok(context.boolean(referenced.unwrap_or(false)))
 }
@@ -131,7 +146,12 @@ pub(crate) fn close(
     }
     handle_close(context, handle, &[handle])?;
     let null = context.null();
-    define_data(context, watcher, &[(Key::Name("_handle"), null)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        watcher,
+        &[(Key::Name("_handle"), null)],
+        Attrs::ENUMERABLE,
+    )?;
     queue_close_notice(context, watcher)
 }
 

@@ -1,9 +1,9 @@
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
-use crate::host::shared_vm::operation;
 
 #[path = "module_shared_vm/builtins.rs"]
 mod builtins;
@@ -22,10 +22,11 @@ mod resolution_errors;
 #[path = "module_shared_vm/search_paths.rs"]
 mod search_paths;
 
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
+use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
 use builtins::builtin_named;
-pub(crate) use builtins::{BUILTIN_MODULES, SORTED_BUILTIN_MODULES, is_builtin, sorted_order};
+pub(crate) use builtins::{is_builtin, sorted_order, BUILTIN_MODULES, SORTED_BUILTIN_MODULES};
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
+pub(crate) use create_require::create_require;
 pub(crate) use extension_handlers::{extension_default, extensions, replaced_extension_handler};
 use install::{
     install_builtin_names, install_compile_cache_functions, install_constants,
@@ -33,11 +34,10 @@ use install::{
     install_prototype_methods,
 };
 use package_lookup::{
-    BasePathError, PackageBase, file_url_path, find_package_base, find_specifier_package,
-    has_url_scheme, package_scope,
+    file_url_path, find_package_base, find_specifier_package, has_url_scheme, package_scope,
+    BasePathError, PackageBase,
 };
 use resolution_errors::{invalid_url, invalid_url_scheme, module_not_found};
-pub(crate) use create_require::create_require;
 pub(crate) use search_paths::{
     global_paths, init_paths, install_global_paths, node_module_paths, node_search_paths,
     resolve_lookup_paths,
@@ -47,10 +47,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let global = context.global_root()?;
     let weak_map = get(context, global, "WeakMap")?;
     let parents = context.construct_rooted(weak_map, weak_map, &[])?;
-    let module = context.host_constructor_with_data(
-        operation!("moduleConstruct"),
-        parents,
-    )?;
+    let module = context.host_constructor_with_data(operation!("moduleConstruct"), parents)?;
     name_function(context, module, "Module")?;
     crate::host::shared_vm::commonjs::attach_module_cache(context, module)?;
     set_checked(context, module, "Module", module, "install module.")?;
@@ -80,8 +77,7 @@ fn install_resolution_functions(
     context: &mut NativeContext<'_>,
     module: RootId,
 ) -> Result<(), RootedError> {
-    let resolve_filename =
-        context.host_function(operation!("_resolveFilename"))?;
+    let resolve_filename = context.host_function(operation!("_resolveFilename"))?;
     set_checked(
         context,
         module,
@@ -89,8 +85,7 @@ fn install_resolution_functions(
         resolve_filename,
         "install module.",
     )?;
-    let find_package_json =
-        context.host_function(operation!("findPackageJSON"))?;
+    let find_package_json = context.host_function(operation!("findPackageJSON"))?;
     set_checked(
         context,
         module,
@@ -123,7 +118,14 @@ fn accessor(
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    crate::modules::js::accessor(context, object, Key::Rooted(key), getter, setter, Attrs::of(&[]))
+    crate::modules::js::accessor(
+        context,
+        object,
+        Key::Rooted(key),
+        getter,
+        setter,
+        Attrs::of(&[]),
+    )
 }
 
 pub(crate) fn construct(
@@ -323,11 +325,9 @@ fn package_json_path(
     base_path: Option<&PackageBase>,
 ) -> Result<Option<PathBuf>, RootedError> {
     if let Some(path) = file_url_path(specifier) {
-        ensure_built(path.exists(), || module_not_found(
-                context,
-                &path,
-                base_path.map(|base| base.path.as_path()),
-            ))?;
+        ensure_built(path.exists(), || {
+            module_not_found(context, &path, base_path.map(|base| base.path.as_path()))
+        })?;
         return Ok(package_scope(&path));
     }
     if has_url_scheme(specifier) {

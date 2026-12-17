@@ -4,7 +4,7 @@
 use super::classes::event_family;
 use super::disposable::disposable_factory;
 use crate::host::shared_vm::operation;
-use crate::modules::js::{Context, arg, get};
+use crate::modules::js::{arg, get, Context};
 use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
 
@@ -50,7 +50,8 @@ pub(crate) fn get_event_listeners(
         return context.call_rooted(method, emitter, &[event]);
     }
     event_family(context)?;
-    ensure(crate::modules::event_target_shared_vm::is_event_target(context, emitter)?,
+    ensure(
+        crate::modules::event_target_shared_vm::is_event_target(context, emitter)?,
         || invalid_emitter(context, emitter, "EventEmitter or EventTarget"),
     )?;
     // Node keys its listener map by the type as given.

@@ -13,19 +13,19 @@ mod system;
 mod transport;
 mod wire;
 
-use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::handle_table::HandleTable;
+use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, node_state};
-use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{arg, node_state, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use answers::{Answer, Item, QueryKind, Reply, Status, QUERIES};
 use quench_runtime::{RootId, RootedError, Value};
-use requests::{Completion, Completions, Pending, push};
+use requests::{push, Completion, Completions, Pending};
 use std::net::IpAddr;
 use system::Source;
 use transport::Config;
-use crate::host::shared_vm::operation;
 
 pub(crate) use deliver::drain;
 pub(crate) use install::install_channel;
@@ -86,11 +86,7 @@ pub(crate) fn poll(
     if !ready {
         return Ok(false);
     }
-    crate::modules::process_shared_vm::deliver_each(
-        runtime,
-        program,
-        operation!("caresDrain"),
-    )
+    crate::modules::process_shared_vm::deliver_each(runtime, program, operation!("caresDrain"))
 }
 
 fn int32(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i32, RootedError> {
@@ -138,7 +134,12 @@ pub(crate) fn channel_construct(
         .collect();
     let pending = c.array_rooted(&settings)?;
     let slot = channel_slot(c)?;
-    define_data(c, this, &[(Key::Rooted(slot), pending)], Attrs::of(&[Attr::Writable]))?;
+    define_data(
+        c,
+        this,
+        &[(Key::Rooted(slot), pending)],
+        Attrs::of(&[Attr::Writable]),
+    )?;
     Ok(this)
 }
 
@@ -155,7 +156,12 @@ fn channel_of(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, Roote
     let settings = c.array_like_values_rooted(held)?;
     let undefined = c.undefined();
     let id = channel(c, undefined, &settings)?;
-    define_data(c, this, &[(Key::Rooted(slot), id)], Attrs::of(&[Attr::Writable]))?;
+    define_data(
+        c,
+        this,
+        &[(Key::Rooted(slot), id)],
+        Attrs::of(&[Attr::Writable]),
+    )?;
     let registry = channel_registry(c)?;
     let key = c.string_rooted("register");
     let register = c.get_property_rooted(registry, key)?;
@@ -172,7 +178,7 @@ fn on_channel(
     operation: fn(&mut Context<'_>, RootId, &[RootId]) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
     let Some(id) = channel_of(c, this)? else {
-                return Err(illegal_invocation(c));
+        return Err(illegal_invocation(c));
     };
     let mut arguments = vec![id];
     arguments.extend_from_slice(prefix);

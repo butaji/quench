@@ -1,6 +1,6 @@
 //! Unix domain socket paths: listen, connect and the path lifecycle.
-use crate::modules::handle_state::RefState;
 use super::*;
+use crate::modules::handle_state::RefState;
 
 #[cfg(unix)]
 pub(super) fn listen_local(

@@ -1,11 +1,13 @@
 //! `net.Server`: construction, the close protocol (drain, `close` announcement) and the
 //! `listen` `signal` option.
 
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, FunctionName, Key as TableKey, plain_method_keyed};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Attrs as TableAttrs, FunctionName, Key as TableKey,
+};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The `Server` class as the net table's member.
@@ -58,11 +60,8 @@ pub(super) fn build_class(
     table: RootId,
     operations: &Operations,
 ) -> Result<RootId, RootedError> {
-    let server = c.host_constructor_named_with_data(
-        operation!("netServerConstruct"),
-        "Server",
-        table,
-    )?;
+    let server =
+        c.host_constructor_named_with_data(operation!("netServerConstruct"), "Server", table)?;
     let prototype = get(c, server, "prototype")?;
     let emitter_prototype = get(c, operations.emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
@@ -87,19 +86,17 @@ pub(super) fn build_class(
 
 /// Close the server when `signal` aborts (`listen({ signal })`).
 fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result<(), RootedError> {
-    ensure_built(is_abort_signal(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
+    ensure_built(is_abort_signal(c, signal)?, || {
+        crate::modules::util_shared_vm::argument_type_error(
             c,
             signal,
             "options.signal",
             "AbortSignal",
-        ))?;
+        )
+    })?;
     let close = get(c, server, "close")?;
     let data = c.array_rooted(&[close, server])?;
-    let on_abort = c.host_function_named_with_data(
-        operation!("netServerAbortClose"),
-        "",
-        data,
-    )?;
+    let on_abort = c.host_function_named_with_data(operation!("netServerAbortClose"), "", data)?;
     if truthy(c, signal, "aborted")? {
         return crate::modules::stream_shared_vm::next_tick(c, on_abort, &[]);
     }
@@ -130,11 +127,8 @@ fn listen_for_abort(
     put_bool(c, once, "once", true)?;
     call_method(c, signal, "addEventListener", &[event, on_abort, once])?;
     let detach_data = c.array_rooted(&[signal, on_abort])?;
-    let detach = c.host_function_named_with_data(
-        operation!("netServerAbortDetach"),
-        "",
-        detach_data,
-    )?;
+    let detach =
+        c.host_function_named_with_data(operation!("netServerAbortDetach"), "", detach_data)?;
     let close_event = c.string_rooted("close");
     call_method(c, server, "once", &[close_event, detach])?;
     Ok(())
@@ -182,7 +176,12 @@ pub(crate) fn server_listen(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     for name in [CLOSE_SCHEDULED, CLOSE_EMITTED, CLOSE_STARTED] {
         let no = c.boolean(false);
         let install_key = c.string_rooted(name);
-        define_data(c, this, &[(TableKey::Rooted(install_key), no)], TableAttrs::HIDDEN)?;
+        define_data(
+            c,
+            this,
+            &[(TableKey::Rooted(install_key), no)],
+            TableAttrs::HIDDEN,
+        )?;
     }
     let options = arg(c, args, 0);
     if c.is_object_rooted(options)? {
@@ -216,16 +215,31 @@ pub(crate) fn server_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
             return Ok(c.boolean(false));
         }
         let yes = c.boolean(true);
-        define_data(c, this, &[(TableKey::Name(CLOSE_EMITTED), yes)], TableAttrs::HIDDEN)?;
+        define_data(
+            c,
+            this,
+            &[(TableKey::Name(CLOSE_EMITTED), yes)],
+            TableAttrs::HIDDEN,
+        )?;
         let no = c.boolean(false);
-        define_data(c, this, &[(TableKey::Name(CLOSE_SCHEDULED), no)], TableAttrs::HIDDEN)?;
+        define_data(
+            c,
+            this,
+            &[(TableKey::Name(CLOSE_SCHEDULED), no)],
+            TableAttrs::HIDDEN,
+        )?;
     }
     call_inherited(c, "emitter", "emit", this, args)
 }
 
 pub(crate) fn server_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let yes = c.boolean(true);
-    define_data(c, this, &[(TableKey::Name(CLOSE_STARTED), yes)], TableAttrs::HIDDEN)?;
+    define_data(
+        c,
+        this,
+        &[(TableKey::Name(CLOSE_STARTED), yes)],
+        TableAttrs::HIDDEN,
+    )?;
     let close = operation(c, "close")?;
     let callback = arg(c, args, 0);
     let arguments: &[RootId] = if is_undefined(c, callback) {
@@ -254,12 +268,14 @@ pub(crate) fn server_emit_close_if_drained(
         return Ok(this);
     }
     let yes = c.boolean(true);
-    define_data(c, this, &[(TableKey::Name(CLOSE_SCHEDULED), yes)], TableAttrs::HIDDEN)?;
-    let announce = c.host_function_named_with_data(
-        operation!("netServerAnnounceClose"),
-        "",
+    define_data(
+        c,
         this,
+        &[(TableKey::Name(CLOSE_SCHEDULED), yes)],
+        TableAttrs::HIDDEN,
     )?;
+    let announce =
+        c.host_function_named_with_data(operation!("netServerAnnounceClose"), "", this)?;
     crate::modules::stream_shared_vm::next_tick(c, announce, &[])?;
     Ok(this)
 }
@@ -267,7 +283,12 @@ pub(crate) fn server_emit_close_if_drained(
 pub(crate) fn server_announce_close(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let server = c.host_function_data()?;
     let no = c.boolean(false);
-    define_data(c, server, &[(TableKey::Name(CLOSE_SCHEDULED), no)], TableAttrs::HIDDEN)?;
+    define_data(
+        c,
+        server,
+        &[(TableKey::Name(CLOSE_SCHEDULED), no)],
+        TableAttrs::HIDDEN,
+    )?;
     if server_drained(c, server)? {
         emit(c, server, "close", &[])?;
     }

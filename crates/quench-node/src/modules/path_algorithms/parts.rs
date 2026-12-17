@@ -1,8 +1,8 @@
 //! Runtime-neutral basename and extension operations.
 
 use super::common::{
-    DRIVE_ROOT_LEN, UNC_PREFIX_LEN, WIN32_DRIVE_PREFIX_LEN, is_device_root, is_path_separator,
-    is_posix_separator,
+    is_device_root, is_path_separator, is_posix_separator, DRIVE_ROOT_LEN, UNC_PREFIX_LEN,
+    WIN32_DRIVE_PREFIX_LEN,
 };
 
 /// What the reverse scan has seen around the extension dot (Node's `preDotState`).

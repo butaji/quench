@@ -2,12 +2,15 @@
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{get, is_nullish};
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 use super::{abort_prototype, call, finish};
 
-pub(super) fn queue_length(context: &mut NativeContext<'_>, queue: RootId) -> Result<f64, RootedError> {
+pub(super) fn queue_length(
+    context: &mut NativeContext<'_>,
+    queue: RootId,
+) -> Result<f64, RootedError> {
     let length = get(context, queue, "length")?;
     context
         .rooted_value(length)
@@ -15,20 +18,35 @@ pub(super) fn queue_length(context: &mut NativeContext<'_>, queue: RootId) -> Re
         .ok_or_else(|| RootedError::host("watch queue has invalid length"))
 }
 
-pub(super) fn clear_queue(context: &mut NativeContext<'_>, queue: RootId) -> Result<(), RootedError> {
-    let key = context.string_rooted("length");
+pub(super) fn clear_queue(
+    context: &mut NativeContext<'_>,
+    queue: RootId,
+) -> Result<(), RootedError> {
     let zero = context.number(0.0);
-    context.set_property_rooted(queue, key, zero, queue)?;
+    context.set_named_property_rooted(queue, "length", zero)?;
     Ok(())
 }
 
-pub(super) fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootId, RootedError> {
+pub(super) fn result(
+    context: &mut NativeContext<'_>,
+    item: Option<RootId>,
+) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     if let Some(item) = item {
-        define_data(context, result, &[(Key::Name("value"), item)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            result,
+            &[(Key::Name("value"), item)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     let done = context.boolean(item.is_none());
-    define_data(context, result, &[(Key::Name("done"), done)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        result,
+        &[(Key::Name("done"), done)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(result)
 }
 
@@ -55,7 +73,10 @@ pub(super) fn signal(context: &mut NativeContext<'_>, data: RootId) -> Result<Ro
     get(context, options, "signal")
 }
 
-pub(super) fn is_closed(context: &mut NativeContext<'_>, data: RootId) -> Result<bool, RootedError> {
+pub(super) fn is_closed(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+) -> Result<bool, RootedError> {
     let phase = get(context, data, "phase")?;
     Ok(context.string_text(phase)?.as_deref() == Some("closed"))
 }
@@ -72,7 +93,12 @@ pub(super) fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<()
             if rejected { "reject" } else { "resolve" },
         )?;
         let null = context.null();
-        define_data(context, data, &[(Key::Name("pending"), null)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            data,
+            &[(Key::Name("pending"), null)],
+            Attrs::ENUMERABLE,
+        )?;
         if rejected {
             let undefined = context.undefined();
             finish(context, undefined, &[data])?;

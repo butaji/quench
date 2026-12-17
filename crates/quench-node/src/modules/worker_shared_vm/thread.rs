@@ -4,12 +4,12 @@
 //! code with any fatal exception.
 
 use super::ports::{Endpoint, Message};
+use crate::host::shared_vm::operation;
 use crate::shared_run::{EntryGoal, ImageExit, SharedInput};
 use crate::{host::NodeHost, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, SerializedValue, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use crate::host::shared_vm::operation;
 
 /// Node's exit code for a terminated worker.
 pub(crate) const TERMINATED_EXIT_CODE: i32 = 1;
@@ -91,9 +91,9 @@ impl WorkerControl {
         }
         match &mut state.lifecycle {
             Lifecycle::Exited { exit: Some(exit) } => exit.error.take(),
-            Lifecycle::Starting { .. }
-            | Lifecycle::Online { .. }
-            | Lifecycle::Exited { .. } => None,
+            Lifecycle::Starting { .. } | Lifecycle::Online { .. } | Lifecycle::Exited { .. } => {
+                None
+            }
         }
     }
 
@@ -109,9 +109,9 @@ impl WorkerControl {
             {
                 exit.take().map(|exit| exit.code)
             }
-            Lifecycle::Starting { .. }
-            | Lifecycle::Online { .. }
-            | Lifecycle::Exited { .. } => None,
+            Lifecycle::Starting { .. } | Lifecycle::Online { .. } | Lifecycle::Exited { .. } => {
+                None
+            }
         }
     }
 
@@ -290,9 +290,7 @@ pub(crate) fn capture_fatal(
     {
         return;
     }
-    let Ok(operation) =
-        runtime.host_function(operation!("workerCaptureError"))
-    else {
+    let Ok(operation) = runtime.host_function(operation!("workerCaptureError")) else {
         return;
     };
     let receiver = runtime.root(Value::UNDEFINED);

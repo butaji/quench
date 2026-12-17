@@ -2,13 +2,13 @@
 //! `run`/`step` loop and its shutdown actions.
 
 use super::readable::field::{CLOSED, PROMISE, STORED_ERROR};
-use super::readable::{self, ReadSteps, new_request, request};
+use super::readable::{self, new_request, request, ReadSteps};
 use super::writable::{self, field::READY};
 use super::{
-    Brand, Context, Dictionary, Done, Outcome, WebError, arg, attempt, create_error, deferred,
-    dictionary, fail, flag, get, is, is_undefined, literal, mark_handled, num, optional, put,
-    put_flag, put_num, record, rejected, resolved, resolved_undefined, same, settle,
-    settle_undefined, slots, state_of, this_state, throw, upon,
+    arg, attempt, create_error, deferred, dictionary, fail, flag, get, is, is_undefined, literal,
+    mark_handled, num, optional, put, put_flag, put_num, record, rejected, resolved,
+    resolved_undefined, same, settle, settle_undefined, slots, state_of, this_state, throw, upon,
+    Brand, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::members;
 use crate::modules::util_shared_vm::validate_abort_signal;
@@ -57,8 +57,8 @@ mod field {
     /// An `Promise.all` aggregate's fields.
     pub(super) const REMAINING: &str = "remaining";
 }
-use field::*;
 use crate::modules::node_errors_shared_vm::ensure;
+use field::*;
 
 /// A shutdown action (`shutdownWithAnAction`'s `action`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,10 +100,12 @@ fn pipe_options(
 /// The transform's `readable` and `writable` sides: a ReadableStream and a WritableStream.
 fn transform_ends(c: &mut Context<'_>, transform: RootId) -> Result<(RootId, RootId), RootedError> {
     let readable = optional(c, transform, "readable")?;
-    ensure(is(c, readable, Brand::ReadableStream)?, || throw(
+    ensure(is(c, readable, Brand::ReadableStream)?, || {
+        throw(
             c,
             WebError::ArgType("transform.readable", "ReadableStream", readable),
-        ))?;
+        )
+    })?;
     let writable = optional(c, transform, "writable")?;
     let Some(dest) = state_of(c, writable, Brand::WritableStream)? else {
         return Err(throw(

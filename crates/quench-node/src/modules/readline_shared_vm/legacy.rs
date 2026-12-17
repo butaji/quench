@@ -4,11 +4,14 @@ use super::construction::INTERFACE_ARGUMENTS;
 use super::install::{LATE_METHODS, METHODS};
 use super::slot::Slot;
 use super::{slot, text};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members, plain_method_keyed};
+use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Accessor, AccessorName, Attrs, DataValue, FunctionName,
+    Key, Member, MethodData,
+};
 use crate::modules::js::{arg, call_method, first_args, get, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 /// The private fields the legacy interface exposes as `_`-prefixed accessors.
 const LEGACY_FIELDS: [Slot; 8] = [

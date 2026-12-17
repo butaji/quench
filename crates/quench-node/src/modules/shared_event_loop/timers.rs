@@ -45,13 +45,18 @@ impl SharedEventLoop {
             repeat_started: None,
             cancelled: false,
         };
-        self.shared.timer_states.insert(timer.id, TimerState::Firing(firing));
+        self.shared
+            .timer_states
+            .insert(timer.id, TimerState::Firing(firing));
         self.shared.firing_timer_ids.push(timer.id);
         Some(timer)
     }
 
     pub fn next_shared_timer_due(&self) -> Option<std::time::Instant> {
-        self.shared.queued_timers.first_key_value().map(|(&(due, _), _)| due)
+        self.shared
+            .queued_timers
+            .first_key_value()
+            .map(|(&(due, _), _)| due)
     }
 
     pub fn has_refed_shared_timers(&self) -> bool {
@@ -129,7 +134,9 @@ impl SharedEventLoop {
         mut timer: SharedTimer,
         completed_at: std::time::Instant,
     ) -> Option<SharedCallback> {
-        self.shared.firing_timer_ids.retain(|&firing| firing != timer.id);
+        self.shared
+            .firing_timer_ids
+            .retain(|&firing| firing != timer.id);
         let Some(TimerState::Firing(firing)) = self.shared.timer_states.remove(&timer.id) else {
             return Some(timer.callback);
         };
@@ -177,9 +184,11 @@ impl SharedEventLoop {
 
     /// The firing timers' states.
     pub(super) fn firing_timers(&self) -> impl Iterator<Item = &SharedFiringTimer> {
-        self.shared.firing_timer_ids.iter().filter_map(|id| match self.shared.timer_states.get(id) {
-            Some(TimerState::Firing(firing)) => Some(firing),
-            _ => None,
+        self.shared.firing_timer_ids.iter().filter_map(|id| {
+            match self.shared.timer_states.get(id) {
+                Some(TimerState::Firing(firing)) => Some(firing),
+                _ => None,
+            }
         })
     }
 }

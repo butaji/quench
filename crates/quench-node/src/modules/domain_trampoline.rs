@@ -3,7 +3,7 @@
 //! registers, once it is loaded. None scheduler carriers are never classified as legacy
 //! AsyncWrap callbacks.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member, MethodData};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 /// Node AsyncWrap legacy async_context{0,0}, not the startup resource ID.

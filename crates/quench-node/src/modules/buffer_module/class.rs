@@ -1,29 +1,21 @@
 //! The `Buffer` class and the module's exports: its constructor and prototype, the
 //! `util.inspect` and species wiring, and the `buffer` module object.
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
-};
-use crate::modules::host_members::{define_data, define_value};
 use super::accessors::ACCESSORS;
 use super::query::is_buffer_value;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::node_state;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
+};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::node_state;
 
 /// `Buffer.from`, `Buffer.alloc` and the other allocators.
 const ALLOCATORS: [Member; 5] = [
-    Member::method(
-        "from",
-        marked_operation!("bufferFrom"),
-        MethodData::Plain,
-    ),
+    Member::method("from", marked_operation!("bufferFrom"), MethodData::Plain),
     Member::method("of", marked_operation!("bufferOf"), MethodData::Plain),
-    Member::method(
-        "alloc",
-        marked_operation!("bufferAlloc"),
-        MethodData::Plain,
-    ),
+    Member::method("alloc", marked_operation!("bufferAlloc"), MethodData::Plain),
     Member::method(
         "allocUnsafe",
         marked_operation!("bufferAllocUnsafe"),
@@ -227,10 +219,7 @@ const ENCODING_METHODS: [Member; 14] = [
 /// Defines the `Buffer` class: a constructor inheriting from `Uint8Array`, its statics and
 /// its prototype.
 pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let buffer = c.host_constructor_named(
-        operation!("bufferClassConstructor"),
-        "Buffer",
-    )?;
+    let buffer = c.host_constructor_named(operation!("bufferClassConstructor"), "Buffer")?;
     let prototype = get(c, buffer, "prototype")?;
     let global = c.global_root()?;
     let uint8 = get(c, global, "Uint8Array")?;
@@ -294,7 +283,10 @@ fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<()
         .collect();
     install_members(c, prototype, &numeric, Attrs::ENUMERABLE, &[])?;
     // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
-    for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
+    for accessor in ACCESSORS
+        .iter()
+        .filter(|accessor| accessor.name.contains("UInt"))
+    {
         let function = get(c, prototype, accessor.name)?;
         define_value(
             c,
@@ -316,11 +308,13 @@ fn define_inspect_symbol(
     let registry = get(c, util, "for")?;
     let custom = c.string_rooted("nodejs.util.inspect.custom");
     let custom = c.call_rooted(registry, util, &[custom])?;
-    let inspect = c.host_function_named(
-        operation!("bufferInspect"),
-        "inspect",
+    let inspect = c.host_function_named(operation!("bufferInspect"), "inspect")?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(custom), inspect)],
+        Attrs::ENUMERABLE,
     )?;
-    define_data(c, prototype, &[(Key::Rooted(custom), inspect)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -333,17 +327,19 @@ fn define_species(
     uint8: RootId,
     util: RootId,
 ) -> Result<(), RootedError> {
-    let fast = c.host_constructor_named(
-        operation!("bufferFastConstructor"),
-        "FastBuffer",
-    )?;
+    let fast = c.host_constructor_named(operation!("bufferFastConstructor"), "FastBuffer")?;
     let retained = c.retain(fast)?;
     node_state(c).borrow_mut().apis.builtin_cache.insert(
         crate::modules::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(),
         retained,
     );
     c.set_prototype_rooted(fast, uint8)?;
-    define_data(c, fast, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+    define_data(
+        c,
+        fast,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[]),
+    )?;
     let species = get(c, util, "species")?;
     let getter = Member::Accessor(Accessor {
         key: Key::Rooted(species),
@@ -435,10 +431,7 @@ pub(crate) fn slow_buffer(
 pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     c.assign_named_property_rooted(module, "Buffer", buffer)?;
-    let slow = c.host_function_named(
-        operation!("bufferSlowBuffer"),
-        "SlowBuffer",
-    )?;
+    let slow = c.host_function_named(operation!("bufferSlowBuffer"), "SlowBuffer")?;
     c.assign_named_property_rooted(module, "SlowBuffer", slow)?;
     let max_length = c.number(MAX_LENGTH);
     let max_string = c.number(Context::MAX_STRING_CODE_UNITS as f64);

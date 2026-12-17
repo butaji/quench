@@ -1,7 +1,7 @@
 //! `url.urlToHttpOptions` (lib/url.js): a WHATWG URL as the options object `http.request` takes.
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The `URL` fields `urlToHttpOptions` reads, in the order it reads them.
@@ -16,9 +16,9 @@ pub(crate) fn url_to_http_options(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let url = arg(c, args, 0);
-    ensure_built(c.is_object_rooted(url)?, || crate::modules::util_shared_vm::argument_type_error(
-            c, url, "url", "Object",
-        ))?;
+    ensure_built(c.is_object_rooted(url)?, || {
+        crate::modules::util_shared_vm::argument_type_error(c, url, "url", "Object")
+    })?;
     let options = c.null_object_rooted()?;
     copy_own_properties(c, url, options)?;
     let [protocol, hostname, hash, search, pathname, href, port, username, password] =
@@ -60,12 +60,32 @@ fn define_location(
     options: RootId,
     [protocol, hostname, hash, search, pathname, href]: [RootId; 6],
 ) -> Result<(), RootedError> {
-    define_data(c, options, &[(Key::Name("protocol"), protocol)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        options,
+        &[(Key::Name("protocol"), protocol)],
+        Attrs::ENUMERABLE,
+    )?;
     let hostname = unbracketed_hostname(c, hostname)?;
-    define_data(c, options, &[(Key::Name("hostname"), hostname)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        options,
+        &[(Key::Name("hostname"), hostname)],
+        Attrs::ENUMERABLE,
+    )?;
     define_data(c, options, &[(Key::Name("hash"), hash)], Attrs::ENUMERABLE)?;
-    define_data(c, options, &[(Key::Name("search"), search)], Attrs::ENUMERABLE)?;
-    define_data(c, options, &[(Key::Name("pathname"), pathname)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        options,
+        &[(Key::Name("search"), search)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        c,
+        options,
+        &[(Key::Name("pathname"), pathname)],
+        Attrs::ENUMERABLE,
+    )?;
     let path = path_text(c, pathname, search)?;
     define_data(c, options, &[(Key::Name("path"), path)], Attrs::ENUMERABLE)?;
     define_data(c, options, &[(Key::Name("href"), href)], Attrs::ENUMERABLE)
@@ -104,7 +124,12 @@ fn define_port(c: &mut Context<'_>, options: RootId, port: RootId) -> Result<(),
     if c.string_text(port)?.as_deref() != Some("") {
         let number = c.to_number(port)?;
         let number = c.number(number);
-        define_data(c, options, &[(Key::Name("port"), number)], Attrs::ENUMERABLE)?;
+        define_data(
+            c,
+            options,
+            &[(Key::Name("port"), number)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }

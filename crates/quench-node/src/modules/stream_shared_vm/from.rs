@@ -4,11 +4,11 @@
 use super::errors::{self, StreamError};
 use super::readable::is_buffer;
 use super::{await_then, intrinsic, put_bool, Class, Slot};
+use crate::host::shared_vm::operation;
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome,
 };
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 #[path = "from/close.rs"]
 mod close;
@@ -64,12 +64,7 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
 /// `Readable.from` over one string or Buffer: a readable whose `read` pushes the whole value.
 fn whole_from(c: &mut Context<'_>, iterable: RootId, opts: RootId) -> Outcome {
     let options = options(c, false, opts)?;
-    let read = closure(
-        c,
-        operation!("streamFromWholeRead"),
-        "read",
-        &[iterable],
-    )?;
+    let read = closure(c, operation!("streamFromWholeRead"), "read", &[iterable])?;
     put(c, options, "read", read)?;
     new_readable(c, options)
 }
@@ -93,19 +88,9 @@ fn iteration_method(
 
 /// Installs the `_read` and `_destroy` of a readable driven by iteration `record`.
 fn attach_record(c: &mut Context<'_>, readable: RootId, record: RootId) -> Result<(), RootedError> {
-    let read = closure(
-        c,
-        operation!("streamFromRead"),
-        "",
-        &[record],
-    )?;
+    let read = closure(c, operation!("streamFromRead"), "", &[record])?;
     put(c, readable, "_read", read)?;
-    let destroy = closure(
-        c,
-        operation!("streamFromDestroy"),
-        "",
-        &[record],
-    )?;
+    let destroy = closure(c, operation!("streamFromDestroy"), "", &[record])?;
     put(c, readable, "_destroy", destroy)?;
     Ok(())
 }
@@ -262,16 +247,8 @@ fn await_async_value(
     record: RootId,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let fulfilled = continuation(
-        c,
-        record,
-        operation!("streamFromAsyncValue"),
-    )?;
-    let rejected = continuation(
-        c,
-        record,
-        operation!("streamFromRejected"),
-    )?;
+    let fulfilled = continuation(c, record, operation!("streamFromAsyncValue"))?;
+    let rejected = continuation(c, record, operation!("streamFromRejected"))?;
     await_then(c, value, fulfilled, rejected)
 }
 
@@ -333,16 +310,8 @@ fn next_async(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
         Ok(result) => result,
         Err(thrown) => return destroy_with(c, record, thrown),
     };
-    let fulfilled = continuation(
-        c,
-        record,
-        operation!("streamFromAsyncResult"),
-    )?;
-    let rejected = continuation(
-        c,
-        record,
-        operation!("streamFromRejected"),
-    )?;
+    let fulfilled = continuation(c, record, operation!("streamFromAsyncResult"))?;
+    let rejected = continuation(c, record, operation!("streamFromRejected"))?;
     await_then(c, result, fulfilled, rejected)
 }
 

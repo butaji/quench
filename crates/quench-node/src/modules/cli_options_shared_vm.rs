@@ -1,9 +1,7 @@
 //! Native option queries project the same startup state used by feature gates.
 use crate::host::shared_vm::marked_operation;
 use crate::modules::cli_options::CliOptions;
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key, Member, install_members,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{functions, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
@@ -189,7 +187,10 @@ pub(crate) fn embedder_options(
 }
 /// The embedder switches, all false: Quench runs without Node's embedders.
 const EMBEDDER_FLAGS: [Member; 4] = [
-    Member::Data(Key::Name("shouldNotRegisterESMLoader"), DataValue::Boolean(false)),
+    Member::Data(
+        Key::Name("shouldNotRegisterESMLoader"),
+        DataValue::Boolean(false),
+    ),
     Member::Data(Key::Name("noGlobalSearchPaths"), DataValue::Boolean(false)),
     Member::Data(Key::Name("noBrowserGlobals"), DataValue::Boolean(false)),
     Member::Data(Key::Name("hasEmbedderPreload"), DataValue::Boolean(false)),
@@ -205,13 +206,21 @@ struct Fields {
 impl Fields {
     fn push(&mut self, context: &mut NativeContext<'_>, name: &str, value: RootId) {
         let key = context.string_rooted(name);
-        self.members
-            .push(Member::Data(Key::Rooted(key), DataValue::Capture(self.values.len())));
+        self.members.push(Member::Data(
+            Key::Rooted(key),
+            DataValue::Capture(self.values.len()),
+        ));
         self.values.push(value);
     }
 
     fn define(&self, context: &mut NativeContext<'_>, result: RootId) -> Result<(), RootedError> {
-        install_members(context, result, &self.members, Attrs::ENUMERABLE, &self.values)
+        install_members(
+            context,
+            result,
+            &self.members,
+            Attrs::ENUMERABLE,
+            &self.values,
+        )
     }
 }
 

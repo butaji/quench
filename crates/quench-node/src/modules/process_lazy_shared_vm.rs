@@ -1,11 +1,11 @@
 //! `process`'s members Node defines late in bootstrap (lib/internal/bootstrap/node.js,
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
-use crate::modules::host_members::define_data;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{
-    ENUMERABLE_CONFIGURABLE, Context, accessor, arg, functions, get, node_state,
+    accessor, arg, functions, get, node_state, Context, ENUMERABLE_CONFIGURABLE,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -85,7 +85,12 @@ pub(crate) fn initialize(
     super::process_metrics_shared_vm::define_methods(c, process)?;
     define_source_maps_enabled(c, process)?;
     let port = c.number(DEFAULT_DEBUG_PORT);
-    define_data(c, process, &[(Key::Name("debugPort"), port)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        process,
+        &[(Key::Name("debugPort"), port)],
+        Attrs::ENUMERABLE,
+    )?;
     define_allowed_flags(c, process)?;
     define_finalization(c, process)?;
     super::process_permission_shared_vm::define(c, process)?;
@@ -94,40 +99,46 @@ pub(crate) fn initialize(
 
 /// `sourceMapsEnabled`: a getter that reads the source-map support.
 fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named(
-        operation!("processSourceMapsEnabled"),
-        "get",
-    )?;
-    accessor(c, process, Key::Name("sourceMapsEnabled"), getter, None, ENUMERABLE_CONFIGURABLE)
+    let getter = c.host_function_named(operation!("processSourceMapsEnabled"), "get")?;
+    accessor(
+        c,
+        process,
+        Key::Name("sourceMapsEnabled"),
+        getter,
+        None,
+        ENUMERABLE_CONFIGURABLE,
+    )
 }
 
 /// `allowedNodeEnvironmentFlags`: an accessor pair that becomes data once read.
 fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named(
-        operation!("processAllowedFlagsGet"),
-        "get",
-    )?;
-    let setter = c.host_function_named(
-        operation!("processAllowedFlagsSet"),
-        "set",
-    )?;
-    accessor(c, process, Key::Name(ALLOWED_FLAGS), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
+    let getter = c.host_function_named(operation!("processAllowedFlagsGet"), "get")?;
+    let setter = c.host_function_named(operation!("processAllowedFlagsSet"), "set")?;
+    accessor(
+        c,
+        process,
+        Key::Name(ALLOWED_FLAGS),
+        getter,
+        Some(setter),
+        ENUMERABLE_CONFIGURABLE,
+    )
 }
 
 /// `finalization`: an accessor pair over one cell, which holds the API once read.
 fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let cell = c.array_rooted(&[])?;
-    let getter = c.host_function_named_with_data(
-        operation!("processFinalizationGet"),
-        "get",
-        cell,
-    )?;
-    let setter = c.host_function_named_with_data(
-        operation!("processFinalizationSet"),
-        "set",
-        cell,
-    )?;
-    accessor(c, process, Key::Name("finalization"), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
+    let getter =
+        c.host_function_named_with_data(operation!("processFinalizationGet"), "get", cell)?;
+    let setter =
+        c.host_function_named_with_data(operation!("processFinalizationSet"), "set", cell)?;
+    accessor(
+        c,
+        process,
+        Key::Name("finalization"),
+        getter,
+        Some(setter),
+        ENUMERABLE_CONFIGURABLE,
+    )
 }
 
 /// `process.getActiveResourcesInfo()`: the active requests (none are tracked), handles,

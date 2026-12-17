@@ -1,10 +1,10 @@
 //! The bindings that are not builders of the operation table: `constants`, the `tty_wrap`
 //! handle and the module protocol binding.
 
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 
 /// The `constants` binding.
 pub(crate) fn binding_constants(
@@ -58,13 +58,9 @@ pub(super) const UV_OK: f64 = 0.0;
 /// with no terminal of its own, whose window has no size and whose mode changes succeed.
 pub(super) fn tty_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
-    let is_tty =
-        context.host_function_named(operation!("ttyIsatty"), "isTTY")?;
+    let is_tty = context.host_function_named(operation!("ttyIsatty"), "isTTY")?;
     put(context, binding, "isTTY", is_tty)?;
-    let class = context.host_constructor_named(
-        operation!("ttyWrapConstructor"),
-        "TTY",
-    )?;
+    let class = context.host_constructor_named(operation!("ttyWrapConstructor"), "TTY")?;
     let prototype = get(context, class, "prototype")?;
     for (name, operation, length) in TTY_METHODS {
         let function = context.host_function_named(operation.id(), name)?;

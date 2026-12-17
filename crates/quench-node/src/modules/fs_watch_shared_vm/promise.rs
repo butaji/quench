@@ -2,14 +2,14 @@
 mod options;
 mod queue;
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
-use quench_runtime::{NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{get, is_nullish, node_state, THIRD_ARGUMENT};
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
+use crate::modules::node_errors_shared_vm::{plain_coded, ErrorClass};
 use options::{saved_options, validate_saved_options};
+use quench_runtime::{NativeContext, RootId, RootedError};
 use queue::{clear_queue, is_closed, queue_length, result, settle, signal};
 
 /// The captured-value slots of a promise consumer's record: its queue, options and matcher.
@@ -49,14 +49,16 @@ pub(super) fn create(
     let encoding = super::watch_encoding(context, encoding)?;
     reject_if_aborted(context, signal)?;
     let data = watch_data(context, saved, matcher)?;
-    let callback = context.host_function_with_data(
-        operation!("fsPromiseWatchEvent"),
-        data,
-    )?;
+    let callback = context.host_function_with_data(operation!("fsPromiseWatchEvent"), data)?;
     let persistent = get(context, saved, "persistent")?;
     let persistent = context.truthy_rooted(persistent)?;
     let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
-    define_data(context, data, &[(Key::Name("handle"), handle)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        data,
+        &[(Key::Name("handle"), handle)],
+        Attrs::ENUMERABLE,
+    )?;
     if !is_nullish(context, signal) {
         cancel_on_abort(context, signal, data)?;
     }
@@ -72,7 +74,13 @@ fn reject_if_aborted(context: &mut NativeContext<'_>, signal: RootId) -> Result<
     let aborted = get(context, signal, "aborted")?;
     if context.truthy_rooted(aborted)? {
         let prototype = abort_prototype(context)?;
-        let error = abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?;
+        let error = abort_error(
+            context,
+            ABORTED,
+            AbortLayout::CauseFirst,
+            Some(Cause::Reason(signal)),
+            Some(prototype),
+        )?;
         return Err(context.throw(error));
     }
     Ok(())
@@ -98,7 +106,12 @@ fn watch_data(
         &[queue, saved, matcher],
     )?;
     let phase = context.string_rooted("watching");
-    define_data(context, data, &[(Key::Name("phase"), phase)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        data,
+        &[(Key::Name("phase"), phase)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(data)
 }
 
@@ -108,11 +121,13 @@ fn cancel_on_abort(
     signal: RootId,
     data: RootId,
 ) -> Result<(), RootedError> {
-    let cancel = context.host_function_with_data(
-        operation!("fsPromiseWatchCancel"),
+    let cancel = context.host_function_with_data(operation!("fsPromiseWatchCancel"), data)?;
+    define_data(
+        context,
         data,
+        &[(Key::Name("cancel"), cancel)],
+        Attrs::ENUMERABLE,
     )?;
-    define_data(context, data, &[(Key::Name("cancel"), cancel)], Attrs::ENUMERABLE)?;
     let add = get(context, signal, "addEventListener")?;
     let event = context.string_rooted("abort");
     let shared = node_state(context);
@@ -131,10 +146,7 @@ pub(crate) fn next(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
-    let executor = context.host_function_with_data(
-        operation!("fsPromiseWatchExecutor"),
-        data,
-    )?;
+    let executor = context.host_function_with_data(operation!("fsPromiseWatchExecutor"), data)?;
     let api = api(context)?;
     let promise = get(context, api, "PromiseConstructor")?;
     context.construct_rooted(promise, promise, &[executor])
@@ -158,7 +170,12 @@ pub(crate) fn executor(
         Attrs::ENUMERABLE,
         &[resolve, reject],
     )?;
-    define_data(context, data, &[(Key::Name("pending"), pending)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        data,
+        &[(Key::Name("pending"), pending)],
+        Attrs::ENUMERABLE,
+    )?;
     settle(context, data)?;
     Ok(context.undefined())
 }
@@ -209,7 +226,12 @@ fn enqueue_event(
         Attrs::ENUMERABLE,
         &[kind, filename],
     )?;
-    define_data(context, record, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("value"), value)],
+        Attrs::ENUMERABLE,
+    )?;
     call(context, "push", queue, &[record])?;
     settle(context, data)
 }
@@ -258,7 +280,12 @@ fn overflow(
         crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
         &format!("fs.watch() queued more than {capacity} events"),
     )?;
-    define_data(context, record, &[(Key::Name("error"), error)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("error"), error)],
+        Attrs::ENUMERABLE,
+    )?;
     call(context, "push", queue, &[record])?;
     settle(context, data)
 }
@@ -291,7 +318,12 @@ pub(crate) fn finish(
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     if !is_closed(context, data)? {
         let phase = context.string_rooted("closed");
-        define_data(context, data, &[(Key::Name("phase"), phase)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            data,
+            &[(Key::Name("phase"), phase)],
+            Attrs::ENUMERABLE,
+        )?;
         let handle = get(context, data, "handle")?;
         super::handle_close(context, handle, &[handle])?;
         let signal = signal(context, data)?;

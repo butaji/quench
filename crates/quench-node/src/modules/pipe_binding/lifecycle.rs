@@ -76,7 +76,13 @@ fn queue_close_callback(
 ) -> Result<(), RootedError> {
     let callback = c.undefined();
     let invocation = crate::modules::shared_event_loop::SharedCallback {
-        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(Some(c.retain(key)?), id, c.retain(owner)?)),
+        execution: Some(
+            crate::modules::shared_event_loop::CallbackExecution::operation(
+                Some(c.retain(key)?),
+                id,
+                c.retain(owner)?,
+            ),
+        ),
         callback: c.retain(callback)?,
         receiver: c.retain(owner)?,
         args: Vec::new(),

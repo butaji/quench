@@ -1,9 +1,9 @@
 //! Temporary directories: `mkdtemp` and the disposable form whose removal the host calls back.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 
 pub(super) fn mkdtemp(c: &mut Context<'_>, args: &[RootId]) -> Call {
     Ok(match make_temporary(c, args)? {

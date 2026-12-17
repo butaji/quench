@@ -3,7 +3,7 @@
 use openssl::error::ErrorStack;
 use openssl_sys::{EVP_KDF, EVP_KDF_CTX, OSSL_PARAM};
 use std::{
-    ffi::{CStr, c_char, c_int},
+    ffi::{c_char, c_int, CStr},
     ptr::{self, NonNull},
 };
 

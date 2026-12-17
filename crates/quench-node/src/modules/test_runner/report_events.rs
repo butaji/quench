@@ -64,8 +64,7 @@ impl Reporter {
                 self.junit.open(name, nesting);
                 String::new()
             }
-            Style::Spec { .. }
-            | Style::Dot => String::new(),
+            Style::Spec { .. } | Style::Dot => String::new(),
         }
     }
 
@@ -73,9 +72,7 @@ impl Reporter {
     pub(crate) fn plan(&mut self, nesting: usize, count: f64) -> String {
         match self.style {
             Style::Tap => format!("{}1..{}\n", TAP_INDENT.repeat(nesting), number(count)),
-            Style::Spec { .. }
-            | Style::Dot
-            | Style::Junit => String::new(),
+            Style::Spec { .. } | Style::Dot | Style::Junit => String::new(),
         }
     }
 

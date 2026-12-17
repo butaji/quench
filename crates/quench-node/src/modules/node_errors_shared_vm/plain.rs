@@ -22,7 +22,12 @@ pub(crate) fn plain_text_coded(
 ) -> Result<RootId, RootedError> {
     let error = class.create(context, message)?;
     let code = context.string_rooted(code);
-    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("code"), code)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(error)
 }
 

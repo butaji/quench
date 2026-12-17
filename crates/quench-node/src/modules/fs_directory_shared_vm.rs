@@ -1,12 +1,10 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key, Member, install_members,
-};
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, node_state};
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, get, node_state, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
-use crate::host::shared_vm::marked_operation;
 pub(crate) struct Entry {
     pub(crate) name: std::ffi::OsString,
     pub(crate) kind: i32,
@@ -130,8 +128,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         for (name, operation) in [
             ("writeFileUtf8", marked_operation!("fsBindingWriteFileUtf8")),
             ("readdir", marked_operation!("fsBindingReaddir")),
-            ("readdirRecursive", marked_operation!("fsBindingReaddirRecursive")),
-            ("internalModuleStat", marked_operation!("fsBindingInternalModuleStat")),
+            (
+                "readdirRecursive",
+                marked_operation!("fsBindingReaddirRecursive"),
+            ),
+            (
+                "internalModuleStat",
+                marked_operation!("fsBindingInternalModuleStat"),
+            ),
         ] {
             let function = c.host_function(operation.id())?;
             let function_name = c.string_rooted(name);
@@ -143,7 +147,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 Attrs::CONFIGURABLE,
                 &[function_name],
             )?;
-            members.push(Member::Data(Key::Name(name), DataValue::Capture(functions.len())));
+            members.push(Member::Data(
+                Key::Name(name),
+                DataValue::Capture(functions.len()),
+            ));
             functions.push(function);
         }
         install_members(c, binding, &members, Attrs::ENUMERABLE, &functions)?;

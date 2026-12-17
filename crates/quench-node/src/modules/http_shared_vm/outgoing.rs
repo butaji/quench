@@ -26,9 +26,9 @@ pub(crate) use headers::{
 pub(crate) use init::initialize;
 pub(crate) use store_header::{has_token, store_header};
 
-use super::{Slot, byte_length, captured, current, format, function, get_slot, put_slot};
+use super::{byte_length, captured, current, format, function, get_slot, put_slot, Slot};
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
+    arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, next_tick, number, once, put_bool, put_number, truthy_member,

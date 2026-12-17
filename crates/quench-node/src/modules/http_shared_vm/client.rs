@@ -26,17 +26,17 @@ pub(crate) use self::dispatch::member;
 pub(crate) use self::response::on_incoming;
 
 use super::outgoing;
-use super::parser::{HeadOutcome, Kind, is_informational};
+use super::parser::{is_informational, HeadOutcome, Kind};
 use super::parsing::{self, Executed};
 use super::{
-    Class, Slot, captured, class, connection_reset, current, format, function, get_slot, put_slot,
+    captured, class, connection_reset, current, format, function, get_slot, put_slot, Class, Slot,
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{
-    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_string, is_undefined,
-    put,
+    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    THIRD_ARGUMENT,
 };
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member,
 };

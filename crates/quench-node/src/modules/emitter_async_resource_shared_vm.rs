@@ -1,11 +1,11 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
-use crate::modules::host_members::define_data;
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members, api,
-    attach_slot, receiver_slot,
+    api, attach_slot, install_members, receiver_slot, Accessor, AccessorName, Attrs, Key, Member,
+    Method, MethodData,
 };
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, get, is_nullish, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -50,7 +50,10 @@ const ACCESSORS: [Member; 3] = [
 ];
 
 /// The referencing class's `eventEmitter` getter.
-const EVENT_EMITTER: Member = getter_only("eventEmitter", marked_operation!("emitterAsyncEventEmitter"));
+const EVENT_EMITTER: Member = getter_only(
+    "eventEmitter",
+    marked_operation!("emitterAsyncEventEmitter"),
+);
 
 /// `EventEmitter.EventEmitterAsyncResource`, a getter that builds the class on first use.
 pub(super) fn install(c: &mut Context<'_>, emitter: RootId) -> Result<(), RootedError> {
@@ -78,7 +81,12 @@ fn subclass(
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+    define_data(
+        c,
+        class,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[]),
+    )?;
     Ok((class, prototype))
 }
 

@@ -5,7 +5,7 @@
 //! closing".
 
 use crate::host::SharedNodeState;
-use crate::modules::js::{Context, InNodeHost, node_state};
+use crate::modules::js::{node_state, Context, InNodeHost};
 use quench_runtime::RootId;
 
 /// Whether a handle still accepts work or is closing. A closed handle is removed from its
@@ -100,7 +100,9 @@ pub(crate) fn set_ref(
 ) -> bool {
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
-    lookup(&mut *state).map(|referenced| *referenced = RefState::from(value)).is_some()
+    lookup(&mut *state)
+        .map(|referenced| *referenced = RefState::from(value))
+        .is_some()
 }
 
 /// The reference state `lookup` finds in the shared node state, or None when no handle matches.

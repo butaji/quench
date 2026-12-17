@@ -82,7 +82,10 @@ impl ProcessControl {
             // Workers inherit the process time origin, but their uptime starts
             // when the worker host is created. Combining those values shifts
             // a worker's loop start back to before that worker existed.
-            let start = self.0.performance_origins.and_then(|_| quench_runtime::clock::monotonic_ns());
+            let start = self
+                .0
+                .performance_origins
+                .and_then(|_| quench_runtime::clock::monotonic_ns());
             self.0.loop_start_ns.set(start);
         }
     }

@@ -1,7 +1,7 @@
 //! Tree maintenance: arming per-path watchers and walking directory entries.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure;
 
 /// The tracked record of a path: its stats and whether it is a symbolic link.
@@ -11,9 +11,19 @@ fn new_record(
     symbolic: bool,
 ) -> Result<RootId, RootedError> {
     let record = context.object_rooted()?;
-    define_data(context, record, &[(Key::Name("stats"), stat)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("stats"), stat)],
+        Attrs::ENUMERABLE,
+    )?;
     let symbolic = context.boolean(symbolic);
-    define_data(context, record, &[(Key::Name("symbolic"), symbolic)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("symbolic"), symbolic)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(record)
 }
 
@@ -85,7 +95,12 @@ fn watch_child(
         Attrs::ENUMERABLE,
     )?;
     let child = fs_call(context, "watch", &[file, child_options, callback])?;
-    define_data(context, record, &[(Key::Name("watcher"), child)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("watcher"), child)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 pub(super) fn relative(
@@ -139,7 +154,12 @@ fn scan_folder_entries(
 ) -> Result<(), RootedError> {
     let options = context.object_rooted()?;
     let yes = context.boolean(true);
-    define_data(context, options, &[(Key::Name("withFileTypes"), yes)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        options,
+        &[(Key::Name("withFileTypes"), yes)],
+        Attrs::ENUMERABLE,
+    )?;
     let entries = fs_call(context, "readdirSync", &[folder, options])?;
     let iterator = context.iterator_rooted(entries)?;
     while let Some(entry) = context.iterator_step_rooted(&iterator)? {

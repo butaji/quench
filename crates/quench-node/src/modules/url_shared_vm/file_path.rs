@@ -1,7 +1,7 @@
 //! `url.fileURLToPath` (lib/url.js): a file URL's path in the POSIX or Windows convention, as
 //! text or as bytes.
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure_built};
+use crate::modules::node_errors_shared_vm::{ensure_built, throw_coded, ErrorClass};
 
 /// `ERR_INVALID_FILE_URL_PATH` (lib/internal/errors.js): its `input` is the URL, the one
 /// `given` or the one its text parsed to.
@@ -106,8 +106,10 @@ fn windows_file_path(
     }
     let bytes = path.as_bytes();
     let has_letter = bytes.get(1).is_some_and(u8::is_ascii_alphabetic);
-    ensure_built(!(!has_letter || bytes.get(DRIVE_COLON_INDEX) != Some(&b':')),
-        || invalid_file_url_path(c, "must be absolute", input, url),)?;
+    ensure_built(
+        !(!has_letter || bytes.get(DRIVE_COLON_INDEX) != Some(&b':')),
+        || invalid_file_url_path(c, "must be absolute", input, url),
+    )?;
     Ok(path[1..].to_owned())
 }
 

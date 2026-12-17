@@ -1,7 +1,7 @@
 //! Encodes a crypto job's native output into the JavaScript value its callback receives.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::errors::native_error;
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 pub(super) fn encode_output(
     c: &mut Context<'_>,

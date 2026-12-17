@@ -20,13 +20,13 @@ pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
 pub(crate) use exports::{build_module, internal_module};
-pub(crate) use slots::{Class, Intrinsics, Slot, class, set_class, slot};
+pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
 pub(crate) use state::State;
 
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, first_args, get, is_nullish, is_undefined, node_state,
+    arg, call_method, first_args, get, is_nullish, is_undefined, node_state, Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{RootId, RootedError};
 
 /// `Number.MAX_SAFE_INTEGER`, the bound of Node's integer option validation.

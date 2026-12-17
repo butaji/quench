@@ -1,8 +1,8 @@
 //! Socket option requests and their cached Node-visible transitions.
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{Attrs};
-use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 
 pub(crate) use quench_runtime::units::MILLISECONDS_PER_SECOND;
 #[path = "net_socket_options/server.rs"]
@@ -106,22 +106,11 @@ pub(crate) fn install(
     }
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().net.socket_option_keys = Some(retained);
-    let initialize = context.host_function_with_data(
-        operation!("netSocketInitializeOptions"),
-        data,
-    )?;
-    let no_delay = context.host_function_with_data(
-        operation!("netSocketSetNoDelay"),
-        data,
-    )?;
-    let keep_alive = context.host_function_with_data(
-        operation!("netSocketSetKeepAlive"),
-        data,
-    )?;
-    let server = context.host_function_with_data(
-        operation!("netServerInitializeOptions"),
-        data,
-    )?;
+    let initialize =
+        context.host_function_with_data(operation!("netSocketInitializeOptions"), data)?;
+    let no_delay = context.host_function_with_data(operation!("netSocketSetNoDelay"), data)?;
+    let keep_alive = context.host_function_with_data(operation!("netSocketSetKeepAlive"), data)?;
+    let server = context.host_function_with_data(operation!("netServerInitializeOptions"), data)?;
     Ok([
         initialize,
         super::net_internal_shared_vm::method(context, no_delay, "setNoDelay")?,

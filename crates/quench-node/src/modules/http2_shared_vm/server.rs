@@ -8,12 +8,12 @@ mod members;
 mod options;
 pub(super) use options::{initialize_options, tls_options, validate_session_options};
 
-use crate::modules::host_members::define_data;
+use super::{class, closure, get_slot, put_slot, Class, Slot};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use super::{Class, Slot, class, closure, get_slot, put_slot};
+use crate::modules::host_members::define_data;
 use crate::modules::host_members::{captured, constructor, current, members};
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_undefined, put,
+    call_method, get, is_undefined, put, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use crate::modules::stream_shared_vm::{
     emit, on, once, put_number, remove_listener, truthy_member,
@@ -99,11 +99,21 @@ fn define_server_symbols(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
         async_dispose
     };
     let disposer = closure(c, Member::AsyncDispose, &[])?;
-    define_data(c, prototype, &[(Key::Rooted(dispose), disposer)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(dispose), disposer)],
+        Attrs::HIDDEN,
+    )?;
     let capture =
         crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
     let rejection = closure(c, Member::CaptureRejection, &[])?;
-    define_data(c, prototype, &[(Key::Rooted(capture), rejection)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(capture), rejection)],
+        Attrs::HIDDEN,
+    )?;
     Ok(())
 }
 

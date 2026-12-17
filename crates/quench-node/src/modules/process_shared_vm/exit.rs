@@ -1,9 +1,9 @@
 //! Exit: `process.exitCode`, `process.exit`, the `exit` event and the environment's cleanup after it.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::node_state;
 use crate::modules::shared_event_loop::ExitEventOrigin;
-use crate::host::shared_vm::operation;
 
 pub(super) fn install_exit_code(
     context: &mut NativeContext<'_>,
@@ -171,8 +171,7 @@ fn set_exit_property(
     name: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(process, key, value, process)? {
+    if context.set_named_property_rooted(process, name, value)? {
         return Ok(());
     }
     let error = context.type_error_rooted(&format!(
@@ -288,7 +287,13 @@ fn exit_code_range_error(
         "an integer".to_owned()
     };
     let value = context.number(number);
-    Err(crate::modules::util_shared_vm::out_of_range(context, "code", &range, value, crate::modules::util_shared_vm::Decoration::Shown))
+    Err(crate::modules::util_shared_vm::out_of_range(
+        context,
+        "code",
+        &range,
+        value,
+        crate::modules::util_shared_vm::Decoration::Shown,
+    ))
 }
 
 pub(super) fn cleanup_environment(

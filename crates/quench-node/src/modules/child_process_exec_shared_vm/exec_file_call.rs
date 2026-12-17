@@ -136,11 +136,14 @@ fn check_operands(
             context, options, "options", "object",
         )?);
     }
-    ensure_built(!(!is_nullish(context, callback) && !context.is_callable_rooted(callback)?),
+    ensure_built(
+        !(!is_nullish(context, callback) && !context.is_callable_rooted(callback)?),
         || {
             super::super::util_shared_vm::argument_type_error(
                 context, callback, "callback", "function",
-            )},)?;
+            )
+        },
+    )?;
     Ok(())
 }
 

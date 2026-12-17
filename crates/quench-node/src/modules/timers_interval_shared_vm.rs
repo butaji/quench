@@ -6,11 +6,13 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Key, Member, Method, MethodData, plain_method_keyed};
-use crate::modules::js::{get, is_undefined, put, Context};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Attrs, FunctionName, Key, Member, Method, MethodData,
+};
+use crate::modules::js::{get, is_undefined, put, Context};
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
+use quench_runtime::{RootId, RootedError};
 
 /// The generator's lifecycle: not yet run, waiting for ticks, or finished.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,7 +145,14 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
     };
     put(c, state, SIGNAL, signal)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
-        return abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None).map(Some);
+        return abort_error(
+            c,
+            ABORTED,
+            AbortLayout::NameCode,
+            Some(Cause::EnumerableReason(signal)),
+            None,
+        )
+        .map(Some);
     }
     arm_interval(c, state, signal, referenced)?;
     Ok(None)
@@ -209,10 +218,7 @@ fn arm_interval(
     signal: RootId,
     referenced: bool,
 ) -> Result<(), RootedError> {
-    let tick = c.host_function_with_data(
-        operation!("timersIntervalTick"),
-        state,
-    )?;
+    let tick = c.host_function_with_data(operation!("timersIntervalTick"), state)?;
     let delay = get(c, state, DELAY)?;
     let handle = super::timers_shared_vm::schedule_timer(c, &[tick, delay], true, referenced)?;
     put(c, state, HANDLE, handle)?;
@@ -224,10 +230,7 @@ fn arm_interval(
 
 /// Registers the interval's abort listener, once, on `signal`.
 fn listen_for_abort(c: &mut Context<'_>, state: RootId, signal: RootId) -> Result<(), RootedError> {
-    let listener = c.host_function_with_data(
-        operation!("timersIntervalAbort"),
-        state,
-    )?;
+    let listener = c.host_function_with_data(operation!("timersIntervalAbort"), state)?;
     put(c, state, LISTENER, listener)?;
     let add = get(c, signal, "addEventListener")?;
     let event = c.string_rooted(ABORT_EVENT);
@@ -306,7 +309,13 @@ fn wait_for_tick(c: &mut Context<'_>, state: RootId, promise: RootId) -> Result<
     let signal = get(c, state, SIGNAL)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
         finish(c, state)?;
-        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
+        let error = abort_error(
+            c,
+            ABORTED,
+            AbortLayout::NameCode,
+            Some(Cause::EnumerableReason(signal)),
+            None,
+        )?;
         c.reject_promise_rooted(promise, error)?;
         return Ok(());
     }
@@ -346,7 +355,13 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Root
     if let Some((&first, rest)) = waiters.split_first() {
         finish(c, state)?;
         let signal = get(c, state, SIGNAL)?;
-        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
+        let error = abort_error(
+            c,
+            ABORTED,
+            AbortLayout::NameCode,
+            Some(Cause::EnumerableReason(signal)),
+            None,
+        )?;
         c.reject_promise_rooted(first, error)?;
         for &waiter in rest {
             settle(c, waiter, undefined, true)?;

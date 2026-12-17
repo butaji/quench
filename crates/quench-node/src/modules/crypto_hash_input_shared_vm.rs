@@ -199,12 +199,8 @@ pub(super) fn validate_hex_length(
     let undefined = c.undefined();
     let inspected = super::util_shared_vm::inspect_quote(c, undefined, &[encoding])?;
     let reason = format!("is invalid for data of length {length}");
-    let error = super::util_shared_vm::argument_value_error_inspected(
-        c,
-        "encoding",
-        &reason,
-        inspected,
-    )?;
+    let error =
+        super::util_shared_vm::argument_value_error_inspected(c, "encoding", &reason, inspected)?;
     if let Some(exception) = error.exception {
         super::node_errors_shared_vm::hide_type_error(
             c,

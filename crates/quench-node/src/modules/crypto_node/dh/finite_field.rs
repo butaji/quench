@@ -1,16 +1,16 @@
 //! Finite-field Diffie-Hellman: the `DiffieHellman` and `DiffieHellmanGroup` parties, their
 //! parameters and their prototype methods.
-use crate::modules::host_members::define_value;
-use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
+use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::crypto_node::{
-    Members, Native, attach, binary_like, buffer_bytes, define_methods, string_argument,
-    string_bytes, with_variant,
+    attach, binary_like, buffer_bytes, define_methods, string_argument, string_bytes, with_variant,
+    Members, Native,
 };
 use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 use crate::modules::js::is_string;
-use crate::host::shared_vm::operation;
 
 /// A DiffieHellman party: the group, and its key once generated or set.
 pub(crate) struct DiffieHellman {
@@ -121,8 +121,7 @@ pub(crate) fn diffie_hellman_group_constructor(
     let Some(prime) = dh_group(&name) else {
         return Err(errors::throw(c, CryptoError::UnknownDhGroup));
     };
-    let generator =
-        BigNum::from_u32(DEFAULT_GENERATOR).ossl(c)?;
+    let generator = BigNum::from_u32(DEFAULT_GENERATOR).ossl(c)?;
     let state = DiffieHellman::new(prime, generator).ossl(c)?;
     install_diffie_hellman(c, this, state)
 }
@@ -172,9 +171,9 @@ impl Field {
     fn missing(self) -> &'static str {
         match self {
             Self::PublicKey => "No public key - did you forget to generate one?",
-            Self::Prime
-            | Self::Generator
-            | Self::PrivateKey => "No private key - did you forget to generate one?",
+            Self::Prime | Self::Generator | Self::PrivateKey => {
+                "No private key - did you forget to generate one?"
+            }
         }
     }
 }

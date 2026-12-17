@@ -1,9 +1,9 @@
 //! The native table of `internalBinding('buffer')`: each binding key with its private
 //! operation and how node_buffer.cc registers it, and the binding object built from them.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 
 /// How node_buffer.cc's `Initialize` registers a native, which decides its `name`.
 #[derive(Clone, Copy)]

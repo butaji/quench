@@ -1,13 +1,13 @@
 //! The `http` module object and its `_http_*` internal modules: the classes `http` builds, the
 //! members it defines on the module, and what each internal module takes from it.
 
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
-};
-use crate::modules::host_members::Members;
 use super::slots::{install_intrinsics, set_class, slot, Class, Slot};
 use super::{function, module, Module};
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
+};
+use crate::modules::host_members::define_value;
+use crate::modules::host_members::Members;
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 

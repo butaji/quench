@@ -1,9 +1,9 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
-use quench_runtime::{NativeContext, RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use crate::modules::js::{get, is_nullish, node_state, set, SEVENTH_ARGUMENT, THIRD_ARGUMENT};
+use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     if let Some(api) = shared.borrow().modules.tls_contexts.api {
@@ -36,8 +36,7 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     super::super::crypto_provider_shared_vm::install(context, binding)?;
     define_value(context, binding, "SecureContext", native, Attrs::ENUMERABLE)?;
     if super::super::crypto_engine_shared_vm::SUPPORTED {
-        let function =
-            context.host_function(operation!("cryptoSetEngineBinding"))?;
+        let function = context.host_function(operation!("cryptoSetEngineBinding"))?;
         name_function(context, function, "setEngine")?;
         set(context, binding, "setEngine", function)?;
     }
@@ -83,10 +82,8 @@ fn install_configured_methods(
     });
     for name in configured {
         let action = context.string_rooted(name);
-        let function = context.host_function_with_data(
-            operation!("tlsContextConfigure"),
-            action,
-        )?;
+        let function =
+            context.host_function_with_data(operation!("tlsContextConfigure"), action)?;
         install_context_method(context, prototype, name, function)?;
     }
     Ok(())
@@ -258,7 +255,11 @@ fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<()
         let message = format!(
             "The value of \"secureOptions\" is out of range. It must be {rule}. Received {received}"
         );
-        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(
+            context,
+            &message,
+            crate::modules::util_shared_vm::Decoration::Hidden,
+        ));
     }
     Ok(())
 }

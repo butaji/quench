@@ -46,9 +46,7 @@ impl TcpConnectFailure {
     pub(crate) fn address(&self) -> Option<SocketAddr> {
         match self {
             Self::Connect { address, .. } => Some(*address),
-            Self::Setup(..)
-            | Self::WorkerStopped
-            | Self::EmptyDestinations => None,
+            Self::Setup(..) | Self::WorkerStopped | Self::EmptyDestinations => None,
         }
     }
     pub(crate) fn message(&self) -> String {

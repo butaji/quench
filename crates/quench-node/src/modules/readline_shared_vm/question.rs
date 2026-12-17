@@ -1,14 +1,14 @@
 //! The `question` methods: the callback form and the promise form.
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::slot::Slot;
 use super::{call_slot, is_function, text};
+use crate::host::shared_vm::operation;
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, captures, closure, first_args, get, put_slot,
+    arg, call_method, captures, closure, first_args, get, put_slot, Context, Outcome,
 };
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
 use crate::modules::stream_shared_vm::{put_bool, truthy_member};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// `readline.Interface.prototype.question(query[, options], cb)`.
 pub(crate) fn question(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -50,12 +50,7 @@ fn abortable_answer(
     if truthy_member(c, signal, "aborted")? {
         return Ok(None);
     }
-    let cancel = closure(
-        c,
-        operation!("readlineQuestionAbort"),
-        "onAbort",
-        &[this],
-    )?;
+    let cancel = closure(c, operation!("readlineQuestionAbort"), "onAbort", &[this])?;
     listen_for_abort(c, signal, cancel)?;
     let answered = closure(
         c,
@@ -110,23 +105,19 @@ pub(crate) fn question_promise(c: &mut Context<'_>, this: RootId, args: &[RootId
     if c.truthy_rooted(signal)? {
         crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
         if truthy_member(c, signal, "aborted")? {
-            let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
+            let error = abort_error(
+                c,
+                ABORTED,
+                AbortLayout::CauseFirst,
+                Some(Cause::Reason(signal)),
+                None,
+            )?;
             c.reject_promise_rooted(promise, error)?;
             return Ok(promise);
         }
     }
-    let resolve = closure(
-        c,
-        operation!("readlineQuestionResolve"),
-        "",
-        &[promise],
-    )?;
-    let reject = closure(
-        c,
-        operation!("readlineQuestionReject"),
-        "",
-        &[promise],
-    )?;
+    let resolve = closure(c, operation!("readlineQuestionResolve"), "", &[promise])?;
+    let reject = closure(c, operation!("readlineQuestionReject"), "", &[promise])?;
     put_slot(c, this, Slot::QuestionReject, reject)?;
     let answer = if c.truthy_rooted(signal)? {
         signal_answer(c, this, promise, signal, resolve)?
@@ -178,7 +169,13 @@ pub(crate) fn question_reject(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 pub(crate) fn question_abort_reject(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [interface, promise, signal] = captures(c)?;
     call_slot(c, interface, Slot::QuestionCancel, &[])?;
-    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
+    let error = abort_error(
+        c,
+        ABORTED,
+        AbortLayout::CauseFirst,
+        Some(Cause::Reason(signal)),
+        None,
+    )?;
     c.reject_promise_rooted(promise, error)?;
     Ok(c.undefined())
 }

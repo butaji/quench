@@ -1,10 +1,10 @@
 //! `node:v8` promise hooks: the per-kind hook registry and its stop functions.
 
 use super::object_with_methods;
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::js::{arg, get, is_undefined, put, Context};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 /// The promise hook kinds, in `promiseHooks`' order: `(kind, register function, hook argument)`.
 const PROMISE_HOOKS: [(&str, &str, &str); 4] = [
@@ -22,11 +22,8 @@ fn promise_hook_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let hooks = c.array_rooted(&[])?;
             put(c, registry, kind, hooks)?;
         }
-        let emit = c.host_function_named_with_data(
-            operation!("v8PromiseHooksEmit"),
-            "emit",
-            registry,
-        )?;
+        let emit =
+            c.host_function_named_with_data(operation!("v8PromiseHooksEmit"), "emit", registry)?;
         put(c, registry, "emit", emit)?;
         Ok(registry)
     })
@@ -57,11 +54,7 @@ pub(crate) fn add_promise_hook(
     crate::modules::promise_hooks_shared_vm::set_registry(c, registry, &[registry])?;
     let kind = c.number(kind as f64);
     let data = c.array_rooted(&[kind, hook])?;
-    c.host_function_named_with_data(
-        operation!("v8PromiseHookStop"),
-        "stop",
-        data,
-    )
+    c.host_function_named_with_data(operation!("v8PromiseHookStop"), "stop", data)
 }
 
 /// A hook's stop: unsubscribe it; with no hook left, promises are no longer observed.
@@ -137,20 +130,13 @@ pub(crate) fn create_promise_hook(
         let hook = get(c, hooks, name)?;
         if c.truthy_rooted(hook)? {
             let kind = c.number(kind as f64);
-            let add = c.host_function_named_with_data(
-                operation!("v8AddPromiseHook"),
-                name,
-                kind,
-            )?;
+            let add =
+                c.host_function_named_with_data(operation!("v8AddPromiseHook"), name, kind)?;
             stops.push(c.call_rooted(add, receiver, &[hook])?);
         }
     }
     let stops = c.array_rooted(&stops)?;
-    c.host_function_named_with_data(
-        operation!("v8PromiseHooksStopAll"),
-        "",
-        stops,
-    )
+    c.host_function_named_with_data(operation!("v8PromiseHooksStopAll"), "", stops)
 }
 
 pub(crate) fn stop_all_promise_hooks(
@@ -169,18 +155,12 @@ pub(crate) fn stop_all_promise_hooks(
 pub(super) fn promise_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = object_with_methods(
         c,
-        &[(
-            "createHook",
-            marked_operation!("v8CreatePromiseHook"),
-        )],
+        &[("createHook", marked_operation!("v8CreatePromiseHook"))],
     )?;
     for (kind, (_, name, _)) in PROMISE_HOOKS.iter().enumerate() {
         let kind = c.number(kind as f64);
-        let function = c.host_function_named_with_data(
-            operation!("v8AddPromiseHook"),
-            name,
-            kind,
-        )?;
+        let function =
+            c.host_function_named_with_data(operation!("v8AddPromiseHook"), name, kind)?;
         put(c, object, name, function)?;
     }
     Ok(object)

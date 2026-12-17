@@ -1,11 +1,11 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::host::shared_vm::operation;
 use crate::modules::js::weak_position;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::weak_entries;
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
-use crate::host::shared_vm::operation;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Purpose {
@@ -60,7 +60,7 @@ pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u
     if let Some(index) = find_owner(context, socket)? {
         return Ok(index);
     }
-        Err(illegal_invocation(context))
+    Err(illegal_invocation(context))
 }
 pub(crate) fn find_owner(
     context: &mut NativeContext<'_>,
@@ -94,9 +94,15 @@ pub(crate) fn set_purpose(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    weak_entries::prune(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
+    weak_entries::prune(
+        &mut shared.borrow_mut().modules.tls_contexts.sessions.entries,
+        runtime,
+    );
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    weak_entries::drain(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
+    weak_entries::drain(
+        &mut shared.borrow_mut().modules.tls_contexts.sessions.entries,
+        runtime,
+    );
 }

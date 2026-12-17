@@ -2,12 +2,12 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::host_members::{define_data, define_value};
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
-use crate::host::shared_vm::operation;
 
 fn text(c: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = c.string_rooted(value);
@@ -40,30 +40,30 @@ pub(crate) fn os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:os", build_os_binding)
 }
 pub(crate) fn credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        c,
-        "\0binding:credentials",
-        build_credentials_binding,
-    )
+    crate::modules::js::memo(c, "\0binding:credentials", build_credentials_binding)
 }
 pub(crate) fn constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        c,
-        "\0binding:os.constants",
-        build_constants,
-    )
+    crate::modules::js::memo(c, "\0binding:os.constants", build_constants)
 }
 fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = binding(c, &os_host_functions())?;
     define_functions(c, result, &os_system_functions())?;
     let endian = c.boolean(cfg!(target_endian = "big"));
-    define_data(c, result, &[(Key::Name("isBigEndian"), endian)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        result,
+        &[(Key::Name("isBigEndian"), endian)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(result)
 }
 /// The `os` binding's host-facts functions, in Node's binding order.
 fn os_host_functions() -> [(&'static str, quench_runtime::HostFunctionId); 7] {
     [
-        ("getAvailableParallelism", operation!("osAvailableParallelism")),
+        (
+            "getAvailableParallelism",
+            operation!("osAvailableParallelism"),
+        ),
         ("getCPUs", operation!("osBindingCpus")),
         ("getFreeMem", operation!("osFreemem")),
         ("getHomeDirectory", operation!("osBindingHome")),
@@ -84,13 +84,7 @@ fn os_system_functions() -> [(&'static str, quench_runtime::HostFunctionId); 6] 
     ]
 }
 fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let binding = binding(
-        c,
-        &[(
-            "getTempDir",
-            operation!("osBindingTempdir"),
-        )],
-    )?;
+    let binding = binding(c, &[("getTempDir", operation!("osBindingTempdir"))])?;
     let supported = c.boolean(cfg!(unix));
     define_data(
         c,
@@ -230,9 +224,8 @@ define_os_fn!(loadavg, c, args, {
     if read_load_averages(&mut averages) {
         let array = arg(c, args, 0);
         for (index, value) in averages.into_iter().enumerate() {
-            let key = c.string_rooted(&index.to_string());
             let value = c.number(value);
-            c.set_property_rooted(array, key, value, array)?;
+            c.set_named_property_rooted(array, &index.to_string(), value)?;
         }
     }
     Ok(c.undefined())

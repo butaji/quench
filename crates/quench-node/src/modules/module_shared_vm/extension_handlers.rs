@@ -2,8 +2,8 @@
 //! tell a replaced handler from Node's own, and the dispatch of a file to its handler.
 
 use super::*;
-use crate::modules::js::set;
 use crate::host::shared_vm::operation;
+use crate::modules::js::set;
 
 /// The builtin-cache key of `Module._extensions` (`extension_key!("")`) and of each default
 /// handler, which is cached under the key with its extension appended.

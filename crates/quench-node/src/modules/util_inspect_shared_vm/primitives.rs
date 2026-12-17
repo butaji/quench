@@ -88,7 +88,11 @@ pub(super) fn number_text(
 ) -> Result<String, RootedError> {
     let number = number_option(c, value).unwrap_or(f64::NAN);
     if !numeric_separator {
-        return quench_runtime::inspect_number(number, |text| Ok(text.to_owned()), || c.to_string(value));
+        return quench_runtime::inspect_number(
+            number,
+            |text| Ok(text.to_owned()),
+            || c.to_string(value),
+        );
     }
     let text = c.to_string(value)?;
     let integer = number.trunc();

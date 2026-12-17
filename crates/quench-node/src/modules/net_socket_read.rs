@@ -1,11 +1,11 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
-use crate::modules::host_members::define_data;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::modules::host_members::define_data;
 use crate::modules::js::call_method;
 use crate::modules::js::{get, set};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 fn read_error(
     context: &mut NativeContext<'_>,
@@ -39,10 +39,8 @@ pub(crate) fn read(
     };
     if waiting {
         let data = context.array_rooted(args)?;
-        let callback = context.host_function_with_data(
-            operation!("netSocketReadAfterConnect"),
-            data,
-        )?;
+        let callback =
+            context.host_function_with_data(operation!("netSocketReadAfterConnect"), data)?;
         let connect = context.string_rooted("connect");
         call_method(context, socket, "once", &[connect, callback])?;
     } else {
@@ -144,19 +142,23 @@ pub(crate) fn redirect_parent_reading(
     parent: RootId,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    let getter = context.host_function_with_data(
-        operation!("netParentReadingGet"),
-        handle,
-    )?;
-    let setter = context.host_function_with_data(
-        operation!("netParentReadingSet"),
-        handle,
-    )?;
+    let getter = context.host_function_with_data(operation!("netParentReadingGet"), handle)?;
+    let setter = context.host_function_with_data(operation!("netParentReadingSet"), handle)?;
     let name = context.string_rooted("name");
     let value = context.string_rooted("get");
-    define_data(context, getter, &[(Key::Rooted(name), value)], Attrs::CONFIGURABLE)?;
+    define_data(
+        context,
+        getter,
+        &[(Key::Rooted(name), value)],
+        Attrs::CONFIGURABLE,
+    )?;
     let value = context.string_rooted("set");
-    define_data(context, setter, &[(Key::Rooted(name), value)], Attrs::CONFIGURABLE)?;
+    define_data(
+        context,
+        setter,
+        &[(Key::Rooted(name), value)],
+        Attrs::CONFIGURABLE,
+    )?;
     install_members(
         context,
         parent,

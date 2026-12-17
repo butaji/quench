@@ -1,5 +1,4 @@
 //! `StatementSync`: a prepared engine statement and its execution modes.
-use crate::modules::host_members::define_data;
 use super::database::not_open;
 use super::values;
 use super::{
@@ -7,6 +6,7 @@ use super::{
     with_state, Failure, Kind, State,
 };
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
 use crate::modules::js::{get, put, Context, Outcome};
 use crate::modules::keys::DONE;

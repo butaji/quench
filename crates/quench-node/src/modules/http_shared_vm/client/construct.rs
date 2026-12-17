@@ -2,10 +2,10 @@
 //! and path it is routed by, and the sequence that renders its head and opens its connection.
 
 use super::connect::{connection_host, connection_options, open_connection};
-use super::head::{Endpoint, keep_alive_flags, render_headers, request_flags};
+use super::head::{keep_alive_flags, render_headers, request_flags, Endpoint};
 use super::options::{header_options, request_method, request_options, timeout_and_signal};
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 
 /// The bytes a request path may hold (`INVALID_PATH_REGEX` rejects the rest).
 const PATH_BYTES: std::ops::RangeInclusive<u16> = 0x21..=0xff;
@@ -95,7 +95,8 @@ fn check_agent_like(c: &mut Context<'_>, agent: RootId) -> Result<(), RootedErro
             agent,
             "options.agent",
             "one of Agent-like Object, undefined, or false",
-        ).unwrap_or_else(|error| error),
+        )
+        .unwrap_or_else(|error| error),
     )
 }
 

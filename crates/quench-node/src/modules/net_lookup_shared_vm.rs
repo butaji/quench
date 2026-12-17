@@ -1,10 +1,10 @@
 //! Net lookup callbacks retain endpoint ownership before requesting OS connect.
-use crate::modules::host_members::{define_data, define_value};
 use super::net_shared_vm;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 mod delivery;
 pub(crate) use delivery::result;
@@ -126,12 +126,27 @@ fn build_dns_options(
     undefined: RootId,
 ) -> Result<RootId, RootedError> {
     let dns_options = context.object_rooted()?;
-    define_data(context, dns_options, &[(Key::Name("family"), family)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        dns_options,
+        &[(Key::Name("family"), family)],
+        Attrs::ENUMERABLE,
+    )?;
     let hints = dns_hints(context, options, has_options, family_number, undefined)?;
-    define_data(context, dns_options, &[(Key::Name("hints"), hints)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        dns_options,
+        &[(Key::Name("hints"), hints)],
+        Attrs::ENUMERABLE,
+    )?;
     if all {
         let yes = context.boolean(true);
-        define_data(context, dns_options, &[(Key::Name("all"), yes)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            dns_options,
+            &[(Key::Name("all"), yes)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(dns_options)
 }
@@ -170,8 +185,7 @@ pub(super) fn start(
         "emitLookup",
         owner,
     )?;
-    let name = context.string_rooted("_host");
-    context.set_property_rooted(socket, name, host, socket)?;
+    context.set_named_property_rooted(socket, "_host", host)?;
     context.call_rooted(lookup, undefined, &[host, dns_options, callback])?;
     Ok(socket)
 }
@@ -229,7 +243,12 @@ fn invalid_ip(context: &mut NativeContext<'_>, ip: RootId) -> Result<RootId, Roo
         let inspect = super::util_shared_vm::internal_inspect(context)?;
         let options = context.object_rooted()?;
         let depth = context.number(0.0);
-        define_data(context, options, &[(Key::Name("depth"), depth)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            options,
+            &[(Key::Name("depth"), depth)],
+            Attrs::ENUMERABLE,
+        )?;
         let undefined = context.undefined();
         let text = context.call_rooted(inspect, undefined, &[ip, options])?;
         context.to_string(text)?
@@ -269,8 +288,18 @@ fn invalid_family(
         error,
         crate::modules::codes::INVALID_ADDRESS_FAMILY,
     )?;
-    define_data(context, error, &[(Key::Name("host"), host)], Attrs::ENUMERABLE)?;
-    define_data(context, error, &[(Key::Name("port"), port)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("host"), host)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        context,
+        error,
+        &[(Key::Name("port"), port)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(error)
 }
 

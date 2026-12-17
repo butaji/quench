@@ -4,7 +4,7 @@ use super::channel::IpcChannel;
 use super::handles::{close_transferred_socket_handle, duplicate_native_handle};
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
+use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
 use std::cell::RefCell;
 
 // Node StreamBase::WriteString uses a 16 KiB stack buffer and reserves
@@ -87,7 +87,8 @@ fn message_argument(
             message,
             "message",
             "one of type string, object, number, or boolean",
-        )})?;
+        )
+    })?;
     Ok(message)
 }
 

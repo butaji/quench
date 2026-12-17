@@ -10,9 +10,9 @@ use crate::modules::crypto_node::{
     accepts, binary_like, errors, is_any_buffer, is_view, object_argument,
 };
 use crate::modules::js::{get, is_string, Context};
+use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// What a key argument is for (`kCreatePublic`, `kConsumePrivate`, ...).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,17 +27,14 @@ impl KeyUse {
     fn expected(self) -> &'static str {
         match self {
             Self::CreatePrivate => accepts::BINARY_LIKE,
-            Self::CreatePublic
-            | Self::ConsumePublic
-            | Self::ConsumePrivate => accepts::KEY_LIKE,
+            Self::CreatePublic | Self::ConsumePublic | Self::ConsumePrivate => accepts::KEY_LIKE,
         }
     }
 
     fn public(self) -> Option<bool> {
         match self {
             Self::CreatePrivate | Self::ConsumePrivate => Some(false),
-            Self::CreatePublic
-            | Self::ConsumePublic => None,
+            Self::CreatePublic | Self::ConsumePublic => None,
         }
     }
 
@@ -97,7 +94,9 @@ pub(crate) fn asymmetric_key(
         };
         return import(c, &data, &encoding, key_use);
     }
-    ensure(c.is_object_rooted(value)?, || errors::invalid_type(c, value, "key", key_use.expected()))?;
+    ensure(c.is_object_rooted(value)?, || {
+        errors::invalid_type(c, value, "key", key_use.expected())
+    })?;
     key_option_argument(c, value, key_use)
 }
 
@@ -117,7 +116,9 @@ fn key_option_argument(
         return import_jwk(c, data, key_use.kind()).map(Arc::new);
     }
     let string_or_buffer = is_string(c, data) || is_view(c, data)? || is_any_buffer(c, data)?;
-    ensure(string_or_buffer, || errors::invalid_type(c, data, "key.key", key_use.expected()))?;
+    ensure(string_or_buffer, || {
+        errors::invalid_type(c, data, "key.key", key_use.expected())
+    })?;
     let text_encoding = get(c, value, "encoding")?;
     let bytes = binary_like(c, data, "key", text_encoding)?;
     let encoding = parse_key_encoding(c, value, None, key_use.public(), None)?;
@@ -132,8 +133,7 @@ fn import(
 ) -> Result<Arc<Key>, RootedError> {
     let format = match encoding.format {
         KeyFormat::Der => Format::Der,
-        KeyFormat::Pem
-        | KeyFormat::Jwk => Format::Pem,
+        KeyFormat::Pem | KeyFormat::Jwk => Format::Pem,
     };
     let kind = key_use.kind();
     let imported = OwnedKey::import(

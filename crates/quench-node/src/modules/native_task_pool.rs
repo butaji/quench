@@ -4,9 +4,9 @@
 use quench_stack::lazy::{Compute, Lazy};
 use std::{
     collections::VecDeque,
-    ffi::{CString, c_char, c_int},
+    ffi::{c_char, c_int, CString},
     io,
-    sync::{Arc, Condvar, Mutex, mpsc},
+    sync::{mpsc, Arc, Condvar, Mutex},
     thread,
 };
 const LIBUV_DEFAULT_WORKERS: usize = 4;

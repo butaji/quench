@@ -7,8 +7,6 @@ mod jwk;
 mod raw;
 mod store;
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::crypto_key_layout::Kind as NativeKind;
 pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
@@ -18,10 +16,12 @@ use super::{
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{
-    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, get,
+    get, Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
 };
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 pub(crate) use ec_pkcs8::export_ec_private_pkcs8;
 use errors::native_error;
 use jwk::import_jwk;
@@ -281,7 +281,11 @@ fn define_key_details(
 }
 
 /// The modulus and divisor lengths and the public exponent a key reports.
-fn define_key_sizes(c: &mut Context<'_>, target: RootId, details: &Details) -> Result<(), RootedError> {
+fn define_key_sizes(
+    c: &mut Context<'_>,
+    target: RootId,
+    details: &Details,
+) -> Result<(), RootedError> {
     for (name, value) in [
         ("modulusLength", details.modulus_length),
         ("divisorLength", details.divisor_length),
@@ -299,13 +303,22 @@ fn define_key_sizes(c: &mut Context<'_>, target: RootId, details: &Details) -> R
     }
     if let Some(bytes) = &details.public_exponent {
         let value = super::crypto_secret_job_shared_vm::encode_bytes(c, bytes)?;
-        define_data(c, target, &[(Key::Name("publicExponent"), value)], Attrs::ENUMERABLE)?
+        define_data(
+            c,
+            target,
+            &[(Key::Name("publicExponent"), value)],
+            Attrs::ENUMERABLE,
+        )?
     }
     Ok(())
 }
 
 /// The curve, digest names and salt length a key reports.
-fn define_key_names(c: &mut Context<'_>, target: RootId, details: &Details) -> Result<(), RootedError> {
+fn define_key_names(
+    c: &mut Context<'_>,
+    target: RootId,
+    details: &Details,
+) -> Result<(), RootedError> {
     for (name, value) in [
         ("namedCurve", &details.named_curve),
         ("hashAlgorithm", &details.hash_algorithm),
@@ -324,7 +337,12 @@ fn define_key_names(c: &mut Context<'_>, target: RootId, details: &Details) -> R
     }
     if let Some(value) = details.salt_length {
         let value = c.number(f64::from(value));
-        define_data(c, target, &[(Key::Name("saltLength"), value)], Attrs::ENUMERABLE)?
+        define_data(
+            c,
+            target,
+            &[(Key::Name("saltLength"), value)],
+            Attrs::ENUMERABLE,
+        )?
     }
     Ok(())
 }

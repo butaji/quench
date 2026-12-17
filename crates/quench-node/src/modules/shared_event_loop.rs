@@ -1,14 +1,14 @@
 //! Scheduler queues and callbacks owned by the shared Node host.
 
+use crate::host::shared_vm::operation;
 use crate::modules::handle_state::RefState;
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use crate::host::shared_vm::operation;
 
+mod immediate_ref;
 #[path = "shared_event_loop/timers.rs"]
 mod timers;
-mod immediate_ref;
 
 use immediate_ref::{ImmediateLatch, ImmediateRefState};
 
@@ -68,7 +68,11 @@ pub(crate) fn queue_next_tick(
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
     let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
-    let execution = Some(CallbackExecution::operation(None, id, context.retain(resource)?));
+    let execution = Some(CallbackExecution::operation(
+        None,
+        id,
+        context.retain(resource)?,
+    ));
     let invocation = tick_invocation(context, receiver)?;
     let callback = context.retain(invocation)?;
     let receiver = context.retain(resource)?;
@@ -101,10 +105,8 @@ fn tick_invocation(
     match cached {
         Some(invocation) => Ok(invocation),
         None => {
-            let invocation = context.host_function_with_data(
-                operation!("asyncTickInvoke"),
-                receiver,
-            )?;
+            let invocation =
+                context.host_function_with_data(operation!("asyncTickInvoke"), receiver)?;
             if receiverless {
                 shared.borrow_mut().apis.tick_invocation = Some(context.retain(invocation)?);
             }

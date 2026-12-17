@@ -1,9 +1,9 @@
 //! Installs the session classes: `Http2Session` and its server and client subclasses, the
 //! socket listeners, the `nodejs.rejection` capture and the socket proxy's handler.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 
 /// Install the session classes.
 pub(in super::super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
@@ -85,7 +85,12 @@ fn install_session_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
     let capture =
         crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
     let rejection = closure(c, Member::CaptureRejection, &[])?;
-    define_data(c, prototype, &[(Key::Rooted(capture), rejection)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(capture), rejection)],
+        Attrs::HIDDEN,
+    )?;
     install_inspect(c, prototype, Member::Inspect)
 }
 

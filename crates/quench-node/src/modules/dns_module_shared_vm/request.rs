@@ -1,17 +1,17 @@
 //! Record queries: a request wrap whose completion is delivered by callback or promise, and
 //! the `Resolver` query and resolve entry points that start it.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::delivery::Delivery;
 use super::errors::dns_exception;
 use super::intrinsics::intrinsics;
 use super::resolver::handle;
 use super::tables::{QUERIES, THIRD_ARG};
+use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// Settle a promise-delivered request with `outcome`.
 fn settle(
@@ -68,7 +68,12 @@ pub(super) fn request(
     let result = match delivery {
         Delivery::Promise => {
             let promise = c.pending_promise_rooted()?;
-            define_data(c, request, &[(Key::Name("promise"), promise)], Attrs::HIDDEN)?;
+            define_data(
+                c,
+                request,
+                &[(Key::Name("promise"), promise)],
+                Attrs::HIDDEN,
+            )?;
             promise
         }
         Delivery::Callback => {
@@ -165,10 +170,7 @@ fn query_request(
     let (request, result) = request(c, "QueryReqWrap", delivery, callback)?;
     put(c, request, "bindingName", binding_name)?;
     put(c, request, "hostname", name)?;
-    let complete = c.host_function_named(
-        operation!("dnsOnResolve"),
-        "onresolve",
-    )?;
+    let complete = c.host_function_named(operation!("dnsOnResolve"), "onresolve")?;
     put(c, request, "oncomplete", complete)?;
     let ttl = c.boolean(ttl);
     put(c, request, "ttl", ttl)?;

@@ -1,7 +1,7 @@
 //! Watch options normalization: copies the caller's options object and validates its fields.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
 pub(super) fn clone_options(
@@ -13,16 +13,22 @@ pub(super) fn clone_options(
         return Ok(options);
     }
     if context.string_text(value)?.is_some() {
-        define_data(context, options, &[(Key::Name("encoding"), value)], Attrs::ENUMERABLE)?;
+        define_data(
+            context,
+            options,
+            &[(Key::Name("encoding"), value)],
+            Attrs::ENUMERABLE,
+        )?;
         return Ok(options);
     }
-    ensure_built(context.is_object_rooted(value)?, || 
-            super::super::util_shared_vm::argument_type_error_with_expected(
-                context,
-                value,
-                "options",
-                "of type string or an instance of Object",
-            ),)?;
+    ensure_built(context.is_object_rooted(value)?, || {
+        super::super::util_shared_vm::argument_type_error_with_expected(
+            context,
+            value,
+            "options",
+            "of type string or an instance of Object",
+        )
+    })?;
     validate_options(context, value)?;
     // copyObject uses for-in: inherited enumerable strings and nonenumerable shadows.
     for key in for_in_keys(context, value)? {
@@ -74,14 +80,13 @@ fn for_in_keys(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<Roo
 }
 
 /// The encoding a watch names its files in: `utf8` when the option is falsy, else validated.
-pub(super) fn watch_encoding(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
+pub(super) fn watch_encoding(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<String, RootedError> {
     if !context.truthy_rooted(value)? {
         return Ok("utf8".into());
     }
-    let encoding = crate::modules::util_shared_vm::validate_encoding(
-        context,
-        value,
-        "encoding",
-    )?;
+    let encoding = crate::modules::util_shared_vm::validate_encoding(context, value, "encoding")?;
     Ok(encoding.name().into())
 }

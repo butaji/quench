@@ -3,17 +3,14 @@
 use super::input::set_buffered;
 use super::prompt::display_prompt;
 use super::*;
-use crate::modules::host_members::define_value;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
 use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 pub(super) fn recoverable_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let constructor = c.host_constructor_named(
-        operation!("replRecoverable"),
-        "Recoverable",
-    )?;
+    let constructor = c.host_constructor_named(operation!("replRecoverable"), "Recoverable")?;
     let prototype = get(c, constructor, "prototype")?;
     let global = c.global_root()?;
     let syntax_error = get(c, global, "SyntaxError")?;

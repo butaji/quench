@@ -2,7 +2,7 @@
 //! idle timeout follows the request's, and a `timeout` event reaches the request and response.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
+use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 
 /// `getTimerDuration(msecs, name)`.
 pub(super) fn timer_duration(
@@ -12,7 +12,8 @@ pub(super) fn timer_duration(
 ) -> Result<f64, RootedError> {
     let Some(value) = c.rooted_value(msecs).and_then(|value| value.as_number()) else {
         return Err(
-            crate::modules::util_shared_vm::argument_type_error(c, msecs, name, "number").unwrap_or_else(|error| error),
+            crate::modules::util_shared_vm::argument_type_error(c, msecs, name, "number")
+                .unwrap_or_else(|error| error),
         );
     };
     if value < 0.0 || !value.is_finite() {

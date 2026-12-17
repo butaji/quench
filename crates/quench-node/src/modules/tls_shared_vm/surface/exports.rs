@@ -1,9 +1,9 @@
 //! The exports of the `tls` module: the `TLSSocket` and `Server` classes, the functions it
 //! hands out, and the key log listeners the facade keeps.
 
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::host_members::{constructor, function, methods};
 
 /// The `TLSSocket` class, inheriting `net.Socket`, with the methods its session drives.
@@ -46,7 +46,12 @@ pub(super) fn server_class(c: &mut Context<'_>, net: RootId) -> Outcome {
         call_method(c, symbol, "for", &[key])?
     };
     let handler = function(c, Surface::ServerRejection, "", &[])?;
-    define_data(c, prototype, &[(Key::Rooted(rejection), handler)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(rejection), handler)],
+        Attrs::ENUMERABLE,
+    )?;
     methods(
         c,
         prototype,

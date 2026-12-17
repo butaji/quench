@@ -420,4 +420,3 @@ pub(crate) fn builtin_require(context: &mut Context<'_>, id: &str) -> Result<Roo
     )?;
     Err(context.throw(error))
 }
-

@@ -111,21 +111,19 @@ fn register_handle(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<
     let object = c.retain(this)?;
     let retained_socket = c.retain(socket)?;
     let key = with_state(c, |state| {
-        state.sessions.insert(
-            SessionHandle {
-                object,
-                socket: retained_socket,
-                connection: None,
-                streams: Default::default(),
-                pending: Vec::new(),
-                settings_callbacks: Default::default(),
-                ping_callbacks: Default::default(),
-                driving: Latch::Clear,
-                write: Latch::Clear,
-                deferred: Default::default(),
-                continuation: Latch::Clear,
-            },
-        )
+        state.sessions.insert(SessionHandle {
+            object,
+            socket: retained_socket,
+            connection: None,
+            streams: Default::default(),
+            pending: Vec::new(),
+            settings_callbacks: Default::default(),
+            ping_callbacks: Default::default(),
+            driving: Latch::Clear,
+            write: Latch::Clear,
+            deferred: Default::default(),
+            continuation: Latch::Clear,
+        })
     });
     put_slot_number(c, this, Slot::Handle, key as f64)?;
     Ok(())

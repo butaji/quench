@@ -1,23 +1,19 @@
 //! Genuine native request and onread projection for raw StreamBase handles.
 use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
+use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state, set};
+use crate::modules::handle_state::{errno_status, status};
+use crate::modules::js::{get, node_state, set, Context, THIRD_ARGUMENT};
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
-use std::{
-    cell::Cell,
-    collections::VecDeque,
-    rc::Rc,
-};
-use crate::host::shared_vm::operation;
-use crate::modules::handle_state::{errno_status, status};
+use std::{cell::Cell, collections::VecDeque, rc::Rc};
 #[path = "stream_binding/requests.rs"]
 mod requests;
 
 pub(crate) use requests::{activate_request, retire_unqueued_request};
 use requests::{active_parent, request_lease, retain_request};
-pub(crate) use requests::{connect_wrap, connect4, connect6, shutdown, shutdown_wrap};
+pub(crate) use requests::{connect4, connect6, connect_wrap, shutdown, shutdown_wrap};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -96,15 +92,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let v = c.number(i as f64);
             set(c, b, n, v)?;
         }
-        let w = c.host_constructor_named(
-            operation!("nativeStreamWriteWrap"),
-            "WriteWrap",
-        )?;
+        let w = c.host_constructor_named(operation!("nativeStreamWriteWrap"), "WriteWrap")?;
         attach_wrap_class(c, b, "WriteWrap", w)?;
-        let shutdown = c.host_constructor_named(
-            operation!("nativeStreamShutdownWrap"),
-            "ShutdownWrap",
-        )?;
+        let shutdown =
+            c.host_constructor_named(operation!("nativeStreamShutdownWrap"), "ShutdownWrap")?;
         attach_wrap_class(c, b, "ShutdownWrap", shutdown)?;
         Ok(b)
     })

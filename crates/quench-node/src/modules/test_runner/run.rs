@@ -2,12 +2,12 @@
 //! `Suite.run` (parent `before`, `beforeEach`, body, `afterEach`, `after`, or a suite's
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
-use super::{HookKind, Kind, NodeId, Output, ROOT, State, context, function, with_state};
-use crate::modules::js::{Context, get};
+use super::{context, function, with_state, HookKind, Kind, NodeId, Output, State, ROOT};
+use crate::host::shared_vm::operation;
+use crate::modules::js::{get, Context};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;
-use crate::host::shared_vm::operation;
 
 #[path = "run/driver.rs"]
 mod driver;
@@ -83,9 +83,7 @@ fn next(kind: Kind, step: Step) -> Step {
         Step::AfterEach(_) => only_for(kind == Kind::Test, Step::After(0)),
         Step::OwnBefore(_) => Step::Children,
         Step::Children => Step::After(0),
-        Step::After(..)
-        | Step::Finishing
-        | Step::Finished { .. } => Step::Finishing,
+        Step::After(..) | Step::Finishing | Step::Finished { .. } => Step::Finishing,
     }
 }
 
@@ -106,7 +104,11 @@ fn after_parent_before(kind: Kind) -> Step {
 }
 
 fn only_for(condition: bool, step: Step) -> Step {
-    if condition { step } else { Step::Finishing }
+    if condition {
+        step
+    } else {
+        Step::Finishing
+    }
 }
 
 /// Where a node goes when a step before its body fails: straight to its cleanup hooks.
@@ -158,18 +160,8 @@ fn wait(c: &mut Context<'_>, id: NodeId, value: RootId) -> Result<Completion, Ro
         return Ok(Completion::Settled(Ok(())));
     };
     let data = reaction_data(c, id)?;
-    let fulfilled = function(
-        c,
-        operation!("nodeTestSettledFulfilled"),
-        "",
-        data,
-    )?;
-    let rejected = function(
-        c,
-        operation!("nodeTestSettledRejected"),
-        "",
-        data,
-    )?;
+    let fulfilled = function(c, operation!("nodeTestSettledFulfilled"), "", data)?;
+    let rejected = function(c, operation!("nodeTestSettledRejected"), "", data)?;
     match c.call_rooted(then, value, &[fulfilled, rejected]) {
         Ok(_) => Ok(Completion::Suspended),
         Err(RootedError {
@@ -331,12 +323,7 @@ pub(super) fn run_before_now(
             let undefined = c.undefined();
             let chained = c.call_rooted(then, previous, &[undefined, undefined])?;
             let then = get(c, chained, "then")?;
-            let after = function(
-                c,
-                operation!("nodeTestChainBefore"),
-                "",
-                promise,
-            )?;
+            let after = function(c, operation!("nodeTestChainBefore"), "", promise)?;
             c.call_rooted(then, chained, &[after])?
         }
         None => promise,
@@ -383,12 +370,7 @@ pub(super) fn build_suite(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedE
 /// Resume `id` in a microtask, after the code registering tests has finished.
 pub(super) fn schedule(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
     let data = c.number(id as f64);
-    let resume = function(
-        c,
-        operation!("nodeTestResume"),
-        "",
-        data,
-    )?;
+    let resume = function(c, operation!("nodeTestResume"), "", data)?;
     c.queue_microtask_rooted(resume, &[])
 }
 
@@ -427,8 +409,7 @@ pub(super) fn pump(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
         }
         Kind::Root if step == Step::Pending => drive(c, id),
         _ if step == Step::Children => drive(c, id),
-        Kind::Root
-        | Kind::Suite => Ok(()),
+        Kind::Root | Kind::Suite => Ok(()),
     }
 }
 

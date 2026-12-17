@@ -4,7 +4,7 @@ use super::*;
 use crate::modules::crypto_asymmetric::KeyError;
 #[cfg(quench_openssl_provider)]
 use crate::modules::crypto_digest::DigestError;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 /// The message a signature failure reports, by the first OpenSSL reason it carries.
 #[cfg(quench_openssl_provider)]

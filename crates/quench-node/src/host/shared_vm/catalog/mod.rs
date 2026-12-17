@@ -26,7 +26,9 @@ macro_rules! host_row {
 /// Keep the AOT reachability mark for each global independent of the
 /// descriptor projection. Methods are marked by the code that publishes them.
 macro_rules! mark_global {
-    (global $name:literal) => { let _ = marked_operation!($name).id(); };
+    (global $name:literal) => {
+        let _ = marked_operation!($name).id();
+    };
     (method $name:literal) => {};
 }
 

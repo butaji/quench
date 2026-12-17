@@ -1,8 +1,11 @@
 //! The `Writable` constructor and prototype: Node's inheritance links, methods and accessors.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member, plain_method_keyed};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method, plain_method_keyed, Attrs, DataValue, FunctionName,
+    Key as MemberKey, Member,
+};
 
 /// `Writable.prototype`'s methods before its accessors, as Node defines them.
 const PROTOTYPE_METHODS: &[Member] = &[
@@ -97,10 +100,7 @@ fn define_destroy_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), 
 }
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(
-        operation!("streamWritable"),
-        "Writable",
-    )?;
+    let constructor = c.host_constructor_named(operation!("streamWritable"), "Writable")?;
     let prototype = link_constructor(c, constructor, stream, state_class)?;
     install_members(c, prototype, PROTOTYPE_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &WRITEV_NULL, Attrs::ENUMERABLE, &[])?;

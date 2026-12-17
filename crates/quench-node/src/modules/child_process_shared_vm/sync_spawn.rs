@@ -5,7 +5,7 @@ use super::*;
 use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
 use crate::modules::child_process_options_shared_vm::Identity;
 use crate::modules::child_process_stdio_shared_vm::Specification;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 /// The argument position of the synchronous spawn's options.
 const SYNC_SPAWN_OPTIONS_ARG: usize = 2;

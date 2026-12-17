@@ -2,23 +2,24 @@
 //! entries, each value a string or a File; and its `multipart/form-data` and
 //! `application/x-www-form-urlencoded` forms.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{iterator_class, private_slot, required, type_error, usv_string, Slot};
 use crate::modules::blob_shared_vm;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::host_members::{current, members};
 use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
-use quench_runtime::units::DECIMAL_RADIX;
 use crate::modules::webstreams_shared_vm::{
     custom_inspect, install, num, put_num, record, ClassMember,
 };
+use quench_runtime::units::DECIMAL_RADIX;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "form_data/operations.rs"]
 mod operations;
 
 use operations::{
-    all_values, append_or_set, construct, delete, first_value, for_each, has_entry, inspect, iterator_next,
+    all_values, append_or_set, construct, delete, first_value, for_each, has_entry, inspect,
+    iterator_next,
 };
 
 members!(
@@ -87,7 +88,12 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Outcome {
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator = get(c, symbol, "iterator")?;
-    define_data(c, prototype, &[(Key::Rooted(iterator), entries)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(iterator), entries)],
+        Attrs::HIDDEN,
+    )?;
     let iterator_prototype = iterator_class(c, Member::IteratorNext, "FormData Iterator")?;
     put(
         c,

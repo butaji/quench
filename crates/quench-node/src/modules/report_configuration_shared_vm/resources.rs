@@ -1,8 +1,8 @@
 //! The report's resource members: the process's `getrusage` figures, memory and CPU usage,
 //! the environment, the user limits and the shared objects loaded into the process.
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{node_state, Context};
 use quench_runtime::units::PERCENT;
 use quench_runtime::{RootId, RootedError};
@@ -68,7 +68,12 @@ pub(super) fn cpu_usage(context: &mut Context<'_>, usage: &Usage) -> Result<Root
     let activity = context.object_rooted()?;
     number(context, activity, "reads", usage.reads)?;
     number(context, activity, "writes", usage.writes)?;
-    define_data(context, record, &[(Key::Name("fsActivity"), activity)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("fsActivity"), activity)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(record)
 }
 
@@ -83,8 +88,18 @@ pub(super) fn resource_usage(context: &mut Context<'_>) -> Result<RootId, Rooted
     let faults = context.object_rooted()?;
     number(context, faults, "IORequired", usage.major_faults)?;
     number(context, faults, "IONotRequired", usage.minor_faults)?;
-    define_data(context, record, &[(Key::Name("pageFaults"), faults)], Attrs::ENUMERABLE)?;
-    define_data(context, record, &[(Key::Name("fsActivity"), activity)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("pageFaults"), faults)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        context,
+        record,
+        &[(Key::Name("fsActivity"), activity)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(record)
 }
 

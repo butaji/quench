@@ -15,7 +15,9 @@ pub(super) enum Phase {
     Disconnecting(Transport),
     /// `reported` records that the closure has been accounted for: either reported to the
     /// loop as a disconnect, or taken with its socket so it is never reported.
-    Closed { reported: bool },
+    Closed {
+        reported: bool,
+    },
 }
 
 impl Phase {

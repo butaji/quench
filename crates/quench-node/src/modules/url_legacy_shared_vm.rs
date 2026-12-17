@@ -18,7 +18,7 @@ mod resolve_path;
 #[path = "url_legacy_shared_vm/scan.rs"]
 mod scan;
 
-use crate::modules::js::{Context, get};
+use crate::modules::js::{get, Context};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 pub(crate) use constructor::{class, construct};
 pub(crate) use entry::{
@@ -182,8 +182,7 @@ impl Legacy {
     fn write(&self, c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
         for name in FIELDS {
             let value = self.field_value(c, name);
-            let key = c.string_rooted(name);
-            c.set_property_rooted(object, key, value, object)?;
+            c.set_named_property_rooted(object, name, value)?;
         }
         Ok(())
     }

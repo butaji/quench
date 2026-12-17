@@ -15,7 +15,11 @@ pub(super) fn native_work(
 }
 
 /// The work of a request whose inputs may come from the job record.
-fn recorded_work(c: &mut Context<'_>, record: RootId, request: RecordedRequest) -> Result<Work, RootedError> {
+fn recorded_work(
+    c: &mut Context<'_>,
+    record: RootId,
+    request: RecordedRequest,
+) -> Result<Work, RootedError> {
     match request {
         RecordedRequest::Pbkdf2(request) => pbkdf2_work(c, record, request),
         RecordedRequest::Hash(request) => hash_work(c, record, request),

@@ -74,7 +74,10 @@ pub(crate) enum ProcessFact {
 pub(crate) fn config_variable_facts() -> &'static [(&'static str, ProcessFact)] {
     &[
         ("v8_enable_i18n_support", ProcessFact::Number(1.0)),
-        ("node_module_version", ProcessFact::Number(NODE_MODULE_VERSION)),
+        (
+            "node_module_version",
+            ProcessFact::Number(NODE_MODULE_VERSION),
+        ),
         (
             "napi_build_version",
             ProcessFact::String(NODE_API_SUPPORTED_VERSION_MAX),
@@ -185,11 +188,13 @@ pub(crate) fn change_directory_cwd(cwd: &ProcessCwd, destination: &str) -> Resul
     let requested = lexical_cwd(&previous, destination_path);
     let metadata = std::fs::metadata(&requested)
         .map_err(|error| chdir_error(&previous, destination, error))?;
-    ensure(metadata.is_dir(), || chdir_error(
+    ensure(metadata.is_dir(), || {
+        chdir_error(
             &previous,
             destination,
             std::io::Error::from_raw_os_error(libc::ENOTDIR),
-        ))?;
+        )
+    })?;
     cwd.set_path(requested)
         .map_err(|error| chdir_error(&previous, destination, error))?;
     Ok(())
@@ -201,7 +206,10 @@ pub(crate) fn chdir_error(
     error: std::io::Error,
 ) -> ChdirError {
     let failure = crate::modules::fs_error_codes::IoFailure::from_io(&error);
-    let message = failure.message(&format!("chdir '{}' -> '{destination}'", previous.display()));
+    let message = failure.message(&format!(
+        "chdir '{}' -> '{destination}'",
+        previous.display()
+    ));
     ChdirError {
         code: failure.code,
         errno: failure.errno,
@@ -414,8 +422,8 @@ impl ProcessArgs {
 mod child_cwd;
 #[path = "process_state/process_control.rs"]
 mod process_control;
-pub(crate) use process_control::ProcessControl;
 use crate::modules::node_errors_shared_vm::ensure;
+pub(crate) use process_control::ProcessControl;
 
 /// Derive linkage from loaded images, without guessing from a library name or
 /// a build environment that may differ from the executable being run.
@@ -464,4 +472,3 @@ fn sample_performance_origins() -> Option<(f64, f64)> {
         .ok()?;
     Some((monotonic, wall.as_secs_f64() * MICROS_PER_SECOND))
 }
-

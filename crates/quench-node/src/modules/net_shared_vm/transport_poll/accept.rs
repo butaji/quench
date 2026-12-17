@@ -1,6 +1,7 @@
 //! Accepted TCP connections: a new socket goes to its listener's `net` server, or to the native
 //! listener's `onconnection` resource.
 use super::net_queue::{queue_net_method_completion, retained_root, NetDelivery};
+use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::net_shared_vm;
@@ -8,7 +9,6 @@ use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, Sha
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use crate::host::shared_vm::operation;
 
 /// Hands an accepted socket to its listener, reporting whether a callback was queued. A socket
 /// whose listener has neither a `net` server nor a native handle is closed.

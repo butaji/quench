@@ -1,16 +1,16 @@
 //! `internal/streams/destroy`: destruction and the error-or-destroy policy a stream's readable
 //! and writable halves share.
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error};
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
 use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, ABORTED};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "destroy/construct.rs"]
 mod construct;

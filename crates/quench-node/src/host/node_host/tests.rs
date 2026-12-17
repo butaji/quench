@@ -57,9 +57,7 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
             phase: NetServerPhase::Listening,
         },
     );
-    state
-        .child_processes
-        .insert(dummy_child_process(root));
+    state.child_processes.insert(dummy_child_process(root));
 }
 
 fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std::path::Path) {

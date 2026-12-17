@@ -15,10 +15,10 @@ use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
 use crate::modules::child_process_output_shared_vm::Output;
-use crate::modules::handle_state::RefState;
 use crate::modules::child_process_stdio_shared_vm::{
     self as stdio_shared, Configured, Specification,
 };
+use crate::modules::handle_state::RefState;
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::{Child, Command};

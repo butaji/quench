@@ -1,10 +1,10 @@
 //! The Socket's inactivity timeout: the timer it arms, its duration and `setTimeout`.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::is_nullish;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::js::is_nullish;
 
 pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     let timer = get(c, socket, TIMEOUT_TIMER)?;
@@ -13,7 +13,12 @@ pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result
         call_method(c, global, "clearTimeout", &[timer])?;
     }
     let null = c.null();
-    define_data(c, socket, &[(Key::Name(TIMEOUT_TIMER), null)], Attrs::HIDDEN)
+    define_data(
+        c,
+        socket,
+        &[(Key::Name(TIMEOUT_TIMER), null)],
+        Attrs::HIDDEN,
+    )
 }
 
 /// Restart the inactivity timer of a connected socket with a timeout.
@@ -25,11 +30,7 @@ pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootI
         .and_then(|value| value.as_number())
         .is_some_and(|ms| ms > 0.0);
     if active && !truthy(c, this, "destroyed")? && !truthy(c, this, "connecting")? {
-        let fire = c.host_function_named_with_data(
-            operation!("netSocketTimeoutFire"),
-            "",
-            this,
-        )?;
+        let fire = c.host_function_named_with_data(operation!("netSocketTimeoutFire"), "", this)?;
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[fire, timeout])?;
         invoke(c, "unrefTimeout", &[timer])?;

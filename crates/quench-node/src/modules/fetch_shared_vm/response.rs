@@ -1,11 +1,11 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
-use crate::modules::event_target_shared_vm::Attrs;
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
 use super::{private_slot, type_error, usv_or_byte_string, Slot};
-use crate::modules::host_members::{current, members, define_value};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::{current, define_value, members};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     self as web, custom_inspect, install, record, ClassMember,
@@ -289,10 +289,15 @@ fn apply_init(
     init: RootId,
     body: Option<(RootId, Option<String>)>,
 ) -> Result<(), RootedError> {
-    ensure(!(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
-            c,
-            "Response constructor: Expected init (\"Argument 2\") to be an object.",
-        ))?;
+    ensure(
+        !(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?),
+        || {
+            type_error(
+                c,
+                "Response constructor: Expected init (\"Argument 2\") to be an object.",
+            )
+        },
+    )?;
     let status = init_status(c, init)?;
     let status_text = init_status_text(c, init)?;
     let status_value = c.number(status);

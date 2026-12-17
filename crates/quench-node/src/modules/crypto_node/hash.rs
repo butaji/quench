@@ -1,6 +1,6 @@
 //! Shared digest provider lookup and LazyTransform support for native crypto.
 use crate::modules::crypto_digest::{Digest, DigestError};
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::modules::js::{node_state, Context, Outcome};
 use quench_runtime::RootId;
 use std::sync::Arc;
 

@@ -1,7 +1,7 @@
 //! `Buffer.prototype`'s numeric readers and writers (`readUInt16LE`, `writeDoubleBE`, the
 //! BigInt forms and the variable-width `UIntLE`-style pair): their table and their operations.
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// The width of an `Int32` accessor, the bound `checkInt` reports as a range.
 const INT32_BYTES: usize = std::mem::size_of::<u32>();
@@ -102,13 +102,25 @@ fn bounds_error(
     let number = validate_number(c, value, name.unwrap_or("offset"))?;
     let label = name.unwrap_or("offset");
     if number.floor() != number {
-        return Ok(out_of_range(c, label, "an integer", value, Decoration::Shown));
+        return Ok(out_of_range(
+            c,
+            label,
+            "an integer",
+            value,
+            Decoration::Shown,
+        ));
     }
     if last < 0 {
         return out_of_bounds(c, None);
     }
     let minimum = if name.is_some() { 1 } else { 0 };
-    Ok(out_of_range(c, label, &format!(">= {minimum} and <= {last}"), value, Decoration::Shown))
+    Ok(out_of_range(
+        c,
+        label,
+        &format!(">= {minimum} and <= {last}"),
+        value,
+        Decoration::Shown,
+    ))
 }
 
 /// The accessor's offset, checked as Node checks it: a number naming `width` bytes inside the

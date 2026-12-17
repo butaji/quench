@@ -5,10 +5,10 @@ mod init;
 
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{Slot, private_slot, required, type_error};
+use super::{private_slot, required, type_error, Slot};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
-use crate::modules::webstreams_shared_vm::{ClassMember, custom_inspect, install, literal, record};
+use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
 use quench_runtime::{RootId, RootedError};
 
 members!(
@@ -59,8 +59,8 @@ pub(crate) mod field {
     pub(crate) const KEEPALIVE: &str = "keepalive";
     pub(crate) const DUPLEX: &str = "duplex";
 }
-use field::*;
 use crate::modules::node_errors_shared_vm::ensure;
+use field::*;
 
 /// The getters' order on the prototype, which is also inspection's.
 /// The getters inspection prints: the first entries of `MEMBERS`, which precede its methods.
@@ -145,10 +145,15 @@ pub(crate) fn construct(
     input: RootId,
     init: RootId,
 ) -> Result<RootId, RootedError> {
-    ensure(!(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?), || type_error(
-            c,
-            "Request constructor: Expected init (\"Argument 2\") to be an object.",
-        ))?;
+    ensure(
+        !(!is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)?),
+        || {
+            type_error(
+                c,
+                "Request constructor: Expected init (\"Argument 2\") to be an object.",
+            )
+        },
+    )?;
     let input_state = private_slot::read(c, input, Slot::Request)?;
     let state = record(c, &[], &[])?;
     let (url, parent_signal) = init::seed(c, input, input_state, state)?;

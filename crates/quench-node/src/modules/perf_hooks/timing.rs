@@ -1,8 +1,8 @@
 //! `performance.nodeTiming` and the event loop utilization: the node timing entry, its
 //! milestones and `toJSON()`/inspection, and `eventLoopUtilization`.
 use super::*;
-use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{install_members, DataValue, Member};
 
 /// `process.hrtime()` in milliseconds, as `eventLoopUtilization` reads it.
 fn hrtime_ms(c: &mut Context<'_>) -> f64 {

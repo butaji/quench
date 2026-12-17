@@ -1,8 +1,8 @@
 //! `http2.connect(authority, options, listener)`: opens the socket for a client session, from the
 //! authority's protocol, host and port, and wraps it in the session.
 
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// The protocol, port and host a `connect` target names.
 struct Endpoint {
@@ -79,7 +79,9 @@ fn validate_max_origin_set_size(c: &mut Context<'_>, options: RootId) -> Result<
             c,
             "options.maxOriginSetSize",
             ">= 0",
-            max_origin_set_size, Decoration::Shown));
+            max_origin_set_size,
+            Decoration::Shown,
+        ));
     }
     Ok(())
 }

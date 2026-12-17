@@ -1,10 +1,10 @@
 //! The `Url` class (lib/url.js): made once per realm, with its prototype methods, and the
 //! constructor that writes an empty `Url` object.
-use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::js::memo;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use crate::modules::js::memo;
 
 /// The `Url` class, made once.
 const URL_CLASS: &str = "\0node/url/Url";
@@ -16,10 +16,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(
-        operation!("urlLegacyConstruct"),
-        "Url",
-    )?;
+    let class = c.host_constructor_named(operation!("urlLegacyConstruct"), "Url")?;
     let zero = c.number(0.0);
     define_value(c, class, "length", zero, Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
@@ -33,7 +30,11 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
         ("parse", operation!("urlLegacyParseMethod"), PARSE_LENGTH),
         ("format", operation!("urlLegacyFormatMethod"), 0.0),
         ("resolve", operation!("urlLegacyResolveMethod"), 1.0),
-        ("resolveObject", operation!("urlLegacyResolveObjectMethod"), 1.0),
+        (
+            "resolveObject",
+            operation!("urlLegacyResolveObjectMethod"),
+            1.0,
+        ),
         ("parseHost", operation!("urlLegacyParseHostMethod"), 0.0),
     ] {
         let function = c.host_function_named(operation_name, name)?;

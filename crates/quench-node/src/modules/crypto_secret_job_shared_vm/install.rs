@@ -1,8 +1,8 @@
 //! Installs the secret-job binding: its shared API object, its job classes and its constants.
-use crate::modules::host_members::{define_data, define_table, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::{define_data, define_table, define_value};
 
 /// The job-mode and WebCrypto cipher constants every build defines.
 const GENERIC_CONSTANTS: [(&str, u32); 5] = [

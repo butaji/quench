@@ -5,8 +5,8 @@ use super::*;
 use crate::modules::http2_shared_vm::faults::Fault;
 use crate::modules::http2_shared_vm::throw;
 use crate::modules::js::is_nullish;
-use crate::modules::util_shared_vm::validate_string;
 use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::util_shared_vm::validate_string;
 
 /// The response members that read headers and trailers, and the status message.
 pub(super) fn response_header_access(
@@ -23,9 +23,7 @@ pub(super) fn response_header_access(
             Ok(c.string_rooted(""))
         }
         HeaderAccess::SetStatusMessage => undefined_on_ok(warn_status_message(c), undefined),
-        HeaderAccess::SetTrailer => {
-            undefined_on_ok(set_trailer(c, this, at(0), at(1)), undefined)
-        }
+        HeaderAccess::SetTrailer => undefined_on_ok(set_trailer(c, this, at(0), at(1)), undefined),
         HeaderAccess::AddTrailers => undefined_on_ok(add_trailers(c, this, at(0)), undefined),
         HeaderAccess::GetHeader => get_header(c, this, at(0)),
         HeaderAccess::GetHeaderNames => header_names(c, this),
@@ -214,7 +212,9 @@ fn checked_name(
         return Ok(None);
     }
     if name.starts_with(':') {
-        ensure(headers::is_valid_pseudo_header(&name), || throw(c, Fault::InvalidPseudoheader, &[&name]))?;
+        ensure(headers::is_valid_pseudo_header(&name), || {
+            throw(c, Fault::InvalidPseudoheader, &[&name])
+        })?;
     } else {
         let root = c.string_rooted(&name);
         if !crate::modules::http_shared_vm::outgoing::is_token(c, root)? {

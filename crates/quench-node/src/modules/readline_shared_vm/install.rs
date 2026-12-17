@@ -1,11 +1,14 @@
 //! Installing the `Interface` class: its prototype members over the internal methods.
 
-use super::slot::Slot;
 use super::slot;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, FunctionName, Key, Member, MethodData, install_members, plain_method_keyed};
-use crate::modules::js::{Context, Outcome, memo};
-use crate::modules::stream_shared_vm::{Class, inherit};
+use super::slot::Slot;
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Accessor, AccessorName, Attrs, FunctionName, Key, Member,
+    MethodData,
+};
+use crate::modules::js::{memo, Context, Outcome};
+use crate::modules::stream_shared_vm::{inherit, Class};
 use quench_runtime::{RootId, RootedError};
 
 /// The internal methods: their slot, operation and arity, in Node's class order.
@@ -98,15 +101,35 @@ const PROMPT_METHODS: [Member; 3] = [
         marked_operation!("readlineGetPrompt"),
         MethodData::Plain,
     ),
-    Member::method("prompt", marked_operation!("readlinePrompt"), MethodData::Plain),
+    Member::method(
+        "prompt",
+        marked_operation!("readlinePrompt"),
+        MethodData::Plain,
+    ),
 ];
 
 /// The methods after the internal ones and before the late internal methods.
 const STREAM_METHODS: [Member; 6] = [
-    Member::method("close", marked_operation!("readlineClose"), MethodData::Plain),
-    Member::method("pause", marked_operation!("readlinePause"), MethodData::Plain),
-    Member::method("resume", marked_operation!("readlineResume"), MethodData::Plain),
-    Member::method("write", marked_operation!("readlineWrite"), MethodData::Plain),
+    Member::method(
+        "close",
+        marked_operation!("readlineClose"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "pause",
+        marked_operation!("readlinePause"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "resume",
+        marked_operation!("readlineResume"),
+        MethodData::Plain,
+    ),
+    Member::method(
+        "write",
+        marked_operation!("readlineWrite"),
+        MethodData::Plain,
+    ),
     Member::method(
         "clearLine",
         marked_operation!("readlineClearCurrentLine"),
@@ -165,10 +188,8 @@ fn build_base_interface(c: &mut Context<'_>) -> Outcome {
         "InterfaceConstructor",
     )?;
     inherit(c, constructor, emitter)?;
-    let class = c.host_constructor_named(
-        operation!("readlineInterfaceConstructor"),
-        "Interface",
-    )?;
+    let class =
+        c.host_constructor_named(operation!("readlineInterfaceConstructor"), "Interface")?;
     let prototype = inherit(c, class, constructor)?;
     install_interface_members(c, prototype)?;
     install_symbol_members(c, prototype)?;

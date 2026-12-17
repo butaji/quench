@@ -1,5 +1,5 @@
 //! Node's mutable public `STATUS_CODES` object.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 

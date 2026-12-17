@@ -46,7 +46,8 @@ fn highest_bound(c: &mut Context<'_>, value: RootId, lowest: i64) -> Result<i64,
             value,
             "options.highest",
             "is invalid",
-        ).unwrap_or_else(|error| error);
+        )
+        .unwrap_or_else(|error| error);
         return Err(as_range_error(c, error));
     }
     Ok(highest)

@@ -1,8 +1,8 @@
 //! Objects, arrays and property access.
 
-use super::abi::{PropertyDescriptor, node_api};
+use super::abi::{node_api, PropertyDescriptor};
 use super::values::value_type;
-use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
+use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, ValueType};
 use std::ffi::c_char;
@@ -284,9 +284,8 @@ node_api! {
             let array = c.array_rooted(&[]).napi(env, c)?;
             // V8 Array::New takes an int; negative lengths create an empty array.
             let length = (length as isize as i32).max(0);
-            let key = c.string_rooted("length");
             let length = c.number(f64::from(length));
-            c.set_property_rooted(array, key, length, array).napi(env, c)?;
+            c.set_named_property_rooted(array, "length", length).napi(env, c)?;
             out(result, env.handle(array))
         })
     }

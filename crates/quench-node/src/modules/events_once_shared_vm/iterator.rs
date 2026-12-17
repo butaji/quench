@@ -1,10 +1,14 @@
 //! `events.on`'s async iterator: a pull queue of event argument lists, fed by the event's
 //! listener, and the error, abort and close paths that end the iteration.
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error, ensure_built};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
-use crate::modules::pull_queue::{Flow, PullQueue, field as queue_field};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, plain_method_keyed, Attrs, FunctionName, Key, Member, Method, MethodData,
+};
+use crate::modules::node_errors_shared_vm::{
+    abort_error, ensure_built, AbortLayout, Cause, ABORTED,
+};
+use crate::modules::pull_queue::{field as queue_field, Flow, PullQueue};
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -49,13 +53,18 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     let options = arg(c, args, EMITTER_OPTIONS_ARG);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
-        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
+        let error = abort_error(
+            c,
+            ABORTED,
+            AbortLayout::NameCode,
+            Some(Cause::EnumerableReason(signal)),
+            None,
+        )?;
         return Err(c.throw(error));
     }
     let queue = on_queue(c, emitter, options)?;
     let iterator = iterator_object(c, queue.state)?;
-    let handler =
-        c.host_function_with_data(operation!("eventsOnEvent"), queue.state)?;
+    let handler = c.host_function_with_data(operation!("eventsOnEvent"), queue.state)?;
     queue.listen(c, name, handler)?;
     track_error_and_close(c, queue, emitter, name, options)?;
     if !is_nullish(c, signal) {
@@ -65,7 +74,11 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
 }
 
 /// The queue an `on` iteration keeps: its emitter, flags and water marks.
-fn on_queue(c: &mut Context<'_>, emitter: RootId, options: RootId) -> Result<PullQueue, RootedError> {
+fn on_queue(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    options: RootId,
+) -> Result<PullQueue, RootedError> {
     let high = water_mark(
         c,
         options,
@@ -125,8 +138,7 @@ fn track_error_and_close(
     options: RootId,
 ) -> Result<(), RootedError> {
     if !is_error_name(c, name)? && callable(c, emitter, "on")?.is_some() {
-        let error_handler =
-            c.host_function_with_data(operation!("eventsOnError"), queue.state)?;
+        let error_handler = c.host_function_with_data(operation!("eventsOnError"), queue.state)?;
         let event = string(c, ERROR_EVENT);
         queue.listen(c, event, error_handler)?;
     }
@@ -136,8 +148,7 @@ fn track_error_and_close(
         get(c, options, "close")?
     };
     if !is_nullish(c, close_events) && flag(c, close_events, "length")? {
-        let close =
-            c.host_function_with_data(operation!("eventsOnClose"), queue.state)?;
+        let close = c.host_function_with_data(operation!("eventsOnClose"), queue.state)?;
         for event in c.array_like_values_rooted(close_events)? {
             queue.listen(c, event, close)?;
         }
@@ -148,8 +159,7 @@ fn track_error_and_close(
 /// Ends the iteration when `signal` aborts; the abort listener's disposable and the signal are
 /// kept for `close` to remove.
 fn attach_abort(c: &mut Context<'_>, state: RootId, signal: RootId) -> Result<(), RootedError> {
-    let abort =
-        c.host_function_with_data(operation!("eventsOnAbort"), state)?;
+    let abort = c.host_function_with_data(operation!("eventsOnAbort"), state)?;
     let undefined = c.undefined();
     let disposable =
         crate::modules::events_shared_vm::add_abort_listener(c, undefined, &[signal, abort])?;
@@ -184,12 +194,17 @@ pub(crate) fn on_throw(
     let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
-    ensure_built(!(!c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?), || crate::modules::util_shared_vm::argument_type_error(
-            c,
-            error,
-            "EventEmitter.AsyncIterator",
-            "Error",
-        ))?;
+    ensure_built(
+        !(!c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)?),
+        || {
+            crate::modules::util_shared_vm::argument_type_error(
+                c,
+                error,
+                "EventEmitter.AsyncIterator",
+                "Error",
+            )
+        },
+    )?;
     state_queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }
@@ -222,7 +237,13 @@ pub(crate) fn on_abort(
 ) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let signal = get(c, state, field::SIGNAL)?;
-    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
+    let error = abort_error(
+        c,
+        ABORTED,
+        AbortLayout::NameCode,
+        Some(Cause::EnumerableReason(signal)),
+        None,
+    )?;
     state_queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }

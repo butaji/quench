@@ -100,7 +100,8 @@ pub(super) fn buffer_list(
                 buffer,
                 "buffer",
                 BUFFER_TYPES,
-            )})?;
+            )
+        })?;
         return Ok(Some(vec![buffer]));
     }
     let mut list = Vec::new();

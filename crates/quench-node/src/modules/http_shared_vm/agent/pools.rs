@@ -3,13 +3,13 @@
 
 use super::sockets::set_request_socket;
 use super::{Member, SCHEDULINGS};
-use crate::modules::http_shared_vm::{Class, Slot, class, function, get_slot, put_slot};
+use crate::modules::http_shared_vm::{class, function, get_slot, put_slot, Class, Slot};
 use crate::modules::js::{
-    Context, Outcome, call_method, first_args, get, is_nullish, is_string, is_undefined, put,
+    call_method, first_args, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::stream_shared_vm::{number, truthy_member};
 use quench_runtime::{RootId, RootedError};
-use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `family` values a `getName` origin spells out: IPv4 and IPv6.
 const IP_FAMILIES: [f64; 2] = [4.0, 6.0];
@@ -124,14 +124,15 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
     let host_name = c.string_rooted("host");
     let host_header = call_method(c, request, "getHeader", &[host_name])?;
     let name = if c.truthy_rooted(host_header)? {
-        ensure(is_string(c, host_header), || 
-                crate::modules::util_shared_vm::argument_type_error(
-                    c,
-                    host_header,
-                    "options.headers.host",
-                    "string",
-                ).unwrap_or_else(|error| error),
-            )?;
+        ensure(is_string(c, host_header), || {
+            crate::modules::util_shared_vm::argument_type_error(
+                c,
+                host_header,
+                "options.headers.host",
+                "string",
+            )
+            .unwrap_or_else(|error| error)
+        })?;
         let header = c.to_string(host_header)?;
         let name = match header.strip_prefix('[') {
             Some(rest) => match rest.find(']') {

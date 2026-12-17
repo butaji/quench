@@ -2,11 +2,13 @@
 //! `CloseEvent` and `ErrorEvent`. Each is an `Event` with read-only fields from its init
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, Attrs, Key, Member as TableMember,
+};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, memo, put};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
 
@@ -173,7 +175,12 @@ fn build(c: &mut Context<'_>) -> Outcome {
             crate::modules::host_members::constructor(c, interface.construct, interface.name)?;
         web::set_length(c, constructor, 1)?;
         let prototype = get(c, constructor, "prototype")?;
-        define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+        define_data(
+            c,
+            constructor,
+            &[(Key::Name("prototype"), prototype)],
+            Attrs::of(&[]),
+        )?;
         let interface_index = c.number(kind as usize as f64);
         define_field_getters(c, prototype, interface_index, interface)?;
         if kind == Event::Message {
@@ -182,7 +189,12 @@ fn build(c: &mut Context<'_>) -> Outcome {
         c.set_prototype_rooted(prototype, event_prototype)?;
         c.set_prototype_rooted(constructor, event)?;
         let name = c.string_rooted(interface.name);
-        define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
+        define_data(
+            c,
+            prototype,
+            &[(Key::Rooted(tag), name)],
+            Attrs::CONFIGURABLE,
+        )?;
         put(c, table, interface.name, constructor)?;
     }
     Ok(table)
@@ -197,7 +209,13 @@ pub(crate) fn class(c: &mut Context<'_>, event: Event) -> Outcome {
 /// Defines the `MessageEvent` global.
 pub(crate) fn define_globals(c: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let class = class(c, Event::Message)?;
-    define_value(c, global, Event::Message.interface().name, class, Attrs::HIDDEN)?;
+    define_value(
+        c,
+        global,
+        Event::Message.interface().name,
+        class,
+        Attrs::HIDDEN,
+    )?;
     Ok(())
 }
 
@@ -363,7 +381,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
             return Ok(state);
         }
     }
-        Err(illegal_invocation_coded(c))
+    Err(illegal_invocation_coded(c))
 }
 
 fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {

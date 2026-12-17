@@ -85,9 +85,7 @@ thread_local! {
         });
 }
 
-pub fn with_commonjs_resolver<R>(
-    use_resolver: impl FnOnce(&oxc_resolver::Resolver) -> R,
-) -> R {
+pub fn with_commonjs_resolver<R>(use_resolver: impl FnOnce(&oxc_resolver::Resolver) -> R) -> R {
     with_commonjs_resolver_for(true, use_resolver)
 }
 

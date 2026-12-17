@@ -1,20 +1,20 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::host_members::{define_constants, define_data};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
-use crate::host::NodeHost;
-use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{accessor, functions, get, node_state, Context, ENUMERABLE_CONFIGURABLE};
 use crate::handle_table::HandleTable;
+use crate::host::shared_vm::{marked_operation, operation};
+use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::handle_state::{Liveness, RefState};
+use crate::modules::host_members::{define_constants, define_data};
+use crate::modules::js::{accessor, functions, get, node_state, Context, ENUMERABLE_CONFIGURABLE};
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{os::unix::net::UnixListener, path::PathBuf};
-use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "pipe_binding/event_loop.rs"]
 mod event_loop;
@@ -80,13 +80,8 @@ crate::modules::js::memo_binding!(Context, "\0binding:pipe_wrap", build_binding)
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     super::stream_binding::binding(c)?;
     let b = c.object_rooted()?;
-    let ctor = c.host_constructor_named(
-        operation!("nativePipeConstruct"),
-        "Pipe",
-    )?;
-    crate::modules::js::memo(c, "\0native:PipeConstructor", |_| {
-        Ok(ctor)
-    })?;
+    let ctor = c.host_constructor_named(operation!("nativePipeConstruct"), "Pipe")?;
+    crate::modules::js::memo(c, "\0native:PipeConstructor", |_| Ok(ctor))?;
     let p = get(c, ctor, "prototype")?;
     let parent = super::tcp_binding::libuv_prototype(c)?;
     c.set_prototype_rooted(p, parent)?;

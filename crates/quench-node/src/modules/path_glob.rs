@@ -98,11 +98,9 @@ impl Glob {
             .iter()
             .map(|token| match token {
                 Token::Class { members, .. } => Members::new(members).map(Some),
-                Token::Literal(..)
-                | Token::Run
-                | Token::Segments
-                | Token::Any
-                | Token::One => Some(None),
+                Token::Literal(..) | Token::Run | Token::Segments | Token::Any | Token::One => {
+                    Some(None)
+                }
             })
             .collect::<Option<Vec<_>>>()?;
         let text: Vec<char> = text.chars().collect();

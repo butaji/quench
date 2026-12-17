@@ -52,15 +52,8 @@ fn sign_request(
     mode: u32,
     verify: bool,
     keys: [RootId; 5],
-    [
-        data_arg,
-        digest_arg,
-        salt_arg,
-        padding_arg,
-        encoding_arg,
-        context_arg,
-        signature_arg,
-    ]: [RootId; 7],
+    [data_arg, digest_arg, salt_arg, padding_arg, encoding_arg, context_arg, signature_arg]: [RootId;
+        7],
 ) -> Result<super::super::crypto_signature_request::Request, RootedError> {
     let key = sign_key(c, verify, keys)?;
     let (data, digest) = sign_input(c, mode, data_arg, digest_arg)?;
@@ -177,7 +170,10 @@ fn sign_context(
     if context.as_ref().is_some_and(|bytes| {
         bytes.len() > super::super::crypto_signature_request::MAX_CONTEXT_STRING_BYTES
     }) {
-        return Err(throw_out_of_range(c, "context string must be at most 255 bytes"));
+        return Err(throw_out_of_range(
+            c,
+            "context string must be at most 255 bytes",
+        ));
     }
     Ok(context.filter(|_| mode != SYNC))
 }

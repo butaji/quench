@@ -1,7 +1,7 @@
 //! The strict operations the data object carries: assignment and deletion that throw where the
 //! ordinary operations refuse.
 
-use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
+use crate::modules::js::{arg, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
 /// `(object, key, value) => { 'use strict'; object[key] = value; }`: an assignment that

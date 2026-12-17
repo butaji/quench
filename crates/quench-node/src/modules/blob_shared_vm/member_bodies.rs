@@ -98,7 +98,15 @@ fn blob_member(c: &mut Context<'_>, member: BlobMember, this: RootId, args: &[Ro
 /// A Blob's `size` or `type`.
 fn blob_field(c: &mut Context<'_>, this: RootId, member: BlobMember) -> Outcome {
     let state = this_blob(c, this)?;
-    get(c, state, if member == BlobMember::Size { LENGTH } else { TYPE })
+    get(
+        c,
+        state,
+        if member == BlobMember::Size {
+            LENGTH
+        } else {
+            TYPE
+        },
+    )
 }
 
 fn blob_array_buffer(c: &mut Context<'_>, this: RootId) -> Outcome {

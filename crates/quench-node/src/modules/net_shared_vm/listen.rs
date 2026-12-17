@@ -1,14 +1,14 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
 use super::*;
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{Attrs};
-use crate::modules::handle_state::RefState;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::handle_state::RefState;
+use crate::modules::host_members::define_value;
 
 mod bind;
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::node_errors_shared_vm::ErrorClass;
 use bind::bind_listener;
-use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn listen_with_reuse_port(
     transport: &mut Transport,
@@ -347,9 +347,11 @@ pub(crate) fn register_server(
     listener: u64,
 ) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let key = context.string_rooted("__quenchNetServerId");
     let value = context.number(listener as f64);
-    ensure(context.set_property_rooted(server, key, value, server)?, || RootedError::host("cannot tag net server"))?;
+    ensure(
+        context.set_named_property_rooted(server, "__quenchNetServerId", value)?,
+        || RootedError::host("cannot tag net server"),
+    )?;
     let retained = context.retain(server)?;
     shared.borrow_mut().net.servers.insert(
         listener,
@@ -430,9 +432,8 @@ pub(crate) fn listen_error(
 ) -> Result<RootId, RootedError> {
     let server = args[0];
     let error = args[1];
-    let key = context.string_rooted("listening");
     let no = context.boolean(false);
-    context.set_property_rooted(server, key, no, server)?;
+    context.set_named_property_rooted(server, "listening", no)?;
     let key = context.string_rooted("emit");
     let emit = context.get_property_rooted(server, key)?;
     let event = context.string_rooted("error");

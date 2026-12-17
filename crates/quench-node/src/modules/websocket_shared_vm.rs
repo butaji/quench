@@ -2,11 +2,11 @@
 //! upgrade, its frames, the close handshake and the `open`, `message`, `error` and `close`
 //! events.
 
-use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::host_members::{captured, current, members};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::keys::SLOT;
 use crate::modules::message_event_shared_vm::{self as events, Event};
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::webstreams_shared_vm::{self as web, literal, num, put_num};
 use quench_runtime::{RootId, RootedError};
 use std::mem::size_of;

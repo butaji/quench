@@ -1,10 +1,10 @@
 //! The primary side (Node's `internal/cluster/primary`): `fork`, the workers map, worker
 //! lifecycle events, and the servers it listens on for its workers.
 use super::{
-    assign, function, next_tick, number_option, process, route, send, text, with_state, Pending, worker_id,
-    ListenState, SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
+    assign, function, next_tick, number_option, process, route, send, text, with_state, worker_id,
+    ListenState, Pending, SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
 };
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::js::{call_method, emit, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -266,8 +266,7 @@ fn register_worker(
     let retained = c.retain(worker)?;
     with_state(c, |state| state.workers.insert(id, retained));
     let workers = get(c, cluster, "workers")?;
-    let key = c.string_rooted(&id.to_string());
-    c.set_property_rooted(workers, key, worker, workers)?;
+    c.set_named_property_rooted(workers, &id.to_string(), worker)?;
     let emit = get(c, cluster, "emit")?;
     let event = c.string_rooted("fork");
     next_tick(c, emit, cluster, &[event, worker])?;

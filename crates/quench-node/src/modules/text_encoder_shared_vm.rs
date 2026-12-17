@@ -1,14 +1,14 @@
 //! WHATWG TextEncoder over the runtime's UTF-16 strings and byte views.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown,
-    install_members,
-};
-use crate::modules::js::Context;
-use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData,
+    WellKnown,
+};
+use crate::modules::host_members::define_data;
+use crate::modules::js::Context;
 use crate::modules::node_errors_shared_vm::ensure_built;
+use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// The constructor and its methods carry the same unforgeable instance key.
 pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -77,7 +77,12 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let constructor = constructor(c)?;
     let global = c.global_root()?;
-    define_data(c, global, &[(Key::Name("TextEncoder"), constructor)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        global,
+        &[(Key::Name("TextEncoder"), constructor)],
+        Attrs::HIDDEN,
+    )?;
     Ok(c.undefined())
 }
 
@@ -170,12 +175,10 @@ pub(crate) fn encode_into(
         return Err(error);
     }
     let destination = args.get(1).copied().unwrap_or(undefined);
-    ensure_built(c.has_builtin_brand_rooted(destination, BuiltinBrand::Uint8Array)?, || super::util_shared_vm::argument_type_error(
-            c,
-            destination,
-            "dest",
-            "Uint8Array",
-        ))?;
+    ensure_built(
+        c.has_builtin_brand_rooted(destination, BuiltinBrand::Uint8Array)?,
+        || super::util_shared_vm::argument_type_error(c, destination, "dest", "Uint8Array"),
+    )?;
     // Node validates both arguments before looking up the private method on this.
     validate(c, this, false)?;
     let units = c.to_string_code_units(source)?;

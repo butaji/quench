@@ -2,7 +2,7 @@
 //! index its function data leads with; the data's other entries are a closure's captures.
 
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+    install_members, Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData,
 };
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
@@ -226,7 +226,12 @@ pub(crate) fn define_constants<N: Copy + Into<f64>>(
 ) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
     define_table(c, constants, rows, Attrs::ENUMERABLE)?;
-    define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        binding,
+        &[(Key::Name("constants"), constants)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// Creates the host constructor `name` running `operation`, chains its prototype to the one `parent`

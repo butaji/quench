@@ -1,9 +1,9 @@
 //! Building the host objects the classes are made of: methods, `Proxy` handlers, bound
 //! functions, `util.inspect` hooks and the object copies Node's `ObjectAssign` and spread make.
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 
 /// Methods as a `class` body defines them: writable, configurable and not enumerable.
 pub(super) fn class_methods<M: crate::modules::host_members::Members>(

@@ -1,8 +1,8 @@
 //! `URLSearchParams` state and methods: the name/value list, its parsing and serialization,
 //! and the list-editing methods (`append`, `set`, `sort`, ...).
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure, ensure_built};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::node_errors_shared_vm::{ensure, ensure_built, throw_coded, ErrorClass};
 use quench_runtime::RootedIterator;
 
 /// `application/x-www-form-urlencoded` parsing.

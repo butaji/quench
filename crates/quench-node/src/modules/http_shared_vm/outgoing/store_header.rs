@@ -6,7 +6,7 @@ use super::write::send;
 use super::*;
 use crate::modules::http_protocol::utc_date;
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
+use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
 
 /// A flat header list holds `name, value` pairs.
 const HEADER_PAIR_LEN: usize = 2;
@@ -189,14 +189,13 @@ fn store_header_array(
         return Ok(());
     }
     if items.len() % HEADER_PAIR_LEN != 0 {
-        return Err(
-            crate::modules::util_shared_vm::argument_value_error(
-                c,
-                headers,
-                "headers",
-                "is invalid",
-            ).unwrap_or_else(|error| error),
-        );
+        return Err(crate::modules::util_shared_vm::argument_value_error(
+            c,
+            headers,
+            "headers",
+            "is invalid",
+        )
+        .unwrap_or_else(|error| error));
     }
     for pair in items.chunks(HEADER_PAIR_LEN) {
         process_header(c, this, state, pair[0], pair[1], true)?;
@@ -331,12 +330,17 @@ fn finish_head(
     this: RootId,
     state: &mut HeaderState,
 ) -> Result<(), RootedError> {
-    ensure(!(!truthy_member(c, this, "chunkedEncoding")? && state.trailer), || throw_coded(
-            c,
-            ErrorClass::Error,
-            crate::modules::codes::HTTP_TRAILER_INVALID,
-            "Trailers are invalid with this transfer encoding",
-        ))?;
+    ensure(
+        !(!truthy_member(c, this, "chunkedEncoding")? && state.trailer),
+        || {
+            throw_coded(
+                c,
+                ErrorClass::Error,
+                crate::modules::codes::HTTP_TRAILER_INVALID,
+                "Trailers are invalid with this transfer encoding",
+            )
+        },
+    )?;
     state.header.push_str(CRLF);
     let header = c.string_rooted(&state.header);
     put(c, this, "_header", header)?;

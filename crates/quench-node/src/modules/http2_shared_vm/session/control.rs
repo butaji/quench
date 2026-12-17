@@ -4,7 +4,7 @@
 use super::delivery::drive_object;
 use super::*;
 use crate::modules::node_errors_shared_vm::ensure_built;
-use crate::modules::util_shared_vm::{Decoration, out_of_range};
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// `session.ping([payload, ]callback)`.
 pub(super) fn ping(
@@ -170,14 +170,17 @@ pub(super) fn goaway(
 
 /// `opaqueData`, when given, is a buffer view.
 fn check_goaway_data(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    ensure_built(!(!is_undefined(c, data) && c.view_bytes_rooted(data).is_none()),
+    ensure_built(
+        !(!is_undefined(c, data) && c.view_bytes_rooted(data).is_none()),
         || {
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 data,
                 "opaqueData",
                 &types_expectation("Buffer,TypedArray,DataView"),
-            )},)?;
+            )
+        },
+    )?;
     Ok(())
 }
 

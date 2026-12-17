@@ -1,21 +1,21 @@
 //! Node's coded error prototypes and shared private brand.
 
-pub(crate) mod codes;
 mod abort;
+pub(crate) mod codes;
 mod plain;
 mod snapshot;
 
-pub(crate) use abort::{ABORTED, AbortLayout, Cause, abort_error};
+pub(crate) use abort::{abort_error, AbortLayout, Cause, ABORTED};
 pub(crate) use plain::{
     plain_coded, plain_text_coded, throw_out_of_range, throw_plain_coded, throw_plain_text_coded,
 };
 
-use crate::modules::host_members::{define_data, define_table, define_value};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
-};
 use crate::modules::event_target_shared_vm::Attr;
+use crate::modules::event_target_shared_vm::{
+    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
+};
+use crate::modules::host_members::{define_data, define_table, define_value};
 use crate::modules::js::{get, is_undefined, node_state};
 use codes::Code;
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -32,7 +32,11 @@ pub(crate) enum ErrorClass {
     SyntaxError,
 }
 impl ErrorClass {
-    pub(crate) fn create(self, context: &mut NativeContext<'_>, message: &str) -> Result<RootId, RootedError> {
+    pub(crate) fn create(
+        self,
+        context: &mut NativeContext<'_>,
+        message: &str,
+    ) -> Result<RootId, RootedError> {
         match self {
             Self::Error => context.error_rooted(message),
             Self::TypeError => context.type_error_rooted(message),
@@ -224,7 +228,11 @@ pub(crate) fn build_coded(
 /// Builds the error `make_error` returns unless `ok`: a guard that returns an error, with the
 /// error built only on the failing branch.
 pub(crate) fn ensure<E>(ok: bool, make_error: impl FnOnce() -> E) -> Result<(), E> {
-    if ok { Ok(()) } else { Err(make_error()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(make_error())
+    }
 }
 
 /// `ensure` for an error whose building can itself fail: a failed build is the error returned.
@@ -232,7 +240,11 @@ pub(crate) fn ensure_built<E>(
     ok: bool,
     make_error: impl FnOnce() -> Result<E, E>,
 ) -> Result<(), E> {
-    if ok { Ok(()) } else { Err(make_error().unwrap_or_else(|failure| failure)) }
+    if ok {
+        Ok(())
+    } else {
+        Err(make_error().unwrap_or_else(|failure| failure))
+    }
 }
 
 /// A thrown Node error of `class` carrying `code`.
@@ -435,7 +447,12 @@ pub(crate) fn throw_with_code(
     code: &str,
 ) -> RootedError {
     let code = context.string_rooted(code);
-    match define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE) {
+    match define_data(
+        context,
+        error,
+        &[(Key::Name("code"), code)],
+        Attrs::ENUMERABLE,
+    ) {
         Ok(()) => context.throw(error),
         Err(failure) => failure,
     }

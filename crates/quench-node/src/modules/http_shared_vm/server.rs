@@ -44,11 +44,11 @@ use super::outgoing::{self, has_token};
 use super::parser::{HeadOutcome, Kind};
 use super::parsing::{self, Executed, HEADER_LINES_PER_PAIR};
 use super::{
-    Class, MAX_SAFE_INTEGER, Module, Slot, captured, class, connection_reset, constructor, current,
-    format, function, get_slot, methods, put_slot,
+    captured, class, connection_reset, constructor, current, format, function, get_slot, methods,
+    put_slot, Class, Module, Slot, MAX_SAFE_INTEGER,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, put_number, remove_listener,

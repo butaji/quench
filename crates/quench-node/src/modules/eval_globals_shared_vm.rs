@@ -1,12 +1,12 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
 };
 use crate::modules::host_members::define_data;
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
-use crate::host::shared_vm::operation;
 
 pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
@@ -48,7 +48,10 @@ fn install_lazy_builtin(
     define_data(
         c,
         data,
-        &[(Key::Name("binding"), binding), (Key::Name("module"), dummy)],
+        &[
+            (Key::Name("binding"), binding),
+            (Key::Name("module"), dummy),
+        ],
         Attrs::ENUMERABLE,
     )?;
     let lazy = Member::Accessor(Accessor {
@@ -62,13 +65,7 @@ fn install_lazy_builtin(
             set: "setReal",
         },
     });
-    install_members(
-        c,
-        global,
-        &[lazy],
-        Attrs::CONFIGURABLE,
-        &[data, binding],
-    )?;
+    install_members(c, global, &[lazy], Attrs::CONFIGURABLE, &[data, binding])?;
     record_setter(c, global, key, binding)
 }
 
@@ -94,12 +91,22 @@ fn builtin_binding(
 }
 
 /// Keeps the global's setter for the key on the binding, for `load` to reinstall.
-fn record_setter(c: &mut Context<'_>, global: RootId, key: RootId, binding: RootId) -> Result<(), RootedError> {
+fn record_setter(
+    c: &mut Context<'_>,
+    global: RootId,
+    key: RootId,
+    binding: RootId,
+) -> Result<(), RootedError> {
     let setter = c
         .own_property_fields_rooted(global, key)?
         .and_then(|fields| fields.set)
         .ok_or_else(|| RootedError::host("a lazy builtin has no setter"))?;
-    define_data(c, binding, &[(Key::Name("setter"), setter)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        binding,
+        &[(Key::Name("setter"), setter)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
@@ -109,11 +116,8 @@ pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let key = get(c, binding, "key")?;
     let require = get(c, module, "require")?;
     let value = c.call_rooted(require, module, &[key])?;
-    let getter = c.host_function_named_with_data(
-        operation!("nodeEvalBuiltinCachedGet"),
-        "get",
-        value,
-    )?;
+    let getter =
+        c.host_function_named_with_data(operation!("nodeEvalBuiltinCachedGet"), "get", value)?;
     let setter = get(c, binding, "setter")?;
     let target = get(c, binding, "target")?;
     // Node returns the loaded value even if user code made the property
@@ -215,10 +219,7 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
         get(c, console, "log")
     })?;
     let data = c.array_rooted(&[log, result])?;
-    let listener = c.host_function_with_data(
-        operation!("nodePrintEvalResult"),
-        data,
-    )?;
+    let listener = c.host_function_with_data(operation!("nodePrintEvalResult"), data)?;
     let process = node_state(c)
         .borrow()
         .process

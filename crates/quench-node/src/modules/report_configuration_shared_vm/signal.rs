@@ -5,7 +5,7 @@ use super::api::write;
 use super::header::Trigger;
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::js::{Context, arg, memo};
+use crate::modules::js::{arg, memo, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The `builtin_cache` key of the report signal's listener.

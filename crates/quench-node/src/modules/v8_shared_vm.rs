@@ -2,9 +2,9 @@
 //! src/node_serdes.cc). Heap statistics report Quench's heap: one space, sized by the
 //! runtime's heap accounting, under Node's default heap limit. A heap snapshot is V8's
 //! format holding only its root; the GC profiler and coverage report nothing collected.
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::js::{arg, call_method, get, methods, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "v8_shared_vm/heap.rs"]
 mod heap;
@@ -48,7 +48,6 @@ fn put_number(
     let value = c.number(value);
     put(c, object, name, value)
 }
-
 
 /// `emitExperimentalWarning(feature)`: once per environment, which marks the feature in
 /// its builtin cache.
@@ -174,13 +173,31 @@ fn export_function(
 /// The heap and cache exports, which are functions of this module.
 fn export_heap_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
-        ("cachedDataVersionTag", marked_operation!("v8CachedDataVersionTag")),
+        (
+            "cachedDataVersionTag",
+            marked_operation!("v8CachedDataVersionTag"),
+        ),
         ("getHeapSnapshot", marked_operation!("v8GetHeapSnapshot")),
-        ("getHeapStatistics", marked_operation!("v8GetHeapStatistics")),
-        ("getHeapSpaceStatistics", marked_operation!("v8GetHeapSpaceStatistics")),
-        ("getHeapCodeStatistics", marked_operation!("v8GetHeapCodeStatistics")),
-        ("getCppHeapStatistics", marked_operation!("v8GetCppHeapStatistics")),
-        ("setFlagsFromString", marked_operation!("v8SetFlagsFromString")),
+        (
+            "getHeapStatistics",
+            marked_operation!("v8GetHeapStatistics"),
+        ),
+        (
+            "getHeapSpaceStatistics",
+            marked_operation!("v8GetHeapSpaceStatistics"),
+        ),
+        (
+            "getHeapCodeStatistics",
+            marked_operation!("v8GetHeapCodeStatistics"),
+        ),
+        (
+            "getCppHeapStatistics",
+            marked_operation!("v8GetCppHeapStatistics"),
+        ),
+        (
+            "setFlagsFromString",
+            marked_operation!("v8SetFlagsFromString"),
+        ),
     ] {
         export_function(c, module, name, operation)?;
     }
@@ -194,7 +211,10 @@ fn export_serialization_functions(c: &mut Context<'_>, module: RootId) -> Result
         ("takeCoverage", marked_operation!("v8Coverage")),
         ("stopCoverage", marked_operation!("v8Coverage")),
         ("serialize", marked_operation!("v8Serialize")),
-        ("writeHeapSnapshot", marked_operation!("v8WriteHeapSnapshot")),
+        (
+            "writeHeapSnapshot",
+            marked_operation!("v8WriteHeapSnapshot"),
+        ),
     ] {
         export_function(c, module, name, operation)?;
     }
@@ -206,10 +226,22 @@ fn export_startup_snapshot(c: &mut Context<'_>, module: RootId) -> Result<(), Ro
     let snapshot = object_with_methods(
         c,
         &[
-            ("addDeserializeCallback", marked_operation!("v8NotBuildingSnapshot")),
-            ("addSerializeCallback", marked_operation!("v8NotBuildingSnapshot")),
-            ("setDeserializeMainFunction", marked_operation!("v8NotBuildingSnapshot")),
-            ("isBuildingSnapshot", marked_operation!("v8IsBuildingSnapshot")),
+            (
+                "addDeserializeCallback",
+                marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "addSerializeCallback",
+                marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "setDeserializeMainFunction",
+                marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "isBuildingSnapshot",
+                marked_operation!("v8IsBuildingSnapshot"),
+            ),
         ],
     )?;
     put(c, module, "startupSnapshot", snapshot)
@@ -217,19 +249,13 @@ fn export_startup_snapshot(c: &mut Context<'_>, module: RootId) -> Result<(), Ro
 
 /// `GCProfiler`, whose prototype holds `start` and `stop`.
 fn export_gc_profiler(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    let profiler = c.host_constructor_named(
-        operation!("v8GcProfiler"),
-        "GCProfiler",
-    )?;
+    let profiler = c.host_constructor_named(operation!("v8GcProfiler"), "GCProfiler")?;
     let prototype = get(c, profiler, "prototype")?;
     let start = operation!("v8GcProfilerStart");
     methods(
         c,
         prototype,
-        &[
-            ("start", start),
-            ("stop", operation!("v8GcProfilerStop")),
-        ],
+        &[("start", start), ("stop", operation!("v8GcProfilerStop"))],
     )?;
     put(c, module, "GCProfiler", profiler)
 }
@@ -240,8 +266,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         object_with_methods(
             c,
             &[
-                ("cachedDataVersionTag", marked_operation!("v8CachedDataVersionTag")),
-                ("setFlagsFromString", marked_operation!("v8SetFlagsFromString")),
+                (
+                    "cachedDataVersionTag",
+                    marked_operation!("v8CachedDataVersionTag"),
+                ),
+                (
+                    "setFlagsFromString",
+                    marked_operation!("v8SetFlagsFromString"),
+                ),
                 (
                     "setHeapSnapshotNearHeapLimit",
                     marked_operation!("v8SetHeapSnapshotNearHeapLimit"),
@@ -261,8 +293,14 @@ pub(crate) fn heap_utils_binding(c: &mut Context<'_>) -> Result<RootId, RootedEr
         object_with_methods(
             c,
             &[
-                ("triggerHeapSnapshot", marked_operation!("v8WriteHeapSnapshot")),
-                ("createHeapSnapshotStream", marked_operation!("v8GetHeapSnapshot")),
+                (
+                    "triggerHeapSnapshot",
+                    marked_operation!("v8WriteHeapSnapshot"),
+                ),
+                (
+                    "createHeapSnapshotStream",
+                    marked_operation!("v8GetHeapSnapshot"),
+                ),
             ],
         )
     })
@@ -271,13 +309,7 @@ pub(crate) fn heap_utils_binding(c: &mut Context<'_>) -> Result<RootId, RootedEr
 /// `internalBinding('internal_only_v8')`.
 pub(crate) fn internal_only_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:internal_only_v8", |c| {
-        object_with_methods(
-            c,
-            &[(
-                "queryObjects",
-                marked_operation!("v8QueryObjects"),
-            )],
-        )
+        object_with_methods(c, &[("queryObjects", marked_operation!("v8QueryObjects"))])
     })
 }
 

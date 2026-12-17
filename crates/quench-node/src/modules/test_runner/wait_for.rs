@@ -1,11 +1,11 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
-use crate::modules::host_members::{define_data, define_value};
 use super::function;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 const DEFAULT_INTERVAL_MS: f64 = 50.0;
 const DEFAULT_TIMEOUT_MS: f64 = 1_000.0;
@@ -82,12 +82,7 @@ pub(crate) fn wait_for(
 
 /// Starts the `timeout` timer that rejects the wait once it elapses.
 fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<(), RootedError> {
-    let expire = function(
-        c,
-        operation!("nodeTestWaitTimeout"),
-        "",
-        state,
-    )?;
+    let expire = function(c, operation!("nodeTestWaitTimeout"), "", state)?;
     let timer = timer(c, "setTimeout", expire, timeout)?;
     define_data(c, state, &[(Key::Name("timer"), timer)], Attrs::ENUMERABLE)
 }
@@ -95,18 +90,8 @@ fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<()
 fn poll(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let condition = get(c, state, "condition")?;
     let undefined = c.undefined();
-    let fulfilled = function(
-        c,
-        operation!("nodeTestWaitFulfilled"),
-        "",
-        state,
-    )?;
-    let rejected = function(
-        c,
-        operation!("nodeTestWaitRejected"),
-        "",
-        state,
-    )?;
+    let fulfilled = function(c, operation!("nodeTestWaitFulfilled"), "", state)?;
+    let rejected = function(c, operation!("nodeTestWaitRejected"), "", state)?;
     match c.call_rooted(condition, undefined, &[]) {
         Ok(result) => {
             let then = if c.is_object_rooted(result)? {
@@ -173,14 +158,14 @@ pub(crate) fn rejected(
         let cause = args.first().copied().unwrap_or_else(|| c.undefined());
         define_data(c, state, &[(Key::Name("cause"), cause)], Attrs::ENUMERABLE)?;
         let interval = get(c, state, "interval")?;
-        let again = function(
-            c,
-            operation!("nodeTestWaitPoll"),
-            "",
-            state,
-        )?;
+        let again = function(c, operation!("nodeTestWaitPoll"), "", state)?;
         let poller = timer(c, "setTimeout", again, interval)?;
-        define_data(c, state, &[(Key::Name("poller"), poller)], Attrs::ENUMERABLE)?;
+        define_data(
+            c,
+            state,
+            &[(Key::Name("poller"), poller)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(c.undefined())
 }
@@ -204,7 +189,12 @@ pub(crate) fn timed_out(
         crate::modules::codes::TEST_FAILURE,
     )?;
     let failure = c.string_rooted(TIMEOUT_FAILURE);
-    define_data(c, error, &[(Key::Name("failureType"), failure)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        error,
+        &[(Key::Name("failureType"), failure)],
+        Attrs::ENUMERABLE,
+    )?;
     let key = c.string_rooted("cause");
     let cause = get(c, state, "cause")?;
     if c.has_property_rooted(state, key)? {

@@ -1,7 +1,7 @@
 //! Working directory of a child: its validation as a path, and the launch boundary that
 //! resolves it against the logical process directory.
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 /// Resolve the OS launch boundary against the logical process directory after
 /// guest argument/environment hooks finish. Keep kernel symlink resolution.

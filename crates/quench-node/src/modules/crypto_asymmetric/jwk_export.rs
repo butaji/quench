@@ -1,6 +1,6 @@
 use super::super::crypto_provider_facts::{self, KeyFamily};
 use super::ffi::{
-    RSA_get_multi_prime_extra_count, RSA_get0_multi_prime_crt_params, RSA_get0_multi_prime_factors,
+    RSA_get0_multi_prime_crt_params, RSA_get0_multi_prime_factors, RSA_get_multi_prime_extra_count,
 };
 use super::pqc::octet_param;
 use super::{Jwk, KeyError, KeyKind, OwnedKey};

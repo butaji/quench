@@ -1,13 +1,13 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
+    install_members, Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member,
 };
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 /// A root `fs` keeps for the VM's lifetime.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -105,7 +105,14 @@ pub(crate) fn accessor(
     getter: RootId,
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
-    define_accessor(c, target, name, getter, setter, Attrs::of(&[Attr::Enumerable, Attr::Configurable]))
+    define_accessor(
+        c,
+        target,
+        name,
+        getter,
+        setter,
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+    )
 }
 
 /// A non-enumerable, configurable accessor `{ get, set }`; a missing setter is `undefined`.
@@ -148,12 +155,8 @@ fn stats_classes(
     c: &mut Context<'_>,
     values: &mut [Option<(RootId, RootId)>; Root::COUNT],
 ) -> Result<(), RootedError> {
-    let (base, base_prototype) = constructor(
-        c,
-        marked_operation!("fsStatsBase"),
-        "StatsBase",
-        None,
-    )?;
+    let (base, base_prototype) =
+        constructor(c, marked_operation!("fsStatsBase"), "StatsBase", None)?;
     type_predicates(c, base_prototype)?;
     let stats = stat_class(
         c,
@@ -187,11 +190,7 @@ fn stats_classes(
 fn type_predicates(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, mode, _) in super::stats::TYPE_PREDICATES {
         let data = c.number(f64::from(mode));
-        let function = c.host_function_named_with_data(
-            operation!("fsStatsIsType"),
-            "",
-            data,
-        )?;
+        let function = c.host_function_named_with_data(operation!("fsStatsIsType"), "", data)?;
         put(c, prototype, name, function)?;
     }
     Ok(())
@@ -208,24 +207,12 @@ fn stat_class(
     let (class, prototype) = constructor(c, op, name, Some(base))?;
     for (index, field) in super::stats::TIME_FIELDS.into_iter().enumerate() {
         let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(
-            operation!("fsStatsTimeGet"),
-            "get",
-            data,
-        )?;
-        let setter = c.host_function_named_with_data(
-            operation!("fsStatsTimeSet"),
-            "set",
-            data,
-        )?;
+        let getter = c.host_function_named_with_data(operation!("fsStatsTimeGet"), "get", data)?;
+        let setter = c.host_function_named_with_data(operation!("fsStatsTimeSet"), "set", data)?;
         accessor(c, prototype, field, getter, Some(setter))?;
     }
     let data = c.boolean(bigint);
-    let check = c.host_function_named_with_data(
-        operation!("fsStatsCheckMode"),
-        "",
-        data,
-    )?;
+    let check = c.host_function_named_with_data(operation!("fsStatsCheckMode"), "", data)?;
     put(c, prototype, "_checkModeProperty", check)?;
     Ok((class, prototype))
 }
@@ -233,10 +220,7 @@ fn stat_class(
 /// The deprecated `fs.Stats`: a constructor whose prototype is `Stats`'s and that inherits
 /// from `Stats`.
 fn deprecated_stats(c: &mut Context<'_>, stats: (RootId, RootId)) -> Result<RootId, RootedError> {
-    let deprecated = c.host_constructor_named(
-        operation!("fsStatsDeprecated"),
-        "deprecated",
-    )?;
+    let deprecated = c.host_constructor_named(operation!("fsStatsDeprecated"), "deprecated")?;
     let key = c.string_rooted("prototype");
     let prototype = Member::Descriptor {
         key: Key::Rooted(key),

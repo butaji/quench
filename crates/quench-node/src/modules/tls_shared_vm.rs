@@ -1,9 +1,9 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
+    modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -63,7 +63,12 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     let binding = facade::binding(context)?;
     let constructor = crate::modules::js::get(context, binding, "SecureContext")?;
     let key = context.string_rooted("contextConstructor");
-    define_data(context, api, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        api,
+        &[(Key::Rooted(key), constructor)],
+        Attrs::ENUMERABLE,
+    )?;
     let defaults = default_versions(context);
     let module = surface::build(context, api, net, &defaults)?;
     for (name, field) in [
@@ -73,8 +78,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
         let class = crate::modules::js::get(context, module, name)?;
         define_value(context, api, field, class, Attrs::of(&[]))?;
     }
-    let key = context.string_rooted("module");
-    context.set_property_rooted(api, key, module, api)?;
+    context.set_named_property_rooted(api, "module", module)?;
     Ok(module)
 }
 

@@ -4,7 +4,7 @@ use crate::modules::js::{get, set};
 
 /// A promise settles one way or the other, so a callbackified call attaches two handlers.
 const SETTLEMENT_HANDLERS: usize = 2;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
+use crate::modules::node_errors_shared_vm::{plain_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

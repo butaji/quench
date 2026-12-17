@@ -1,10 +1,10 @@
 //! The primordials table and the inspect decorations: `inspect.custom`, `defaultOptions`,
 //! colors and styles.
 
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::modules::host_members::{define_data, define_value};
 
 /// The original values the formatter reads and the inspect tables, before the module.
 pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -46,17 +46,29 @@ fn define_symbols(c: &mut Context<'_>, primordials: RootId) -> Result<(), Rooted
         define_value(c, primordials, name, symbol, Attrs::ENUMERABLE)?;
     }
     let arguments = promisify_args_symbol(c)?;
-    define_data(c, primordials, &[(Key::Name("promisifyArgs"), arguments)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("promisifyArgs"), arguments)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// The `customPromisifyArgs` symbol, one per realm, made on its first need by `util` or `fs`.
 pub(crate) fn promisify_args_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(symbol) = crate::modules::js::node_state(c).borrow().intrinsics.promisify_args {
+    if let Some(symbol) = crate::modules::js::node_state(c)
+        .borrow()
+        .intrinsics
+        .promisify_args
+    {
         return Ok(symbol);
     }
     let symbol = c.symbol_rooted(Some("customPromisifyArgs"));
     let symbol = c.retain(symbol)?;
-    crate::modules::js::node_state(c).borrow_mut().intrinsics.promisify_args = Some(symbol);
+    crate::modules::js::node_state(c)
+        .borrow_mut()
+        .intrinsics
+        .promisify_args = Some(symbol);
     Ok(symbol)
 }
 
@@ -81,10 +93,21 @@ fn define_default_options(c: &mut Context<'_>, primordials: RootId) -> Result<()
             DefaultOption::Boolean(value) => c.boolean(value),
             DefaultOption::Number(value) => c.number(value),
         };
-        define_value(c, defaults, name, value, Attrs::of(&[Attr::Writable, Attr::Enumerable]))?;
+        define_value(
+            c,
+            defaults,
+            name,
+            value,
+            Attrs::of(&[Attr::Writable, Attr::Enumerable]),
+        )?;
     }
     c.prevent_extensions_rooted(defaults)?;
-    define_data(c, primordials, &[(Key::Name("defaultOptions"), defaults)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("defaultOptions"), defaults)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// `colors`: each color's `[open, close]` pair, then the aliases that read through to it.
@@ -99,7 +122,12 @@ fn define_colors(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
     for &(alias, target) in inspect::COLOR_ALIASES {
         define_color_alias(c, colors, alias, target)?;
     }
-    define_data(c, primordials, &[(Key::Name("colors"), colors)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("colors"), colors)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// One color alias: an accessor that reads and writes `this[target]`.
@@ -110,18 +138,8 @@ fn define_color_alias(
     target: &str,
 ) -> Result<(), RootedError> {
     let target = c.string_rooted(target);
-    let getter = function_with(
-        c,
-        operation!("utilColorAliasGet"),
-        "get",
-        target,
-    )?;
-    let setter = function_with(
-        c,
-        operation!("utilColorAliasSet"),
-        "set",
-        target,
-    )?;
+    let getter = function_with(c, operation!("utilColorAliasGet"), "get", target)?;
+    let setter = function_with(c, operation!("utilColorAliasSet"), "set", target)?;
     let key = c.string_rooted(alias);
     install_members(
         c,
@@ -144,21 +162,37 @@ fn define_styles(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
         let color = c.string_rooted(color);
         define_value(c, styles, name, color, Attrs::ENUMERABLE)?;
     }
-    define_data(c, primordials, &[(Key::Name("styles"), styles)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("styles"), styles)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// `codesWarned`, `debugImpls` and the formatter `inspect` function.
 fn define_inspect_state(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedError> {
     let warned = c.null_object_rooted()?;
-    define_data(c, primordials, &[(Key::Name("codesWarned"), warned)], Attrs::ENUMERABLE)?;
-    let debug = c.null_object_rooted()?;
-    define_data(c, primordials, &[(Key::Name("debugImpls"), debug)], Attrs::ENUMERABLE)?;
-    let inspect_function = function(
+    define_data(
         c,
-        operation!("utilInspect"),
-        "inspect",
+        primordials,
+        &[(Key::Name("codesWarned"), warned)],
+        Attrs::ENUMERABLE,
     )?;
-    define_data(c, primordials, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)
+    let debug = c.null_object_rooted()?;
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("debugImpls"), debug)],
+        Attrs::ENUMERABLE,
+    )?;
+    let inspect_function = function(c, operation!("utilInspect"), "inspect")?;
+    define_data(
+        c,
+        primordials,
+        &[(Key::Name("inspect"), inspect_function)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// `inspect.custom`, `inspect.defaultOptions`, `inspect.colors` and `inspect.styles`. Returns
@@ -169,7 +203,12 @@ pub(super) fn decorate_inspect(
 ) -> Result<RootId, RootedError> {
     let inspect_function = get(c, primordials, "inspect")?;
     let custom = get(c, primordials, "custom")?;
-    define_data(c, inspect_function, &[(Key::Name("custom"), custom)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        inspect_function,
+        &[(Key::Name("custom"), custom)],
+        Attrs::ENUMERABLE,
+    )?;
     define_defaults_accessor(c, inspect_function)?;
     for name in ["colors", "styles"] {
         let table = get(c, primordials, name)?;
@@ -184,16 +223,8 @@ fn define_defaults_accessor(
     c: &mut Context<'_>,
     inspect_function: RootId,
 ) -> Result<(), RootedError> {
-    let getter = function(
-        c,
-        operation!("utilInspectDefaultsGet"),
-        "get",
-    )?;
-    let setter = function(
-        c,
-        operation!("utilInspectDefaultsSet"),
-        "set",
-    )?;
+    let getter = function(c, operation!("utilInspectDefaultsGet"), "get")?;
+    let setter = function(c, operation!("utilInspectDefaultsSet"), "set")?;
     let key = c.string_rooted("defaultOptions");
     install_members(
         c,

@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{
-    ErrorClass, throw_plain_coded, throw_plain_text_coded, throw_with_code,
+    throw_plain_coded, throw_plain_text_coded, throw_with_code, ErrorClass,
 };
 
 /// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same

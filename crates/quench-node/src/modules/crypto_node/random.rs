@@ -5,13 +5,13 @@ mod primes;
 
 pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_prime_sync};
 
-use crate::modules::crypto_node::errors::OpenSslResult;
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
+use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, get, is_undefined,
+    arg, get, is_undefined, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// `kMaxPossibleLength`: the largest byte count a random operation fills.
@@ -22,7 +22,7 @@ const RANDOM_INT_BITS: u32 = 48;
 const RANDOM_INT_BYTES: usize = (RANDOM_INT_BITS / u8::BITS) as usize;
 /// The largest view `getRandomValues` fills.
 const RANDOM_VALUES_MAX_BYTES: usize = 65_536;
-use crate::modules::blob_shared_vm::{UUID_BYTES, uuid_v4_text};
+use crate::modules::blob_shared_vm::{uuid_v4_text, UUID_BYTES};
 use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn fill(bytes: &mut [u8]) -> Result<(), openssl::error::ErrorStack> {
@@ -71,7 +71,9 @@ fn offset_argument(
             c,
             "offset",
             &format!(">= 0 && <= {maximum}"),
-            bytes, Decoration::Shown));
+            bytes,
+            Decoration::Shown,
+        ));
     }
     Ok(bytes as usize)
 }
@@ -94,7 +96,9 @@ fn size_argument(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            bytes, Decoration::Shown));
+            bytes,
+            Decoration::Shown,
+        ));
     }
     if bytes + offset as f64 > length {
         let total = c.number(bytes + offset as f64);
@@ -102,7 +106,9 @@ fn size_argument(
             c,
             "size + offset",
             &format!("<= {length}"),
-            total, Decoration::Shown));
+            total,
+            Decoration::Shown,
+        ));
     }
     Ok(bytes as usize)
 }
@@ -138,12 +144,17 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 
 /// The element size and byte length of a fill target, or the `buf` type error.
 fn fill_target(c: &mut Context<'_>, buffer: RootId) -> Result<(usize, usize), RootedError> {
-    ensure(!(!super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)?), || errors::invalid_type(
-            c,
-            buffer,
-            "buf",
-            "an instance of ArrayBuffer or ArrayBufferView",
-        ))?;
+    ensure(
+        !(!super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)?),
+        || {
+            errors::invalid_type(
+                c,
+                buffer,
+                "buf",
+                "an instance of ArrayBuffer or ArrayBufferView",
+            )
+        },
+    )?;
     let element = if c.has_builtin_brand_rooted(buffer, BuiltinBrand::TypedArray)? {
         let size = get(c, buffer, "BYTES_PER_ELEMENT")?;
         c.to_number(size)? as usize
@@ -292,7 +303,9 @@ fn sample_span(
             c,
             name,
             &format!("<= {RANDOM_INT_MAX}"),
-            value, Decoration::Shown));
+            value,
+            Decoration::Shown,
+        ));
     }
     Ok((low, range))
 }
@@ -303,12 +316,10 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     if !is_undefined(c, options) {
         super::object_argument(c, options, "options")?;
         let cache = get(c, options, "disableEntropyCache")?;
-        ensure(!(!is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean)), || errors::invalid_type(
-                c,
-                cache,
-                "options.disableEntropyCache",
-                "of type boolean",
-            ))?;
+        ensure(
+            !(!is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean)),
+            || errors::invalid_type(c, cache, "options.disableEntropyCache", "of type boolean"),
+        )?;
     }
     let mut bytes = [0u8; UUID_BYTES];
     fill(&mut bytes).ossl(c)?;
@@ -334,11 +345,13 @@ pub(crate) fn random_values(c: &mut Context<'_>, array: RootId) -> Outcome {
     for brand in INTEGER_ARRAYS {
         integer = integer || c.has_builtin_brand_rooted(array, brand)?;
     }
-    ensure(integer, || errors::dom(
+    ensure(integer, || {
+        errors::dom(
             c,
             "The data argument must be an integer-type TypedArray",
             "TypeMismatchError",
-        ))?;
+        )
+    })?;
     let length = c.with_buffer_bytes_rooted(array, <[u8]>::len).unwrap_or(0);
     if length > RANDOM_VALUES_MAX_BYTES {
         return Err(errors::dom(

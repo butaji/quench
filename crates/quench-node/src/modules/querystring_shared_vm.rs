@@ -1,11 +1,11 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::js::{arg, Context};
-use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
-use quench_runtime::{RootId, RootedError, ValueType};
 use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use crate::modules::js::{arg, Context};
+use quench_runtime::units::{hex_value, HEXADECIMAL_RADIX};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
 const PLUS: u16 = b'+' as u16;
@@ -26,13 +26,43 @@ use quench_runtime::units::FIXED_EXPONENTIAL_FROM;
 
 /// The exports, in Node's order: (export, function name, operation, length).
 const EXPORTS: &[(&str, &str, crate::host::shared_vm::MarkedOperation, f64)] = &[
-    ("unescapeBuffer", "unescapeBuffer", marked_operation!("querystringUnescapeBuffer"), 2.0),
-    ("unescape", "qsUnescape", marked_operation!("querystringUnescape"), 2.0),
-    ("escape", "qsEscape", marked_operation!("querystringEscape"), 1.0),
-    ("stringify", "stringify", marked_operation!("querystringStringify"), 4.0),
-    ("encode", "stringify", marked_operation!("querystringStringify"), 4.0),
+    (
+        "unescapeBuffer",
+        "unescapeBuffer",
+        marked_operation!("querystringUnescapeBuffer"),
+        2.0,
+    ),
+    (
+        "unescape",
+        "qsUnescape",
+        marked_operation!("querystringUnescape"),
+        2.0,
+    ),
+    (
+        "escape",
+        "qsEscape",
+        marked_operation!("querystringEscape"),
+        1.0,
+    ),
+    (
+        "stringify",
+        "stringify",
+        marked_operation!("querystringStringify"),
+        4.0,
+    ),
+    (
+        "encode",
+        "stringify",
+        marked_operation!("querystringStringify"),
+        4.0,
+    ),
     ("parse", "parse", marked_operation!("querystringParse"), 4.0),
-    ("decode", "parse", marked_operation!("querystringParse"), 4.0),
+    (
+        "decode",
+        "parse",
+        marked_operation!("querystringParse"),
+        4.0,
+    ),
 ];
 
 /// `noEscape`: the characters `querystring.escape` keeps.
@@ -65,8 +95,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;
-        let key = c.string_rooted(slot);
-        c.set_property_rooted(data, key, function, data)?;
+        c.set_named_property_rooted(data, slot, function)?;
     }
     Ok(module)
 }

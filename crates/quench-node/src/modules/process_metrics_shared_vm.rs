@@ -1,19 +1,19 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, DataValue, Key, Member, Method, MethodData,
 };
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::marked_operation;
 
 #[path = "process_metrics_shared_vm/cpu_usage.rs"]
 mod cpu_usage;
 pub(crate) use cpu_usage::*;
 #[path = "process_metrics_shared_vm/execve_validation.rs"]
 mod execve_validation;
-pub(crate) use execve_validation::*;
 use crate::modules::node_errors_shared_vm::ensure;
+pub(crate) use execve_validation::*;
 
 crate::modules::js::memo_binding!(Context, "\0binding:process_methods", create_binding);
 fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -125,7 +125,9 @@ fn write_values(c: &mut Context<'_>, target: RootId, values: &[f64]) -> Result<(
     for (index, value) in values.iter().enumerate() {
         let key = c.number(index as f64);
         let value = c.number(*value);
-        ensure(c.set_property_rooted(target, key, value, target)?, || RootedError::host("cannot fill process metrics result"))?;
+        ensure(c.set_property_rooted(target, key, value, target)?, || {
+            RootedError::host("cannot fill process metrics result")
+        })?;
     }
     Ok(())
 }

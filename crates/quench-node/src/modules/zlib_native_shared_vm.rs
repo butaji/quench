@@ -10,16 +10,16 @@ use crate::modules::host_members::define_data;
 pub(crate) use init::initialize;
 pub(crate) use transfer::{poll, write, write_sync};
 
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::zlib_constants::{Mode, ZlibMode};
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::weak_position;
+use crate::modules::js::{get, node_state, type_error, Context};
 use crate::modules::native_task_pool::Completion;
-use crate::modules::js::{Context, get, node_state, type_error};
+use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use crate::modules::node_errors_shared_vm::ensure;
 const CACHE: &str = "\0binding:zlib/native";
 #[derive(Default)]
 pub(crate) struct State {
@@ -84,7 +84,8 @@ fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, R
     let map = get(c, api, "handles")?;
     c.weak_map_get_rooted(map, handle)
 }
-crate::modules::js::memo_binding!(Context, CACHE, |c| c.with_startup_intrinsics(binding_objects::build));
+crate::modules::js::memo_binding!(Context, CACHE, |c| c
+    .with_startup_intrinsics(binding_objects::build));
 pub(crate) fn create(
     c: &mut Context<'_>,
     handle: RootId,
@@ -146,7 +147,9 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
 }
 fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), RootedError> {
     let data = payload(c, api, handle)?;
-    ensure(c.is_object_rooted(data)?, || type_error(c, "Invalid compression handle"))?;
+    ensure(c.is_object_rooted(data)?, || {
+        type_error(c, "Invalid compression handle")
+    })?;
     let Some(i) = find_index(c, handle)? else {
         return Ok(());
     };
@@ -158,8 +161,18 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     let entry = shared.borrow_mut().native.zlib.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
-    define_data(c, data, &[(Key::Name("state"), undefined)], Attrs::ENUMERABLE)?;
-    define_data(c, data, &[(Key::Name("callback"), undefined)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        data,
+        &[(Key::Name("state"), undefined)],
+        Attrs::ENUMERABLE,
+    )?;
+    define_data(
+        c,
+        data,
+        &[(Key::Name("callback"), undefined)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 pub(crate) fn close(

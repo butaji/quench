@@ -1,14 +1,17 @@
 //! The `blob:nodedata:` object URL registry: a `Map` from each URL id to its handle entry,
 //! kept in the binding's private data object.
 
-use super::{BLOB_SCHEME, ENTRY_ARGUMENTS, NODE_DATA, data};
+use super::{data, BLOB_SCHEME, ENTRY_ARGUMENTS, NODE_DATA};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{Context, arg, get};
+use crate::modules::js::{arg, get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// The `Map` of object URLs to their handles, with the map's own methods kept for the binding.
-pub(super) fn define_object_url_store(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
+pub(super) fn define_object_url_store(
+    c: &mut Context<'_>,
+    data: RootId,
+) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let map = get(c, global, "Map")?;
     let store = c.construct_rooted(map, map, &[])?;

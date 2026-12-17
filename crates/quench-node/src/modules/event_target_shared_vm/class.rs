@@ -1,7 +1,7 @@
 //! The class half of the DOM classes: members installed on prototypes, the `Event`,
 //! `CustomEvent` and `EventTarget` constructors (`install`), and the custom inspection they share.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::host_members;
 
 #[path = "class/events.rs"]
@@ -10,14 +10,14 @@ mod events;
 mod inspect;
 #[path = "class/model.rs"]
 mod model;
-use model::capture;
 pub(crate) use events::install;
-pub(in crate::modules) use inspect::{Shallow, custom_inspect};
-pub(crate) use model::{Attrs, Key, WellKnown};
+pub(in crate::modules) use inspect::{custom_inspect, Shallow};
+use model::capture;
 pub(in crate::modules) use model::{
-    Accessor, AccessorName, Attr, AttrUpdate, DataValue, DescriptorSlots, FunctionName, Member,
-    Method, MethodData, plain_method, plain_method_keyed,
+    plain_method, plain_method_keyed, Accessor, AccessorName, Attr, AttrUpdate, DataValue,
+    DescriptorSlots, FunctionName, Member, Method, MethodData,
 };
+pub(crate) use model::{Attrs, Key, WellKnown};
 
 /// The argument position of a custom inspection's `inspect` function.
 const INSPECT_FN_ARG: usize = 2;

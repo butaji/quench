@@ -156,8 +156,15 @@ fn image_status(
     run_image: Option<ImageRunner>,
 ) -> Option<ExitCode> {
     let run_image = run_image?;
-    let (true, false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
-        (cap.allows(quench_rows::Depth::Closed), interactive, input)
+    let (
+        true,
+        false,
+        SharedInput::File {
+            path,
+            exec_argv,
+            goal: EntryGoal::Node,
+        },
+    ) = (cap.allows(quench_rows::Depth::Closed), interactive, input)
     else {
         return None;
     };
@@ -192,6 +199,11 @@ fn run_selected(
     }
     #[cfg(not(feature = "native-execution"))]
     let _ = run_image;
-    execute_shared_with_teardown(input, argv, quench_runtime::jit_mode::install(cap), Teardown::ProcessExit)
-        .map(ImageExit::exit_code)
+    execute_shared_with_teardown(
+        input,
+        argv,
+        quench_runtime::jit_mode::install(cap),
+        Teardown::ProcessExit,
+    )
+    .map(ImageExit::exit_code)
 }

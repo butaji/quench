@@ -13,9 +13,9 @@ pub(crate) use file_path::{file_url_to_path, file_url_to_path_buffer};
 pub(crate) use http_options::url_to_http_options;
 pub(crate) use path_url::path_to_file_url;
 
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, get, memo};
+use crate::modules::js::{arg, get, memo, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
@@ -83,7 +83,12 @@ fn export(
     let length = c.number(length);
     define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
     let install_key = c.string_rooted(export);
-    define_data(c, object, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)
+    define_data(
+        c,
+        object,
+        &[(Key::Rooted(install_key), function)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
@@ -98,7 +103,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
     define_data(c, module, &[(Key::Name("URL"), url)], Attrs::ENUMERABLE)?;
-    define_data(c, module, &[(Key::Name("URLSearchParams"), params)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        module,
+        &[(Key::Name("URLSearchParams"), params)],
+        Attrs::ENUMERABLE,
+    )?;
     for &(name, operation, length) in CONVERSIONS {
         export(c, module, name, name, operation.id(), length)?;
     }
@@ -110,7 +120,12 @@ pub(crate) fn internal_module(c: &mut Context<'_>) -> Result<RootId, RootedError
     let module = c.object_rooted()?;
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
     define_data(c, module, &[(Key::Name("URL"), url)], Attrs::ENUMERABLE)?;
-    define_data(c, module, &[(Key::Name("URLSearchParams"), params)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        module,
+        &[(Key::Name("URLSearchParams"), params)],
+        Attrs::ENUMERABLE,
+    )?;
     for &(name, operation, length) in CONVERSIONS.iter().chain(INTERNALS) {
         export(c, module, name, name, operation.id(), length)?;
     }

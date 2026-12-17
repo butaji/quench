@@ -10,12 +10,12 @@ use crate::host::shared_vm::marked_operation;
 
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_inspect, define_tag, getter, illegal_constructor,
-    inspect_as, method, milestone_ms, plain_object, receiver_slot, slot, to_text,
-    type_error_arg, validate_function, validate_number,
+    inspect_as, method, milestone_ms, plain_object, receiver_slot, slot, to_text, type_error_arg,
+    validate_function, validate_number,
 };
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Member, Method, MethodData};
 use crate::modules::js::number_option;
-use crate::modules::event_target_shared_vm::{Attrs, Member, Method, MethodData, install_members};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::collections::HashMap;
@@ -263,16 +263,8 @@ const CACHE_VALIDATED: &str = "validated";
 
 /// `PerformanceObserver.prototype`'s methods, each enumerable.
 const OBSERVER_METHODS: [Member; 3] = [
-    method(
-        "observe",
-        marked_operation!("perfObserverObserve"),
-        0,
-    ),
-    method(
-        "disconnect",
-        marked_operation!("perfObserverDisconnect"),
-        0,
-    ),
+    method("observe", marked_operation!("perfObserverObserve"), 0),
+    method("disconnect", marked_operation!("perfObserverDisconnect"), 0),
     method(
         "takeRecords",
         marked_operation!("perfObserverTakeRecords"),
@@ -281,11 +273,7 @@ const OBSERVER_METHODS: [Member; 3] = [
 ];
 /// `PerformanceObserverEntryList.prototype`'s methods, each enumerable.
 const LIST_METHODS: [Member; 3] = [
-    method(
-        "getEntries",
-        marked_operation!("perfListGetEntries"),
-        0,
-    ),
+    method("getEntries", marked_operation!("perfListGetEntries"), 0),
     method(
         "getEntriesByType",
         marked_operation!("perfListGetEntriesByType"),

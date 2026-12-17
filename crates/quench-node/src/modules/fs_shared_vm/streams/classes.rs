@@ -2,14 +2,14 @@
 //! `Writable`, the prototype methods and accessors each installs, and the `autoClose`
 //! accessors both share.
 
-use crate::modules::host_members::define_value;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::construct::stream_class;
-use super::{Slot, invalid_type, slot};
-use crate::modules::js::{Context, Outcome, arg, get, put};
+use super::{invalid_type, slot, Slot};
+use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::js::{arg, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 fn method(
     c: &mut Context<'_>,
@@ -19,7 +19,11 @@ fn method(
     enumerable: bool,
 ) -> Result<RootId, RootedError> {
     let function = c.host_function_named(operation, "")?;
-    let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
+    let attrs = if enumerable {
+        Attrs::ENUMERABLE
+    } else {
+        Attrs::HIDDEN
+    };
     define_value(c, target, name, function, attrs)?;
     Ok(function)
 }
@@ -87,13 +91,7 @@ fn install_read_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
         operation!("fsStreamsReadConstruct"),
         true,
     )?;
-    method(
-        c,
-        prototype,
-        "_read",
-        operation!("fsStreamsReadRead"),
-        true,
-    )?;
+    method(c, prototype, "_read", operation!("fsStreamsReadRead"), true)?;
     method(
         c,
         prototype,
@@ -153,21 +151,14 @@ fn install_write_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
 
 /// `fs.ReadStream`.
 pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
-    let constructor = class(
-        c,
-        "ReadStream",
-        operation!("fsStreamsRead"),
-        "Readable",
-    )?;
+    let constructor = class(c, "ReadStream", operation!("fsStreamsRead"), "Readable")?;
     let prototype = get(c, constructor, "prototype")?;
     accessor(
         c,
         prototype,
         "autoClose",
         operation!("fsStreamsReadAutoClose"),
-        Some(operation!(
-            "fsStreamsReadSetAutoClose"
-        )),
+        Some(operation!("fsStreamsReadSetAutoClose")),
         Attrs::of(&[]),
     )?;
     install_deprecated_open(c, prototype, "\0fs:openReadFs")?;
@@ -185,21 +176,14 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
 
 /// `fs.WriteStream`.
 pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
-    let constructor = class(
-        c,
-        "WriteStream",
-        operation!("fsStreamsWrite"),
-        "Writable",
-    )?;
+    let constructor = class(c, "WriteStream", operation!("fsStreamsWrite"), "Writable")?;
     let prototype = get(c, constructor, "prototype")?;
     accessor(
         c,
         prototype,
         "autoClose",
         operation!("fsStreamsWriteAutoClose"),
-        Some(operation!(
-            "fsStreamsWriteSetAutoClose"
-        )),
+        Some(operation!("fsStreamsWriteSetAutoClose")),
         Attrs::of(&[]),
     )?;
     install_deprecated_open(c, prototype, "\0fs:openWriteFs")?;

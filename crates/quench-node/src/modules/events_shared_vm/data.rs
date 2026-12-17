@@ -3,8 +3,8 @@
 
 use super::set_field;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::js::{Context, get};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// `Symbol.for(description)`: the registry's symbol for `description`.

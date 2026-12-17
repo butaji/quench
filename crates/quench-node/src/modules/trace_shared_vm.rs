@@ -2,15 +2,15 @@
 //!
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::trace_state::EnabledTracing;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{
-    FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, call_method, get, is_undefined,
-    node_state,
+    accessor, call_method, get, is_undefined, node_state, FIFTH_ARGUMENT, FOURTH_ARGUMENT,
+    THIRD_ARGUMENT,
 };
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "trace_shared_vm/bindings.rs"]
 mod bindings;
@@ -37,7 +37,12 @@ fn put(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
+    define_data(
+        context,
+        object,
+        &[(Key::Rooted(key), value)],
+        Attrs::ENUMERABLE,
+    )
     .map_err(|_| RootedError::host(format!("cannot define native state {name}")))
 }
 fn brand(
@@ -128,11 +133,8 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     put(context, api, "slot", slot)?;
     let join = array_join(context, global)?;
     put(context, api, "join", join)?;
-    let class = context.host_constructor_named_with_data(
-        operation!("traceInitialize"),
-        "Tracing",
-        api,
-    )?;
+    let class =
+        context.host_constructor_named_with_data(operation!("traceInitialize"), "Tracing", api)?;
     let prototype = get(context, class, "prototype")?;
     define_tracing_prototype(context, global, prototype, api)?;
     put(context, api, "constructor", class)?;
@@ -167,7 +169,14 @@ fn define_tracing_prototype(
     for (name, operation) in TRACING_GETTERS {
         let getter =
             context.host_function_named_with_data(operation.id(), &format!("get {name}"), api)?;
-        accessor(context, prototype, Key::Name(name), getter, None, Attrs::CONFIGURABLE)?;
+        accessor(
+            context,
+            prototype,
+            Key::Name(name),
+            getter,
+            None,
+            Attrs::CONFIGURABLE,
+        )?;
     }
     define_inspect(context, global, prototype, api)
 }
@@ -188,7 +197,12 @@ fn define_inspect(
         "[nodejs.util.inspect.custom]",
         api,
     )?;
-    define_data(context, prototype, &[(Key::Rooted(inspect_symbol), inspect)], Attrs::HIDDEN)?;
+    define_data(
+        context,
+        prototype,
+        &[(Key::Rooted(inspect_symbol), inspect)],
+        Attrs::HIDDEN,
+    )?;
     Ok(())
 }
 

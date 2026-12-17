@@ -1,10 +1,10 @@
 //! Pipe writes: the `writeUtf8String` and `writeBuffer` entries, the immediate attempt, the
 //! request queued behind the pipe's writes, and the completions queued for the handle.
 use super::{id, WriteRequest};
-use crate::modules::handle_state::errno_status;
-use crate::host::SharedNodeState;
-use crate::modules::js::{get, node_state, type_error, Context};
 use crate::host::shared_vm::operation;
+use crate::host::SharedNodeState;
+use crate::modules::handle_state::errno_status;
+use crate::modules::js::{get, node_state, type_error, Context};
 use crate::modules::native_async_wrap::Resource;
 use quench_runtime::{RootId, RootedError};
 use std::{cell::RefCell, io, os::fd::OwnedFd, rc::Rc};

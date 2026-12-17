@@ -414,8 +414,7 @@ pub(crate) fn compile_public(
     let source = std::rc::Rc::new([WRAPPER_PREFIX, text, WRAPPER_SUFFIX].concat());
     let wrapper = evaluate_wrapper(context, WRAPPER_PREFIX, source, &name, false)?;
     let exports = get(context, module, "exports")?;
-    let require =
-        context.host_function_with_data(operation!("require"), module)?;
+    let require = context.host_function_with_data(operation!("require"), module)?;
     install_resolve(context, require, module)?;
     let global = context.global_root()?;
     let process = get(context, global, "process")?;

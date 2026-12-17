@@ -1,7 +1,7 @@
 //! Shared-VM entry execution used by the development CLI and inventory worker.
 
-use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
+use crate::host::NodeHost;
 pub use quench_runtime::native_link::ImageExit;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
 use quench_stack::lazy::{Compute, SharedLazy};
@@ -18,7 +18,7 @@ mod cli_help;
 mod cli_scan;
 mod entry;
 mod execute;
-pub use cli::{ImageRunner, run_shared_cli, run_shared_cli_with_image_runner};
+pub use cli::{run_shared_cli, run_shared_cli_with_image_runner, ImageRunner};
 use cli_args::{cli_executable_name, cli_option_value, cli_usage_error};
 use execute::execute_shared_on_worker;
 pub use execute::finish_shared_execution;

@@ -68,7 +68,9 @@ fn replace_local_store(
     local_id: u64,
     store: RootId,
 ) -> Option<RootId> {
-    state.enabled_local_storages.insert_growing(local_id as usize);
+    state
+        .enabled_local_storages
+        .insert_growing(local_id as usize);
     let frame = state.local_stores.entry(context).or_default();
     let previous = frame.insert(local_id, store);
     state.retain_store(store);

@@ -2,7 +2,7 @@
 //! name and hot object each ES module holds.
 
 use super::watch::{WatchRole, Watched};
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::RootId;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};

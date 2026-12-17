@@ -1,10 +1,10 @@
 //! The test and suite contexts (`t` and `suite`): their prototypes and members, and the
 //! methods a test body reaches through them: diagnostics, plan, subtests, hooks and `waitFor`.
-use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
-use crate::modules::host_members::{define_data, define_value};
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 
 /// The TestContext (or SuiteContext) of a node, made on first use.
 pub(super) fn context(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
@@ -72,15 +72,15 @@ fn class_prototype(
     members: &[Member],
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let constructor = function(
-        c,
-        operation!("nodeTestIllegalConstructor"),
-        name,
-        undefined,
-    )?;
+    let constructor = function(c, operation!("nodeTestIllegalConstructor"), name, undefined)?;
     let prototype = c.object_rooted()?;
     let key = c.string_rooted("constructor");
-    define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(key), constructor)],
+        Attrs::HIDDEN,
+    )?;
     define_value(c, constructor, "prototype", prototype, Attrs::of(&[]))?;
     for (name, operation, tag) in members {
         let data = c.string_rooted(tag);

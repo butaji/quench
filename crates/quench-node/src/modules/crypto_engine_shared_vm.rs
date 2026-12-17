@@ -1,5 +1,5 @@
 //! Shared OpenSSL engine loading and errors for crypto and TLS.
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const ENGINE_METHOD_ALL: u32 = 0xffff;
@@ -112,7 +112,7 @@ mod native {
     use foreign_types::ForeignType;
     use quench_stack::lazy::SharedLazy;
     use std::{
-        ffi::{CString, c_char, c_int, c_uint, c_void},
+        ffi::{c_char, c_int, c_uint, c_void, CString},
         ptr::NonNull,
         sync::Once,
     };

@@ -99,12 +99,10 @@ fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::poll
         .endpoints
         .values()
         .filter_map(|endpoint| match endpoint {
-            Endpoint::Listener(listener) => {
-                listener.socket().map(|l| watch(listener_fd(l), libc::POLLIN))
-            }
-            Endpoint::Socket(socket)
-                if matches!(socket.delivery, DeliveryPhase::Delivered) =>
-            {
+            Endpoint::Listener(listener) => listener
+                .socket()
+                .map(|l| watch(listener_fd(l), libc::POLLIN)),
+            Endpoint::Socket(socket) if matches!(socket.delivery, DeliveryPhase::Delivered) => {
                 let events = socket_events(socket);
                 (events != 0).then(|| watch(stream_fd(&socket.stream), events))
             }
@@ -113,7 +111,13 @@ fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::poll
         .collect::<Vec<_>>();
     let wakes = crate::modules::napi::wake_fd().into_iter();
     let wakes = wakes.chain(crate::modules::process_signals_state::wake_fd());
-    descriptors.extend(extra.iter().copied().chain(wakes).map(|fd| watch(fd, libc::POLLIN)));
+    descriptors.extend(
+        extra
+            .iter()
+            .copied()
+            .chain(wakes)
+            .map(|fd| watch(fd, libc::POLLIN)),
+    );
     descriptors
 }
 
@@ -122,7 +126,10 @@ fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::poll
 /// socket whose TLS session or write boundaries progress without an event.
 pub(crate) fn has_unwatched_work(transport: &Transport) -> bool {
     !transport.closing_sockets.is_empty()
-        || transport.endpoints.values().any(endpoint_has_unwatched_work)
+        || transport
+            .endpoints
+            .values()
+            .any(endpoint_has_unwatched_work)
 }
 
 fn endpoint_has_unwatched_work(endpoint: &Endpoint) -> bool {

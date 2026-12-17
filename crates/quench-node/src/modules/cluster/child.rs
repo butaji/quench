@@ -2,7 +2,7 @@
 //! listen through the primary — on the listening handle it sends (shared) or on the
 //! connections it hands off (round-robin).
 use super::{function, number_option, process, route, send, text, with_state, Pending};
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -175,12 +175,7 @@ fn close_servers(c: &mut Context<'_>, primary_initiated: bool) -> Result<(), Roo
     set(c, counter, "remaining", remaining)?;
     let primary = c.boolean(primary_initiated);
     set(c, counter, "primary", primary)?;
-    let closed = function(
-        c,
-        operation!("clusterChildServerClosed"),
-        "",
-        counter,
-    )?;
+    let closed = function(c, operation!("clusterChildServerClosed"), "", counter)?;
     for server in servers {
         call_method(c, server, "close", &[closed])?;
     }
@@ -249,12 +244,7 @@ pub(crate) fn worker_destroy(
     set(c, this, "state", destroying)?;
     let act = c.string_rooted("exitedAfterDisconnect");
     send(c, process, &[("act", act)], None, Some(Pending::Disconnect))?;
-    let leave = function(
-        c,
-        operation!("clusterChildExit"),
-        "",
-        undefined,
-    )?;
+    let leave = function(c, operation!("clusterChildExit"), "", undefined)?;
     let event = c.string_rooted("disconnect");
     call_method(c, process, "once", &[event, leave])?;
     Ok(undefined)

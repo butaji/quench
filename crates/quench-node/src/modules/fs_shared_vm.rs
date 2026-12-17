@@ -1,11 +1,11 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
-use crate::modules::js::{Context, Outcome, arg, get, memo, node_state, put};
-use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, get, memo, node_state, put, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
 pub(crate) mod api;
 pub(crate) mod args;
@@ -263,7 +263,9 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let initializer = c.host_function(operation!("fsMemberInitialize"))?;
     for member in MODULE_MEMBERS {
         match *member {
-            Call(name, ..) => c.define_lazy_members_each_rooted(module, &[name], true, initializer)?,
+            Call(name, ..) => {
+                c.define_lazy_members_each_rooted(module, &[name], true, initializer)?
+            }
             Other(name) => module_member(c, module, name)?,
         }
     }
@@ -297,27 +299,37 @@ fn decorate_function(c: &mut Context<'_>, name: &str, function: RootId) -> Resul
         let native = api::function(c, Op::RealpathNative, op, "native", REALPATH_NATIVE_LENGTH)?;
         put(c, function, "native", native)?;
     }
-    if let Some((_, values)) = PROMISIFY_ARGUMENTS.iter().find(|(member, _)| *member == name) {
+    if let Some((_, values)) = PROMISIFY_ARGUMENTS
+        .iter()
+        .find(|(member, _)| *member == name)
+    {
         let promisify_arguments =
             crate::modules::util_module_shared_vm::primordials::promisify_args_symbol(c)?;
         let names = values.map(|value| c.string_rooted(value));
         let names = c.array_rooted(&names)?;
-        define_data(c, function, &[(Key::Rooted(promisify_arguments), names)], Attrs::of(&[]))?;
+        define_data(
+            c,
+            function,
+            &[(Key::Rooted(promisify_arguments), names)],
+            Attrs::of(&[]),
+        )?;
     }
     if name == "exists" {
         let promisified = api::function(c, Op::Exists, Pr, "exists", 1)?;
-        let custom = crate::modules::util_module_shared_vm::primordials::promisify_custom_symbol(c)?;
-        define_data(c, function, &[(Key::Rooted(custom), promisified)], Attrs::of(&[]))?;
+        let custom =
+            crate::modules::util_module_shared_vm::primordials::promisify_custom_symbol(c)?;
+        define_data(
+            c,
+            function,
+            &[(Key::Rooted(custom), promisified)],
+            Attrs::of(&[]),
+        )?;
     }
     Ok(())
 }
 
 /// Defines one of `fs`'s members that `MODULE_MEMBERS` marks as built apart.
-fn module_member(
-    c: &mut Context<'_>,
-    module: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
+fn module_member(c: &mut Context<'_>, module: RootId, name: &str) -> Result<(), RootedError> {
     if let Some(&(_, value)) = ACCESS_CONSTANTS
         .iter()
         .find(|(constant, _)| *constant == name)
@@ -340,7 +352,11 @@ fn module_member(
 }
 
 /// Defines `fs.constants`: the object of the file system's constants, enumerable.
-fn define_constants_member(c: &mut Context<'_>, module: RootId, name: &str) -> Result<(), RootedError> {
+fn define_constants_member(
+    c: &mut Context<'_>,
+    module: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     let constants = fs_constants(c)?;
     let key = c.string_rooted(name);
     define_data(
@@ -362,9 +378,19 @@ fn define_promises_member(
 }
 
 /// Defines the enumerable data member `name` on `module`.
-fn define_enumerable(c: &mut Context<'_>, module: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
+fn define_enumerable(
+    c: &mut Context<'_>,
+    module: RootId,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    define_data(c, module, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))
+    define_data(
+        c,
+        module,
+        &[(Key::Rooted(key), value)],
+        Attrs::of(&[Attr::Enumerable]),
+    )
 }
 
 /// The accessor of a stream class on `fs`: its getter and setter read and write the class at
@@ -376,16 +402,8 @@ fn stream_accessor(
     index: usize,
 ) -> Result<(), RootedError> {
     let data = c.number(index as f64);
-    let getter = c.host_function_named_with_data(
-        operation!("fsStreamClassGet"),
-        "get",
-        data,
-    )?;
-    let setter = c.host_function_named_with_data(
-        operation!("fsStreamClassSet"),
-        "set",
-        data,
-    )?;
+    let getter = c.host_function_named_with_data(operation!("fsStreamClassGet"), "get", data)?;
+    let setter = c.host_function_named_with_data(operation!("fsStreamClassSet"), "set", data)?;
     classes::accessor(c, module, name, getter, Some(setter))
 }
 
@@ -395,11 +413,7 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
         "createReadStream" | "createWriteStream" => {
             let (_, index) = STREAM_ACCESSORS[usize::from(name == "createWriteStream")];
             let index = c.number(index as f64);
-            c.host_function_named_with_data(
-                operation!("fsCreateStream"),
-                name,
-                index,
-            )
+            c.host_function_named_with_data(operation!("fsCreateStream"), name, index)
         }
         "lchmod" | "lchmodSync" => Ok(c.undefined()),
         "watch" => super::fs_watch_shared_vm::watch_function(c),
@@ -407,10 +421,9 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
         "Dirent" => classes::root(c, classes::Root::Dirent),
         "Stats" => classes::root(c, classes::Root::DeprecatedStats),
         "Dir" => classes::root(c, classes::Root::Dir),
-        "_toUnixTimestamp" => c.host_function_named(
-            operation!("fsToUnixTimestamp"),
-            "toUnixTimestamp",
-        ),
+        "_toUnixTimestamp" => {
+            c.host_function_named(operation!("fsToUnixTimestamp"), "toUnixTimestamp")
+        }
         _ => Err(RootedError::host(format!(
             "fs member {name} has no builder"
         ))),
@@ -423,10 +436,7 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
         let value = match name {
             "watch" => super::fs_watch_shared_vm::promise_watch_function(c)?,
             "glob" => {
-                let glob = c.host_function_named(
-                    operation!("fsPromisesGlob"),
-                    "glob",
-                )?;
+                let glob = c.host_function_named(operation!("fsPromisesGlob"), "glob")?;
                 let length = c.number(PROMISES_GLOB_LENGTH);
                 define_value(c, glob, "length", length, Attrs::CONFIGURABLE)?;
                 glob

@@ -52,14 +52,17 @@ fn check_file_options(c: &mut Context<'_>, options: RootId) -> Result<(), Rooted
         }
     }
     let stat_check = get(c, options, "statCheck")?;
-    ensure_built(!(!is_undefined(c, stat_check) && !c.is_callable_rooted(stat_check)?),
+    ensure_built(
+        !(!is_undefined(c, stat_check) && !c.is_callable_rooted(stat_check)?),
         || {
             crate::modules::util_shared_vm::argument_value_error(
                 c,
                 stat_check,
                 "options.statCheck",
                 "is invalid",
-            )},)?;
+            )
+        },
+    )?;
     Ok(())
 }
 

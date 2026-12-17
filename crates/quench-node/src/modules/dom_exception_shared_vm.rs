@@ -1,11 +1,11 @@
 //! The WebIDL `DOMException` class (`lib/internal/per_context/domexception.js`).
 use super::event_target_shared_vm::{
-    Attr, Attrs, DataValue, Key, Member, api, attach_slot, install_members, install_tag_and_inspect,
-    invalid_this, slot, to_dom_string,
+    api, attach_slot, install_members, install_tag_and_inspect, invalid_this, slot, to_dom_string,
+    Attr, Attrs, DataValue, Key, Member,
 };
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
-use crate::host::shared_vm::{marked_operation, operation};
 
 pub(super) const SLOT: &str = "domExceptionSlot";
 pub(crate) use crate::modules::keys::MESSAGE;
@@ -93,10 +93,8 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if c.is_callable_rooted(cached)? {
         return Ok(cached);
     }
-    let constructor = c.host_constructor_named(
-        operation!("domExceptionConstructor"),
-        "DOMException",
-    )?;
+    let constructor =
+        c.host_constructor_named(operation!("domExceptionConstructor"), "DOMException")?;
     let prototype = get(c, constructor, "prototype")?;
     let global = c.global_root()?;
     let error = get(c, global, "Error")?;

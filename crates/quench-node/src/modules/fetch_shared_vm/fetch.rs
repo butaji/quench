@@ -3,18 +3,18 @@
 //! from its stream, the response body as a byte stream (decoded per `content-encoding`),
 //! and aborts.
 
-use crate::modules::event_target_shared_vm::Attrs;
 use super::body;
 use super::headers::{self, Guard};
 use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
+use crate::modules::event_target_shared_vm::Attrs;
 
-use crate::modules::host_members::{captured, current, function, members, define_value};
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::host_members::{captured, current, define_value, function, members};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };
-use quench_runtime::units::{HEX_DIGITS_PER_BYTE, HEXADECIMAL_RADIX};
+use quench_runtime::units::{HEXADECIMAL_RADIX, HEX_DIGITS_PER_BYTE};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "fetch/outgoing.rs"]
@@ -337,7 +337,12 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     }
 }
 
-fn response_member(c: &mut Context<'_>, member: ResponseMember, state: RootId, value: RootId) -> Outcome {
+fn response_member(
+    c: &mut Context<'_>,
+    member: ResponseMember,
+    state: RootId,
+    value: RootId,
+) -> Outcome {
     match member {
         ResponseMember::OnResponse => on_response(c, state, value)?,
         ResponseMember::OnError => on_error(c, state, value)?,
@@ -399,7 +404,12 @@ fn body_member(c: &mut Context<'_>, member: BodyMember, state: RootId, value: Ro
     Ok(c.undefined())
 }
 
-fn source_member(c: &mut Context<'_>, member: SourceMember, state: RootId, value: RootId) -> Outcome {
+fn source_member(
+    c: &mut Context<'_>,
+    member: SourceMember,
+    state: RootId,
+    value: RootId,
+) -> Outcome {
     match member {
         SourceMember::SourceData => source_data(c, state, value)?,
         SourceMember::SourceEnd => source_end(c, state)?,

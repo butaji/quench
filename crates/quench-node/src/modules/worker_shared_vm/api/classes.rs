@@ -1,12 +1,12 @@
 //! The API object and its classes: `MessagePort`, `MessageChannel`, `MessageEvent`,
 //! `BroadcastChannel` and `Worker`, with their prototypes, accessors and inspection hooks.
 
-use crate::modules::host_members::{self, define_data};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
-use crate::modules::keys::INSPECT_CUSTOM;
 use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
+use crate::modules::host_members::{self, define_data};
+use crate::modules::keys::INSPECT_CUSTOM;
 
 /// Build this VM's messaging classes.
 pub(crate) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -36,20 +36,15 @@ pub(super) fn install_slots(
     let map = get(c, global, "Map")?;
     let environment = c.construct_rooted(map, map, &[])?;
     put(c, api, member::ENVIRONMENT, environment)?;
-    let hook = c.host_function_named(
-        operation!("messagingPortListenerHook"),
-        "kNewListener",
-    )?;
+    let hook = c.host_function_named(operation!("messagingPortListenerHook"), "kNewListener")?;
     put(c, api, member::PORT_HOOK, hook)
 }
 
 /// `MessagePort` and `MessageChannel`.
 pub(super) fn install_port(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     let node_target = events::node_event_target(c)?;
-    let port = c.host_constructor_named(
-        operation!("messagingPortConstructor"),
-        member::MESSAGE_PORT,
-    )?;
+    let port =
+        c.host_constructor_named(operation!("messagingPortConstructor"), member::MESSAGE_PORT)?;
     let prototype = extend(c, port, node_target)?;
     install_port_methods(c, prototype, port)?;
     put(c, api, member::MESSAGE_PORT, port)?;
@@ -192,17 +187,19 @@ pub(super) fn install_inspect_hook(
         operation!("messagingBroadcastInspect"),
         &format!("[{INSPECT_CUSTOM}]"),
     )?;
-    define_data(c, prototype, &[(Key::Rooted(inspect_key), inspect)], Attrs::HIDDEN)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(inspect_key), inspect)],
+        Attrs::HIDDEN,
+    )?;
     Ok(())
 }
 
 /// `Worker`: an `EventEmitter` whose accessors read the worker's record.
 pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
-    let worker_class = c.host_constructor_named(
-        operation!("workerConstructor"),
-        member::WORKER,
-    )?;
+    let worker_class = c.host_constructor_named(operation!("workerConstructor"), member::WORKER)?;
     let prototype = extend(c, worker_class, emitter)?;
     methods(
         c,

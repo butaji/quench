@@ -36,8 +36,7 @@ fn parse_error(
     message: RootId,
 ) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("")?;
-    let key = c.string_rooted("message");
-    c.set_property_rooted(error, key, message, error)?;
+    c.set_named_property_rooted(error, "message", message)?;
     crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?;
     Ok(c.throw(error))
 }
@@ -168,7 +167,8 @@ pub(super) fn check_usage(
     if text_is(c, kind, "boolean")? {
         let value = get(c, token, "value")?;
         ensure_built(is_nullish(c, value), || {
-            option_value_error(c, label, "' does not take an argument")})?;
+            option_value_error(c, label, "' does not take an argument")
+        })?;
     }
     Ok(())
 }

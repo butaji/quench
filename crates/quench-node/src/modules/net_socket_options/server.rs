@@ -1,7 +1,7 @@
 //! Listening-server options: the server-side copy of the listen options and their checks.
-use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::ensure_built;
 
 pub(crate) fn initialize_server(
@@ -34,8 +34,7 @@ pub(crate) fn initialize_server(
         ("keepAliveInitialDelay", delay),
         ("highWaterMark", high_water),
     ] {
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
+        context.set_named_property_rooted(server, name, value)?;
     }
     store_server_flags(context, server, options)?;
     store_block_list(context, server, options)?;
@@ -100,12 +99,10 @@ fn store_server_flags(
         let value = get(context, options, name)?;
         let value = context.truthy_rooted(value)?;
         let value = context.boolean(value);
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
+        context.set_named_property_rooted(server, name, value)?;
     }
-    let key = context.string_rooted("_connections");
     let zero = context.number(0.0);
-    context.set_property_rooted(server, key, zero, server)?;
+    context.set_named_property_rooted(server, "_connections", zero)?;
     Ok(())
 }
 
@@ -124,13 +121,14 @@ fn store_block_list(
     let constructor = get(context, module, "BlockList")?;
     let predicate = get(context, constructor, "isBlockList")?;
     let valid = context.call_rooted(predicate, constructor, &[block])?;
-    ensure_built(context.truthy_rooted(valid)?, || super::super::util_shared_vm::argument_type_error(
+    ensure_built(context.truthy_rooted(valid)?, || {
+        super::super::util_shared_vm::argument_type_error(
             context,
             block,
             "options.blockList",
             "net.BlockList",
-        ))?;
-    let key = context.string_rooted("blockList");
-    context.set_property_rooted(server, key, block, server)?;
+        )
+    })?;
+    context.set_named_property_rooted(server, "blockList", block)?;
     Ok(())
 }

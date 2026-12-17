@@ -7,13 +7,13 @@
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::state;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::js::{Context, arg, call_method, get, node_state, put};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, MethodData};
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -188,7 +188,12 @@ fn extend(c: &mut Context<'_>, class: RootId, base: RootId) -> Result<RootId, Ro
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
+    define_data(
+        c,
+        class,
+        &[(Key::Name("prototype"), prototype)],
+        Attrs::of(&[]),
+    )?;
     Ok(prototype)
 }
 

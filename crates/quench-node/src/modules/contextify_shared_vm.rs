@@ -7,16 +7,16 @@
 //! after it, while the global's prototype, a proxy, forwards other names to the sandbox live.
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
+use crate::handle_table::HandleTable;
+use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{
-    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
-    node_state,
+    arg, functions, get, is_null, node_state, Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT,
+    THIRD_ARGUMENT,
 };
-use crate::handle_table::HandleTable;
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
-use crate::host::shared_vm::operation;
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.
 struct Script {
@@ -47,10 +47,9 @@ pub(crate) use realm::{
 use realm::{disallow_code_generation, install_console};
 pub(crate) use scripts::create_cached_data;
 use scripts::{
-    Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE, compile, context_extensions, decorate,
-    function_result, magic_comment, parameter_names, parsing_global, parsing_record,
-    register_script, registered_script, report_cache, source_hash, wrapped_function,
-    wrapped_source,
+    compile, context_extensions, decorate, function_result, magic_comment, parameter_names,
+    parsing_global, parsing_record, register_script, registered_script, report_cache, source_hash,
+    wrapped_function, wrapped_source, Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE,
 };
 
 /// The positional arguments of `ContextifyScript` and `compileFunction` past the fifth
@@ -137,10 +136,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// Defines `ContextifyScript` on the binding, with its prototype's methods.
 fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    let constructor = c.host_constructor_named(
-        operation!("contextifyScript"),
-        "ContextifyScript",
-    )?;
+    let constructor =
+        c.host_constructor_named(operation!("contextifyScript"), "ContextifyScript")?;
     let prototype = get(c, constructor, "prototype")?;
     functions(
         c,
@@ -153,8 +150,19 @@ fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
     // V8's prototype template lists `constructor` after the methods.
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
-    define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
-    define_value(c, binding, "ContextifyScript", constructor, Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        prototype,
+        &[(Key::Rooted(key), constructor)],
+        Attrs::HIDDEN,
+    )?;
+    define_value(
+        c,
+        binding,
+        "ContextifyScript",
+        constructor,
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 
@@ -279,7 +287,11 @@ pub(crate) fn compile_function(
 
 /// The record a context keeps: its realm's `global`, its `sandbox`, the intrinsics the realm
 /// starts with, and the empty forwarded and depth state.
-fn new_context_record(c: &mut Context<'_>, global: RootId, sandbox: RootId) -> Result<RootId, RootedError> {
+fn new_context_record(
+    c: &mut Context<'_>,
+    global: RootId,
+    sandbox: RootId,
+) -> Result<RootId, RootedError> {
     let record = c.null_object_rooted()?;
     c.assign_named_property_rooted(record, record::GLOBAL, global)?;
     c.assign_named_property_rooted(record, record::SANDBOX, sandbox)?;
@@ -351,7 +363,12 @@ fn remember(
     descriptor: RootId,
 ) -> Result<(), RootedError> {
     let forwarded = get(c, record, record::FORWARDED)?;
-    define_data(c, forwarded, &[(Key::Rooted(key), descriptor)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        forwarded,
+        &[(Key::Rooted(key), descriptor)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(())
 }
 

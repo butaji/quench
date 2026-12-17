@@ -1,9 +1,9 @@
 //! Native methods that net endpoint handles expose to JavaScript.
-use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs};
-use quench_runtime::HostFunctionId;
 use crate::host::shared_vm::operation;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::define_value;
+use quench_runtime::HostFunctionId;
 
 /// Defines a native method named `name` on `handle`, routed to `operation` with `data`.
 pub(super) fn define_method(
@@ -81,11 +81,5 @@ fn install_stream_methods(
     ] {
         define_method(context, handle, data, name, operation)?;
     }
-    define_method(
-        context,
-        handle,
-        data,
-        "close",
-        operation!("netHandleClose"),
-    )
+    define_method(context, handle, data, "close", operation!("netHandleClose"))
 }

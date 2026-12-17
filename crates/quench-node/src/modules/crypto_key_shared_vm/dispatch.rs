@@ -1,9 +1,9 @@
 //! Native key operations: the source classes' calls into their key slots, routed by operation name.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::stored::stored_key_method;
 use super::*;
-use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::{ensure, throw_plain_coded, ErrorClass};
 
 /// The index of `KeyObjectHandle.init`'s format argument.
 const INIT_FORMAT_ARGUMENT: usize = 2;
@@ -122,7 +122,12 @@ fn init_handle(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErr
         call.receiver,
         Arc::new(Material::new(bytes)),
     )?;
-    define_data(c, value, &[(Key::Name("type"), call.arg)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        value,
+        &[(Key::Name("type"), call.arg)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(c.undefined())
 }
 
@@ -169,13 +174,20 @@ fn init_non_secret(
         .ok_or_else(|| fail(c, "Key material must be a byte view"))?;
     let bytes = c.uint8_array_rooted(&bytes)?;
     define_data(c, value, &[(Key::Name("bytes"), bytes)], Attrs::ENUMERABLE)?;
-    define_data(c, value, &[(Key::Name("type"), call.arg)], Attrs::ENUMERABLE)?;
+    define_data(
+        c,
+        value,
+        &[(Key::Name("type"), call.arg)],
+        Attrs::ENUMERABLE,
+    )?;
     Ok(c.boolean(true))
 }
 
 fn base_slots(c: &mut Context<'_>, call: &Call<'_>, op: &str) -> Result<RootId, RootedError> {
     let handle = lookup(c, call.state, "handles", call.arg)?;
-    ensure(c.is_object_rooted(handle)?, || fail(c, "Invalid key handle"))?;
+    ensure(c.is_object_rooted(handle)?, || {
+        fail(c, "Invalid key handle")
+    })?;
     let kind = get(c, handle, "type")?;
     if c.rooted_value(kind).is_some_and(|v| v.is_undefined()) {
         return Err(fail(c, "Uninitialized key handle"));
@@ -220,7 +232,9 @@ fn share_secret_brand(
 
 fn key_object_field(c: &mut Context<'_>, call: &Call<'_>, op: &str) -> Result<RootId, RootedError> {
     let slots = key_slots(c, call.state, call.arg)?;
-    ensure(c.is_object_rooted(slots)?, || fail(c, "Invalid key receiver"))?;
+    ensure(c.is_object_rooted(slots)?, || {
+        fail(c, "Invalid key receiver")
+    })?;
     if op == "getKeyObjectHandle" {
         return get(c, slots, "1");
     }

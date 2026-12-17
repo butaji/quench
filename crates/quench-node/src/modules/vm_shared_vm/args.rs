@@ -2,11 +2,11 @@
 //! `validateInt32`, `validateBuffer`, `validateOneOf` and the reads of an `options` object.
 use super::*;
 use crate::modules::js::{get, Context};
+use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::modules::util_shared_vm::{
     argument_type_error, argument_type_error_with_expected, argument_value_error, validate_object,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
-use crate::modules::node_errors_shared_vm::ensure_built;
 
 const BUFFER_SOURCE: &str = "an instance of Buffer, TypedArray, or DataView";
 /// The position of a function's `options` argument.
@@ -20,8 +20,6 @@ pub(super) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
     kind(c, value) == ValueType::Undefined
 }
 
-
-
 /// `validateBuffer`: an ArrayBuffer view.
 pub(super) fn validate_buffer_source(
     c: &mut Context<'_>,
@@ -32,12 +30,9 @@ pub(super) fn validate_buffer_source(
     let array_buffer = get(c, global, "ArrayBuffer")?;
     let is_view = get(c, array_buffer, "isView")?;
     let view = c.call_rooted(is_view, array_buffer, &[value])?;
-    ensure_built(c.truthy_rooted(view)?, || argument_type_error_with_expected(
-            c,
-            value,
-            name,
-            BUFFER_SOURCE,
-        ))?;
+    ensure_built(c.truthy_rooted(view)?, || {
+        argument_type_error_with_expected(c, value, name, BUFFER_SOURCE)
+    })?;
     Ok(())
 }
 

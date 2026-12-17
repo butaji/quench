@@ -1,12 +1,12 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::node_errors_shared_vm::{illegal_invocation, ErrorClass, throw_coded, ensure};
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::handle_state::RefState;
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::node_errors_shared_vm::{ensure, illegal_invocation, throw_coded, ErrorClass};
 
 /// The port id of `value`, when it is a MessagePort of this VM.
 pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>, RootedError> {
@@ -73,12 +73,14 @@ pub(super) fn transfer_list(
             list = transfer;
         }
     }
-    ensure(is_iterable(c, list)?, || throw_coded(
+    ensure(is_iterable(c, list)?, || {
+        throw_coded(
             c,
             ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "Optional transferList argument must be an iterable",
-        ))?;
+        )
+    })?;
     let iterator = c.iterator_rooted(list)?;
     let mut items = Vec::new();
     while let Some(item) = c.iterator_step_rooted(&iterator)? {
