@@ -1,20 +1,15 @@
-// The environment run's layout, as native code reads it: ONE source for the layout. The runtime's
-// `EnvironmentRunHeader` (`heap::environment_arena`) is const-checked against these offsets, and the
-// stencil crate mounts this file (`stencils/layout.rs`), so both builds read the same numbers. Only
-// `u32`/`u64` fields in a `#[repr(C)]` struct, so the offsets are the same in both builds.
-
+// One header for the arena, in-place windows and the stencil layout.
 use core::mem::{offset_of, size_of};
 
-/// A run's header, at the run's first word: its slot words, its flags, its collection link, then the
-/// run's slots. The runtime's `EnvironmentRunHeader` must match it in size, alignment and every offset.
+/// The first word is a disjoint sum. A dense run publishes its slot count
+/// directly. A sparse listing exposes zero slots to every indexed row.
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EnvironmentRunHeaderWords {
-    /// The slot words the run's body holds: its dense slots, or a sparse run's listing (its owner
-    /// and listed pairs) included.
-    pub(crate) len: u32,
-    /// `ENVIRONMENT_RUN_SPARSE` on a sparse run, zero otherwise.
-    pub(crate) flags: u32,
+    dense_len: u32,
+    /// Zero for dense storage, otherwise the listing size plus one.
+    /// The empty listing represents absent storage.
+    listing: u32,
     /// The collection epoch the link was made in, plus one; zero for no link.
     pub(crate) epoch: u64,
     /// The parent environment's record id, as the link recorded it.
@@ -23,15 +18,26 @@ pub(crate) struct EnvironmentRunHeaderWords {
     pub(crate) parent_run: u32,
 }
 
+impl EnvironmentRunHeaderWords {
+    pub(crate) const fn dense(dense_len: u32) -> Self {
+        Self { dense_len, listing: 0, epoch: 0, parent: 0, parent_run: 0 }
+    }
+
+    pub(crate) const fn sparse(words: u32) -> Self {
+        Self { listing: words.checked_add(1).expect("environment listing fits"), ..Self::dense(0) }
+    }
+
+    pub(crate) fn dense_len(&self) -> Option<u32> {
+        (self.listing == 0).then_some(self.dense_len)
+    }
+
+    pub(crate) fn words(&self) -> u32 {
+        self.dense_len().unwrap_or_else(|| self.listing - 1)
+    }
+}
+
 /// The bytes a run's header takes, ahead of its slots.
 pub(crate) const ENVIRONMENT_RUN_HEADER_BYTES: usize = size_of::<EnvironmentRunHeaderWords>();
 /// Byte offsets of the header's fields from the run's first word.
-pub(crate) const ENVIRONMENT_RUN_LEN_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, len);
-pub(crate) const ENVIRONMENT_RUN_FLAGS_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, flags);
-pub(crate) const ENVIRONMENT_RUN_EPOCH_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, epoch);
-pub(crate) const ENVIRONMENT_RUN_PARENT_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, parent);
-pub(crate) const ENVIRONMENT_RUN_PARENT_RUN_OFFSET: usize =
-    offset_of!(EnvironmentRunHeaderWords, parent_run);
-
-/// The flags bit of a sparse run: its body lists the slots it does not share with its owner.
-pub(crate) const ENVIRONMENT_RUN_SPARSE: u32 = 1;
+pub(crate) const ENVIRONMENT_RUN_LEN_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, dense_len);
+pub(crate) const ENVIRONMENT_RUN_LISTING_OFFSET: usize = offset_of!(EnvironmentRunHeaderWords, listing);

@@ -8,7 +8,6 @@
 //! mutation of the arena.
 
 use super::{EnvironmentRun, EnvironmentRunHeader, EnvironmentRuns, ENVIRONMENT_RUN_HEADER_WORDS};
-use crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE;
 use crate::value::Value;
 
 /// The header at `header`.
@@ -32,12 +31,10 @@ pub(crate) unsafe fn dense_values(header: *const usize) -> Option<(*const Value,
     }
     // SAFETY: as the caller guarantees.
     let storage = unsafe { header_ref(header) };
-    if storage.flags & ENVIRONMENT_RUN_SPARSE != 0 {
-        return None;
-    }
+    let len = storage.dense_len()?;
     // SAFETY: a dense storage's header is followed by its `len` slot words in the same arena or frame.
     let values = unsafe { header.add(ENVIRONMENT_RUN_HEADER_WORDS) }.cast::<Value>();
-    Some((values, storage.len as usize))
+    Some((values, len as usize))
 }
 
 impl EnvironmentRuns {
@@ -48,14 +45,14 @@ impl EnvironmentRuns {
         self.base().wrapping_add(run.raw() as usize).cast::<usize>()
     }
 
-    /// The slot count of the storage at `header`, sparse or not (its header's `len`).
+    /// The slot count of the storage at `header`, sparse or not.
     ///
     /// # Safety
     /// `header` is a live storage's header, as `read_storage`.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn storage_len(header: *const usize) -> usize {
         // SAFETY: as the caller guarantees.
-        unsafe { header_ref(header) }.len as usize
+        unsafe { header_ref(header) }.words() as usize
     }
 
     /// The value of `slot` of the dense storage at `header`: `None` past the slots, at an internal

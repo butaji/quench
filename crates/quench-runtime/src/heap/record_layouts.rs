@@ -57,13 +57,7 @@ pub enum PropertyStoreLayout {
 
 /// The header of storage that holds no slot: sparse, so a dense read of it misses.
 static ABSENT_ENVIRONMENT_HEADER: super::environment_arena::EnvironmentRunHeader =
-    super::environment_arena::EnvironmentRunHeader {
-        len: 0,
-        flags: crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE,
-        epoch: 0,
-        parent: 0,
-        parent_run: 0,
-    };
+    super::environment_arena::EnvironmentRunHeader::sparse(0);
 
 /// The address of storage every native environment read misses at (`staged::environment::environment_slot`):
 /// the storage word a payload holds where its running body has no environment window. It is the header's
@@ -163,9 +157,6 @@ const _: () = assert!(
 const _: () = assert!(
     L::NATIVE_RECORD_CURSOR_LAYOUT.limit_offset
         == std::mem::offset_of!(records::RecordCursor, limit)
-);
-const _: () = assert!(
-    L::NATIVE_ENVIRONMENT_LAYOUT.sparse_mark == crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE as u64
 );
 const _: () = assert!(
     L::NATIVE_ENVIRONMENT_LAYOUT.slots_offset

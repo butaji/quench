@@ -8,7 +8,6 @@ use super::slots::EnvironmentRead;
 use super::{EnvironmentRun, EnvironmentRuns};
 use crate::bytecode::Resets;
 use crate::heap::cell::{EnvironmentSlot, EnvironmentSlotState, merge_ascending};
-use crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE;
 use crate::value::Value;
 
 /// A planned run: what `EnvironmentRuns::commit` allocates.
@@ -76,7 +75,7 @@ impl EnvironmentRuns {
     fn sparse_copy(&mut self, len: usize, shared: Value, listed: &[(usize, EnvironmentSlot)]) -> EnvironmentRun {
         let words = SPARSE_ENTRIES_START + listed.len() * SPARSE_ENTRY_WORDS;
         let run = self.alloc(words as u32);
-        self.header_mut(run).flags = ENVIRONMENT_RUN_SPARSE;
+        *self.header_mut(run) = super::EnvironmentRunHeader::sparse(words as u32);
         let body = as_slots_mut(self.body_mut(run));
         body[0] = EnvironmentSlot(Value::environment_index(
             u32::try_from(len).expect("an environment's slots fit u32"),
@@ -229,4 +228,29 @@ fn majority_owner(slots: &[EnvironmentSlot]) -> Option<(Value, usize)> {
         }
     }
     owners.into_iter().max_by_key(|(_, count)| *count)
+}
+
+#[test]
+fn sparse_listing_words_are_never_indexable_slots() {
+    use crate::staged::{Arenas, Concrete, environment};
+
+    let mut runs = EnvironmentRuns::default();
+    let owner = Value::heap(1);
+    let listed = EnvironmentSlot(Value::number(42.0));
+    let run = runs.sparse_copy(64, Value::shared_environment_slot(owner), &[(9, listed)]);
+    let header = runs.header_address(run);
+    let words = SPARSE_ENTRIES_START + SPARSE_ENTRY_WORDS;
+    assert_eq!(runs.sparse(run).map(|(n, v)| (n, v.to_bits())), Some((64, owner.to_bits())));
+    // SAFETY: the run remains live and unmoved throughout these reads.
+    assert_eq!(unsafe { EnvironmentRuns::storage_len(header) }, words);
+    let mut stage = Concrete::over(Arenas::default());
+    for slot in 0..words as u16 {
+        let address = header as u64;
+        assert_eq!(environment::environment_slot(&mut stage, address, slot, ()), None);
+        let value = Value::UNDEFINED.to_bits();
+        assert_eq!(environment::environment_slot_store(&mut stage, address, slot, value, ()), None);
+        assert_eq!(environment::environment_slot_define(&mut stage, address, slot, value, ()), None);
+    }
+    assert_eq!(runs.sparse(run).map(|(n, v)| (n, v.to_bits())), Some((64, owner.to_bits())));
+    runs.release(run);
 }
