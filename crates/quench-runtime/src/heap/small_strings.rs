@@ -288,7 +288,42 @@ impl Heap {
     }
 
     pub(crate) fn strings_equal(&self, left: Value, right: Value) -> Option<bool> {
-        self.compare_strings(left, right, true, |a, b| a == b)
+        let (a, b) = (left.direct_string_index()?, right.direct_string_index()?);
+        if a == b {
+            return Some(true);
+        }
+        if let Some(equal) = self.record_heads_equal(a, b) {
+            return Some(equal);
+        }
+        // SAFETY: as `compare_strings`.
+        let (a, b) = unsafe { (self.flat_text_by_id(a), self.flat_text_by_id(b)) };
+        Some(a.units() == b.units())
+    }
+
+    /// The equality of two distinct string records their heads decide: unequal lengths (a rope's
+    /// counts too), else two flat ASCII runs compared in place. `None` for a small string, a string
+    /// of parts (no count until written out), or any other pair, which the units decide.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn record_heads_equal(&self, a: u32, b: u32) -> Option<bool> {
+        use crate::staged::string_layout::{KIND_ASCII, KIND_PARTS};
+        if small_string_local(a).is_some() || small_string_local(b).is_some() {
+            return None;
+        }
+        // SAFETY: both ids name live string records (`strings_equal`'s values keep them).
+        let (a, b) = unsafe { (self.string_records.get_live(a).text(), self.string_records.get_live(b).text()) };
+        if a.kind == KIND_PARTS || b.kind == KIND_PARTS {
+            return None;
+        }
+        if a.len != b.len {
+            return Some(false);
+        }
+        if a.kind != KIND_ASCII || b.kind != KIND_ASCII {
+            return None;
+        }
+        match (self.string_arenas.text(a), self.string_arenas.text(b)) {
+            (Units::Ascii(left), Units::Ascii(right)) => Some(left == right),
+            _ => None,
+        }
     }
 
     pub(crate) fn string_order(&self, left: Value, right: Value) -> Option<std::cmp::Ordering> {

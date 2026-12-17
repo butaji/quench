@@ -80,6 +80,7 @@ pub(crate) fn initialize(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let process = process(c)?;
+    super::process_shared_vm::install_lazy_members(c, process)?;
     functions(c, process, METHODS)?;
     #[cfg(unix)]
     super::process_metrics_shared_vm::define_methods(c, process)?;
