@@ -2347,7 +2347,7 @@ fn copy_retirement_waits_for_the_final_indexed_reader() {
 }
 
 #[test]
-fn indexed_writes_before_publication_require_an_unobserved_element() {
+fn indexed_writes_around_publication_require_an_unobserved_element() {
     use quench_lua::{compiler, stdlib::LuaHost};
     use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
@@ -2357,14 +2357,31 @@ fn indexed_writes_before_publication_require_an_unobserved_element() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_write.lua");
-    for (stores, observe, retired) in [
-        ("b[1]=17;", "v.storage.n", true),
-        ("b[1]=17; b[2]=23;", "v.storage.n", true),
-        ("b[n]=17;", "v.storage.n", true),
-        ("b[1]=17;", "v.storage[1]", false),
-        ("b[n]=17;", "v.storage[n]", false),
+    for (before, after, outside, observe, retired) in [
+        ("b[1]=17;", "", "", "v.storage.n", true),
+        ("b[1]=17; b[2]=23;", "", "", "v.storage.n", true),
+        ("b[n]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage.n", true),
+        ("b[n+1]=17;", "", "", "v.storage[n+1]", false),
+        ("b[1]=17;", "", "", "v.storage[1]", false),
+        ("b[n]=17;", "", "", "v.storage[n]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage.n", true),
+        ("", "v.storage[n+1]=17;", "", "v.storage[n+1]", false),
+        ("", "v.storage[n+1]=17;", "", "v.storage[1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage.n", true),
+        ("", "", "v.storage[n+1]=17;", "v.storage[n+1]", false),
+        ("", "", "v.storage[n+1]=17;", "v.storage[1]", false),
+        ("", "", "v.storage[v.last]=17;", "v.storage.n", true),
+        ("", "", "v.storage[n+1]=v.last;", "v.storage.n", true),
+        ("", "", "v.storage[v.last]=v.last;", "v.storage.n", true),
+        ("", "", "v.storage[v.last]=17;", "v.storage[v.last]", false),
+        ("", "", "v.storage[v.last]=v.last;", "v.storage[1]", false),
     ] {
-        let change = |text: &str| text.replace("b[1]=17;", stores).replace("(v.storage.n)", &format!("({observe})"));
+        let change = |text: &str| text.replace("b[1]=17;", before)
+            .replace("v.storage = b;", &format!("v.storage = b; {after}"))
+            .replace("console.log(", &format!("{outside} console.log("))
+            .replace("print(", &format!("{outside} print("))
+            .replace("(v.storage.n)", &format!("({observe})"));
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
         for (program, mut stage) in [
@@ -2380,8 +2397,189 @@ fn indexed_writes_before_publication_require_an_unobserved_element() {
                 .filter(|(_, ins)| ins.op() == Op::SetIndex)
                 .map(|(pc, _)| matches!(body.before[pc].as_ref().unwrap().effect, Some(Effect::Virtual)))
                 .collect();
-            assert_eq!(writes.len(), 2 + stores.matches("b[").count());
-            assert!(writes[2..].iter().all(|&removed| removed == retired), "{stores} {observe} {writes:?}");
+            let added = [before, after, outside].iter().map(|s| s.matches("]=").count()).sum::<usize>();
+            assert_eq!(writes.len(), 2 + added);
+            assert!(writes[2..].iter().all(|&removed| removed == retired), "{before} {after} {outside} {observe} {writes:?}");
         }
     }
+}
+
+#[test]
+fn capacity_carrier_requires_an_unobserved_sibling_assignment() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/copy_factory_counter.lua");
+    for (assignment, retired) in [
+        ("v.last=17;", true),
+        ("v.last=v.last+1;", true),
+        ("v.last=v.last-1;", true),
+        ("v.last=n+2;", true),
+        ("v.last=17; print(v.last);", false),
+        ("v.storage=a;", false),
+        ("local function value() print(71); return 17 end v.last=value();", false),
+    ] {
+        let code = source.replace("v.last=17;", assignment);
+        let program = compiler::compile_chunk(code.as_bytes(), "counter.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("counter.lua", Vec::new()), "_G");
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[0].as_ref().unwrap();
+        let copy = program.function(0).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
+        assert_eq!(matches!(body.before[copy].as_ref().unwrap().effect, Some(Effect::Virtual)),
+            retired, "{assignment}");
+    }
+}
+
+#[test]
+fn private_literal_range_stops_at_a_loop_carried_write() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/copy_factory_step.lua");
+    for repeated in [false, true] {
+        let code = if repeated {
+            source.replace("v.last=v.last+1;", "for i=1,n do v.last=v.last+1 end")
+        } else {
+            source.to_owned()
+        };
+        let program = compiler::compile_chunk(code.as_bytes(), "step.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("step.lua", Vec::new()), "_G");
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[0].as_ref().unwrap();
+        let (pc, add) = program.function(0).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::Binary).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[add.register_b().index()];
+        let range = input.ty.int_range();
+        if repeated {
+            // With n=5 the final iteration reads 10. An unknown range is safe.
+            assert!(range.is_none_or(|r| r.min <= 4 && r.max >= 10), "{range:?}");
+        } else {
+            assert_eq!(range.map(|r| (r.min, r.max)), Some((4, 6)));
+        }
+    }
+}
+
+#[test]
+fn private_publication_requires_a_dead_destination_and_buffer() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.lua");
+    let append_js = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.js");
+    let append_lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.lua");
+    for (js, lua, extra, result, retired) in [
+        (js, lua, "", "v.last", true),
+        (js, lua, "", "v.storage[n-1]", false),
+        (js, lua, "v.saved = b;", "v.saved[n-1]", false),
+        (append_js, append_lua, "", "v.last", true),
+        (append_js, append_lua, "", "v.storage[n-1]", false),
+        (append_js, append_lua, "v.saved = b;", "v.saved[n-1]", false),
+    ] {
+        let observe = |text: &str| text.replace("v.storage = b;", &format!("v.storage = b; {extra}"))
+            .replace("(v.last)", &format!("({result})"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&observe(js), "observe.mjs").unwrap(), stage),
+            (compiler::compile_chunk(observe(lua).as_bytes(), "observe.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("observe.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let copy = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
+            let effect = body.before[copy].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Virtual)), retired, "{extra} {result} {effect:?}");
+        }
+    }
+}
+
+#[test]
+fn capacity_proof_crosses_only_an_unreachable_replacement() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.lua");
+    for varying in [false, true] {
+        // With a live replacement, 4 > 3 but 6 <= 10. The second
+        // comparison must retain both paths even though the bounds overlap.
+        let (js, lua) = if varying {
+            (js.replace("v.storage === null", "n > 3").replace("} else if", "} if"),
+             lua.replace("v.storage == nil", "n > 3").replace("elseif", "end if"))
+        } else {
+            (js.to_owned(), lua.to_owned())
+        };
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js, "guard.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "guard.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("guard.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let mut comparisons = program.function(0).instructions().enumerate()
+                .skip_while(|(_, ins)| ins.op() != Op::SetIndex)
+                .filter(|(_, ins)| ins.op() == Op::JumpBinaryFalse);
+            let (pc, _) = comparisons.nth(1).unwrap();
+            let effect = body.before[pc].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Branch(_))), !varying, "{effect:?}");
+            if !varying { assert!(matches!(effect, Some(Effect::Branch(false)))); }
+        }
+    }
+}
+
+#[test]
+fn private_child_identity_survives_explicit_initialization() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet, storage_facts::StorageFacts,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/call_nested_read.lua");
+    let program = compiler::compile_chunk(source.as_bytes(), "child.lua").unwrap();
+    let set = ProgramSet::new(vec![&program]).unwrap();
+    let mut stage = Abstract::bare_host(&LuaHost::new("child.lua", Vec::new()), "_G");
+    let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+    let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+    let storage = StorageFacts::of(&set, &stage, &solved).unwrap();
+    let root = solved[0].as_ref().unwrap();
+    let callee = solved.iter().skip(1).flatten().next().unwrap();
+    let mut reads = callee.before.iter().flatten().filter_map(|row| match row.effect {
+        Some(Effect::Field { base, atom, .. }) => Some((stage.sites(base.value), atom)),
+        _ => None,
+    });
+    let (&[parent], storage_key) = reads.next().unwrap() else { panic!("expected one owner") };
+    let (&[child], n) = reads.next().unwrap() else { panic!("expected one buffer") };
+    assert!(root.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::EmptyRecord(id)) if id == child)));
+    assert!(storage.word_held(parent, storage_key));
+    assert!(storage.word_held(child, n));
 }

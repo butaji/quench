@@ -502,6 +502,53 @@ impl<'a> Flow<'a> {
     }
 }
 
+/// A forward branch with a single-entry, untaken arm. Missing snapshots
+/// alone are insufficient: a later predecessor could still reach the arm.
+#[derive(Clone, Copy)]
+struct Bypass {
+    guard: usize,
+    resume: usize,
+}
+
+impl Bypass {
+    fn ending(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>], resume: usize) -> Option<Self> {
+        use crate::bytecode::{ControlEdge, Op};
+        let arm = blocks.block_of[resume.checked_sub(1)?];
+        let guard = blocks.ranges[arm].start.checked_sub(1)?;
+        let ins = code[guard];
+        if ins.op() != Op::JumpBinaryFalse || ins.jump_target() as usize != resume
+            || !matches!(before[guard].as_ref()?.effect, Some(Effect::Branch(true)))
+            || before[guard + 1..resume].iter().any(Option::is_some) { return None }
+        for (from, targets) in blocks.targets.iter().enumerate() {
+            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+                let target = blocks.ranges[to].start;
+                if guard < target && target <= resume && (kind != ControlEdge::Normal
+                    || !(guard..resume).contains(&(blocks.ranges[from].end - 1))) { return None }
+            }
+        }
+        Some(Self { guard, resume })
+    }
+
+    /// Only a direct own-field guard may temporarily overwrite the
+    /// initializer register before an immediately following projection.
+    fn literal(self, code: &[WideInstruction], rows: &[Option<Snapshot>], stage: &Abstract) -> Option<usize> {
+        use crate::staged::abstract_program::Store;
+        let make = self.guard.checked_sub(2)?;
+        let (store, _) = Store::literal_child(stage, make, code[make],
+            rows[make].as_ref()?, rows[make + 1].as_ref()?)?;
+        let dst = store.matches(stage, code[make + 1], rows[make + 1].as_ref()?)?;
+        let guard = code[self.guard];
+        if guard.operand_b().register_index() != Some(dst) || guard.operand_c().constant_index().is_none() {
+            return None
+        }
+        let next = code[self.resume];
+        (next.op() == crate::bytecode::Op::GetField && next.register_b() != dst
+            && next.defined_register()? == dst).then_some(make)
+    }
+
+    fn skips(self, pc: usize) -> bool { (self.guard..self.resume).contains(&pc) }
+}
+
 /// A decided comparison leaves only its normal fallthrough edge.
 /// Keep unseen predecessors during solving: they may still become live.
 pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option<Snapshot>], pc: usize) -> bool {
@@ -512,6 +559,9 @@ pub(super) fn linear(blocks: &Blocks, code: &[WideInstruction], before: &[Option
             if to != target { continue }
             let at = blocks.ranges[from].end - 1;
             if kind != ControlEdge::Normal || at >= pc { return false }
+            if before[at].is_none() && Bypass::ending(blocks, code, before, at + 1).is_some() {
+                continue
+            }
             let ins = code[at];
             let decided = ins.op() == crate::bytecode::Op::JumpBinaryFalse
                 && matches!(before[at].as_ref().and_then(|r| r.effect), Some(Effect::Branch(false)));

@@ -145,11 +145,11 @@ fn first_move_and_next_agree_even_at_saturation() {
 #[test]
 fn entry_cost_is_subtracted_before_narrowing() {
     let once = Runs::ONE;
-    assert_eq!(Ir::MAX.net_over(1, once, Ir::MAX), None);
-    assert_eq!(Ir::MAX.net_over(2, once, Ir::MAX), Some(Ir::MAX));
-    assert_eq!(Ir::MAX.net_over(1, runs(2), Ir::MAX), Some(Ir::MAX));
-    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::MAX, Ir::MAX), Some(Ir::MAX));
-    assert_eq!(Ir::MAX.net_over(u64::MAX, Runs::ZERO, Ir::ZERO), None);
+    assert_eq!(Ir::MAX.net_over(1, Ir::ZERO, once, Ir::MAX), None);
+    assert_eq!(Ir::MAX.net_over(2, Ir::ZERO, once, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(1, Ir::ZERO, runs(2), Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Ir::ZERO, Runs::MAX, Ir::MAX), Some(Ir::MAX));
+    assert_eq!(Ir::MAX.net_over(u64::MAX, Ir::ZERO, Runs::ZERO, Ir::ZERO), None);
 }
 
 #[test]
@@ -163,4 +163,16 @@ fn repeated_probes_can_use_up_the_savings_of_a_body_or_region() {
         assert!(!pays(5));
         assert!(!pays(6));
     }
+}
+
+#[test]
+fn a_linked_guest_boundary_is_priced_once_per_interpreted_trip() {
+    let mut unit = Unit::region(10, runs(20));
+    let saving = |unit, from, to| entry_saving(&CALIBRATED, unit, from, to);
+    let flat = saving(unit, Depth::Zero, Depth::Stencil).unwrap();
+    let deeper = saving(unit, Depth::Stencil, Depth::Full);
+    unit.linked_call = true;
+    let extra = CALIBRATED.ir(CostKind::CallGuest);
+    assert_eq!(saving(unit, Depth::Zero, Depth::Stencil), Some(flat + extra * runs(20)));
+    assert_eq!(saving(unit, Depth::Stencil, Depth::Full), deeper);
 }

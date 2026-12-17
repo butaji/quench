@@ -135,6 +135,8 @@ impl Flow<'_> {
             self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, site)
             .map(|origin| origin.fact())
             .or_else(|| self.counted_receiver(pc, site))
+            .or_else(|| super::super::abstract_program::Origin::argument_field(
+                self.stage.get_mut(), self.code, &self.before, &self.blocks.leaders, pc, site))
     }
 
     pub(super) fn realize_effect(&mut self, pc: usize, frame: &mut AbstractFrame) {

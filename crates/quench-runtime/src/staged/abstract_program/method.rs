@@ -145,6 +145,7 @@ pub(in crate::staged) use guard::EntryPath;
 pub(in crate::staged) fn entry(
     calls: &Calls, stage: &mut Abstract, path: guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored],
 ) -> Option<(Register, Slot)> {
+    if let Some(read) = argument_read(calls, stage, path, rows, stored) { return Some(read) }
     let (ins, prefix) = path.code.split_last()?;
     let field = InitialRead::prove(stage, *ins, rows.get(prefix.len())?.as_ref()?, stored)?;
     if let leaf::Definition::Assigned(child) = field.definition(stage, path, rows, stored, &calls.proofs)? {
@@ -509,4 +510,104 @@ fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, q
         }
         Some(update::Transfer::Once(update))
     }).collect()
+}
+
+impl Origin {
+    /// Trace the actual argument back to a private literal in this block.
+    /// A later call on the same object cannot reuse this edge's definition.
+    #[cold]
+    pub(in crate::staged) fn argument_field(
+        stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        leaders: &crate::bitset::BitSet, pc: usize, call: Invocation,
+    ) -> Option<Stored> {
+        let Arguments::Window { first, count } = call.arguments else { return None };
+        if count == 0 || code[pc].op() != Op::Call || call.forwards { return None }
+        let site = views::single(stage, rows[pc].as_ref()?.slots[first.index()])?;
+        stage.plain_indexed_literal(site)?;
+        let mut source = first;
+        for at in (0..pc).rev() {
+            if leaders.contains(at + 1) { return None }
+            let ins = code[at];
+            let row = rows[at].as_ref()?;
+            if ins.defined_register() == Some(source) {
+                match ins.op() {
+                    Op::Move if row.effect.is_none() => source = ins.register_b(),
+                    Op::MakeObject2 | Op::MakeObjectLiteral if row.effect.is_none() => {
+                        if views::single(stage, rows[at + 1].as_ref()?.slots[source.index()])? != site {
+                            return None
+                        }
+                        let mut fields = stage.literal_inputs(site)?.filter_map(|(atom, reg)| {
+                            let range = row.slots[reg.index()].ty.int_range()?;
+                            range.fits_int32().then_some((atom, range))
+                        });
+                        let (atom, range) = fields.next()?;
+                        if fields.next().is_some() { return None }
+                        Store::unique_input(stage, site, atom)?;
+                        return Some(Stored::ArgumentField { site, atom, range });
+                    }
+                    _ => return None,
+                }
+            } else if ins.op() != Op::MakeClosure && !Store::preserves(source, stage, ins, row) {
+                return None
+            }
+        }
+        None
+    }
+}
+
+/// Read the original argument only while every operation before the read
+/// preserves that particular cell. Other fields may have been replaced.
+fn argument_read(
+    calls: &Calls, stage: &Abstract, path: guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored],
+) -> Option<(Register, Slot)> {
+    let (&read, prefix) = path.code.split_last()?;
+    let row = rows[prefix.len()].as_ref()?;
+    let FieldLookup::Atom { base, .. } = read.field_lookup()? else { return None };
+    let receiver = base.register_index()?;
+    if receiver.index() != 0 { return None }
+    let site = views::single(stage, row.slots[receiver.index()])?;
+    let (atom, dst) = Store::receiver_read(stage, read, row, receiver, site)?;
+    let range = stored.iter().find_map(|fact| match *fact {
+        Stored::ArgumentField { site: owner, atom: key, range } if site == owner && atom == key => Some(range),
+        _ => None,
+    })?;
+    Store::private_field(stage, site, atom)?;
+    let quiet = quiet::Quiet::live(path.context, &calls.proofs);
+    // After an unresolved branch, inspect the entire remaining prefix.
+    // A selected transfer cannot skip a possible second entry.
+    let mut required = None;
+    for (pc, ins) in path.prior(rows) {
+        if required.is_some_and(|next| next != pc) { return None }
+        if required.is_some() { required = Some(pc + 1) }
+        let before = rows[pc].as_ref()?;
+        if ins.written_registers().any(|r| r == receiver) { return None }
+        match (ins.op(), before.effect) {
+            (Op::GetField, Some(Effect::Field { base, atom, access: Access::Read(..) })) => {
+                // A sibling may point at either the original or the replacement.
+                // Both reads must be ordinary, but their addresses need not agree.
+                for &owner in views::objects(stage, base)? {
+                    Store::private_field(stage, owner, atom)?;
+                }
+            }
+            (Op::SetField | Op::SetFieldStrict, Some(Effect::Field { base, atom: key, access: Access::Store(_) }))
+                if key != atom && views::single(stage, base)? == site => Store::own_literal(stage, site, key)?,
+            (Op::SetIndex, _) => {
+                let (_, write) = elements::ChildWrite::ending_at(stage, path.code, rows, pc)?;
+                if write.parent != site { return None }
+            }
+            (Op::JumpBinaryFalse, None) if ins.jump_target() as usize > pc => {
+                required = Some(pc + 1);
+                for operand in [ins.operand_b(), ins.operand_c()] {
+                    if !before.slots[operand.register_index()?.index()].ty.is_int32() { return None }
+                }
+            }
+            (Op::Binary, None) => {
+                crate::staged::abstract_flow::IntegerArithmetic::read(ins, before, path.context)?;
+            }
+            _ if quiet.admits(pc, ins, before) => {}
+            _ => return None,
+        }
+    }
+    if required.is_some_and(|next| next != prefix.len()) { return None }
+    Some((dst, Slot::of_ints(range)))
 }

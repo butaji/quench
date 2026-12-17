@@ -188,10 +188,12 @@ impl super::Induction {
     }
 }
 
-use super::super::{Abstract, Body, Snapshot};
+use super::super::{Abstract, Body, Bypass, Snapshot};
 use crate::staged::abstract_bindings::Stored;
 
+#[derive(Clone, Copy)]
 struct Visits<'a> {
+    bypass: Option<Bypass>,
     proofs: Option<&'a crate::staged::abstract_program::Proofs>,
     program: Option<&'a crate::ResidualProgram>,
     code: &'a [WideInstruction],
@@ -216,14 +218,24 @@ pub(in crate::staged) struct Covered {
 use crate::staged::abstract_program::{CopyEffect, Forward, Store};
 
 impl Body<'_> {
+    /// A private store at the only exit can consume the swept buffer
+    /// directly, even when no later read asks for its payload.
+    pub(in crate::staged) fn published_sweep(&self, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], exit: usize, buffer: Register) -> Option<(std::ops::Range<usize>, usize)> {
+        let visits = Visits { bypass: None, proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before };
+        let pass = visits.sweep(exit, buffer)?;
+        let start = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        Some((start..pass.entry, pass.write))
+    }
+
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
         proofs: &crate::staged::abstract_program::Proofs, before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
-        Visits { proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
+        Visits { bypass: None, proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)
     }
 
     pub(in crate::staged) fn covered_visit(&self, stage: &Abstract, context: DecodeContext<'_>,
         before: &[Option<Snapshot>], pc: usize) -> Option<Covered> {
-        Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
+        Visits { bypass: None, proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before }.covered(stage, pc, false)
     }
 }
 
@@ -242,6 +254,29 @@ struct Sweep {
 }
 
 impl Visits<'_> {
+    /// Extend a straight-line witness through a proven forward jump.
+    /// Leave ordinary block walks unchanged when the predecessor is live.
+    fn prefix(&self, start: usize) -> (Self, usize) {
+        let Some(edge) = Bypass::ending(self.blocks, self.code, self.before, start) else {
+            return (*self, start)
+        };
+        (Self { bypass: Some(edge), ..*self }, self.blocks.ranges[self.blocks.block_of[edge.guard]].start)
+    }
+
+    fn active(&self, pc: usize) -> bool { !self.bypass.is_some_and(|edge| edge.skips(pc)) }
+
+    /// A lookup used solely by the decided guard may borrow the scalar
+    /// temporary. The next row must overwrite it before any further use.
+    fn guarded_child(&self, stage: &Abstract, store: Store, at: usize) -> Option<CopyEffect> {
+        let edge = self.bypass?;
+        if at + 1 != edge.guard || self.blocks.leaders.contains(edge.guard) { return None }
+        if self.blocks.leaders.contains(at) || edge.literal(self.code, self.before, stage)? + 1 != at {
+            return None
+        }
+        store.matches(stage, self.code[at], self.before[at].as_ref()?)?;
+        Some(CopyEffect::Child { pc: at, consumer: edge.guard, store })
+    }
+
     /// A syntactic join after an untaken jump can still belong to the
     /// same straight-line path. Stop at any loop or competing predecessor.
     fn path_start(&self, pc: usize) -> usize {
@@ -284,7 +319,7 @@ impl Visits<'_> {
             let payload = set.register_a();
             let parent = set.register_b();
             if parent == payload || !self.stable(parent, publish + 1..pc)
-                || !self.stable(payload, publish + 1..pc) { return None }
+                || (read.op() != Op::GetField && !self.stable(payload, publish + 1..pc)) { return None }
             if receiver != payload {
                 // Key evaluation can separate the projection from its
                 // consumer. No intervening row may use the temporary,
@@ -302,7 +337,7 @@ impl Visits<'_> {
                         break
                     }
                     use crate::compile::liveness::{register_dead, transfer};
-                    if !Store::preserves(receiver, stage, ins, row) { return None }
+                    self.preserves_value(stage, receiver, end)?;
                     let (inputs, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
                     if !register_dead(inputs, receiver.index()) { return None }
                 }
@@ -311,16 +346,47 @@ impl Visits<'_> {
             reads.push(CopyEffect::Owner(store));
         }
         for at in (exit..end).rev() {
-            if Some(at) == publication { continue }
+            if Some(at) == publication || Self::projects(&reads, at) { continue }
             let ins = self.code[at];
             if ins.op() == Op::Move && ins.register_a() == origin {
+                if publication.is_some_and(|publish| at > publish) { return None }
                 origin = ins.register_b();
+            } else if read.op() == Op::GetField && ins.op() == Op::SetField {
+                let start = publication? + 1;
+                let sibling = child?.sibling(stage, at, ins, self.before[at].as_ref()?)?;
+                self.scalar_inputs(stage, start, at, ins.register_a(), &mut reads)?;
+                reads.push(CopyEffect::Sibling(sibling));
             } else if read.op() == Op::GetField && ins.op() == Op::SetIndex {
-                if ins.register_b() != origin { return None }
-                let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?)?;
+                // Compare reaching definitions, not register numbers. A
+                // projection of the published field can also name the
+                // same object, provided only this write uses the lookup.
+                let target = ins.register_b();
+                let definition = self.origin(target, exit..at);
+                // The published value is the definition at the store.
+                // Reloading it into its own register starts a new live range.
+                let bound = publication.map_or(at, |publish| publish.min(at));
+                let projection = if definition != self.origin(origin, exit..bound) {
+                    let store = child?;
+                    let (reg, Some(load)) = definition else { return None };
+                    if reg != target || load <= publication?
+                        || store.matches(stage, self.code[load], self.before[load].as_ref()?)? != target {
+                        return None
+                    }
+                    self.only_use(load, at, target)?;
+                    reads.push(CopyEffect::Child { pc: load, consumer: at, store });
+                    Some(store)
+                } else { None };
+                let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?, projection)?;
+                // The same proof applies to the key and the stored value.
+                for reg in [ins.register_c(), ins.register_a()] {
+                    let (source, Some(load)) = self.origin(reg, exit..at) else { continue };
+                    if source != reg || self.code[load].op() != Op::GetField || Self::projects(&reads, load) { continue }
+                    self.only_use(load, at, reg)?;
+                    reads.push(CopyEffect::operand(stage, load, at, self.code[load], self.before[load].as_ref()?)?);
+                }
                 reads.push(CopyEffect::Write { pc: at, site });
-            } else if !Store::preserves(origin, stage, ins, self.before[at].as_ref()?) {
-                return None
+            } else {
+                self.preserves_value(stage, origin, at)?;
             }
         }
         let mut pass = self.sweep(exit, origin)?;
@@ -334,7 +400,11 @@ impl Visits<'_> {
         // the literal's register to carry its value past the loop even
         // when the initializer temporary has been reused by the counter.
         if read.op() == Op::GetField {
-            if pass.head == pass.write || !self.stable(origin, exit..pc) { return None }
+            // A matched reload is retired with its only consumer.
+            // Every surviving definition still kills the carried scalar.
+            if pass.head == pass.write || (exit..pc).any(|at|
+                self.code[at].written_registers().any(|r| r == origin) && !Self::projects(&reads, at))
+            { return None }
             let block = self.blocks.ranges[self.blocks.block_of[pass.entry]].start..pass.entry;
             return Forward::field(stage, read, self.before, pc, pass.write, origin, block, child, reads, self.code, self.context, self.proofs)
         }
@@ -348,8 +418,66 @@ impl Visits<'_> {
             pass.first.max..=upper, child, reads)
     }
 
+    /// Collect only pure definitions consumed exclusively by a pending
+    /// store. Stop at existing inputs and keep all live computations.
+    fn scalar_inputs(&self, stage: &Abstract, start: usize, at: usize, reg: Register,
+        reads: &mut Vec<CopyEffect>) -> Option<()> {
+        use crate::bytecode::Op;
+        let mut pending = vec![(at, reg)];
+        while let Some((consumer, reg)) = pending.pop() {
+            let (src, Some(pc)) = self.origin(reg, start..consumer) else { continue };
+            if src != reg || Self::projects(reads, pc) { continue }
+            let ins = self.code[pc];
+            if ins.returns_from_frame() || ins.defined_register()? != reg { return None }
+            let row = self.before[pc].as_ref()?;
+            self.only_use(pc, consumer, reg)?;
+            match ins.op() {
+                Op::GetField => {
+                    reads.push(CopyEffect::operand(stage, pc, consumer, ins, row)?);
+                    continue
+                }
+                Op::LoadConst if row.effect.is_none() => {}
+                Op::Binary => {
+                    let op = crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
+                    pending.extend(op.checked_inputs()?.into_iter().flatten().map(|input| (pc, input)));
+                }
+                _ => return None,
+            }
+            reads.push(CopyEffect::Operand { pc, consumer, lookup: None });
+        }
+        Some(())
+    }
+
+    /// The reaching definition must have no intervening use. The
+    /// retirement pass checks liveness after the consumer as well.
+    fn only_use(&self, load: usize, consumer: usize, reg: Register) -> Option<()> {
+        use crate::compile::liveness::{register_dead, transfer};
+        let program = self.program?;
+        for &op in &self.code[load + 1..consumer] {
+            let (inputs, _) = transfer(op, program, &program.field_sites, &program.superinstructions);
+            if !register_dead(inputs, reg.index()) { return None }
+        }
+        Some(())
+    }
+
+    fn projects(reads: &[CopyEffect], at: usize) -> bool {
+        reads.iter().any(|r| matches!(r,
+            CopyEffect::Child { pc, .. } | CopyEffect::Operand { pc, .. } if *pc == at))
+    }
+
     fn stable(&self, reg: Register, span: std::ops::Range<usize>) -> bool {
-        !self.code[span].iter().flat_map(|ins| ins.written_registers()).any(|r| r == reg)
+        !span.filter(|&pc| self.active(pc)).flat_map(|pc| self.code[pc].written_registers()).any(|r| r == reg)
+    }
+
+    /// Key and value expressions can compute with integers without
+    /// observing a private object. The destination must not replace it.
+    fn preserves_value(&self, stage: &Abstract, receiver: Register, at: usize) -> Option<()> {
+        let ins = self.code[at];
+        let row = self.before[at].as_ref()?;
+        if Store::preserves(receiver, stage, ins, row) { return Some(()) }
+        if ins.written_registers().any(|reg| reg == receiver) { return None }
+        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
+        Some(())
     }
 
     /// Between two traversals, construction and primitive arithmetic
@@ -359,20 +487,19 @@ impl Visits<'_> {
         use crate::bytecode::Op;
         let ins = self.code[at];
         let row = self.before[at].as_ref()?;
-        if Store::preserves(receiver, stage, ins, row) { return Some(()) }
+        if self.preserves_value(stage, receiver, at).is_some() { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
         if ins.op() == Op::MakeObjectLiteral || self.proofs.is_some_and(|p| p.preserves(ins, row)) { return Some(()) }
         if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
             return Some(())
         }
-        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
-        Some(())
+        None
     }
 
     /// Follow assignments along a straight-line path. Keep the defining
     /// instruction to distinguish equal ranges from identical inputs.
     fn origin(&self, mut reg: Register, span: std::ops::Range<usize>) -> (Register, Option<usize>) {
-        for pc in span.rev() {
+        for pc in span.rev().filter(|&pc| self.active(pc)) {
             let ins = self.code[pc];
             if ins.written_registers().any(|r| r == reg) {
                 if ins.op() != crate::bytecode::Op::Move { return (reg, Some(pc)) }
@@ -415,18 +542,32 @@ impl Visits<'_> {
 
     fn scalar_read(&self, stage: &Abstract, exit: usize, receiver: Register, pc: usize) -> Option<CopyEffect> {
         let ins = self.code[pc];
-        if pc <= exit || self.blocks.leaders.contains(pc) || ins.op() != crate::bytecode::Op::GetField
-            || ins.register_a() == receiver { return None }
-        let (atom, input) = Store::literal_scalar(stage, pc, self.code, self.before)?;
+        if pc <= exit || ins.op() != crate::bytecode::Op::GetField || ins.register_a() == receiver { return None }
+        let make = if let Some(edge) = self.bypass.filter(|edge| edge.resume == pc) {
+            let make = edge.literal(self.code, self.before, stage)?;
+            if make < exit || self.blocks.leaders.contains(make + 1) || self.blocks.leaders.contains(edge.guard) {
+                return None
+            }
+            make
+        } else {
+            if self.blocks.leaders.contains(pc) { return None }
+            pc - 1
+        };
+        let (atom, input) = Store::scalar_from(stage, make, pc, self.code, self.before)?;
         Some(CopyEffect::Bound { pc, input, atom })
     }
 
     /// The last operand of a comparison may reload the fill limit.
     /// Return the beginning of that projection, so the arithmetic
     /// proof must still account for every preceding instruction.
-    fn projected_limit(&self, stage: &Abstract, at: usize, other: Register) -> Option<(usize, Register)> {
+    fn projected_limit(&self, stage: &Abstract, at: usize, other: Register) -> Option<(usize, Register, Option<Bypass>)> {
+        let (path, exit) = self.prefix(self.blocks.ranges[self.blocks.block_of[at]].start);
+        let (start, limit) = path.limit_origin(stage, at, other, exit)?;
+        Some((start, limit, path.bypass))
+    }
+
+    fn limit_origin(&self, stage: &Abstract, at: usize, other: Register, exit: usize) -> Option<(usize, Register)> {
         use crate::bytecode::Op;
-        let exit = self.blocks.ranges[self.blocks.block_of[at]].start;
         let (first, owner) = self.binding(stage, exit, at, at + 1)?;
         let (receiver, child, start) = match self.origin(self.code[at].register_b(), exit..at) {
             (reg, None) => (reg, None, at),
@@ -443,6 +584,7 @@ impl Visits<'_> {
         // A stable pointer alone says nothing about writes through
         // aliases, including those before the arithmetic definition.
         for pc in first..start {
+            if !self.active(pc) || owner.and_then(|(store, _)| self.guarded_child(stage, store, pc)).is_some() { continue }
             if self.scalar_read(stage, exit, receiver, pc).is_none() {
                 self.preserves_source(stage, receiver, pc)?;
             }
@@ -457,10 +599,14 @@ impl Visits<'_> {
     /// A copy is itself an identity fill if each load observes the
     /// corresponding counter written by its producer.
     fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
+        let (path, exit) = self.prefix(self.path_start(pass.entry));
+        path.source_from(stage, pass, exit)
+    }
+
+    fn source_from(&self, stage: &Abstract, pass: &mut Sweep, exit: usize) -> Option<Forward> {
         let read = self.code[pass.head];
         use crate::bytecode::Op;
         let mut receiver = read.register_b();
-        let exit = self.path_start(pass.entry);
         let (start, owner) = self.binding(stage, exit, pass.entry, pass.write + 1)?;
         let mut child = None;
         let mut reads = Vec::new();
@@ -484,6 +630,15 @@ impl Visits<'_> {
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         let mut at = start;
         while at < pass.entry {
+            if let Some(edge) = self.bypass.filter(|edge| edge.guard == at) {
+                at = edge.resume;
+                continue
+            }
+            if let Some(read) = owner.and_then(|(store, _)| self.guarded_child(stage, store, at)) {
+                reads.push(read);
+                at += 1;
+                continue
+            }
             let ins = self.code[at];
             if ins.op() != Op::GetField {
                 self.preserves_source(stage, receiver, at)?;
@@ -857,11 +1012,11 @@ impl Visits<'_> {
 
 impl super::super::Flow<'_> {
     fn visits(&self) -> Visits<'_> {
-        Visits { proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
+        Visits { bypass: None, proofs: self.program.as_ref().map(|(_, _, calls)| &calls.proofs),
             program: self.program.as_ref().map(|(set, _, _)| set.function(self.entry.at.0).0), code: self.code, context: self.context, blocks: self.blocks, before: &self.before }
     }
 
-    pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register)> {
+    pub(in crate::staged::abstract_flow) fn projected_limit(&self, at: usize, other: Register) -> Option<(usize, Register, Option<Bypass>)> {
         self.visits().projected_limit(&self.stage.borrow(), at, other)
     }
 

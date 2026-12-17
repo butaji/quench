@@ -31,9 +31,16 @@ pub enum LoopHistory {
 pub struct Warmup {
     pub taken: u32,
     pub runs: u32,
+    pub linked_call: bool,
 }
 
 impl Warmup {
+    fn region(self, span: u64, trips: u64) -> Unit {
+        let mut unit = Unit::region(span, Runs::measured(trips));
+        unit.linked_call = self.linked_call;
+        unit
+    }
+
     /// The entries and the iterations per entry still to come, by Lindy: a `remaining_divisor` share of the runs
     /// and of the iterations seen. The entry that would run the region now is one of them.
     fn ahead(self, priors: &Priors) -> (u64, u64) {
@@ -62,11 +69,13 @@ pub enum Admission {
 /// entry count is necessarily zero, regardless of the work the interpreter has done.
 pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, history: LoopHistory) -> Decided<LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
-    let (entries, trip) = match history {
-        LoopHistory::Backedges(seen) => seen.ahead(&tiers.priors),
-        LoopHistory::Native { entries, trip } => (entries, trip),
+    let (entries, unit) = match history {
+        LoopHistory::Backedges(seen) => {
+            let (entries, trip) = seen.ahead(&tiers.priors);
+            (entries, seen.region(span, trip))
+        }
+        LoopHistory::Native { entries, trip } => (entries, Unit::region(span, Runs::measured(trip))),
     };
-    let unit = Unit::region(span, Runs::measured(trip));
     memo.decide(&table, &prices, unit, Runs::measured(entries), CapFor::BJit(Capped::new()))
 }
 
@@ -94,13 +103,6 @@ pub fn install(
     Ok((memo, resident))
 }
 
-/// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the
-/// threshold from the interpreter to its depth.
-fn region_threshold(priors: &Priors, span: u64, trips: Runs) -> Runs {
-    let (table, prices) = pricing(priors);
-    threshold(&table, &prices, Unit::region(span, trips), Depth::Zero, REGION_DEPTH)
-}
-
 /// The model's word on a site whose warm-up has seen `seen`: a compile pays where the entries still to come reach the
 /// region's threshold at the trip still to come (`Warmup::ahead`); a loop whose runs are measured (more than one)
 /// at a mean trip that repays no entry never pays; else the site weighs again once its backward jumps double, as a
@@ -116,10 +118,11 @@ pub fn admission(tiers: &Tiers, span: u64, seen: Warmup) -> Admission {
 #[quench_macros::test_visible]
 fn weigh_warmup(priors: &Priors, span: u64, seen: Warmup) -> Admission {
     let (entries, trip) = seen.ahead(priors);
-    if Runs::measured(entries) >= region_threshold(priors, span, Runs::measured(trip)) {
+    let (table, prices) = pricing(priors);
+    if Runs::measured(entries) >= threshold(&table, &prices, seen.region(span, trip), Depth::Zero, REGION_DEPTH) {
         return Admission::Admit;
     }
-    let unit = Unit::region(span, Runs::measured(seen.mean_trip()));
+    let unit = seen.region(span, seen.mean_trip());
     if seen.runs > 1 && !repays_entry(&priors.costs, unit, Depth::Zero, REGION_DEPTH) {
         return Admission::Never;
     }

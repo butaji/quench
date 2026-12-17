@@ -9,7 +9,7 @@ const LIST: &str = concat!(
     "/../../quench-bench/lua/primitives/list"
 );
 
-fn check(source: &str, language: &str, variant: &str, rounds: u64, expected: u64) {
+fn check(source: &str, language: &str, variant: &[&str], rounds: u64, expected: u64) {
     let file = Path::new(LIST).join(source).with_extension(language);
     for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
@@ -18,7 +18,7 @@ fn check(source: &str, language: &str, variant: &str, rounds: u64, expected: u64
             .args(flag)
             .arg(&file)
             .arg(rounds.to_string())
-            .arg(variant);
+            .args(variant);
         let output = command.output().expect("run primitive");
         assert!(
             output.status.success(),
@@ -38,7 +38,7 @@ fn check(source: &str, language: &str, variant: &str, rounds: u64, expected: u64
 fn list_comparison_twins_agree_on_both_exits() {
     for variant in ["plain", "direct", "method"] {
         for language in ["lua", "js"] {
-            check("control", language, variant, 1024, 1024);
+            check("control", language, &[variant], 1024, 1024);
         }
     }
 }
@@ -51,10 +51,10 @@ fn list_kernels_agree_on_work_and_identity() {
         let scale: u64 = scale.parse().unwrap();
         for rounds in [0, 3] {
             for language in ["lua", "js"] {
-                check("kernel", language, name, rounds, rounds * scale);
+                check("kernel", language, &[name], rounds, rounds * scale);
             }
             #[cfg(feature = "wasm")]
-            check("kernel", "wasm.js", name, rounds, rounds * scale);
+            check("kernel", "wasm.js", &[name], rounds, rounds * scale);
         }
     }
 }
@@ -82,25 +82,26 @@ fn list_paired_walk_preserves_exits_under_equal_extension() {
             10 + extra
         );
         assert_eq!(counts, [2809, 18050 + extra * 2809, 972178]);
+        let args: &[&str] = if extra == 0 {
+            &["paired_walk"]
+        } else {
+            &["paired_walk", "extended"]
+        };
         for language in ["lua", "js", "wasm.js"] {
             if language == "wasm.js" && !cfg!(feature = "wasm") {
                 continue;
             }
-            let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-            command
-                .env_remove("NODE_OPTIONS")
-                .arg(Path::new(LIST).join("kernel").with_extension(language))
-                .args(["1", "paired_walk"]);
-            if extra != 0 {
-                command.arg("extended");
+            // Cover both initial execution and the steady window used by
+            // the primitive board (rounds 24 through 56).
+            for rounds in [1, 56] {
+                check(
+                    "kernel",
+                    language,
+                    args,
+                    rounds,
+                    rounds * u64::from(counts[2]),
+                );
             }
-            let output = command.output().unwrap();
-            assert!(output.status.success(), "{command:?}: {output:?}");
-            assert_eq!(
-                output.stdout,
-                format!("{}\n", counts[2]).as_bytes(),
-                "{command:?}"
-            );
         }
     }
 }

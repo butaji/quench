@@ -104,10 +104,10 @@ fn transition_fields(shape: &Shape) -> TransitionFields {
             key,
             slot,
             attributes,
-        } => add_fields(key, slot, attributes),
-        ShapeTransition::Delete { key, slot } => delete_fields(key, slot),
+        } => add_fields(key, slot.word(), attributes),
+        ShapeTransition::Delete { key, slot } => delete_fields(key, slot.word()),
         ShapeTransition::Vacant => (transition_tag::VACANT, 0, 0, 0, 0, 0),
-        ShapeTransition::Descriptor { slot, attributes } => descriptor_fields(slot, attributes),
+        ShapeTransition::Descriptor { slot, attributes } => descriptor_fields(slot.word(), attributes),
         ShapeTransition::Dictionary { trigger } => {
             (transition_tag::DICTIONARY, trigger as u8, 0, 0, 0, 0)
         }
@@ -250,6 +250,7 @@ fn transition_of_slot_fields(
     value: u64,
     extra: u32,
 ) -> SnapshotResult<ShapeTransition> {
+    let slot = quench_rows::SlotIndex::from_word(slot);
     Ok(match tag {
         transition_tag::ADD | transition_tag::ADD_ACCESSOR => ShapeTransition::Add {
             key: key_of_words(flags >> KEY_SHIFT, atom, value)?,
@@ -293,13 +294,42 @@ pub(in crate::vm::snapshot) fn shape_of_record(record: &[u8; SHAPE_RECORD]) -> S
         u64::from_le_bytes(field_bytes(record, RECORD_VALUE.start)),
         word(RECORD_EXTRA),
     )?;
+    let storage_len = word(RECORD_STORAGE_LEN);
+    // Adds extend physical storage even when a prior delete left a hole.
+    // Descriptors and deletes address slots already in that storage.
+    let valid_slot = match transition {
+        ShapeTransition::Add { slot, .. } => slot.word().checked_add(1) == Some(storage_len),
+        ShapeTransition::Delete { slot, .. }
+        | ShapeTransition::Descriptor { slot, .. } => slot.word() < storage_len,
+        _ => true,
+    };
+    if !valid_slot {
+        return Err(SnapshotError("invalid snapshot property slot for shape storage".into()));
+    }
     Ok(Shape {
         parent: word(RECORD_PARENT),
         transition,
-        storage_len: word(RECORD_STORAGE_LEN),
+        storage_len,
         facts: ShapeFacts(u16::from_le_bytes(field_bytes(record, RECORD_FACTS.start))),
         memo: std::cell::Cell::new(ShapeMemo::INITIAL),
         lookup_index: std::cell::OnceCell::new(),
         last_child: std::cell::Cell::new(word(RECORD_LAST_CHILD)),
     })
+}
+
+#[test]
+fn property_edits_require_a_slot_in_the_saved_layout() {
+    for tag in [transition_tag::ADD, transition_tag::DELETE, transition_tag::DESCRIPTOR] {
+        let mut record = [0; SHAPE_RECORD];
+        record[RECORD_TAG] = tag;
+        record[RECORD_FLAGS] = property_key_tag::STRING << KEY_SHIFT;
+        record[RECORD_STORAGE_LEN].copy_from_slice(&2u32.to_le_bytes());
+        record[RECORD_SLOT].copy_from_slice(&1u32.to_le_bytes());
+        let shape = shape_of_record(&record).unwrap();
+        assert_eq!(shape_record(&shape)[RECORD_SLOT], 1u32.to_le_bytes());
+        record[RECORD_SLOT].copy_from_slice(&2u32.to_le_bytes());
+        assert!(shape_of_record(&record).is_err());
+        record[RECORD_SLOT].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(shape_of_record(&record).is_err(), tag == transition_tag::ADD);
+    }
 }

@@ -29,9 +29,9 @@ INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
 INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
 OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
-DOUBLED_CAPACITY = ("copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
+DOUBLED_CAPACITY = ("copy_factory_step", "copy_factory_counter", "copy_factory_sibling", "copy_factory_outside", "copy_factory_published", "copy_factory_offset", "copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
 BUFFER_CASES = (
-    *DOUBLED_CAPACITY, "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
+    *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
     "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",
     "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth",
 )
@@ -39,11 +39,15 @@ TIMED = (*BUFFER_CASES, "xor", "guard", "field", "direct", "constant", "captured
 
 
 def cases(stem, full=True):
+    if stem in ("copy_factory_empty", "copy_factory_append", "copy_factory_observe"):
+        return [((), "5\n"), (("run",), "7\n")]
     if stem in DOUBLED_CAPACITY:
         return [((), "6\n"), (("run",), "10\n")]
     if stem in ("first_fill", "copy_fill", "copy_factory_first"):
         return [((), "1\n"), (("run",), "1\n")]
-    if stem in ("copy_factory_index", "copy_cell", "copy_growth", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length"):
+    if stem in ("call_replace_advance", "call_write_advance"):
+        return [((), "5\n"), (("run",), "7\n")]
+    if stem in ("call_nested_read", "copy_factory_index", "copy_cell", "copy_growth", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length"):
         return [((), "3\n"), (("run",), "5\n")]
     if stem == "last_growth":
         return [((), "11\n"), (("run",), "21\n")]

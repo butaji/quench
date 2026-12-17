@@ -229,10 +229,9 @@ pub fn lowered_natively(instruction: WideInstruction) -> bool {
         || if comparison_jump(instruction) {
             // A conditional jump only on a relation or a bitwise and, so one on `in` or
             // `instanceof` is an exit.
-            quench_runtime::vm::operations::NumberRelation::from_operator(
-                instruction.binary_operator_field(),
-            )
-            .is_some()
+            quench_runtime::staged::compare::Comparison::of_operator(instruction.binary_operator_field())
+                .numeric_relation()
+                .is_some()
                 || bitwise_condition(instruction).is_some()
         } else {
             op.lowers_in_loop()

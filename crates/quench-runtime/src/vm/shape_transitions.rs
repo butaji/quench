@@ -325,7 +325,7 @@ mod tests {
             Some(root),
             ShapeTransition::Add {
                 key,
-                slot: 0,
+                slot: quench_rows::SlotIndex::from_word(0),
                 attributes: crate::vm::AddAttributes::data(attributes),
             },
             1,

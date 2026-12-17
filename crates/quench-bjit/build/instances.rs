@@ -120,6 +120,23 @@ fn reversible_pins(a: u8, b: u8) -> bool {
     a >= PIN && b >= PIN && (a == b || a >= PINF || b >= PINF)
 }
 
+/// A repeated pin denotes the same value. Equal memory or immediate
+/// place codes still refer to independent holes. Only Int32 pins cancel
+/// unconditionally, since doubles may be NaN or infinite.
+fn repeated_pin((kind, dst, pin, other, _): library::Code) -> Option<library::Code> {
+    use library::*;
+    if pin != other || pin < PIN {
+        return None;
+    }
+    match kind {
+        SUB | EXACT_SUB | SUB_NO_OVERFLOW if pin < PINF => Some(canonical((SUB, dst, PIN, PIN, true))),
+        XOR if pin < PINF => Some((XOR, dst, PIN, PIN, true)),
+        OR => Some((AND, dst, pin, pin, true)),
+        MAX if pin >= PINF => Some((MIN, dst, pin, pin, true)),
+        _ => None,
+    }
+}
+
 /// Bind the operand representations before emitting a numeric row.
 fn number_residual(code: library::Code) -> library::Code {
     use library::*;
@@ -127,24 +144,37 @@ fn number_residual(code: library::Code) -> library::Code {
     // Move and copy use the same frame transfer. Each Int32 is exactly
     // representable in binary64 and is fixed by all three rounding modes.
     match kind {
-        COPY => return (MOVE, dst, a, b, spec),
-        CEIL | TRUNC if int_source(a) => return (FLOOR, dst, a, b, spec),
+        COPY => (MOVE, dst, a, b, spec),
+        CEIL | TRUNC if int_source(a) => (FLOOR, dst, a, b, spec),
         // Numbers never match nullish or Boolean identity tests. Even zero
         // and NaN are truthy under NullishOrFalse.
-        NULLISH_EQ..=NOT_NF if number_source(a) => return (kind, dst, PIN, b, spec),
-        _ => {}
+        NULLISH_EQ..=NOT_NF if number_source(a) => (kind, dst, PIN, b, spec),
+        _ => binary_residual(code),
+    }
+}
+
+fn binary_residual(code: library::Code) -> library::Code {
+    use library::*;
+    let (kind, dst, a, b, spec) = code;
+    if let Some(row) = repeated_pin(code) {
+        return row;
     }
     // A mixed pinned AND test has one fallible conversion. Its integer
     // operand needs no guard, so either order has the same miss edge.
     if kind == BIT_TEST && a >= PINF && (PIN..PINF).contains(&b) {
         return (kind, dst, b, a, spec);
     }
-    // Bitwise dispatch ignores speculation. For comparisons and exact
-    // arithmetic two Int32 sources prove the speculative guard.
-    let guarded = spec || (int_source(a) && int_source(b));
     if is_bitwise(kind) {
         return (kind, dst, a, b, true);
     }
+    guarded_residual(code)
+}
+
+/// Two Int32 sources prove the speculative guard of comparisons and exact arithmetic.
+fn guarded_residual(code: library::Code) -> library::Code {
+    use library::*;
+    let (kind, dst, a, b, spec) = code;
+    let guarded = spec || (int_source(a) && int_source(b));
     if is_compare(kind) {
         return match kind {
             GT | GE if reversible_pins(a, b) => (if kind == GT { LT } else { LE }, dst, b, a, guarded),
@@ -361,129 +391,6 @@ pub(super) fn all_instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<I
     rows
 }
 
-#[test]
-fn fusion_and_packing_require_the_same_sources() {
-    let code = library::library()[0];
-    let numeric = Family::number(code.0);
-    let number = Node::Number(code);
-    use library::{FIELD_ROW, MEM, STAGED_FIRST, INDEX_ROW};
-    let element = Node::Heap((INDEX_ROW, false, MEM, MEM, MEM));
-    let arrays = Family::heap(INDEX_ROW);
-    let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
-    let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
-    let fields = Family::heap(FIELD_ROW);
-    let values = Family::heap(STAGED_FIRST);
-    for (pair, required) in [
-        ([number, number], numeric),
-        ([number, heap], numeric.join(fields)),
-        ([heap, number], numeric.join(fields)),
-        ([heap, heap], fields),
-        ([element, heap], arrays.join(fields)),
-        ([number, element], numeric.join(arrays)),
-        ([staged, staged], values),
-        ([heap, staged], fields.join(values)),
-        ([staged, number], numeric.join(values)),
-    ] {
-        let fused = Row::Sequence(pair).bind();
-        assert_eq!(fused.needs.family, required);
-        let rows = pair.map(|node| Row::Step(node).bind());
-        let parts = shard_parts(&rows);
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[0].needs.family, Family::Fixed);
-        assert_eq!(parts[1].needs, fused.needs);
-    }
-}
-
 #[cfg(test)]
-fn expected_order<T>(original: T, flipped: T, a: u8, b: u8) -> T {
-    use library::*;
-    match (a, b) {
-        (PIN..=LAST_INT_PIN, PIN..=LAST_INT_PIN) if a != b => original,
-        (PIN.., PIN..) => flipped,
-        _ => original,
-    }
-}
-
-#[cfg(test)]
-fn expected_heap_value(code: library::HeapCode) -> library::HeapCode {
-    use library::*;
-    let (kind, entry, dst, a, b) = code;
-    if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
-        return code;
-    }
-    match kind {
-        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => (STAGED_RELVAL_EQ, entry, dst, a, b),
-        STAGED_LOOSE_NE | STAGED_STRICT_NE => (STAGED_RELVAL_NE, entry, dst, a, b),
-        STAGED_RELVAL_GT => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
-        STAGED_RELVAL_GE => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
-        _ => code,
-    }
-}
-
-#[test]
-fn heap_residuals_are_closed_and_idempotent() {
-    use library::*;
-    use std::collections::BTreeSet;
-    use typed_array_catalog::TypedArrayKind as K;
-    let catalog: BTreeSet<_> = heap_library().into_iter().collect();
-    let mut aliases = BTreeSet::new();
-    for &code @ (kind, entry, dst, a, b) in &catalog {
-        let target = heap_residual(code);
-        assert!(catalog.contains(&target));
-        assert_eq!(heap_residual(target), target);
-        if entry {
-            assert_eq!(target, (target.0, entry, dst, a, b));
-            if target != code {
-                aliases.insert((kind, target.0));
-            }
-            continue;
-        }
-        assert_eq!(target, expected_heap_value(code));
-    }
-    let load = |k: K| TYPED_INDEX_ROW + k as u8;
-    let store = |k: K| TYPED_STORE_ROW + k as u8;
-    assert_eq!(aliases, BTreeSet::from([
-        (load(K::Uint8Clamped), load(K::Uint8)),
-        (store(K::Int8), store(K::Uint8)),
-        (store(K::Int16), store(K::Uint16)),
-        (store(K::Int32), store(K::Uint32)),
-    ]));
-}
-
-#[test]
-fn number_residuals_are_closed_and_idempotent() {
-    use library::*;
-    let catalog: std::collections::BTreeSet<_> = library().into_iter().collect();
-    for &code @ (kind, dst, a, b, spec) in &catalog {
-        let target = number_residual(code);
-        assert!(catalog.contains(&target));
-        assert_eq!(number_residual(target), target);
-        if kind == COPY {
-            assert_eq!(target, (MOVE, dst, a, b, spec));
-        } else if matches!(kind, CEIL | TRUNC) && matches!(a, MEMINT | IMM | PIN..=LAST_INT_PIN) {
-            assert_eq!(target, (FLOOR, dst, a, b, spec));
-        } else if matches!(kind, NULLISH_EQ..=NOT_NF) && a != MEM {
-            assert_eq!(target, (kind, dst, PIN, b, spec));
-        } else if kind == BIT_TEST && a >= PINF && matches!(b, PIN..=LAST_INT_PIN) {
-            assert_eq!(target, (kind, dst, b, a, spec));
-        } else if is_bitwise(kind) {
-            assert_eq!(target, (kind, dst, a, b, true));
-        } else if matches!(kind, LT..=NE) {
-            let int = |p| matches!(p, MEMINT | IMM | PIN..=LAST_INT_PIN);
-            let bound = spec || (int(a) && int(b));
-            let direct = (kind, dst, a, b, bound);
-            let expected = match kind {
-                GT => expected_order(direct, (LT, dst, b, a, bound), a, b),
-                GE => expected_order(direct, (LE, dst, b, a, bound), a, b),
-                _ => direct,
-            };
-            assert_eq!(target, expected);
-        } else if !matches!(kind, EXACT_ADD | EXACT_SUB | EXACT_MUL)
-            || (!spec && (matches!(a, MEM | CONST) || matches!(b, MEM | CONST)))
-        {
-            assert_eq!(target, code);
-        } else {
-            assert_eq!(target, (ADD + (kind - EXACT_ADD), dst, a, b, true));
-        }
-    }
-}
+#[path = "instances/tests.rs"]
+mod tests;

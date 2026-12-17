@@ -104,6 +104,29 @@ pub enum Making {
     Array(Site),
 }
 
+impl Making {
+    /// Record identity survives retirement of its initializer. Both
+    /// storage inference and the sealed view must agree on that identity.
+    pub(super) fn at(stage: &Abstract, function: u32, pc: usize, row: &Snapshot) -> Option<Self> {
+        let Some(effect) = row.effect else {
+            // A live literal still carries its initializers. Its allocation
+            // belongs to the constructing summary, including cloned bodies.
+            let position = super::abstract_objects::Position::Allocation(function, pc.try_into().ok()?);
+            let site = *stage.site_index.get(&position)?;
+            stage.private_fields(site)?;
+            return Some(Making::Record(site));
+        };
+        match effect {
+            Effect::EmptyRecord(site) => Some(Making::Record(site)),
+            // An Error record is made once, by its construction call (`Target::Allocated`), which writes its message: the
+            // row's plan makes no second record.
+            Effect::Allocated(site) if stage.error_class(site).is_some() => None,
+            Effect::Allocated(site) => Some(Making::Array(site)),
+            _ => None,
+        }
+    }
+}
+
 /// Why a construction's result names no single record site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Constructed {
@@ -298,22 +321,7 @@ impl<'a> Proofs<'a> {
 
     /// The record `pc` of `function` makes, where the solve proves one.
     pub fn making_at(&self, function: u32, pc: usize) -> Option<Making> {
-        let Some(effect) = self.before(function, pc)?.effect else {
-            // A live literal still carries its initializers. Its allocation
-            // belongs to the constructing summary, including cloned bodies.
-            let position = super::abstract_objects::Position::Allocation(function, pc.try_into().ok()?);
-            let site = *self.stage.site_index.get(&position)?;
-            self.stage.private_fields(site)?;
-            return Some(Making::Record(site));
-        };
-        match effect {
-            Effect::EmptyRecord(site) => Some(Making::Record(site)),
-            // An Error record is made once, by its construction call (`Target::Allocated`), which writes its message: the
-            // row's plan makes no second record.
-            Effect::Allocated(site) if self.stage.error_class(site).is_some() => None,
-            Effect::Allocated(site) => Some(Making::Array(site)),
-            _ => None,
-        }
+        Making::at(self.stage, function, pc, self.before(function, pc)?)
     }
 
     /// Project the row's receiver once, without copying its points-to set.

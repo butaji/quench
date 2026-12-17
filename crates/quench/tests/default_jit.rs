@@ -285,6 +285,24 @@ fn lua_hot_calls_complete_natively_in_compiled_modes() {
     }
 }
 
+/// The only loop uses both Lua value-equality operators. A numeric run
+/// may specialize them, but later calls still distinguish zero from false.
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn lua_numeric_value_equality_runs_in_a_region_and_recovers() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (stdout, events) = fixture_events(flag, "numeric_value_equality.lua");
+        assert_eq!(
+            stdout,
+            b"true\tfalse\ntrue\tfalse\tfalse\nfalse\ttrue\ttrue\ttrue\n",
+            "{flag:?}"
+        );
+        if matches!(flag, None | Some("--b-jit")) {
+            assert!(events[2] > 0, "{flag:?} {events:?}");
+        }
+    }
+}
+
 /// Two frameless readers at the same PC depend on the parent's missing fields.
 #[test]
 fn prototype_writes_retire_both_leaf_readers() {
@@ -420,6 +438,22 @@ fn property_plans_follow_receiver_and_descriptor_changes() {
 fn read_call_replaces_the_previous_return_count() {
     let (actual, _) = fixture_events(None, "read_return_count.lua");
     assert_eq!(actual, b"1\t42\n1\t43\n");
+}
+
+/// A dense index must be proved before narrowing the key. For example,
+/// the low word of 2.5 is zero but it names a different property.
+#[test]
+fn dense_reads_keep_the_full_key_across_origin_and_tag_changes() {
+    for (fixture, expected) in [
+        ("tagged_index.lua", "2500000\n1250000\n"),
+        ("tagged_index.js", "2500000\n1650000\n"),
+    ] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (ok, output) = run_fixture(flag, fixture);
+            assert!(ok, "{fixture} {flag:?} {output}");
+            assert_eq!(output, expected, "{fixture} {flag:?}");
+        }
+    }
 }
 
 /// Only a read into its own base register may reuse the receiver index.

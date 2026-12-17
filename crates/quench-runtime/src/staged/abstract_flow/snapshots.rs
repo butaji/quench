@@ -86,6 +86,12 @@ impl Flow<'_> {
                 self.code,
                 &self.before,
             )
+            .or_else(|| {
+                let (set, _, _) = self.program.as_ref()?;
+                let (owner, entry) = self.entry.at;
+                Reaching::isolated(self.stage.get_mut(), owner, entry as usize, set.function(owner).0,
+                    self.blocks, pc, self.code, &self.before)
+            })
             .or_else(|| self.fresh_field(pc, frame))
             .or_else(|| self.counted_field(pc, frame));
         if let Some((dst, value)) = value {

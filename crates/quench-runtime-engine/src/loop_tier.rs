@@ -196,14 +196,14 @@ impl LoopTier {
     /// Moves the memo by the loop's cost decision after its entries (`loop_model::decide`), and returns the compile it
     /// decided, which the caller begins (`start`) or gives up. Installed code that its dependencies retired is
     /// withdrawn first, so a compile decided from there starts at zero facts.
-    pub(crate) fn decide(&mut self, codes: &mut Codes, site: &LoopSite) -> Option<Promotion> {
+    pub(crate) fn decide(&mut self, codes: &mut Codes, site: &LoopSite, seen: loop_model::Warmup) -> Option<Promotion> {
         if self.code().is_some_and(|code| !code.is_published()) {
             self.retire_code(codes, site.code_id());
         }
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         let history = match self.mean_trip() {
             Some(trip) => loop_model::LoopHistory::Native { entries: self.entries(), trip },
-            None => loop_model::LoopHistory::Backedges(site.warmup()),
+            None => loop_model::LoopHistory::Backedges(seen),
         };
         match loop_model::decide(site.tiers, memo, site.span(), history) {
             Decided::Settled(memo) => {

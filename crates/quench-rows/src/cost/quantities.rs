@@ -52,8 +52,8 @@ impl Ir {
     /// Net savings over a whole entry. Two u64 factors fit in u128. If the
     /// third overflows, even subtracting the largest entry leaves more than
     /// Ir::MAX, so only the final result needs narrowing.
-    pub(super) fn net_over(self, ops: u64, trips: Runs, entry: Ir) -> Option<Ir> {
-        let gross = (u128::from(self.0) * u128::from(ops)).saturating_mul(u128::from(trips.0));
+    pub(super) fn net_over(self, ops: u64, crossing: Ir, trips: Runs, entry: Ir) -> Option<Ir> {
+        let gross = (u128::from(self.0) * u128::from(ops) + u128::from(crossing.0)).saturating_mul(u128::from(trips.0));
         let net = gross.saturating_sub(u128::from(entry.0));
         (net > 0).then(|| Ir(u64::try_from(net).unwrap_or(u64::MAX)))
     }

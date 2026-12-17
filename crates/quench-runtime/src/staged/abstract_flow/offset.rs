@@ -28,6 +28,14 @@ impl IntegerArithmetic {
         Some(Self { op, left: range(op.left)?, right: range(op.right)? })
     }
 
+    /// A discarded computation must have no coercion, overflow or trap.
+    pub(super) fn checked_inputs(self) -> Option<[Option<Register>; 2]> {
+        let op = self.op;
+        if !op.operation.is_additive() { return None }
+        op.operation.apply(&mut Intervals, self.left, self.right)?;
+        Some([op.left.register_index(), op.right.register_index()])
+    }
+
     /// Translate both operands by -x only after excluding overflow in
     /// the original operation. The translated offset must fit too.
     fn offset(self, base: Register) -> Option<IntRange> {
@@ -45,12 +53,17 @@ impl IntegerArithmetic {
 }
 
 impl Flow<'_> {
-    /// Walk a single block back to the arithmetic definition. A move
+    /// Walk the selected path back to the arithmetic definition. A move
     /// and a private literal projection both preserve the input identity.
-    fn offset_input(&self, pc: usize, mut value: Register, base: Register) -> Option<IntRange> {
-        let start = self.blocks.ranges[self.blocks.block_of[pc]].start.max(self.entry.at.1 as usize);
+    fn offset_input(&self, pc: usize, mut value: Register, base: Register, bypass: Option<super::Bypass>) -> Option<IntRange> {
+        let origin = bypass.map_or(pc, |edge| edge.guard);
+        let start = self.blocks.ranges[self.blocks.block_of[origin]].start.max(self.entry.at.1 as usize);
         let mut at = pc;
         while at > start {
+            if let Some(edge) = bypass.filter(|edge| edge.resume == at) {
+                at = edge.guard;
+                continue
+            }
             at -= 1;
             let ins = self.code[at];
             let row = self.before.get(at)?.as_ref()?;
@@ -59,8 +72,13 @@ impl Flow<'_> {
             if ins.op() == Op::Move && row.effect.is_none() {
                 if dst == value { value = ins.register_b(); }
             } else if dst == value && ins.op() == Op::GetField && at > start {
-                let (_, input) = Store::literal_scalar(&self.stage.borrow(), at, self.code, &self.before)?;
-                at -= 1;
+                let make = match bypass.filter(|edge| edge.resume == at) {
+                    Some(edge) => edge.literal(self.code, &self.before, &self.stage.borrow())?,
+                    None => at - 1,
+                };
+                if make < start { return None }
+                let (_, input) = Store::scalar_from(&self.stage.borrow(), make, at, self.code, &self.before)?;
+                at = make;
                 if self.code[at].defined_register()? == base { return None }
                 value = input;
             } else if dst == value {
@@ -86,10 +104,10 @@ impl Flow<'_> {
         let other = if left == dst { right } else if right == dst { left } else { return None };
         let zero = IntRange::singleton(0);
         let (value, offset) = if last.op() == Op::GetField
-            && let Some((start, base)) = self.projected_limit(pc - 1, other) {
-            (other, self.offset_input(start, other, base)?)
+            && let Some((start, base, bypass)) = self.projected_limit(pc - 1, other) {
+            (other, self.offset_input(start, other, base, bypass)?)
         } else {
-            (dst, self.offset_input(pc, dst, other)?)
+            (dst, self.offset_input(pc, dst, other, None)?)
         };
         if !frame.slot(value).ty.is_int32() { return None }
         let (a, b) = if left == value { (offset, zero) } else { (zero, offset) };

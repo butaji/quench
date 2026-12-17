@@ -1,9 +1,61 @@
 //! The site-wide join includes later writes and previous loop iterations.
-//! Recover an initializer only on the straight path from its own allocation.
+//! Recover a local initializer only when its definition reaches every incoming path.
 use super::{Abstract, Access, Effect, FieldLookup, Op, Reaching, Register, Slot, Snapshot, Store, WideInstruction, views};
 use super::super::fresh::exact_int;
 
 impl Reaching {
+    /// Keep a private literal's scalar input across branches and unrelated
+    /// loops. A later write must not feed the first read of this activation.
+    #[cold]
+    pub(in crate::staged) fn isolated(stage: &Abstract, owner: u32, entry: usize,
+        program: &crate::ResidualProgram, blocks: &crate::compile::aot_facts::Blocks,
+        pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>]) -> Option<(Register, Slot)> {
+        use crate::compile::liveness::{register_dead, transfer};
+        let row = rows[pc].as_ref()?;
+        let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        let start = super::allocation(stage, site, owner, entry..pc)?;
+        let make = code[start];
+        if !matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+            || make.returns_from_frame() || rows[start].as_ref()?.effect.is_some() { return None }
+        let receiver = make.defined_register()?;
+        Store::receiver_read(stage, code[pc], row, receiver, site)?;
+        Store::own_literal(stage, site, atom)?;
+        stage.plain_indexed_literal(site)?;
+        let input = Store::unique_input(stage, site, atom)?;
+        let value = rows[start].as_ref()?.slots[input.index()];
+        if !value.ty.is_int32() { return None }
+
+        // Edges entering the open interval must come from its prefix.
+        // An inner loop is fine, a back edge around the read is not.
+        for (from, targets) in blocks.targets.iter().enumerate() {
+            let at = blocks.ranges[from].end - 1;
+            for (&to, &kind) in targets.iter().zip(&blocks.kinds[from]) {
+                let target = blocks.ranges[to].start;
+                if start < target && target <= pc && (!(start..pc).contains(&at)
+                    || kind != crate::bytecode::ControlEdge::Normal) { return None }
+            }
+        }
+        // The fresh identity never leaves its register. Only direct
+        // reads and stores to distinct own cells may use that register.
+        for &ins in &code[start + 1..pc] {
+            let (uses, defs) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+            if !register_dead(defs, receiver.index()) { return None }
+            if register_dead(uses, receiver.index()) { continue }
+            match ins.op() {
+                Op::GetField => {
+                    let FieldLookup::Atom { base, atom: key, .. } = ins.field_lookup()? else { return None };
+                    if base.register_index()? != receiver { return None }
+                    Store::own_literal(stage, site, key)?;
+                }
+                Op::SetField if ins.register_b() == receiver && ins.register_a() != receiver
+                    && ins.atom_index() != atom => Store::own_literal(stage, site, ins.atom_index())?,
+                _ => return None,
+            }
+        }
+        Some((dst, value))
+    }
+
     #[cold]
     pub(in crate::staged) fn initial(
         &self, stage: &Abstract, owner: u32, context: crate::staged::DecodeContext<'_>, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],

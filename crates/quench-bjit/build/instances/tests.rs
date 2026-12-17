@@ -1,0 +1,145 @@
+use super::*;
+
+#[test]
+fn fusion_and_packing_require_the_same_sources() {
+    let code = library::library()[0];
+    let numeric = Family::number(code.0);
+    let number = Node::Number(code);
+    use library::{FIELD_ROW, MEM, STAGED_FIRST, INDEX_ROW};
+    let element = Node::Heap((INDEX_ROW, false, MEM, MEM, MEM));
+    let arrays = Family::heap(INDEX_ROW);
+    let heap = Node::Heap((FIELD_ROW, false, MEM, MEM, MEM));
+    let staged = Node::Heap((STAGED_FIRST, false, MEM, MEM, MEM));
+    let fields = Family::heap(FIELD_ROW);
+    let values = Family::heap(STAGED_FIRST);
+    for (pair, required) in [
+        ([number, number], numeric),
+        ([number, heap], numeric.join(fields)),
+        ([heap, number], numeric.join(fields)),
+        ([heap, heap], fields),
+        ([element, heap], arrays.join(fields)),
+        ([number, element], numeric.join(arrays)),
+        ([staged, staged], values),
+        ([heap, staged], fields.join(values)),
+        ([staged, number], numeric.join(values)),
+    ] {
+        let fused = Row::Sequence(pair).bind();
+        assert_eq!(fused.needs.family, required);
+        let rows = pair.map(|node| Row::Step(node).bind());
+        let parts = shard_parts(&rows);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].needs.family, Family::Fixed);
+        assert_eq!(parts[1].needs, fused.needs);
+    }
+}
+
+fn expected_order<T>(original: T, flipped: T, a: u8, b: u8) -> T {
+    use library::*;
+    match (a, b) {
+        (PIN..=LAST_INT_PIN, PIN..=LAST_INT_PIN) if a != b => original,
+        (PIN.., PIN..) => flipped,
+        _ => original,
+    }
+}
+
+fn expected_heap_value(code: library::HeapCode) -> library::HeapCode {
+    use library::*;
+    let (kind, entry, dst, a, b) = code;
+    if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
+        return code;
+    }
+    match kind {
+        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => (STAGED_RELVAL_EQ, entry, dst, a, b),
+        STAGED_LOOSE_NE | STAGED_STRICT_NE => (STAGED_RELVAL_NE, entry, dst, a, b),
+        STAGED_RELVAL_GT => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
+        STAGED_RELVAL_GE => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
+        _ => code,
+    }
+}
+
+#[test]
+fn heap_residuals_are_closed_and_idempotent() {
+    use library::*;
+    use std::collections::BTreeSet;
+    use typed_array_catalog::TypedArrayKind as K;
+    let catalog: BTreeSet<_> = heap_library().into_iter().collect();
+    let mut aliases = BTreeSet::new();
+    for &code @ (kind, entry, dst, a, b) in &catalog {
+        let target = heap_residual(code);
+        assert!(catalog.contains(&target));
+        assert_eq!(heap_residual(target), target);
+        if entry {
+            assert_eq!(target, (target.0, entry, dst, a, b));
+            if target != code {
+                aliases.insert((kind, target.0));
+            }
+            continue;
+        }
+        assert_eq!(target, expected_heap_value(code));
+    }
+    let load = |k: K| TYPED_INDEX_ROW + k as u8;
+    let store = |k: K| TYPED_STORE_ROW + k as u8;
+    assert_eq!(aliases, BTreeSet::from([
+        (load(K::Uint8Clamped), load(K::Uint8)),
+        (store(K::Int8), store(K::Uint8)),
+        (store(K::Int16), store(K::Uint16)),
+        (store(K::Int32), store(K::Uint32)),
+    ]));
+}
+
+#[test]
+fn number_residuals_are_closed_and_idempotent() {
+    use library::*;
+    let catalog: std::collections::BTreeSet<_> = library().into_iter().collect();
+    for &code in &catalog {
+        let target = number_residual(code);
+        assert!(catalog.contains(&target));
+        assert_eq!(number_residual(target), target);
+        assert_eq!(Family::number(code.0), Family::number(target.0));
+        assert_eq!(target, same_register(code).unwrap_or_else(|| expected_number(code)));
+    }
+}
+
+fn expected_number(code: library::Code) -> library::Code {
+    use library::*;
+    let (kind, dst, a, b, spec) = code;
+    match (kind, a, b) {
+        (COPY, _, _) => (MOVE, dst, a, b, spec),
+        (CEIL | TRUNC, MEMINT | IMM | PIN..=LAST_INT_PIN, _) => (FLOOR, dst, a, b, spec),
+        (NULLISH_EQ..=NOT_NF, _, _) if a != MEM => (kind, dst, PIN, b, spec),
+        (BIT_TEST, PINF.., PIN..=LAST_INT_PIN) => (kind, dst, b, a, spec),
+        (LT..=NE, _, _) => expected_relation(code),
+        (EXACT_ADD..=EXACT_MUL, MEM | CONST, _) | (EXACT_ADD..=EXACT_MUL, _, MEM | CONST)
+            if !spec => code,
+        (EXACT_ADD..=EXACT_MUL, _, _) => (ADD + (kind - EXACT_ADD), dst, a, b, true),
+        _ if is_bitwise(kind) => (kind, dst, a, b, true),
+        _ => code,
+    }
+}
+
+fn expected_relation((kind, dst, a, b, spec): library::Code) -> library::Code {
+    use library::*;
+    let int = |p| matches!(p, MEMINT | IMM | PIN..=LAST_INT_PIN);
+    let bound = spec || (int(a) && int(b));
+    let direct = (kind, dst, a, b, bound);
+    match kind {
+        GT => expected_order(direct, (LT, dst, b, a, bound), a, b),
+        GE => expected_order(direct, (LE, dst, b, a, bound), a, b),
+        _ => direct,
+    }
+}
+
+fn same_register((kind, dst, a, b, _): library::Code) -> Option<library::Code> {
+    use library::*;
+    if a != b {
+        return None;
+    }
+    match (kind, a) {
+        (EXACT_SUB | SUB | SUB_NO_OVERFLOW, PIN..=LAST_INT_PIN) =>
+            Some((SUB, dst, PIN, PIN, dst < PINF)),
+        (XOR, PIN..=LAST_INT_PIN) => Some((XOR, dst, PIN, PIN, true)),
+        (OR, PIN..) => Some((AND, dst, a, a, true)),
+        (MAX, PINF..) => Some((MIN, dst, a, a, true)),
+        _ => None,
+    }
+}

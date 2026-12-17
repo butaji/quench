@@ -162,6 +162,13 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
         Some(self.tagged(stage, key.register_index()?))
     }
 
+    /// The original tagged key if the frame would require an int32 tag
+    /// before indexing. Unboxed places can have different conversions.
+    #[inline]
+    fn tagged_index_word(&mut self, _stage: &mut S, _key: Operand) -> Option<S::Word> {
+        None
+    }
+
     /// The int32 index of an element access's key operand, as its low half; a key that is no
     /// int32 leaves at `miss`. A frame that proved the key's representation reads it back.
     #[cfg_attr(not(quench_unoptimized), inline(always))]

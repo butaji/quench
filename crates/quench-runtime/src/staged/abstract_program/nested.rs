@@ -180,7 +180,16 @@ impl super::reaching::Forward {
                 use super::CopyEffect;
                 // Validate every intermediate before retiring any lookup.
                 for read in &reads {
-                    if let CopyEffect::Child { pc, consumer, .. } = *read {
+                    if let CopyEffect::Sibling(store) = *read {
+                        let atom = store.dependency();
+                        if readers.observers(store.site, atom).next().is_some()
+                            && !readers.reads_covered(store.site, atom, |(owner, point)| {
+                                owner == at.0 && reads.iter().any(|r| matches!(r,
+                                    CopyEffect::Operand { pc, lookup: Some(location), .. }
+                                        if *pc == point && *location == (store.site, atom)))
+                            }) { return None }
+                    }
+                    if let CopyEffect::Child { pc, consumer, .. } | CopyEffect::Operand { pc, consumer, .. } = *read {
                         let temp = source.code[pc].defined_register()?;
                         if !source.dead_at(program, body.source, consumer + 1, temp) { return None }
                     }
@@ -191,8 +200,15 @@ impl super::reaching::Forward {
                         || readers.observers(site, ELEMENTS).next().is_some() { return None }
                     let mut publication = None;
                     for read in &reads {
-                        if let CopyEffect::Child { pc, store, .. } = *read {
-                            if !readers.sole_read(store.site, store.dependency(), (at.0, pc)) { return None }
+                        if let CopyEffect::Child { store, .. } = *read {
+                            if let Some(publish) = publication {
+                                if publish != store.pc { return None }
+                                continue
+                            }
+                            if !readers.reads_covered(store.site, store.dependency(), |(owner, point)| {
+                                owner == at.0 && reads.iter().any(|r| matches!(r,
+                                    CopyEffect::Child { pc, store: source, .. } if *pc == point && source.pc == store.pc))
+                            }) { return None }
                             publication = Some(store.pc);
                         }
                     }
@@ -218,7 +234,13 @@ impl super::reaching::Forward {
                             readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
                             body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
                         }
-                        CopyEffect::Owner(store) => pending.push(store.into()),
+                        CopyEffect::Operand { pc, lookup, .. } => {
+                            if let Some((site, atom)) = lookup {
+                                readers.retire_lookup(stage, site, atom, (at.0, pc));
+                            }
+                            body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+                        }
+                        CopyEffect::Owner(store) | CopyEffect::Sibling(store) => pending.push(store.into()),
                         CopyEffect::Write { pc, site } => pending.push(PendingWrite { pc, site, atom: ELEMENTS }),
                         CopyEffect::Payload { .. } => {}
                         CopyEffect::Bound { pc, input, atom } => {

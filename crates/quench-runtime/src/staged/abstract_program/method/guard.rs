@@ -108,7 +108,7 @@ impl EntryPath {
 #[derive(Clone, Copy)]
 pub(in crate::staged) struct Prefix<'a> {
     pub(super) code: &'a [WideInstruction],
-    context: DecodeContext<'a>,
+    pub(super) context: DecodeContext<'a>,
 }
 
 impl Prefix<'_> {

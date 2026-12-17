@@ -1,8 +1,9 @@
 //! Shape transitions and attribute sets, and the triggers that describe a shape's change.
 
 use super::*;
+use quench_rows::SlotIndex;
 
-/// The code units below which a unit is ASCII.
+/// A layout edit. Slot-bearing edits name a physical property slot, including across deletions.
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub(in crate::vm) enum ShapeTransition {
@@ -18,16 +19,16 @@ pub(in crate::vm) enum ShapeTransition {
     },
     Add {
         key: property_key::PropertyKey,
-        slot: u32,
+        slot: SlotIndex,
         attributes: AddAttributes,
     },
     Delete {
         key: property_key::PropertyKey,
-        slot: u32,
+        slot: SlotIndex,
     },
     Vacant,
     Descriptor {
-        slot: u32,
+        slot: SlotIndex,
         attributes: ShapeAttributes,
     },
     Dictionary {
@@ -48,7 +49,7 @@ pub(in crate::vm) enum ShapeTransitionKey {
     /// A descriptor whose shape names no accessor function (`ShapeAttributes::table_accessors`
     /// is false).
     Descriptor {
-        slot: u32,
+        slot: SlotIndex,
         attributes: ShapeAttributes,
     },
     /// A deleted property named by an atom. A deleted symbol key is in no live shape's
@@ -318,6 +319,7 @@ impl ShapeAttributes {
 }
 
 impl ShapeTransition {
+    #[inline]
     pub(in crate::vm) fn cache_key(self) -> Option<ShapeTransitionKey> {
         match self {
             Self::FunctionName { name } => Some(ShapeTransitionKey::FunctionName(name)),

@@ -142,6 +142,7 @@ pub(super) fn literals(stage: &mut Abstract, program: &ResidualProgram, context:
     super::method::discard_unread(stage, program, context, solution);
     literal_reads(stage, solution);
     unread_literals(stage, solution);
+    super::payload::discard_unread(stage, program, context, solution);
 }
 
 /// Retain the identity and subsequent stores of a private literal. Only

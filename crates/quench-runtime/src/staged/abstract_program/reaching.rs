@@ -17,10 +17,26 @@ use path::Path;
 /// lookup instead reuses the input that initialized the field.
 pub(in crate::staged) enum CopyEffect {
     Child { pc: usize, consumer: usize, store: Store },
+    Operand { pc: usize, consumer: usize, lookup: Option<(Site, Atom)> },
+    Sibling(Store),
     Owner(Store),
     Write { pc: usize, site: Site },
     Payload { make: usize, input: Register },
     Bound { pc: usize, input: Register, atom: Atom },
+}
+
+impl CopyEffect {
+    /// A private data field has no lookup effects. Its scalar need not
+    /// be constant when its only user is an unobserved indexed store.
+    pub(in crate::staged) fn operand(stage: &Abstract, pc: usize, consumer: usize,
+        ins: WideInstruction, row: &Snapshot) -> Option<Self> {
+        if ins.op() != Op::GetField || ins.returns_from_frame() { return None }
+        let Effect::Field { base, atom, access: Access::Read(..) } = row.effect? else { return None };
+        let site = views::single(stage, base)?;
+        Store::own_literal(stage, site, atom)?;
+        Store::private_field(stage, site, atom)?;
+        Some(Self::Operand { pc, consumer, lookup: Some((site, atom)) })
+    }
 }
 
 /// Only a matched store and read may supply a scalar. Keep the proof
@@ -63,6 +79,15 @@ impl Forward {
         if reads.iter().any(|effect| matches!(effect, CopyEffect::Write { site: target, .. } if *target != site)) {
             return None
         }
+        let (make, input) = Self::payload(stage, site, Some(atom), receiver, block, rows, code, context, proofs)?;
+        let value = rows[make].as_ref()?.slots[input.index()];
+        reads.push(CopyEffect::Payload { make, input });
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
+    }
+
+    pub(super) fn payload(stage: &Abstract, site: Site, atom: Option<Atom>, receiver: Register,
+        block: std::ops::Range<usize>, rows: &[Option<Snapshot>], code: &[WideInstruction],
+        context: crate::staged::DecodeContext<'_>, proofs: Option<&super::Proofs>) -> Option<(usize, Register)> {
         // Locate the actual definition in this activation. A callee's
         // allocation pc belongs to a different register file.
         let make = block.rev().find(|&pc| code[pc].written_registers().any(|r| r == receiver))?;
@@ -70,7 +95,7 @@ impl Forward {
         if ins.defined_register()? != receiver { return None }
         let mut fields = stage.literal_inputs(site)?;
         let (key, input) = fields.next()?;
-        if key != atom || fields.next().is_some() { return None }
+        if atom.is_some_and(|a| a != key) || fields.next().is_some() { return None }
         let input = if ins.op() == Op::Call {
             proofs?.payload(site, ins, rows[make].as_ref()?, context)?
         } else {
@@ -80,8 +105,7 @@ impl Forward {
         };
         let value = rows[make].as_ref()?.slots[input.index()];
         if !value.ty.is_int32() { return None }
-        reads.push(CopyEffect::Payload { make, input });
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
+        Some((make, input))
     }
 
     /// An identity fill supplies the observed index itself. Reuse the
@@ -212,7 +236,12 @@ impl Store {
     /// The caller proves straight-line control between these two rows.
     pub(in crate::staged) fn literal_scalar(stage: &Abstract, pc: usize, code: &[WideInstruction],
         rows: &[Option<Snapshot>]) -> Option<(Atom, Register)> {
-        let at = pc.checked_sub(1)?;
+        Self::scalar_from(stage, pc.checked_sub(1)?, pc, code, rows)
+    }
+
+    /// The caller has discharged intervening control and temporary reads.
+    pub(in crate::staged) fn scalar_from(stage: &Abstract, at: usize, pc: usize, code: &[WideInstruction],
+        rows: &[Option<Snapshot>]) -> Option<(Atom, Register)> {
         let make = code[at];
         if !matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
             || make.returns_from_frame() || rows[at].as_ref()?.effect.is_some() { return None }
@@ -220,11 +249,16 @@ impl Store {
         let row = rows[pc].as_ref()?;
         let site = views::single(stage, row.slots[receiver.index()])?;
         let (atom, _) = Self::receiver_read(stage, code[pc], row, receiver, site)?;
+        let input = Self::unique_input(stage, site, atom)?;
+        if input == receiver || !rows[at].as_ref()?.slots[input.index()].ty.is_int32() { return None }
+        Some((atom, input))
+    }
+
+    pub(super) fn unique_input(stage: &Abstract, site: Site, atom: Atom) -> Option<Register> {
         Self::private_field(stage, site, atom)?;
         let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
         let (_, input) = inputs.next()?;
-        if inputs.next().is_some() || input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
-        Some((atom, input))
+        inputs.next().is_none().then_some(input)
     }
 
     /// A literal defines all fields together. Select its unique reference
@@ -252,6 +286,18 @@ impl Store {
         row: &Snapshot) -> Option<Self> {
         if init.op() != Op::SetField { return None }
         Self::prove(stage, pc, init, row)
+    }
+
+    /// An own integer assignment to another cell of the same private
+    /// record cannot change the published reference.
+    pub(in crate::staged) fn sibling(self, stage: &Abstract, pc: usize, ins: WideInstruction,
+        row: &Snapshot) -> Option<Self> {
+        let other = Self::child(stage, pc, ins, row)?;
+        if other.receiver != self.receiver || other.site != self.site || other.cell == self.cell
+            || !other.value.ty.is_int32() || stage.objects.links.contains_key(&other.site) { return None }
+        Self::own_literal(stage, other.site, other.dependency())?;
+        Self::private_field(stage, other.site, other.dependency())?;
+        Some(other)
     }
 
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
@@ -296,12 +342,12 @@ impl Store {
 
     /// Preserving a named field needs a plain integer store. Forwarding
     /// that store into an indexed read additionally needs an exact key.
-    pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Site, Slot)> {
+    pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
         if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
         let key = row.slots[ins.register_c().index()];
         if !key.ty.is_int32() { return None }
         let (site, value) = match row.effect? {
-            Effect::Element { base, write: Some(value), .. } => (views::single(stage, base)?, value),
+            Effect::Element { base, write: Some(value), .. } => (Self::reached_site(stage, base, child)?, value),
             _ => {
                 let (site, value) = Self::element(stage, row, super::fresh::exact_int(key)?.as_int()?)?;
                 (site, value?)
@@ -312,7 +358,7 @@ impl Store {
     }
 
     pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let (site, value) = Self::integer_write(stage, ins, row)?;
+        let (site, value) = Self::integer_write(stage, ins, row, None)?;
         let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         super::fresh::exact_int(value)?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })

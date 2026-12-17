@@ -314,6 +314,156 @@ fn capacity_survives_an_indexed_write_before_publication() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn capacity_survives_a_computed_index_write_before_publication() {
+    check_scalar_images(
+        "copy-factory-offset",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_offset.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_a_computed_index_write_through_published_storage() {
+    check_scalar_images(
+        "copy-factory-published",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_published.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_published.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_published.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_a_computed_index_write_after_the_guard() {
+    check_scalar_images(
+        "copy-factory-outside",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_outside.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_outside.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_an_index_loaded_from_the_owner() {
+    check_scalar_images(
+        "copy-factory-sibling",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_sibling.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_sibling.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_sibling.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_an_unobserved_owner_assignment() {
+    check_scalar_images(
+        "copy-factory-counter",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_counter.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_counter.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_counter.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_a_counter_increment() {
+    check_scalar_images(
+        "copy-factory-step",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_step.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn observe_owner_counter_after_private_publication() {
+    check_scalar_images(
+        "copy-factory-observe",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_observe.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_observe.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn observe_owner_counter_after_indexed_append() {
+    check_scalar_images(
+        "copy-factory-append",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_append.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_append.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_append.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn observe_owner_counter_after_empty_storage_guard() {
+    check_scalar_images(
+        "copy-factory-empty",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_empty.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_empty.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_reads_field_of_private_child() {
+    check_scalar_images(
+        "call-nested-read",
+        include_bytes!("../../../quench-bench/primitives/cd/call_nested_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_nested_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_nested_read.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_replaces_and_advances_private_child() {
+    check_scalar_images(
+        "call-replace-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_replace_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callee_writes_child_before_advancing_counter() {
+    check_scalar_images(
+        "call-write-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_write_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_write_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -785,12 +935,68 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
+            "nullable-owner-literal-child.lua",
+            "local a = {value = arg[1] and 9 or 3}
+             local x = arg[1] and {child = a} or nil
+             local n = 0
+             if x ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
+            "nullable-owner-assigned-child.lua",
+            "local a = {}
+             a.value = arg[1] and 9 or 3
+             local x = arg[1] and {child = a} or nil
+             local n = 0
+             if x ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
             "nullable-root.lua",
             "local x = arg[1] and {child = {value = 9}} or nil
              local n = 0
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "observed-child.js",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.js")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("return v.last;", "return v.storage[v.last-1];"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "branch-overwrites-counter.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_write_advance.lua")
+                .replace("v.last=v.last+1", "if v.last>4 then v.last=30 end v.last=v.last+1"),
+            ["5", "31"],
+            false,
+        ),
+        (
+            "argument-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("if v.storage ==", "local alias=v alias.last=40 if v.storage =="),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "argument-second-call.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("print(add", "add(v,17) print(add"),
+            ["6", "8"],
             false,
         ),
         (
@@ -882,6 +1088,29 @@ fn nested_reads_preserve_counter_growth_with_or_without_parentheses() {
             let output = Command::new(&image).args(args).output().unwrap();
             assert!(output.status.success(), "{name} {args:?} {output:?}");
             assert_eq!(output.stdout, expected.as_bytes(), "{name} {args:?}");
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn empty_counted_loop_can_be_its_own_header() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-counted-loop.lua");
+    std::fs::write(
+        &file,
+        "local n = arg[1] and 20000 or 0\nfor i = 1, n do end\nprint(n)",
+    )
+    .unwrap();
+    for mode in ["--no-jit", "--b-jit", "--u-jit"] {
+        for (args, want) in [(&[][..], "0\n"), (&["run"][..], "20000\n")] {
+            let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+                .arg(mode)
+                .arg(&file)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{mode} {output:?}");
+            assert_eq!(output.stdout, want.as_bytes(), "{mode}");
         }
     }
 }

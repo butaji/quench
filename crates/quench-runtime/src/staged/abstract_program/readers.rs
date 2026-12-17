@@ -214,11 +214,18 @@ impl Readers {
     }
 
     pub(super) fn sole_read(&self, site: Site, atom: Atom, at: Point) -> bool {
+        self.reads_covered(site, atom, |point| point == at)
+    }
+
+    /// A publication may feed several projections. Every explicit use
+    /// must be discharged together and implicit observers must stay live.
+    pub(super) fn reads_covered(&self, site: Site, atom: Atom, covers: impl Fn(Point) -> bool) -> bool {
         !self.by_location.contains_key(&Location::Object(site))
             && self.by_location.get(&Location::Field(site, atom))
                 .is_some_and(|r| match &r.points {
-                    Uses::One(point) => *point == at,
-                    Uses::Many(points) => points.len() == 1 && points.contains(&at),
+                    Uses::One(point) => covers(*point),
+                    Uses::Pair(a, b) => covers(*a) && covers(*b),
+                    Uses::Many(points) => !points.is_empty() && points.iter().copied().all(covers),
                     _ => false,
                 })
     }

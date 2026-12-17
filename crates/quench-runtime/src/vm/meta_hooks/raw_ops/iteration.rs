@@ -238,7 +238,7 @@ impl Vm {
                     slot,
                     ..
                 } if !self.is_internal_property_name(next_atom) => {
-                    live_after.push((next_atom, SlotIndex::from_word(slot)));
+                    live_after.push((next_atom, slot));
                 }
                 _ => {}
             }
