@@ -10,27 +10,24 @@ use crate::compiled::Refusal;
 /// The parts of an arm: its row and the jump past the read to the next instruction.
 const PARTS_PER_ARM: usize = 2;
 
-/// The holes of `arm`'s row, with the receiver and destination in `object` (hole 0, as an inline-cache get's) and the
-/// narrow upper words in `upper` (hole 1) where the row reads a slot.
-fn arm_holes(arm: ReadArm, object: u64, upper: u64) -> [u64; HOLES] {
-    padded_holes(match arm {
-        ReadArm::Own(entry) => entry.read_operands(object, upper),
-        ReadArm::Holder {
-            shape,
-            holder,
-            offset,
-        } => [object, upper, u64::from(shape), u64::from(holder), offset],
-        ReadArm::Folded { folded, value } => [object, folded.word(), value, 0, 0],
-    })
+/// Every arm reads from the same frame. Its facts determine the hole layout.
+fn arm_holes(arm: ReadArm, frame: ReadFrame, upper: u64) -> [u64; HOLES] {
+    match arm {
+        ReadArm::Own(entry) => frame.bind(entry.read_operands(upper)),
+        ReadArm::Holder { shape, holder, offset } => {
+            frame.bind([upper, u64::from(shape), u64::from(holder), offset])
+        }
+        ReadArm::Folded { folded, value } => frame.bind([folded.word(), value]),
+    }
 }
 
 /// The run of `decoded`'s arms (`ReadArms`) as rows of `row`'s places, each of its arm's heap (`ReadArm::heap`), with
-/// the receiver and destination in `object`: `None` where the read has no arms.
+/// the receiver and destination in `frame`: `None` where the read has no arms.
 pub(super) fn read_run(
     decoded: &Decoded,
     row: HeapRow,
     pc: u32,
-    object: u64,
+    frame: ReadFrame,
 ) -> Result<Option<Planned>, Refusal> {
     let Some(arms) = decoded.arms.as_ref().map(ReadArms::as_slice) else {
         return Ok(None);
@@ -45,7 +42,7 @@ pub(super) fn read_run(
         })?;
         let mut planned = Planned::single(
             stencil,
-            arm_holes(*arm, object, upper),
+            arm_holes(*arm, frame, upper),
             None,
             last.then_some(pc),
         );

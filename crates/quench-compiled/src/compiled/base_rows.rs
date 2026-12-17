@@ -3,11 +3,10 @@
 //! run on the stencil stage and compiled by rustc at build time (`quench-bjit/stencils`), so a row
 //! has one definition of its layout reads across the interpreter, the specializers and here.
 //!
-//! Operands are holes: 0 is the destination frame offset (the array's, for a store), 1 and 2 the
-//! operands' (a field row's entry-record byte offset in 1; a capture's slot and the slot's byte
-//! offset; a site field row packs its object register's frame offset above the destination's in
-//! 0, takes the narrow upper-word table in 1 and the cache entry's byte offset in 2). Every failed proof leaves through exit 0 with nothing written, so the interpreter
-//! runs the instruction.
+//! Operand holes start with the destination frame offset (the array for a store).
+//! A site read uses hole 1 for the narrow upper-word table, hole 2 for the cache
+//! entry offset and hole 4 for the receiver. Only full rows pack frame offsets.
+//! Failed proofs leave through exit 0 before writing, so the interpreter can retry.
 
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
@@ -83,8 +82,7 @@ pub enum Heap {
     /// The field value the loop entry recorded: its byte offset in the record at hole 1.
     Field,
     /// The data field the site's field cache entry names, own or held by the receiver's prototype
-    /// (`entry::site_read`), read from the object register whose frame offset sits above the
-    /// destination's in hole 0 (hole 2: the entry's byte offset).
+    /// (`entry::site_read`), read from the frame offset in hole 4 using the entry offset in hole 2.
     Site,
     /// A chain of two such reads, `object.first.second` (a nested field lookup), whose entry offsets
     /// share hole 2: the first below `CHAIN_SECOND_AT` bits, the second above them.
@@ -199,7 +197,7 @@ pub enum Heap {
     /// leaves with nothing written.
     Stores,
     /// A prototype-held field folded to the value its holder held when the code was compiled (hole 2):
-    /// the object register whose frame offset sits above the destination's in hole 0 is a direct object
+    /// the object register at the frame offset in hole 4 is a direct object
     /// of the exact shape in hole 1's low half and the prototype link in its high half, else the row
     /// leaves. A Stable fact holds the value (`PrototypeProof::Linked`, `entry::held_constant`).
     Held,
