@@ -278,9 +278,6 @@ impl Vm {
             configurable: self.intern_atom("configurable"),
             get: self.intern_atom("get"),
             set: self.intern_atom("set"),
-            bound_target: self.intern_atom(BOUND_TARGET_KEY),
-            bound_this: self.intern_atom(BOUND_THIS_KEY),
-            bound_args: self.intern_atom(BOUND_ARGS_KEY),
             copy_within: self.intern_atom("copyWithin"),
             proxy_traps: [None; proxy::PROXY_TRAP_COUNT],
         }

@@ -472,3 +472,28 @@ fn initial_method_records_keep_descriptors_and_edits_across_restore() {
     let rebased = restored.restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(())).unwrap();
     restored.execute_restored(&rebased).unwrap();
 }
+
+#[test]
+fn bound_captures_survive_collection_and_restore() {
+    let setup = r#"
+        globalThis.join = Array.prototype.join.bind(["a", "b"], ":");
+        globalThis.trim = String.prototype.trim.bind("  ok  ");
+        globalThis.List = Array.bind(null, "first");
+    "#;
+    let program = Engine::specialize(setup, "captures.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    builder.execute(&program).unwrap();
+    builder.collect(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let check = r#"
+        const a = new List("second");
+        if (join() !== "a:b" || trim() !== "ok" || !(a instanceof List) ||
+            a.join("-") !== "first-second") throw Error("lost bound capture");
+    "#;
+    let entry = Engine::specialize(check, "check.js").unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    restored.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    let rebased = restored.restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(())).unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

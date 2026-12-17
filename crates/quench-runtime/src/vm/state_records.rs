@@ -1,4 +1,3 @@
-use quench_rows::SlotIndex;
 
 use super::*;
 
@@ -41,20 +40,14 @@ pub struct ShapeLayouts {
     /// Each shape's own enumerable string keys: their atoms (`Vm::own_enumerable_keys_cached`)
     /// and, once made, their string values (`Vm::own_enumerable_key_values_of_shape`).
     pub(super) enumerable_key_table: object_keys::ShapeKeyTable,
-    /// The slots of a bound function's target, receiver and arguments in the shape its
-    /// environment object has (`Vm::bound_function_parts`): every `bind` gives its environment
-    /// the three in one order, so they share it. Shape compaction renumbers shapes and empties it.
-    pub(super) bound_parts_layout: std::cell::Cell<Option<(quench_edge::ShapeId, [SlotIndex; 3])>>,
     /// The layouts and strings JSON parses share within a collection epoch.
     pub(super) json_parse_cache: json::JsonParseCache,
     /// The shapes an ordinary closure's own properties step through, without and with a
     /// `prototype` (`construction::ClosureShapes`); derived from shapes, so field-cache
     /// invalidation clears it.
     pub(super) closure: construction::ClosureShapes,
-    /// The shapes a bound function's own `length` and `name` and its environment's target,
-    /// receiver and bound values reach (`Vm::bind_function`), the first one's adds recorded;
-    /// derived from shapes, so field-cache invalidation clears it.
-    pub(super) bound_function: Option<(quench_edge::ShapeId, quench_edge::ShapeId)>,
+    /// The shape of the public length and name properties, retired on field invalidation.
+    pub(super) bound_function: Option<quench_edge::ShapeId>,
     /// The header of an iterator result `{ value, done }` (`Vm::iterator_result`) and the
     /// prototype it was derived for; derived from shapes, so field-cache invalidation clears it.
     pub(super) iterator_result_header: Option<(Value, crate::heap::InlineObjectHeader)>,
@@ -91,7 +84,6 @@ impl ShapeLayouts {
             promise_then_memo: Default::default(),
             enumerable_keys: Default::default(),
             enumerable_key_table: Default::default(),
-            bound_parts_layout: std::cell::Cell::new(None),
             json_parse_cache: Default::default(),
             closure: Default::default(),
             bound_function: None,

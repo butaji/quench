@@ -200,7 +200,6 @@ macro_rules! vm_field_guard {
                 function_name: _,
                 enumerable_keys: _,
                 enumerable_key_table: _,
-                bound_parts_layout: _,
                 json_parse_cache: _,
                 closure: _,
                 bound_function: _,

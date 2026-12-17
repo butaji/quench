@@ -63,10 +63,7 @@ impl Vm {
         };
         match origin {
             Origin::Bound(env) => {
-                let target_atom = self.atom.runtime.bound_target;
-                let target = self
-                    .own_property(env, target_atom)
-                    .unwrap_or(Value::UNDEFINED);
+                let target = self.bound_target(env).unwrap_or(Value::UNDEFINED);
                 self.function_realm(p, target)
             }
             Origin::Own(realm) => Ok(realm),
