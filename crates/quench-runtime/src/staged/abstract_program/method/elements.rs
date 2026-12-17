@@ -327,8 +327,19 @@ pub(in crate::staged::abstract_program) fn discard_unread(stage: &Abstract, prog
                 (Op::GetIndex, Some(Effect::Element { write: None, .. })) => {
                     let Some(reg) = plain_read(stage, read, row) else { continue };
                     let Some(dst) = read.defined_register() else { continue };
-                    if pc + 1 >= source.code.len() || !source.dead_at(program, body.source, pc + 1, dst) {
-                        continue
+                    let next = pc + 1;
+                    if next >= source.code.len() { continue }
+                    if !source.dead_at(program, body.source, next, dst) {
+                        // A joined receiver can make the copy observe its own
+                        // destination. Discharge both rows together only when
+                        // no other reader or later use of the value survives.
+                        let Some(site) = Store::published_cell(stage, body, &source.code, next) else { continue };
+                        if body.leaders.contains(next) || source.code[next].register_a() != dst
+                            || !source.dead_at(program, body.source, next + 1, dst)
+                            || (solution.readers.observers(site, ELEMENTS).next().is_some()
+                                && !solution.readers.sole_read(site, ELEMENTS, (index, pc)))
+                        { continue }
+                        body.before[next].as_mut().unwrap().effect = Some(Effect::Virtual);
                     }
                     body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
                     (reg, ELEMENTS)

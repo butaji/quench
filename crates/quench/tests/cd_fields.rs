@@ -2638,3 +2638,37 @@ fn replacement_write_is_live_for_element_and_border_reads() {
         assert_eq!(matches!(effect, Some(Effect::Virtual)), unused, "{result}");
     }
 }
+
+#[test]
+fn private_copy_retires_both_cells_only_without_a_reader() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    for (result, unused) in [("v.last", true), ("v.storage[1]", false)] {
+        let change = |src: &str| src.replace("return v.last;", &format!("return {result};"));
+        let js = change(include_str!("../../../quench-bench/primitives/cd/call_copy.js"));
+        let lua = change(include_str!("../../../quench-bench/primitives/cd/call_copy.lua"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js, "copy.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "copy.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("copy.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[2].as_ref().unwrap();
+            let f = program.function(body.source as usize);
+            for op in [Op::GetIndex, Op::SetIndex] {
+                let pc = f.instructions().position(|ins| ins.op() == op).unwrap();
+                let effect = body.before[pc].as_ref().unwrap().effect;
+                assert_eq!(matches!(effect, Some(Effect::Virtual)), unused, "{op:?} {result}");
+            }
+        }
+    }
+}

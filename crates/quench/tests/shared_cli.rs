@@ -485,6 +485,16 @@ fn callee_discards_unobserved_plain_indexed_accesses() {
             (&["run"], "1", "6\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy.wat"),
+        &[
+            (&[], "0", "4\n"),
+            (&["run"], "1", "6\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -987,6 +997,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "observed-copy.js",
+            include_str!("../../../quench-bench/primitives/cd/call_copy.js")
+                .replace("b[1]=", "v.storage[1]=31; b[1]=")
+                .replace("return v.last;", "return v.storage[1];"),
+            ["31", "31"],
+            false,
+        ),
+        (
+            "copy-live-temp.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy.lua")
+                .replace("b[1]=v.storage[1];",
+                    "local t=v.storage[1]; b[1]=t; v.last=t==nil and 19 or 20;"),
+            ["19", "19"],
             false,
         ),
         (

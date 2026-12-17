@@ -150,22 +150,14 @@ pub(super) fn literals(stage: &mut Abstract, program: &ResidualProgram, context:
 /// through an existing owner need the child identity proof instead.
 /// Range writes still need the sweep proof. Keep all operand producers.
 fn discard_initializers(stage: &Abstract, solution: &mut super::Solution) {
-    use crate::bytecode::Op;
-    use crate::staged::abstract_frame::Access;
-
+    use crate::staged::abstract_objects::ELEMENTS;
     for body in solution.solved.iter_mut().flatten() {
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
-        for (pc, pair) in source.code.windows(2).enumerate() {
-            let [write, publish] = *pair else { continue };
-            if write.op() != Op::SetIndex || !matches!(publish.op(), Op::SetField | Op::SetFieldStrict)
-                || body.leaders.contains(pc + 1) { continue }
-            let Some(Effect::Field { access: Access::Store(src), .. }) =
-                body.before[pc + 1].as_ref().and_then(|row| row.effect) else { continue };
-            if src != write.register_b() { continue }
-            let Some(row) = &mut body.before[pc] else { continue };
-            let Some(store) = super::Store::indexed(stage, pc, write, row) else { continue };
-            if solution.readers.observers(store.site, store.dependency()).next().is_none() {
-                row.effect = Some(Effect::Virtual);
+        for (pc, ins) in source.code.iter().enumerate() {
+            if ins.op() != crate::bytecode::Op::SetIndex { continue }
+            let Some(site) = super::Store::published_cell(stage, body, &source.code, pc) else { continue };
+            if solution.readers.observers(site, ELEMENTS).next().is_none() {
+                body.before[pc].as_mut().unwrap().effect = Some(Effect::Virtual);
             }
         }
     }
