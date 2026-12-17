@@ -30,7 +30,8 @@ pub(super) fn settle(
             continue;
         }
         row.leave = Some(frame_facts(&held, exact));
-        row.relies = !held.established.is_empty();
+        row.relies = !held.established.is_empty() || !held.booleans.is_empty();
+        specialize_truth(row, &held);
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat = row.proven
             && receiver(row)
@@ -47,6 +48,21 @@ pub(super) fn settle(
         if row.class_read {
             constant_class_read(row, &held, exact);
         }
+    }
+}
+
+/// Both language truth rules agree on booleans. Reuse the strict comparison
+/// row with the opposite polarity so its mismatch takes the original edge.
+fn specialize_truth(row: &mut Decoded, held: &Proved) {
+    let taken = match row.kind {
+        Kind::JumpTrue | Kind::JumpTrueNullishOrFalse => true,
+        Kind::JumpFalse | Kind::JumpFalseNullishOrFalse => false,
+        _ => return,
+    };
+    if let Some(Source::Register(src)) = row.a
+        && held.booleans.contains(&src)
+    {
+        row.kind = boolean_mismatch(!taken);
     }
 }
 

@@ -86,7 +86,7 @@ fn region_facts(
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
     crate::compiled::Observation {
-        native_field_loads: native_field_loads(machine, None, region),
+        native_field_loads: native_field_loads(machine, region),
         store_loads: native_store_loads(machine, region, r),
         entry_types: entry_types(region, r),
         string_entries: string_registers(machine, r, region),

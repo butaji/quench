@@ -114,6 +114,7 @@ pub(super) fn prove(
     super::super::repr::keep_typed_reads(homes, decoded);
     let returns = proofs::prove(
         ctx.span,
+        &ctx.stitched.origins,
         decoded,
         ctx.reached,
         &objects,

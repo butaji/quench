@@ -73,9 +73,29 @@ pub fn surviving_receiver(row: &Decoded) -> Option<Register> {
 
 /// The register a plain move copies into its destination.
 pub(super) fn copied(row: &Decoded) -> Option<Register> {
+    move_source(row).and_then(register_of)
+}
+
+fn move_source(row: &Decoded) -> Option<Source> {
     (row.kind == Kind::Move && row.heap.is_none() && row.step.is_none() && !row.checked)
-        .then(|| row.a.and_then(register_of))
+        .then_some(row.a)
         .flatten()
+}
+
+impl Proved {
+    /// A copy owns the value even if the source is overwritten later.
+    /// Read its input before the write, including for an overlapping return.
+    pub(super) fn record_boolean(&mut self, row: &Decoded, before: &Self) {
+        let Some(dst) = row.dst else { return };
+        let boolean = match move_source(row) {
+            Some(Source::Value(bits)) => Value::from_bits(bits).as_bool().is_some(),
+            Some(Source::Register(src)) => before.booleans.contains(&src),
+            _ => false,
+        };
+        if boolean {
+            self.booleans.push(dst);
+        }
+    }
 }
 
 /// Whether `row` is an inline-cache access the plan runs with its cache row (`Decoded::takes_ic_row`) whose receiver `held`
