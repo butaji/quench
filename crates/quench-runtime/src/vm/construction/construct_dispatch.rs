@@ -36,7 +36,7 @@ impl Vm {
                 })
             }
             FunctionKind::Native(Native::FunctionBoundCall) => self
-                .own_property(env, self.atom.runtime.bound_target)
+                .bound_target(env)
                 .is_some_and(|target| self.is_constructable(target)),
             FunctionKind::Native(native) => native_constructors::native_is_constructor(native),
         }
@@ -202,20 +202,10 @@ impl Vm {
             Some(record) => record.env,
             _ => return Err(self.expected_error(p, Expected::InvalidBoundFunction)),
         };
-        let target_atom = self.atom.runtime.bound_target;
-        let args_atom = self.atom.runtime.bound_args;
-        let target = self
-            .own_property(env, target_atom)
-            .ok_or_else(|| self.expected_error(p, Expected::InvalidBoundFunction))?;
-        let bound_args = self
-            .own_property(env, args_atom)
-            .and_then(|value| {
-                self.heap
-                    .array_elements(value)
-                    .map(|elements| elements.to_vec(self.heap.element_arena()))
-            })
-            .unwrap_or_default();
-        let mut arguments = bound_args;
+        let Some((target, _, bound)) = self.bound_function_parts(env) else {
+            return Err(self.expected_error(p, Expected::InvalidBoundFunction));
+        };
+        let mut arguments = bound.into_owned();
         arguments.extend_from_slice(args);
         let new_target = if new_target == callee {
             target

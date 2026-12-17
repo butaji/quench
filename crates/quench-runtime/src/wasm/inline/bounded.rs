@@ -141,25 +141,49 @@ impl Counter {
         // A back edge can discard extra operands. Repeating the body without
         // that edge is sound only if it leaves the operand stack unchanged.
         let mut depth = 0usize;
+        // An inlined scalar helper wraps its result in a block. Keep the
+        // stack height at each entry so nested bodies cannot consume it.
+        enum Scope { Guard, Result(usize) }
+        let mut scopes = smallvec::SmallVec::<[Scope; 4]>::new();
         for op in body {
             let (take, give) = match op {
+                // Both arms must begin and end with an empty stack.
+                // No branch can skip the latch or change the counter.
+                If { blockty: BlockType::Empty } if depth == 1 => {
+                    scopes.push(Scope::Guard);
+                    (1, 0)
+                }
+                Else if matches!(scopes.last(), Some(Scope::Guard)) && depth == 0 => (0, 0),
+                Block { blockty: BlockType::Type(wasmparser::ValType::I32) } => {
+                    scopes.push(Scope::Result(depth));
+                    (0, 0)
+                }
+                End => match scopes.pop()? {
+                    Scope::Guard if depth == 0 => (0, 0),
+                    Scope::Result(base) if depth == base + 1 => (0, 0),
+                    _ => return None,
+                },
                 LocalGet { .. } | I32Const { .. } => (0, 1),
                 LocalSet { local_index } if *local_index != self.local => (1, 0),
                 LocalTee { local_index } if *local_index != self.local => (1, 1),
                 _ if I32BinaryOperator::from_wasm(op).is_some() => (2, 1),
                 _ => return None,
             };
-            depth = depth.checked_sub(take)? + give;
+            depth = depth.checked_sub(take)?;
+            if let Some(Scope::Result(base)) = scopes.last() && depth < *base {
+                return None;
+            }
+            depth += give;
         }
-        if depth != 0 {
+        if depth != 0 || !scopes.is_empty() {
             return None;
         }
         // Preserve the final counter for later readers. Evaluate with the
         // interpreter's own wrapping, signedness and trap rules. Never expand
-        // beyond the bounded window, even for a finite loop.
+        // beyond the same operator budget as an inlined leaf.
         let rows = &ops[5..ops.len() - 2];
         let mut value = self.start;
-        for times in 0..=WINDOW / rows.len() {
+        for times in 0..=super::INTERPRETED_LEAF_OPERATORS / rows.len() {
             if guard.evaluate(value, *bound).ok()? != 0 {
                 return Some(Repeat { rows, times });
             }

@@ -322,6 +322,12 @@ impl Abstract {
         Some(object)
     }
 
+    /// Fetching an original host binding executes no guest code. The
+    /// dependency on the host site invalidates the proof on replacement.
+    pub(super) fn silent_host_read(&mut self, base: Slot, atom: Atom) -> bool {
+        matches!(self.input_source(base, atom), Some(HostObject::Globals | HostObject::Console))
+    }
+
     /// A closed host identity alone cannot rule out a replaced property.
     pub(super) fn unmodified_field(&self, site: super::abstract_stage::Site, atom: Atom) -> Option<()> {
         let objects = &self.objects;

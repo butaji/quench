@@ -40,11 +40,10 @@ impl Vm {
             ));
         }
         let parts = self.read_bound_function_parts(p, target, args)?;
+        let env = self.native_environment(&[parts.target, parts.this, parts.bound_args]);
         match self.shape.bound_function {
-            Some((shape, env_shape)) => {
-                Ok(self.bound_function_with_shapes(parts, shape, env_shape))
-            }
-            None => self.bound_function_defining_shapes(parts),
+            Some(shape) => Ok(self.bound_function_with_shape(parts, shape, env)),
+            None => self.bound_function_defining_shape(parts, env),
         }
     }
 
@@ -68,7 +67,10 @@ impl Vm {
         self.heap.release_root(target_root);
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let bound_args = self.heap.alloc_array_of(self.proto.array, args.get(1..).unwrap_or_default());
+        let bound_args = match args {
+            [] | [_] => Value::UNDEFINED,
+            [_, values @ ..] => self.heap.alloc_array_of(self.proto.array, values),
+        };
         // `name` is "bound " and the target's name, interned as a builtin's name is.
         let name_atom = self.intern_atom(&format!("bound {name}"));
         let name = self.heap.alloc_string(self.atom_value(name_atom));
@@ -83,28 +85,13 @@ impl Vm {
         })
     }
 
-    /// A bound function made over the shapes the first bound function's adds recorded: its
-    /// environment's three values and its own `length` and `name` reach those shapes, so the
-    /// object is finished there with no shape transition.
-    fn bound_function_with_shapes(
+    /// Finish the public function directly in the layout recorded by the first bind.
+    fn bound_function_with_shape(
         &mut self,
         parts: BoundFunctionParts,
         shape: ShapeId,
-        env_shape: ShapeId,
+        env: Value,
     ) -> Value {
-        let (storage, inline) = self.heap.initial_object_storage(
-            env_shape,
-            &[parts.target, parts.this, parts.bound_args],
-            false,
-        );
-        let object_prototype = self.realm_object_prototype(self.realm.globals);
-        let env = self
-            .heap
-            .alloc_object_with_storage(
-                object_prototype,
-                storage,
-                inline,
-            );
         let realm = self.realm.globals;
         let object = self.finished_closure_object(
             parts.prototype,
@@ -120,16 +107,12 @@ impl Vm {
         function
     }
 
-    /// A bound function made with its environment and own properties added one by one, which
-    /// records the shapes the next bound functions reuse (`bound_function_with_shapes`).
-    fn bound_function_defining_shapes(
+    /// Record the shape of the public properties for subsequent binds.
+    fn bound_function_defining_shape(
         &mut self,
         parts: BoundFunctionParts,
+        env: Value,
     ) -> Result<Value, JsError> {
-        let env = self.object();
-        self.set_property(env, self.atom.runtime.bound_target, parts.target)?;
-        self.set_property(env, self.atom.runtime.bound_this, parts.this)?;
-        self.set_property(env, self.atom.runtime.bound_args, parts.bound_args)?;
         let function = self.native_in(Native::FunctionBoundCall, env, Some(self.realm.globals));
         self.heap
             .object_mutation(function)
@@ -149,12 +132,10 @@ impl Vm {
             PropertyAttributes::READ_ONLY,
         )?;
         self.capture_function_name_for_atom(function, parts.name_atom);
-        let shape_of = |vm: &Self, object: Value| {
-            vm.object_data(object)
-                .map(crate::heap::Object::shape)
-                .filter(|&shape| !vm.shape_is_dictionary(shape))
-        };
-        self.shape.bound_function = shape_of(self, function).zip(shape_of(self, env));
+        self.shape.bound_function = self
+            .object_data(function)
+            .map(crate::heap::Object::shape)
+            .filter(|&shape| !self.shape_is_dictionary(shape));
         Ok(function)
     }
 

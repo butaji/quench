@@ -353,10 +353,10 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         for index in 0..self.plans.literal.len() {
             let field = self.plans.literal[index];
             let proof = self.plans.proofs.mint(field.proof);
-            staged::property_write::literal_field(
+            staged::property_write::store_field_word(
                 stage,
                 self,
-                (destination, field.register),
+                (word, field.register),
                 (field.place, proof),
                 miss,
             )?;

@@ -83,13 +83,9 @@ impl<'a> Proofs<'a> {
         if matches!(self.effect(function, pc), Some(Effect::EmptyRecord(_))) {
             return Some(Vec::new());
         }
-        let keys = self.stage.private_fields(site)?;
-        let registers = self.stage.literal_registers(site)?;
-        if keys.len() != registers.len() { return None }
-        keys.iter()
-            .zip(registers)
-            .filter(|(key, _)| self.storage.word_held(site, **key))
-            .map(|(&key, register)| Some((key, register, self.store_into(function, pc, register, &[site])?)))
+        self.stage.literal_inputs(site)?
+            .filter(|(key, _)| self.storage.word_held(site, *key))
+            .map(|(key, register)| Some((key, register, self.store_into(function, pc, register, &[site])?)))
             .collect()
     }
 }

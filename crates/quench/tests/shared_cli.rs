@@ -71,34 +71,64 @@ mod aot_compile;
 #[cfg(feature = "jit")]
 #[test]
 fn counted_initialization_images_preserve_both_exits() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("counted-initialization");
+    check_scalar_images(
+        "counted-initialization",
+        include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua"),
+        include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat"),
+        &[
+            (&[], "0", "0\n"),
+            (&["run"], "18000", "7\n"),
+            (&["run", "alt"], "9", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_growth_keeps_initial_values_and_guarded_writes() {
+    check_scalar_images(
+        "checked-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/checked_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/checked_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/checked_growth.wat"),
+        &[(&[], "0", "1280\n"), (&["run"], "1", "1536\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn helper_reads_live_initializer_after_the_call_boundary() {
+    check_scalar_images(
+        "initializer-read",
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/initializer_read.lua"),
+        include_str!("../../../quench-bench/primitives/cd/initializer_read.wat"),
+        &[(&[], "0", "10\n"), (&["run"], "1", "11\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+fn check_scalar_images(
+    name: &str,
+    js: &[u8],
+    lua: &[u8],
+    wat: &str,
+    cases: &[(&[&str], &str, &str)],
+) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
-    let wat = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat");
     let buffer = wast::parser::ParseBuffer::new(wat).unwrap();
     let mut module = wast::parser::parse::<wast::Wat<'_>>(&buffer).unwrap();
     let wasm = module.encode().unwrap();
-    for (lang, source) in [
-        (
-            "js",
-            &include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.js")[..],
-        ),
-        (
-            "lua",
-            &include_bytes!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua")[..],
-        ),
-        ("wasm", &wasm[..]),
-    ] {
+    for (lang, source) in [("js", js), ("lua", lua), ("wasm", &wasm[..])] {
         let file = root.join("input").with_extension(lang);
         let image = root.join(format!("image-{lang}"));
         std::fs::write(&file, source).unwrap();
         let built = aot_compile::compile_experiment(&file, &image);
         assert!(built.status.success(), "{lang} {built:?}");
-        for (args, count, expected) in [
-            (&[][..], "0", "0\n"),
-            (&["run"][..], "18000", "7\n"),
-            (&["run", "alt"][..], "9", "7\n"),
-        ] {
+        for &(args, count, expected) in cases {
             let mut command = Command::new(&image);
             if lang == "wasm" {
                 command.arg(count);
@@ -164,6 +194,58 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               console.log(r);";
     for (name, source, expected, required) in [
         ("limit.lua", lua.to_owned(), ["20", "1"], true),
+        (
+            "print.lua",
+            lua.replace(
+                "r=2*t.n end\n               print(r)",
+                "print(2*t.n) else print(1) end",
+            ),
+            ["20", "1"],
+            true,
+        ),
+        (
+            "child-write.lua",
+            lua.replace("local r=1", "local v={storage=t} local r=1")
+                .replace(
+                    "if t.n<1073741824 then r=2*t.n",
+                    "if v.storage.n<1073741824 then t.n=1073741824 r=2*v.storage.n",
+                ),
+            ["2147483648", "1"],
+            false,
+        ),
+        (
+            "nullable-root.lua",
+            "local x = arg[1] and {child = {value = 9}} or nil
+             local n = 0
+             if x ~= nil and x.child ~= nil then n = x.child.value end
+             print(n)".to_owned(),
+            ["0", "9"],
+            false,
+        ),
+        (
+            "reuse-destination.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage.n=2*v.storage.n end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            true,
+        ),
+        (
+            "replace-child.lua",
+            "local function grow(v,i)
+                 if i>v.storage.n then v.storage={n=2*v.storage.n} end
+             end
+             local s={n=10}
+             local v={last=1,storage=s}
+             for i=1,40 do grow(v,i) end
+             print(v.storage.n)".to_owned(),
+            ["40", "40"],
+            false,
+        ),
         ("limit.js", js.to_owned(), ["20", "1"], true),
         (
             "reversed.lua",

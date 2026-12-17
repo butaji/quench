@@ -115,20 +115,22 @@ impl Abstract {
         Some(keys)
     }
 
-    /// The registers a populated literal's values are in, in key order: a pair's two, or a window's.
-    pub(in crate::staged) fn literal_registers(&self, site: Site) -> Option<Vec<Register>> {
-        match self.allocation(site) {
-            Allocation::ObjectPair { first, second, .. } => Some(vec![first, second]),
-            Allocation::ObjectLiteral { window, .. } => Some((0..window.count).map(|at| window.base.offset(at)).collect()),
-            Allocation::Empty |
-            Allocation::Array { .. } |
-            Allocation::ArrayOf { .. } |
-            Allocation::ConstArray { .. } |
-            Allocation::Template { .. } |
-            Allocation::RegExp { .. } |
-            Allocation::Closure { .. } |
-            Allocation::Concat { .. } => None,
-        }
+    /// Storage and lifetime proofs consume the same live initializer inputs.
+    pub(in crate::staged) fn literal_inputs(
+        &self, site: Site,
+    ) -> Option<impl Iterator<Item = (Atom, Register)> + '_> {
+        let keys = self.private_fields(site)?;
+        let (pair, window) = match self.allocation(site) {
+            Allocation::ObjectPair { first, second, .. } if keys.len() == 2 => {
+                (Some([first, second]), None)
+            }
+            Allocation::ObjectLiteral { window, .. } if keys.len() == usize::from(window.count) => {
+                (None, Some(window))
+            }
+            _ => return None,
+        };
+        let registers = pair.into_iter().flatten().chain(window.into_iter().flat_map(|w| w.registers()));
+        Some(keys.iter().copied().zip(registers))
     }
 
     pub(in crate::staged) fn literal_keys(&self, site: Site) -> Option<&[Atom]> {
