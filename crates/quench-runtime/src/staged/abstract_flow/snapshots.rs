@@ -19,7 +19,11 @@ impl Flow<'_> {
             frame.present = None;
         }
         if self.code[pc].op() == crate::bytecode::Op::GetIndex
-            && let Some((slot, effect)) = self.counted_element(pc)
+            && let Some((slot, effect)) = self.counted_element(pc).or_else(|| {
+                let start = self.blocks.ranges[self.blocks.block_of[pc]].start.max(self.entry.at.1 as usize);
+                let (_, _, calls) = self.program.as_ref()?;
+                calls.argument_element(self.stage.get_mut(), self.context, &self.code[start..=pc], &self.before[start..=pc])
+            })
         {
             frame.slots[self.code[pc].register_a().index()] = slot;
             frame.present = None;
