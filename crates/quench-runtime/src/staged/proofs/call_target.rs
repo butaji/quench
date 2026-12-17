@@ -9,7 +9,7 @@ use crate::staged::abstract_frame::Effect;
 pub enum Target {
     /// The host row proved the call only writes a line.
     Line,
-    /// The host row answers the call with no callee of its own: a pure Lua numeral conversion (`Host::ParseNumber`), an
+    /// The host row answers the call with no callee of its own: a literal choice, numeric conversion, an
     /// undecided assert (`Host::Assert`), or a raise (`Host::Raise`), each answered by the closed frame's edges.
     Host,
     /// The one closed body the call's callee names.

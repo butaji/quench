@@ -110,7 +110,9 @@ impl Abstract {
     pub fn close_host(&mut self, names: impl IntoIterator<Item = String>) {
         let mut names: Vec<Box<str>> = names.into_iter().map(String::into_boxed_str).collect();
         names.sort_unstable();
-        self.host_names = Some(names);
+        // An empty inventory cannot certify absence in an ECMAScript
+        // realm. Bare hosts supply their own declarations separately.
+        self.host_names = (!names.is_empty()).then_some(names);
     }
 
     /// A bare realm has no ECMAScript holders. Track the names even

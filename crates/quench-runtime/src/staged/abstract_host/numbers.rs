@@ -60,9 +60,9 @@ fn folded_math(call: call_native::MathCall, args: &[Slot]) -> Option<(Effect, Sl
 }
 
 impl Abstract {
-    /// Once lookup proves a single Math function, its concrete and residual
+    /// Once lookup proves a single numeric native, its concrete and residual
     /// projections take the same row. Coercion may invoke user code.
-    pub(in crate::staged) fn math_result(
+    pub(in crate::staged) fn numeric_native_result(
         &mut self,
         frame: &mut AbstractFrame,
         callee: Slot,
@@ -77,6 +77,23 @@ impl Abstract {
         }
         let &[id] = self.sites(callee.value) else { return None };
         let super::Position::Native(native) = self.sites[id as usize].0 else { return None };
+        if native == crate::heap::Native::ParseInt {
+            // Only primitive text and an exact numeric radix need no
+            // guest coercion. Keep parseInt prefix and signed-zero rules.
+            let text = args.first()?;
+            if text.ty != Type::language(ValueType::String) {
+                return None;
+            }
+            let radix = match args.get(1) {
+                None => 0,
+                Some(base) if base.ty == Type::UNDEFINED => 0,
+                Some(base) => crate::value::number_to_i32(exact_number(*base)?.immediate_number()?),
+            };
+            let source = site.arguments.registers(&program.method_arguments).next()?;
+            return self.folded_parse(text, source, |s| {
+                Some(Value::number(crate::vm::string_extra::parse_integer(s, radix)))
+            });
+        }
         let call = crate::vm::number::math_call(native)?;
         if let Some(folded) = folded_math(call, args) {
             return Some(folded);
@@ -110,7 +127,7 @@ impl Abstract {
             return None;
         }
         if arg.ty == text
-            && let Some(result) = self.folded_parse(parser, arg, source)
+            && let Some(result) = self.folded_parse(arg, source, |text| parse_literal(parser, text))
         {
             return Some(result);
         }
@@ -120,12 +137,12 @@ impl Abstract {
     /// The String `arg` holds, parsed at solve time: folded where its literals are known, to the result it names.
     fn folded_parse(
         &mut self,
-        parser: &crate::staged::host_rows::NumberParser,
         arg: &Slot,
         source: crate::bytecode::Register,
+        parse_text: impl Fn(&str) -> Option<Value>,
     ) -> Option<(Effect, Slot)> {
         let indices = self.string_indices(&arg.value)?;
-        let parse = |index| self.objects.text_of(index).and_then(|text| parse_literal(parser, text));
+        let parse = |index| self.objects.text_of(index).and_then(&parse_text);
         let fold = fold_literals(indices, parse)?;
         self.literal_result(source, fold)
     }
