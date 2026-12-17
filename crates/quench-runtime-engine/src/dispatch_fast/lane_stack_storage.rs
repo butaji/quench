@@ -76,7 +76,7 @@ impl LaneStack {
     /// binding (`Vm::stack_words_in_lane`), so emitted calls take the helper row meanwhile.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn frames_changed(&self) {
-        self.plain_depth_limit.set(0);
+        self.headers.plain_depth_limit.set(0);
     }
 
     /// Make every frame a record, outermost first, as their pushes would have: the plain

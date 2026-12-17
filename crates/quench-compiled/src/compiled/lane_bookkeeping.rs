@@ -148,7 +148,7 @@ impl Vm {
     pub fn rearm_direct_calls(&mut self) {
         let lane = frame_in_lane();
         // SAFETY: as below.
-        if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 {
+        if !unsafe { (*lane).admits_frames } || self.lane_stack.headers.plain_depth_limit.get() != 0 {
             return;
         }
         let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, SHADOW_FRAMES);
