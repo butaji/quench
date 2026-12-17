@@ -1,3 +1,4 @@
+use crate::bytecode::ConditionCompiler as _;
 use super::array_literal::AccumulatedElement;
 use super::*;
 
@@ -96,6 +97,17 @@ impl FunctionCompiler<'_, '_> {
     ) {
         if value.operator.is_coalesce() {
             return self.coalesce_into(value, debug_name, dst);
+        }
+        if <Self as crate::bytecode::ConditionCompiler<_>>::boolean_test(&value.left) {
+            let after_result = self.regs.next_reg;
+            self.boolean_left_value(
+                &value.left,
+                value.operator.is_or(),
+                |compiler, truth| compiler.load_boolean(dst, truth),
+                |compiler| compiler.logical_right_into(value, debug_name, dst),
+            );
+            self.regs.next_reg = after_result;
+            return;
         }
         self.expression_into_named(&value.left, debug_name, dst);
         let jump = self.emit(

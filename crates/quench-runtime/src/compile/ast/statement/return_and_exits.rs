@@ -189,6 +189,19 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn return_logical(&mut self, value: &LogicalExpression<'_>) {
+        if !value.operator.is_coalesce()
+            && <Self as crate::bytecode::ConditionCompiler<_>>::boolean_test(&value.left)
+        {
+            // The left's short-circuit returns its Boolean; the fall-through returns the right.
+            let short = value.operator.is_or();
+            let exits = self.condition_exits(&value.left, short);
+            self.return_expression(&value.right);
+            self.patch_exits(&exits);
+            let result = self.reg();
+            self.load_boolean(result, short);
+            self.emit_return(result);
+            return;
+        }
         let left = self.expression(&value.left);
         if value.operator.is_coalesce() {
             let check_undefined = self.jump_strictly(left, Constant::Null, false);
