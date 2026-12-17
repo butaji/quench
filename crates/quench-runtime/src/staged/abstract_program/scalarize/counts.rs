@@ -107,7 +107,7 @@ fn scalar_effect(effect: Effect) -> bool {
         // Pure operations whose results are one word: constants, numbers, text and predicates.
         Effect::Constant(..) | Effect::Choice(..) | Effect::ParseNumber { .. } | Effect::NumberOr { .. } => true,
         Effect::Math { .. } | Effect::Sum(..) | Effect::Align(..) | Effect::Trips(..) => true,
-        Effect::Recognize { .. } | Effect::Predicate(..) | Effect::Branch(..) => true,
+        Effect::Recognize { .. } | Effect::Predicate(..) | Effect::TableIdentity | Effect::Branch(..) => true,
         Effect::Literal(..) | Effect::Input(..) | Effect::TextNumber(..) | Effect::Concatenate(..) => true,
         // Known call targets, a `super(...)` answering `this` once, and a line write.
         Effect::Direct(..) | Effect::Super(..) | Effect::SuperError(..) | Effect::Line => true,

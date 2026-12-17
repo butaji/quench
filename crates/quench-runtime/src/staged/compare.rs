@@ -18,6 +18,14 @@ mod pair;
 mod families;
 pub use families::*;
 
+/// An address or one absent kind. A presence test cannot distinguish
+/// null from undefined when both are possible.
+#[cfg(not(stencil_build))]
+pub(super) const OPTIONAL_RECORD: crate::typed_ir::Type = {
+    use crate::typed_ir::{Type, language_bit};
+    Type::languages(language_bit(ValueType::Object) | language_bit(ValueType::Undefined))
+};
+
 pub use absent::PointerWords;
 pub use pair::{Held, PairFact, pair_fact};
 #[cfg(not(stencil_build))]

@@ -280,6 +280,28 @@ impl<'s> Semantics for Stores<'s> {
     }
 }
 
+/// Only identity on two address-bearing registers preserves a missing
+/// arm without inspecting a tagged value. A comparison with a constant
+/// or a register containing only nil still needs an independent proof.
+fn record_identity(stage: &Abstract, at: &RowAt<'_>, reads: &[crate::bytecode::Register]) -> bool {
+    let operator = match at.instruction.op() {
+        Op::Binary => at.instruction.binary_operator(),
+        Op::JumpBinaryFalse => at.instruction.binary_operator_field(),
+        _ => return false,
+    };
+    let identity = match super::Comparison::of_operator(operator) {
+        super::Comparison::Equality { strict: true, .. } => true,
+        super::Comparison::ValueEquality { .. } => matches!(at.effect, Some(Effect::TableIdentity)),
+        _ => false,
+    };
+    identity && reads.len() == 2 && reads.iter().all(|reg| {
+        let slot = at.before.slots[reg.index()];
+        slot.ty.is_subtype(super::compare::OPTIONAL_RECORD)
+            && !stage.sites(slot.value).is_empty()
+            && matches!(rep_of_slot(stage, slot), Ok(Some(ClosedRep::Word)))
+    })
+}
+
 impl Collect {
     /// Collects one row's storage facts. A refusal names its kind of access, for the message.
     fn row(&mut self, stage: &Abstract, at: &RowAt<'_>) -> Result<(), (&'static str, String)> {
@@ -287,6 +309,7 @@ impl Collect {
         // the absent arm. Inspect only operands, never stale register slots.
         if matches!(at.instruction.op(), Op::Binary | Op::JumpBinaryFalse)
             && let Some(reads) = &at.decoded.reads
+            && !record_identity(stage, at, reads)
         {
             for reg in reads {
                 let slot = at.before.slots[reg.index()];
