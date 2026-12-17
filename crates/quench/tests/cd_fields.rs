@@ -2416,6 +2416,8 @@ fn capacity_carrier_requires_an_unobserved_sibling_assignment() {
     let source = include_str!("../../../quench-bench/primitives/cd/copy_factory_counter.lua");
     for (assignment, retired) in [
         ("v.last=17;", true),
+        ("v.last=v.last+1;", true),
+        ("v.last=v.last-1;", true),
         ("v.last=n+2;", true),
         ("v.last=17; print(v.last);", false),
         ("v.storage=a;", false),
@@ -2432,5 +2434,77 @@ fn capacity_carrier_requires_an_unobserved_sibling_assignment() {
             .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
         assert_eq!(matches!(body.before[copy].as_ref().unwrap().effect, Some(Effect::Virtual)),
             retired, "{assignment}");
+    }
+}
+
+#[test]
+fn private_literal_range_stops_at_a_loop_carried_write() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let source = include_str!("../../../quench-bench/primitives/cd/copy_factory_step.lua");
+    for repeated in [false, true] {
+        let code = if repeated {
+            source.replace("v.last=v.last+1;", "for i=1,n do v.last=v.last+1 end")
+        } else {
+            source.to_owned()
+        };
+        let program = compiler::compile_chunk(code.as_bytes(), "step.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("step.lua", Vec::new()), "_G");
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[0].as_ref().unwrap();
+        let (pc, add) = program.function(0).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::Binary).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[add.register_b().index()];
+        let range = input.ty.int_range();
+        if repeated {
+            // With n=5 the final iteration reads 10. An unknown range is safe.
+            assert!(range.is_none_or(|r| r.min <= 4 && r.max >= 10), "{range:?}");
+        } else {
+            assert_eq!(range.map(|r| (r.min, r.max)), Some((4, 6)));
+        }
+    }
+}
+
+#[test]
+fn private_publication_requires_a_dead_destination_and_buffer() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.lua");
+    for (extra, result, retired) in [
+        ("", "v.last", true),
+        ("", "v.storage[n-1]", false),
+        ("v.saved = b;", "v.saved[n-1]", false),
+    ] {
+        let observe = |text: &str| text.replace("v.storage = b;", &format!("v.storage = b; {extra}"))
+            .replace("(v.last)", &format!("({result})"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&observe(js), "observe.mjs").unwrap(), stage),
+            (compiler::compile_chunk(observe(lua).as_bytes(), "observe.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("observe.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let copy = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
+            let effect = body.before[copy].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Virtual)), retired, "{extra} {result} {effect:?}");
+        }
     }
 }

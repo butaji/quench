@@ -312,6 +312,7 @@ fn capacity_survives_an_indexed_write_before_publication() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_before_publication() {
     check_scalar_images(
@@ -323,6 +324,7 @@ fn capacity_survives_a_computed_index_write_before_publication() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_through_published_storage() {
     check_scalar_images(
@@ -334,6 +336,7 @@ fn capacity_survives_a_computed_index_write_through_published_storage() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_computed_index_write_after_the_guard() {
     check_scalar_images(
@@ -345,6 +348,7 @@ fn capacity_survives_a_computed_index_write_after_the_guard() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_an_index_loaded_from_the_owner() {
     check_scalar_images(
@@ -356,6 +360,7 @@ fn capacity_survives_an_index_loaded_from_the_owner() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_an_unobserved_owner_assignment() {
     check_scalar_images(
@@ -364,6 +369,30 @@ fn capacity_survives_an_unobserved_owner_assignment() {
         include_bytes!("../../../quench-bench/primitives/cd/copy_factory_counter.lua"),
         include_str!("../../../quench-bench/primitives/cd/copy_factory_counter.wat"),
         &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn capacity_survives_a_counter_increment() {
+    check_scalar_images(
+        "copy-factory-step",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_step.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_step.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn observe_owner_counter_after_private_publication() {
+    check_scalar_images(
+        "copy-factory-observe",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_observe.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_observe.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.wat"),
+        &[(&[], "0", "5\n"), (&["run"], "1", "7\n")],
     );
 }
 
