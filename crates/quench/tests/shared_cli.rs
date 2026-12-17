@@ -460,6 +460,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1007,6 +1017,21 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "copy-advance-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua")
+                .replace("for i=1", "local alias=v; for i=1")
+                .replace("b[i]=v.storage[i];", "b[i]=v.storage[i]; alias.last=31;"),
+            ["32", "32"],
+            false,
+        ),
+        (
+            "copy-advance-branch.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua")
+                .replace("b[i]=v.storage[i];", "b[i]=v.storage[i]; if i==2 then v.last=42 end;"),
+            ["43", "43"],
             false,
         ),
         (

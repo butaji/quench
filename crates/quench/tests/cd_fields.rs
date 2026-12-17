@@ -2679,3 +2679,34 @@ fn private_copy_retires_both_cells_only_without_a_reader() {
         }
     }
 }
+
+#[test]
+fn argument_counter_survives_only_independent_loop_effects() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Slot}, abstract_program,
+        abstract_stage::Abstract, program_set::ProgramSet,
+    };
+
+    let src = include_str!("../../../quench-bench/primitives/cd/call_copy_advance.lua");
+    for (statement, preserved) in [
+        ("b[i]=v.storage[i];", true),
+        ("b[i]=17;", true),
+        ("local t=v; t.last=31;", false),
+        ("if i==2 then v.last=42 end;", false),
+    ] {
+        let text = src.replace("b[i]=v.storage[i];", statement);
+        let program = compiler::compile_chunk(text.as_bytes(), "advance.lua").unwrap();
+        let mut stage = Abstract::bare_host(&LuaHost::new("advance.lua", Vec::new()), "_G");
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+        let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+        let body = solved[2].as_ref().unwrap();
+        let (pc, add) = program.function(body.source as usize).instructions().enumerate()
+            .filter(|(_, ins)| ins.op() == Op::Binary).last().unwrap();
+        let input = body.before[pc].as_ref().unwrap().slots[add.register_b().index()];
+        let bounds = input.ty.int_range().map(|r| (r.min, r.max));
+        assert_eq!(bounds == Some((4, 6)), preserved, "{statement} {bounds:?}");
+    }
+}

@@ -575,7 +575,9 @@ fn argument_read(
     let quiet = quiet::Quiet::live(path.context, &calls.proofs);
     // After an unresolved branch, inspect the entire remaining prefix.
     // A selected transfer cannot skip a possible second entry.
+    use crate::staged::counted_loop::{CountedLoop, LoopPhase};
     let mut required = None;
+    let mut counted = None;
     for (pc, ins) in path.prior(rows) {
         if required.is_some_and(|next| next != pc) { return None }
         if required.is_some() { required = Some(pc + 1) }
@@ -595,8 +597,32 @@ fn argument_read(
                 elements::plain_read(stage, ins, before)?;
             }
             (Op::SetIndex, _) => {
-                let (_, write) = elements::ChildWrite::ending_at(stage, path.code, rows, pc)?;
-                if write.parent != site { return None }
+                // An ordinary integer cell on a separate buffer cannot
+                // change a named field of the argument.
+                if !matches!(Store::plain_write(stage, ins, before, None), Some((target, _)) if target != site) {
+                    let (_, write) = elements::ChildWrite::ending_at(stage, path.code, rows, pc)?;
+                    if write.parent != site { return None }
+                }
+            }
+            (Op::CountedLoopPrep | Op::CountedLoopStep, None) => {
+                // Every row of the repeated interval must pass the same
+                // preservation check. A skipped arm could hide a mutation.
+                let edge = CountedLoop::decode(ins)?;
+                match edge.phase {
+                    LoopPhase::Prep => {
+                        if counted.is_some() || edge.target as usize > prefix.len() { return None }
+                        let w = edge.window;
+                        if ![w.counter(), w.limit(), w.step()].iter()
+                            .all(|r| before.slots[r.index()].ty.is_int32()) { return None }
+                        counted = Some((pc, edge));
+                        required = Some(pc + 1);
+                    }
+                    LoopPhase::Step { .. } => {
+                        let (start, prep) = counted.take()?;
+                        if prep.window != edge.window || prep.target as usize != pc + 1
+                            || !(start + 1..=pc).contains(&(edge.target as usize)) { return None }
+                    }
+                }
             }
             (Op::JumpBinaryFalse, None) if ins.jump_target() as usize > pc => {
                 required = Some(pc + 1);
@@ -607,10 +633,10 @@ fn argument_read(
             (Op::Binary, None) => {
                 crate::staged::abstract_flow::IntegerArithmetic::read(ins, before, path.context)?;
             }
-            _ if quiet.admits(pc, ins, before) => {}
+            _ if quiet::local(ins, before) || quiet.admits(pc, ins, before) => {}
             _ => return None,
         }
     }
-    if required.is_some_and(|next| next != prefix.len()) { return None }
+    if counted.is_some() || required.is_some_and(|next| next != prefix.len()) { return None }
     Some((dst, Slot::of_ints(range)))
 }

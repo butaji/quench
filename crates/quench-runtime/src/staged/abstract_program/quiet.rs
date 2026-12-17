@@ -140,7 +140,7 @@ fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
     Some((site, at))
 }
 
-fn local(ins: WideInstruction, row: &Snapshot) -> bool {
+pub(super) fn local(ins: WideInstruction, row: &Snapshot) -> bool {
     matches!((ins.op(), row.effect),
         (Op::LoadConst | Op::Move, None)
         | (Op::LoadCapture, Some(Effect::Environment { write: false, .. })))
