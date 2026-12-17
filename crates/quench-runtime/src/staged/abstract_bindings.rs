@@ -452,6 +452,17 @@ impl Abstract {
         }
     }
 
+    /// Inspect a definitely initialized, unique capture before visiting its
+    /// load. The ordinary binding read registers the same invalidation edge.
+    pub(super) fn initialized_capture(
+        &mut self, source: u32, depth: u16, slot: u16, stored: &[Stored],
+    ) -> Option<Slot> {
+        let owner = self.capture_owner(source, depth)?;
+        let binding = self.bindings().scopes.slot(owner, slot);
+        if !self.single(binding) || !stored.contains(&Stored::Binding(binding)) { return None }
+        Some(self.binding(binding, true))
+    }
+
     pub(super) fn capture_owner(&self, source: u32, depth: u16) -> Option<u32> {
         self.bindings().scopes.capture(source, depth).map(|atom| atom.raw())
     }

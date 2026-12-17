@@ -17,10 +17,42 @@ impl<W: Copy> Proved<W, tag::ArrayRecord> {
         stage: &mut S,
         base: W,
         miss: S::Miss,
-        _edge: &FactEdge<'_>,
+        edge: &FactEdge<'_>,
     ) -> Option<Self> {
         let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
         stage.guard(is_array, miss)?;
+        Self::resolve_direct(stage, base, miss, edge)
+    }
+
+    /// Split on the family once. Only the array arm receives the record proof.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn branch<S: ArenaStage<Word = W>>(
+        stage: &mut S,
+        base: W,
+        miss: S::Miss,
+        edge: &FactEdge<'_>,
+        array: impl FnOnce(&mut S, Self) -> Option<W>,
+        other: impl FnOnce(&mut S) -> Option<W>,
+    ) -> Option<W> {
+        let direct = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
+        stage.choose_leaving(
+            direct,
+            #[cfg_attr(not(quench_unoptimized), inline(always))]
+            |stage| {
+                let record = Self::resolve_direct(stage, base, miss, edge)?;
+                array(stage, record)
+            },
+            other,
+        )
+    }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn resolve_direct<S: ArenaStage<Word = W>>(
+        stage: &mut S,
+        base: W,
+        miss: S::Miss,
+        _edge: &FactEdge<'_>,
+    ) -> Option<Self> {
         let present = super::super::stage::family_base::<S, super::super::elements::ArrayRecords>(stage);
         let present = stage.ne_imm(present, 0u32);
         stage.guard(present, miss)?;

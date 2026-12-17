@@ -133,6 +133,30 @@ fn conditional_replacement_preserves_the_counter_but_changes_the_bound() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn conditional_replacement_through_a_constructor_preserves_the_counter() {
+    check_scalar_images(
+        "factory-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/factory_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/factory_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/factory_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn unread_indexed_writes_after_replacement_preserve_capacity() {
+    check_scalar_images(
+        "index-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/index_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/index_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -217,6 +241,29 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "observed-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/index_growth.lua")
+                .replace("print(v.storage.n)", "print(v.storage[n])"),
+            ["11", "21"],
+            false,
+        ),
+        (
+            "observed-write.js",
+            include_str!("../../../quench-bench/primitives/cd/index_growth.js")
+                .replace("console.log(v.storage.n)", "console.log(v.storage[n])"),
+            ["11", "21"],
+            false,
+        ),
+        (
+            "factory-mutates-counter.lua",
+            include_str!("../../../quench-bench/primitives/cd/factory_growth.lua")
+                .replace("local function allocate", "local v\nlocal function allocate")
+                .replace("return {n = n}", "v.last_idx = 0 return {n = n}")
+                .replace("local v = Vector.new()", "v = Vector.new()"),
+            ["20", "20"],
+            false,
+        ),
         (
             "replacement-counter-write.lua",
             include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
