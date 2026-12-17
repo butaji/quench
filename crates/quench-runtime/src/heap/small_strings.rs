@@ -221,11 +221,27 @@ impl Heap {
             // SAFETY: string Values come only from allocation and stay live while reachable.
             return Some(unsafe { self.write_out_small_string(local) }.text_bytes());
         }
+        // SAFETY: string Values keep their live record until collection.
+        if unsafe { self.string_records.get_live(record_id) }.is_rope() {
+            return None;
+        }
         // SAFETY: as above.
         match unsafe { self.record_units(record_id) } {
             Units::Ascii(bytes) => Some(bytes.len()),
             Units::Latin1(_) | Units::Wide(_) => None,
         }
+    }
+
+    /// Flat units of `value` when not held as an unflattened heap rope (`flat_text` otherwise).
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn existing_flat_text(&self, value: Value) -> Option<FlatText<'_>> {
+        let id = value.direct_string_index()?;
+        // SAFETY: string Values keep their live record until collection.
+        if small_string_local(id).is_none() && unsafe { self.string_records.get_live(id) }.is_rope() {
+            return None;
+        }
+        // SAFETY: as above.
+        Some(unsafe { self.flat_text_by_id(id) })
     }
 
     /// The existing flat units of the string `value`, as `string(value)?.existing_flat()?.view()`

@@ -18,7 +18,7 @@ use std::marker::PhantomData;
 mod backing;
 mod reclaim;
 use backing::Backing;
-use reclaim::free_lists_fit;
+use reclaim::{FreeRun, free_lists_fit};
 
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
@@ -101,8 +101,8 @@ pub(crate) struct SideArena<T: Relocatable> {
     top: Cell<u32>,
     /// Free lists indexed by run class, grown on the first release in a larger class.
     free: RefCell<Vec<Vec<u32>>>,
-    /// Large or unbucketed free intervals `(start, len)`.
-    free_large: RefCell<Vec<(u32, u32)>>,
+    /// Large or unbucketed free intervals.
+    free_large: RefCell<Vec<FreeRun>>,
     /// Highest `top` committed since the last page return.
     high_water: Cell<u32>,
     /// Elements released since the last page return.

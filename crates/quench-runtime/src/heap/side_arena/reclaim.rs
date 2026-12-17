@@ -4,11 +4,27 @@ use super::*;
 
 /// Minimum idle bucket vector capacity retained without shrinking after page return.
 const FREE_BUCKET_KEEP_CAPACITY: usize = 64;
-/// Per-arena warm headroom kept committed across tail and interior freed runs so steady-state
-/// arenas reuse pages without `MADV_DONTNEED` / zero-fault thrashing while returning multi-MB spikes.
+/// Per-arena minimum warm headroom kept committed across tail and interior freed runs.
 const WARM_KEEP_BYTES: usize = 512 << 10;
+/// Fraction of current arena footprint (`1 / WARM_SHARE_DIVISOR`) kept warm when larger than `WARM_KEEP_BYTES`.
+const WARM_SHARE_DIVISOR: usize = 4;
+/// Smallest freed interior span eligible for `MADV_DONTNEED`; smaller coalesced runs return to O(1) buckets.
+const INTERIOR_DECOMMIT_MIN_BYTES: usize = 64 << 10;
 
-type CoalescedInterval = (u32, u32, Option<usize>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FreeRun {
+    pub(super) start: u32,
+    pub(super) len: u32,
+    pub(super) decommitted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct FreeInterval {
+    start: u32,
+    end: u32,
+    orig_bucket: Option<usize>,
+    decommitted: bool,
+}
 
 fn tail_decommit_start(top: u32, elem_bytes: usize, page: usize) -> usize {
     (top as usize)
@@ -18,16 +34,20 @@ fn tail_decommit_start(top: u32, elem_bytes: usize, page: usize) -> usize {
 }
 
 impl<T: Relocatable> SideArena<T> {
-    /// Returns a reusable run (>= `extent`) from `free_large`, leaving any remainder in
-    /// `free_large` at the back for O(1) sequential carving.
+    /// Returns a reusable run (`>= extent`) from `free_large`, scanning from the back so warm
+    /// runs (sorted last by `restore_coalesced_intervals`) are reused before cold decommitted ones.
     pub(super) fn alloc_from_large(&self, extent: u32) -> Option<u32> {
         let mut large = self.free_large.borrow_mut();
-        let position = large.iter().rposition(|&(_, span)| span >= extent)?;
-        let (start, span) = large.swap_remove(position);
-        if span > extent {
-            large.push((start + extent, span - extent));
+        let position = large.iter().rposition(|run| run.len >= extent)?;
+        let run = large.swap_remove(position);
+        if run.len > extent {
+            large.push(FreeRun {
+                start: run.start + extent,
+                len: run.len - extent,
+                decommitted: run.decommitted,
+            });
         }
-        Some(start)
+        Some(run.start)
     }
 
     /// Returns a run past `MAX_CLASS` to the arena: lowers `top` when contiguous, else stores it
@@ -36,7 +56,11 @@ impl<T: Relocatable> SideArena<T> {
         if start + extent == self.top.get() {
             self.top.set(start);
         } else {
-            self.free_large.borrow_mut().push((start, extent));
+            self.free_large.borrow_mut().push(FreeRun {
+                start,
+                len: extent,
+                decommitted: false,
+            });
         }
     }
 
@@ -47,7 +71,8 @@ impl<T: Relocatable> SideArena<T> {
             return;
         }
         let mut free = self.free.borrow_mut();
-        for (mut start, mut len) in large.drain(..) {
+        for run in large.drain(..) {
+            let (mut start, mut len) = (run.start, run.len);
             while len > MAX_CLASS as u32 {
                 let step = MAX_CLASS as u32;
                 push_free_interval_bucketed(&mut free, start, step);
@@ -59,7 +84,7 @@ impl<T: Relocatable> SideArena<T> {
     }
 
     /// Coalesces freed runs, lowers `top` down to at most `floor_elems`, returns whole dead
-    /// pages past `WARM_KEEP_BYTES` to the OS via `MADV_DONTNEED`, and repopulates free lists.
+    /// pages past the warm headroom to the OS via `MADV_DONTNEED`, and repopulates free lists.
     pub(in crate::heap) fn return_free_pages(&mut self, floor_elems: u32) {
         let top = self.top.get();
         let old_hw = *self.high_water.get_mut();
@@ -74,23 +99,33 @@ impl<T: Relocatable> SideArena<T> {
         }
         let mut intervals = self.take_coalesced_intervals();
         let new_top = trim_top(&mut intervals, top, floor_elems);
-        let new_hw = self.decommit_freed_ranges(new_top, old_hw, &intervals);
+        let new_hw = self.decommit_freed_ranges(new_top, old_hw, &mut intervals);
         self.restore_coalesced_intervals(&intervals);
         self.top.set(new_top);
         *self.high_water.get_mut() = new_hw;
         *self.released_since_trim.get_mut() = 0;
     }
 
-    fn take_coalesced_intervals(&mut self) -> Vec<CoalescedInterval> {
+    fn take_coalesced_intervals(&mut self) -> Vec<FreeInterval> {
         let mut raw = Vec::new();
         for (bucket, list) in self.free.get_mut().iter_mut().enumerate() {
             let extent = RunClass::extent(bucket) as u32;
             for start in list.drain(..) {
-                raw.push((start, start + extent, Some(bucket)));
+                raw.push(FreeInterval {
+                    start,
+                    end: start + extent,
+                    orig_bucket: Some(bucket),
+                    decommitted: false,
+                });
             }
         }
-        for (start, len) in self.free_large.get_mut().drain(..) {
-            raw.push((start, start + len, None));
+        for run in self.free_large.get_mut().drain(..) {
+            raw.push(FreeInterval {
+                start: run.start,
+                end: run.start + run.len,
+                orig_bucket: None,
+                decommitted: run.decommitted,
+            });
         }
         coalesce_sorted_intervals(raw)
     }
@@ -99,7 +134,7 @@ impl<T: Relocatable> SideArena<T> {
         &self,
         new_top: u32,
         old_hw: u32,
-        interior: &[CoalescedInterval],
+        interior: &mut [FreeInterval],
     ) -> u32 {
         let Some(base) = self.backing.base_ptr() else {
             return old_hw.max(new_top);
@@ -110,33 +145,38 @@ impl<T: Relocatable> SideArena<T> {
         if elem_bytes == 0 || max_bytes == 0 {
             return old_hw.max(new_top);
         }
-        let mut warm_budget = WARM_KEEP_BYTES;
+        let mut warm_budget = ((new_top as usize).saturating_mul(elem_bytes) / WARM_SHARE_DIVISOR)
+            .max(WARM_KEEP_BYTES);
         let new_hw = decommit_tail::<T>(base, new_top, old_hw, page, max_bytes, &mut warm_budget);
-        for &(s, e, _) in interior {
-            if ((e - s) as usize).saturating_mul(elem_bytes) >= page {
-                let start = (s as usize).saturating_mul(elem_bytes).next_multiple_of(page);
-                let end = (((e as usize).saturating_mul(elem_bytes) / page) * page).min(max_bytes);
-                decommit_above_warm(base, start, end, page, &mut warm_budget);
-            }
+        for interval in interior.iter_mut().rev() {
+            decommit_interior_run(base, interval, elem_bytes, page, max_bytes, &mut warm_budget);
         }
         new_hw
     }
 
-    fn restore_coalesced_intervals(&mut self, intervals: &[CoalescedInterval]) {
-        let page = crate::heap::budget::page_bytes();
+    fn restore_coalesced_intervals(&mut self, intervals: &[FreeInterval]) {
         let elem_bytes = size_of::<T>();
         let free = self.free.get_mut();
         let large = self.free_large.get_mut();
-        for &(start, end, orig_bucket) in intervals {
-            let span = end - start;
-            if let Some(bucket) = orig_bucket
-                && (span as usize).saturating_mul(elem_bytes) < page
-            {
-                free[bucket].push(start);
+        for &interval in intervals {
+            let span = interval.end - interval.start;
+            let bytes = (span as usize).saturating_mul(elem_bytes);
+            if !interval.decommitted && bytes < INTERIOR_DECOMMIT_MIN_BYTES {
+                if let Some(bucket) = interval.orig_bucket {
+                    free[bucket].push(interval.start);
+                } else {
+                    push_free_interval_bucketed(free, interval.start, span);
+                }
             } else {
-                large.push((start, span));
+                large.push(FreeRun {
+                    start: interval.start,
+                    len: span,
+                    decommitted: interval.decommitted,
+                });
             }
         }
+        // Cold decommitted runs sit at the front and warm runs at the back so `rposition` reuses warm first.
+        large.sort_unstable_by_key(|run| !run.decommitted);
         for bucket in free.iter_mut() {
             if bucket.is_empty() && bucket.capacity() > FREE_BUCKET_KEEP_CAPACITY {
                 bucket.shrink_to_fit();
@@ -214,13 +254,33 @@ fn decommit_tail<T>(
     hw
 }
 
-fn decommit_above_warm(base: *mut u8, start: usize, end: usize, page: usize, warm_budget: &mut usize) {
+fn decommit_interior_run(
+    base: *mut u8,
+    interval: &mut FreeInterval,
+    elem_bytes: usize,
+    page: usize,
+    max_bytes: usize,
+    warm_budget: &mut usize,
+) {
+    if interval.decommitted {
+        return;
+    }
+    let bytes = ((interval.end - interval.start) as usize).saturating_mul(elem_bytes);
+    if bytes < INTERIOR_DECOMMIT_MIN_BYTES {
+        return;
+    }
+    let start = (interval.start as usize).saturating_mul(elem_bytes).next_multiple_of(page);
+    let end = (((interval.end as usize).saturating_mul(elem_bytes) / page) * page).min(max_bytes);
     if end <= start {
         return;
     }
-    let keep = (end - start).min((*warm_budget / page) * page);
-    *warm_budget -= keep;
-    decommit_span(base, start + keep, end);
+    let span_bytes = end - start;
+    if span_bytes <= *warm_budget {
+        *warm_budget -= span_bytes;
+    } else {
+        decommit_span(base, start, end);
+        interval.decommitted = true;
+    }
 }
 
 fn decommit_span(base: *mut u8, start: usize, end: usize) {
@@ -230,35 +290,36 @@ fn decommit_span(base: *mut u8, start: usize, end: usize) {
     }
 }
 
-fn coalesce_sorted_intervals(mut raw: Vec<CoalescedInterval>) -> Vec<CoalescedInterval> {
-    raw.sort_unstable_by_key(|&(start, end, _)| (start, end));
-    let mut merged: Vec<CoalescedInterval> = Vec::with_capacity(raw.len());
-    for (start, end, bucket) in raw {
+fn coalesce_sorted_intervals(mut raw: Vec<FreeInterval>) -> Vec<FreeInterval> {
+    raw.sort_unstable_by_key(|interval| (interval.start, interval.end));
+    let mut merged: Vec<FreeInterval> = Vec::with_capacity(raw.len());
+    for item in raw {
         if let Some(last) = merged.last_mut()
-            && last.1 == start
+            && last.end == item.start
         {
-            last.1 = end;
-            last.2 = None;
+            last.end = item.end;
+            last.orig_bucket = None;
+            last.decommitted &= item.decommitted;
         } else {
-            debug_assert!(merged.last().is_none_or(|last| last.1 <= start));
-            merged.push((start, end, bucket));
+            debug_assert!(merged.last().is_none_or(|last| last.end <= item.start));
+            merged.push(item);
         }
     }
     merged
 }
 
-fn trim_top(intervals: &mut Vec<CoalescedInterval>, mut top: u32, floor: u32) -> u32 {
-    while let Some(&(start, end, _)) = intervals.last() {
-        if end != top || end <= floor {
+fn trim_top(intervals: &mut Vec<FreeInterval>, mut top: u32, floor: u32) -> u32 {
+    while let Some(&interval) = intervals.last() {
+        if interval.end != top || interval.end <= floor {
             break;
         }
-        if start >= floor {
+        if interval.start >= floor {
             intervals.pop();
-            top = start;
+            top = interval.start;
         } else {
             let tail = intervals.last_mut().expect("tail checked");
-            tail.1 = floor;
-            tail.2 = None;
+            tail.end = floor;
+            tail.orig_bucket = None;
             top = floor;
             break;
         }

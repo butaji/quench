@@ -46,12 +46,14 @@ impl Heap {
     /// other value.
     #[inline]
     pub(crate) fn string_hash(&self, value: Value) -> Option<TextHash> {
-        let text = self.string(value)?;
-        if let Some(hash) = text.inline_text_hash() {
+        let record_id = value.direct_string_index()?;
+        if !super::super::is_small_string(record_id)
+            && let Some(hash) = self.string_atoms.hashes.known(record_id)
+        {
             return Some(hash);
         }
-        let record_id = value.direct_string_index()?;
-        if let Some(hash) = self.string_atoms.hashes.known(record_id) {
+        let text = self.string(value)?;
+        if let Some(hash) = text.inline_text_hash() {
             return Some(hash);
         }
         let hash = text.read_units(|units| units.text_hash());

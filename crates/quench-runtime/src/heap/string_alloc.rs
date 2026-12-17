@@ -151,6 +151,41 @@ impl Heap {
         }
     }
 
+    /// Ensures `value` lives as a `flat` or `rope` entry in `self.string_records` and returns its id.
+    fn ensure_rope_child_id(&mut self, value: Value) -> u32 {
+        if let Some(id) = value.direct_string_index()
+            && super::small_strings::small_string_local(id).is_none()
+        {
+            // SAFETY: caller passes a live string Value.
+            if unsafe { self.string_records.get_live(id) }.is_parts() {
+                // SAFETY: `id` names a live parts string.
+                unsafe { self.write_out_string(id) };
+            }
+            return id;
+        }
+        let text = self.string(value).expect("rope child is a string");
+        self.alloc_string_record(text)
+            .direct_string_index()
+            .expect("rope child allocated in string_records")
+    }
+
+    /// Allocates a zero-copy `StringRecord::rope` of `left` then `right` without copying their text.
+    pub(crate) fn alloc_rope_pair(&mut self, left: Value, right: Value) -> Value {
+        let left_id = self.ensure_rope_child_id(left);
+        let right_id = self.ensure_rope_child_id(right);
+        // SAFETY: `ensure_rope_child_id` returned live entries in `string_records`.
+        let left_rec = *unsafe { self.string_records.get_live(left_id) };
+        let right_rec = *unsafe { self.string_records.get_live(right_id) };
+        let len = left_rec
+            .text()
+            .len
+            .checked_add(right_rec.text().len)
+            .filter(|&total| total as usize <= crate::vm::wtf16::MAX_STRING_UNITS)
+            .expect("a string's length is within MAX_STRING_UNITS");
+        let ascii = left_rec.ascii() && right_rec.ascii();
+        self.insert_string_record(StringRecord::rope(len, left_id, right_id, ascii))
+    }
+
     /// The record of a rope of `left` then `right`, each allocated as a record of its own.
     fn alloc_rope(&mut self, left: JsString, right: JsString) -> Value {
         let len = u32::try_from(left.len() + right.len())

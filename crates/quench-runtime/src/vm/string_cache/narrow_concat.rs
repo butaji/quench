@@ -120,7 +120,7 @@ impl Vm {
         if value.is_undefined() {
             return Some((UNDEFINED_TEXT.len(), false));
         }
-        match self.heap.flat_text(value)? {
+        match self.heap.existing_flat_text(value)? {
             crate::heap::FlatText::Record(super::super::wtf16::Units::Ascii(bytes)) => {
                 Some((bytes.len(), false))
             }
@@ -195,4 +195,123 @@ fn put_text(out: &mut [std::mem::MaybeUninit<u8>], at: usize, bytes: &[u8]) -> u
         )
     };
     at + bytes.len()
+}
+
+pub(super) enum CoercedPart {
+    Existing(Value),
+    Built(JsString),
+}
+
+impl Vm {
+    pub(super) fn converted_concat_impl(
+        &mut self,
+        p: &ResidualProgram,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value,
+    ) -> Result<Value, JsError> {
+        let parts = self.coerce_concat_parts(p, count, part)?;
+        self.fold_coalesced_concat_parts(p, parts)
+    }
+
+    fn coerce_concat_parts(
+        &mut self,
+        p: &ResidualProgram,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value,
+    ) -> Result<smallvec::SmallVec<[CoercedPart; STRING_CONCAT_INLINE_PARTS]>, JsError> {
+        let mut parts = smallvec::SmallVec::<[CoercedPart; STRING_CONCAT_INLINE_PARTS]>::new();
+        let mut total = 0usize;
+        for index in 0..count {
+            let value = part(self, index);
+            let (item, part_len) = if self.heap.is_string(value) {
+                let len = self.heap.string_len_without_flatten(value).unwrap_or(0);
+                (CoercedPart::Existing(value), len)
+            } else {
+                let text = self.coerce_js_string(p, value)?;
+                let len = text.len();
+                (CoercedPart::Built(text), len)
+            };
+            total = total.saturating_add(part_len);
+            if part_len > 0 {
+                parts.push(item);
+            }
+        }
+        if total > wtf16::MAX_STRING_UNITS {
+            return Err(self.range_error(p, "Invalid string length".into()));
+        }
+        Ok(parts)
+    }
+
+    fn fold_coalesced_concat_parts(
+        &mut self,
+        p: &ResidualProgram,
+        parts: smallvec::SmallVec<[CoercedPart; STRING_CONCAT_INLINE_PARTS]>,
+    ) -> Result<Value, JsError> {
+        if parts.is_empty() {
+            return Ok(self.heap.alloc_string(JsString::from_units(&[])));
+        }
+        let mut pending = smallvec::SmallVec::<[CoercedPart; STRING_CONCAT_INLINE_PARTS]>::new();
+        let mut pending_len = 0usize;
+        let mut acc: Option<Value> = None;
+        for item in parts {
+            let len = self.coerced_part_len(&item);
+            if !pending.is_empty() && pending_len + len > wtf16::ROPE_LEAF_MAX_UNITS {
+                let leaf = self.flush_short_concat_run(p, &mut pending)?;
+                acc = Some(self.join_concat_acc(acc, leaf));
+                pending_len = 0;
+            }
+            if len > wtf16::ROPE_LEAF_MAX_UNITS {
+                let leaf = self.coerced_part_value(item);
+                acc = Some(self.join_concat_acc(acc, leaf));
+            } else {
+                pending_len += len;
+                pending.push(item);
+            }
+        }
+        if !pending.is_empty() {
+            let leaf = self.flush_short_concat_run(p, &mut pending)?;
+            acc = Some(self.join_concat_acc(acc, leaf));
+        }
+        Ok(acc.expect("non-empty coalesced parts produce a string Value"))
+    }
+
+    fn coerced_part_len(&self, item: &CoercedPart) -> usize {
+        match item {
+            CoercedPart::Existing(value) => self.heap.string_len_without_flatten(*value).unwrap_or(0),
+            CoercedPart::Built(text) => text.len(),
+        }
+    }
+
+    fn coerced_part_value(&mut self, item: CoercedPart) -> Value {
+        match item {
+            CoercedPart::Existing(value) => value,
+            CoercedPart::Built(text) => self.heap.alloc_string(text),
+        }
+    }
+
+    fn join_concat_acc(&mut self, acc: Option<Value>, leaf: Value) -> Value {
+        match acc {
+            None => leaf,
+            Some(prev) => self.heap.alloc_rope_pair(prev, leaf),
+        }
+    }
+
+    fn flush_short_concat_run(
+        &mut self,
+        p: &ResidualProgram,
+        pending: &mut smallvec::SmallVec<[CoercedPart; STRING_CONCAT_INLINE_PARTS]>,
+    ) -> Result<Value, JsError> {
+        if pending.len() == 1 {
+            return Ok(self.coerced_part_value(pending.pop().expect("len == 1")));
+        }
+        let mut texts = smallvec::SmallVec::<[JsString; STRING_CONCAT_INLINE_PARTS]>::new();
+        for item in pending.drain(..) {
+            texts.push(match item {
+                CoercedPart::Existing(value) => self.heap.string(value).expect("string part"),
+                CoercedPart::Built(text) => text,
+            });
+        }
+        let joined = self.string_build_result(p, JsString::concat_all(&texts))?;
+        Ok(self.heap.alloc_string(joined))
+    }
 }

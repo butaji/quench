@@ -174,7 +174,8 @@ impl Engine {
             annex_b_forbidden_names,
             expected_shape: ParsedProgramShape::Eval(context, body_span),
             released: ReleasedRecords::Dropped,
-            provided_text,
+            provided_text: provided_text
+                .filter(|_| matches!(normalized, std::borrow::Cow::Borrowed(_))),
         })
     }
 
