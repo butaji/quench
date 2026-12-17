@@ -87,8 +87,12 @@ pub fn solve_with<R: Reduction>(stage: Stage, set: &ProgramSet<'_>, roots: &[u32
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
     if let &[entry] = roots {
-        let frame = AbstractFrame::entry(set.record(entry), Slot::ANY);
         let (program, local) = set.function(entry);
+        // A file can enter through a nested function. Settle its register
+        // layout before sizing the frame or recording any PC-indexed facts.
+        // Unreached functions retain their lazy records.
+        let root = program.lowered_function(local as usize);
+        let frame = AbstractFrame::entry(root, Slot::ANY);
         // A single file has one local function space in every host realm.
         if set.programs().count() == 1 {
             return project_with::<R>(stage, program, set.context(entry), (local, frame));

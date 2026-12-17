@@ -3,9 +3,7 @@
 //! `ic::own_field`; a stencil's flat row (`quench-bjit/stencils/known_rows.rs`) reads through here.
 
 use crate::staged::ArenaStage;
-use super::object::{Layout, Slots, arena_run, read_slot};
-use super::region::Region;
-use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use super::object::{proved_arena_layout, read_slot};
 use crate::typed_ir::Rep;
 
 /// The own field of the object record at `record` whose exact shape and flat form the entry proved: the arena run's slot
@@ -17,16 +15,6 @@ pub(crate) fn own_field_flat<S: ArenaStage>(
     shaped: super::Shaped<S::Word>,
     slot: u16,
 ) -> S::Word {
-    let record = shaped.record();
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        OBJECT.payload_offset as i32,
-    );
-    let run = arena_run(stage, payload);
-    let layout = Layout {
-        slots: Slots::Flat(run),
-        storage_len: usize::from(slot) + 1,
-    };
+    let layout = proved_arena_layout(stage, shaped, usize::from(slot) + 1);
     read_slot(stage, layout, slot, Rep::Tagged)
 }

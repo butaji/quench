@@ -270,11 +270,18 @@ impl Engine {
     pub(crate) fn lower_memory_body(
         name: &str, code: &WasmLazyCode, types: &WasmTypes, memory: &WasmMemory, isolated: Option<usize>,
     ) -> Result<WasmModule, Diagnostic> {
-        let declarations = ModuleDeclarations {
+        let mut declarations = ModuleDeclarations {
             types, memories: std::slice::from_ref(memory),
             globals: &[], data: &[], tables: &[], elements: &[], imports: &[], tags: &[],
         };
-        if let Some(sources) = code.direct_sources()? {
+        if isolated.is_none() && let Some((table, elements)) = code.private_table() {
+            declarations.tables = std::slice::from_ref(table);
+            declarations.elements = elements;
+        }
+        let sites = code.call_sites(types, isolated).ok_or_else(|| {
+            Diagnostic::unsupported(name, WasmUnsupported::UnsupportedIndirectCallTable)
+        })?;
+        if let Some(sources) = code.direct_sources(&sites)? {
             return Self::lower_wasm_sources(name, code.callable_types(), &sources, None, declarations, isolated);
         }
         Self::lower_wasm_sources(name, code.callable_types(), &code, None, declarations, isolated)

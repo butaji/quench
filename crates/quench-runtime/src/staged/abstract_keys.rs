@@ -97,6 +97,39 @@ impl Abstract {
         single_atom(&self.string_keys(key)?)
     }
 
+    /// JS presence is independent of the stored value (even undefined).
+    /// A possible write rules out a miss without proving a hit.
+    pub(super) fn membership(
+        &mut self, base: Slot, key: Slot, stored: &[Stored], pc: u32,
+    ) -> Option<bool> {
+        use crate::vm::native_rows::{Holder, object_prototype_has};
+        if !self.closed() || self.typed_keys() {
+            return None;
+        }
+        let atom = self.property_atom(key)?;
+        let site = self.local_record(base)?;
+        let parent = self.holder_site(Holder::ObjectPrototype);
+        self.watch(Location::Object(parent));
+        self.watch_field(site, atom);
+        self.plain_indexed_literal(site)?;
+        if !self.data_field(site, atom) || self.aliases_elements(atom) {
+            return None;
+        }
+        if self.objects.definite(site, atom) || self.proven_field(site, atom, stored) {
+            return Some(true);
+        }
+        let name = self.objects.names.get(atom.index())?;
+        if object_prototype_has(name) {
+            return None;
+        }
+        // The heap joins writes across the whole solve. A unique later
+        // write cannot reach this point in a single-entry prefix.
+        let absent = !self.objects.cells.contains_key(&(site, atom))
+            || (self.initially_empty_record(site)
+                && self.precedes_write(Location::Field(site, atom), pc));
+        absent.then_some(false)
+    }
+
     #[cold]
     pub(super) fn read_key(
         &mut self,
