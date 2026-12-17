@@ -54,6 +54,19 @@ pub(crate) fn use_raw_forms(
     returns_wide: bool,
 ) -> Option<Vec<RegisterSet>> {
     let (transfers, successors, live) = solve_unsited(function)?;
+    // Only Wide roles produce a group, and only ops with a raw form can consume
+    // one. Narrow arithmetic shares opcode families with wide arithmetic, so
+    // use the same role classifier as the solver before allocating its graph.
+    // The root map still consumes the live sets even when no rewrite is possible.
+    if !function.instructions().any(|instruction| {
+        raw_form(instruction.op()).is_some()
+            && matches!(
+                roles(instruction, constant_neutral, returns_wide, false),
+                Some(Roles::Wide { .. })
+            )
+    }) {
+        return Some(live);
+    }
     let webs = raw_webs(
         function,
         &successors,
