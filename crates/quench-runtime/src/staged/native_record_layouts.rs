@@ -6,7 +6,7 @@
 
 use super::object_encoding::{
     ARRAY_RECORD_CAPACITY, DICTIONARY_STORAGE, EXOTIC_ACCESS, EXTRAS_FORM, EXTRAS_TAG,
-    EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INLINE_FORM,
+    ENTRY_UNSHAPED_BITS, EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INLINE_FORM,
     INLINE_PROPERTY_COUNT, META_OFFSET, NARROW_FORM, NARROW_RUN_TAG, OBJECT_ARRAY,
     OBJECT_INLINE_STORAGE, OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS, PROTO_ARRAY_RECORD_BASE,
     OBSERVED_VALUES_FACT, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE, RECORDS_PER_BLOCK,
@@ -55,6 +55,9 @@ pub struct NativeObjectLayout {
     pub inline_form: u32,
     pub extras_form: u32,
     pub narrow_form: u32,
+    /// The auxiliary bits a field cache entry's recorded shape leaves out
+    /// (`object_encoding::ENTRY_UNSHAPED_BITS`, `Object::exact_shape`).
+    pub entry_unshaped: u32,
     pub narrow_run_tag: u64,
     /// The meta bits of an object that is not extensible or is frozen (`VALUE_VEC_INTEGRITY_BITS`).
     pub integrity_mask: u32,
@@ -93,6 +96,7 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     inline_form: INLINE_FORM,
     extras_form: EXTRAS_FORM,
     narrow_form: NARROW_FORM,
+    entry_unshaped: ENTRY_UNSHAPED_BITS,
     narrow_run_tag: NARROW_RUN_TAG,
     integrity_mask: VALUE_VEC_INTEGRITY_BITS,
     inline_property_count: INLINE_PROPERTY_COUNT,
