@@ -167,3 +167,31 @@ fn moving_add_preserves_live_slots_and_notifies_inheritors() {
 "#;
     restore_and_run(source, "move.js");
 }
+
+#[test]
+fn error_records_keep_builtin_descriptors_across_collection_and_restore() {
+    let source = r#"
+    for (const C of [Error, TypeError, RangeError, ReferenceError, SyntaxError, URIError]) {
+        const p = C.prototype;
+        const fields = Object.getOwnPropertyNames(p).slice(0, 3);
+        if (fields.join(",") !== "constructor,name,message" ||
+            p.constructor !== C || p.name !== C.name || p.message !== "")
+            throw Error("wrong error prototype " + C.name);
+        for (const field of fields) {
+            const d = Object.getOwnPropertyDescriptor(p, field);
+            if (!d.writable || d.enumerable || !d.configurable)
+                throw Error("wrong descriptor " + field);
+        }
+        if (Object.getPrototypeOf(p) !== (C === Error ? Object.prototype : Error.prototype))
+            throw Error("wrong parent " + C.name);
+    }
+    if (globalThis.restoring) {
+        const other = new ShadowRealm();
+        other.evaluate("TypeError.prototype.message = 'foreign'");
+        if (other.evaluate("new TypeError().message") !== "foreign" ||
+            TypeError.prototype.message !== "") throw Error("shared error value");
+    }
+    globalThis.restoring = true;
+    "#;
+    restore_and_run(source, "errors.js");
+}

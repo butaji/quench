@@ -623,3 +623,39 @@ fn failed_local_view_widens_once() {
     assert!(count_after(loops, " compiles=") > 0, "{loops}");
     assert!(loops.contains(" declined=") && count_after(loops, " declined=") <= 1, "{loops}");
 }
+
+/// A merged return is boolean only when every incoming value is boolean.
+/// Include an overwritten result and exercise both branch polarities.
+#[test]
+fn composed_returns_keep_their_truth_rule_at_joins() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        for (fixture, expected) in [
+            ("return_truth.js", b"650000\n".as_slice()),
+            ("return_truth.lua", b"1050000\n".as_slice()),
+        ] {
+            let (actual, _) = fixture_events(flag, fixture);
+            assert_eq!(actual, expected, "{fixture} {flag:?}");
+        }
+    }
+}
+
+/// The link's key stays fixed as a call overwrites the value through an alias.
+/// Repeat with a distinct object that starts with the same keys.
+#[test]
+fn field_loads_follow_storage_changes_across_calls() {
+    for fixture in ["link_storage.js", "link_storage.lua"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            assert_eq!(output, b"160000\n120000\n", "{fixture} {flag:?}");
+        }
+    }
+}
+
+#[test]
+fn counted_advance_recovers_at_both_integer_limits() {
+    let expected = b"100005\t2147483651\n100005\t-2147483652\n100001\t2147483647\n100001\t-2147483648\n0\t1\n1\t1\n";
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "count_boundaries.lua");
+        assert_eq!(output, expected, "{flag:?}");
+    }
+}

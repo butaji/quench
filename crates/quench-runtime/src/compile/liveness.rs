@@ -187,28 +187,19 @@ impl FixedTransfer {
         })
     }
 
-    /// The registers of `instruction`'s fields that `flags` marks.
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    fn registers(instruction: WideInstruction, fields: FieldSet) -> RegisterSet {
-        let mut set = RegisterSet::default();
-        let mut index = 0;
-        while index < InstructionField::ALL.len() {
-            if fields.contains(index) {
-                set |= register_bit(Register::from_raw(instruction.field_value(InstructionField::ALL[index])));
-            }
-            index += 1;
-        }
-        set
-    }
-
+    /// The field layout determines every read of this row.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn uses(self, instruction: WideInstruction) -> RegisterSet {
-        let result = if self.reads_result {
-            register_bit(instruction.result_register())
-        } else {
-            RegisterSet::default()
-        };
-        Self::registers(instruction, self.reads) | result
+        let mut set = RegisterSet::default();
+        if self.reads_result {
+            set.insert(instruction.result_register().index());
+        }
+        for (index, &field) in InstructionField::ALL.iter().enumerate() {
+            if self.reads.contains(index) {
+                set.insert(field_register(instruction, field).index());
+            }
+        }
+        set
     }
 }
 
@@ -322,7 +313,7 @@ fn field_uses(
     match layout {
         // Prep initializes remaining and mode. Only Step consumes them.
         FieldLayout::LoopWindowBase => crate::staged::counted_loop::inputs(instruction)
-            .map(register_set)
+            .map(RegisterSet::from_iter)
             .unwrap_or_else(|| range(field_register(instruction, field), crate::bytecode::LOOP_WINDOW_LEN)),
         FieldLayout::RegisterWindowBase => {
             let window = instruction.register_window();
@@ -350,25 +341,13 @@ pub fn definitions(
     instruction: WideInstruction,
     superinstructions: &[Superinstruction],
 ) -> RegisterSet {
-    let own = register_set(instruction.written_registers());
-    let nested = match instruction.op().immediate_role() {
-        ImmediateRole::SuperinstructionIndex => superinstructions
-            [instruction.superinstruction_index()]
-        .wide
-        .iter()
-        .fold(RegisterSet::default(), |mask, nested| {
-            mask | register_set(nested.written_registers())
-        }),
-        _ => RegisterSet::default(),
-    };
-    own | nested
-}
-
-/// The set of `registers`.
-fn register_set(registers: impl Iterator<Item = Register>) -> RegisterSet {
-    registers.fold(RegisterSet::default(), |set, register| {
-        set | register_bit(register)
-    })
+    let mut writes: RegisterSet = instruction.written_registers().collect();
+    if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
+        for nested in &superinstructions[instruction.superinstruction_index()].wide {
+            writes.extend(nested.written_registers());
+        }
+    }
+    writes
 }
 
 fn field_register(instruction: WideInstruction, field: InstructionField) -> Register {

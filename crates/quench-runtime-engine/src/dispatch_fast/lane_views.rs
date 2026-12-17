@@ -161,20 +161,6 @@ impl LaneView {
         self.optimize_due()
     }
 
-    /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_layout`)
-    /// of the receiver it last answered: what a specializer guards in one compare to read the
-    /// record's storage form with no test (`NativeFieldLoad::formed`).
-    /// `None` where the record holds no own hint, or is no hinted field record.
-    pub(crate) fn own_field_hint(&self, pc: usize) -> Option<u32> {
-        let pc = u32::try_from(pc).ok()?;
-        if !self.field_records.contains(&pc) {
-            return None;
-        }
-        // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
-        let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape.raw() < FIRST_HINT_SHAPE).then_some(shape.raw())
-    }
-
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,
     /// so only the unprofiled test reads it.
     #[cfg(all(test, not(quench_profiled)))]

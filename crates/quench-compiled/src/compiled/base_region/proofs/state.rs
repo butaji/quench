@@ -19,6 +19,8 @@ use super::*;
 /// receiver's set places the read as its site expects (`flat_layouts`).
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Proved {
+    /// Boolean words proved on every path, independently of their polarity.
+    pub(super) booleans: Vec<Register>,
     pub(super) objects: Vec<Register>,
     pub(super) established: Vec<Register>,
     pub(super) copies: Vec<(Register, Register)>,
@@ -53,6 +55,7 @@ impl Proved {
 
     /// `register` written: its proof, its copy and the copies of its old value go.
     pub(super) fn write(&mut self, register: Register) {
+        self.booleans.retain(|held| *held != register);
         self.objects.retain(|held| *held != register);
         self.established.retain(|held| *held != register);
         self.shapes.retain(|held| *held != register);
@@ -66,6 +69,7 @@ impl Proved {
 /// The meet of two paths' proofs: what both hold.
 pub(super) fn meet(a: &Proved, b: &Proved) -> Proved {
     Proved {
+        booleans: held_in_both(&a.booleans, &b.booleans),
         objects: held_in_both(&a.objects, &b.objects),
         established: held_in_both(&a.established, &b.established),
         copies: held_in_both(&a.copies, &b.copies),

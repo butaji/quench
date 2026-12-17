@@ -7,7 +7,7 @@ fn fixed_source() -> Source {
 }
 
 #[test]
-fn numeric_layout_excludes_mixed_steps_and_keys_the_object() {
+fn numeric_layout_excludes_mixed_steps() {
     use library::*;
     let add = Family::number(ADD);
     let layout = UnitLayout::of(ELF, add.join(Family::number(MOVE)));
@@ -17,15 +17,43 @@ fn numeric_layout_excludes_mixed_steps_and_keys_the_object() {
         assert_eq!(UnitLayout::of(ELF, add.join(other)), UnitLayout::Original);
     }
     assert_eq!(UnitLayout::of(StencilTarget::MachOArm64, add), UnitLayout::Original);
+}
+
+#[test]
+fn indexed_units_preserve_worker_policy_and_exclude_mixed_shards() {
+    use library::*;
+    let read = Family::heap(TYPED_INDEX_ROW);
+    let store = Family::heap(TYPED_STORE_ROW);
+    for family in [read, store, read.join(store)] {
+        let layout = UnitLayout::of(ELF, family);
+        assert!(layout.limit().is_some());
+        for target in [StencilTarget::MachOArm64, StencilTarget::Elf(Arch::Aarch64)] {
+            let native = UnitLayout::of(target, family);
+            assert_eq!(native.limit(), None);
+            for workers in [1, shards::MAX_WORKERS] {
+                assert_eq!(layout.backend(workers), native.backend(workers));
+            }
+        }
+        assert_eq!(UnitLayout::of(ELF, family.join(Family::heap(FIELD_ROW))), UnitLayout::Original);
+    }
+}
+
+#[test]
+fn unit_limits_distinguish_identical_ir() {
     let base = deps::Inputs::standalone(Vec::new());
     let keys = |layout| {
         let source = Source { layout, ..fixed_source() };
         let (stamp, invocation) = base.specialize(&source, &[]);
         (stamp, invocation.object(""))
     };
-    let (stamp, object) = keys(layout);
-    assert_ne!(stamp, keys(UnitLayout::Original).0);
-    assert_ne!(object, keys(UnitLayout::Original).1);
+    let original = keys(UnitLayout::Original);
+    let numeric = keys(UnitLayout::Numeric);
+    let indexed = keys(UnitLayout::Indexed(Arch::X86_64));
+    assert_eq!(original, keys(UnitLayout::Indexed(Arch::Aarch64)));
+    for (left, right) in [(&original, &numeric), (&original, &indexed), (&numeric, &indexed)] {
+        assert_ne!(left.0, right.0);
+        assert_ne!(left.1, right.1);
+    }
 }
 
 #[test]
