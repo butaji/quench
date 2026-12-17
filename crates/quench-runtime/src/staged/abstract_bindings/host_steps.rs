@@ -41,11 +41,21 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Host
             }
             // `typeof name` reads the name, an unresolvable one as `undefined` where a read raises.
             GlobalName::Typeof { atom, .. } => {
-                let read = self.read(stage, Binding::Name(atom));
-                return answer(match read == Slot::UNSET {
-                    true => super::super::abstract_objects::undefined(),
-                    false => read,
-                });
+                let binding = Binding::Name(atom);
+                let read = self.read(stage, binding);
+                if read != Slot::UNSET {
+                    return answer(read);
+                }
+                // Only an absent host binding is a silent undefined. An
+                // uninitialized lexical cell can still throw. The binding
+                // read watches subsequent stores and invalidates this fact.
+                if stage.closed() && !stage.escaped()
+                    && stage.bindings().scopes.initial(binding) == Initial::Host
+                    && stage.host_lacks(atom)
+                {
+                    self.effect = Some(Effect::Virtual);
+                }
+                return answer(super::super::abstract_objects::undefined());
             }
         };
         if !store {

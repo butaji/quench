@@ -816,6 +816,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
     check_scalar_images(
+        "global-choice",
+        include_bytes!("../../../quench-bench/primitives/cd/global_choice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/global_choice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/global_choice.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1776,6 +1783,19 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
             ["20", "22"],
+            false,
+        ),
+        (
+            "inherited-global.js",
+            "console.log(typeof toString === 'undefined' ? 24 : 26);".to_owned(),
+            ["26", "26"],
+            false,
+        ),
+        (
+            "conditional-global.js",
+            "if (process.argv[2]) globalThis.optionalSource = {};
+             console.log(typeof optionalSource === 'undefined' ? 24 : 26);".to_owned(),
+            ["24", "26"],
             false,
         ),
         (

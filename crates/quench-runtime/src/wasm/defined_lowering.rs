@@ -28,7 +28,9 @@ impl ModuleBindings<'_> {
         settled: &[Constant],
     ) -> Result<Function, Diagnostic> {
         // The body is streamed, inlined, from its source.
-        let form = plan.lowered(position)?;
+        let mut form = plan.lowered(position)?;
+        // A literal global uses the constant row and needs no instance register.
+        form.globals.retain(|&index| self.globals[index as usize].immutable_i32().is_none());
         let index = u32::try_from(position)
             .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyFunctions))?;
         let signature = signatures.defined_signature(index).unwrap().clone();
