@@ -429,6 +429,18 @@ fn observe_owner_counter_after_empty_storage_guard() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callee_initializes_empty_child_through_alias() {
+    check_scalar_images(
+        "init-child",
+        include_bytes!("../../../quench-bench/primitives/cd/init_child.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/init_child.lua"),
+        include_str!("../../../quench-bench/primitives/cd/init_child.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_reads_field_of_private_child() {
     check_scalar_images(
         "call-nested-read",
