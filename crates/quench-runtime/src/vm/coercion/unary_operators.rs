@@ -2,12 +2,21 @@
 //! dispatch that routes each remaining operator to its Number, `typeof`, pattern or string form.
 
 use super::*;
+use crate::vm::exact_int::UnaryAction;
 
 impl Vm {
     pub fn unary(&mut self, p: &ResidualProgram, op: u32, value: Value) -> Result<Value, JsError> {
-        if let Some(result) = self.extended_unary(p, op, value) {
-            return result;
+        match self.extended_unary(op, value) {
+            Some(UnaryAction::Ready(result)) => Ok(result),
+            Some(UnaryAction::Call(method)) => {
+                self.call_value(p, method, Value::UNDEFINED, &[value, value])
+            }
+            Some(UnaryAction::Raise(error)) => Err(self.expected_error(p, error)),
+            None => self.ordinary_unary(p, op, value),
         }
+    }
+
+    fn ordinary_unary(&mut self, p: &ResidualProgram, op: u32, value: Value) -> Result<Value, JsError> {
         let numeric = numeric_unary(op);
         let value = if numeric && self.is_object_like(value) {
             self.to_primitive(p, value, "number")?
@@ -23,12 +32,14 @@ impl Vm {
         self.unary_operator(p, op, value)
     }
 
-    /// Whether `unary` of `op` over `operand` runs no guest code: a query of any value (logical not,
-    /// `typeof` and its tests, an array pattern's fit, `void`), or any operator of an operand whose
-    /// conversions are pure.
-    pub fn unary_runs_no_guest(&self, op: u32, operand: Value) -> bool {
-        if let Some(pure) = self.extended_unary_runs_no_guest(op, operand) {
-            return pure;
+    /// Execute only operations that can finish in the current lane. Guest calls
+    /// and raises are left to the general frame before either effect takes place.
+    pub fn unary_no_guest(&mut self, p: &ResidualProgram, op: u32, operand: Value) -> Option<Value> {
+        if let Some(action) = self.extended_unary(op, operand) {
+            return match action {
+                UnaryAction::Ready(value) => Some(value),
+                UnaryAction::Call(_) | UnaryAction::Raise(_) => None,
+            };
         }
         let converts = numeric_unary(op)
             || matches!(
@@ -36,29 +47,10 @@ impl Vm {
                 crate::bytecode::UNARY_TO_STRING_PRIMITIVE
                     | crate::bytecode::UNARY_ADD_OPERAND_STRING
             );
-        !converts || self.converts_to_string_purely(operand)
-    }
-
-    fn extended_unary_runs_no_guest(&self, op: u32, operand: Value) -> Option<bool> {
-        Some(match op {
-            crate::bytecode::UNARY_OP_EXACT_NEG | crate::bytecode::UNARY_OP_INT64_NOT => {
-                let hook = if op == crate::bytecode::UNARY_OP_EXACT_NEG {
-                    super::MetaHook::Neg
-                } else {
-                    super::MetaHook::BitNot
-                };
-                self.as_exact_int64(operand).is_some()
-                    || operand.as_number().is_some()
-                    || !self.meta_hook_reachable(hook, operand)
-                    || self.raw_meta_hook(operand, hook).is_none()
-            }
-            crate::bytecode::UNARY_OP_SEQUENCE_LENGTH => {
-                self.heap.is_string(operand)
-                    || !self.meta_hook_reachable(super::MetaHook::Len, operand)
-                    || self.raw_meta_hook(operand, super::MetaHook::Len).is_none()
-            }
-            _ => return None,
-        })
+        if converts && !self.converts_to_string_purely(operand) {
+            return None;
+        }
+        self.ordinary_unary(p, op, operand).ok()
     }
 
     /// The result of operator `op` on an operand `unary` has already coerced to a primitive.

@@ -2,28 +2,22 @@
 
 use super::super::*;
 use super::MetaHook;
+use crate::vm::exact_int::UnaryAction;
 use crate::heap::NormalizedKey;
 
 impl Vm {
     /// Evaluates sequence length (`MetaHook::Len` first on tables, else structural border).
-    pub(in crate::vm) fn sequence_border(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<Value, JsError> {
+    pub(in crate::vm) fn sequence_border(&mut self, value: Value) -> UnaryAction {
         if let Some(length) = self.string_length(value) {
-            return Ok(self.exact_int64(length as i64));
+            return UnaryAction::Ready(self.exact_int64(length as i64));
         }
-        if self.meta_hook_reachable(MetaHook::Len, value)
-            && let Some(method) = self.raw_meta_hook(value, MetaHook::Len)
-        {
-            return self.call_value(p, method, Value::UNDEFINED, &[value, value]);
+        if let Some(method) = self.meta_hook_value(value, MetaHook::Len) {
+            return UnaryAction::Call(method);
         }
         let Some(object) = self.object_data(value) else {
-            return Err(self.expected_error(p, Expected::AttemptToGetLengthOfValue));
+            return UnaryAction::Raise(Expected::AttemptToGetLengthOfValue);
         };
-        let border = self.table_border(object);
-        Ok(self.exact_int64(border))
+        UnaryAction::Ready(self.exact_int64(self.table_border(object)))
     }
 
     /// Computes raw structural sequence border without metadata hook dispatch.
