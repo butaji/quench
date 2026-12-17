@@ -27,10 +27,16 @@ pub enum Binding {
 /// A private field on a call edge. The same fact can be the output of
 /// one activation and the input to the next, subject to alias checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ArgumentField {
+pub struct ArgumentField<T = crate::typed_ir::IntRange> {
     pub(super) site: super::abstract_stage::Site,
     pub(super) atom: Atom,
-    pub(super) range: crate::typed_ir::IntRange,
+    pub(super) value: T,
+}
+
+impl ArgumentField {
+    pub(super) fn into_entry(self) -> Stored {
+        Stored::ArgumentField(ArgumentField { site: self.site, atom: self.atom, value: Type::int(self.value) })
+    }
 }
 
 /// A cell with one address on every path to a read. Its contents still
@@ -38,7 +44,7 @@ pub struct ArgumentField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stored {
     /// The first argument carries one reaching definition into this activation.
-    ArgumentField(ArgumentField),
+    ArgumentField(ArgumentField<Type>),
     /// Entry-only fact about this invocation’s receiver, intersected across calls.
     Receiver(super::abstract_stage::Site, u32),
     /// Entry-only bound on preceding invocations of one method on a fresh receiver.

@@ -46,10 +46,10 @@ fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<
     let Effect::Field { base, atom, access: Access::Store(src) } = row.effect? else { return None };
     let site = views::single(stage, base)?;
     if !entry.stored.iter().any(|cell| matches!(cell, Stored::ArgumentField(field)
-        if field.site == site && field.atom == atom)) { return None }
+        if field.site == site && field.atom == atom && field.value.is_int32())) { return None }
     Store::argument_field(stage, site, atom)?;
     let range = row.slots[src.index()].ty.int_range()?;
-    range.fits_int32().then_some(super::ArgumentField { site, atom, range })
+    range.fits_int32().then_some(super::ArgumentField { site, atom, value: range })
 }
 
 impl Calls {

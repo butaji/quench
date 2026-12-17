@@ -739,6 +739,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-lazy",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_lazy.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_lazy.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_lazy.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1684,6 +1691,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
             ["22", "24"],
+            false,
+        ),
+        (
+            "lazy-inherit.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lazy.lua")
+                .replace("add=add,at=at", "add=add,at=at,storage=alloc(3)")
+                .replace("ops.at(v,1).x", "v.storage.n+n+16"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "lazy-shadow.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_lazy.js")
+                .replace("add:add,at:at", "add:add,at:at,storage:alloc(3)")
+                .replace("ops.at(v,1).x", "v.storage.n+n+7"),
+            ["20", "22"],
             false,
         ),
         (

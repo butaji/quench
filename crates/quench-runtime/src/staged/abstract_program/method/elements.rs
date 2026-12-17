@@ -261,6 +261,17 @@ impl ChildWrite<Slot> {
         })
     }
 
+    /// The interpreter can refine an exact numeric key to a field.
+    /// Recheck that key against the current shape, then apply the same
+    /// payload proof used for a general element.
+    fn stored(stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<(Slot, Slot)> {
+        match row.effect? {
+            Effect::Element { base, write: Some(value), .. } => Some((base, value)),
+            Effect::Field { base, .. } => Some((base, Store::plain_write(stage, ins, row, None)?.1)),
+            _ => None,
+        }
+    }
+
     fn with_argument(stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         accepts_key: impl FnOnce(Slot) -> bool, argument: impl FnOnce(Slot) -> Option<()>) -> Option<Self> {
         let path = Self::targets(stage, code, rows)?;
@@ -268,8 +279,9 @@ impl ChildWrite<Slot> {
         let row = rows[pc].as_ref()?;
         // A range proves a nonthrowing integer key, but cannot forward
         // one particular element. Exact forwarding stays with Store.
-        let child = match (path.key, row.effect?) {
-            (Some((_, key)), Effect::Element { base, write: Some(value), .. }) => {
+        let child = match path.key {
+            Some((_, key)) => {
+                let (base, value) = Self::stored(stage, code[pc], row)?;
                 if !accepts_key(row.slots[key.index()]) { return None }
                 match path.payload {
                     IndexedValue::Constant(()) => { super::super::fresh::exact_int(value)?; }
@@ -589,6 +601,16 @@ pub(super) enum Writes {
 }
 
 impl Writes {
+    /// The normal tail accessed a plain buffer and then wrote only
+    /// the distinct cursor field. Retain the type, never a site identity.
+    pub(super) fn buffer(&self, site: Site) -> Option<super::ArgumentField<super::super::Type>> {
+        let Self::Last { parent, field, key, .. } = *self else { return None };
+        (site == parent && field != key).then_some(super::ArgumentField {
+            site, atom: field, value: super::super::Type::language(crate::ValueType::Object),
+        })
+    }
+
+
     // Only a single additive update of the same receiver field can
     // extend an initial write to a contiguous prefix.
     fn progression(set: &crate::staged::program_set::ProgramSet<'_>, body: &Solved, at: usize, end: usize) -> Option<UnitWrites> {
@@ -625,7 +647,7 @@ impl Writes {
         if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
         if !entry.stored.iter().any(|s| matches!(s, Stored::CountedReceiver { .. })) {
-            if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField(_))) { return None }
+            if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField(field) if field.value.is_int32())) { return None }
             // Only the last write survives an arbitrary replacement. All normal
             // exits must pass through the same uninterrupted store and step.
             let (write, end) = super::post::return_tail(set, body)?;
@@ -637,7 +659,7 @@ impl Writes {
             let path = ChildWrite::<Slot>::addressed(stage, &code, &body.before[start..at])?;
             let key = path.key?.0;
             if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField(field)
-                if field.site == path.parent && field.atom == key)) { return None }
+                if field.site == path.parent && field.atom == key && field.value.is_int32())) { return None }
             let receiver = Register::from_raw(0);
             for pc in 0..=end {
                 if pc >= start { body.before[pc].as_ref()?; }
@@ -651,7 +673,7 @@ impl Writes {
             }
             let Effect::Field { atom, access: Access::Store(_), .. } = body.before[at+2].as_ref()?.effect? else { return None };
             if atom != key { return None }
-            let Effect::Element { write: Some(value), .. } = body.before[at-1].as_ref()?.effect? else { return None };
+            let (_, value) = ChildWrite::<Slot>::stored(stage, code[2], body.before[at-1].as_ref()?)?;
             let value = if super::super::fresh::exact_int(value).is_some() {
                 IndexedValue::Constant(value)
             } else {
@@ -921,7 +943,13 @@ impl super::Calls {
         let row = rows.last()?.as_ref()?;
         let site = super::receiver_site(stage, row)?;
         let (summary, pc, _) = self.argument_post(stage, context, code, rows, prefix.len(), receiver, site)?;
-        let super::ArgumentField { site: owner, atom: key, range } = summary.result?;
+        if let Some(buffer) = summary.writes.as_ref().and_then(|writes| writes.buffer(site))
+            && let Some((atom, dst)) = Store::receiver_read(stage, read, row, receiver, site)
+            && atom == buffer.atom
+        {
+            return Some((dst, buffer.read_buffer(stage, row.slots[receiver.index()])?))
+        }
+        let super::ArgumentField { site: owner, atom: key, value: range } = summary.result?;
         if site != owner { return None }
         Store::private_field(stage, site, key)?;
         let value = Slot::of_ints(range);

@@ -43,10 +43,14 @@ impl StoredFacts {
         };
         let incoming = self.iter().find_map(|fact| match fact {
             Stored::ArgumentField(other) if other.site == field.site && other.atom == field.atom =>
-                Some(other.range),
+                Some(other.value),
             _ => None,
         })?;
-        field.range = if widen { field.range.widen(incoming) } else { field.range.join(incoming) };
+        // A nullish seed must agree exactly on all incoming edges.
+        if field.value != incoming {
+            let (old, next) = (field.value.int_range()?, incoming.int_range()?);
+            field.value = crate::typed_ir::Type::int(if widen { old.widen(next) } else { old.join(next) });
+        }
         Some(Stored::ArgumentField(field))
     }
 
