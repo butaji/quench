@@ -60,33 +60,42 @@ fn list_kernels_agree_on_work_and_identity() {
 }
 
 #[test]
-fn list_paired_walk_preserves_exits_under_equal_extension() {
+fn list_paired_walk_preserves_exits_across_depths() {
     // Independent reference over remaining lengths, without the replay arrays.
-    fn visit(x: u32, y: u32, z: u32, counts: &mut [u32; 3]) -> u32 {
+    fn visit(x: u32, y: u32, z: u32, single: bool, counts: &mut [u32; 3]) -> u32 {
         counts[0] += 1;
-        counts[1] += x.min(y);
-        if y >= x {
+        // The replay can drop a common prefix. The call tree always uses the original lengths.
+        let skip = if single { x.min(y) - 1 } else { 0 };
+        counts[1] += x.min(y) - skip;
+        if y - skip >= x - skip {
             return z;
         }
         counts[2] += counts[0];
-        let a = visit(x - 1, y, z, counts);
-        let b = visit(y - 1, z, x, counts);
-        let c = visit(z - 1, x, y, counts);
-        visit(a, b, c, counts)
+        let a = visit(x - 1, y, z, single, counts);
+        let b = visit(y - 1, z, x, single, counts);
+        let c = visit(z - 1, x, y, single, counts);
+        visit(a, b, c, single, counts)
     }
 
-    for extra in [0, 16] {
+    for (variant, extra, steps) in [
+        (Some("single"), 0, 2809),
+        (None, 0, 18050),
+        (Some("extended"), 16, 18050 + 16 * 2809),
+    ] {
         let mut counts = [0; 3];
         assert_eq!(
-            visit(15 + extra, 10 + extra, 6 + extra, &mut counts),
+            visit(
+                15 + extra,
+                10 + extra,
+                6 + extra,
+                variant == Some("single"),
+                &mut counts
+            ),
             10 + extra
         );
-        assert_eq!(counts, [2809, 18050 + extra * 2809, 972178]);
-        let args: &[&str] = if extra == 0 {
-            &["paired_walk"]
-        } else {
-            &["paired_walk", "extended"]
-        };
+        assert_eq!(counts, [2809, steps, 972178]);
+        let mut args = vec!["paired_walk"];
+        args.extend(variant);
         for language in ["lua", "js", "wasm.js"] {
             if language == "wasm.js" && !cfg!(feature = "wasm") {
                 continue;
@@ -97,7 +106,7 @@ fn list_paired_walk_preserves_exits_under_equal_extension() {
                 check(
                     "kernel",
                     language,
-                    args,
+                    &args,
                     rounds,
                     rounds * u64::from(counts[2]),
                 );
