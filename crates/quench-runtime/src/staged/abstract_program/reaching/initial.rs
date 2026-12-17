@@ -6,7 +6,7 @@ use super::super::fresh::exact_int;
 impl Reaching {
     #[cold]
     pub(in crate::staged) fn initial(
-        &self, stage: &Abstract, owner: u32, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        &self, stage: &Abstract, owner: u32, context: crate::staged::DecodeContext<'_>, pc: usize, code: &[WideInstruction], rows: &[Option<Snapshot>],
     ) -> Option<(Register, Slot)> {
         let row = rows.get(pc)?.as_ref()?;
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
@@ -16,12 +16,24 @@ impl Reaching {
         // A nested read can select the original child before a later
         // replacement widens its fields through a cycle. Keep the joined
         // receiver for indexed writes and their lifetime checks.
-        let adjacent = start + 1 == pc || (start + 2 == pc && code[start + 1].op() == Op::JumpBinaryFalse
-            && matches!(rows[start + 1].as_ref()?.effect, Some(Effect::Branch(false))));
-        if adjacent && matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+        if matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
             && code.get(pc + 1).is_some_and(|read| read.op() == Op::GetField && read.register_b() == dst)
             && let Some((store, _)) = Store::literal_child(stage, start, make, rows[start].as_ref()?, row)
             && store.matches(stage, code[pc], row).is_some() {
+            for at in start + 1..pc {
+                let ins = code[at];
+                let before = rows[at].as_ref()?;
+                if ins.op() == Op::JumpBinaryFalse && matches!(before.effect, Some(Effect::Branch(false))) {
+                    continue
+                }
+                if ins.written_registers().any(|r| r == make.register_a()) { return None }
+                if at == start + 1 && Store::literal_scalar(stage, at, code, rows).is_some() { continue }
+                if ins.op() == Op::GetField {
+                    untouched(stage, at, ins, before, make.register_a())?;
+                    continue
+                }
+                crate::staged::abstract_flow::IntegerArithmetic::read(ins, before, context)?;
+            }
             return Some((dst, store.value))
         }
         let receiver = receiver(make, code[pc])?;

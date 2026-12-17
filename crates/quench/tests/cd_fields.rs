@@ -2187,3 +2187,47 @@ fn vector_size_limit_across_depths() {
     let cases = [("", 0, 0), ("'run'", 18000, 9), ("'run','alt'", 9, 9)];
     across_depths(|cap| check_reduction(cap, "vector_size_limit_small", &js, &lua, &wasm, &cases));
 }
+
+#[test]
+fn growth_guard_requires_the_original_capacity() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_limit_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_limit_guard.lua");
+    // The mutated guards take opposite paths at n=3 and n=5. A write
+    // through an alias can precede the definition of both operands.
+    for (pre, post, folded) in [
+        ("", "", true),
+        ("a.n=4;", "", false),
+        ("let alias=a; alias.n=4;", "", false),
+        ("", "v.storage={n:4};", false),
+        ("", "v.last=4;", false),
+    ] {
+        let js = js.replace("const v", &format!("{pre} const v"))
+            .replace("if (v.last", &format!("{post} if (v.last"));
+        let lua = lua.replace("local v", &format!("{} local v", pre.replace("let ", "local ")))
+            .replace("if v.last", &format!("{} if v.last", post.replace("n:", "n=")));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&js, "guard.mjs").unwrap(), stage),
+            (compiler::compile_chunk(lua.as_bytes(), "guard.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("guard.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let pc = program.function(0).instructions().enumerate()
+                .skip_while(|(_, ins)| ins.op() != Op::SetIndex)
+                .find(|(_, ins)| ins.op() == Op::JumpBinaryFalse).unwrap().0;
+            let effect = solved[0].as_ref().unwrap().before[pc].as_ref().unwrap().effect;
+            let branch = match effect { Some(Effect::Branch(taken)) => Some(taken), _ => None };
+            assert_eq!(branch, folded.then_some(false), "{pre} {post}");
+        }
+    }
+}

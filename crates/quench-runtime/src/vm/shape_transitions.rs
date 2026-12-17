@@ -26,6 +26,19 @@ pub(super) struct ShapeTransitionIndex {
     names: ChainNames,
 }
 
+/// A missed transition is published once, after appending its child. Appending shapes
+/// does not edit the branch table. Only publishing another transition can move its slots.
+pub(super) struct VacantTransition {
+    parent: ShapeId,
+    destination: Destination,
+}
+
+enum Destination {
+    First,
+    Split { hash: u64 },
+    Branch { hash: u64, at: usize },
+}
+
 /// Upper bound on string atoms introduced by any chain. Atom zero is
 /// conservatively possible even in an empty table. Owned dictionaries keep
 /// keys outside the chain and must consult their own index first.
@@ -107,6 +120,23 @@ impl ShapeTransitionIndex {
         matches!(key, PropertyKey::String(atom) if atom > self.names.0)
     }
 
+    /// Both ordinary growth and compaction publish through the same probe. Private
+    /// transitions have no key and never acquire a place in the shared index.
+    #[inline]
+    pub(super) fn entry(
+        &self,
+        shapes: &[Shape],
+        parent: ShapeId,
+        transition: ShapeTransition,
+    ) -> Result<ShapeId, Option<VacantTransition>> {
+        let Some(key) = transition.cache_key() else {
+            return Err(None);
+        };
+        self.probe(shapes, parent, key).map_err(|destination| {
+            Some(VacantTransition { parent, destination })
+        })
+    }
+
     #[inline]
     pub(super) fn get(
         &self,
@@ -114,82 +144,96 @@ impl ShapeTransitionIndex {
         parent: ShapeId,
         key: ShapeTransitionKey,
     ) -> Option<ShapeId> {
+        self.probe(shapes, parent, key).ok()
+    }
+
+    #[inline]
+    fn probe(
+        &self,
+        shapes: &[Shape],
+        parent: ShapeId,
+        key: ShapeTransitionKey,
+    ) -> Result<ShapeId, Destination> {
         let entry = &shapes[parent.index()];
         let last = entry.last_child.get();
         if last == NO_LAST_CHILD {
-            return None;
+            return Err(Destination::First);
         }
         let last = ShapeId::from_raw(last);
         if is_transition(shapes, last, parent, key) {
-            return Some(last);
+            return Ok(last);
         }
-        if entry.facts.children() == 1 {
-            return None;
-        }
-        let child = self.branch(shapes, parent, key)?;
-        entry.last_child.set(child.raw());
-        Some(child)
-    }
-
-    fn branch(&self, shapes: &[Shape], parent: ShapeId, key: ShapeTransitionKey) -> Option<ShapeId> {
         let hash = hash(parent, key);
+        if entry.facts.children() == 1 {
+            return Err(Destination::Split { hash });
+        }
         let mask = self.slots.len() - 1;
         let mut at = home(hash, mask);
         loop {
             let slot = self.slots[at];
             if slot == EMPTY {
-                return None;
+                return Err(Destination::Branch { hash, at });
             }
-            if (slot ^ hash) >> HASH_HIGH_SHIFT == 0
-                && is_transition(shapes, ShapeId::from_raw(slot as u32), parent, key)
-            {
-                return Some(ShapeId::from_raw(slot as u32));
+            let child = ShapeId::from_raw(slot as u32);
+            if (slot ^ hash) >> HASH_HIGH_SHIFT == 0 && is_transition(shapes, child, parent, key) {
+                entry.last_child.set(child.raw());
+                return Ok(child);
             }
             at = (at + 1) & mask;
         }
     }
 
-    /// Records `child`, already in `shapes`, as the transition from `parent` by `key`, which
-    /// the index does not hold yet.
     pub(super) fn insert(
         &mut self,
         shapes: &mut [Shape],
-        parent: ShapeId,
-        key: ShapeTransitionKey,
+        vacant: VacantTransition,
         child: ShapeId,
     ) {
-        debug_assert!(self.get(shapes, parent, key).is_none());
+        let parent = vacant.parent;
         let entry = &mut shapes[parent.index()];
         let previous = entry.last_child.replace(child.raw());
-        let children = entry.facts.children();
-        if previous == NO_LAST_CHILD {
-            entry.facts = entry.facts.with_children(1);
-            return;
+        match vacant.destination {
+            Destination::First => entry.facts = entry.facts.with_children(1),
+            Destination::Split { hash: child_hash } => {
+                entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
+                let previous = ShapeId::from_raw(previous);
+                let first = origin(shapes, &shapes[previous.index()]);
+                let key = first.transition.cache_key().expect("shared transition");
+                self.reserve(2);
+                self.place(slot_of(hash(parent, key), previous));
+                self.place(slot_of(child_hash, child));
+            }
+            Destination::Branch { hash, at } => {
+                let word = slot_of(hash, child);
+                if self.reserve(1) {
+                    self.place(word);
+                } else {
+                    self.occupy(at, word);
+                }
+            }
         }
-        let previous = ShapeId::from_raw(previous);
-        if children == 1 {
-            entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
-            let first = origin(shapes, &shapes[previous.index()]);
-            let first_key = first.transition.cache_key().expect("shared transition");
-            self.index_branch(parent, first_key, previous);
-        }
-        self.index_branch(parent, key, child);
     }
 
-    fn index_branch(&mut self, parent: ShapeId, key: ShapeTransitionKey, child: ShapeId) {
-        if (self.len + 1) * HALF_FULL_RATIO > self.slots.len() {
-            self.grow();
+    /// Whether a resize changed the probe mask. A split publishes two children at once.
+    fn reserve(&mut self, additional: usize) -> bool {
+        if (self.len + additional) * HALF_FULL_RATIO <= self.slots.len() {
+            return false;
         }
-        self.place(slot_of(hash(parent, key), child));
+        self.grow();
+        true
     }
 
-    /// Puts `slot` in the first empty slot of its probe; the index has room.
     fn place(&mut self, slot: u64) {
         let mask = self.slots.len() - 1;
         let mut at = home(slot, mask);
         while self.slots[at] != EMPTY {
             at = (at + 1) & mask;
         }
+        self.occupy(at, slot);
+    }
+
+    fn occupy(&mut self, at: usize, slot: u64) {
+        debug_assert_eq!(self.slots[at], EMPTY);
         self.slots[at] = slot;
         self.len += 1;
     }
@@ -310,14 +354,22 @@ mod tests {
         let (added, wrapped) = push_add_and_dictionary(&mut shapes, key, attributes);
         let child = if dictionary { wrapped } else { added };
         let add = ShapeTransitionKey::Add(key, crate::vm::AddAttributes::data(attributes));
-        index.insert(&mut shapes, root, add, child);
+        let vacant = index
+            .entry(&shapes, root, shapes[added.index()].transition)
+            .unwrap_err()
+            .unwrap();
+        index.insert(&mut shapes, vacant, child);
         assert!(index.slots().is_empty());
         assert_eq!(index.get(&shapes, root, add), Some(child));
         let second = PropertyKey::string(Atom::from_raw(1));
         let other = ShapeTransitionKey::Add(second, crate::vm::AddAttributes::data(attributes));
         assert_eq!(index.get(&shapes, root, other), None);
         let (sibling, _) = push_add_and_dictionary(&mut shapes, second, attributes);
-        index.insert(&mut shapes, root, other, sibling);
+        let vacant = index
+            .entry(&shapes, root, shapes[sibling.index()].transition)
+            .unwrap_err()
+            .unwrap();
+        index.insert(&mut shapes, vacant, sibling);
         assert_eq!(index.children().count(), 2);
         let restored =
             ShapeTransitionIndex::from_slots(&shapes, index.slots().iter().copied()).unwrap();

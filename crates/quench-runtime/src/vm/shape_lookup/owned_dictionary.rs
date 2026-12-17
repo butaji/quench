@@ -188,11 +188,11 @@ impl Vm {
     }
 
     /// The shape `transition` makes from `shape`, with `next_storage_len` slots, entering
-    /// dictionary mode when it leads there, and cached under `key` unless it is owned.
+    /// dictionary mode when it leads there, and published unless it is owned.
     pub(in crate::vm) fn append_transition_shape(
         &mut self,
         shape: ShapeId,
-        key: Option<ShapeTransitionKey>,
+        vacant: Option<crate::vm::shape_transitions::VacantTransition>,
         transition: ShapeTransition,
         next_storage_len: usize,
     ) -> ShapeId {
@@ -206,10 +206,10 @@ impl Vm {
                 next_storage_len,
             );
         }
-        if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next.index()])) {
+        if let Some(vacant) = vacant.filter(|_| !is_owned(&self.shapes[next.index()])) {
             self.shape
                 .transitions
-                .insert(&mut self.shapes, shape, key, next);
+                .insert(&mut self.shapes, vacant, next);
         }
         next
     }

@@ -254,6 +254,42 @@ fn copy_crosses_a_proven_growth_guard() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_crosses_a_checked_offset_comparison() {
+    check_scalar_images(
+        "copy-offset",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_offset.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_offset.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_offset.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_guard_recovers_counter_from_private_owner() {
+    check_scalar_images(
+        "copy-last",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_last.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_last.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_last.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn growth_compares_stored_counter_and_nested_capacity() {
+    check_scalar_images(
+        "copy-limit-guard",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_limit_guard.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_limit_guard.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_limit_guard.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",

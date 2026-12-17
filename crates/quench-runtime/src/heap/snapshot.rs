@@ -13,6 +13,13 @@ use super::*;
 use crate::snapshot::{ArenaSection, Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use crate::vm::activation::GeneratorRecord;
 
+/// External namespaces referenced by the mapped function records.
+#[derive(Default)]
+pub(crate) struct SnapshotBounds {
+    pub atoms: usize,
+    pub main_functions: usize,
+}
+
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         self.write_out_all_strings();
@@ -125,7 +132,7 @@ impl Heap {
     pub(crate) fn read_snapshot(
         reader: &mut Reader<'_>,
         policy: super::MemoryPolicy,
-        atom_count: usize,
+        bounds: SnapshotBounds,
     ) -> SnapshotResult<Self> {
         let mut heap = Self::new();
         heap.set_memory_policy(policy);
@@ -144,7 +151,7 @@ impl Heap {
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
-        validate_restored_codes(&heap, atom_count)?;
+        validate_restored_codes(&heap, bounds)?;
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)
