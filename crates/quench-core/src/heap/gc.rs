@@ -97,6 +97,10 @@ impl Heap {
         for addr in 0..self.boot_cells {
             self.visit_cell(addr, &mut work);
         }
+        for (&name, &v) in &self.globals {
+            self.string_slots.mark(name as usize);
+            work.push(v);
+        }
         for sym in [TRUE_SYM, FALSE_SYM] {
             self.string_slots.mark(sym as usize);
         }

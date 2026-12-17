@@ -91,11 +91,11 @@ fn print_loop(st: &Store, origins: &FxHashMap<Sym, String>, rank: usize, c: &FnC
     let k = c.worst;
     let origin: String = origins
         .get(&c.name)
-        .map_or("?".into(), |o| o.chars().take(ORIGIN_CHARS).collect());
+        .map_or_else(|| "?".into(), |o| o.chars().take(ORIGIN_CHARS).collect());
     let generic: Vec<&str> = c
         .generic
         .iter()
-        .map(|&g| origins.get(&g).map_or(st.name(g), String::as_str))
+        .map(|&g| origins.get(&g).map_or_else(|| st.name(g), String::as_str))
         .collect();
     let generic = if generic.is_empty() {
         "-".to_owned()

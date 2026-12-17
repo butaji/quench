@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use crate::domain::{Domain, Outcome};
-use crate::kernel::Fault;
+use crate::kernel::{Effect, Fault};
 
 /// The integer `v` is, or a type fault.
 pub(crate) fn as_i64<D: Domain>(d: &D, v: D::Value) -> Result<i64, Fault<D::Value>> {
@@ -222,4 +222,58 @@ pub fn term_id<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
 /// Raises the user fault carrying `a[0]`.
 pub fn fail<D: Domain>(_: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
     Err(Fault::User(a[0]))
+}
+
+/// The name of an effect, as the DSL reads it (`pure`, `read`, ...).
+const fn effect_name(e: Effect) -> &'static str {
+    match e {
+        Effect::Pure => "pure",
+        Effect::Alloc => "alloc",
+        Effect::Read => "read",
+        Effect::Write => "write",
+        Effect::Fact => "fact",
+        Effect::Emit => "emit",
+    }
+}
+
+/// The symbol `a[0]`, or a type fault.
+fn sym_of<D: Domain>(d: &D, v: D::Value) -> Result<(), Fault<D::Value>> {
+    if d.is_sym(v) { Ok(()) } else { Err(Fault::Type("sym", v)) }
+}
+
+/// `(name arity effect result)` for the primitive named by symbol `a[0]`, or `()`; the PE
+/// reads effects from here (a `pure` row with known arguments folds).
+pub fn prim_info<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    sym_of(d, a[0])?;
+    let Some(p) = d.prim_named(a[0]) else { return Ok(d.nil()) };
+    let arity = match p.arity {
+        Some(n) => d.int(n as i64),
+        None => d.sym("any"),
+    };
+    let effect = d.sym(effect_name(p.effect));
+    let result = d.sym(p.result);
+    Ok(d.list(&[a[0], arity, effect, result]))
+}
+
+/// `(value)` of the primitive named `a[0]` applied to the list `a[1]`, or `()` when it
+/// faults or has no row in this world: the partial evaluator folds a pure row this way in
+/// code that may never run.
+pub fn try_prim<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    sym_of(d, a[0])?;
+    let p = d.prim_named(a[0]).ok_or(Fault::NotCallable(a[0]))?;
+    let args = d.items(a[1]).ok_or(Fault::Type("list", a[1]))?.to_vec();
+    Ok(match d.call_prim(p, &args) {
+        Some(Ok(v)) => d.list(&[v]),
+        _ => d.nil(),
+    })
+}
+
+/// `(value)` when the symbol `a[0]` names a global, else `()`: lets DSL code (the partial
+/// evaluator) read a definition without faulting on an unbound name.
+pub fn global<D: Domain>(d: &mut D, a: &[D::Value]) -> Outcome<D::Value> {
+    sym_of(d, a[0])?;
+    Ok(match d.global_value(a[0]) {
+        Some(v) => d.list(&[v]),
+        None => d.nil(),
+    })
 }

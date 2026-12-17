@@ -313,7 +313,7 @@ impl Printer<'_> {
         if let Some(s) = self.store.as_sym(params) {
             return Ok((vec![s], true));
         }
-        let names = self.store.items(params).ok_or("fn params")?.iter().map(|&p| self.store.as_sym(p).ok_or("fn param".to_string())).collect::<Result<_, _>>()?;
+        let names = self.store.items(params).ok_or("fn params")?.iter().map(|&p| self.store.as_sym(p).ok_or_else(|| "fn param".to_string())).collect::<Result<_, _>>()?;
         Ok((names, false))
     }
 

@@ -8,7 +8,8 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::domain::{Domain, content};
+use crate::domain::{Domain, Outcome, content};
+use crate::kernel::{self, Prim, lookup_name};
 use crate::repr::word::{Boxed, Shape};
 use facts::{Registry, Table};
 use gc::Slots;
@@ -66,6 +67,8 @@ pub struct Heap {
     closures: Vec<Closure>,
     closure_slots: Slots,
     free_closures: Vec<u32>,
+    /// The DSL's globals: the symbol (its string index) to its value. Roots of every collection.
+    globals: FxHashMap<u32, Boxed>,
     /// The cells transferred at start: they are roots (`pin_boot_cells`).
     boot_cells: usize,
     /// Allocations since the last collection, and the count at which the next one is due.
@@ -116,6 +119,7 @@ impl Heap {
             closures: Vec::new(),
             closure_slots: Slots::default(),
             free_closures: Vec::new(),
+            globals: FxHashMap::default(),
             boot_cells: 0,
             allocs: 0,
             gc_due_at: gc::GC_MIN_ALLOCS,
@@ -208,6 +212,12 @@ impl Heap {
     #[must_use]
     pub fn closure(&self, i: u32) -> &Closure {
         &self.closures[i as usize]
+    }
+
+    /// Defines the DSL global `name` as `v`: whoever loads the program on words fills the table.
+    pub fn define_global(&mut self, name: &str, v: Boxed) {
+        let sym = self.intern_str(name.as_bytes());
+        self.globals.insert(sym, v);
     }
 
     /// Makes the cells allocated so far the boot cells: roots of every collection.
@@ -401,5 +411,19 @@ impl Domain for Heap {
 
     fn fact_set(&mut self, subject: Boxed, kind: Boxed, value: Boxed) {
         self.pair_set(Table::Values, kind, subject, value);
+    }
+
+    fn prim_named(&self, name: Boxed) -> Option<&'static Prim> {
+        let Shape::Sym(i) = name.shape() else { return None };
+        lookup_name(std::str::from_utf8(self.strings.get(i as usize)?).ok()?)
+    }
+
+    fn call_prim(&mut self, p: &Prim, args: &[Boxed]) -> Option<Outcome<Boxed>> {
+        kernel::call_word(self, p, args)
+    }
+
+    fn global_value(&self, name: Boxed) -> Option<Boxed> {
+        let Shape::Sym(i) = name.shape() else { return None };
+        self.globals.get(&i).copied()
     }
 }

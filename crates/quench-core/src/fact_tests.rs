@@ -34,6 +34,8 @@ fn row<V: std::fmt::Debug>(r: Outcome<V>) -> V {
 }
 
 /// The sequence, run in one world. Its answers are returned in order.
+// Each push runs a row on `d` in order: the rows have effects, so the order is the test.
+#[allow(clippy::vec_init_then_push)]
 fn sequence<D: Domain>(d: &mut D) -> Vec<D::Value> {
     let ty = d.sym("type");
     let (int, num, sym, any, bool_t, half) = (d.sym("int"), d.sym("num"), d.sym("sym"), d.sym("any"), d.sym("bool"), d.f64(0.5));
