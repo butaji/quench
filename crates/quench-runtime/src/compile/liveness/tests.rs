@@ -5,7 +5,7 @@ use crate::bytecode::{Body, FunctionKind, Instr};
 fn fixed_transfers_match_the_general_uses() {
     // Every op with a fixed transfer, over field values in and past the set's width and
     // every result flag combination the A field can carry.
-    let values: [Register; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4].map(Register::from_raw);
+    let values = [0, 1, 63, 64, 127, 128, 511, 512, u16::MAX >> 4];
     let mut checked = 0;
     for (index, transfer) in FIXED_TRANSFERS.iter().enumerate() {
         let op = Op::from_index(index).unwrap();
@@ -14,8 +14,8 @@ fn fixed_transfers_match_the_general_uses() {
         }
         for &a in values.iter().chain(&[
             crate::bytecode::RETURN_REGISTER,
-            Register::from_raw(crate::bytecode::NUMERIC_LOCAL_TARGET),
-            Register::from_raw(5 | crate::bytecode::RETURN_REGISTER),
+            crate::bytecode::NUMERIC_LOCAL_TARGET,
+            5 | crate::bytecode::RETURN_REGISTER,
         ]) {
             for &b in &values {
                 for &c in &values {
