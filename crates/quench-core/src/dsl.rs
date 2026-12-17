@@ -52,12 +52,20 @@ pub static TESTS: &[(&str, &str)] = &[
     ("tests/interp", include_str!("../dsl/tests/interp.qc")),
     ("tests/pe", include_str!("../dsl/tests/pe.qc")),
     ("tests/lua", include_str!("../dsl/tests/lua.qc")),
+    ("tests/futamura", include_str!("../dsl/tests/futamura.qc")),
 ];
+
+/// Modules that only the test machines load (after `boot`, before each test module): the
+/// partial evaluator `mix`, which the production DSL never needs.
+pub static TEST_SUPPORT: &[(&str, &str)] = &[("mix", include_str!("../dsl/mix.qc"))];
 
 /// Runs every DSL test module; `Err` names the first failing module and its fault.
 pub fn run_tests() -> Result<usize, String> {
     for (name, src) in TESTS {
         let mut m = boot().map_err(|(module, f)| format!("boot {module}: {f:?}"))?;
+        for (support, text) in TEST_SUPPORT {
+            run(&mut m, &source(support, text)).map_err(|f| format!("support {support}: {f:?}"))?;
+        }
         if let Err(f) = run(&mut m, &source(name, src)) {
             let shown = match f {
                 Fault::User(t) => crate::read::print(&m.store, t),
