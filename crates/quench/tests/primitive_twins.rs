@@ -145,11 +145,13 @@ fn list_links_follow_the_current_receiver_across_the_backedge() {
         let x = 2 * rounds % 32;
         for (variant, y) in [("serial", 1), ("parallel", x + 1)] {
             let expected = x * 32 + y;
-            for language in ["lua", "js"] {
-                check("links", language, &[variant], rounds, expected);
+            for args in [&[variant][..], &[variant, "wide"][..]] {
+                for language in ["lua", "js"] {
+                    check("links", language, args, rounds, expected);
+                }
+                #[cfg(feature = "wasm")]
+                check("links", "wasm.js", args, rounds, expected);
             }
-            #[cfg(feature = "wasm")]
-            check("links", "wasm.js", &[variant], rounds, expected);
         }
     }
 }

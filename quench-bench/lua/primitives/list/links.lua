@@ -9,6 +9,13 @@ for i = 1, 32 do
     nodes[i] = setmetatable({val = i - 1, next = nil}, {__index = Element})
 end
 for i = 1, 32 do nodes[i].next = nodes[(i - 1 + stride) % 32 + 1] end
+-- Double the field count without changing the linked ring or the walk.
+if arg[3] == 'wide' then
+    for i = 1, 32 do
+        nodes[i].pad1 = 0
+        nodes[i].pad2 = 0
+    end
+end
 local x, y = nodes[1], nodes[2]
 if serial then
     for _ = 1, rounds do

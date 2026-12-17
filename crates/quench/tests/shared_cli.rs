@@ -753,6 +753,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-resize",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_resize.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_resize.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_resize.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1697,6 +1704,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "resize-miss.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_resize.lua")
+                .replace("a[1]=v.storage[1];", "a[1]=elem; a[2]=v.storage[1];"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "resize-miss.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_resize.js")
+                .replace("a[1]=v.storage[1];", "a[1]=elem; a[2]=v.storage[1];"),
             ["22", "24"],
             false,
         ),

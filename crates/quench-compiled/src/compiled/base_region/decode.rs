@@ -110,6 +110,11 @@ pub fn relation_jump(
     ))
 }
 
+/// The staged strict comparison branches on mismatch with the expected word.
+pub(super) fn boolean_mismatch(expected: bool) -> Kind {
+    if expected { Kind::BoolTrue } else { Kind::BoolFalse }
+}
+
 /// A bit test or an equality with one constant operand.
 pub fn test_row(
     numbers: Numbers,
@@ -145,7 +150,7 @@ pub(super) fn bound_test(
         Some((NullishTest::Undefined, false)) => Kind::StrictUndefinedEq,
         Some((NullishTest::Undefined, true)) => Kind::StrictUndefinedNe,
         None if matches!(comparison, Comparison::Equality { strict: true, negated: false }) => {
-            if value.as_bool()? { Kind::BoolTrue } else { Kind::BoolFalse }
+            boolean_mismatch(value.as_bool()?)
         }
         None => return None,
     };
