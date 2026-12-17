@@ -21,7 +21,6 @@ TOOLS = Path(__file__).resolve().parent
 BENCH = TOOLS.parent / "quench-bench"
 sys.path.insert(0, str(TOOLS / "lib"))
 import jetstream_board
-from tiers import quench_path
 from board import BenchmarkImage
 
 LUA = runpy.run_path(str(TOOLS / "lua-board.py"))
@@ -268,8 +267,8 @@ def write(path, header, rows):
 
 def measure_step(opts):
     """Keep the executable fixed across the long Lua run and matched CLI twins."""
-    cli = quench_path(opts.quench)
-    image = BenchmarkImage(cli)
+    image = BenchmarkImage(opts.quench)
+    cli = image.path
     opts.out.mkdir(parents=True, exist_ok=True)
     lua = opts.out / "lua"
     opts.twins = [opts.out / "twins.json"]

@@ -9,6 +9,7 @@ from collections import namedtuple
 import callgrind
 from callgrind import CallgrindError
 from proc import run
+from tiers import guest_command, interpreter_flag, quench_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -33,7 +34,8 @@ class BenchmarkImage:
     """Identify a benchmark executable and detect replacement between runs."""
 
     def __init__(self, path):
-        self.path = os.path.realpath(path)
+        requested = quench_path(path)
+        self.path = quench_path(os.path.realpath(requested))
         with open(self.path, "rb") as binary:
             self.identity = self._identity(os.fstat(binary.fileno()))
             digest = hashlib.sha256()
@@ -45,16 +47,16 @@ class BenchmarkImage:
     def require_combined_cli(self, no_jit=False):
         # Use the same unscored GCD in each guest, outside the measured cache.
         corpus = os.path.join(ROOT, "tools", "layout-corpus")
-        from tiers import interpreted
+        with open(os.path.join(corpus, "combined-cli.json")) as stream:
+            probe = json.load(stream)
+        flag = interpreter_flag(self.path) if no_jit else None
         with fresh_environment(no_jit) as env:
-            wasm = "embedding/gcd.wat" if no_jit else "rt-wasm.js"
-            for guest, script in (("Lua", "embedding/gcd.lua"), ("JS", "embedding/gcd.js"),
-                                  ("Wasm", wasm)):
-                path = os.path.join(corpus, script)
-                command = interpreted(self.path, path, "run" if guest == "Wasm" else None) if no_jit else [self.path, path]
-                result = run([*command, "462", "1071"], env=env, timeout=30)
-                if result.status or result.out.strip() != "21":
-                    raise ValueError(f"{self.path} failed the combined quench CLI check for {guest}: "
+            for guest in probe["guests"]:
+                path = os.path.join(corpus, guest["source"])
+                command = guest_command(self.path, flag, path, guest.get("export"))
+                result = run([*command, *probe["arguments"]], env=env, timeout=30)
+                if result.status or result.out.strip() != probe["expected"]:
+                    raise ValueError(f"{self.path} failed the combined quench CLI check for {path}: "
                                      f"{(result.err or result.out)[:180]}")
         self.check()
 

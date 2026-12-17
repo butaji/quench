@@ -1,0 +1,9 @@
+{
+  "arguments": ["462", "1071"],
+  "expected": "21",
+  "guests": [
+    {"source": "embedding/gcd.lua"},
+    {"source": "embedding/gcd.js"},
+    {"source": "embedding/gcd.wat", "export": "run"}
+  ]
+}
