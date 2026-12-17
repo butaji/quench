@@ -360,6 +360,7 @@ fn capacity_survives_an_index_loaded_from_the_owner() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_an_unobserved_owner_assignment() {
     check_scalar_images(
@@ -371,6 +372,7 @@ fn capacity_survives_an_unobserved_owner_assignment() {
     );
 }
 
+#[cfg(feature = "jit")]
 #[test]
 fn capacity_survives_a_counter_increment() {
     check_scalar_images(
