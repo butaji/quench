@@ -334,6 +334,7 @@ def main():
     if opts.default_cli:
         for variant in ("serial", "parallel"):
             fixtures[f"list_links_{variant}"] = FIXTURES / "list/links", [variant]
+            fixtures[f"list_links_{variant}_wide"] = FIXTURES / "list/links", [variant, "wide"]
     if missing := set(names) - fixtures.keys():
         parser.error(f"unknown fixtures {missing}")
     image = BenchmarkImage(opts.quench)
