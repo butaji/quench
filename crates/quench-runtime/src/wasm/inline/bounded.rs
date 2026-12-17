@@ -164,14 +164,16 @@ impl Counter {
     }
 }
 
-/// One invariant, unshared i32 cell and a counter decreasing to zero.
-/// Both arithmetic operations are modulo 2^32, so the unsigned initial
-/// counter is the trip count, including when its sign bit is set.
+/// A finite countdown composes either invariant effects or a modular sum.
 struct Countdown<'s, 'a> {
     counter: u32,
     binding: &'s [Operator<'a>],
-    operands: &'s [Operator<'a>],
-    update: &'s [Operator<'a>],
+    body: Transfer<'s, 'a>,
+}
+
+enum Transfer<'s, 'a> {
+    Once(&'s [Operator<'a>]),
+    Sum { operands: &'s [Operator<'a>], update: &'s [Operator<'a>] },
 }
 
 impl<'s, 'a> Countdown<'s, 'a> {
@@ -215,6 +217,24 @@ impl<'s, 'a> Countdown<'s, 'a> {
             }
             _ => (&body[..0], body),
         };
+        if counter != read || counter != write { return None }
+        let invariant = |op: &Operator<'_>| {
+            matches!(op, I32Const { .. })
+                || matches!(op, LocalGet { local_index } if local_index != counter)
+        };
+        // The guard is the only read. After one visit it either skips the
+        // writes or repeats identical bytes, even for overlapping stores.
+        // Replay the whole guarded body to preserve first-visit traps.
+        if let [LocalGet { local_index }, I32Load { memarg: load }, I32Eqz,
+            If { blockty: BlockType::Empty }, stores @ .., End] = rows {
+            if local_index == counter || memories.get(load.memory as usize)?.ty.shared
+                || stores.is_empty() { return None }
+            for write in stores.chunks(3) {
+                let [addr, value, I32Store { memarg }] = write else { return None };
+                if !invariant(addr) || !invariant(value) || memarg.memory != load.memory { return None }
+            }
+            return Some(Self { counter: *counter, binding, body: Transfer::Once(rows) });
+        }
         let (writes, recurrence) = rows.split_at(rows.len().checked_sub(6)?);
         let [
             LocalGet { local_index: dst },
@@ -227,9 +247,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         else {
             return None;
         };
-        if counter != read
-            || counter != write
-            || src != dst
+        if src != dst
             || src == counter
             || load.memory != store.memory
             || load.offset != store.offset
@@ -237,10 +255,6 @@ impl<'s, 'a> Countdown<'s, 'a> {
         {
             return None;
         }
-        let invariant = |op: &Operator<'_>| {
-            matches!(op, I32Const { .. })
-                || matches!(op, LocalGet { local_index } if local_index != counter)
-        };
         if !invariant(delta) {
             return None;
         }
@@ -262,8 +276,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         Some(Self {
             counter: *counter,
             binding,
-            operands: &rows[..rows.len() - 2],
-            update: &recurrence[4..],
+            body: Transfer::Sum { operands: &rows[..rows.len() - 2], update: &recurrence[4..] },
         })
     }
 
@@ -283,13 +296,14 @@ impl<'s, 'a> Countdown<'s, 'a> {
         if let Some(span) = span {
             span.check(sink, count.clone())?;
         }
-        for row in self.operands {
-            sink(row.clone())?;
-        }
-        sink(count)?;
-        sink(I32Mul)?;
-        for row in self.update {
-            sink(row.clone())?;
+        match self.body {
+            Transfer::Once(rows) => for row in rows { sink(row.clone())?; },
+            Transfer::Sum { operands, update } => {
+                for row in operands { sink(row.clone())?; }
+                sink(count)?;
+                sink(I32Mul)?;
+                for row in update { sink(row.clone())?; }
+            }
         }
         sink(I32Const { value: 0 })?;
         sink(LocalSet {

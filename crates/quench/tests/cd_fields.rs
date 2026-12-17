@@ -2031,6 +2031,39 @@ fn vector_cold_alloc_across_depths() {
 }
 
 #[test]
+fn vector_loop_alloc_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 7), ("'run','alt'", 9, 7)];
+    across_depths(|cap| check_reduction(cap, "vector_loop_alloc", js, lua, wasm, &cases));
+}
+
+#[test]
+fn vector_loop_alloc_requires_observable_guarded_initialization() {
+    use quench_runtime::staged::{abstract_frame::Effect, program_set::ProgramSet};
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_loop_alloc.js");
+    for (from, to, folded) in [
+        ("== null", "=== null", true),
+        ("if (this.storage", "console.log(1); if (this.storage", false),
+        ("console.log(0)", "console.log(v.storage)", false),
+        ("v.advance(i);", "v.storage = {n: 7};", false),
+        ("v.advance(i);", "v.advance(i); v.storage.n = 9;", false),
+        ("if (this.storage == null)", "if (this.storage)", false),
+    ] {
+        let source = js.replace(from, to);
+        assert_ne!(source, js);
+        let program = Engine::specialize_module(&source, "loop_alloc.mjs").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let solved = solve_js(&set);
+        let root = solved[0].as_ref().unwrap();
+        let retired = root.before.iter().flatten().any(|row|
+            matches!(row.effect, Some(Effect::Constant(n)) if n.as_int() == Some(7)));
+        assert_eq!(retired, folded, "{source}");
+    }
+}
+
+#[test]
 fn vector_first_alloc_across_depths() {
     lookup!("vector_first_alloc", 10);
 }

@@ -40,3 +40,57 @@ impl Chain<'_> {
         Some(!source.code[pc..=end].iter().any(|ins| ins.written_registers().any(|r| r == receiver)))
     }
 }
+
+/// Compose an idempotent transfer over a finite number of visits. The
+/// guarded read requires a first visit. The other exit must discard the
+/// receiver, so it needs no assumption about the number of visits.
+#[cold]
+pub(super) fn counted(stage: &mut Abstract, program: &ResidualProgram, ctx: super::DecodeContext<'_>,
+    source: &Body<'_>, body: &mut Solved, facts: &super::Summaries<'_>,
+    readers: &mut super::super::Readers, index: usize, pc: usize) -> Option<()> {
+    use super::{Op, Origin, Stored};
+    let visit = source.covered_visit(stage, ctx, &body.before, pc)?;
+    let Stored::CountedReceiver { site, producer, method, counter_start, .. } = visit.origin else { return None };
+    let transfer = facts.updates[visit.id as usize].as_ref()?;
+    let initial = facts.fresh[producer as usize].as_ref()?;
+    let atom = transfer.initialized(stage, initial)?;
+    let update = transfer.update();
+    if site != update.site || atom == method || stage.escaped() { return None }
+    let receiver = visit.receiver;
+    let origin = Origin { lookup: visit.call - 1 - usize::from(counter_start.is_some()),
+        producer, pc: visit.make, site, receiver };
+    if !origin.private(stage, body, facts.results[producer as usize].as_ref()?, Some(initial)) { return None }
+    if stage.bare.is_none() { Store::own_literal(stage, site, method)?; }
+    let code = &source.code;
+    let dead = |at, reg| source.dead_at(program, body.source, at, reg);
+    let guard = code[visit.exit];
+    if !dead(guard.jump_target() as usize, receiver)
+        || crate::staged::meaning_residual::reads_register(guard, receiver)
+        || !program.function(body.source as usize).handlers.is_empty() { return None }
+    for at in visit.make..visit.exit {
+        let ins = code[at];
+        body.before[at].as_ref()?;
+        if ins.returns_from_frame() || ins.writes_current_this()
+            || (at != visit.make && ins.written_registers().any(|r| !dead(visit.exit, r)))
+            || (at < origin.lookup - 1 && ins.op() == Op::Move && ins.register_b() == receiver)
+        { return None }
+    }
+    for at in visit.exit + 1..visit.load {
+        if !Store::preserves(receiver, stage, code[at], body.before[at].as_ref()?) { return None }
+    }
+    let (key, _) = Store::receiver_read(stage, code[visit.load], body.before[visit.load].as_ref()?, receiver, site)?;
+    if atom != key { return None }
+    let child = update.fields.single()?.1;
+    let read = Store::returned(visit.exit, site, atom, receiver, child)
+        .project(stage, (program, source), body, visit.load)?;
+    if read.end() != pc || !dead(pc + 1, receiver) { return None }
+    read.retire(readers, body, index);
+    Chain { origin, method, pc: visit.exit - 1, update, initial: Some(initial) }.retire(stage, body, readers, index);
+    // A compared loop ends in an unconditional back edge. Select the
+    // exit at its header so every reachable block still has a terminator.
+    if code[visit.test].op() == Op::JumpBinaryFalse {
+        body.before[visit.test].as_mut().unwrap().effect = Some(super::Effect::Branch(true));
+        body.before[visit.test + 1..visit.exit].fill_with(|| None);
+    }
+    Some(())
+}

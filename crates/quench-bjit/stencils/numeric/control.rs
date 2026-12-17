@@ -1,7 +1,7 @@
 //! Jump and poll rows and their frame hooks share one shard dependency.
 
 use super::*;
-use crate::staged::stencil_rows::{step_back_edge_of, step_jump_of, step_safepoint_of};
+use crate::staged::back_edge;
 
 impl<V: crate::places::View> Places<V> {
     /// Continue while no interrupt is pending: the staged `gated_poll` row over the process-wide attention
@@ -35,42 +35,23 @@ impl<V: crate::places::View> Places<V> {
     }
 }
 
-/// The staged safepoint over the row's places: whether the row may continue.
-#[inline(always)]
-fn poll_step(frame: &mut Places) -> bool {
-    matches!(
-        step_safepoint_of::<op_kind::kind_types::Safepoint_, _, _>(&mut Concrete::from_hole(0), frame, ()),
-        Step::Value(_)
-    )
-}
-
-/// The staged back edge over the row's places: polls the interrupt flag, then counts the taken edge.
-#[inline(always)]
-fn back_edge_step(frame: &mut Places) -> bool {
-    matches!(
-        step_back_edge_of::<op_kind::kind_types::BackEdge_, _, _>(&mut Concrete::from_hole(0), frame, ()),
-        Step::Value(_)
-    )
-}
-
 /// The kind selects a poll, a poll with a budget debit, or no guard.
 /// Only a successful guard reaches the jump or fallthrough.
 #[inline(always)]
 pub(super) fn control_row<const K: u8>(mut frame: Places) -> Out {
+    let mut stage = Concrete::from_hole(0);
     let proceed = match K {
-        JUMP => true,
-        JUMP_POLL | POLL_COUNT => back_edge_step(&mut frame),
-        JUMP_WATCH | POLL => poll_step(&mut frame),
+        JUMP => Some(()),
+        JUMP_POLL | POLL_COUNT => back_edge(&mut stage, &mut frame, ()),
+        JUMP_WATCH | POLL => frame.safepoint(&mut stage, ()),
         _ => unreachable!(),
     };
-    if !proceed {
+    if proceed.is_none() {
         return Out::Exit(frame.s);
     }
     if const { matches!(K, POLL | POLL_COUNT) } {
         return Out::Next(frame.s);
     }
-    match step_jump_of::<op_kind::kind_types::Jump_, _, _>(&mut Concrete::from_hole(0), &mut frame) {
-        Step::Control(()) => Out::Taken(frame.s),
-        _ => Out::Exit(frame.s),
-    }
+    frame.jump(&mut stage);
+    Out::Taken(frame.s)
 }

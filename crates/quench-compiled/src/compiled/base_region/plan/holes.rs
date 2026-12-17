@@ -45,10 +45,10 @@ pub(super) fn ic_site_holes(
     heap: Heap,
     [base, a_hole, object, upper]: [u64; 4],
 ) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
+    let ic = decoded.ic?;
     Some(match heap {
         Heap::IcGet | Heap::IcKnownGet => {
-            [object, upper, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
+            ic.read_operands(object, upper)
         }
         Heap::IcSet { .. }
         | Heap::IcKnownSet {
@@ -57,12 +57,12 @@ pub(super) fn ic_site_holes(
             base,
             a_hole,
             u64::from(decoded.atom.unwrap_or_default().raw()),
-            ic & u64::from(u32::MAX),
-            ic >> u32::BITS,
+            u64::from(ic.shape),
+            ic.flat_offset(),
         ],
         // An admitted store takes no atom test, so its shape is hole 2 (`slot_store::proved_known_store`) and the offset hole 3.
         Heap::IcKnownSet { admitted: true, .. } => {
-            [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
+            [base, a_hole, u64::from(ic.shape), ic.flat_offset(), 0]
         }
         _ => return flat_ic_site_holes(decoded, heap, [base, a_hole, object, upper]),
     })
@@ -75,19 +75,19 @@ pub(super) fn flat_ic_site_holes(
     heap: Heap,
     [base, a_hole, object, upper]: [u64; 4],
 ) -> Option<[u64; HOLES]> {
-    let ic = decoded.ic.unwrap_or_default();
+    let ic = decoded.ic?;
     Some(match heap {
-        Heap::IcKnownGetFlat => [object, upper, 0, ic >> u32::BITS, 0],
+        Heap::IcKnownGetFlat => [object, upper, 0, ic.flat_offset(), 0],
         Heap::IcKnownSetFlat {
             admitted: false, ..
         } => [
             base,
             a_hole,
             u64::from(decoded.atom.unwrap_or_default().raw()),
-            ic >> u32::BITS,
+            ic.flat_offset(),
             0,
         ],
-        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic >> u32::BITS, 0, 0],
+        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic.flat_offset(), 0, 0],
         _ => return None,
     })
 }

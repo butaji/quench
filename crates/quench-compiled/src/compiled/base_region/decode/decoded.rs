@@ -42,13 +42,31 @@ impl Folded {
     }
 }
 
+/// A cache fact shared by all storage forms. Derive displacements only at provisioning.
+#[derive(Clone, Copy)]
+pub struct OwnSlot {
+    pub shape: ShapeId,
+    pub slot: u16,
+}
+
+impl OwnSlot {
+    pub fn read_operands(self, object: u64, upper: u64) -> [u64; 5] {
+        let offsets = quench_runtime::staged::object::SlotOffsets::of(self.slot);
+        [object, upper, u64::from(self.shape), offsets.wide, offsets.packed]
+    }
+
+    pub fn flat_offset(self) -> u64 {
+        quench_runtime::staged::object::SlotOffsets::of(self.slot).wide
+    }
+}
+
 /// One receiver of a polymorphic named read, by its exact shape, and where the read finds its value: the receiver's own
 /// slot (`Heap::IcGet`), the slot of its prototype of an exact shape (`Heap::IcGetHolder`), or the value the holder held
 /// when the code was compiled (`Heap::Held`, under the holder's and the chain's dependencies).
 #[derive(Clone, Copy)]
 pub enum ReadArm {
-    /// The own slot at byte offset `offset` of the arena run of a receiver of shape `shape`.
-    Own { shape: ShapeId, offset: u64 },
+    /// The same own slot in packed or wide storage.
+    Own(OwnSlot),
     /// The slot at byte offset `offset` of the arena run of the prototype, of exact shape `holder`, of a receiver of
     /// shape `shape`.
     Holder {
@@ -64,7 +82,7 @@ impl ReadArm {
     /// The heap row that reads the arm.
     pub fn heap(self) -> Heap {
         match self {
-            Self::Own { .. } => Heap::IcGet,
+            Self::Own(_) => Heap::IcGet,
             Self::Holder { .. } => Heap::IcGetHolder,
             Self::Folded { .. } => Heap::Held,
         }
@@ -73,7 +91,7 @@ impl ReadArm {
     /// The shape ids the arm's row embeds: the receiver's, and a slot holder's.
     pub fn shapes(self) -> impl Iterator<Item = ShapeId> {
         let (shape, holder) = match self {
-            Self::Own { shape, .. } => (shape, None),
+            Self::Own(entry) => (entry.shape, None),
             Self::Holder { shape, holder, .. } => (shape, Some(ShapeId::from_raw(holder))),
             Self::Folded { folded, .. } => (folded.shape, None),
         };
@@ -84,7 +102,7 @@ impl ReadArm {
     pub fn folded(self) -> Option<Folded> {
         match self {
             Self::Folded { folded, .. } => Some(folded),
-            Self::Own { .. } | Self::Holder { .. } => None,
+            Self::Own(_) | Self::Holder { .. } => None,
         }
     }
 }
@@ -171,10 +189,8 @@ pub struct Decoded {
     /// The observed type of the own slot a field store writes, where its site proves one own load
     /// (`NativeFieldLoad::ty`).
     pub slot: Option<quench_runtime::typed_ir::Type>,
-    /// A site read's or store's one own flat entry (`decode::fields::ic_hole`: the exact shape, and the
-    /// slot's byte offset above 32 bits), whose inline-cache row runs first and falls to the site row
-    /// on a miss (`plan::ic_plan`).
-    pub ic: Option<u64>,
+    /// The site's own slot, tried before the general site row.
+    pub ic: Option<OwnSlot>,
     /// The step a store row's instruction runs as where the row declines its operand (`declines`):
     /// the instruction's own (`steps::lowering`).
     pub declined: Option<Step>,

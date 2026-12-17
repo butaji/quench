@@ -460,6 +460,10 @@ pub(super) fn fold(stage: &mut Abstract, program: &ResidualProgram, ctx: DecodeC
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         for pc in SETUP..source.code.len() {
+            if source.code[pc].op() == Op::GetField {
+                changed |= projections::counted(stage, program, ctx, source, body, &facts, &mut solution.readers, index, pc).is_some();
+                continue;
+            }
             let Some(chain) = Chain::prove(stage, ctx, body, source, pc, &facts) else { continue };
             changed |= chain.apply(stage, program, source, body, &mut solution.readers, index).is_some();
         }

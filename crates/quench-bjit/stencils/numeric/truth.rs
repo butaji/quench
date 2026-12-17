@@ -1,7 +1,7 @@
 //! Logical negation and conditional jumps share the operand's truth rule.
 
 use super::*;
-use crate::staged::stencil_rows::{step_jump_if_of, step_logical_not_of};
+use crate::staged::{jump_if, logical_not};
 
 #[inline(always)]
 pub(super) fn truth_row<const K: u8>(mut frame: Places) -> Out {
@@ -12,14 +12,11 @@ pub(super) fn truth_row<const K: u8>(mut frame: Places) -> Out {
     };
     let mut stage = Concrete::from_hole(0);
     if const { matches!(K, NOT | NOT_NF) } {
-        let negated = step_logical_not_of::<op_kind::kind_types::LogicalNot_, _, _>(
-            &mut stage, &mut frame, DEST, LEFT, truth,
-        );
+        let negated = logical_not(&mut stage, &mut frame, DEST, LEFT, truth);
         finish(frame, matches!(negated, Step::Value(_)))
     } else {
-        let jumped = step_jump_if_of::<op_kind::kind_types::JumpIf_, _, _>(
-            &mut stage, &mut frame, LEFT, matches!(K, JUMP_TRUE | JUMP_TRUE_NF), truth,
-        );
+        let taken = matches!(K, JUMP_TRUE | JUMP_TRUE_NF);
+        let jumped = jump_if(&mut stage, &mut frame, LEFT, taken, truth);
         branched(jumped, frame)
     }
 }

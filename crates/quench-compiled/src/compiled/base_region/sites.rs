@@ -110,7 +110,7 @@ pub fn distinct<T: Ord>(facts: impl Iterator<Item = T>) -> Box<[T]> {
 pub fn named_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
     let cached = decoded
         .iter()
-        .filter_map(|row| row.ic.map(|ic| ShapeId::from_raw(ic as u32)));
+        .filter_map(|row| row.ic.map(|ic| ic.shape));
     let folded = decoded.iter().filter_map(|row| row.folded.map(|folded| folded.shape));
     let arms = decoded
         .iter()
