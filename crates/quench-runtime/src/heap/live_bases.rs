@@ -7,7 +7,6 @@ use super::Heap;
 pub(crate) struct LiveBases {
     pub(crate) extras: u64,
     pub(crate) elements: u64,
-    pub(crate) environment: u64,
     pub(crate) latin1: u64,
     pub(crate) wide: u64,
 }
@@ -20,7 +19,6 @@ impl Heap {
         LiveBases {
             extras: self.extras_arena.records.live_base() as u64,
             elements: self.element_arena.words.live_base() as u64,
-            environment: self.environment_runs.words.live_base() as u64,
             latin1: self.string_arenas.latin1.live_base() as u64,
             wide: self.string_arenas.wide.live_base() as u64,
         }

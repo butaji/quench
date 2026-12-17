@@ -33,13 +33,6 @@ impl Arenas {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn environment(runs: &crate::heap::EnvironmentRuns) -> Self {
-        let mut arenas = Self::default();
-        arenas.live.environment = runs.base() as u64;
-        arenas
-    }
-
     /// Match the static table directly so a row only materializes the base it reads.
     /// An indirect slot lookup forces the entire snapshot onto the stack across crates.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
@@ -50,7 +43,6 @@ impl Arenas {
             Table::ArrayRecords => self.arrays,
             Table::ExtrasRecords => self.live.extras,
             Table::ElementRuns => self.live.elements,
-            Table::EnvironmentRuns => self.live.environment,
             Table::FunctionRecords => self.functions,
             Table::StringRecords => self.strings,
             Table::IteratorRecords => self.iterators,

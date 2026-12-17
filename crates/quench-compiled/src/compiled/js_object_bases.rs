@@ -93,7 +93,6 @@ impl JsStepDispatch {
             .map_or(0, |base| base as usize);
         self.extras_record_base = vm.heap_reads().extras_record_base() as usize;
         self.element_run_base = vm.heap_reads().element_run_base() as usize;
-        self.environment_run_base = vm.heap_reads().environment_run_base() as usize;
         self.string_record_base = vm.heap_reads().string_record_base().map_or(0, |base| base as usize);
         let (latin1, wide) = vm.heap_reads().string_unit_bases().unwrap_or_default();
         self.string_latin1_base = latin1 as usize;

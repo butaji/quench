@@ -8,7 +8,7 @@ use crate::bytecode::Register;
 /// A frame's reading of the activation's environment, `arguments` binding and scope chain; a frame
 /// that holds none of them declines each, leaving the row to its miss.
 pub trait EnvironmentFrame<S: Stage>: Frame<S> {
-    /// The activation's environment storage word that holds its `slot`, and the fact its slot reads
+    /// The activation's live environment header address for `slot`, and the fact its slot reads
     /// carry (`environment::environment_slot`); `None` where the frame holds no environment that
     /// binds the slot itself.
     #[inline]
