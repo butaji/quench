@@ -6,7 +6,7 @@ mod numeric_modules;
 macro_rules! dependencies {
     ($($module:ident $label:literal $path:literal $dispatch:tt)+) => {
         dependencies! {
-            [Heap heap, Read element_read, Store element_store, Array array, Staged staged,]
+            [Heap heap, Ic ic, Known known, Read element_read, Store element_store, Array array, Staged staged,]
             $($module $label $path $dispatch)+
         }
     };
@@ -65,7 +65,7 @@ macro_rules! dependencies {
 numeric_modules!(dependencies);
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(super) struct Modules(u16);
+pub(super) struct Modules(u32);
 
 impl Module {
     const fn bit(self) -> Modules {
@@ -79,8 +79,8 @@ impl Module {
 
 impl Modules {
     const ALL: Self = {
-        assert!(Module::ALL.len() <= u16::BITS as usize);
-        Self(u16::MAX >> (u16::BITS as usize - Module::ALL.len()))
+        assert!(Module::ALL.len() <= u32::BITS as usize);
+        Self(u32::MAX >> (u32::BITS as usize - Module::ALL.len()))
     };
 
     fn join(self, other: Self) -> Self {
@@ -118,6 +118,23 @@ impl HeapRoot {
             ARRAY_ROW | APPEND_ROW | LENGTH_ROW | TYPED_LENGTH_ROW => Self::Array,
             INDEX_ROW | TYPED_INDEX_ROW..=TYPED_INDEX_LAST => Self::Read,
             STORE_ROW | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Store,
+            IC_GET_ROW
+                | IC_GET_ARENA_ROW
+                | IC_GET_PACKED_ROW
+                | IC_GET_HOLDER_ROW
+                | IC_SET_ROW
+                | IC_SET_INT_ROW => Self::Ic,
+            IC_PROOF_ROW
+                | IC_KNOWN_GET_ROW
+                | IC_KNOWN_SET_ROW
+                | IC_KNOWN_SET_INT_ROW
+                | IC_KNOWN_SET_ADMITTED_ROW
+                | IC_KNOWN_SET_INT_ADMITTED_ROW
+                | IC_KNOWN_GET_FLAT_ROW
+                | IC_KNOWN_SET_FLAT_ROW
+                | IC_KNOWN_SET_INT_FLAT_ROW
+                | IC_KNOWN_SET_FLAT_ADMITTED_ROW
+                | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW => Self::Known,
             _ => Self::Heap,
         }
     }
@@ -169,7 +186,7 @@ impl Family {
     fn linear(self) -> bool {
         let Self::Js(m) = self else { return false };
         use Module::*;
-        ![Heap, Staged, Array, relation, guard, control, window, truth]
+        ![Heap, Ic, Known, Staged, Array, relation, guard, control, window, truth]
             .into_iter().any(|module| m.has(module))
     }
 
@@ -245,7 +262,8 @@ fn a_taken_edge_in_any_component_keeps_the_full_successor_set() {
     assert!(linear(straight));
     for branch in [
         Family::number(LT), Family::number(GUARD), Family::heap(FIELD_ROW),
-        Family::heap(APPEND_ROW), Family::heap(STAGED_FIRST),
+        Family::heap(APPEND_ROW), Family::heap(STAGED_FIRST), Family::heap(super::library::IC_GET_ROW),
+        Family::heap(super::library::IC_KNOWN_GET_ROW),
     ] {
         assert!(!linear(branch.join(straight)));
         assert!(!linear(straight.join(branch)));

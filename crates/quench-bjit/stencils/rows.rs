@@ -168,9 +168,17 @@ mod array_rows;
 
 #[cfg(stencil_family = "heap")]
 modules!(
-    environment_rows, heap_rows, ic_rows, key_rows, name_rows, places_environment,
-    places_names, places_property, site_rows,
+    environment_rows, heap_rows, key_rows, name_rows, places_environment,
+    places_names, site_rows,
 );
+#[cfg(stencil_family = "ic")]
+mod ic_rows;
+#[cfg(stencil_family = "known")]
+mod known_rows;
+#[cfg(any(stencil_family = "ic", stencil_family = "known"))]
+mod ic_chain;
+#[cfg(any(stencil_family = "heap", stencil_family = "ic", stencil_family = "known"))]
+mod places_property;
 
 #[cfg(stencil_family = "staged")]
 mod staged_rows;

@@ -76,7 +76,7 @@ mod guard;
 pub(crate) use guard::back_edge;
 #[path = "../../quench-runtime/src/staged/ic.rs"]
 pub(crate) mod ic;
-#[cfg(stencil_family = "heap")]
+#[cfg(stencil_family = "known")]
 #[path = "../../quench-runtime/src/staged/ic_flat.rs"]
 pub(crate) mod ic_flat;
 #[path = "../../quench-runtime/src/staged/ic_read.rs"]

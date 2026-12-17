@@ -1,6 +1,5 @@
 //! Heap rows for environments, sites, fields, guards and allocation.
 //! Element operations have their own entry point in `element_rows.rs`.
-//! For inline-cache rows (`ic_rows.rs`), `ENTRY` is `CHAINED`.
 //!
 //! Holes: 0 is the destination frame offset, 1 and 2 the operands'
 //! (a field row's entry-record byte offset in 1); a capture's two per-site operands (the slot,
@@ -27,11 +26,7 @@ use crate::codes::{
     CAPTURE_IDENTITY_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, CHAR_CODE_AT_ROW, CONSTANT_ROW,
     DECLARED_ROW, EMPTY_ARRAY_ROW, EMPTY_OBJECT_ROW, ENV_DEFINE_ROW, ENV_ROW, ENV_SET_ROW,
     FIELD_ROW, FOR_IN_ROW, GLOBAL_READ_ROW, GLOBAL_STORE_ROW, HELD_LINK_AT, HELD_ROW,
-    IC_GET_ARENA_ROW, IC_GET_HOLDER_ROW, IC_GET_PACKED_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
-    IC_KNOWN_SET_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ADMITTED_ROW, IC_KNOWN_SET_FLAT_ROW,
-    IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
-    IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, IC_SET_ROW, IDENTITY_ROW,
-    INSTANCEOF_ROW, KEY_ROW, LAST_INT_PIN, LEXICAL_READ_ROW,
+    IDENTITY_ROW, INSTANCEOF_ROW, KEY_ROW, LAST_INT_PIN, LEXICAL_READ_ROW,
     LEXICAL_WRITE_ROW, LOAD_CHECKED_ROW, LOAD_LOCAL_ROW, MEM, MEMINT,
     OBJECT_ROW, PARSE_INT_ROW, PIN, PINF, PROTOTYPE_ROW, REALM_ROW,
     SHAPE_FLAT_ROW, SHAPE_ROW, SITE_ROW, SITE_STORE_ROW,
@@ -39,7 +34,6 @@ use crate::codes::{
     THIS_ADD_PACKED_ROW, THIS_ROW, THIS_SITE_ROW, THIS_STORE_ROW, TYPEOF_INDEX_ROW,
     TYPEOF_IS_ROW, TYPEOF_ISNOT_ROW, TYPEOF_STRING_ROW,
 };
-use crate::ic_rows;
 use crate::layout::shared_words::{capture_len, capture_values};
 use crate::layout::words::{DIRECT_ARRAY_TAG, DIRECT_OBJECT_TAG};
 use crate::layout::{
@@ -178,7 +172,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
         Family::Key => key_rows::run::<KIND>(s, payload),
         Family::Name => name_rows::run::<KIND, ENTRY, A>(s, payload),
         Family::Register => register_row::<KIND, D, A>(s),
-        Family::Ic => ic_rows::run::<KIND, ENTRY, D, A>(s),
         Family::Guard => guard_rows::run::<KIND>(s),
         Family::Heap => value_rows::run::<KIND, D, B>(s, payload),
     }
