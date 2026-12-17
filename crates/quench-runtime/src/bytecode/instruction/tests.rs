@@ -120,3 +120,58 @@ fn loop_windows_follow_the_explicit_output() {
             .eq([1].into_iter().chain(window))
     );
 }
+
+/// Independent catalog walk, including duplicate destinations and dynamic flags.
+fn expected_writes(row: WideInstruction) -> Vec<Register> {
+    let op = row.op();
+    let mut writes = Vec::new();
+    for &field in InstructionField::ALL {
+        let output = match op.field_layout(field) {
+            FieldLayout::ResultRegister => row.defined_register(),
+            FieldLayout::OptionalRegister => row.optional_register_b(),
+            FieldLayout::NumericLocalTarget => row.numeric_local_store_target().map(|t| t.register),
+            layout if layout.writes_register() => Some(Register::from_raw(row.field_value(field))),
+            _ => None,
+        };
+        writes.extend(output);
+    }
+    if op.traits().has(Traits::DEFINES_REGISTER_PAIR) {
+        let (first, second) = row.register_pair();
+        writes.extend([first, second]);
+    }
+    let fill = if op.traits().has(Traits::REGISTER_FILL) {
+        let window = row.register_window();
+        register_run(window.base.raw(), window.count)
+    } else if let Some(&base) = InstructionField::ALL
+        .iter()
+        .find(|&&field| op.field_layout(field) == FieldLayout::LoopWindowBase)
+    {
+        register_run(row.field_value(base), crate::bytecode::LOOP_WINDOW_LEN)
+    } else {
+        0..0
+    };
+    writes.extend(fill.map(Register::from_raw));
+    writes
+}
+
+#[test]
+fn projected_writes_match_layout_order() {
+    for op in (0..Op::COUNT).filter_map(Op::from_index) {
+        for flags in [0, RETURN_REGISTER, SET_THIS_REGISTER, !REGISTER_MASK] {
+            for (b, c) in [
+                (0, 0),
+                (4, 3),
+                (6, crate::bytecode::NUMERIC_LOCAL_INC_STORE),
+            ] {
+                let row = WideInstruction::new(op, flags | 2, b, c, 9);
+                assert!(row.written_registers().eq(expected_writes(row)), "{row:?}");
+                if let Some(packed) = Instr::try_new(op, row.a(), b, c, 9) {
+                    assert!(
+                        packed.written_registers().eq(expected_writes(row)),
+                        "{row:?}"
+                    );
+                }
+            }
+        }
+    }
+}

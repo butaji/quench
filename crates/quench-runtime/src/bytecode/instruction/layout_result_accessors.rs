@@ -52,55 +52,6 @@ macro_rules! layout_result_accessors {
                 .then(|| Register::from_raw(self.a() & REGISTER_MASK))
             }
 
-            /// Every register this instruction writes: its result (`defined_register`), its write and
-            /// read-write fields, its optional register, its numeric-local store register, the window
-            /// a register fill writes (`REGISTER_FILL`), and the pair a `yield*` resumes into
-            /// (`DEFINES_REGISTER_PAIR`). Windows, counts and construct arguments are reads.
-            #[inline]
-            pub fn written_registers(self) -> WrittenRegisters {
-                let op = self.op();
-                let mut single = [None; WrittenRegisters::SINGLE];
-                let mut index = 0;
-                while index < InstructionField::ALL.len() {
-                    let field = InstructionField::ALL[index];
-                    single[index] = match op.field_layout(field) {
-                        FieldLayout::ResultRegister => self.defined_register(),
-                        FieldLayout::OptionalRegister => {
-                            debug_assert_eq!(
-                                field,
-                                InstructionField::B,
-                                "optional outputs use field B's biased encoding"
-                            );
-                            self.optional_register_b()
-                        }
-                        FieldLayout::NumericLocalTarget => self
-                            .numeric_local_store_target()
-                            .map(|target| target.register),
-                        layout if layout.writes_register() => {
-                            Some(Register::from_raw(self.field_value(field)))
-                        }
-                        _ => None,
-                    };
-                    index += 1;
-                }
-                if op.traits().has(Traits::DEFINES_REGISTER_PAIR) {
-                    let (first, second) = self.register_pair();
-                    single[InstructionField::ALL.len()] = Some(first);
-                    single[InstructionField::ALL.len() + 1] = Some(second);
-                }
-                let fill = if op.traits().has(Traits::REGISTER_FILL) {
-                    let window = self.register_window();
-                    register_run(window.base.raw(), window.count)
-                } else if op.field_layout(InstructionField::A) == FieldLayout::LoopWindowBase {
-                    register_run(self.a(), crate::bytecode::LOOP_WINDOW_LEN)
-                } else if op.field_layout(InstructionField::B) == FieldLayout::LoopWindowBase {
-                    register_run(self.b(), crate::bytecode::LOOP_WINDOW_LEN)
-                } else {
-                    0..0
-                };
-                WrittenRegisters { single, next: 0, fill }
-            }
-
             #[cfg_attr(not(quench_unoptimized), inline(always))]
             pub fn result_flags(self) -> u16 {
                 self.a() & !REGISTER_MASK
