@@ -152,16 +152,23 @@ fn site_values_change_holes_not_the_trace() {
             },
         ];
         run(&mut trace, &ops, at, ()).expect("a load ends the read");
+        let mut known = super::super::trace::Trace::default();
+        let record = known.constant(0);
+        own_field(&mut known, record, shape, slot, ()).expect("direct receiver");
+        assert_eq!(known.holes, trace.holes);
         trace
     };
-    let (first, second) = (read(5, 1), read(6, 0));
+    let (first, second) = (read(ShapeId::from_raw(5), 1), read(ShapeId::from_raw(6), 0));
     assert_eq!(
         first.ops, second.ops,
         "the trace never depends on a site value"
     );
-    // Either form reads through one operand, the flat byte offset (`object::site_offset`).
-    assert_eq!(first.holes, [5, 8]);
-    assert_eq!(second.holes, [6, 0]);
+    // Both physical displacements come from the same logical slot.
+    assert_eq!(first.holes, [5, 8, 4]);
+    let last = read(ShapeId::from_raw(5), u16::MAX);
+    assert_eq!(last.ops, first.ops);
+    assert_eq!(last.holes, [5, 8 * u64::from(u16::MAX), 4 * u64::from(u16::MAX)]);
+    assert_eq!(second.holes, [6, 0, 0]);
 }
 
 fn read_prototype_slot(receiver: ShapeId, holder: ShapeId) -> [IcOp<'static>; 4] {

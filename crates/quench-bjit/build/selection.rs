@@ -286,7 +286,7 @@ fn stencil_bindings_follow_their_family() {
         rows.join("property.rs"), root.with_file_name("places_property.rs"),
         root.with_file_name("places_environment.rs"), root.with_file_name("places_names.rs"),
     ];
-    let numeric = [rows.join("flow.rs")];
+    let numeric = [root.with_file_name("numeric/arith.rs")];
     let staged = [rows.join("values.rs"), root.with_file_name("staged_rows.rs")];
     let elements = [
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),

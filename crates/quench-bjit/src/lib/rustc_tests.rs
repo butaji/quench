@@ -73,10 +73,9 @@ fn patch_ranges_lie_inside_the_code() {
     }
 }
 
-/// The cache rows (`stencils/ic_rows.rs`) patch the holes `base_rows` fills: a get its
-/// destination and receiver, the upper-word table, shape and slot offset (a holder read also the holder's shape), a
-/// store its receiver, value, atom, shape and slot offset; a chained row's hit takes the
-/// branch target and the last entry's miss takes the exit.
+/// An own read patches two offsets. A prototype read patches a holder shape and
+/// one offset. Stores take the wide offset. Chained hits branch past the chain
+/// and the last entry exits on a miss.
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
@@ -97,7 +96,7 @@ fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
         (values, successors)
     };
     // A get's receiver offset (hole 0's upper half) and upper-word table (hole 1) are 64-bit fields.
-    assert_eq!(row(IC_GET_ROW, false).0, [0, 2, 3]);
+    assert_eq!(row(IC_GET_ROW, false).0, [0, 2, 3, 4]);
     assert_eq!(row(IC_GET_HOLDER_ROW, false).0, [0, 2, 3, 4]);
     // A store's atom (hole 2) is a Stable fact the code holds, which the row does not read.
     assert_eq!(row(IC_SET_ROW, false).0, [0, 1, 3, 4]);

@@ -18,7 +18,7 @@ pub use layout::arena_extras_layout;
 pub(crate) use layout::{either_layout, formed_own_layout, own_layout, proved_own_layout};
 #[cfg(not(stencil_build))]
 pub use read::concrete_own_read;
-pub use read::decode_narrow_through;
+pub use read::{SlotOffsets, decode_narrow_through};
 pub(crate) use read::{decode_narrow, read_slot, read_slot_at, read_slot_value};
 use walk::{INSTANCEOF_WALK_LINKS, WALK_FAILS, WALK_HOLDS, WALK_UNDECIDED};
 pub(crate) use walk::{instance_decision, instanceof_by_words, walk_prototypes_loop};
