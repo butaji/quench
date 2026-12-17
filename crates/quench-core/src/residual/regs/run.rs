@@ -12,6 +12,7 @@
 use super::{Code, Ins, Opnd, Reg};
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
+use crate::residual::counters;
 use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, Step, fault, invoke, maybe_collect};
 use crate::residual::row::{Binary, binary, binary_inline, test_inline};
 
@@ -72,6 +73,7 @@ fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize
     loop {
         let ins = cur.code.ins[cur.pc];
         cur.pc += 1;
+        if counters::on() { counters::note(&mut st.counts, cur.code, ins) }
         let base = cur.base;
         match ins {
             Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),

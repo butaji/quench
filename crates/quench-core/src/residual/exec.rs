@@ -123,6 +123,8 @@ pub struct State {
     pub nils: Vec<Boxed>,
     /// Calls per function, when profiling.
     pub profile: Option<Vec<u64>>,
+    /// What the run executed, when counting (`counters`).
+    pub counts: super::counters::Counters,
     nil: Boxed,
     false_: Boxed,
 }
@@ -131,7 +133,7 @@ impl State {
     #[must_use]
     pub fn new(mut heap: Heap) -> Self {
         let (nil, false_) = (heap.nil(), heap.truth(false));
-        Self { heap, stack: Vec::new(), frames: Vec::new(), nils: Vec::new(), profile: None, nil, false_ }
+        Self { heap, stack: Vec::new(), frames: Vec::new(), nils: Vec::new(), profile: None, counts: Default::default(), nil, false_ }
     }
 
     #[must_use]
