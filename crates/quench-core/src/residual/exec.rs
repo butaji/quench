@@ -88,11 +88,11 @@ pub struct Program {
     pub native: Native,
 }
 
-/// The functions a program runs as machine code (`residual::native`): how many, and the code they
-/// run from, which lives as long as the program.
+/// The functions a program runs as machine code (`residual::native`): how many are compiled so far
+/// (a body compiles when it gets hot), and the owner of their code, which lives as long as the program.
 #[derive(Default)]
 pub struct Native {
-    pub count: usize,
+    pub count: std::rc::Rc<std::cell::Cell<usize>>,
     pub code: Option<Box<dyn std::any::Any>>,
 }
 

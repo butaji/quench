@@ -34,7 +34,7 @@ pub(crate) const TAG_PREFIX: u64 = SIGN_BIT | QUIET_NAN;
 pub(crate) const PAYLOAD_BITS: u32 = 48;
 pub(crate) const PAYLOAD_MASK: u64 = (1 << PAYLOAD_BITS) - 1;
 pub(crate) const TAG_SHIFT: u32 = PAYLOAD_BITS;
-const TAG_MASK: u64 = 0b111;
+pub(crate) const TAG_MASK: u64 = 0b111;
 const SIGN_EXTEND_SHIFT: u32 = u64::BITS - PAYLOAD_BITS;
 const SMALL_INT_MIN: i64 = -(1 << (PAYLOAD_BITS - 1));
 /// The largest integer a `TAG_INT` word holds.
@@ -44,14 +44,14 @@ const TAG_INT: u64 = 0;
 /// The prefix and tag bits of an integer word: all of a `TAG_INT` word's bits above its payload.
 const TAG_FIELD_MASK: u64 = TAG_PREFIX | (TAG_MASK << TAG_SHIFT);
 const INT_TAG_FIELD: u64 = TAG_PREFIX | (TAG_INT << TAG_SHIFT);
-const TAG_I32: u64 = 1;
+pub(crate) const TAG_I32: u64 = 1;
 const TAG_BOOL: u64 = 2;
-const TAG_NIL: u64 = 3;
+pub(crate) const TAG_NIL: u64 = 3;
 const TAG_STR: u64 = 4;
-const TAG_REF: u64 = 5;
+pub(crate) const TAG_REF: u64 = 5;
 const TAG_FUNC: u64 = 6;
 /// A heap object: the kind in the payload's high bits, the index below (see `OBJECT_KIND_SHIFT`).
-const TAG_OBJECT: u64 = 7;
+pub(crate) const TAG_OBJECT: u64 = 7;
 
 /// Object kinds, in bits `OBJECT_KIND_SHIFT..PAYLOAD_BITS` of a `TAG_OBJECT` payload.
 const OBJECT_KIND_SHIFT: u32 = 32;

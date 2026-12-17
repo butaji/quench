@@ -23,7 +23,7 @@ fn run_both(src: &str) -> (String, String, usize) {
         };
         let term = state.heap.to_term(value, &mut store);
         results.push(print(&store, term));
-        natives = program.native.count;
+        natives = program.native.count.get();
     }
     let native_result = results.pop().expect("two runs");
     let closure_result = results.pop().expect("two runs");
@@ -32,9 +32,9 @@ fn run_both(src: &str) -> (String, String, usize) {
 
 #[test]
 fn summing_loop_prints_natively_and_agrees() {
-    let src = "(do (define sum (fn (i acc n) (if (< n i) acc (sum (+ i 1) (+ acc i) n)))) (sum 1 0 1000))";
+    let src = "(do (define sum (fn (i acc n) (if (< n i) acc (sum (+ i 1) (+ acc i) n)))) (sum 1 0 3000))";
     let (closure, native, natives) = run_both(src);
-    assert_eq!(closure, "500500");
+    assert_eq!(closure, "4501500");
     assert_eq!(native, closure);
     assert_eq!(natives, 1);
 }
@@ -45,10 +45,10 @@ fn a_loop_calling_straight_line_functions_agrees() {
         (define sq (fn (x) (* x x)))
         (define mix (fn (a b) (let ((c (band (shl a 3) 255)) (d (bor c (shr b 2)))) (+ (sq d) (- a b)))))
         (define loop (fn (i acc) (if (<= i 0) acc (loop (- i 1) (+ acc (mix i acc))))))
-        (loop 100 1))";
+        (loop 3000 1))";
     let (closure, native, natives) = run_both(src);
     assert_eq!(native, closure);
-    // Only the loop is compiled; `sq` and `mix` run as closures, which the loop calls.
+    // The printer inlines `sq` and `mix` (leaves) into the loop: only the loop is a body.
     assert_eq!(natives, 1);
 }
 
@@ -58,7 +58,8 @@ fn a_shift_in_a_loop_deoptimizes_and_agrees() {
     let (closure, native, natives) = run_both(src);
     assert_eq!(closure, "9");
     assert_eq!(native, closure);
-    assert_eq!(natives, 1);
+    // Five calls: cold, never compiled.
+    assert_eq!(natives, 0);
 }
 
 #[test]
@@ -67,7 +68,7 @@ fn a_loop_calling_a_closure_function_deoptimizes_and_agrees() {
     let (closure, native, natives) = run_both(src);
     assert_eq!(closure, "1");
     assert_eq!(native, closure);
-    assert_eq!(natives, 1);
+    assert_eq!(natives, 0);
 }
 
 #[test]
@@ -91,4 +92,23 @@ fn a_body_that_is_not_integer_code_stays_printed() {
     let (closure, native, natives) = run_both(src);
     assert_eq!(native, closure);
     assert_eq!(natives, 0);
+}
+
+#[test]
+fn a_hot_loop_that_shifts_at_its_last_call_agrees() {
+    // `k` shifts only at x = 1, the loop's last call: the hot loop runs native until then.
+    let src = "(do (define k (fn (x) (if (< x 2) (shift q 7) x))) (define h (fn (i acc) (if (< i 1) acc (h (- i 1) (+ acc (k i)))))) (reset (h 3000 0)))";
+    let (closure, native, _) = run_both(src);
+    assert_eq!(closure, "7");
+    assert_eq!(native, closure);
+}
+
+#[test]
+fn int_and_list_predicates_inline_and_fall_back_and_agree() {
+    // `int?` of an integer and `list?` of nil are inline; `list?` of a tuple takes the row.
+    let src = "(do (define g (fn (i acc) (if (< i 1) acc (g (- i 1) (+ acc (+ (if (int? i) 1 0) (+ (if (list? (quote ())) 10 0) (if (list? (list i i)) 100 0)))))))) (g 2000 0))";
+    let (closure, native, natives) = run_both(src);
+    assert_eq!(closure, "222000");
+    assert_eq!(native, closure);
+    assert_eq!(natives, 1);
 }

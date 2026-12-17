@@ -6,10 +6,8 @@ use cranelift_codegen::ir::{AbiParam, Function, FuncRef, InstBuilder, MemFlagsDa
 use cranelift_codegen::isa::{CallConv, TargetFrontendConfig};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
-use super::helpers::Ctx;
+use super::helpers::{FAULT_OFFSET, WORD_BYTES};
 
-/// Bytes per word.
-const WORD_BYTES: usize = std::mem::size_of::<u64>();
 /// The entry's arguments: the context, the argument words, the result slot.
 const ENTRY_ARGS: usize = 3;
 
@@ -61,5 +59,3 @@ fn store_result(fb: &mut FunctionBuilder, ctx: Value, result: Value, out: Value)
     fb.ins().return_(&[zero]);
 }
 
-/// The byte offset of the fault flag in `Ctx`.
-const FAULT_OFFSET: i32 = std::mem::offset_of!(Ctx, fault) as i32;
