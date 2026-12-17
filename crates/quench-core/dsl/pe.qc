@@ -120,7 +120,7 @@
 (define pe-form (fn (head e env blk)
   (if (eq head 'quote) (pe-s (item e 1))
   (if (eq head 'if) (pe-if e env blk)
-  (if (eq head 'fn) (list 'c (item e 1) (pe-body (slice e 2 (len e))) env)
+  (if (eq head 'fn) (pe-closure-of (item e 1) (pe-body (slice e 2 (len e))) env)
   (if (eq head 'let) (pe-let (item e 1) (pe-body (slice e 2 (len e))) env blk)
   (if (eq head 'do) (pe-do (rest e) env blk)
   (if (eq head 'reset) (pe-reset (pe-body (rest e)) env blk)
@@ -128,6 +128,13 @@
   (if (eq head 'define) (pe-define e env blk)
   (pe-app e env blk)))))))))))
 
+; A closure keeps only the environment its body names: the rest would become parameters of
+; every residual function the closure is passed to.
+(define pe-closure-of (fn (params body env) (list 'c params body (pe-restrict env body))))
+(define pe-restrict (fn (env body)
+  (if (nil? env) ()
+    (let ((rest-env (pe-restrict (rest env) body)))
+      (if (pe-mentions? body (item (first env) 0)) (cons (first env) rest-env) rest-env)))))
 (define pe-body (fn (forms) (if (eq (len forms) 1) (first forms) (cons 'do forms))))
 
 (define pe-do (fn (forms env blk)
@@ -299,7 +306,7 @@
   (let ((active (assoc (pe-fn-key pf) (load pe-active 0))) (budget (load pe-state 3)))
     (if (and (nil? active) (< 0 budget))
       (pe-unfold pf params body env args blk)
-      (pe-residual-call pf params (pe-generalize (pe-pad args params) active blk) blk)))))
+      (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (pe-generalize (pe-pad args params) active blk) blk)))))
 
 (define pe-with-active (fn (pf args thunk)
   (let ((saved (load pe-active 0)))
@@ -307,9 +314,12 @@
         (let ((result (thunk))) (do (store! pe-active 0 saved) result))))))
 
 (define pe-unfold (fn (pf params body env args blk)
-  (do (store! pe-state 3 (- (load pe-state 3) 1))
+  (do (store! pe-state 3 (- (load pe-state 3) (pe-size body)))
       (let ((padded (pe-pad args params)))
         (pe-with-active pf padded (fn () (pe body (pe-bind-all params padded env) blk)))))))
+
+; The unfold budget is charged by the size of the body inlined, which bounds code growth.
+(define pe-size (fn (t) (if (list? t) (fold (fn (acc x) (+ acc (pe-size x))) 1 t) 1)))
 
 (define pe-pad (fn (args params)
   (if (< (len args) (len params)) (pe-pad (append1 args (pe-s ())) params) args)))
@@ -329,21 +339,28 @@
       (cons (if (or (pe-dynamic? a) (pe-keep? a b)) a (pe-d (pe-residual a blk) (pe-type a)))
             (pe-generalize-each (rest args) (if (nil? before) () (rest before)) blk))))))
 
-(define pe-residual-call (fn (pf params args blk)
+(define pe-residual-call (fn (budget pf args blk)
   (let ((whole (cons pf args))
         (key (term-id (map pe-skel whole)))
         (memo (assoc key (load pe-state 2)))
-        (name (if (nil? memo) (pe-specialize key whole) (item memo 1))))
+        (name (if (nil? memo) (pe-specialize budget key whole) (item memo 1))))
     (pe-emit blk (cons name (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)) 'any))))
 
-(define pe-specialize (fn (key whole)
+; A residual function's body spends its own unfold budget, and the caller's is restored after it.
+; A body is given budget only when recursion enters it (a loop step): the others are called.
+(define pe-loop-budget 1500)
+(define pe-with-budget (fn (budget thunk)
+  (let ((saved (load pe-state 3)))
+    (do (store! pe-state 3 budget)
+        (let ((result (thunk))) (do (store! pe-state 3 saved) result))))))
+(define pe-specialize (fn (budget key whole)
   (let ((name (pe-gensym "f")) (inner (pe-block))
         (formals (map (fn (x) (pe-gensym "a")) (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)))
         (names (let ((cell (alloc 1))) (do (store! cell 0 formals) cell)))
         (rebuilt (map (fn (pv) (pe-rebuild pv names)) whole))
         (pf (first rebuilt)) (args (rest rebuilt)))
     (do (store! pe-state 2 (cons (list key name) (load pe-state 2)))
-        (let ((result (pe-with-active pf args (fn () (pe-enter pf args inner)))))
+        (let ((result (pe-with-budget budget (fn () (pe-with-active pf args (fn () (pe-enter pf args inner)))))))
           (do (store! pe-state 1 (cons (list 'define name (list 'fn formals (pe-close inner (pe-residual result inner))))
                                        (load pe-state 1)))
               name))))))
@@ -356,7 +373,7 @@
       (pe (item f 2) (pe-bind-all (item f 1) args (pe-env-of (item f 3))) blk)))))
 
 ; ---- the first projection ---------------------------------------------------------------
-(define pe-budget 200)
+(define pe-budget 1000)
 (define pe-program (fn (e) (pe-program-with e ())))
 
 ; The residual of e, first storing into memory the closures `installs` names: each install is
