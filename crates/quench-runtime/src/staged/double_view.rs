@@ -17,7 +17,7 @@ pub fn double_view<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let view = prove_view(stage, base, writable, miss)?;
-    let flag = view.double?;
+    let flag = view.encoding.double(stage)?;
     let double = stage.ne_imm(flag, 0u32);
     stage.guard(double, miss)?;
     // A double backing's count of others is of its holes (`heap::DOUBLE_LEN`).

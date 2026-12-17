@@ -77,7 +77,7 @@ pub(super) fn backed_element<S: Stage>(
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| {
             let (_, word) = present_element(stage, values, slot, miss)?;
-            Some(decode_word(stage, word, flag, Some(origin)))
+            Some(decode_word(stage, word, length))
         },
         #[cfg_attr(not(quench_unoptimized), inline(always))]
         |stage| narrow_or_wide_element(stage, values, length, slot, miss),

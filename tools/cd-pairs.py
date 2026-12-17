@@ -31,7 +31,7 @@ OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_writ
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 DOUBLED_CAPACITY = ("copy_factory_step", "copy_factory_counter", "copy_factory_sibling", "copy_factory_outside", "copy_factory_published", "copy_factory_offset", "copy_factory_write", "copy_factory", "copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
 BUFFER_CASES = (
-    *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "call_unused_read", "call_fill", "call_copy", "call_copy_loop", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
+    *DOUBLED_CAPACITY, "call_nested_read", "call_replace_advance", "call_write_advance", "call_copy_advance", "call_copy_append", "call_copy_readback", "call_unused_read", "call_fill", "call_copy", "call_copy_loop", "copy_factory_empty", "copy_factory_append", "copy_factory_observe", "copy_factory_first", "copy_factory_index", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
     "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",
     "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth",
 )
@@ -47,7 +47,9 @@ def cases(stem, full=True):
         return [((), "1\n"), (("run",), "1\n")]
     if stem in ("call_unused_read", "call_fill", "call_copy", "call_copy_loop"):
         return [((), "4\n"), (("run",), "6\n")]
-    if stem in ("call_replace_advance", "call_write_advance"):
+    if stem == "call_copy_readback":
+        return [((), "17\n"), (("run",), "17\n")]
+    if stem in ("call_replace_advance", "call_write_advance", "call_copy_advance", "call_copy_append"):
         return [((), "5\n"), (("run",), "7\n")]
     if stem in ("call_nested_read", "copy_factory_index", "copy_cell", "copy_growth", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length"):
         return [((), "3\n"), (("run",), "5\n")]

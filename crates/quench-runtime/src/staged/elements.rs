@@ -36,7 +36,7 @@ pub(crate) use concrete::{
 pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, immediate};
-pub use view::{DenseView, live_view};
+pub use view::{DenseEncoding, DenseView, live_view};
 pub(crate) use view::{prove_view, read_element, replace_with};
 #[cfg(test)]
 pub(crate) use view::replace_present;
@@ -49,9 +49,18 @@ pub(super) use write::{admit_span_hole, append_at_end, other, recount};
 /// but the position of its bit is known even across codegen units.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 fn length_and_origin<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
-    let count = stage.and_imm(header, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    (header_count(stage, header), header_origin(stage, header))
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn header_count<S: Stage>(stage: &mut S, header: S::Word) -> S::Word {
+    stage.and_imm(header, u64::from(!crate::heap::LEN_FLAGS_MASK))
+}
+
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+fn header_origin<S: Stage>(stage: &mut S, header: S::Word) -> S::Word {
     let shifted = stage.shr_imm(header, const { crate::heap::Origin::header_shift() });
-    (count, stage.and_imm(shifted, 1u32))
+    stage.and_imm(shifted, 1u32)
 }
 
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
@@ -118,25 +127,14 @@ fn loaded_element<S: Stage>(stage: &mut S, values: S::Word, index: S::Word) -> (
     )
 }
 
-/// Only zero-based doubles need canonical boxing. The origin is a bit,
-/// so subtracting one gives an all-ones mask at zero and clears the flag
-/// at one. This preserves the float subtype of one-based arrays.
+/// Only a zero-based double run canonicalizes whole numbers. Compare both
+/// flags in their original positions so the decision needs one header test.
+/// A one-based float keeps its subtype, including when it is integral.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn decode_word<S: Stage>(
-    stage: &mut S,
-    word: S::Word,
-    double: S::Word,
-    origin: Option<S::Word>,
-) -> S::Word {
-    let flag = match origin {
-        None => double,
-        Some(bit) => {
-            let one = stage.constant(1);
-            let mask = stage.sub(bit, one);
-            stage.and(double, mask)
-        }
-    };
-    let canonical = stage.ne_imm(flag, 0u32);
+fn decode_word<S: Stage>(stage: &mut S, word: S::Word, header: S::Word) -> S::Word {
+    use crate::heap::{DOUBLE_LEN, Origin};
+    let flags = stage.and_imm(header, u64::from(DOUBLE_LEN | Origin::One.header_bits()));
+    let canonical = stage.eq_imm(flags, DOUBLE_LEN);
     stage.choose(
         canonical,
         #[cfg_attr(not(quench_unoptimized), inline(always))]

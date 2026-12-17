@@ -186,9 +186,14 @@ pub(super) fn map_dense<W, U>(view: DenseView<W>, mut f: impl FnMut(W) -> U) -> 
         length: f(view.length),
         packed: view.packed,
         within: view.within,
-        double: view.double.map(&mut f),
+        encoding: {
+            use crate::staged::elements::DenseEncoding;
+            match view.encoding {
+                DenseEncoding::Tagged(origin) => DenseEncoding::Tagged(origin.map(f)),
+                DenseEncoding::Header(header) => DenseEncoding::Header(f(header)),
+            }
+        },
         uncounted: view.uncounted,
-        origin: view.origin.map(&mut f),
     }
 }
 
