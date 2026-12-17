@@ -85,6 +85,9 @@ impl Vm {
             return Ok(source);
         };
         self.require_source_compilation(p)?;
+        if let Some(hash) = source_text.ascii_rope_text_hash() {
+            return self.eval_ascii_rope(p, source, &source_text, hash);
+        }
         // An ASCII rope compiles from a copy the string does not keep: its program keeps the
         // rope (`SourceText::Rope`), whose pieces other strings share.
         let unkept = source_text
@@ -107,6 +110,29 @@ impl Vm {
             &source_text,
         ));
         self.eval_native_text(p, source, &source_text, unkept_text, cache_source)
+    }
+
+    fn eval_ascii_rope(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        source_text: &JsString,
+        hash: crate::vm::wtf16::TextHash,
+    ) -> Result<Value, JsError> {
+        self.heap.remember_string_hash(source, hash);
+        let cache_source = eval_source::EvalSource::of(&self.heap, source, source_text);
+        if !self.eval.direct
+            && !self.host.allows_natives_syntax()
+            && let Some(program) = self.programs.cached_global_eval(&cache_source)
+        {
+            return self.run_global_eval_program(p, program);
+        }
+        let unkept = source_text.flat_unkept().into_owned();
+        let unkept_text = unkept.ascii_str();
+        if let Some(result) = self.regexp_literal_of_source(p, source_text, unkept_text) {
+            return result;
+        }
+        self.eval_native_text(p, source, source_text, unkept_text, Some(cache_source))
     }
 
     /// The RegExp that the string `source_text` evaluates to when it is one regular expression

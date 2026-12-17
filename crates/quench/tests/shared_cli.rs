@@ -816,6 +816,20 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
     check_scalar_images(
+        "global-choice",
+        include_bytes!("../../../quench-bench/primitives/cd/global_choice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/global_choice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/global_choice.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+    check_scalar_images(
+        "parse-choice",
+        include_bytes!("../../../quench-bench/primitives/cd/parse_choice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/parse_choice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/parse_choice.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1776,6 +1790,46 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
             ["20", "22"],
+            false,
+        ),
+        (
+            "installed-global.js",
+            "console.log(typeof parseInt === 'undefined' ? 24 : 26);".to_owned(),
+            ["26", "26"],
+            false,
+        ),
+        (
+            "parse-radix.js",
+            "console.log(parseInt(process.argv[2] ? '1a!' : '18!', 16));".to_owned(),
+            ["24", "26"],
+            true,
+        ),
+        (
+            "parse-overwrite.js",
+            "if (process.argv[2]) parseInt = () => 26;
+             console.log(parseInt('24', 10));".to_owned(),
+            ["24", "26"],
+            false,
+        ),
+        (
+            "parse-coercion.js",
+            "let n = 0;
+             const radix = {valueOf() { ++n; return 10; }};
+             console.log(parseInt('24', radix) + n);".to_owned(),
+            ["25", "25"],
+            false,
+        ),
+        (
+            "inherited-global.js",
+            "console.log(typeof toString === 'undefined' ? 24 : 26);".to_owned(),
+            ["26", "26"],
+            false,
+        ),
+        (
+            "conditional-global.js",
+            "if (process.argv[2]) globalThis.optionalSource = {};
+             console.log(typeof optionalSource === 'undefined' ? 24 : 26);".to_owned(),
+            ["24", "26"],
             false,
         ),
         (
