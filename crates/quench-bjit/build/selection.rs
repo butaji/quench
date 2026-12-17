@@ -351,7 +351,7 @@ fn staged_helpers_follow_their_consuming_rows() {
     use super::library::{ADD, FIELD_ROW, POLL_COUNT};
     let selection = Selection::new(&mut Sources::new());
     let staged = manifest_dir().join(SOURCE).with_file_name(STAGED);
-    let heap = ["bump.rs", "parse_int.rs", "ic_flat.rs"].map(|file| staged.join(file));
+    let heap = ["bump.rs", "parse_int.rs"].map(|file| staged.join(file));
     let poll = staged.join("poll.rs");
     let files = heap.iter().cloned().chain([poll.clone()]).collect();
     let (common, tail) = selection.split(files);
@@ -384,20 +384,26 @@ fn number_proofs_follow_the_consuming_rows() {
 }
 
 #[test]
-fn only_heap_shards_bind_cache_receivers() {
-    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, STAGED_FIRST, TYPED_INDEX_ROW};
+fn cache_rows_share_the_chain_and_project_receiver_proofs() {
+    use super::library::{ADD, FIELD_ROW, IC_GET_ROW, IC_KNOWN_SET_ROW};
     let selection = Selection::new(&mut Sources::new());
     let root = manifest_dir().join(SOURCE);
-    let paths = ["ic_rows.rs", "places_property.rs", "site_rows.rs"];
-    let (common, tail) = selection.split(paths.map(|file| root.with_file_name(file)).into());
+    let [ic, known, chain, frame, site] = [
+        "ic_rows.rs", "known_rows.rs", "ic_chain.rs", "places_property.rs", "site_rows.rs",
+    ].map(|file| root.with_file_name(file));
+    let flat = root.with_file_name(STAGED).join("ic_flat.rs");
+    let proof = bindings(&root).join("known.rs");
+    let paths = [&ic, &known, &chain, &frame, &site, &flat, &proof];
+    let (common, tail) = selection.split(paths.into_iter().cloned().collect());
     assert!(common.is_empty());
-    let other = Family::number(ADD)
-        .join(Family::heap(TYPED_INDEX_ROW))
-        .join(Family::heap(STAGED_FIRST));
-    assert!(selection.project(other, &tail).is_empty());
-    for kind in [IC_GET_ROW, FIELD_ROW] {
-        let heap = Family::heap(kind);
-        assert_eq!(selection.project(heap, &tail), tail.iter().collect());
-        assert_eq!(selection.project(other.join(heap), &tail), tail.iter().collect());
-    }
+    let other = Family::number(ADD);
+    let cache = Family::heap(IC_GET_ROW);
+    let direct = Family::heap(IC_KNOWN_SET_ROW);
+    let field = Family::heap(FIELD_ROW);
+    let project = |family| selection.project(other.join(family), &tail);
+    assert!(project(other).is_empty());
+    assert_eq!(project(cache), BTreeSet::from([&ic, &frame, &chain]));
+    assert_eq!(project(field), BTreeSet::from([&site, &frame]));
+    assert_eq!(project(direct), BTreeSet::from([&known, &frame, &chain, &flat, &proof]));
+    assert_eq!(project(cache.join(field).join(direct)), tail.iter().collect());
 }

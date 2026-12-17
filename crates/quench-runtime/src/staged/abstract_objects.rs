@@ -205,7 +205,10 @@ impl Abstract {
         }
         let mut seen = Vec::new();
         let sites = self.sites(base.value).to_vec();
-        sites.into_iter().fold(Slot::UNSET, |read, site| {
+        // A named property can also be reached by an indexed store. Read
+        // both cells so later growth wakes this reader even through aliases.
+        let indexed = if self.aliases_elements(atom) { self.element_of(base) } else { Slot::UNSET };
+        sites.into_iter().fold(indexed, |read, site| {
             let one = self.initialized_field(base.value, site, atom, stored)
                 .unwrap_or_else(|| self.delegated_load(base, site, atom, stored, &mut seen));
             read.join(self, one)

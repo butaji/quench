@@ -9,7 +9,6 @@ pub(super) enum Family {
     Key,
     Name,
     Register,
-    Ic,
     Guard,
     Heap,
 }
@@ -75,30 +74,9 @@ const fn keyed_family(kind: u8) -> Family {
     }
 }
 
-/// The family of the inline-cache, guard, string and allocation rows.
+/// The family of the guard, string and allocation rows.
 const fn value_family(kind: u8) -> Family {
     if matches!(
-        kind,
-        IC_GET_ROW
-            | IC_GET_ARENA_ROW
-            | IC_GET_PACKED_ROW
-            | IC_GET_HOLDER_ROW
-            | IC_SET_ROW
-            | IC_SET_INT_ROW
-            | IC_PROOF_ROW
-            | IC_KNOWN_GET_ROW
-            | IC_KNOWN_SET_ROW
-            | IC_KNOWN_SET_INT_ROW
-            | IC_KNOWN_SET_ADMITTED_ROW
-            | IC_KNOWN_SET_INT_ADMITTED_ROW
-            | IC_KNOWN_GET_FLAT_ROW
-            | IC_KNOWN_SET_FLAT_ROW
-            | IC_KNOWN_SET_INT_FLAT_ROW
-            | IC_KNOWN_SET_FLAT_ADMITTED_ROW
-            | IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW
-    ) {
-        Family::Ic
-    } else if matches!(
         kind,
         DECLARED_ROW | CAPTURE_IDENTITY_ROW | PROTOTYPE_ROW | SHAPE_ROW | SHAPE_FLAT_ROW | STORES_ROW
     ) {
