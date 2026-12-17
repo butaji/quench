@@ -333,42 +333,6 @@ impl Engine {
     }
 }
 
-/// A point in compilation where the code about to run differs from the code that ran, which
-/// an embedding may act on (`set_compile_phase_boundary`), as a host returns read-only pages
-/// the next phase does not touch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CompilePhase {
-    /// A compilation has parsed its source; its semantic analysis starts.
-    Analysis,
-    /// A compilation has parsed and analysed its source; its code generation starts.
-    CodeGeneration,
-    /// A compiled program is complete and its encoding for the host's compile cache starts:
-    /// the parser's and code generator's work is over, and the encoder's begins.
-    Encoding,
-    /// The code generator's thread starts a compile: the run has left its start, and the
-    /// lowering's and code generator's code pages come in.
-    NativeCodeBegin,
-    /// The code generator's thread finished a compile: the lowering's and code generator's code
-    /// pages it touched are no run's working set.
-    NativeCodeDone,
-}
-
-/// What a compilation does at each `CompilePhase`, set once by the embedding.
-pub(super) static COMPILE_PHASE_BOUNDARY: std::sync::OnceLock<fn(CompilePhase)> =
-    std::sync::OnceLock::new();
-
-/// Sets the action a compilation takes at each `CompilePhase`; the first call wins.
-pub fn set_compile_phase_boundary(action: fn(CompilePhase)) {
-    let _ = COMPILE_PHASE_BOUNDARY.set(action);
-}
-
-/// Notifies the embedding that compilation has reached `phase`.
-pub fn compile_phase_boundary(phase: CompilePhase) {
-    if let Some(action) = COMPILE_PHASE_BOUNDARY.get() {
-        action(phase);
-    }
-}
-
 /// The text an eval specializes, its source type, and the span of its body when the body is
 /// wrapped in a function (`eval_body_span`).
 fn eval_parts<'s>(

@@ -177,16 +177,14 @@ fn execute_commonjs(
     let require = get(context, module, "require")?;
     let name = context.string_rooted(key);
     let directory = module_directory(context, filename);
-    let wrapper = crate::host::resident_pages::compile_module(parent.is_none(), || {
-        compile_wrapper(context, source, file_text)
-    });
-    let Some(wrapper) = wrapper? else {
+    if parent.is_none() {
+        quench_runtime::host::phase_end(quench_runtime::host::PhaseEnd::Boot);
+    }
+    let Some(wrapper) = compile_wrapper(context, source, file_text)? else {
         return load_es_module(context, key, module, filename, parent);
     };
     if parent.is_none() {
-        crate::host::resident_pages::release_after_entry_compile();
-        crate::host::resident_pages::release_free_heap_pages();
-        crate::host::resident_pages::quench_entry_compiled();
+        quench_runtime::host::phase_end(quench_runtime::host::PhaseEnd::EntryCompiled);
     }
     context.call_rooted(
         wrapper,

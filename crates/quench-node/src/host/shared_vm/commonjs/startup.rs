@@ -7,7 +7,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     crate::modules::process_surface::initialize(context)?;
     define_process_members(context)?;
     context.scoped(crate::modules::buffer_shared_vm::install_global)?;
-    crate::host::resident_pages::release_read_only_pages();
     context.scoped(install_shared_web_globals)?;
     context.scoped(crate::modules::util_lazy_shared_vm::install_lazy_globals)?;
     let global = context.global_root()?;
@@ -27,7 +26,6 @@ pub(in crate::host::shared_vm) fn initialize(context: &mut Context<'_>) -> Resul
     // default; retain the standard getter shape even when the engine lacks it.
     // Before the snapshot point: it reads nothing of the process.
     context.scoped(install_global_descriptors)?;
-    crate::host::resident_pages::release_read_only_pages();
     finish_or_build_snapshot(context)
 }
 

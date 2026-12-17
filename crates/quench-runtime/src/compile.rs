@@ -341,7 +341,6 @@ impl StaticModuleTextKey {
     }
 }
 mod engine;
-pub use engine::*;
 mod state;
 use state::FunctionBody;
 pub(crate) use state::*;
