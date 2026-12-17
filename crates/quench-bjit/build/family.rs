@@ -3,94 +3,103 @@
 #[path = "../stencils/numeric_modules.rs"]
 mod numeric_modules;
 
-/// Array operations need the indexed frame's records and store barriers.
-/// The stronger requirement therefore contains the weaker one.
-#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Elements {
-    #[default]
-    None,
-    Indexed,
-    Array,
-}
-
 macro_rules! dependencies {
-    ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
+    ($($module:ident $label:literal $path:literal $dispatch:tt)+) => {
+        dependencies! {
+            [Heap heap, Read element_read, Store element_store, Array array, Staged staged,]
+            $($module $label $path $dispatch)+
+        }
+    };
+    ([$($root:ident $flag:ident,)+] $($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
         /// rustc validates the same leaf labels that dispatch and discovery consume.
         pub(super) const FAMILY_CFG: &str = concat!(
             r#"cfg(stencil_family, values("numeric", "#,
             $(stringify!($label), ", ",)+
-            r#""heap", "element", "array", "staged", "wasm", "regexp", "call"))"#,
+            $("\"", stringify!($flag), "\", ",)+
+            r#""element", "wasm", "regexp", "call"))"#,
         );
 
-        #[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-        pub(super) struct Modules {
-            heap: bool,
-            elements: Elements,
-            staged: bool,
-            numeric: bool,
-            $($module: bool,)+
+        /// One bit per independently selectable source. The shared element
+        /// frame is derived from its consumers and cannot be set separately.
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum Module { Numeric, $($root,)+ $($module,)+ }
+
+        impl Module {
+            pub(super) const ALL: &[(Self, &str)] = &[
+                (Self::Numeric, "numeric"),
+                $((Self::$root, stringify!($flag)),)+
+                $((Self::$module, $label),)+
+            ];
+            pub(super) const LEAVES: &[(Self, &str)] = &[
+                $((Self::$module, $path),)+
+            ];
         }
 
+        /// Each step selects one entry point. Composition can select several.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum HeapRoot { $($root,)+ }
+
         impl Family {
+            pub(super) fn heap(kind: u8) -> Self {
+                Self::Js(match HeapRoot::of(kind) {
+                    $(HeapRoot::$root => Module::$root.bit(),)+
+                })
+            }
+
             pub(super) fn numeric_leaf(path: &std::path::Path) -> bool {
                 $(path.ends_with(concat!("stencils/", $path)))||+
             }
 
-            pub(super) fn javascript() -> Self {
-                Self::Js(Modules { heap: true, elements: Elements::Array, staged: true, numeric: true, $($module: true,)+ })
-            }
-
-        }
-
-        #[allow(non_camel_case_types)]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub(super) enum Leaf { $($module,)+ }
-
-        impl Leaf {
-            pub(super) const ALL: &[(Self, &str, &str)] = &[
-                $((Self::$module, $label, $path),)+
-            ];
-
-            pub(super) fn enabled(self, family: Family) -> bool {
-                let Family::Js(m) = family else { return false };
-                match self { $(Self::$module => m.$module,)+ }
-            }
-        }
-
-        impl Modules {
-            fn number(kind: u8) -> Self {
+            pub(super) fn number(kind: u8) -> Self {
                 use super::library::*;
-                let mut parts = Self { numeric: true, ..Self::default() };
-                match kind {
-                    $($($kind => parts.$module = true,)+)+
-                    _ => {}
-                }
-                parts
-            }
-
-            fn join(self, other: Self) -> Self {
-                Self {
-                    heap: self.heap || other.heap,
-                    elements: self.elements.max(other.elements),
-                    staged: self.staged || other.staged,
-                    numeric: self.numeric || other.numeric,
-                    $($module: self.$module || other.$module,)+
-                }
-            }
-
-            fn names(self) -> impl Iterator<Item = &'static str> {
-                [
-                    (self.numeric, "numeric"), (self.heap, "heap"),
-                    (self.elements != Elements::None, "element"),
-                    (self.elements == Elements::Array, "array"),
-                    (self.staged, "staged"), $((self.$module, $label),)+
-                ]
-                    .into_iter().filter_map(|(active, name)| active.then_some(name))
+                let leaf = match kind {
+                    $($($kind => Module::$module.bit(),)+)+
+                    _ => Modules::default(),
+                };
+                Self::Js(Module::Numeric.bit().join(leaf))
             }
         }
     };
 }
 numeric_modules!(dependencies);
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(super) struct Modules(u16);
+
+impl Module {
+    const fn bit(self) -> Modules {
+        Modules(1 << self as u8)
+    }
+
+    pub(super) fn enabled(self, family: Family) -> bool {
+        matches!(family, Family::Js(m) if m.has(self))
+    }
+}
+
+impl Modules {
+    const ALL: Self = {
+        assert!(Module::ALL.len() <= u16::BITS as usize);
+        Self(u16::MAX >> (u16::BITS as usize - Module::ALL.len()))
+    };
+
+    fn join(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn has(self, module: Module) -> bool {
+        self.0 & module.bit().0 != 0
+    }
+
+    fn element(self) -> bool {
+        self.has(Module::Read) || self.has(Module::Store) || self.has(Module::Array)
+    }
+
+    fn names(self) -> impl Iterator<Item = &'static str> {
+        Module::ALL.iter().filter_map(move |&(module, name)| self.has(module).then_some(name))
+            .chain(self.element().then_some("element"))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Family {
@@ -101,45 +110,22 @@ pub(super) enum Family {
     Call,
 }
 
-/// One step has one entry point. Only composition can require several.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum HeapRoot {
-    Heap,
-    Element,
-    Array,
-    Staged,
-}
-
 impl HeapRoot {
     pub(super) fn of(kind: u8) -> Self {
         use super::library::*;
         match kind {
             STAGED_FIRST..=STAGED_LAST => Self::Staged,
             ARRAY_ROW | APPEND_ROW | LENGTH_ROW | TYPED_LENGTH_ROW => Self::Array,
-            INDEX_ROW | STORE_ROW
-            | TYPED_INDEX_ROW..=TYPED_INDEX_LAST | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Element,
+            INDEX_ROW | TYPED_INDEX_ROW..=TYPED_INDEX_LAST => Self::Read,
+            STORE_ROW | TYPED_STORE_ROW..=TYPED_STORE_LAST => Self::Store,
             _ => Self::Heap,
         }
     }
 }
 
 impl Family {
-    pub(super) fn number(kind: u8) -> Self {
-        Self::Js(Modules::number(kind))
-    }
-
-    pub(super) fn heap(kind: u8) -> Self {
-        let root = HeapRoot::of(kind);
-        Self::Js(Modules {
-            heap: root == HeapRoot::Heap,
-            elements: match root {
-                HeapRoot::Element => Elements::Indexed,
-                HeapRoot::Array => Elements::Array,
-                HeapRoot::Heap | HeapRoot::Staged => Elements::None,
-            },
-            staged: root == HeapRoot::Staged,
-            ..Modules::default()
-        })
+    pub(super) fn javascript() -> Self {
+        Self::Js(Modules::ALL)
     }
 
     pub(super) fn machine_args() -> Vec<String> {
@@ -149,29 +135,15 @@ impl Family {
             .collect()
     }
 
-    pub(super) fn numeric(self) -> bool {
-        matches!(self, Self::Js(m) if m.numeric)
-    }
-
-    pub(super) fn uses_heap(self) -> bool {
-        matches!(self, Self::Js(m) if m.heap)
-    }
-
     pub(super) fn element(self) -> bool {
-        matches!(self, Self::Js(m) if m.elements != Elements::None)
+        matches!(self, Self::Js(m) if m.element())
     }
 
-    /// Exactly the indexed kernel, without the array or general heap modules.
+    /// Both access directions share the same codegen budget.
     pub(super) fn indexed_only(self) -> bool {
-        self == Self::heap(super::library::INDEX_ROW)
-    }
-
-    pub(super) fn array(self) -> bool {
-        matches!(self, Self::Js(m) if m.elements == Elements::Array)
-    }
-
-    pub(super) fn staged(self) -> bool {
-        matches!(self, Self::Js(m) if m.staged)
+        let Self::Js(m) = self else { return false };
+        let indexed = Module::Read.bit().join(Module::Store.bit());
+        m != Modules::default() && m.join(indexed) == indexed
     }
 
     /// Pack all JS rows together to preserve codegen unit boundaries.
@@ -196,8 +168,9 @@ impl Family {
     /// them compiles without the constructor or the third tail call.
     fn linear(self) -> bool {
         let Self::Js(m) = self else { return false };
-        !(m.heap || m.staged || m.elements == Elements::Array
-            || m.relation || m.guard || m.control || m.window || m.truth)
+        use Module::*;
+        ![Heap, Staged, Array, relation, guard, control, window, truth]
+            .into_iter().any(|module| m.has(module))
     }
 
     /// Emit the module selection for a discovery component or a complete shard.
@@ -234,7 +207,7 @@ fn javascript_join_enables_exactly_the_constituent_modules() {
     let add = Family::number(ADD);
     let heap = Family::heap(super::library::FIELD_ROW);
     let mixed = guard.join(add).join(heap);
-    assert!(mixed.numeric() && mixed.uses_heap());
+    assert!(Module::Numeric.enabled(mixed) && Module::Heap.enabled(mixed));
     assert_eq!(guard.join(Family::number(UNBOX)), guard);
     assert_eq!(mixed, heap.join(add.join(guard)));
     assert_eq!(mixed.name(), "numeric_heap_arith_guard");
@@ -255,23 +228,12 @@ fn discovery_projects_every_module_selection() {
     for family in selections {
         let union = Family::javascript();
         assert_eq!(family.join(union), union);
-        let excluded: BTreeSet<_> = Leaf::ALL
-            .iter()
-            .filter(|(leaf, _, _)| !leaf.enabled(family))
-            .map(|&(_, name, path)| (name, path))
-            .collect();
-        let missing = union
-            .args()
-            .into_iter()
-            .filter(|arg| !family.args().contains(arg))
-            .count();
-        let roots = [family.numeric(), family.uses_heap(), family.element(), family.array(), family.staged()];
-        assert_eq!(missing, excluded.len() + roots.iter().filter(|&&on| !on).count());
-        for (name, _) in excluded {
+        let args = family.args();
+        for &(module, name) in Module::ALL {
             let flag = format!("stencil_family=\"{name}\"");
-            assert!(union.args().contains(&flag));
-            assert!(!family.args().contains(&flag));
+            assert_eq!(args.contains(&flag), module.enabled(family));
         }
+        assert_eq!(args.contains(&r#"stencil_family="element""#.to_owned()), family.element());
     }
 }
 

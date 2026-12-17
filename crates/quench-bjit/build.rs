@@ -285,7 +285,9 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
 /// Adjacent greedy batches already exceed one budget together, so a
 /// joined batch cannot pair again.
 fn pair_indexed(left: Needs, right: Needs) -> bool {
-    left == right && left.weight <= shards::SHARD_WEIGHT && left.family.indexed_only()
+    left.weight == right.weight && left.units == right.units
+        && left.weight <= shards::SHARD_WEIGHT
+        && left.family.indexed_only() && right.family.indexed_only()
 }
 
 #[test]
@@ -296,6 +298,9 @@ fn only_equal_bounded_indexed_batches_pair() {
         units: shards::UNIT_ELEMENT,
     };
     assert!(pair_indexed(batch, batch));
+    let store = Needs { family: Family::heap(library::TYPED_STORE_ROW), ..batch };
+    assert!(pair_indexed(batch, store));
+    assert!(batch.join(store).family.indexed_only());
     let pair = batch.join(batch);
     assert!(!pair_indexed(pair, pair));
     assert!(!pair_indexed(batch, Needs { units: 1, ..batch }));
