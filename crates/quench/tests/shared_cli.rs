@@ -900,6 +900,18 @@ fn tested_link_replaces_its_receiver_on_the_loop_backedge() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn retired_default_fields_preserve_private_state_identity() {
+    check_scalar_images(
+        "tree-state",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_state.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

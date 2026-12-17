@@ -408,14 +408,22 @@ fn initializer(
         ClosedRep::Word if !shared && value.ty == Type::language(crate::ValueType::Object) => {
             let &[child] = stage.sites(value.value) else { return None };
             if nullable.contains(&site) || nullable.contains(&child) { return None }
-            // The parent stores an address, not the child's initializer.
-            // A private empty record can receive all its fields by stores.
-            if record(child)?.effect.is_some() {
-                // A retired nonempty literal may have lost its field values.
-                stage.initially_empty_record(child).then_some(())?;
-                // Holding the identity does not index the child. Its own
-                // accesses still have to prove any inherited behavior.
-                stage.plain_named_literal(child)?;
+            let allocation = record(child)?;
+            match allocation.effect {
+                None => {}
+                Some(Effect::EmptyRecord(id)) if id == child => {
+                    // A retired record keeps its address. Only an empty
+                    // initializer or the default undefined words survive
+                    // without stores. Check the original inputs, not the
+                    // current contents of a potentially mutated record.
+                    stage.plain_named_literal(child)?;
+                    if !stage.initially_empty_record(child) {
+                        stage.literal_inputs(child)?
+                            .all(|(_, source)| allocation.slots[source.index()].ty == Type::UNDEFINED)
+                            .then_some(())?;
+                    }
+                }
+                _ => return None,
             }
             Some(rep)
         }
