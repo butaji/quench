@@ -2,6 +2,8 @@
 //! (`place_rows`), and the body they make (`body_of`).
 
 use super::*;
+#[path = "local_views.rs"]
+mod local_views;
 use super::super::link::entry::entry_facts;
 use super::super::link::{Linked, link};
 use quench_facts::call_facts::ReturnFact;
@@ -52,7 +54,10 @@ pub(super) fn assemble<P>(
     region: &LoopRegion, spec: &BodySpec, mut sites: Sites, helpers: LaneHelpers,
     admit: impl FnOnce(EntryWork) -> Result<P, Refusal>,
 ) -> Result<(Body, P), Refusal> {
-    let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
+    let (stitched, mut rows, mut inputs) = prepare(region, spec, &mut sites, helpers)?;
+    let local_views = local_views::plan(
+        sites.ending, &stitched.origins, &mut rows, &mut inputs.facts.relies,
+    );
     let layout = Layout {
         id: spec.function,
         span: Span::of(region, rows.decoded.len(), &stitched.live),
@@ -90,7 +95,7 @@ pub(super) fn assemble<P>(
         length: covered,
     })?;
     let placed = place_rows(&layout, &rows, helpers, exits, covered)?;
-    Ok((body_of(&layout, placed, rows, &sites, spec), proof))
+    Ok((body_of(&layout, placed, rows, &sites, spec, local_views), proof))
 }
 
 /// Count only probes still needed by reachable rows. A folded read or a receiver
@@ -335,8 +340,9 @@ fn stable_of(
 }
 
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
-fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
+fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec, local_views: Box<[u16]>) -> Body {
     Body {
+        local_views,
         code: placed.linked.code,
         rows: placed.linked.rows,
         covered: placed.covered,

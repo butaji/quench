@@ -292,11 +292,9 @@ impl CompiledOsrRegion {
         // SAFETY: as above.
         let vm = unsafe { &mut *run.vm };
         let stamp = self.parked_stamp(&mut dispatch, vm, run)?;
-        // SAFETY: as above.
-        unsafe { bind_run_loop(&mut dispatch, run, bind) };
         self.stamp.set(Some(stamp));
         // SAFETY: as above.
-        let outcome = unsafe { enter_run(&mut dispatch, vm, run) };
+        let outcome = unsafe { enter_run(&mut dispatch, vm, run, bind, &self.facts.local_views) };
         self.parked.set(Some(dispatch));
         Some(outcome)
     }
@@ -366,7 +364,6 @@ impl CompiledOsrRegion {
         // SAFETY: as above.
         unsafe {
             dispatch.bind_native_storage(std::ptr::from_mut(vm));
-            bind_run_loop(dispatch, run, bind);
             // `with_function` admitted the program; it holds it for the run.
             let Some(residual) = vm.programs.get(program) else {
                 return RegionRun::own(LaneExit::Terminated);
@@ -380,7 +377,7 @@ impl CompiledOsrRegion {
                 run.registers,
                 false,
             );
-            let outcome = enter_run(dispatch, vm, run);
+            let outcome = enter_run(dispatch, vm, run, bind, &self.facts.local_views);
             if self.crossing == Crossing::General && !self.made.replace(true) {
                 self.parked.set(Some(Box::new(JsStepDispatch::idle())));
             }
@@ -413,10 +410,20 @@ unsafe fn bind_run_loop(dispatch: &mut JsStepDispatch, run: LaneRun, bind: &mut 
 ///
 /// # Safety
 /// As `run_lane`: the pointers of `run` belong to this lane activation.
-unsafe fn enter_run(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) -> RegionRun {
+unsafe fn enter_run(
+    dispatch: &mut JsStepDispatch,
+    vm: &mut Vm,
+    run: LaneRun,
+    bind: &mut LoopBinding,
+    slots: &[u16],
+) -> RegionRun {
+    if !slots.is_empty() && !bind_views(vm, dispatch.environment_storage, bind.entry, slots) {
+        return RegionRun::own(LaneExit::Entry);
+    }
     let (program, _, _) = run.activation;
     // SAFETY: as above.
     unsafe {
+        bind_run_loop(dispatch, run, bind);
         osr_lane::enter(
             dispatch,
             vm,
@@ -427,6 +434,25 @@ unsafe fn enter_run(dispatch: &mut JsStepDispatch, vm: &mut Vm, run: LaneRun) ->
             run.lane,
         )
     }
+}
+
+/// Re-prove each value against this activation, including on a parked
+/// dispatch. No pointer is published with the compiled code.
+fn bind_views(vm: &mut Vm, storage: u64, entry: &mut LoopEntry, slots: &[u16]) -> bool {
+    use quench_runtime::staged::{elements, environment};
+    let mut stage = vm.heap_reads().reading_stage();
+    for (index, &slot) in slots.iter().enumerate() {
+        let Some(word) = LoopEntry::view_word(index).filter(|word| *word >= entry.length) else {
+            return false;
+        };
+        let Some(values) = environment::environment_slot(&mut stage, storage, slot, ())
+            .and_then(|base| elements::tagged_entry_values(&mut stage, base, ()))
+        else {
+            return false;
+        };
+        entry.words[word].write(values);
+    }
+    true
 }
 
 /// The stamp of a bound activation after a run rebinds what it changed: its region words, and

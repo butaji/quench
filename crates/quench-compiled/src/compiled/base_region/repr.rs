@@ -433,7 +433,7 @@ fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut [Option
 
 /// Whether `row` is a generic `+` whose site met a string (`Variant::Concat`): its result is a tagged word, a string
 /// or a Number the step helper writes where the fast arm misses (`plan::concat_run`).
-fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
+pub(super) fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
     row.generic
         && row.kind == Kind::Add
         && row.heap.is_none()

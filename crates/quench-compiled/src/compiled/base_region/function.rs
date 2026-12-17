@@ -39,6 +39,7 @@ use rows::*;
 
 /// A function's code: bytes entered at the lane body ABI, and what its rows are.
 pub struct Body {
+    pub local_views: Box<[u16]>,
     pub code: Vec<u8>,
     /// The row table of the code for `jit-dump` (`link::row_map`): empty unless dumping.
     pub rows: String,
