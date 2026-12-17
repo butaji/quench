@@ -3,6 +3,7 @@
 use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 use quench_stack::lazy::Block;
+mod private_calls;
 
 /// The code section of a module whose functions lower on their first calls, kept so each
 /// body can be read again: one copy of its bytes and each body's range in them.
@@ -10,6 +11,7 @@ pub struct WasmLazyCode {
     bytes: Box<[u8]>,
     /// The module offset of `bytes[0]`.
     base: usize,
+    calls: private_calls::PrivateCalls,
     bodies: Box<[WasmLazyBody]>,
 }
 
@@ -29,6 +31,7 @@ impl WasmLazyCode {
             bytes,
             base,
             bodies: bodies.into(),
+            calls: Default::default(),
         }
     }
 

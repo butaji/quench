@@ -690,6 +690,20 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-lookup",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_lookup.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_lookup.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
+        "call-seed-reader",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_reader.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_reader.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_reader.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1607,16 +1621,60 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             false,
         ),
         (
-            "call-seed-lookup.js",
-            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.js").to_owned(),
-            ["20", "22"],
-            true,
+            "reader-different-key.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.js")
+                .replace("ops.at(v,1)", "ops.at(v,2)"),
+            ["22", "24"],
+            false,
         ),
         (
-            "call-seed-lookup.lua",
-            include_str!("../../../quench-bench/primitives/cd/call_seed_lookup.lua").to_owned(),
-            ["20", "22"],
-            true,
+            "reader-write-in-reader.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.js")
+                .replace("return v.storage[i]", "v.storage[i]=second; return v.storage[i]"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "reader-aliased-element.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.js")
+                .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "reader-runtime-key.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.js")
+                .replace("ops.at(v,1)", "ops.at(v,n===5?2:1)"),
+            ["20", "24"],
+            false,
+        ),
+        (
+            "reader-different-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.lua")
+                .replace("ops.at(v,1)", "ops.at(v,2)"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "reader-write-in-reader.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.lua")
+                .replace("return v.storage[i]", "v.storage[i]=second; return v.storage[i]"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "reader-aliased-element.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.lua")
+                .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "reader-runtime-key.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_reader.lua")
+                .replace("ops.at(v,1)", "ops.at(v,n==5 and 2 or 1)"),
+            ["20", "24"],
+            false,
         ),
         (
             "lookup-getter.js",

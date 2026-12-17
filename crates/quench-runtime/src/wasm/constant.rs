@@ -87,6 +87,13 @@ impl From<u32> for WasmConstantExpression {
 }
 
 impl WasmConstantExpression {
+    pub(super) fn known_offset(&self) -> Option<u32> {
+        match self.representation {
+            ConstantExpression::Known(WasmValue::I32(value)) => Some(value as u32),
+            _ => None,
+        }
+    }
+
     pub fn value_type(&self) -> WasmType {
         self.expected
     }

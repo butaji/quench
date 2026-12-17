@@ -143,6 +143,16 @@ impl Flow<'_> {
     pub(super) fn realize_effect(&mut self, pc: usize, frame: &mut AbstractFrame) {
         let original = frame.effect.take();
         let call = self.arguments(pc, frame, original);
+        if self.open.is_none() && let Some(Effect::Call(site, None)) = call
+            && let Some((set, _, calls)) = self.program.as_ref()
+            && let start = self.blocks.ranges[self.blocks.block_of[pc]].start.max(self.entry.at.1 as usize)
+            && let Some((value, effect)) = calls.indexed_result(self.stage.get_mut(), set, self.context,
+                &self.code[start..=pc], &self.before[start..=pc], site)
+        {
+            frame.write(&mut **self.stage.get_mut(), site.result, value.value, value.ty);
+            self.before[pc].as_mut().unwrap().effect = Some(effect);
+            return;
+        }
         let origins = self.origins(pc, call).unwrap_or_default();
         let effect = match (call, self.program.as_mut()) {
             (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(

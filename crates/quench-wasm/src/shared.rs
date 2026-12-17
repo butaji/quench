@@ -92,8 +92,26 @@ fn lower_functions(
     export: Option<&str>,
     mode: quench_runtime::ExecutionMode,
 ) -> Result<WasmModule, WasmError> {
-    let lowered = match sections.lazy_range(export, mode) {
-        Some(range) => Engine::lower_wasm_module_lazily(
+    let private_code = || {
+        let span = sections.code_section.as_ref()?;
+        if span.len() <= 4096
+            && sections.functions.len() == sections.bodies.len()
+            && sections.memories.len() == 1 && sections.memories[0].import.is_none()
+            && !sections.memories[0].ty.shared && !sections.memories[0].ty.memory64
+            && sections.globals.is_empty() && sections.data.is_empty() && sections.tags.is_empty()
+            && sections.function_imports.is_empty() && sections.start.is_none()
+        {
+            sections.lazy_code(bytes, span).with_private_calls(
+                &sections.tables,
+                &sections.elements,
+                &sections.exports,
+            )
+        } else {
+            None
+        }
+    };
+    let lowered = if let Some(range) = sections.lazy_range(export, mode) {
+        Engine::lower_wasm_module_lazily(
             name,
             sections.lazy_code(bytes, range),
             &sections.types,
@@ -104,19 +122,11 @@ fn lower_functions(
             &sections.elements,
             &sections.function_imports,
             &sections.tags,
-        ),
-        None if sections.code_section.as_ref().is_some_and(|span| span.len() <= 4096)
-            && sections.functions.len() == sections.bodies.len()
-            && sections.memories.len() == 1 && sections.memories[0].import.is_none()
-            && !sections.memories[0].ty.shared && !sections.memories[0].ty.memory64
-            && sections.globals.is_empty() && sections.data.is_empty() && sections.tags.is_empty()
-            && sections.function_imports.is_empty() && sections.tables.is_empty()
-            && sections.elements.is_empty() && sections.start.is_none() =>
-            Engine::lower_wasm_with_private_memory(
-                name, sections.lazy_code(bytes, sections.code_section.as_ref().unwrap()),
-                &sections.types, &sections.memories[0],
-            ),
-        None => Engine::lower_wasm_module_for(
+        )
+    } else if let Some(code) = private_code() {
+        Engine::lower_wasm_with_private_memory(name, code, &sections.types, &sections.memories[0])
+    } else {
+        Engine::lower_wasm_module_for(
             name,
             sections.function_inputs()?,
             &sections.types,
@@ -127,7 +137,7 @@ fn lower_functions(
             &sections.elements,
             &sections.function_imports,
             &sections.tags,
-        ),
+        )
     };
     lowered.map_err(WasmError::lowering)
 }

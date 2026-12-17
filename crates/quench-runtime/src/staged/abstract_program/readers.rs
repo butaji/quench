@@ -177,6 +177,15 @@ impl Abstract {
 }
 
 impl Readers {
+    /// A call can disappear after its callee subscribed during an earlier
+    /// iteration. Discard a dependency only if every subscriber is dead.
+    pub(super) fn retain_live(&mut self, live: &BitSet) {
+        self.by_location.retain(|_, readers| {
+            readers.bodies.intersect_with(live);
+            !readers.bodies.is_empty()
+        });
+    }
+
     pub(super) fn retire_lookup(&mut self, stage: &Abstract, site: Site, atom: Atom, point: (usize, usize)) {
         self.retire_read(site, atom, point);
         let mut at = site;
