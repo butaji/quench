@@ -122,8 +122,8 @@ impl Abstract {
         if object_prototype_has(name) {
             return None;
         }
-        // The heap joins writes across the whole solve. A unique later
-        // write cannot reach this point in a single-entry prefix.
+        // The heap joins writes across the whole solve. Later writes
+        // cannot reach this point in a single-entry prefix.
         let absent = !self.objects.cells.contains_key(&(site, atom))
             || (self.initially_empty_record(site)
                 && self.precedes_write(Location::Field(site, atom), pc));

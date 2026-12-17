@@ -2,7 +2,38 @@
 use super::{Abstract, BitSet, Solved};
 use crate::bytecode::Atom;
 use crate::staged::abstract_stage::Site;
+use crate::typed_ir::Lattice;
 use std::collections::HashMap;
+
+/// A lower bound on every write PC within one summary. PCs in different
+/// summaries are incomparable. Implicit writes have no ordering proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FirstWrite {
+    Unseen,
+    Local(usize, u32),
+    Unknown,
+}
+
+impl Lattice for FirstWrite {
+    const BOTTOM: Self = Self::Unseen;
+    const TOP: Self = Self::Unknown;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, x) | (x, Self::Unseen) => x,
+            (Self::Local(a, x), Self::Local(b, y)) if a == b => Self::Local(a, x.min(y)),
+            _ => Self::Unknown,
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unknown, x) | (x, Self::Unknown) => x,
+            (Self::Local(a, x), Self::Local(b, y)) if a == b => Self::Local(a, x.max(y)),
+            _ => Self::Unseen,
+        }
+    }
+}
 
 /// A named read observes one field and the structure of its site. Whole
 /// object readers also observe growth of every individual field.
@@ -26,7 +57,7 @@ pub(in crate::staged) struct Readers {
     pub(super) current: Option<usize>,
     field_read: Option<usize>,
     field_write: Option<u32>,
-    writers: HashMap<Location, Option<(usize, u32)>>,
+    writers: HashMap<Location, FirstWrite>,
     by_location: HashMap<Location, Subscription>,
     pub(super) pending: BitSet,
 }
@@ -77,7 +108,7 @@ impl Abstract {
         result
     }
 
-    /// A second writer invalidates the order proof even when it stores
+    /// An earlier writer weakens the order proof even when it stores
     /// the same value. Initialization and implicit writes have no point.
     pub(in crate::staged) fn observe_writer(&mut self, site: Site, atom: Atom) {
         let track = if self.typed_keys() {
@@ -91,12 +122,16 @@ impl Abstract {
         self.record_writer(Location::Field(site, atom), self.readers.field_write);
     }
 
-    /// Fields and lexical cells share one writer identity and invalidation rule.
+    /// Fields and lexical cells share one ordering fact and invalidation rule.
     pub(in crate::staged) fn record_writer(&mut self, location: Location, pc: Option<u32>) {
-        let point = self.readers.current.zip(pc);
-        let sole = self.readers.writers.entry(location).or_insert(point);
-        if sole.is_some() && *sole != point {
-            *sole = None;
+        let point = match (self.readers.current, pc) {
+            (Some(body), Some(pc)) => FirstWrite::Local(body, pc),
+            _ => FirstWrite::TOP,
+        };
+        let bound = self.readers.writers.entry(location).or_insert(FirstWrite::BOTTOM);
+        let next = bound.join(point);
+        if *bound != next {
+            *bound = next;
             if let Location::Field(site, atom) = location {
                 self.changed_field(site, atom);
             } else {
@@ -108,7 +143,7 @@ impl Abstract {
     /// Before the first backward target, no path from a later store
     /// reaches this read. A second invocation would break that proof.
     pub(in crate::staged) fn precedes_write(&mut self, location: Location, pc: u32) -> bool {
-        let Some(&Some((summary, write))) = self.readers.writers.get(&location) else {
+        let Some(&FirstWrite::Local(summary, write)) = self.readers.writers.get(&location) else {
             return false;
         };
         self.readers.current == Some(summary) && pc < write && self.allocated_once(summary as u32, pc)
@@ -317,4 +352,15 @@ impl Uses {
         }
         false
     }
+}
+
+#[test]
+fn first_write_laws() {
+    use FirstWrite::Local;
+    let early = Local(1, 3);
+    let late = Local(1, 7);
+    let other = Local(2, 3);
+    quench_rows::lattice::assert_laws(&[early, late, other, Local(2, 0)]);
+    assert_eq!(late.join(early), early);
+    assert_eq!(early.join(other), FirstWrite::TOP);
 }
