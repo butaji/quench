@@ -81,6 +81,7 @@ regression!(non_callable_calls_name_their_callee_like_node);
 // runs; collections inside that code must keep it alive.
 regression!(vm_context_lexicals_survive_collection_and_prototypes_end_in_the_context);
 regression!(primitive_number_reads_follow_the_running_realm);
+regression!(buffer_keys_and_typed_array_getters_belong_to_each_realm);
 // Resolving a promise with an intrinsic promise takes one extra job; the species lookup
 // `then` performs stays observable (getter order and throws), as in Node.
 regression!(promise_resolution_with_promises_keeps_job_order_and_species_reads);

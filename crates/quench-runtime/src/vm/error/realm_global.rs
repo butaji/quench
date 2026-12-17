@@ -129,9 +129,7 @@ impl Vm {
             .builtin_prototypes
             .insert((global, Native::Object), object_prototype);
         self.install_object_prototype_methods(program, object_prototype, Some(global))?;
-        let (shared_array_buffer, _) =
-            self.install_shared_array_buffer_for_realm(program, global, object_prototype)?;
-        self.set_builtin_value_named(global, "SharedArrayBuffer", shared_array_buffer)?;
+        self.install_shared_array_buffer_for_realm(global, object_prototype)?;
         self.heap
             .object_mutation(global)
             .expect("realm global is an object")
@@ -282,13 +280,11 @@ impl Vm {
         self.set_builtin_value_named(regexp, "escape", regexp_escape)?;
         let regexp_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_regexp_intrinsics(global, regexp, regexp_prototype)?;
-        self.install_regexp_accessors(program, regexp_prototype, global)?;
+        self.install_regexp_accessors(regexp_prototype, global)?;
         self.install_regexp_legacy_accessors(program, regexp, global)?;
         self.install_regexp_symbol_properties(regexp, regexp_prototype, global)?;
         self.set_builtin_value_named(global, "RegExp", regexp)?;
-        let (array_buffer, _) =
-            self.install_array_buffer_for_realm(program, global, object_prototype)?;
-        self.set_builtin_value_named(global, "ArrayBuffer", array_buffer)
+        self.install_array_buffer_for_realm(global, object_prototype).map(drop)
     }
 
     /// Installs `Error`, links the realm's `TypeError` to it, and installs the other error

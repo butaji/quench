@@ -15,14 +15,8 @@ impl Vm {
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_sync_disposable_stack_methods(p, prototype)?;
         self.install_builtin_to_string_tag(prototype, "DisposableStack")?;
-        self.install_sync_disposed_getter(prototype)?;
-        self.set_named(p, constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
+        self.install_native_getter(prototype, "disposed", Native::DisposableStackDisposed, None)?;
+        self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "DisposableStack")?;
         self.set_builtin_value_named(global, "DisposableStack", constructor)?;
         Ok(())
@@ -71,18 +65,6 @@ impl Vm {
         )
     }
 
-    fn install_sync_disposed_getter(&mut self, prototype: Value) -> Result<(), JsError> {
-        let disposed = self.named_native_in(Native::DisposableStackDisposed, Value::NULL, None, "get disposed")?;
-        let disposed_atom = self.intern_atom("disposed");
-        self.set_builtin_value_named(prototype, "disposed", disposed)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(disposed_atom),
-            PropertyAttributes::builtin_accessor(Some(disposed), None),
-        );
-        Ok(())
-    }
-
     fn install_dispose_method(
         &mut self,
         p: &ResidualProgram,
@@ -120,7 +102,7 @@ impl Vm {
             WellKnownSymbol::AsyncDispose,
             Native::AsyncDisposableStackDisposeAsync,
         )?;
-        self.install_async_disposed_getter(p, prototype)?;
+        self.install_native_getter(prototype, "disposed", Native::AsyncDisposableStackDisposed, None)?;
         self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, "AsyncDisposableStack")?;
         self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)
@@ -140,23 +122,6 @@ impl Vm {
         ] {
             self.set_builtin_named(p, prototype, name, native)?;
         }
-        Ok(())
-    }
-
-    fn install_async_disposed_getter(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        let disposed = self.native_value(Native::AsyncDisposableStackDisposed);
-        let disposed_atom = self.intern_atom("disposed");
-        self.set_named(p, prototype, "disposed", disposed)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(disposed_atom),
-            PropertyAttributes::builtin_accessor(Some(disposed), None),
-        );
-        self.set_builtin_function_name(disposed, "get disposed")?;
         Ok(())
     }
 }

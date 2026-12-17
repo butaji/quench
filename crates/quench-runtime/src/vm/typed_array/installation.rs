@@ -29,7 +29,7 @@ impl Vm {
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
             Holder::Uint8ArrayPrototype,
         )?;
-        self.install_typed_array_getters(program)?;
+        self.install_typed_array_getters(self.proto.typed_array, self.realm.globals)?;
         self.global(program, Holder::Uint8ArrayConstructor.global_name(), uint8_array)?;
         self.install_native_rows(program, uint8_array, Holder::Uint8ArrayConstructor)?;
         self.realm.intrinsics.builtin_prototypes.insert(
@@ -103,22 +103,9 @@ impl Vm {
         self.heap.object_mutation(uint8_array)
             .expect("Uint8Array constructor")
             .set_prototype(typed_array);
-        self.set_named(
-            program,
+        self.link_frozen_constructor(
             uint8_array,
-            "prototype",
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
-        )?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            uint8_array,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(
-            self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
-            "constructor",
-            uint8_array,
         )?;
         let kind = TypedArrayKind::Uint8;
         self.set_builtin_function_name(uint8_array, kind.name())?;
@@ -127,16 +114,14 @@ impl Vm {
     }
 
     /// The `buffer`, `byteLength`, `byteOffset` and `length` accessors of `%TypedArray%.prototype`.
-    fn install_typed_array_getters(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_typed_array_getters(
+        &mut self,
+        prototype: Value,
+        realm: Value,
+    ) -> Result<(), JsError> {
+        let binding = Some((Value::NULL, realm));
         for (name, native) in super::accessors::GEOMETRY_GETTERS {
-            let getter = self.named_native_in(native, Value::NULL, Some(self.realm.globals), &format!("get {name}"))?;
-            let atom = self.intern_atom(name);
-            self.set_named(program, self.proto.typed_array, name, Value::UNDEFINED)?;
-            self.set_property_attributes(
-                self.proto.typed_array,
-                PropertyKey::string(atom),
-                PropertyAttributes::builtin_accessor(Some(getter), None),
-            );
+            self.install_native_getter(prototype, name, native, binding)?;
         }
         Ok(())
     }
@@ -144,12 +129,13 @@ impl Vm {
     pub(in crate::vm) fn install_typed_array_iterator_symbol(
         &mut self,
         p: &ResidualProgram,
+        prototype: Value,
     ) -> Result<(), JsError> {
         let iterator = self.well_known_symbols[WellKnownSymbol::Iterator];
         let values_atom = self.intern_atom("values");
-        let values = self.get_property(p, self.proto.typed_array, values_atom)?;
+        let values = self.get_property(p, prototype, values_atom)?;
         self.set_key_with_attributes(
-            self.proto.typed_array,
+            prototype,
             PropertyKey::symbol(iterator),
             values,
             PropertyAttributes::BUILTIN,
