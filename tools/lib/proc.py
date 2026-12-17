@@ -6,7 +6,7 @@ execve (a child of this Python process would report Python's ~13 MB, a child of 
 kernels whose RSS counters are per CPU it reads a small process's peak as up to hundreds of KB low (a 96 KB image
 read 0 KB). VmHWM belongs to the image execve built, sums the per-CPU counters, and is the same reading for every engine.
 """
-import os, subprocess, tempfile, time
+import errno, math, os, select, subprocess, tempfile, time
 from collections import namedtuple
 
 Done = namedtuple("Done", "status out err peak seconds")  # peak: KiB, or None unless the run was measured
@@ -82,6 +82,38 @@ def launcher(work):
     return _launcher
 
 
+class _Process(subprocess.Popen):
+    """Wait for the exit event after pipe EOF without charging a polling sleep to the guest."""
+
+    def wait(self, timeout=None):
+        if timeout is None or timeout <= 0 or not hasattr(os, "pidfd_open"):
+            return super().wait(timeout)
+        if self.poll() is not None:
+            return self.returncode
+        try:
+            fd = os.pidfd_open(self.pid)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOSYS, errno.EPERM, errno.ESRCH):
+                raise
+            return super().wait(timeout)
+        try:
+            events = select.poll()
+            events.register(fd, select.POLLIN)
+            if not events.poll(math.ceil(timeout * 1000)):
+                return super().wait(0)
+            return super().wait()
+        finally:
+            os.close(fd)
+
+
+def sample_pair(prepare):
+    """Fresh independent runs. Only the direct run supplies wall time and scores."""
+    def sample(peak):
+        argv, env = prepare()
+        return run(argv, env=env, merge=True, peak=peak)
+    return sample(False), sample(True)
+
+
 def run(argv, timeout=None, env=None, cwd=None, merge=False, peak=False):
     """One run of argv: its exit status, stdout and stderr as text (stderr joins stdout when merge), its wall
     seconds and, with peak, its peak RSS in KiB. Raises subprocess.TimeoutExpired past timeout."""
@@ -92,8 +124,13 @@ def run(argv, timeout=None, env=None, cwd=None, merge=False, peak=False):
         command = [_launcher, peak_file, *command]
     try:
         began = time.perf_counter()
-        done = subprocess.run(command, cwd=cwd, env=env, timeout=timeout, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT if merge else subprocess.PIPE)
+        with _Process(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT if merge else subprocess.PIPE) as child:
+            try:
+                out, err = child.communicate(timeout=timeout)
+            except BaseException:
+                child.kill()
+                raise
         seconds = time.perf_counter() - began
         peak_kib = None
         if peak:
@@ -103,4 +140,4 @@ def run(argv, timeout=None, env=None, cwd=None, merge=False, peak=False):
         if peak_file:
             os.unlink(peak_file)
     text = lambda raw: (raw or b"").decode(errors="replace")
-    return Done(done.returncode, text(done.stdout), text(done.stderr), peak_kib, seconds)
+    return Done(child.returncode, text(out), text(err), peak_kib, seconds)

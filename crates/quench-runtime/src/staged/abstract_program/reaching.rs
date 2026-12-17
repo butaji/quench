@@ -13,29 +13,37 @@ mod path;
 mod initial;
 use path::Path;
 
+/// The intermediate child disappears with its consumer. A scalar
+/// lookup instead reuses the input that initialized the field.
+pub(in crate::staged) enum CopyEffect {
+    Child { pc: usize, store: Store },
+    Owner(Store),
+    Bound { pc: usize, input: Register, atom: Atom },
+}
+
 /// Only a matched store and read may supply a scalar. Keep the proof
 /// attached until the last live alias has been checked for retirement.
 pub(in crate::staged) enum Forward {
     Stored { store: Store, path: Option<Path>, dst: Register },
-    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, owner: Option<Store>, fields: Option<(Register, std::ops::Range<usize>)> },
+    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, reads: Vec<CopyEffect> },
 }
 
 impl Forward {
     pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, owner: Option<Store>, fields: Option<(Register, std::ops::Range<usize>)>) -> Option<Self> {
-        let site = Self::private_cell(stage, row, store)?;
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, child: Option<Store>, reads: Vec<CopyEffect>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store, child)?;
         let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
         let target = views::single(stage, base)?;
         if target == site { return None }
         stage.plain_indexed_literal(target)?;
         let value = row.slots[counter.index()];
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, owner, fields, effect: Some(Effect::Alias(counter)) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(counter)) })
     }
 
-    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
+    fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot, child: Option<Store>) -> Option<Site> {
         if !stage.closed() || stage.escaped() { return None }
         let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
+        let site = Store::reached_site(stage, base, child)?;
         stage.plain_indexed_literal(site)?;
         let Effect::Element { base, write: Some(_), .. } = store.effect? else { return None };
         (views::single(stage, base)? == site).then_some(site)
@@ -44,14 +52,14 @@ impl Forward {
     /// An identity fill supplies the observed index itself. Reuse the
     /// scalar retirement path, including its check for other observers.
     pub(in crate::staged) fn filled(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>) -> Option<Self> {
-        let site = Self::private_cell(stage, row, store)?;
+        write: usize, store: &Snapshot, covered: std::ops::RangeInclusive<i64>, child: Option<Store>, reads: Vec<CopyEffect>) -> Option<Self> {
+        let site = Self::private_cell(stage, row, store, child)?;
         let key = read.operand_c().register_index()?;
         let value = row.slots[key.index()];
         let range = value.ty.int_range().filter(crate::typed_ir::IntRange::fits_int32)?;
         if !covered.contains(&range.min) || !covered.contains(&range.max) { return None }
         let effect = super::fresh::exact_int(value).map_or(Effect::Alias(key), Effect::Constant);
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, owner: None, fields: None, effect: Some(effect) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(effect) })
     }
 
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
@@ -130,7 +138,7 @@ impl Forward {
                 code[write + 1..pc].iter().all(|i| !i.written_registers().any(|r| r == src))
                     .then_some(Effect::Alias(src))
             };
-            return Some(Self::Indexed { site, write, dst: read.register_a(), value, owner: None, fields: None, effect })
+            return Some(Self::Indexed { site, write, dst: read.register_a(), value, reads: Vec::new(), effect })
         }
         None
     }
@@ -157,14 +165,20 @@ pub(in crate::staged) struct Store {
 }
 
 impl Store {
-    /// A fresh owner initialized immediately after the fill can supply
-    /// its child on every visit if the caller proves the path stable.
+    /// A reaching field definition selects one member of the global
+    /// join. Without a local proof the join itself must be a singleton.
+    pub(in crate::staged) fn reached_site(stage: &Abstract, base: Slot, child: Option<Self>) -> Option<Site> {
+        let Some(store) = child else { return views::single(stage, base) };
+        let site = views::single(stage, store.value)?;
+        stage.sites(base.value).contains(&site).then_some(site)
+    }
+
+    /// Prove the initialization independently of which alias is read.
+    /// A later lookup must still match this receiver and key.
     pub(in crate::staged) fn child(stage: &Abstract, pc: usize, init: WideInstruction,
-        row: &Snapshot, read: WideInstruction, lookup: &Snapshot) -> Option<Self> {
-        if init.op() != Op::SetField || read.op() != Op::GetField { return None }
-        let store = Self::prove(stage, pc, init, row)?;
-        store.matches(stage, read, lookup)?;
-        Some(store)
+        row: &Snapshot) -> Option<Self> {
+        if init.op() != Op::SetField { return None }
+        Self::prove(stage, pc, init, row)
     }
 
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
@@ -285,7 +299,7 @@ impl Store {
         None
     }
 
-    pub(super) fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
+    pub(in crate::staged) fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         if let Cell::Indexed(index) = self.cell {
             if ins.op() != Op::GetIndex { return None }
             let (site, None) = Self::element(stage, row, index)? else { return None };

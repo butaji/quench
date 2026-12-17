@@ -7,7 +7,7 @@ use super::super::module::Unit;
 use super::super::refusal::{Missing, Refused};
 use super::{catch, proven, source_of};
 use quench_compiled::compiled::base_region::repr::fixpoint::{RepFacts, fixpoint, fixpoint_from, raise};
-use quench_layers::engine::closed::Rep;
+use crate::engine::closed::Rep;
 use quench_runtime::bytecode::{Op, Operand, Register, WideInstruction, instruction_successors};
 use quench_runtime::staged::demand::Wraps;
 use quench_runtime::staged::proofs::HeldClass;

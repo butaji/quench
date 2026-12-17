@@ -194,6 +194,30 @@ fn copy_source_can_be_read_through_a_private_owner() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_source_and_bound_share_a_private_owner() {
+    check_scalar_images(
+        "copy-owner-bound",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_owner_bound.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_owner_bound.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn copy_replacement_is_observed_through_the_same_owner() {
+    check_scalar_images(
+        "copy-publish",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_publish.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_publish.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_publish.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
@@ -325,6 +349,64 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "changed-copy.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.lua")
+                .replace("v.storage = b;", "b[n] = 91; v.storage = b;"),
+            ["91", "91"],
+            false,
+        ),
+        (
+            "second-publication.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.lua")
+                .replace("v.storage = b;", "v.storage = b; v.storage = {};"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "alias-after-publication.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_publish.js")
+                .replace("v.storage = b;", "v.storage = b; b[n] = 17;"),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "direct-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "unused-owner.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("v.storage.n", "n"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "independent-child.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("v.storage[i]", "a[i]")
+                .replace("storage=a", "storage={n=1}"),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-owner-bound.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.lua")
+                .replace("local b =", "v.storage.n = n - 1; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "independent-owner-bound.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_owner_bound.js")
+                .replace("{n: n}", "{n: 8 - n}"),
+            ["3", "undefined"],
+            false,
+        ),
         (
             "changed-owner.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_nested.lua")

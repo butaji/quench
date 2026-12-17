@@ -11,8 +11,8 @@
 use super::super::module::{Edge, data_address};
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::AllocatedRecord;
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use crate::engine::closed::AllocatedRecord;
+use crate::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::staged::lifetime::{self, Alloc, Heap, Lifetime, Placed, Region, Static};
 use quench_runtime::staged::proofs::Site;
 

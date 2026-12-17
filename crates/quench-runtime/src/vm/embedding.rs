@@ -103,6 +103,12 @@ impl Vm {
         if let Some(shape) = self.shape.embedding_record.get(&key) {
             return *shape;
         }
+        let shape = self.declared_record_shape(names.iter().copied());
+        self.shape.embedding_record.insert(key, shape);
+        shape
+    }
+
+    pub(super) fn declared_record_shape(&mut self, names: impl Iterator<Item = &'static str>) -> ShapeId {
         let mut shape = Self::empty_object(self.proto.object).shape();
         for name in names {
             debug_assert!(super::object_static::array_index(name).is_none());
@@ -113,7 +119,6 @@ impl Vm {
                 super::DEFAULT_DATA_ATTRIBUTES,
             );
         }
-        self.shape.embedding_record.insert(key, shape);
         shape
     }
 

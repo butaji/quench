@@ -237,12 +237,13 @@ impl Readers {
 
 type Point = (usize, usize);
 
-/// Bounded witness for a single read or a guard followed by a read.
-/// Overflow and implicit observers retain the subscription permanently.
+/// Keep the common single and paired reads inline. Further explicit
+/// reads must still be individually removable. Implicit uses stay live.
 enum Uses {
     None,
     One(Point),
     Pair(Point, Point),
+    Many(Box<std::collections::HashSet<Point>>),
     Shared,
 }
 
@@ -252,13 +253,19 @@ impl Uses {
         match *self {
             Self::None => *self = Self::One(at),
             Self::One(a) if a != at => *self = Self::Pair(a, at),
-            Self::Pair(a, b) if a != at && b != at => *self = Self::Shared,
+            Self::Pair(a, b) if a != at && b != at =>
+                *self = Self::Many(Box::new([a, b, at].into_iter().collect())),
+            Self::Many(ref mut points) => { points.insert(at); }
             _ => {}
         }
     }
 
     fn retire(&mut self, at: Point) -> bool {
         match *self {
+            Self::Many(ref mut points) => {
+                points.remove(&at);
+                return points.is_empty()
+            }
             Self::One(a) => return a == at,
             Self::Pair(a, b) if a == at => *self = Self::One(b),
             Self::Pair(a, b) if b == at => *self = Self::One(a),

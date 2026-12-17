@@ -155,6 +155,7 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     if let Some(result) = quench_lua::run_if_script(&arguments) {
         return result;
     }
+    #[cfg(feature = "native-execution")]
     if arguments
         .first()
         .is_some_and(|argument| argument == "compile" || argument == "--build-aot")

@@ -8,11 +8,11 @@ use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use super::statics::{Data, RootedData};
 use super::temperature;
 use quench_emit::call_signature::typed_signature;
-use quench_layers::engine::closed::{Global, Storage};
-use quench_layers::engine::closed_code as code;
-use quench_layers::engine::closed_code::{Builder, FunctionBuilderContext};
-use quench_layers::engine::closed_code::ir::{self, types};
-use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module};
+use crate::engine::closed::{Global, Storage};
+use crate::engine::closed_code as code;
+use crate::engine::closed_code::{Builder, FunctionBuilderContext};
+use crate::engine::closed_code::ir::{self, types};
+use crate::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module};
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_facts::host_edges::Wire;
@@ -41,9 +41,9 @@ fn wire_type(wire: Wire) -> ir::Type {
 
 /// The address of the image's data symbol.
 pub(super) fn data_address(builder: &mut Builder<'_>, data: u32) -> ir::Value {
-    use quench_layers::engine::NATIVE_DATA_NAMESPACE;
+    use crate::engine::NATIVE_DATA_NAMESPACE;
     let symbol = builder.user_symbol(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, data), true);
-    quench_layers::engine::closed_code::data_address(builder, types::I64, symbol)
+    crate::engine::closed_code::data_address(builder, types::I64, symbol)
 }
 
 /// The symbol of `name` in file `file`: the first file keeps the single-file image's names, and each other file's is
@@ -108,7 +108,7 @@ impl Image {
         arguments: &[ir::Value],
     ) -> Vec<ir::Value> {
         let reference = import(builder, edge as u32, self.edge_abi(edge));
-        quench_layers::engine::closed_code::call(builder, reference, arguments)
+        crate::engine::closed_code::call(builder, reference, arguments)
     }
 
     /// `call_edge`, under the handler `handler` where the row lies in a try and the edge may throw (`Edge::throws`): the
@@ -124,7 +124,7 @@ impl Image {
             return self.call_edge(builder, edge, arguments);
         };
         let reference = import(builder, edge as u32, self.edge_abi(edge));
-        quench_layers::engine::closed_code::call_protected(builder, reference, arguments, handler)
+        crate::engine::closed_code::call_protected(builder, reference, arguments, handler)
     }
 
     /// The ABI signature of `edge`, from its declared wires.

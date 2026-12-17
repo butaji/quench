@@ -126,6 +126,7 @@ fn stored_reads(
     index: usize, readers: &mut Readers,
 ) {
     let mut reaching = super::Reaching::new(0);
+    let mut owners = Vec::new();
     for (pc, &ins) in source.code.iter().enumerate() {
         if body.leaders.contains(pc) {
             reaching.enter(pc, || super::prepared::linear(program, source, body, pc));
@@ -139,45 +140,64 @@ fn stored_reads(
         let pair = (program, source);
         let at = (index, pc);
         if let Some(proof) = stored.or_else(|| source.filled_element(stage, program, context, &body.before, pc)) {
-            proof.replace(stage, readers, pair, body, at);
+            proof.replace(stage, readers, pair, body, at, &mut owners);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);
+        }
+    }
+    // A later replacement may have additional readers of the same key.
+    // Decide on both writes only once all reads in this body are known.
+    for store in owners {
+        if readers.observers(store.site, store.dependency()).next().is_none() {
+            body.before[store.pc].as_mut().unwrap().effect = Some(Effect::Virtual);
         }
     }
 }
 
 impl super::reaching::Forward {
     fn replace(self, stage: &Abstract, readers: &mut Readers, pair: (&ResidualProgram, &Body<'_>),
-        body: &mut Solved, at: (usize, usize)) -> Option<()> {
+        body: &mut Solved, at: (usize, usize), owners: &mut Vec<super::Store>) -> Option<()> {
         let (program, source) = pair;
         let (store, path) = match self {
             Self::Stored { store, path, .. } => (store, path),
-            Self::Indexed { site, write, value, effect, owner, fields, .. } => {
+            Self::Indexed { site, write, value, effect, reads, .. } => {
                 use crate::staged::abstract_objects::ELEMENTS;
                 let effect = effect?;
-                if let Some(store) = owner {
-                    let pc = at.1.checked_sub(1)?;
-                    let temp = source.code[pc].defined_register()?;
-                    if !source.dead_at(program, body.source, at.1 + 1, temp) { return None }
-                    readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
-                    body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
-                    if readers.observers(store.site, store.dependency()).next().is_none() {
-                        body.before[store.pc].as_mut()?.effect = Some(Effect::Virtual);
+                use super::CopyEffect;
+                // Validate every intermediate before retiring any lookup.
+                for read in &reads {
+                    if let CopyEffect::Child { pc, .. } = *read {
+                        let temp = source.code[pc].defined_register()?;
+                        if !source.dead_at(program, body.source, pc + READ_PAIR, temp) { return None }
                     }
                 }
                 let row = body.before[at.1].as_mut()?;
                 if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
-                row.effect = Some(effect);
-                if let Some((reg, span)) = fields {
-                    for pc in span {
-                        if source.code[pc].op() != Op::GetField { continue }
-                        let field = body.before[pc].as_mut()?;
-                        let Effect::Field { atom, .. } = field.effect? else { continue };
-                        readers.retire_lookup(stage, site, atom, (at.0, pc));
-                        field.effect = Some(Effect::Alias(reg));
+                // The joined read subscribed to all candidates even
+                // when the reaching store proves a particular receiver.
+                if let Some(Effect::Element { base, .. }) = row.effect {
+                    for &candidate in stage.sites(base.value) {
+                        readers.retire_read(candidate, ELEMENTS, at);
                     }
                 }
-                readers.retire_read(site, ELEMENTS, at);
+                row.effect = Some(effect);
+                for read in reads {
+                    match read {
+                        CopyEffect::Child { pc, store } => {
+                            readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
+                            body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+                        }
+                        CopyEffect::Owner(store) => owners.push(store),
+                        CopyEffect::Bound { pc, input, atom } => {
+                            if let Some(Effect::Field { base, .. }) = body.before[pc].as_ref()?.effect {
+                                for &candidate in stage.sites(base.value) {
+                                    readers.retire_lookup(stage, candidate, atom, (at.0, pc));
+                                }
+                            }
+                            body.before[pc].as_mut()?.effect = Some(Effect::Alias(input));
+                        }
+                    }
+                }
                 if readers.observers(site, ELEMENTS).next().is_none() {
                     body.before[write].as_mut()?.effect = Some(Effect::Virtual);
                 }
