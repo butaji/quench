@@ -295,3 +295,16 @@ fn saturated_heap_effects_still_release_fresh_arguments() {
     assert_eq!(open_regions(source), 0);
     assert_eq!(open_regions(&source.replace("call(next)", "call()")), 1);
 }
+
+#[test]
+fn sealed_literal_writes_require_an_address_during_construction() {
+    use quench_runtime::staged::storage_facts::StorageFacts;
+
+    let (program, stage, solved) = solve_program(FIELDS_ONLY, None);
+    let set = ProgramSet::single(&program, DecodeContext::of(&program));
+    let layout = StorageFacts::of(&set, &stage, &solved).unwrap();
+    let owner = named(&program, "run") as u32;
+    let sealed = plans(Some(&set), &stage, &solved, &layout);
+    let records: Vec<_> = sealed.iter().filter(|p| owner_of(p) == Some(owner)).collect();
+    assert!(matches!(records.as_slice(), [Placed::Region(_)]), "{records:?}");
+}

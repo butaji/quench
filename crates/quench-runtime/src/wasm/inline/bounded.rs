@@ -141,8 +141,20 @@ impl Counter {
         // A back edge can discard extra operands. Repeating the body without
         // that edge is sound only if it leaves the operand stack unchanged.
         let mut depth = 0usize;
+        let mut guards = 0usize;
         for op in body {
             let (take, give) = match op {
+                // Both arms must begin and end with an empty stack.
+                // No branch can skip the latch or change the counter.
+                If { blockty: BlockType::Empty } if depth == 1 => {
+                    guards += 1;
+                    (1, 0)
+                }
+                Else if guards > 0 && depth == 0 => (0, 0),
+                End if guards > 0 && depth == 0 => {
+                    guards -= 1;
+                    (0, 0)
+                }
                 LocalGet { .. } | I32Const { .. } => (0, 1),
                 LocalSet { local_index } if *local_index != self.local => (1, 0),
                 LocalTee { local_index } if *local_index != self.local => (1, 1),
@@ -151,15 +163,15 @@ impl Counter {
             };
             depth = depth.checked_sub(take)? + give;
         }
-        if depth != 0 {
+        if depth != 0 || guards != 0 {
             return None;
         }
         // Preserve the final counter for later readers. Evaluate with the
         // interpreter's own wrapping, signedness and trap rules. Never expand
-        // beyond the bounded window, even for a finite loop.
+        // beyond the same operator budget as an inlined leaf.
         let rows = &ops[5..ops.len() - 2];
         let mut value = self.start;
-        for times in 0..=WINDOW / rows.len() {
+        for times in 0..=super::INTERPRETED_LEAF_OPERATORS / rows.len() {
             if guard.evaluate(value, *bound).ok()? != 0 {
                 return Some(Repeat { rows, times });
             }

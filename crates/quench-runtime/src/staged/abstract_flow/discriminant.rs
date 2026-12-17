@@ -136,11 +136,13 @@ impl Flow<'_> {
         let range = refined.int_range()?;
         if !prior.is_int32() || !refined.is_subtype(prior) { return None }
         if rows.len() >= 3
-            && let Some(PresentField { root, fact: Checked::Object(_) }) = out.present
             && let pc = rows.end - 3
             && let Some(effect) = self.before[pc].as_ref().and_then(|row| row.effect)
-            && let Some((path, via, base)) = self.data_read(pc, effect)
-            && path == root && via == field.receiver && out.slot(root.receiver) == base
+            && let Some((root, via, base)) = self.data_read(pc, effect)
+            && via == field.receiver && out.slot(root.receiver) == base
+            // The guarded leaf's receiver is already a proven local object.
+            // Rebind it only through a stable, adjacent data read.
+            && self.plain_read(base, root.atom)
         {
             let child = BoundRead { atom: field.atom, range, via: Some(via) };
             return Some(PresentField { root, fact: Checked::Object(Some(child)) });
@@ -174,7 +176,7 @@ impl Flow<'_> {
             }
         }
         match ins.op() {
-            Op::LoadCapture if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
+            Op::LoadCapture | Op::LoadEnvLocal if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
                 return Some(proof),
             Op::JumpBinaryFalse => {
                 let Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
@@ -186,6 +188,9 @@ impl Flow<'_> {
             _ => {}
         }
         let (field, dst, base) = self.data_read(pc, frame.effect?)?;
+        if self.stage.borrow_mut().silent_host_read(base, field.atom) {
+            return Some(proof);
+        }
         if !self.plain_read(base, field.atom) { return None }
         let checked = match &mut proof.fact {
             Checked::Object(child) if field == proof.root => {
