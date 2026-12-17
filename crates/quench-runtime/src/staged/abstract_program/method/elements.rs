@@ -611,6 +611,15 @@ pub(super) enum PrefixProof {
 pub(super) struct ChildBound {
     atom: Atom,
     min: i64,
+    change: Option<GuardedChange>,
+}
+
+/// If the child stays, its bound covers the tested field. If replaced,
+/// the builder changes that very same bound by at least this delta.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GuardedChange {
+    tested: Atom,
+    delta: i64,
 }
 
 /// Every execution reaching publication has copied at least this interval.
@@ -650,7 +659,7 @@ impl Sweep {
         if test.jump_target() as usize != self.publish + 1 || branch < 3
             || self.publish + 3 != code.len() || branch >= self.entry { return None }
         let receiver = Register::from_raw(0);
-        let (_, dst) = Store::receiver_read(stage, code[branch-3], rows[branch-3].as_ref()?, receiver, parent)?;
+        let (tested, dst) = Store::receiver_read(stage, code[branch-3], rows[branch-3].as_ref()?, receiver, parent)?;
         if dst != cursor || code[branch-2..branch].iter().any(|i| i.register_a() == cursor)
             || bound != code[branch-1].register_a() { return None }
         let owner = super::FieldBase::register(receiver);
@@ -669,7 +678,18 @@ impl Sweep {
         { return None }
         let kept = rows[branch].as_ref()?.slots[cursor.index()].ty.int_range()?;
         let installed = rows[make].as_ref()?.slots[input.index()].ty.int_range()?;
-        Some(ChildBound { atom: child.key, min: kept.min.min(installed.min) })
+        let change = (|| {
+            // The same nested field must feed the arithmetic directly.
+            // The selected arm above excludes intervening stores and calls.
+            let op = make.checked_sub(1)?;
+            if op < branch + 3
+                || super::guard::ChildPath::read(program, &code[op-2..op], owner)? != child { return None }
+            let arithmetic = crate::staged::abstract_flow::IntegerArithmetic::read(
+                code[op], rows[op].as_ref()?, path.context)?;
+            let delta = arithmetic.minimum_change(code[op-1].register_a(), input)?;
+            Some(GuardedChange { tested, delta })
+        })();
+        Some(ChildBound { atom: child.key, min: kept.min.min(installed.min), change })
     }
 
 
@@ -1027,6 +1047,8 @@ struct Append {
 enum AppendKey {
     Initial,
     Literal(i32),
+    // The final guard needs a lower bound on the preceding child.
+    Checked { index: i32, atom: Atom, minimum: i64 },
 }
 
 impl Append {
@@ -1053,15 +1075,24 @@ impl Append {
         let prior = code[make+1..pc].iter().enumerate().rev().filter(|(_, op)| op.op() == Op::Call);
         let mut skip = match query {
             AppendKey::Initial => prior.clone().count(),
-            AppendKey::Literal(index) => {
+            AppendKey::Literal(index) | AppendKey::Checked { index, .. } => {
                 let offset = usize::try_from(index.checked_sub(initial(stage)?)?).ok()?;
                 prior.clone().count().checked_sub(offset)?
             }
         };
+        let final_pc = pc;
+        if matches!(query, AppendKey::Checked { .. }) && prior.clone().next().is_none() { return None }
         for (previous, _) in prior {
             let prior = calls.append_at(stage, context, code, rows, pc, receiver, parent)?;
             if prior.pc != make + 1 + previous || prior.field != field || prior.key != expected
                 || prior.prefix == PrefixProof::Unknown { return None }
+            // The offset check and unit progression prove that the tested
+            // cursor covers index. Discharge the replacement arm against
+            // the immediately preceding invocation, never an older child.
+            if pc == final_pc && let AppendKey::Checked { atom, minimum, .. } = query {
+                let PrefixProof::Copied(_, Some(bound)) = prior.prefix else { return None };
+                if bound.atom != atom || bound.min < minimum { return None }
+            }
             // Only stores after the selected write must preserve its payload.
             // Earlier stores still have to establish its incoming cursor.
             if skip != 0 {
@@ -1074,7 +1105,7 @@ impl Append {
                         }
                         let wanted = match query {
                             AppendKey::Initial => initial(stage)?,
-                            AppendKey::Literal(key) => key,
+                            AppendKey::Literal(key) | AppendKey::Checked { index: key, .. } => key,
                         };
                         if !covered.contains(IntRange::singleton(wanted)) { return None }
                     }
@@ -1173,11 +1204,21 @@ impl super::Calls {
         }
         let mut write = self.append_at(stage, context, code, rows, before.len(), receiver, site)?;
         if write.field != atom { return None }
-        if let Some(limit) = limit {
+        let obligation = if let Some(limit) = limit {
             let PrefixProof::Copied(_, Some(bound)) = write.prefix else { return None };
-            if bound.atom != limit || i64::from(key) > bound.min { return None }
+            if bound.atom != limit { return None }
+            if i64::from(key) > bound.min {
+                let change = bound.change?;
+                if change.tested != write.key { return None }
+                Some(AppendKey::Checked { index: key, atom: limit,
+                    minimum: i64::from(key).checked_sub(change.delta)? })
+            } else { None }
+        } else { None };
+        if let Some(query) = obligation {
+            write.reaching(self, stage, context, code, rows, receiver, query)?;
+        } else {
+            write.select(self, stage, context, code, rows, receiver, key)?;
         }
-        write.select(self, stage, context, code, rows, receiver, key)?;
         let (slot, effect @ Effect::Alias(_)) = write.payload(stage, context, code, rows)? else { return None };
         Some((slot, effect))
     }

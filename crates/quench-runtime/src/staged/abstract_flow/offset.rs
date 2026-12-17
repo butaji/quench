@@ -54,6 +54,23 @@ impl IntegerArithmetic {
         Some([op.left, op.right])
     }
 
+    /// Minimum signed change relative to one input. Check the original
+    /// arithmetic before using x*k - x = x*(k-1) to retain correlation.
+    pub(in crate::staged) fn minimum_change(self, base: Register, dst: Register) -> Option<i64> {
+        let op = self.op;
+        if op.destination != dst { return None }
+        if op.operation != crate::vm::operations::NumberArithmetic::Multiply {
+            return self.offset(base).map(|delta| delta.min)
+        }
+        op.operation.apply(&mut Intervals, self.left, self.right)?;
+        let (x, k) = if op.left.register_index() == Some(base) {
+            (self.left, self.right)
+        } else if op.right.register_index() == Some(base) {
+            (self.right, self.left)
+        } else { return None };
+        Some(x.multiply(k.subtract(IntRange::singleton(1))?)?.min)
+    }
+
     /// Translate both operands by -x only after excluding overflow in
     /// the original operation. The translated offset must fit too.
     fn offset(self, base: Register) -> Option<IntRange> {
