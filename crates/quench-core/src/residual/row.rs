@@ -3,10 +3,11 @@
 //! operation on the words' tags; a word the inline path does not cover calls the row itself, so
 //! the result is the row's on every input.
 
-use crate::heap::{FALSE_SYM, TRUE_SYM};
-use crate::kernel::WordFn;
+use crate::heap::{FALSE_SYM, Heap, TRUE_SYM};
+use crate::kernel::{Fault, WordFn};
 use crate::residual::exec::{Args, Flow, Node, Operand, State, push_args};
 use crate::repr::word::{Boxed, Shape};
+use crate::rows;
 
 /// A binary row's operand count.
 const BINARY: usize = 2;
@@ -99,6 +100,62 @@ fn binary_node(op: Binary, word: WordFn, a: Operand, b: Operand) -> Node {
     })
 }
 
+/// Operand counts of the heap rows that get a node of their own.
+const UNARY: usize = 1;
+const TERNARY: usize = 3;
+
+/// A unary row's node: its operand is read in place, then the row's own body (`f`, the row
+/// instantiated for words, so it is called directly and may inline) runs on it.
+fn unary<F>(f: F, args: Vec<Operand>) -> Result<Node, Vec<Operand>>
+where
+    F: Fn(&mut Heap, &[Boxed]) -> Result<Boxed, Fault<Boxed>> + 'static,
+{
+    let [a] = <[Operand; UNARY]>::try_from(args)?;
+    Ok(Box::new(move |prog, st, base| {
+        let x = a.get(prog, st, base)?;
+        f(&mut st.heap, &[x]).map_err(Flow::Fault)
+    }))
+}
+
+/// A binary heap row's node (see [`unary`]).
+fn binary_direct<F>(f: F, args: Vec<Operand>) -> Result<Node, Vec<Operand>>
+where
+    F: Fn(&mut Heap, &[Boxed]) -> Result<Boxed, Fault<Boxed>> + 'static,
+{
+    let [a, b] = <[Operand; BINARY]>::try_from(args)?;
+    Ok(Box::new(move |prog, st, base| {
+        let (x, y) = (a.get(prog, st, base)?, b.get(prog, st, base)?);
+        f(&mut st.heap, &[x, y]).map_err(Flow::Fault)
+    }))
+}
+
+/// A ternary heap row's node (see [`unary`]).
+fn ternary<F>(f: F, args: Vec<Operand>) -> Result<Node, Vec<Operand>>
+where
+    F: Fn(&mut Heap, &[Boxed]) -> Result<Boxed, Fault<Boxed>> + 'static,
+{
+    let [a, b, c] = <[Operand; TERNARY]>::try_from(args)?;
+    Ok(Box::new(move |prog, st, base| {
+        let (x, y, z) = (a.get(prog, st, base)?, b.get(prog, st, base)?, c.get(prog, st, base)?);
+        f(&mut st.heap, &[x, y, z]).map_err(Flow::Fault)
+    }))
+}
+
+/// The dedicated node of a hot heap row, or the arguments back when `name` is not one or the
+/// arity differs. Each node calls the row's own generic body at `Heap`, the same function the
+/// kernel table's word entry is, so the meaning stays in `rows`.
+fn heap_row(name: &str, args: Vec<Operand>) -> Result<Node, Vec<Operand>> {
+    match name {
+        "list?" => unary(rows::is_list::<Heap>, args),
+        "int?" => unary(rows::is_int::<Heap>, args),
+        "len" => unary(rows::len::<Heap>, args),
+        "item" => binary_direct(rows::item::<Heap>, args),
+        "load" => binary_direct(rows::load::<Heap>, args),
+        "store!" => ternary(rows::store_cell::<Heap>, args),
+        _ => Err(args),
+    }
+}
+
 /// A row call. When a later argument may call (`rooted`), each earlier value is pushed on the
 /// stack, so it is a root while the rest are computed. Otherwise the values stay in Rust: one to
 /// `INLINE_ARGS` arguments are read straight into an array.
@@ -106,6 +163,10 @@ pub fn row_node(name: &str, word: WordFn, args: Vec<Operand>, rooted: bool) -> N
     if rooted {
         return rooted_row(word, args);
     }
+    let args = match heap_row(name, args) {
+        Ok(node) => return node,
+        Err(args) => args,
+    };
     match (binary_of(name), <[Operand; BINARY]>::try_from(args)) {
         (Some(op), Ok([a, b])) => binary_node(op, word, a, b),
         (_, Ok(pair)) => plain_row(word, pair.into()),
