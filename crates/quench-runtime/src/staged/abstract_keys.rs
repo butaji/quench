@@ -99,7 +99,9 @@ impl Abstract {
 
     /// JS presence is independent of the stored value (even undefined).
     /// A possible write rules out a miss without proving a hit.
-    pub(super) fn membership(&mut self, base: Slot, key: Slot, stored: &[Stored]) -> Option<bool> {
+    pub(super) fn membership(
+        &mut self, base: Slot, key: Slot, stored: &[Stored], pc: u32,
+    ) -> Option<bool> {
         use crate::vm::native_rows::{Holder, object_prototype_has};
         if !self.closed() || self.typed_keys() {
             return None;
@@ -117,8 +119,15 @@ impl Abstract {
             return Some(true);
         }
         let name = self.objects.names.get(atom.index())?;
-        (!self.objects.cells.contains_key(&(site, atom)) && !object_prototype_has(name))
-            .then_some(false)
+        if object_prototype_has(name) {
+            return None;
+        }
+        // The heap joins writes across the whole solve. A unique later
+        // write cannot reach this point in a single-entry prefix.
+        let absent = !self.objects.cells.contains_key(&(site, atom))
+            || (self.initially_empty_record(site)
+                && self.precedes_write(Location::Field(site, atom), pc));
+        absent.then_some(false)
     }
 
     #[cold]

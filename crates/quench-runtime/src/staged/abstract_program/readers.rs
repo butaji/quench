@@ -80,7 +80,12 @@ impl Abstract {
     /// A second writer invalidates the order proof even when it stores
     /// the same value. Initialization and implicit writes have no point.
     pub(in crate::staged) fn observe_writer(&mut self, site: Site, atom: Atom) {
-        if self.bare.is_none() || !self.typed_table(site) {
+        let track = if self.typed_keys() {
+            self.bare.is_some() && self.typed_table(site)
+        } else {
+            self.closed() && self.initially_empty_record(site)
+        };
+        if !track {
             return;
         }
         self.record_writer(Location::Field(site, atom), self.readers.field_write);
@@ -118,7 +123,11 @@ impl Abstract {
         let Some(site) = super::views::single(self, base) else {
             return false;
         };
-        if self.aliases_elements(atom) || !self.precedes_write(Location::Field(site, atom), pc) {
+        // A missing own cell implies nil only for the bare typed table.
+        // JS membership checks the prototype separately.
+        if !self.typed_keys() || self.aliases_elements(atom)
+            || !self.precedes_write(Location::Field(site, atom), pc)
+        {
             return false;
         }
         self.watch_field(site, atom);

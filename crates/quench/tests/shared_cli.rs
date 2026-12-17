@@ -511,6 +511,63 @@ fn membership_tracks_presence_independently_of_value() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn membership_order_requires_a_single_entry_and_no_earlier_write() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("membership-order");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "earlier-alias.js",
+                "const o={}, a=o; if(process.argv[2]) a.x=1;
+                 const n='x' in o ? 24 : 26; o.x=1; console.log(n);"
+                    .to_owned(),
+                ["26", "24"],
+                false,
+            ),
+            (
+                "second-call.js",
+                "const o={}; function f(v){if(!('x' in o))o.x=v; return o.x;}
+                 f(24); console.log(f(26));"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "backedge.js",
+                "const o={}; let n=0;
+                 for(let i=0;i<2;i++){if('x' in o)n++; o.x=1;} console.log(n);"
+                    .to_owned(),
+                ["1", "1"],
+                false,
+            ),
+            (
+                "builtin.js",
+                "const o={}; const n='toString' in o ? 24 : 26;
+                 o.toString=1; console.log(n);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn single_entry_read_precedes_cache_insert() {
+    check_scalar_images(
+        "cache-insert",
+        include_bytes!("../../../quench-bench/primitives/cd/cache_insert.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/cache_insert.lua"),
+        include_str!("../../../quench-bench/primitives/cd/cache_insert.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn private_record_membership_distinguishes_hit_and_miss() {
     check_scalar_images(
         "cache-membership",

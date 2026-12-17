@@ -286,7 +286,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         let boolean = Type::language(ValueType::Boolean);
         let answer = if binary.operator == op::In {
             self.operand_slot(binary.left).zip(self.operand_slot(binary.right)).and_then(
-                |(key, base)| stage.reading(self.at.1, |s| s.membership(base, key, &self.stored)),
+                |(key, base)| stage.reading(self.at.1, |s| s.membership(base, key, &self.stored, self.at.1)),
             )
         } else {
             self.text_decision(stage, binary)
