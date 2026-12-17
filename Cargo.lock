@@ -2123,6 +2123,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "quench-harness",
+ "quench-symbols",
  "quench-tier-corpus",
  "serde",
  "serde_json",

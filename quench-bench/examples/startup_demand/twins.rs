@@ -1,6 +1,6 @@
 //! Intersection of executed addresses. Sharing a page need not mean
 //! sharing a single instruction, so group the bytes before the pages.
-use super::{BTreeMap, Bytes, Integrity, Segment};
+use super::{Bytes, Integrity, Segment};
 use std::io::BufReader;
 
 fn instructions(path: &str, main: usize, text: &Segment) -> Bytes {
@@ -39,13 +39,7 @@ fn partition(guests: [&[u64]; 3]) -> [usize; 8] {
     counts
 }
 
-pub(super) fn report(
-    segments: &[Segment],
-    markers: &BTreeMap<usize, &str>,
-    page: usize,
-    paths: &[String; 3],
-) {
-    let main = *markers.iter().find(|(_, name)| **name == "cli").unwrap().0;
+pub(super) fn report(segments: &[Segment], main: usize, page: usize, paths: &[String; 3]) {
     let mut executable = segments.iter().filter(|s| s.flags.contains('E'));
     let text = executable.next().expect("missing executable segment");
     assert!(
