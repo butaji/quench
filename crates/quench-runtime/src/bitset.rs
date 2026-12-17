@@ -175,9 +175,22 @@ impl BitSet {
 
     /// Removes and returns the lowest member.
     pub fn pop_first(&mut self) -> Option<usize> {
-        let index = self.iter().next()?;
-        self.remove(index);
-        Some(index)
+        self.pop_from(&mut 0)
+    }
+
+    /// Pop the lowest member starting at the given word, skipping empty
+    /// words once. A worklist rewinds this cursor when it schedules a point.
+    #[inline]
+    pub(crate) fn pop_from(&mut self, cursor: &mut usize) -> Option<usize> {
+        while let Some(word) = self.words.get_mut(*cursor) {
+            if *word != 0 {
+                let index = *cursor * WORD_BITS + word.trailing_zeros() as usize;
+                *word &= *word - 1;
+                return Some(index);
+            }
+            *cursor += 1;
+        }
+        None
     }
 
     /// Raises the bound to `len`; new positions are not members.

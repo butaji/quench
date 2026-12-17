@@ -39,6 +39,7 @@ pub trait Dataflow {
     /// Joins the state `block` sends along its `index`th edge, read right after its `transfer`, into
     /// `into`; true when `into` changed. The default joins `transfer_edge_at`'s copy; an analysis whose
     /// edge state is stored in its own rows joins those rows without the copy.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn join_edge_at(
         &self,
         block: usize,
@@ -68,13 +69,25 @@ pub fn set_joined<S: PartialEq>(into: &mut S, joined: S) -> bool {
 /// seed or output reaches the block. The queue is a bitset, so
 /// a block waits in it at most once.
 pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
-    solve_ordered::<D, false, _>(analysis, D::entry_state, Option::as_mut)
+    solve_sparse::<D, false>(analysis)
 }
 
 /// `solve` of a backward problem: the same driver, its queue visiting blocks from the last to the
 /// first, so a straight-line predecessor follows its successor. Block indices are unchanged.
 pub fn solve_backward<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
-    solve_ordered::<D, true, _>(analysis, D::entry_state, Option::as_mut)
+    solve_sparse::<D, true>(analysis)
+}
+
+fn solve_sparse<D: Dataflow, const BACKWARD: bool>(analysis: &mut D) -> Vec<Option<D::State>> {
+    let count = analysis.blocks();
+    let states: Vec<_> = (0..count).map(|block| analysis.entry_state(block)).collect();
+    let work = BitSet::from_fn(count, |i| states[ordered::<BACKWARD>(count, i)].is_some());
+    solve_ordered::<_, BACKWARD, _>(analysis, states, work.into(), Option::as_mut)
+}
+
+#[inline]
+fn ordered<const BACKWARD: bool>(count: usize, index: usize) -> usize {
+    if BACKWARD { count - 1 - index } else { index }
 }
 
 /// Reverse the queue indices for backward flows. This involution leaves state and edge
@@ -84,13 +97,12 @@ pub fn solve_backward<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
 /// The same projection reads a queued input and updates a destination.
 pub(crate) fn solve_ordered<D: Dataflow, const BACKWARD: bool, S: From<D::State>>(
     analysis: &mut D,
-    seed: impl Fn(&D, usize) -> S,
+    mut states: Vec<S>,
+    work: Pending,
     project: impl Fn(&mut S) -> Option<&mut D::State>,
 ) -> Vec<S> {
-    let count = analysis.blocks();
-    let index_of = |i: usize| if BACKWARD { count - 1 - i } else { i };
-    let mut states: Vec<S> = (0..count).map(|block| seed(analysis, block)).collect();
-    let work = BitSet::from_fn(count, |i| project(&mut states[index_of(i)]).is_some());
+    let count = states.len();
+    let index_of = |i| ordered::<BACKWARD>(count, i);
     propagate(work, |next, work| {
         let block = index_of(next);
         let Some(state) = project(&mut states[block]) else { return };
@@ -115,8 +127,82 @@ pub(crate) fn solve_ordered<D: Dataflow, const BACKWARD: bool, S: From<D::State>
 
 /// Process a changed point once until a transfer schedules it again. Coupled
 /// forward/backward analyses can share this queue with the block solver.
-pub(crate) fn propagate(mut work: BitSet, mut transfer: impl FnMut(usize, &mut BitSet)) {
-    while let Some(point) = work.pop_first() {
+pub(crate) fn propagate(work: impl Into<Pending>, mut transfer: impl FnMut(usize, &mut Pending)) {
+    let mut work = work.into();
+    while let Some(point) = work.pop() {
         transfer(point, &mut work);
     }
+}
+
+/// A dense initial pass is one ordered range. Only a revisit needs a bit.
+/// Sparse seeds start with an empty range and their existing membership set.
+/// Words below the cursor are empty until an earlier point is scheduled.
+pub(crate) struct Pending {
+    first_pass: std::ops::Range<usize>,
+    points: BitSet,
+    cursor: usize,
+}
+
+impl From<BitSet> for Pending {
+    fn from(points: BitSet) -> Self {
+        Self { first_pass: 0..0, points, cursor: 0 }
+    }
+}
+
+impl Pending {
+    pub(crate) fn all(count: usize) -> Self {
+        Self { first_pass: 0..count, points: BitSet::EMPTY, cursor: 0 }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<usize> {
+        self.points.pop_from(&mut self.cursor).or_else(|| self.first_pass.next())
+    }
+
+    #[inline]
+    pub(crate) fn insert(&mut self, point: usize) {
+        // A dense consumer schedules only points inside its original domain.
+        debug_assert!(point < self.first_pass.end || point < self.points.len());
+        self.insert_growing(point);
+    }
+
+    #[inline]
+    pub(crate) fn insert_growing(&mut self, point: usize) {
+        debug_assert!(self.first_pass.is_empty() || point < self.first_pass.end);
+        if !self.first_pass.contains(&point) {
+            self.points.insert_growing(point);
+            self.cursor = self.cursor.min(point / crate::bitset::WORD_BITS);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dense_pass_allocates_only_for_revisits() {
+    let mut next = 0;
+    propagate(Pending::all(1025), |point, queue| {
+        assert_eq!(point, next);
+        next += 1;
+        if next < 1025 {
+            queue.insert(next);
+        }
+        assert_eq!(queue.points.len(), 0);
+    });
+    assert_eq!(next, 1025);
+}
+
+#[cfg(test)]
+#[test]
+fn pending_preserves_order_across_rewinds_and_growth() {
+    let mut visited = Vec::new();
+    propagate(BitSet::from_fn(131, |i| i == 130), |point, queue| {
+        visited.push(point);
+        if visited.len() == 1 {
+            queue.insert_growing(300);
+            queue.insert(129);
+            queue.insert(1);
+            queue.insert(1);
+        }
+    });
+    assert_eq!(visited, [130, 1, 129, 300]);
 }
