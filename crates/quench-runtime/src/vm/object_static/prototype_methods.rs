@@ -230,10 +230,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.install_rows_in_realm(program, prototype, Holder::ObjectPrototype, realm)?;
         let prototype_atom = self.intern_atom("__proto__");
-        let getter = self.native_in(Native::ObjectPrototypeProtoGetter, Value::NULL, realm);
-        let setter = self.native_in(Native::ObjectPrototypeProtoSetter, Value::NULL, realm);
-        self.set_builtin_function_name(getter, "get __proto__")?;
-        self.set_builtin_function_name(setter, "set __proto__")?;
+        let getter = self.named_native_in(Native::ObjectPrototypeProtoGetter, Value::NULL, realm, "get __proto__")?;
+        let setter = self.named_native_in(Native::ObjectPrototypeProtoSetter, Value::NULL, realm, "set __proto__")?;
         self.set_property_with_attributes(
             prototype,
             prototype_atom,

@@ -87,14 +87,12 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let weak_map = self.native_in(Native::WeakMap, Value::NULL, Some(global));
-        self.set_builtin_function_name(weak_map, "WeakMap")?;
+        let weak_map = self.named_native_in(Native::WeakMap, Value::NULL, Some(global), "WeakMap")?;
         let weak_map_prototype = self.new_weak_map_prototype(object_prototype, weak_map)?;
         self.set_frozen_prototype(weak_map, weak_map_prototype)?;
         self.set_builtin_value_named(global, "WeakMap", weak_map)?;
 
-        let weak_set = self.native_in(Native::WeakSet, Value::NULL, Some(global));
-        self.set_builtin_function_name(weak_set, "WeakSet")?;
+        let weak_set = self.named_native_in(Native::WeakSet, Value::NULL, Some(global), "WeakSet")?;
         let weak_set_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_frozen_prototype(weak_set, weak_set_prototype)?;
         self.set_builtin_value_named(weak_set_prototype, "constructor", weak_set)?;
@@ -102,8 +100,7 @@ impl Vm {
         self.install_builtin_to_string_tag(weak_set_prototype, "WeakSet")?;
         self.set_builtin_value_named(global, "WeakSet", weak_set)?;
 
-        let weak_ref = self.native_in(Native::WeakRef, Value::NULL, Some(global));
-        self.set_builtin_function_name(weak_ref, "WeakRef")?;
+        let weak_ref = self.named_native_in(Native::WeakRef, Value::NULL, Some(global), "WeakRef")?;
         let weak_ref_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_ref_prototype(program, weak_ref, weak_ref_prototype)?;
         self.install_builtin_to_string_tag(weak_ref_prototype, "WeakRef")?;
@@ -153,8 +150,7 @@ impl Vm {
         prototype: Value,
         getter: Native,
     ) -> Result<(), JsError> {
-        let size_getter = self.native_value(getter);
-        self.set_builtin_function_name(size_getter, "get size")?;
+        let size_getter = self.named_native_in(getter, Value::NULL, None, "get size")?;
         self.set_named(program, prototype, "size", size_getter)?;
         let size_atom = self.intern_atom("size");
         self.set_property_attributes(

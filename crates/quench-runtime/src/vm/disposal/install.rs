@@ -72,9 +72,8 @@ impl Vm {
     }
 
     fn install_sync_disposed_getter(&mut self, prototype: Value) -> Result<(), JsError> {
-        let disposed = self.native_value(Native::DisposableStackDisposed);
+        let disposed = self.named_native_in(Native::DisposableStackDisposed, Value::NULL, None, "get disposed")?;
         let disposed_atom = self.intern_atom("disposed");
-        self.set_builtin_function_name(disposed, "get disposed")?;
         self.set_builtin_value_named(prototype, "disposed", disposed)?;
         self.set_property_attributes(
             prototype,

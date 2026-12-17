@@ -115,7 +115,7 @@ impl Dataflow for Solver<'_> {
     }
 
     fn edges(&self, block: usize) -> &[usize] {
-        &self.blocks.targets[block]
+        self.blocks.targets(block)
     }
 
     fn entry_state(&self, block: usize) -> Option<Vec<AotSlot>> {
@@ -141,7 +141,7 @@ impl Dataflow for Solver<'_> {
 
     /// An exception edge may leave the block before any of its writes, so it carries no fact.
     fn transfer_edge_at(&self, block: usize, index: usize, out: &Vec<AotSlot>) -> Vec<AotSlot> {
-        match self.blocks.kinds[block][index] {
+        match self.blocks.kind(block, index) {
             ControlEdge::Handler => vec![AotSlot::UNKNOWN; out.len()],
             ControlEdge::Normal => out.clone(),
         }

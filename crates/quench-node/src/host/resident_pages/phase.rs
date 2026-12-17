@@ -31,6 +31,14 @@ pub(super) fn mark(end: PhaseEnd) {
     }
 }
 
+/// Marks the end of the process start: the read-only mappings fault only touched pages from
+/// here on. The link order places the code that runs before it in one fault-around window.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_pages_registered() {
+    std::hint::black_box(());
+}
+
 /// Marks the end of the realm's build. It does nothing: profiling splits there.
 #[unsafe(no_mangle)]
 #[inline(never)]

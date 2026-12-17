@@ -22,7 +22,7 @@ pub(super) fn isolated(body: &Body<'_>, start: usize, end: usize) -> bool {
         if (start..end).contains(&(range.end - 1)) {
             continue;
         }
-        for &to in &blocks.targets[from] {
+        for &to in blocks.targets(from) {
             let target = blocks.ranges[to].start;
             if target > start && target < end {
                 return false;

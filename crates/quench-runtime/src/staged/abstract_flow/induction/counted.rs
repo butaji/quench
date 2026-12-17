@@ -1,8 +1,8 @@
 //! In a unit-stride counted loop with at most one additive write per iteration,
 //! the previous sum lies in seed + completed_iterations * increment_range.
 //! The increment can be a call result. Its interval must cover every visit.
-use super::{AbstractFrame, Blocks, ControlEdge, DecodeContext, IntRange, NumberOperation, Operation, Register, Update, WideInstruction, decoded};
-use crate::bytecode::Operand;
+use super::{AbstractFrame, Blocks, DecodeContext, IntRange, NumberOperation, Operation, Register, Update, WideInstruction, decoded};
+use crate::bytecode::{ControlEdge, Operand};
 use crate::staged::abstract_frame::Slot;
 use crate::staged::counted_loop::{CountedLoop, LoopPhase};
 use crate::vm::operations::CheckedInt32Stage;
@@ -34,7 +34,7 @@ impl Sum {
         let step = CountedLoop::decode(code[body.end - 1])?;
         let LoopPhase::Step { register } = step.phase else { return None };
         let start = step.target as usize;
-        let head = *blocks.targets[latch].iter().find(|&&to| blocks.ranges[to].start == start)?;
+        let head = *blocks.targets(latch).iter().find(|&&to| blocks.ranges[to].start == start)?;
         if head < COUNTED_ROWS || start + COUNTED_ROWS > body.end { return None }
         let prep = CountedLoop::decode(code[start.checked_sub(COUNTED_ROWS)?])?;
         if prep.phase != LoopPhase::Prep || prep.window != step.window || prep.target as usize != body.end {
@@ -71,8 +71,8 @@ impl Sum {
         blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, latch: usize,
     ) -> Option<Self> {
         let body = blocks.ranges[latch].clone();
-        let &[head] = blocks.targets[latch].as_slice() else { return None };
-        if head == 0 || head >= latch || body.len() < BACK_JUMP || body.end < blocks.ranges[head].start + LATCH_ROWS || blocks.targets[head - 1] != [head] {
+        let &[head] = blocks.targets(latch) else { return None };
+        if head == 0 || head >= latch || body.len() < BACK_JUMP || body.end < blocks.ranges[head].start + LATCH_ROWS || blocks.targets(head - 1) != [head] {
             return None;
         }
         let pc = body.end - LATCH_ROWS;
@@ -97,7 +97,7 @@ impl Sum {
 
     #[cold]
     fn single_entry(&self, blocks: &Blocks, code: &[WideInstruction], latch: usize) -> bool {
-        for (from, targets) in blocks.targets.iter().enumerate() {
+        for (from, targets) in blocks.successors().enumerate() {
             for &to in targets {
                 if !(self.head..=latch).contains(&to) { continue }
                 if to == self.head {
@@ -113,7 +113,7 @@ impl Sum {
     #[cold]
     fn unchanged(&self, blocks: &Blocks, code: &[WideInstruction], latch: usize) -> bool {
         let start = blocks.ranges[self.head].start;
-        let normal = blocks.kinds[self.head - 1..=latch].iter().flatten().all(|&k| k == ControlEdge::Normal);
+        let normal = (self.head - 1..=latch).all(|block| blocks.catch_index(block).is_none());
         normal && code[start..self.pc].iter().flat_map(|row| row.written_registers())
             .all(|r| r != self.counter.register && r != self.total)
     }
@@ -122,10 +122,10 @@ impl Sum {
     fn isolated(&self, blocks: &Blocks, code: &[WideInstruction], step: CountedLoop) -> bool {
         let entry = self.head - 1;
         let start = blocks.ranges[self.head].start;
-        if blocks.ranges[entry].len() != 1 || blocks.targets[entry] != [self.head] {
+        if blocks.ranges[entry].len() != 1 || blocks.targets(entry) != [self.head] {
             return false;
         }
-        for (from, targets) in blocks.targets.iter().enumerate() {
+        for (from, targets) in blocks.successors().enumerate() {
             if targets.contains(&entry) && from != entry - 1 {
                 return false;
             }
@@ -826,8 +826,8 @@ impl Visits<'_> {
             limit = Some((reg, limit.is_some_and(|(_, strict)| strict)));
         }
         self.single_entry(entry, if test == entry { body } else { entry + 1 }, exit)?;
-        for (from, targets) in self.blocks.targets.iter().enumerate() {
-            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+        for from in 0..self.blocks.ranges.len() {
+            for (to, kind) in self.blocks.edges(from) {
                 if to == block && (kind != ControlEdge::Normal
                     || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
             }
@@ -882,8 +882,8 @@ impl Visits<'_> {
         let first = self.blocks.block_of[call];
         let head = self.blocks.block_of[header];
         let last = self.blocks.block_of[end - 1];
-        for (from, targets) in self.blocks.targets.iter().enumerate() {
-            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+        for from in 0..self.blocks.ranges.len() {
+            for (to, kind) in self.blocks.edges(from) {
                 if first < to && to <= last && (kind != ControlEdge::Normal
                     || (from + 1 != to && !(from == last && to == head))) {
                     return None;
@@ -988,8 +988,8 @@ impl Visits<'_> {
         // neither the limit nor the receiver may have been rebound.
         let test_block = self.blocks.block_of[exit];
         let read_block = self.blocks.block_of[load];
-        for (from, targets) in self.blocks.targets.iter().enumerate() {
-            for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
+        for from in 0..self.blocks.ranges.len() {
+            for (to, kind) in self.blocks.edges(from) {
                 if guarded && to == read_block && (from != test_block || kind != ControlEdge::Normal)
                     || to == test_block && (kind != ControlEdge::Normal
                         || ![latch, test].contains(&(self.blocks.ranges[from].end - 1)))

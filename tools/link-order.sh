@@ -277,7 +277,7 @@ phase_profile() {
         mkdir -p "$home"
         (cd "${script%/*}" && env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$home" QUENCH_LAYOUT_NODE_MODULES="$QUENCH_LAYOUT_NODE_MODULES" \
             timeout 900 valgrind --tool=callgrind --demangle=no --smc-check=all \
-            --dump-before=quench_realm_built --dump-before=quench_boot_done --dump-before=quench_entry_compiled \
+            --dump-before=quench_pages_registered --dump-before=quench_realm_built --dump-before=quench_boot_done --dump-before=quench_entry_compiled \
             --callgrind-out-file="$phases/profiles/$mode-${script##*/}.out" "$binary" "${flags[@]}" "$script" >/dev/null 2>&1 || true)
     done
 }

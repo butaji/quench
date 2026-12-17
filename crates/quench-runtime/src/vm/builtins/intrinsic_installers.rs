@@ -206,8 +206,7 @@ impl Vm {
         global: Value,
     ) -> Result<Value, JsError> {
         const INTRINSIC_KEY: &str = "\0quench:throw-type-error";
-        let thrower = self.native_in(Native::ThrowTypeError, global, Some(global));
-        self.set_builtin_function_name(thrower, "")?;
+        let thrower = self.named_native_in(Native::ThrowTypeError, global, Some(global), "")?;
         for name in ["length", "name"] {
             let atom = self.intern_atom(name);
             self.set_property_attributes(

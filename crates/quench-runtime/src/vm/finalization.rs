@@ -31,8 +31,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let registry = self.native_value(Native::FinalizationRegistry);
-        self.set_builtin_function_name(registry, "FinalizationRegistry")?;
+        let registry = self.named_native_in(Native::FinalizationRegistry, Value::NULL, None, "FinalizationRegistry")?;
         let prototype = self.object();
         self.proto.finalization_registry = prototype;
         self.link_frozen_constructor(registry, prototype)?;
@@ -50,9 +49,8 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let constructor = self.native_in(Native::FinalizationRegistry, global, Some(global));
+        let constructor = self.named_native_in(Native::FinalizationRegistry, global, Some(global), "FinalizationRegistry")?;
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
-        self.set_builtin_function_name(constructor, "FinalizationRegistry")?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "FinalizationRegistry")?;
         self.install_realm_registry_methods(global, prototype)?;
@@ -73,8 +71,7 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         for (name, native) in REGISTRY_METHODS {
-            let method = self.native_in(native, global, Some(global));
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, global, Some(global), name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         Ok(())

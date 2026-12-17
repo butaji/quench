@@ -86,8 +86,7 @@ impl Vm {
             ("bind", Native::FunctionBind),
             ("toString", Native::FunctionToString),
         ] {
-            let method = self.native_in(native, global, Some(global));
-            self.set_builtin_function_name(method, name)?;
+            let method = self.named_native_in(native, global, Some(global), name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
         self.install_function_has_instance(global, prototype)?;
@@ -101,9 +100,12 @@ impl Vm {
         prototype: Value,
     ) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) {
-            let method =
-                self.native_in(Native::FunctionPrototypeHasInstance, global, Some(global));
-            self.set_builtin_function_name(method, "[Symbol.hasInstance]")?;
+            let method = self.named_native_in(
+                Native::FunctionPrototypeHasInstance,
+                global,
+                Some(global),
+                "[Symbol.hasInstance]",
+            )?;
             self.set_key_with_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
