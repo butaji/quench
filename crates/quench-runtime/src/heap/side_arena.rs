@@ -16,7 +16,9 @@ use quench_edge::{Id, IdFamily};
 use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
 mod backing;
+mod reclaim;
 use backing::Backing;
+use reclaim::free_lists_fit;
 
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
@@ -99,6 +101,12 @@ pub(crate) struct SideArena<T: Relocatable> {
     top: Cell<u32>,
     /// Free lists indexed by run class, grown on the first release in a larger class.
     free: RefCell<Vec<Vec<u32>>>,
+    /// Large or unbucketed free intervals `(start, len)`.
+    free_large: RefCell<Vec<(u32, u32)>>,
+    /// Highest `top` committed since the last page return.
+    high_water: Cell<u32>,
+    /// Elements released since the last page return.
+    released_since_trim: Cell<u32>,
 }
 
 /// Keep the original exact sizes for short runs. Larger ones share the property
@@ -269,9 +277,10 @@ impl<T: Relocatable> SideArena<T> {
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
     pub(crate) fn alloc(&self, len: u32) -> Option<ArenaId<T>> {
         let class = RunClass::of(len);
-        let reused = class
+        let popped = class
             .bucket
             .and_then(|bucket| self.free.borrow_mut().get_mut(bucket).and_then(Vec::pop));
+        let reused = popped.or_else(|| self.alloc_from_large(class.extent));
         if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
@@ -279,6 +288,10 @@ impl<T: Relocatable> SideArena<T> {
         let end = index.checked_add(class.extent)?;
         self.backing.grow(end as usize)?;
         self.top.set(end);
+        let high = self.high_water.get();
+        if end > high {
+            self.high_water.set(end);
+        }
         ArenaId::from_raw(index)
     }
 
@@ -292,10 +305,10 @@ impl<T: Relocatable> SideArena<T> {
     /// Returns a run of `len` elements for reuse.
     pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
         let class = RunClass::of(len);
+        let released = self.released_since_trim.get().saturating_add(class.extent);
+        self.released_since_trim.set(released);
         let Some(bucket) = class.bucket else {
-            if id.index + class.extent == self.top.get() {
-                self.top.set(id.index);
-            }
+            self.release_large(id.index, class.extent);
             return;
         };
         let mut free = self.free.borrow_mut();
@@ -353,6 +366,7 @@ impl<T: Relocatable> SideArena<T> {
     /// The arena's used bytes, which a startup image keeps verbatim, and its free lists.
     pub(crate) fn image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
         const { assert!(!std::mem::needs_drop::<T>()) };
+        self.flush_large_for_image();
         let bytes = self.top.get() as usize * size_of::<T>();
         // SAFETY: the first `top` elements are grown; `T: Relocatable` has no padding-borne address.
         let used = unsafe { std::slice::from_raw_parts(self.base_ptr().cast::<u8>(), bytes) };
@@ -372,31 +386,14 @@ impl<T: Relocatable> SideArena<T> {
         }
         let base = self.backing.grow(count)?;
         pages.map_over(base.cast::<u8>())?;
-        self.top.set(u32::try_from(count).ok()?);
+        let count_u32 = u32::try_from(count).ok()?;
+        self.top.set(count_u32);
         *self.free.get_mut() = free;
+        *self.free_large.get_mut() = Vec::new();
+        *self.high_water.get_mut() = count_u32;
+        *self.released_since_trim.get_mut() = 0;
         Some(())
     }
-}
-
-impl<T: Relocatable> Default for SideArena<T> {
-    fn default() -> Self {
-        Self { backing: Backing::new(), top: Cell::new(1), free: RefCell::default() }
-    }
-}
-
-/// A restored run must have space for the largest request its class admits.
-fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
-    if free.len() > RunClass::bucket(MAX_CLASS) + 1
-        || free.first().is_some_and(|list| !list.is_empty())
-    {
-        return false;
-    }
-    free.iter().enumerate().all(|(bucket, list)| {
-        let extent = RunClass::extent(bucket);
-        list.iter().all(|&index| {
-            index != NO_PART && (index as usize).checked_add(extent).is_some_and(|end| end <= count)
-        })
-    })
 }
 
 #[cfg(test)]
@@ -456,16 +453,8 @@ pub(crate) trait ArenaImage {
     fn used_image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>);
     /// Restores the arena from a section and its free lists (`SideArena::map_image`).
     fn restore_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()>;
-}
-
-impl<T: Relocatable> ArenaImage for SideArena<T> {
-    fn used_image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
-        self.image()
-    }
-
-    fn restore_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
-        self.map_image(pages, free)
-    }
+    /// Coalesces freed runs, lowers `top` down to `floor`, and returns whole dead pages.
+    fn return_free_pages(&mut self, floor: u32);
 }
 
 impl Heap {

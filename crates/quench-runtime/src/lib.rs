@@ -161,7 +161,9 @@ pub use snapshot::MappedImage;
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
 pub use compile::{CheckedParameters, ParameterSite};
-pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
+pub use compile::{
+    CompilePhase, Diagnostic, Engine, compile_phase_boundary, set_compile_phase_boundary,
+};
 pub use heap::{HeapMemoryComposition, MemoryPolicy, RootId, double_word};
 pub use host::{
     CallbackSurface, CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal,

@@ -15,7 +15,7 @@ pub(super) use crate::heap::budget::page_bytes;
 /// mapping the budget made. It holds no live record: no reference into it may be used until a
 /// record is written there again.
 #[cfg(target_os = "linux")]
-pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
+pub(in crate::heap) unsafe fn return_pages(start: *mut u8, bytes: usize) {
     // SAFETY: the caller's contract names whole pages of this space's mapping, none of them live.
     unsafe { libc::madvise(start.cast(), bytes, libc::MADV_DONTNEED) };
 }
@@ -23,7 +23,7 @@ pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
 /// # Safety
 /// As `return_pages` (on this platform the call does nothing).
 #[cfg(not(target_os = "linux"))]
-pub(super) unsafe fn return_pages(_start: *mut u8, _bytes: usize) {}
+pub(in crate::heap) unsafe fn return_pages(_start: *mut u8, _bytes: usize) {}
 
 /// The fewest records a space reserves where its whole range cannot be mapped: the prototype
 /// link window (`staged::object_encoding::PROTO_RECORD_WINDOW`), which every space kept before

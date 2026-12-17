@@ -312,6 +312,17 @@ fn capacity_survives_an_indexed_write_before_publication() {
     );
 }
 
+#[test]
+fn capacity_survives_a_computed_index_write_before_publication() {
+    check_scalar_images(
+        "copy-factory-offset",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_offset.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_offset.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
 #[cfg(feature = "jit")]
 #[test]
 fn indexed_read_observes_the_published_copy() {

@@ -16,6 +16,34 @@ const MMAP_THRESHOLD_BYTES: libc::c_int = 1 << 20;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
 
+/// Default collection-boundary handler shared across NodeHost and default hosts such as LuaHost.
+pub(crate) fn default_collection_boundary(policy: quench_runtime::MemoryPolicy) {
+    super::resident_pages::release_at_collection(policy.returns_pages_at_collections());
+    quench_alloc::release_empty_pages();
+}
+
+/// Default native-compilation-boundary handler shared across NodeHost and default hosts.
+pub(crate) fn default_native_compilation(
+    boundary: quench_runtime::host::NativeCompilationBoundary,
+) {
+    let phase = match boundary {
+        quench_runtime::host::NativeCompilationBoundary::Before => {
+            super::resident_pages::NativeCompilation::Before
+        }
+        quench_runtime::host::NativeCompilationBoundary::After => {
+            super::resident_pages::NativeCompilation::After
+        }
+    };
+    super::resident_pages::at_native_compilation(phase);
+}
+
+/// Installs the process's default collection and compilation boundary hooks idempotently.
+pub(crate) fn register_default_boundaries() {
+    quench_runtime::set_compile_phase_boundary(super::resident_pages::at_compile_phase);
+    quench_runtime::host::set_default_collection_boundary(default_collection_boundary);
+    quench_runtime::host::set_default_native_compilation_boundary(default_native_compilation);
+}
+
 /// Runs from `.init_array`, before the Rust runtime and `main`: from here on a fault on the
 /// read-only file mappings maps only the touched page, and the pages the C runtime's start
 /// faulted in with their neighbours are released.
@@ -23,10 +51,7 @@ const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
 pub extern "C" fn fault_only_touched_pages() {
     super::resident_pages::map_touched_pages_only();
     super::resident_pages::release_read_only_pages_at_start();
-    quench_runtime::set_compile_phase_boundary(super::resident_pages::at_compile_phase);
-    quench_runtime::host::set_default_collection_boundary(
-        super::resident_pages::release_when_due::<false>,
-    );
+    register_default_boundaries();
 }
 
 /// The start of `main`: the CLI's signal dispositions and the allocator's

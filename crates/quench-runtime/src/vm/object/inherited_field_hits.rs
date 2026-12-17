@@ -220,19 +220,24 @@ impl Vm {
         Some(cache.answer.value())
     }
 
-    /// The entry tier of a single-read site, tested in order: an accessor, the megamorphic
-    /// entries, a prototype holder, then an inherited entry, else the primary own entry. The site's cache index is derived once, so each
-    /// table is read at the same index without re-deriving the active cache layout.
+    /// The entry tier of a single-read site, tested in order: an accessor, megamorphic or combined
+    /// holder + inherited entries (`Polymorphic`), a prototype holder alone, an inherited entry
+    /// alone, else the primary own entry. The site's cache index is derived once, so each table
+    /// is read at the same index without re-deriving the active cache layout.
     pub fn field_site_tier(&self, site: u16) -> crate::vm::engine_types::FieldSiteTier {
         use crate::vm::engine_types::FieldSiteTier;
         let index = self.field_cache_index(site);
+        let has_holder = self.field.caches.get(index).holder != NO_FIELD_HOLDER;
+        let has_inherited = self.field.inherited_indices.get(index) != NO_INHERITED_FIELD;
         if self.field.accessor_indices.get(index) != NO_ACCESSOR_FIELD {
             FieldSiteTier::Getter
-        } else if self.field.megamorphic_indices.get(index) != NO_MEGAMORPHIC_FIELD {
+        } else if self.field.megamorphic_indices.get(index) != NO_MEGAMORPHIC_FIELD
+            || (has_holder && has_inherited)
+        {
             FieldSiteTier::Polymorphic
-        } else if self.field.caches.get(index).holder != NO_FIELD_HOLDER {
+        } else if has_holder {
             FieldSiteTier::Holder
-        } else if self.field.inherited_indices.get(index) != NO_INHERITED_FIELD {
+        } else if has_inherited {
             FieldSiteTier::Inherited
         } else {
             FieldSiteTier::Own

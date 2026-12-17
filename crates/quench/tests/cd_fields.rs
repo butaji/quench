@@ -2361,6 +2361,8 @@ fn indexed_writes_before_publication_require_an_unobserved_element() {
         ("b[1]=17;", "v.storage.n", true),
         ("b[1]=17; b[2]=23;", "v.storage.n", true),
         ("b[n]=17;", "v.storage.n", true),
+        ("b[n+1]=17;", "v.storage.n", true),
+        ("b[n+1]=17;", "v.storage[n+1]", false),
         ("b[1]=17;", "v.storage[1]", false),
         ("b[n]=17;", "v.storage[n]", false),
     ] {

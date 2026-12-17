@@ -302,7 +302,7 @@ impl Visits<'_> {
                         break
                     }
                     use crate::compile::liveness::{register_dead, transfer};
-                    if !Store::preserves(receiver, stage, ins, row) { return None }
+                    self.preserves_value(stage, receiver, end)?;
                     let (inputs, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
                     if !register_dead(inputs, receiver.index()) { return None }
                 }
@@ -319,8 +319,8 @@ impl Visits<'_> {
                 if ins.register_b() != origin { return None }
                 let (site, _) = Store::integer_write(stage, ins, self.before[at].as_ref()?)?;
                 reads.push(CopyEffect::Write { pc: at, site });
-            } else if !Store::preserves(origin, stage, ins, self.before[at].as_ref()?) {
-                return None
+            } else {
+                self.preserves_value(stage, origin, at)?;
             }
         }
         let mut pass = self.sweep(exit, origin)?;
@@ -352,6 +352,17 @@ impl Visits<'_> {
         !self.code[span].iter().flat_map(|ins| ins.written_registers()).any(|r| r == reg)
     }
 
+    /// Key and value expressions can compute with integers without
+    /// observing a private object. The destination must not replace it.
+    fn preserves_value(&self, stage: &Abstract, receiver: Register, at: usize) -> Option<()> {
+        let ins = self.code[at];
+        let row = self.before[at].as_ref()?;
+        if Store::preserves(receiver, stage, ins, row) { return Some(()) }
+        if ins.written_registers().any(|reg| reg == receiver) { return None }
+        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
+        Some(())
+    }
+
     /// Between two traversals, construction and primitive arithmetic
     /// may compute a new buffer without touching the old one. Neither
     /// may rebind the source, and arithmetic must not invoke coercion.
@@ -359,14 +370,13 @@ impl Visits<'_> {
         use crate::bytecode::Op;
         let ins = self.code[at];
         let row = self.before[at].as_ref()?;
-        if Store::preserves(receiver, stage, ins, row) { return Some(()) }
+        if self.preserves_value(stage, receiver, at).is_some() { return Some(()) }
         if ins.written_registers().any(|reg| reg == receiver) { return None }
         if ins.op() == Op::MakeObjectLiteral || self.proofs.is_some_and(|p| p.preserves(ins, row)) { return Some(()) }
         if ins.op() == Op::JumpBinaryFalse && matches!(row.effect, Some(crate::staged::abstract_frame::Effect::Branch(false))) {
             return Some(())
         }
-        crate::staged::abstract_flow::IntegerArithmetic::read(ins, row, self.context)?;
-        Some(())
+        None
     }
 
     /// Follow assignments along a straight-line path. Keep the defining

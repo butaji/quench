@@ -38,7 +38,9 @@ impl Object {
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
     pub(crate) fn module_bindings<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a [(Atom, ProgramId, u16)] {
-        self.rare(extras).map_or(&[], |rare| &rare.module_bindings)
+        self.rare(extras)
+            .and_then(|rare| rare.module_bindings.as_deref())
+            .map_or(&[], Vec::as_slice)
     }
     #[quench_macros::test_visible]
     pub(crate) fn set_module_bindings(
@@ -47,11 +49,17 @@ impl Object {
         elements: &mut ElementArena,
         bindings: Vec<(Atom, ProgramId, u16)>,
     ) {
-        self.rare_mut(extras, elements).module_bindings = bindings;
+        if bindings.is_empty() {
+            if let Some(rare) = self.rare_existing_mut(extras) {
+                rare.module_bindings = None;
+            }
+            return;
+        }
+        self.rare_mut(extras, elements).module_bindings = Some(Box::new(bindings));
     }
     #[inline]
     pub(crate) fn deferred_module<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a crate::ModuleSource> {
-        self.rare(extras)?.deferred_module.as_ref()
+        self.rare(extras)?.deferred_module.as_deref()
     }
     pub(crate) fn set_deferred_module(
         &mut self,
@@ -59,7 +67,14 @@ impl Object {
         elements: &mut ElementArena,
         module: Option<crate::ModuleSource>,
     ) {
-        self.rare_mut(extras, elements).deferred_module = module;
+        match module {
+            Some(module) => self.rare_mut(extras, elements).deferred_module = Some(Box::new(module)),
+            None => {
+                if let Some(rare) = self.rare_existing_mut(extras) {
+                    rare.deferred_module = None;
+                }
+            }
+        }
     }
     pub(crate) fn allocated_extra_bytes(&self, extras: &impl ExtrasRead) -> usize {
         self.extras(extras)

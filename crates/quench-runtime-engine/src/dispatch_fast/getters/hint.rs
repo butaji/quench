@@ -6,13 +6,18 @@ use quench_runtime::vm::Rests;
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
 pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: usize, atom: Atom, base: Value, slot: u16) -> bool {
+    if crate::dispatch_fast::quickening::field_site_at(cx, ip)
+        .view()
+        .is_none()
+    {
+        return false;
+    }
     let Some((rests, index, dependency)) = getter_hint_entry(vm, ip, site, atom, base) else {
         return false;
     };
     set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, dependency);
     let refresh = lane_row!(row_get_field_getter_refresh);
-    bake_hint_answer(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh);
-    true
+    bake_hint_answer(cx, ip, quench_edge::ShapeId::from_raw(GETTER_HINT), index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh)
 }
 
 /// The hold of the getter hint for `base` at the `GetField` record `ip`: the receiver's rests, the

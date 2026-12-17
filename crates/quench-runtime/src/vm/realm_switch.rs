@@ -35,6 +35,10 @@ macro_rules! realm_prototypes {
                     }
                 )+
             }
+
+            pub(in crate::vm) fn for_each_value(&self, mut visit: impl FnMut(Value)) {
+                $(visit(self.$field);)+
+            }
         }
     };
 }
