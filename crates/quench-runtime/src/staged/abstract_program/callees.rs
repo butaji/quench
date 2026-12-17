@@ -88,6 +88,7 @@ pub(in crate::staged) struct CallEdge<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Argument {
     Origin { caller: u32, pc: u32 },
+    Private { caller: u32, pc: u32 },
     Boolean {
         position: usize,
     },
@@ -109,8 +110,11 @@ impl Argument {
         // Keep capacity calls and bounded integer tuples distinct by edge.
         // Joining unrelated fields can widen a bounded product to a double.
         // The per-source version limit also bounds recursive contexts.
-        if stage.typed_keys() && (Self::numeric_origin(args)
-            || matches!(origin, Some(super::Stored::ArgumentField(_)))) {
+        if stage.typed_keys() && matches!(origin, Some(super::Stored::ArgumentField(_))) {
+            let caller = stage.readers.summary().unwrap_or(at.0);
+            return Some(Self::Private { caller, pc: at.1 });
+        }
+        if stage.typed_keys() && Self::numeric_origin(args) {
             let caller = stage.readers.summary().unwrap_or(at.0);
             return Some(Self::Origin { caller, pc: at.1 });
         }
@@ -140,7 +144,7 @@ impl Argument {
     /// budget. Group by lexical instruction, never by a recursive summary.
     fn origin(self, sources: &[u32]) -> Option<(u32, u32)> {
         match self {
-            Self::Origin { caller, pc } => Some((sources[caller as usize], pc)),
+            Self::Origin { caller, pc } | Self::Private { caller, pc } => Some((sources[caller as usize], pc)),
             Self::Record { .. } | Self::Boolean { .. } | Self::Text { .. } => None,
         }
     }
@@ -150,6 +154,12 @@ impl Argument {
         if versions.len() < MAX_VARIANTS {
             return true;
         }
+        // Consecutive private updates depend on the preceding edge's
+        // result. Pool spare contexts across these edges, while bounding
+        // both the source and recursion at any one lexical instruction.
+        if versions.len() >= MAX_VARIANTS * MAX_VARIANTS {
+            return false;
+        }
         let origin = self.origin(sources);
         let mut groups = smallvec::SmallVec::<[_; MAX_VARIANTS]>::new();
         let mut count = 0;
@@ -157,11 +167,12 @@ impl Argument {
             let group = key.origin(sources);
             if group == origin {
                 count += 1;
-            } else if !groups.contains(&group) {
+            } else if !matches!(key, Self::Private { .. }) && !groups.contains(&group) {
                 groups.push(group);
             }
         }
-        count < MAX_VARIANTS && groups.len() < MAX_VARIANTS
+        count < MAX_VARIANTS
+            && (matches!(self, Self::Private { .. }) || groups.len() < MAX_VARIANTS)
     }
 
     fn numeric_origin(args: &[Slot]) -> bool {

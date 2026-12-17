@@ -258,7 +258,7 @@ pub unsafe fn build_body<P>(
 pub unsafe fn build_region(
     region: &LoopRegion,
     spec: &BodySpec,
-    views: ElementViews,
+    views: Option<ElementViews>,
     callees: &Callees,
     helpers: LaneHelpers,
 ) -> Result<Body, Refusal> {
@@ -267,7 +267,7 @@ pub unsafe fn build_region(
         build(
             region,
             spec,
-            (Ending::Region, Views::of(views, region)),
+            (Ending::Region, views.map_or(Views::Frame, |v| Views::of(v, region))),
             callees,
             helpers,
             |_| Ok(()),

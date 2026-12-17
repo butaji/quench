@@ -36,17 +36,12 @@ impl LoopTier {
         self.iterations = self.iterations.saturating_add(backedges);
     }
 
-    /// Handles an entry the published code's guards missed at run time: a fact the code rests on changed, so the
-    /// code retires through its dependency and no residual is published for the site until it compiles again
-    /// (`resumable` finds none). Where the loop's measured trips repay an entry (`loop_model::trip_repays_entry`),
-    /// the next compilation versions no loop bound on entry, once. The miss itself is weighed as a decline.
-    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite, region: &LoopRegion) {
-        let trip = self.mean_trip().unwrap_or(0);
-        if !self.unbounded
-            && self.compilations < site.tiers.loops.max_compilations
-            && site.repays_region(self, region, trip)
-        {
-            self.unbounded = true;
+    /// A failed binding widens the next projection to live reads. The
+    /// ordinary pressure controller still decides whether to recompile.
+    /// A missing stub conveys no information about the backing.
+    pub(crate) fn missed_entry(&mut self, codes: &mut Codes, site: &LoopSite, exit: crate::compiled::LaneExit) {
+        if matches!(exit, crate::compiled::LaneExit::Entry) {
+            self.views = None;
         }
         self.retire_code(codes, site.code_id());
     }
@@ -90,14 +85,16 @@ impl LoopTier {
     /// over any typed kind; code over any other views goes where a compilation remains, which the
     /// entry then makes over these, or over no kind where two kinds were found.
     pub(crate) fn select(&mut self, codes: &mut Codes, site: &LoopSite, views: ElementViews) -> bool {
-        let common = self.views.common(views);
-        if common == Some(self.views) {
+        // Live reads have no entry representation to invalidate.
+        let Some(current) = self.views else { return true };
+        let common = current.common(views);
+        if common == Some(current) {
             return true;
         }
         if self.compilations >= site.tiers.loops.max_compilations {
             return false;
         }
-        self.views = common.unwrap_or(views);
+        self.views = Some(common.unwrap_or(views));
         self.retire_code(codes, site.code_id());
         true
     }

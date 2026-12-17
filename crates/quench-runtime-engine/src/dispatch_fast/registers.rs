@@ -163,13 +163,14 @@ impl MemoryView {
 
     /// The base and length of the memory the view addresses, for a row that reads its bytes itself
     /// (`Decoder::WasmMemory`). The reach is the length less the widest access, so the length is the
-    /// reach plus that width, and `NONE` is empty.
+    /// reach plus that width. A null base has no binding, even for a zero-length view.
     ///
     /// SAFETY: the view must have been resolved during the current lane run.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
-    unsafe fn extent(self) -> (*mut u8, usize) {
+    unsafe fn extent(self) -> Option<std::ptr::NonNull<[u8]>> {
+        let base = std::ptr::NonNull::new(self.bytes)?;
         let length = unsafe { self.reach.get() } + WIDEST_DIRECT_ACCESS as isize;
-        (self.bytes, length.max(0) as usize)
+        Some(std::ptr::NonNull::slice_from_raw_parts(base, length.max(0) as usize))
     }
 }
 

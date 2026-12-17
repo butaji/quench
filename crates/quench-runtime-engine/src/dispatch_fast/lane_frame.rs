@@ -334,7 +334,7 @@ pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     globals: Option<WasmGlobals>,
     /// The function's linear memory a direct access row addresses (`Decoder::WasmMemory`): the base
     /// and length the view resolved (`MemoryView::extent`).
-    memory: Option<(*mut u8, usize)>,
+    memory: Option<std::ptr::NonNull<[u8]>>,
     /// The lane context's resolver of a Wasm memory value, for a generic memory row that names its
     /// memory by register (`WasmFrame::wasm_memory`), where the row is one (`Decoder::WasmMemory`).
     memories: Option<WasmMemories>,

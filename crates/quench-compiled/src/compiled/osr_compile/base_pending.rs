@@ -112,7 +112,7 @@ fn field_reads<'a>(
 /// Its small monomorphic calls run as their callees' rows (`calls`, the function's and the realm's they were found in).
 fn fast_pending(
     region: &LoopRegion,
-    views: super::super::ElementViews,
+    views: Option<super::super::ElementViews>,
     known: super::super::base_region::Known,
     observation: &Observation,
     helpers: LaneHelpers,
@@ -145,7 +145,7 @@ fn fast_pending(
 #[allow(clippy::too_many_arguments)]
 fn base_body(
     region: &LoopRegion,
-    views: super::super::ElementViews,
+    views: Option<super::super::ElementViews>,
     known: super::super::base_region::Known,
     observation: &Observation,
     helpers: LaneHelpers,

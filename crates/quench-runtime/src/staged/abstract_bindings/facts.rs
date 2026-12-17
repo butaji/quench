@@ -35,21 +35,45 @@ impl Extend<Stored> for StoredFacts {
 }
 
 impl StoredFacts {
-    /// A different insertion order is still the same proof. Only detach
-    /// when some fact is actually missing, and preserve predecessor order.
+    /// A field must reach both entries, but its range must cover either
+    /// input. Use the same widening point as the register carrying it.
+    fn merge_cell(&self, cell: Stored, widen: bool) -> Option<Stored> {
+        let Stored::ArgumentField(mut field) = cell else {
+            return self.contains(&cell).then_some(cell);
+        };
+        let incoming = self.iter().find_map(|fact| match fact {
+            Stored::ArgumentField(other) if other.site == field.site && other.atom == field.atom =>
+                Some(other.range),
+            _ => None,
+        })?;
+        field.range = if widen { field.range.widen(incoming) } else { field.range.join(incoming) };
+        Some(Stored::ArgumentField(field))
+    }
+
+    /// Shared cells do not carry activation-local argument ranges.
     pub(in crate::staged) fn intersect(&mut self, other: &Self) -> bool {
+        self.join(other, false)
+    }
+
+    /// A different insertion order is still the same proof. Only detach
+    /// when a fact actually changes, and preserve predecessor order.
+    pub(in crate::staged) fn join(&mut self, other: &Self, widen: bool) -> bool {
         if std::ptr::eq(&**self, &**other) {
             return false;
         }
         let unchecked = Stored::unchecked_suffix(self, other);
-        if unchecked.iter().all(|cell| other.contains(cell)) {
+        if unchecked.iter().all(|&cell| other.merge_cell(cell, widen) == Some(cell)) {
             return false;
         }
         if other.is_empty() {
             self.0 = None;
         } else if let Some(owner) = &mut self.0 {
             let cells = Rc::make_mut(owner);
-            cells.retain(|cell| other.contains(cell));
+            cells.retain_mut(|cell| {
+                let Some(merged) = other.merge_cell(*cell, widen) else { return false };
+                *cell = merged;
+                true
+            });
             if cells.is_empty() {
                 self.0 = None;
             }

@@ -307,8 +307,16 @@ pub fn array_length<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let length = flagged_backing(stage, base, miss)?.length;
-    // A narrow or double backing flags its length's top bits (capacities stay below them): the
-    // count is the word without them, as the interpreter reads it.
-    let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    tagged_length(stage, length, miss)
+}
+
+/// Length as the interpreter returns it, independent of origin and encoding.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn tagged_length<S: Stage>(
+    stage: &mut S,
+    header: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let length = super::header_count(stage, header);
     super::super::value::length_value(stage, length, miss)
 }

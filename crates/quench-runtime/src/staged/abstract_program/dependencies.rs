@@ -100,3 +100,24 @@ fn joining_a_word_with_itself_preserves_its_exact_facts() {
         assert_eq!(slot.join(&mut stage, slot), slot);
     }
 }
+
+#[test]
+fn independent_edges_share_spare_versions_but_recursion_stays_bounded() {
+    use super::{Argument, MAX_VARIANTS};
+    let sources = [0; MAX_VARIANTS + 1];
+    let edge = |caller, pc| Argument::Private { caller, pc };
+    let mut versions = Vec::new();
+    for caller in 0..MAX_VARIANTS as u32 {
+        let key = edge(caller, 0);
+        assert!(key.fits(&versions, &sources));
+        versions.push((key, caller));
+    }
+    assert!(!edge(MAX_VARIANTS as u32, 0).fits(&versions, &sources));
+    while versions.len() < MAX_VARIANTS * MAX_VARIANTS {
+        let pc = versions.len() as u32;
+        let key = edge(0, pc);
+        assert!(key.fits(&versions, &sources));
+        versions.push((key, pc));
+    }
+    assert!(!edge(0, u32::MAX).fits(&versions, &sources));
+}

@@ -556,6 +556,66 @@ fn final_private_write_seeds_the_next_call() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn coincident_numeric_edges_keep_the_counter_updates() {
+    check_scalar_images(
+        "call-counter-guard",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_guard.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_guard.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_guard.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn repeated_growth_preserves_the_counter_across_allocator_calls() {
+    check_scalar_images(
+        "call-counter-grow",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_grow.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_grow.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_grow.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn third_call_keeps_the_joined_private_counter() {
+    check_scalar_images(
+        "call-counter-three",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_three.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_three.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_three.wat"),
+        &[
+            (&[], "0", "7\n"),
+            (&["run"], "1", "9\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn private_updates_share_spare_contexts_across_edges() {
+    check_scalar_images(
+        "call-counter-nine",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_nine.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_nine.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_nine.wat"),
+        &[
+            (&[], "0", "13\n"),
+            (&["run"], "1", "15\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1134,6 +1194,87 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
                 .replace("print(v.last)", "local alias=v alias.last=42 print(v.last)"),
             ["42", "42"],
+            false,
+        ),
+        (
+            "counter-equality.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.js")
+                .replace("v.last > v.storage.n", "v.last == v.storage.n"),
+            ["6", "8"],
+            true,
+        ),
+        (
+            "counter-inequality.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.lua")
+                .replace("v.last > v.storage.n", "v.last ~= v.storage.n"),
+            ["6", "8"],
+            true,
+        ),
+        (
+            "growth-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("print(v.last)", "print(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "growth-original.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("print(v.last)", "print(a.n)"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "third-original.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("print(v.last)", "print(a.n)"),
+            ["3", "5"],
+            true,
+        ),
+        (
+            "third-capacity.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("print(v.last)", "print(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "third-clobbered.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_three.lua")
+                .replace("add(v,e);\nprint", "v.last=20 add(v,e);\nprint"),
+            ["21", "21"],
+            false,
+        ),
+        (
+            "growth-side-effect.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
+                .replace("v.storage=alloc(10)", "v.storage=alloc(10) v.last=7"),
+            ["9", "9"],
+            false,
+        ),
+        (
+            "counter-diverging.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_guard.lua")
+                .replace("then\n\nend", "then v.last=v.last+10 end"),
+            ["26", "28"],
+            false,
+        ),
+        (
+            "compare-hook.lua",
+            "local n=0 local t=setmetatable({}, {__lt=function() n=n+1 return true end}) if t<t then end print(n)".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "compare-hook.js",
+            "let n=0; const t={valueOf(){n++;return 2;}}; if(t<3){} console.log(n);".to_owned(),
+            ["1", "1"],
+            false,
+        ),
+        (
+            "compare-getter.js",
+            "let n=0; const t={get x(){n++;return 2;}}; if(t.x<3){} console.log(n);".to_owned(),
+            ["1", "1"],
             false,
         ),
         (

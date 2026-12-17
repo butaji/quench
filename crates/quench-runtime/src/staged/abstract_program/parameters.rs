@@ -45,6 +45,9 @@ impl Solution {
         if (stage.bare.is_some() || stage.host_names.is_some()) && set.programs().count() == 1 {
             let entry = self.entry as u32;
             let (program, _) = set.function(entry);
+            if stage.closed() && !stage.escaped() {
+                super::scalarize::coincident_tests(stage, program, set.context(entry), &mut self);
+            }
             if stage.bare.is_none() && stage.closed() && !stage.escaped()
                 && self.solved[self.entry].as_ref().is_some_and(|b| b.returned.ty == super::Type::UNDEFINED)
             {

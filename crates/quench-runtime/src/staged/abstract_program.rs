@@ -59,7 +59,7 @@ use worklist::solve_worklist;
 
 use crate::typed_ir::Type;
 
-/// Bound both the number of lexical origins and the contexts per origin.
+/// Bound contexts per lexical origin and pool the squared budget per source.
 /// Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
@@ -89,6 +89,9 @@ pub struct Calls {
     /// The call edges the body being solved decided to test (`edge_checks`), taken into its `Solved`.
     pub(super) edges: Vec<EdgeCheck>,
     pub(super) dirty: crate::bitset::BitSet,
+    /// First visits take priority over retries. A newly entered callee
+    /// can complete a proof before its caller widens a provisional result.
+    first_visits: Vec<usize>,
     /// The atoms each function stores on its receiver before the receiver can reach other code
     /// (`receiver_prefix`): what a construction calling it makes every record hold as its own.
     prefix: Vec<Option<Vec<Atom>>>,
@@ -120,6 +123,7 @@ impl Calls {
             extras: vec![Slot::UNSET; functions],
             edges: Vec::new(),
             dirty: crate::bitset::BitSet::new(functions),
+            first_visits: Vec::new(),
             prefix: vec![None; functions],
             origins: (0..functions as u32).collect(),
             versioned,
@@ -172,7 +176,7 @@ impl Calls {
         // A second distinct table context needs its own allocation
         // sites. Keep the first on the general body.
         if versions.is_empty() && stage.typed_keys()
-            && matches!(key, Argument::Origin { .. } | Argument::Record { .. })
+            && matches!(key, Argument::Origin { .. } | Argument::Private { .. } | Argument::Record { .. })
         {
             versions.push((key, source));
             return source;
@@ -248,6 +252,7 @@ impl Calls {
             Some(known) => known.join_round(stage, &frame, super::abstract_frame::Join::Cycle, None),
             slot => {
                 *slot = Some(frame);
+                self.first_visits.push(index);
                 true
             }
         };
@@ -339,6 +344,12 @@ impl Calls {
 
     /// The next function to solve: one whose entry grew, or whose callee's return did.
     fn next(&mut self) -> Option<usize> {
+        // An entry transitions from absent to present once, including
+        // recursive entries. Further notifications coalesce in the dirty set.
+        if let Some(index) = self.first_visits.pop() {
+            self.dirty.remove(index);
+            return Some(index);
+        }
         self.dirty.pop_first()
     }
 }
