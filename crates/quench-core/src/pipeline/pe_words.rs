@@ -1,8 +1,9 @@
-//! The partial evaluator on words (`QUENCH_DEV=pe-words`). The DSL's `pe-program-with` is printed
-//! as a residual program, with the closures it can reach and the DSL's values as globals, and run
-//! on a word heap of its own. The term evaluator stays the reference: both must print the same
-//! residual. What the term side reads after a specialization (the facts, and `pe-state` for the
-//! library artifact and the QUENCH_TRACE origins) is exported back into the machine.
+//! The partial evaluator on words, the default; `QUENCH_DEV=pe-eval` selects the term path. The
+//! DSL's `pe-program-with` is printed as a residual program, with the closures it can reach and the
+//! DSL's values as globals, and run on a word heap of its own. The term evaluator stays the
+//! reference: both must print the same residual. What the term side reads after a specialization
+//! (the facts, and `pe-state` for the library artifact and the QUENCH_TRACE origins) is exported
+//! back into the machine.
 
 use rustc_hash::FxHashSet;
 
@@ -71,7 +72,7 @@ fn print(m: &mut Machine, pe: &mut Heap) -> Result<Program, String> {
     let params = m.store.list(&[e, installs, library]);
     forms.push(m.store.app("fn", &[params, call]));
     let program = m.store.app("do", &forms);
-    residual::compile_program(&m.store, pe, program, false)
+    residual::compile_program(&m.store, pe, program, false, residual::Leaves::Call)
 }
 
 /// The closures `root` reaches through global names: `(name params body)`, each once.

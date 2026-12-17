@@ -67,19 +67,21 @@ fn print_program(m: &mut Machine, term: T, clock: &Phases, warm: Warm) -> Result
     clock.mark("specialize", m.store.live());
     report::residual_reports(m, code);
     let native = std::env::var_os("QUENCH_CORE_NATIVE").is_some_and(|v| v == "1");
-    let program = residual::compile_program(&m.store, &mut heap, code, native)?;
+    let program = residual::compile_program(&m.store, &mut heap, code, native, residual::Leaves::Inline)?;
     clock.mark("print", m.store.live());
     report::owners(m, &heap, &program, "print");
     Ok(Printed { heap, program, code })
 }
 
 /// The residual of `term` (the first projection), after storing the closures `installs` names,
-/// with the library artifact `library` seeded (`nil` for none).
+/// with the library artifact `library` seeded (`nil` for none). The partial evaluator runs on
+/// words; `QUENCH_DEV=pe-eval` selects the term path, the reference.
 pub fn specialize(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
-    if trace::dev("pe-words") { pe_words::specialize(m, term, installs, library) } else { specialize_terms(m, term, installs, library) }
+    if trace::dev("pe-eval") { specialize_terms(m, term, installs, library) } else { pe_words::specialize(m, term, installs, library) }
 }
 
-/// `specialize` on the term path: the reference, which evaluates `pe-program-with` on terms.
+/// `specialize` on the term path (`QUENCH_DEV=pe-eval`): the reference, which evaluates
+/// `pe-program-with` on terms.
 pub fn specialize_terms(m: &mut Machine, term: T, installs: T, library: T) -> Result<T, String> {
     let quoted = m.store.app("quote", &[term]);
     let quoted_installs = m.store.app("quote", &[installs]);

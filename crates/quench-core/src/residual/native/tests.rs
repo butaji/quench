@@ -3,7 +3,7 @@
 use crate::heap::Heap;
 use crate::read::{print, read};
 use crate::residual::exec::{Flow, State};
-use crate::residual::{compile_program, run_main};
+use crate::residual::{Leaves, compile_program, run_main};
 use crate::term::Store;
 
 /// Runs `src` (a residual program) printed closure-only and printed natively: the two results,
@@ -15,7 +15,7 @@ fn run_both(src: &str) -> (String, String, usize) {
     let mut natives = 0;
     for native in [false, true] {
         let mut heap = Heap::new();
-        let program = compile_program(&store, &mut heap, t, native).expect("the residual prints");
+        let program = compile_program(&store, &mut heap, t, native, Leaves::Inline).expect("the residual prints");
         let mut state = State::new(heap);
         let value = match run_main(&program, &mut state) {
             Ok(v) | Err(Flow::Abort(v)) => v,

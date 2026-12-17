@@ -34,6 +34,14 @@ impl Scope {
     }
 }
 
+/// How a program's small definitions are called: `Inline` copies a leaf's body into each call (a
+/// program run many times over), `Call` calls every definition (a program run once).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Leaves {
+    Inline,
+    Call,
+}
+
 struct Printer<'a> {
     store: &'a Store,
     heap: &'a mut Heap,
@@ -56,14 +64,14 @@ type Printed = Result<Node, String>;
 
 /// Prints the residual program `t` (constants go into `heap`).
 /// With `jit`, the admitted definitions also run as machine code (`residual::native`).
-pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool) -> Result<Program, String> {
+pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: Leaves) -> Result<Program, String> {
     let forms = match store.items(t) {
         Some([head, rest @ ..]) if store.is(*head, "do") => rest.to_vec(),
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
     let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new() };
-    p.definitions(defs)?;
+    p.definitions(defs, leaves)?;
     let main_index = p.reserve();
     let mut scope = Scope::default();
     let body = p.expr(&mut scope, *main, true)?;
@@ -110,7 +118,7 @@ impl Printer<'_> {
 
     /// Prints the residual's top-level `(define name (fn ...))` forms; names are reserved first
     /// so the definitions can call each other.
-    fn definitions(&mut self, defs: &[T]) -> Result<(), String> {
+    fn definitions(&mut self, defs: &[T], leaves: Leaves) -> Result<(), String> {
         let store = self.store;
         let mut bodies = Vec::new();
         for &d in defs {
@@ -122,8 +130,10 @@ impl Printer<'_> {
             self.defs.insert(name, index);
             bodies.push((name, f));
         }
-        for &(name, f) in &bodies {
-            self.note_leaf(name, f);
+        if leaves == Leaves::Inline {
+            for &(name, f) in &bodies {
+                self.note_leaf(name, f);
+            }
         }
         for (name, f) in bodies {
             let index = self.defs[&name];

@@ -15,7 +15,7 @@ pub mod exec;
 pub mod native;
 pub mod transfer;
 
-pub use compile::compile_program;
+pub use compile::{Leaves, compile_program};
 pub use exec::{Flow, Func, Native, Program, State, run_main};
 pub use transfer::transfer;
 
