@@ -65,15 +65,13 @@ fn entries(context: &mut NativeContext<'_>, record: RootId) -> Result<Vec<RootId
         .collect()
 }
 
-pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let global = context.global_root()?;
-    let emitter = get(context, global, "__nodeEventEmitter")?;
-    let prototype = get(context, emitter, "prototype")?;
-    let data = node_state(context)
-        .borrow()
-        .apis
-        .event_targets_api
-        .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
+/// Defines the prototype's methods, their aliases `on` and `off` (of `addListener` and
+/// `removeListener`), and the limit methods, in key order.
+fn install_prototype(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let mut members: Vec<Member> = PROTOTYPE_METHODS
         .iter()
         .map(|&(name, operation, _)| {
@@ -92,7 +90,69 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         position("removeListener")?,
         Attrs::ENUMERABLE,
     ));
-    install_members(context, prototype, &members, Attrs::ENUMERABLE, &[data])
+    install_members(context, prototype, &members, Attrs::ENUMERABLE, &[data])?;
+    super::event_limits_shared_vm::define_prototype_max_listeners(context, data, prototype)
+}
+
+/// Defines the prototype's methods eagerly, and the constructor's statics as one lazy group
+/// whose initializer is `initialize_statics`.
+pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    let emitter = get(context, global, "__nodeEventEmitter")?;
+    let prototype = get(context, emitter, "prototype")?;
+    let data = node_state(context)
+        .borrow()
+        .apis
+        .event_targets_api
+        .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
+    install_prototype(context, prototype, data)?;
+    let initializer = context.host_function_with_data(operation!("emitterStaticsInitialize"), data)?;
+    define_lazy_group(context, emitter, STATIC_NAMES, initializer)?;
+    context.release_root(initializer);
+    Ok(())
+}
+
+/// The static members of the emitter constructor, in key order, with whether each is enumerable
+/// while pending.
+const STATIC_NAMES: &[(&str, bool)] = &[
+    ("init", true),
+    ("captureRejectionSymbol", true),
+    ("usingDomains", true),
+    ("captureRejections", true),
+    ("getMaxListeners", true),
+    ("setMaxListeners", true),
+    ("defaultMaxListeners", true),
+    ("kMaxEventTargetListeners", false),
+    ("kMaxEventTargetListenersWarned", false),
+];
+
+/// Defines `names` on `holder` as one lazy group whose `initializer` defines them all.
+fn define_lazy_group(
+    context: &mut NativeContext<'_>,
+    holder: RootId,
+    names: &[(&str, bool)],
+    initializer: RootId,
+) -> Result<(), RootedError> {
+    let members: Vec<(RootId, bool, bool)> = names
+        .iter()
+        .map(|&(name, enumerable)| (context.string_rooted(name), enumerable, true))
+        .collect();
+    context.define_lazy_members_rooted(holder, &members, initializer)
+}
+
+/// The lazy statics group's initializer: `init`, the capture symbol, the domains flag, and the
+/// limit members of the emitter constructor.
+pub(crate) fn initialize_statics(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let emitter = arg(context, args, 0);
+    let data = context.host_function_data()?;
+    define_statics(context, data, emitter)?;
+    super::event_constructor_shared_vm::define_capture_rejections(context, data, emitter)?;
+    super::event_limits_shared_vm::define_emitter_limits(context, data, emitter)?;
+    Ok(context.undefined())
 }
 
 pub(crate) fn names(
@@ -387,6 +447,22 @@ pub(crate) fn init(
     Ok(c.undefined())
 }
 
+/// The statics `init`, `captureRejectionSymbol` and `usingDomains`, which the statics group
+/// defines on the first read of any of the emitter's statics.
+fn define_statics(
+    c: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+) -> Result<(), RootedError> {
+    // Node assigns `init` an anonymous function.
+    let init = c.host_function_named_with_data(operation!("emitterInit"), "", data)?;
+    c.assign_named_property_rooted(emitter, "init", init)?;
+    let rejection = symbol_for(c, REJECTION_SYMBOL)?;
+    c.assign_named_property_rooted(emitter, "captureRejectionSymbol", rejection)?;
+    let no = c.boolean(false);
+    c.assign_named_property_rooted(emitter, "usingDomains", no)
+}
+
 /// Defines the shared `EventEmitter` class as `globalThis.__nodeEventEmitter`.
 pub(crate) fn install_class(
     c: &mut NativeContext<'_>,
@@ -398,17 +474,6 @@ pub(crate) fn install_class(
         data,
     )?;
     c.assign_named_property_rooted(data, "emitter", emitter)?;
-    // Node assigns `init` an anonymous function.
-    let init = c.host_function_named_with_data(
-        operation!("emitterInit"),
-        "",
-        data,
-    )?;
-    c.assign_named_property_rooted(emitter, "init", init)?;
-    let rejection = symbol_for(c, REJECTION_SYMBOL)?;
-    c.assign_named_property_rooted(emitter, "captureRejectionSymbol", rejection)?;
-    let no = c.boolean(false);
-    c.assign_named_property_rooted(emitter, "usingDomains", no)?;
     let global = c.global_root()?;
     let global_member = Member::Data(Key::Name("__nodeEventEmitter"), DataValue::Capture(0));
     install_members(c, global, &[global_member], Attrs::CONFIGURABLE, &[emitter])?;

@@ -103,6 +103,18 @@ impl LazyMember {
     }
 }
 
+/// A lazy member's pending descriptor: `accessor` as getter and setter, configurable.
+fn lazy_member_record(member: &LazyMember, accessor: Value) -> DescriptorFields<Value> {
+    DescriptorFields::<Value> {
+        value: None,
+        writable: None,
+        enumerable: Some(member.enumerable),
+        configurable: Some(true),
+        get: Some(accessor),
+        set: Some(accessor),
+    }
+}
+
 /// A nonempty row specializes to one environment per exposed member.
 /// The initializer stays pending until observation. Even if script replaces
 /// the first accessor, any remaining member keeps the group alive.
@@ -274,13 +286,60 @@ impl Vm {
         *self.heap.environment_slot_mut(group, MemberSlot::Group as usize)
             .expect("fresh lazy environment has a member prefix") = group;
         self.with_call_roots([group], |vm| {
-            vm.define_lazy_member(p, holder, group, row.first)?;
-            for &member in row.rest {
-                let environment = vm.native_environment(&member.slots(group));
-                vm.define_lazy_member(p, holder, environment, member)?;
+            // Every member's accessor first, each rooted as it is made; then the members land
+            // in definition order as runs of adds that publish the holder's shape once.
+            let start = vm.active.call_roots.len();
+            for (index, &member) in std::iter::once(&row.first).chain(row.rest).enumerate() {
+                let environment = if index == 0 {
+                    group
+                } else {
+                    vm.native_environment(&member.slots(group))
+                };
+                let accessor = vm.native_in(Native::LazyDataProperty, environment, Some(vm.realm.globals));
+                vm.active.call_roots.push(accessor);
             }
-            Ok(())
+            let outcome = vm.add_lazy_members(p, holder, row, start);
+            vm.active.call_roots.truncate(start);
+            outcome
         })
+    }
+
+    /// Defines `row`'s members on `holder` with the accessors rooted from call root `start`.
+    fn add_lazy_members(
+        &mut self,
+        p: &ResidualProgram,
+        holder: Value,
+        row: LazyGroupRow<'_>,
+        start: usize,
+    ) -> Result<(), JsError> {
+        let members: smallvec::SmallVec<[LazyMember; 16]> =
+            std::iter::once(row.first).chain(row.rest.iter().copied()).collect();
+        let mut keys: smallvec::SmallVec<[PropertyKey; 16]> = smallvec::SmallVec::new();
+        for member in &members {
+            keys.push(match member.key {
+                DefinitionKey::Name(atom) => PropertyKey::string(atom),
+                DefinitionKey::Guest(value) => self.definition_key(value)?,
+            });
+        }
+        let mut done = 0;
+        while done < members.len() {
+            let accessors = &self.active.call_roots[start + done..start + members.len()];
+            let rows: smallvec::SmallVec<[(PropertyKey, Value, PropertyAttributes); 16]> = accessors
+                .iter()
+                .zip(&members[done..])
+                .zip(&keys[done..])
+                .map(|((&accessor, member), &key)| {
+                    (key, Value::UNDEFINED, lazy_member_record(member, accessor).fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true))
+                })
+                .collect();
+            let taken = self.add_vacant_run(holder, rows.len(), |index| rows[index]);
+            if taken == 0 {
+                let accessor = self.active.call_roots[start + done];
+                self.define_lazy_member(p, holder, members[done], accessor)?;
+            }
+            done += taken.max(1);
+        }
+        Ok(())
     }
 
     /// Publish a prepared member. Definition order is observable through proxies.
@@ -288,19 +347,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         holder: Value,
-        environment: Value,
         member: LazyMember,
+        accessor: Value,
     ) -> Result<(), JsError> {
-        let accessor = self.native_in(Native::LazyDataProperty, environment, Some(self.realm.globals));
-        let record = DescriptorFields::<Value> {
-            value: None,
-            writable: None,
-            enumerable: Some(member.enumerable),
-            configurable: Some(true),
-            get: Some(accessor),
-            set: Some(accessor),
-        };
-        if !self.define_key_record(p, holder, member.key, record)? {
+        if !self.define_key_record(p, holder, member.key, lazy_member_record(&member, accessor))? {
             return Err(self.expected_error(p, Expected::CannotDefineLazyDataProperty));
         }
         Ok(())
