@@ -99,13 +99,8 @@ pub fn workers(shards: usize, parallelism: usize) -> usize {
 
 /// The rows (name, table entry) of every shard as one list sorted by name; a name two shards
 /// both define is a build error.
-pub fn merge<T>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<(String, T)> {
-    let shards: Vec<_> = shards.into_iter().collect();
-    let mut rows = Vec::with_capacity(shards.iter().map(Vec::len).sum());
-    for shard in shards {
-        rows.extend(shard);
-    }
-    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+pub fn sort_unique<T>(rows: &mut [(&str, T)]) {
+    rows.sort_unstable_by_key(|&(name, _)| name);
     for [row, next] in rows.array_windows() {
         assert!(
             row.0 != next.0,
@@ -113,7 +108,6 @@ pub fn merge<T>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<(Stri
             row.0
         );
     }
-    rows
 }
 
 /// The head of a shard's object pack (`pack`): rustc writes a shard as one object per codegen unit, one row each.
@@ -214,13 +208,10 @@ mod tests {
     }
 
     #[test]
-    fn merge_sorts_across_shards() {
-        let row = |name: &str| (name.to_string(), String::new());
-        let merged = merge([vec![row("b"), row("d")], vec![row("a"), row("c")]]);
-        assert_eq!(
-            merged.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
-            ["a", "b", "c", "d"]
-        );
+    fn sort_names_across_shards() {
+        let mut rows = [("b", 1), ("d", 3), ("a", 0), ("c", 2)];
+        sort_unique(&mut rows);
+        assert_eq!(rows, [("a", 0), ("b", 1), ("c", 2), ("d", 3)]);
     }
 
     #[test]
@@ -249,8 +240,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "defined by two shards")]
-    fn merge_rejects_duplicate_names() {
-        let row = |name: &str| (name.to_string(), String::new());
-        merge([vec![row("a")], vec![row("a")]]);
+    fn reject_duplicate_names() {
+        sort_unique(&mut [("a", 0), ("a", 1)]);
     }
 }
