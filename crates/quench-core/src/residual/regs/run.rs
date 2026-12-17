@@ -29,6 +29,7 @@ pub fn run(prog: &Program, st: &mut State, code: &Code, base: usize) -> Step {
                 let v = operate(code, st, base, op, row, a, b)?;
                 st.stack[base + usize::from(dst)] = v;
             }
+            Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_ins(code, st, base, ins)?,
             Ins::Row { row, at, n, dst } => {
                 let v = row_call(code, st, base, row, at, n)?;
                 st.stack[base + usize::from(dst)] = v;
@@ -69,12 +70,34 @@ fn word(code: &Code, heap: &mut Heap, row: u16, values: &[Boxed]) -> Result<Boxe
     (code.rows[usize::from(row)])(heap, values).map_err(fault)
 }
 
+/// A hot heap row's instruction: the row runs on its operands, read in place, and its result is
+/// stored in the destination slot.
+#[inline]
+fn heap_ins(code: &Code, st: &mut State, base: usize, ins: Ins) -> Result<(), Flow> {
+    let (v, dst) = match ins {
+        Ins::Heap1 { row, dst, a } => (row.call(&mut st.heap, &[read(code, &st.stack, base, a)]), dst),
+        Ins::Heap2 { row, dst, a, b } => (row.call(&mut st.heap, &[read(code, &st.stack, base, a), read(code, &st.stack, base, b)]), dst),
+        Ins::Heap3 { row, dst, a, b, c } => {
+            let args = [read(code, &st.stack, base, a), read(code, &st.stack, base, b), read(code, &st.stack, base, c)];
+            (row.call(&mut st.heap, &args), dst)
+        }
+        _ => unreachable!("heap_ins takes a heap row"),
+    };
+    st.stack[base + usize::from(dst)] = v.map_err(fault)?;
+    Ok(())
+}
+
+/// A row call: its operands are pushed above the frame (roots while the row runs) and the row
+/// reads them there, so no argument list is copied into a Rust buffer.
 fn row_call(code: &Code, st: &mut State, base: usize, row: u16, at: u32, n: u16) -> Result<Boxed, Flow> {
-    let mut values = Args::new();
+    let start = st.stack.len();
     for &a in arguments(code, at, n) {
-        values.push(read(code, &st.stack, base, a));
+        let v = read(code, &st.stack, base, a);
+        st.stack.push(v);
     }
-    word(code, &mut st.heap, row, &values)
+    let result = word(code, &mut st.heap, row, &st.stack[start..]);
+    st.stack.truncate(start);
+    result
 }
 
 /// Pushes the arguments above the frame and calls `func` on them.

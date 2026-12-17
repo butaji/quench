@@ -8,7 +8,7 @@ use super::{CONST_BIT, Code, Ins, Opnd, Reg};
 use crate::heap::Heap;
 use crate::kernel::{self, WordFn};
 use crate::repr::word::Boxed;
-use crate::residual::row::{Binary, binary_of};
+use crate::residual::row::{Binary, binary_of, heap_row_of};
 use crate::term::{NodeRef, Store, Sym, T};
 
 type Res<X = ()> = Result<X, String>;
@@ -327,6 +327,16 @@ impl Emitter<'_> {
     }
 
     fn row_app(&mut self, s: Sym, ops: &[Opnd], dst: Reg) -> Res {
+        if let Some(row) = heap_row_of(self.store.name(s), ops.len()) {
+            let ins = match *ops {
+                [a] => Ins::Heap1 { row, dst, a },
+                [a, b] => Ins::Heap2 { row, dst, a, b },
+                [a, b, c] => Ins::Heap3 { row, dst, a, b, c },
+                _ => return Err("heap row arity".into()),
+            };
+            self.push(ins);
+            return Ok(());
+        }
         let row = self.row(s)?;
         match (binary_of(self.store.name(s)), ops) {
             (Some(op), &[a, b]) => {

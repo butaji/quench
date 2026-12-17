@@ -10,13 +10,15 @@
 
 mod emit;
 mod run;
+#[cfg(test)]
+mod tests;
 
 pub use emit::compile;
 pub use run::run;
 
 use crate::kernel::WordFn;
 use crate::repr::word::Boxed;
-use crate::residual::row::Binary;
+use crate::residual::row::{Binary, HeapRow};
 
 /// A frame slot.
 pub type Reg = u16;
@@ -31,6 +33,10 @@ pub enum Ins {
     Mov { dst: Reg, src: Opnd },
     /// An integer or double operation with the row as its fallback.
     Bin { op: Binary, row: u16, dst: Reg, a: Opnd, b: Opnd },
+    /// A hot heap row on one, two or three operands, called directly (no row fallback).
+    Heap1 { row: HeapRow, dst: Reg, a: Opnd },
+    Heap2 { row: HeapRow, dst: Reg, a: Opnd, b: Opnd },
+    Heap3 { row: HeapRow, dst: Reg, a: Opnd, b: Opnd, c: Opnd },
     Row { row: u16, at: u32, n: u16, dst: Reg },
     Call { func: u32, at: u32, n: u16, dst: Reg },
     /// A call in tail position: the trampoline makes it after this function returns.
