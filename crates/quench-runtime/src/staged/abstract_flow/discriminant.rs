@@ -81,13 +81,18 @@ struct FieldKey {
     atom: Atom,
 }
 
-/// On a checked edge the root is an object. A numeric guard can also
-/// constrain one of its own fields. The child register is a temporary
-/// witness to the path, never an allocation-site identity.
+/// A checked data read can be an integer leaf or an object with a
+/// checked child. Only the object case may bind a path witness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::staged) struct PresentField {
     root: FieldKey,
-    child: Option<BoundRead>,
+    fact: Checked,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Checked {
+    Integer(crate::typed_ir::IntRange),
+    Object(Option<BoundRead>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,7 +106,12 @@ impl PresentField {
     /// Joins can retain the checked root even if only one arm tested a child.
     pub(in crate::staged) fn intersect(self, other: Option<Self>) -> Option<Self> {
         let other = other.filter(|rhs| rhs.root == self.root)?;
-        Some(Self { root: self.root, child: self.child.filter(|&c| Some(c) == other.child) })
+        let fact = match (self.fact, other.fact) {
+            (Checked::Object(a), Checked::Object(b)) => Checked::Object(a.filter(|&c| Some(c) == b)),
+            (a, b) if a == b => a,
+            _ => return None,
+        };
+        Some(Self { root: self.root, fact })
     }
 }
 
@@ -119,18 +129,25 @@ impl Flow<'_> {
         let refined = edge.slot(dst).ty;
         if prior == refined { return None }
         if refined == object && prior.is_subtype(object.join(Type::NULLISH)) {
-            return Some(PresentField { root: field, child: None });
+            return Some(PresentField { root: field, fact: Checked::Object(None) });
         }
         // Only transport an existing integer refinement. A machine double
         // with an integral payload does not prove Lua integer semantics.
         let range = refined.int_range()?;
-        if !prior.is_int32() || !refined.is_subtype(prior) || rows.len() < 3 { return None }
-        let proof = out.present?;
-        let pc = rows.end - 3;
-        let (root, via, base) = self.data_read(pc, self.before[pc].as_ref()?.effect?)?;
-        if root != proof.root || via != field.receiver || out.slot(root.receiver) != base { return None }
-        let child = BoundRead { atom: field.atom, range, via: Some(via) };
-        Some(PresentField { root, child: Some(child) })
+        if !prior.is_int32() || !refined.is_subtype(prior) { return None }
+        if rows.len() >= 3
+            && let pc = rows.end - 3
+            && let Some(effect) = self.before[pc].as_ref().and_then(|row| row.effect)
+            && let Some((root, via, base)) = self.data_read(pc, effect)
+            && via == field.receiver && out.slot(root.receiver) == base
+            // The guarded leaf's receiver is already a proven local object.
+            // Rebind it only through a stable, adjacent data read.
+            && self.plain_read(base, root.atom)
+        {
+            let child = BoundRead { atom: field.atom, range, via: Some(via) };
+            return Some(PresentField { root, fact: Checked::Object(Some(child)) });
+        }
+        Some(PresentField { root: field, fact: Checked::Integer(range) })
     }
 
     fn plain_read(&self, base: super::Slot, atom: Atom) -> bool {
@@ -154,12 +171,12 @@ impl Flow<'_> {
         let ins = self.code[pc];
         for dst in ins.written_registers() {
             if dst == proof.root.receiver { return None }
-            if let Some(bound) = &mut proof.child && bound.via == Some(dst) {
+            if let Checked::Object(Some(bound)) = &mut proof.fact && bound.via == Some(dst) {
                 bound.via = None;
             }
         }
         match ins.op() {
-            Op::LoadCapture if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
+            Op::LoadCapture | Op::LoadEnvLocal if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
                 return Some(proof),
             Op::JumpBinaryFalse => {
                 let Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
@@ -171,14 +188,24 @@ impl Flow<'_> {
             _ => {}
         }
         let (field, dst, base) = self.data_read(pc, frame.effect?)?;
+        if self.stage.borrow_mut().silent_host_read(base, field.atom) {
+            return Some(proof);
+        }
         if !self.plain_read(base, field.atom) { return None }
-        if field == proof.root {
-            frame.narrow(dst, Type::language(ValueType::Object));
-            if let Some(bound) = &mut proof.child { bound.via = Some(dst); }
-        } else if let Some(bound) = proof.child
-            && bound.via == Some(field.receiver) && bound.atom == field.atom
+        let checked = match &mut proof.fact {
+            Checked::Object(child) if field == proof.root => {
+                frame.narrow(dst, Type::language(ValueType::Object));
+                if let Some(bound) = child { bound.via = Some(dst); }
+                None
+            }
+            Checked::Integer(range) if field == proof.root => Some(*range),
+            Checked::Object(Some(bound))
+                if bound.via == Some(field.receiver) && bound.atom == field.atom => Some(bound.range),
+            _ => None,
+        };
+        if let Some(bound) = checked
             && let Some(current) = frame.slot(dst).ty.int_range()
-            && let Some(range) = current.intersect(bound.range)
+            && let Some(range) = current.intersect(bound)
         {
             frame.narrow(dst, Type::int(range));
         }

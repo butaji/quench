@@ -19,6 +19,7 @@ pub(crate) struct ArrayRecords;
 impl Family for ArrayRecords {
     const TABLE: Table = Table::ArrayRecords;
     const STRIDE: u64 = crate::heap::NATIVE_ARRAY_LAYOUT.record_size as u64;
+    const CAPACITY: Option<usize> = Some(crate::heap::NATIVE_ARRAY_LAYOUT.record_capacity);
 }
 
 /// Plain payload, before the ownership and integrity checks.

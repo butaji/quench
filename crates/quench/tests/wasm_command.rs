@@ -535,3 +535,38 @@ fn unit_limit_preserves_entry_test_and_requires_progress() {
         compile(name, &source.replace(from, to), false);
     }
 }
+
+#[test]
+fn repeated_guards_preserve_both_arms_and_require_a_stable_counter() {
+    let source = r#"(module (func (export "f") (param $x i32) (result i32) (local $i i32)
+        (local.set $i (i32.const 0))
+        (block $done (loop $again
+            (br_if $done (i32.ge_u (local.get $i) (i32.const 5)))
+            (if (i32.lt_s (local.get $x) (i32.const 3))
+                (then (local.set $x (i32.add (local.get $x) (i32.const 2))))
+                (else (local.set $x (i32.sub (local.get $x) (i32.const 1)))))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br $again)))
+        (local.get $x)))"#;
+    let image = compile("guarded-both", source, true);
+    for x in [-9, 0, 2, 3, 10] {
+        let expected = (0..5).fold(x, |v, _| if v < 3 { v + 2 } else { v - 1 });
+        check(&image, x, Some(expected));
+    }
+    for (name, variant) in [
+        (
+            "guarded-latch",
+            source.replace("then (local.set $x", "then (local.set $i"),
+        ),
+        (
+            "guarded-escape",
+            source.replace("(then ", "(then (br $done) "),
+        ),
+        (
+            "guarded-huge",
+            source.replace("i32.const 5", "i32.const 50000"),
+        ),
+    ] {
+        compile(name, &variant, false);
+    }
+}

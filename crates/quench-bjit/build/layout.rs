@@ -51,7 +51,7 @@ pub(crate) struct Layout {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Flow {
+pub(crate) enum Flow {
     Plain,
     /// An unconditional jump: to an instruction of the row, or (`None`) through a hole.
     Jump(Option<u64>),
@@ -90,14 +90,14 @@ impl Op<'_> {
             Flow::Plain => None,
         }
     }
+}
 
-    fn is_continuation(&self) -> bool {
-        self.flow == Flow::Jump(None) && self.relocs().iter().any(continues)
-    }
+pub(crate) fn continuation(flow: Flow, fields: &[Reloc]) -> bool {
+    flow == Flow::Jump(None) && fields.iter().any(continues)
 }
 
 /// The flow of a hole instruction, read from its bytes.
-fn hole_flow(bytes: &[u8]) -> Flow {
+pub(crate) fn hole_flow(bytes: &[u8]) -> Flow {
     match bytes {
         [JMP_REL32, ..] if bytes.len() == JMP_LEN => Flow::Jump(None),
         [JCC_ESCAPE, condition, ..] if JCC_NEAR.contains(condition) && bytes.len() == JCC_LEN => {
@@ -259,7 +259,7 @@ fn placement(ops: &[Op]) -> Option<[Vec<usize>; 2]> {
         if !matches!(op.flow, Flow::Jump(_)) {
             continue;
         }
-        let next = op.is_continuation();
+        let next = continuation(op.flow, op.relocs());
         if continuing && next {
             return None;
         }

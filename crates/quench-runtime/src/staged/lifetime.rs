@@ -240,22 +240,75 @@ impl Deref for Plans {
     }
 }
 
-/// The placement proof of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives
-/// the field `atom` of `site`'s records a place, the one representation a `Register` field needs. `set` is the closed
-/// program set; an open solve passes `None`, proves no `Register` (its fields' uses outside the solve are unseen), and
-/// proves no confinement.
-pub fn plans(
+/// A field query proves that a field has one representation. Only a
+/// sealed layout also knows which initializers perform address-based stores.
+pub trait FieldLayout {
+    fn placed(&self, site: Site, atom: crate::bytecode::Atom) -> bool;
+    fn construction(&self, site: Site, keys: &[crate::bytecode::Atom]) -> Construction;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Construction {
+    Value,
+    Addressed,
+}
+
+impl<F: Fn(Site, crate::bytecode::Atom) -> bool + ?Sized> FieldLayout for F {
+    fn placed(&self, site: Site, atom: crate::bytecode::Atom) -> bool {
+        self(site, atom)
+    }
+
+    fn construction(&self, _: Site, _: &[crate::bytecode::Atom]) -> Construction {
+        Construction::Value
+    }
+}
+
+impl FieldLayout for super::storage_facts::StorageFacts {
+    fn placed(&self, site: Site, atom: crate::bytecode::Atom) -> bool {
+        self.word_held(site, atom)
+    }
+
+    fn construction(&self, site: Site, keys: &[crate::bytecode::Atom]) -> Construction {
+        if keys.iter().any(|&atom| self.word_held(site, atom)) {
+            Construction::Addressed
+        } else {
+            Construction::Value
+        }
+    }
+}
+
+/// Prove lifetimes and storage requirements together. An open solve has
+/// no program set and therefore proves neither registers nor confinement.
+pub fn plans<L: FieldLayout + ?Sized>(
     set: Option<&ProgramSet<'_>>,
     stage: &Abstract,
     solved: &[Option<Solved>],
-    placed: FieldPlacement<'_>,
+    layout: &L,
 ) -> Plans {
     let confined = set.map_or_else(Confined::none, |set| Confined::compute(set, stage, solved));
-    let candidates =
-        crate::bitset::BitSet::from_fn(stage.sites.len(), |index| candidate(stage, index as Site));
+    let placed = |site, atom| layout.placed(site, atom);
+    let construction = |site: Site| {
+        let Position::Allocation(owner, pc) = stage.sites[site as usize].0 else { return Construction::Value };
+        let Some(keys) = stage.literal_keys(site) else { return Construction::Value };
+        let row = solved.get(owner as usize).and_then(Option::as_ref)
+            .and_then(|body| body.before.get(pc as usize)).and_then(Option::as_ref);
+        if row.is_some_and(|row| row.effect.is_none()) {
+            layout.construction(site, keys)
+        } else {
+            Construction::Value
+        }
+    };
+    // A once-only allocation may still need runtime writes. Include it
+    // in containment analysis before choosing an address for those stores.
+    let candidates = crate::bitset::BitSet::from_fn(stage.sites.len(), |index| {
+        let site = index as Site;
+        candidate(stage, site) || (matches!(stage.sites[index].0,
+            Position::Allocation(owner, pc) if is_static(stage, (owner, pc)))
+            && construction(site) == Construction::Addressed)
+    });
     let region = containment::region_sites(stage, solved, candidates, confined.escaped());
     let proofs = (0..stage.sites.len())
-        .map(|index| prove(stage, solved, (set, placed), &region, index as Site))
+        .map(|index| prove(stage, solved, (set, &placed), &region, index as Site, construction(index as Site)))
         .collect();
     Plans { placed: proofs, confined }
 }
@@ -269,6 +322,7 @@ fn prove(
     (set, placed): (Option<&ProgramSet<'_>>, FieldPlacement<'_>),
     region: &crate::bitset::BitSet,
     site: Site,
+    construction: Construction,
 ) -> Placed {
     let (position, allocation) = stage.sites[site as usize];
     let origin = match position {
@@ -281,11 +335,11 @@ fn prove(
     };
     if !makes_record(allocation) || stage.objects.released.contains(site as usize) {
         heap
-    } else if is_static(stage, at) {
+    } else if construction == Construction::Value && is_static(stage, at) {
         Placed::Static(StaticProof::new(site, origin))
     } else if !region.contains(site as usize) {
         heap
-    } else if is_object(allocation)
+    } else if construction == Construction::Value && is_object(allocation)
         && set.is_some_and(|set| fields_immediate(stage, site) && fields_only(set, stage, solved, site, placed))
     {
         Placed::Register(RegisterProof::new(site, origin))
