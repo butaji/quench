@@ -48,8 +48,7 @@ pub(crate) fn static_any(
 
 /// The signals of a `sequence<AbortSignal>` argument, read through its iterator.
 fn signal_sequence(c: &mut Context<'_>, signals: RootId) -> Result<Vec<RootId>, RootedError> {
-    ensure(
-        crate::modules::event_target_shared_vm::is_object_like(c, signals)?,
+    ensure(crate::modules::event_target_shared_vm::is_object_like(c, signals)?,
         || not_a_sequence(c),
     )?;
     let global = c.global_root()?;

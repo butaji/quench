@@ -1,10 +1,10 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::js::{Context, get, node_state};
 use crate::modules::process_state::ProcessControl;
 use quench_runtime::{RootId, RootedError, Value};
+use crate::host::shared_vm::operation;
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
@@ -36,7 +36,10 @@ pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), Rooted
     } else {
         ""
     };
-    let function = c.host_function_named(operation!("processDefaultFatalException"), name)?;
+    let function = c.host_function_named(
+        operation!("processDefaultFatalException"),
+        name,
+    )?;
     define_value(c, process, "_fatalException", function, Attrs::ENUMERABLE)?;
     Ok(())
 }

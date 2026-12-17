@@ -20,7 +20,7 @@ pub(crate) mod import_location;
 pub(crate) use import_location::FILE_SCHEME;
 mod operation_index;
 pub use catalog::BOOTSTRAP_ABI;
-pub use catalog::{ALL_OPERATIONS, OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
+pub use catalog::{ALL_OPERATIONS, OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS};
 pub use import_location::referrer_location;
 pub(crate) use import_location::Specifier;
 pub(crate) mod esm_wasm;
@@ -267,15 +267,16 @@ pub(crate) struct HostSourceRoutes {
     pub(crate) inline_entry: fn(&mut quench_runtime::NativeContext<'_>) -> Result<(), RootedError>,
 }
 /// The host's source routes, installed by `enable_dynamic_source`.
-static SOURCE_ROUTES: SharedLazy<Compute<HostSourceRoutes>> =
-    SharedLazy::computed(|| HostSourceRoutes {
+static SOURCE_ROUTES: SharedLazy<Compute<HostSourceRoutes>> = SharedLazy::computed(|| {
+    HostSourceRoutes {
         module_source: NodeHost::module_source_text,
         failed_wrapper_goal: commonjs::failed_wrapper_goal_parsed,
         filesystem_import: NodeHost::resolve_filesystem_import,
         interactive: crate::modules::repl::start_interactive,
         eval_globals: crate::modules::eval_globals_shared_vm::install,
         inline_entry: commonjs::install_inline_entry,
-    });
+    }
+});
 
 /// The installed host route `pick` names, or `None` in a binary whose program makes no code.
 pub(crate) fn source_route<R>(pick: impl FnOnce(&HostSourceRoutes) -> R) -> Option<R> {

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{plain_coded, plain_text_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, plain_text_coded};
 
 pub(crate) fn load_env_file(
     context: &mut NativeContext<'_>,

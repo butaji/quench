@@ -6,7 +6,7 @@
 //! The queue's state is a null-prototype object so that every value it holds stays rooted.
 //! An iterator supplies only how its emitter reports being paused ([`Flow`]).
 use super::event_target_shared_vm::{api, flag, put_flag};
-use crate::modules::js::{get, is_undefined, new_resolved, put, rejected, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, is_undefined, new_resolved, put, rejected};
 use crate::modules::stream_shared_vm::{iterator_result, number, truthy_member};
 use quench_runtime::{RootId, RootedError};
 

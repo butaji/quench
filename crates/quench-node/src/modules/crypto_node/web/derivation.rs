@@ -214,9 +214,9 @@ pub(super) fn derive_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) 
     let key_usages = call.usages(c, args, Arg::Fifth)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
     let derived = normalize(c, derived_algorithm, Operation::ImportKey)?;
-    ensure(supports(Operation::GetKeyLength, derived.algorithm), || {
-        unrecognized(c)
-    })?;
+    ensure(supports(Operation::GetKeyLength, derived.algorithm),
+        || unrecognized(c),
+    )?;
     ensure(usages.contains(&Usage::DeriveKey), || {
         errors::dom(
             c,

@@ -4,7 +4,7 @@
 use super::*;
 use crate::modules::http_protocol::{is_tchar, valid_header_unit};
 use crate::modules::keys::CRLF;
-use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// The header mutators: `_storeHeader`, the `setHeader` family, `appendHeader`,
 /// `removeHeader`, `addTrailers`, `_renderHeaders` and `_implicitHeader`.
@@ -193,10 +193,9 @@ fn headers_sent_error(c: &mut Context<'_>, action: &str) -> RootedError {
 
 /// `validateString(name, 'name')`, then the name lowercased.
 fn lower_name(c: &mut Context<'_>, name: RootId) -> Result<String, RootedError> {
-    ensure(is_string(c, name), || {
-        crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string")
-            .unwrap_or_else(|error| error)
-    })?;
+    ensure(is_string(c, name), || 
+            crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string").unwrap_or_else(|error| error),
+        )?;
     Ok(c.to_string(name)?.to_lowercase())
 }
 
@@ -276,17 +275,14 @@ fn headers_argument_error(c: &mut Context<'_>, headers: RootId) -> RootedError {
         headers,
         "headers",
         "an instance of Headers or Map",
-    )
-    .unwrap_or_else(|error| error)
+    ).unwrap_or_else(|error| error)
 }
 
 fn set_headers(c: &mut Context<'_>, this: RootId, headers: RootId) -> Outcome {
     if truthy_member(c, this, "_header")? {
         return Err(headers_sent_error(c, "set"));
     }
-    ensure(is_header_map(c, headers)?, || {
-        headers_argument_error(c, headers)
-    })?;
+    ensure(is_header_map(c, headers)?, || headers_argument_error(c, headers))?;
     let global = c.global_root()?;
     let array = get(c, global, "Array")?;
     let entries = call_method(c, array, "from", &[headers])?;

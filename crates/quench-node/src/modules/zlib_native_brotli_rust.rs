@@ -5,7 +5,6 @@
 use super::{Failure, FailureCode, Step};
 use crate::modules::codes;
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::zlib_constants::Mode;
 use brotli::enc::encode::{
     BrotliEncoderOperation, BrotliEncoderParameter, BrotliEncoderStateStruct,
@@ -15,6 +14,7 @@ use brotli::{
     Allocator, BrotliDecompressStream, BrotliResult, BrotliState, HeapAlloc, HuffmanCode,
     SliceWrapperMut,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Node's `kNoParam` marker for unset entries of the parameter array.
 pub(crate) const PARAM_UNSET: u32 = u32::MAX;

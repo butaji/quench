@@ -3,7 +3,7 @@
 //! (`StringBytes::Write`), and the per-encoding slice and write natives.
 use super::*;
 use crate::modules::buffer_codec as codec;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The high bits a UTF-8 continuation byte is tested with, and the value they must hold.
 const UTF8_CONTINUATION_TAG_MASK: u8 = 0xc0;

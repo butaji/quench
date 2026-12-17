@@ -40,12 +40,7 @@ fn constructor_member(
     }
 }
 
-fn stream_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: StreamMember,
-) -> Outcome {
+fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: StreamMember) -> Outcome {
     match member {
         StreamMember::Locked => {
             let stream = stream_of(c, this)?;
@@ -67,7 +62,9 @@ fn stream_member(
             let value = flag(c, stream, DISTURBED)?;
             Ok(c.boolean(value))
         }
-        StreamMember::IsErrored | StreamMember::IsReadable => stream_state_is(c, this, member),
+        StreamMember::IsErrored | StreamMember::IsReadable => {
+            stream_state_is(c, this, member)
+        }
     }
 }
 
@@ -95,12 +92,7 @@ fn stream_cancel(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome 
     cancel(c, stream, reason)
 }
 
-fn reader_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: ReaderMember,
-) -> Outcome {
+fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ReaderMember) -> Outcome {
     match member {
         ReaderMember::ReaderRead => reader_read(c, this),
         ReaderMember::ReaderReleaseLock => reader_release_lock(c, this, Brand::DefaultReader),

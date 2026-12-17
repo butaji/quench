@@ -205,14 +205,12 @@ pub(crate) fn mode(
     let value = match c.string_text(value)? {
         Some(text) => {
             let octal = !text.is_empty() && text.bytes().all(|byte| (b'0'..=b'7').contains(&byte));
-            ensure_built(octal, || {
-                util::argument_value_error(
+            ensure_built(octal, || util::argument_value_error(
                     c,
                     value,
                     name,
                     "must be a 32-bit unsigned integer or an octal string",
-                )
-            })?;
+                ))?;
             let parsed = u64::from_str_radix(&text, OCTAL_RADIX)
                 .map(|mode| mode as f64)
                 .unwrap_or(f64::INFINITY);
@@ -223,8 +221,8 @@ pub(crate) fn mode(
     Ok(integer(c, value, name, 0.0, MAX_UINT32)? as u32)
 }
 
-use crate::modules::node_errors_shared_vm::ensure_built;
 pub(crate) use crate::modules::util_shared_vm::Encoding;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 pub(crate) const UTF8: Encoding = Encoding::Text("utf8");
 

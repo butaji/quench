@@ -1,10 +1,10 @@
 //! Writes through a handle's engine: the synchronous write straight into the caller's views,
 //! and the asynchronous write on a native worker whose completion `poll` delivers.
 use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::native_task_pool::{Completion, Disconnected};
 use crate::modules::zlib_native_codec::Step;
 use std::ops::Range;
+use crate::host::shared_vm::operation;
+use crate::modules::native_task_pool::{Completion, Disconnected};
 
 struct Write {
     flush: i32,
@@ -318,7 +318,8 @@ fn receive_completion(c: &mut Context<'_>, i: usize) -> Result<Option<Completed>
     let state = shared.borrow();
     let received = match &state.native.zlib.entries[i].phase {
         Phase::Busy(completion) => completion.poll(),
-        Phase::New | Phase::Ready(..) => {
+        Phase::New
+        | Phase::Ready(..) => {
             return Err(RootedError::host(
                 "compression completion has no pending work",
             ));

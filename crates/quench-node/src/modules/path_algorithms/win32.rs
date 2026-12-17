@@ -175,10 +175,6 @@ impl ResolveAcc {
         } else {
             format!("{}{tail}", self.device)
         };
-        if out.is_empty() {
-            ".".into()
-        } else {
-            out
-        }
+        if out.is_empty() { ".".into() } else { out }
     }
 }

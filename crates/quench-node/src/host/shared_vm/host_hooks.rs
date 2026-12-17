@@ -2,9 +2,7 @@
 //! collection and compilation boundaries, compiled programs, modules and bootstrap.
 
 use super::bootstrap_globals::{install_event_emitter, install_gc_global};
-use super::catalog::{
-    global_operations, BESIDE_OPERATIONS, LEAF_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS,
-};
+use super::catalog::{BESIDE_OPERATIONS, LEAF_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
 use super::*;
 use crate::modules::js::node_state;
 use quench_runtime::{HostCallback, HostFunctionDescriptor, SystemHost};
@@ -296,9 +294,7 @@ impl quench_runtime::Host for NodeHost {
         OPERATION_DESCRIPTORS.len()
     }
 
-    fn global_functions(
-        &self,
-    ) -> std::borrow::Cow<'static, [quench_runtime::HostBinding<'static>]> {
+    fn global_functions(&self) -> std::borrow::Cow<'static, [quench_runtime::HostBinding<'static>]> {
         global_operations()
     }
 

@@ -27,8 +27,7 @@ fn protocols(c: &mut Context<'_>, value: RootId) -> Result<Vec<String>, RootedEr
             .iter()
             .any(|seen| seen.eq_ignore_ascii_case(protocol))
     });
-    ensure(
-        !(!distinct || !list.iter().all(|protocol| is_token(protocol))),
+    ensure(!(!distinct || !list.iter().all(|protocol| is_token(protocol))),
         || dom_exception(c, "Invalid Sec-WebSocket-Protocol value", "SyntaxError"),
     )?;
     Ok(list)

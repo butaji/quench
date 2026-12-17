@@ -33,3 +33,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     channels,
     completions,
 } quiescent(pending.is_empty() && channels.is_empty() && completions.lock().is_ok_and(|completions| completions.is_empty()), "a DNS channel") cleared(pending, channels));
+

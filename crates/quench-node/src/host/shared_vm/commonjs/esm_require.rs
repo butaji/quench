@@ -24,8 +24,7 @@ fn resolve_required_source(
     }
     let url = url::Url::from_file_path(filename)
         .map_err(|_| RootedError::host("invalid ES module filename"))?;
-    match node_host(context).resolve_module_request(&filename.to_string_lossy(), url.as_str(), true)
-    {
+    match node_host(context).resolve_module_request(&filename.to_string_lossy(), url.as_str(), true) {
         Ok(module) => module.ok_or_else(|| RootedError::host("ES module source unavailable")),
         Err(error) => Err(throw_module_load_error(context, error)?),
     }

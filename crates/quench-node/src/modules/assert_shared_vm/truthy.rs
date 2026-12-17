@@ -2,7 +2,7 @@
 use super::error_object::assertion_error;
 use super::{Assertion, Invocation, MESSAGE_ARG, OPERAND_COUNT, OPERATOR_ARG};
 use crate::modules::console_format_shared_vm::{self as format, Options};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 /// `innerOk`: a falsy value fails with the message, or with the falsy call's source.

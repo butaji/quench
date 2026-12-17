@@ -1,14 +1,14 @@
 //! The public `AsyncResource` class methods and the functions bound to a resource.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
-use crate::host::shared_vm::operation;
 use crate::modules::async_hooks_shared_vm::{
     emit_destroy, enter_async_scope, exit_async_scope, initialize_resource, ASYNC_ID,
     MANUAL_DESTROY, TRIGGER_ID,
 };
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::host_members::leading;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn resource(
     c: &mut Context<'_>,
@@ -96,12 +96,7 @@ pub(crate) fn resource_bind(
     };
     let bound = c.host_function_named_with_data(op, name, bound_data)?;
     let length = get(c, function, "length")?;
-    define_data(
-        c,
-        bound,
-        &[(Key::Name("length"), length)],
-        Attrs::CONFIGURABLE,
-    )?;
+    define_data(c, bound, &[(Key::Name("length"), length)], Attrs::CONFIGURABLE)?;
     Ok(bound)
 }
 pub(crate) fn bound_dynamic(

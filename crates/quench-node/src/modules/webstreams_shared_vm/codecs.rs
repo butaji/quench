@@ -6,8 +6,8 @@ use crate::host::shared_vm::operation;
 
 use super::transform::{create_transform, side};
 use super::{
-    arg, attach, class_with, custom_inspect, get, install, is_undefined, literal, put, record,
-    slots, this_state, Brand, ClassMember, Context, Done, Outcome,
+    Brand, ClassMember, Context, Done, Outcome, arg, attach, class_with, custom_inspect,
+    get, install, is_undefined, literal, put, record, slots, this_state,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};

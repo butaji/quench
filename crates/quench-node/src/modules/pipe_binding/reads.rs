@@ -6,7 +6,7 @@ use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::ipc_pipe::Chunk;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, SharedCallback};
 use quench_runtime::{ResidualProgram, RootId, RootedError, Runtime, Value};
@@ -96,7 +96,12 @@ fn forget_read(
     token: RootId,
 ) {
     if let Some(token) = runtime.rooted_value(token).and_then(Value::as_number) {
-        shared.borrow_mut().native.pipe.reads.remove(token as u64);
+        shared
+            .borrow_mut()
+            .native
+            .pipe
+            .reads
+            .remove(token as u64);
     }
 }
 
@@ -202,7 +207,12 @@ fn take_read(
     token: RootId,
 ) -> Option<Chunk> {
     let token = c.rooted_value(token).and_then(Value::as_number)?;
-    shared.borrow_mut().native.pipe.reads.remove(token as u64)
+    shared
+        .borrow_mut()
+        .native
+        .pipe
+        .reads
+        .remove(token as u64)
 }
 
 pub(crate) fn read_complete(

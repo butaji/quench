@@ -1,10 +1,10 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{get, set, Context};
 use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{Context, get, set};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let api = super::facade::install(c)?;
     let registry_key = c.string_rooted("handleOwners");
@@ -22,15 +22,13 @@ pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let function = get(c, prototype, name)?;
         set(c, data, name, function)?;
     }
-    let function = c.host_function_with_data(operation!("tlsHandleVerifyError"), data)?;
+    let function = c.host_function_with_data(
+        operation!("tlsHandleVerifyError"),
+        data,
+    )?;
     let key = c.string_rooted("name");
     let name = c.string_rooted("verifyError");
-    define_data(
-        c,
-        function,
-        &[(Key::Rooted(key), name)],
-        Attrs::CONFIGURABLE,
-    )?;
+    define_data(c, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
     set(c, data, "verifyError", function)?;
     define_data(c, api, &[(Key::Rooted(registry_key), data)], Attrs::of(&[]))?;
     Ok(data)
@@ -96,7 +94,7 @@ pub(crate) fn verify_error(
     if c.rooted_value(socket)
         .is_some_and(|value| value.is_undefined())
     {
-        return Err(illegal_invocation(c));
+                return Err(illegal_invocation(c));
     }
     let query = c.string_rooted("verifyError");
     let undefined = c.undefined();

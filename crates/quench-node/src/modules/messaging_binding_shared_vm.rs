@@ -1,11 +1,11 @@
 //! Native messaging primitives consumed by Node's `internal/worker` library.
 
-use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 crate::modules::js::memo_binding!(Context, "\0binding:messaging", build);
 
@@ -31,8 +31,10 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             ),
         ],
     )?;
-    let setter =
-        context.host_function_with_data(operation!("messagingSetDeserializer"), binding)?;
+    let setter = context.host_function_with_data(
+        operation!("messagingSetDeserializer"),
+        binding,
+    )?;
     define_value(
         context,
         binding,
@@ -51,12 +53,7 @@ fn export_dom_constructors(context: &mut Context<'_>, binding: RootId) -> Result
     for name in ["DOMException", "QuotaExceededError"] {
         let key = context.string_rooted(name);
         let constructor = context.get_property_rooted(global, key)?;
-        define_data(
-            context,
-            binding,
-            &[(Key::Rooted(key), constructor)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(context, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

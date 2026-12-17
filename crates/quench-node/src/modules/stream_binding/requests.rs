@@ -20,7 +20,8 @@ pub(crate) fn shutdown_wrap(
 pub(super) fn active_parent(c: &mut Context<'_>, handle: RootId) -> Result<Resource, RootedError> {
     match crate::modules::native_async_wrap::view(c, handle)? {
         View::Active(resource) => Ok(resource),
-        View::NotNative | View::Detached => {
+        View::NotNative
+        | View::Detached => {
             let error = c.type_error_rooted("Native stream has no active AsyncWrap resource")?;
             Err(c.throw(error))
         }

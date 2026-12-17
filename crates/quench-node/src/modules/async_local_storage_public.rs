@@ -2,9 +2,9 @@
 use super::async_hooks_shared_vm::{private, set_private};
 use super::async_local_storage_shared_vm as engine;
 use super::host_members::leading;
-use crate::host::shared_vm::operation;
 use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn storage(
     c: &mut Context<'_>,
@@ -118,7 +118,10 @@ pub(crate) fn storage_snapshot(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let callback = c.host_function_named(operation!("asyncSnapshotInvoke"), "")?;
+    let callback = c.host_function_named(
+        operation!("asyncSnapshotInvoke"),
+        "",
+    )?;
     storage_bind(c, callback, &[callback])
 }
 pub(crate) fn snapshot_invoke(

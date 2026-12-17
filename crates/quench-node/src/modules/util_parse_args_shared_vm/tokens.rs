@@ -1,8 +1,8 @@
 //! The tokenizer: `parseArgs`'s walk over the arguments, one token per option or positional.
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The walk over the arguments: the operations, the token list being built, the arguments not
 /// yet read and the options the parse knows.
@@ -95,21 +95,14 @@ fn push_terminator(c: &mut Context<'_>, walk: Walk, position: RootId) -> Result<
     let token = c.object_rooted()?;
     let kind = c.string_rooted("option-terminator");
     define_data(c, token, &[(Key::Name("kind"), kind)], Attrs::ENUMERABLE)?;
-    define_data(
-        c,
-        token,
-        &[(Key::Name("index"), position)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, token, &[(Key::Name("index"), position)], Attrs::ENUMERABLE)?;
     walk.op.push(c, walk.tokens, token)?;
     let state = c.null_object_rooted()?;
-    define_data(
-        c,
+    define_data(c, state, &[(Key::Name("index"), position)], Attrs::ENUMERABLE)?;
+    let callback = c.host_function_with_data(
+        operation!("utilParseArgsPositional"),
         state,
-        &[(Key::Name("index"), position)],
-        Attrs::ENUMERABLE,
     )?;
-    let callback = c.host_function_with_data(operation!("utilParseArgsPositional"), state)?;
     let positionals = walk.op.call(c, "arrayMap", walk.remaining, &[callback])?;
     let push = get(c, walk.op.0, "arrayPush")?;
     let receiver = c.undefined();

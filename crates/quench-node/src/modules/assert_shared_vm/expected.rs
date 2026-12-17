@@ -2,10 +2,10 @@
 //! function, or an object of properties. `expectedException` and `hasMatchingError` check it.
 use super::comparison::regexp_matches;
 use super::error_object::{assertion_error, fail_with};
-use super::{is_object_like, Invocation};
+use super::{Invocation, is_object_like};
 use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{self as format, Options};
-use crate::modules::js::{cache, cached, get, is_undefined, put, Context};
+use crate::modules::js::{Context, cache, cached, get, is_undefined, put};
 use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -103,10 +103,8 @@ fn expected_properties(
             continue;
         }
         let present = c.has_property_rooted(actual, key)?;
-        ensure_built(
-            !(!present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)?),
-            || property_mismatch(c, call, (actual, expected), &keys, message),
-        )?;
+        ensure_built(!(!present || !comparisons::deep_equal(c, actual_value, expected_value, Mode::Strict)?),
+            || property_mismatch(c, call, (actual, expected), &keys, message),)?;
     }
     Ok(())
 }

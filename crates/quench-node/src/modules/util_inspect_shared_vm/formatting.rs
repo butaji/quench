@@ -409,8 +409,7 @@ pub(crate) fn format_with_options_operation(
 ) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| c.undefined());
     ensure_built(c.is_object_rooted(options)?, || {
-        crate::modules::util_shared_vm::argument_type_error(c, options, "inspectOptions", "Object")
-    })?;
+        crate::modules::util_shared_vm::argument_type_error(c, options, "inspectOptions", "Object")})?;
     let units = format_with_options(c, Some(options), &args[1..])?;
     Ok(c.string_units_rooted(&units))
 }

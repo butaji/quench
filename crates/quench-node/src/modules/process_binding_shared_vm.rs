@@ -1,9 +1,9 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{plain_coded, ErrorClass},
+    modules::node_errors_shared_vm::{ErrorClass, plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 include!("node_legacy_bindings.rs");

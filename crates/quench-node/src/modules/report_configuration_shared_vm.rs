@@ -5,15 +5,15 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    accessor, arg, functions, memo, node_state, Context, ENUMERABLE_CONFIGURABLE, FOURTH_ARGUMENT,
-    THIRD_ARGUMENT,
+    ENUMERABLE_CONFIGURABLE, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, arg, functions,
+    memo, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
+use crate::host::shared_vm::operation;
 
 #[path = "report_configuration_shared_vm/api.rs"]
 mod api;
@@ -222,17 +222,12 @@ fn store(context: &mut Context<'_>, update: Update) {
     }
 }
 
+
 /// `process.report`: an enumerable, configurable getter of the one report object.
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let getter = context.host_function_named(operation!("processReport"), "get")?;
-    accessor(
-        context,
-        process,
-        Key::Name("report"),
-        getter,
-        None,
-        ENUMERABLE_CONFIGURABLE,
-    )
+    let getter =
+        context.host_function_named(operation!("processReport"), "get")?;
+    accessor(context, process, Key::Name("report"), getter, None, ENUMERABLE_CONFIGURABLE)
 }
 
 /// The `builtin_cache` key of the report object.
@@ -433,12 +428,7 @@ fn string(
 ) -> Result<(), RootedError> {
     let value = context.string_rooted(value);
     let install_key = context.string_rooted(name);
-    define_data(
-        context,
-        object,
-        &[(Key::Rooted(install_key), value)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
 }
 fn number(
     context: &mut Context<'_>,
@@ -448,12 +438,7 @@ fn number(
 ) -> Result<(), RootedError> {
     let value = context.number(value);
     let install_key = context.string_rooted(name);
-    define_data(
-        context,
-        object,
-        &[(Key::Rooted(install_key), value)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
 }
 
 pub(crate) fn report_on_uncaught_exception(context: &mut Context<'_>) -> bool {
@@ -461,10 +446,7 @@ pub(crate) fn report_on_uncaught_exception(context: &mut Context<'_>) -> bool {
 }
 
 pub(crate) fn set_report_on_uncaught_exception(context: &mut Context<'_>, enabled: bool) {
-    store(
-        context,
-        Update::Flag(Flag::ReportOnUncaughtException, enabled),
-    );
+    store(context, Update::Flag(Flag::ReportOnUncaughtException, enabled));
 }
 
 /// The binding's `writeReport(event, trigger, file, err)`.

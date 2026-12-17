@@ -1,11 +1,11 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
-use super::util_module_shared_vm::{process, type_of};
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{accessor, arg, get, Context, ENUMERABLE_CONFIGURABLE};
+use super::util_module_shared_vm::{process, type_of};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, arg, get};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 /// `util.debuglog(set, cb)`: a logger enabled by `NODE_DEBUG`.
 pub(crate) fn debuglog(
@@ -17,22 +17,18 @@ pub(crate) fn debuglog(
     let callback = arg(c, args, 1);
     let state = c.null_object_rooted()?;
     define_data(c, state, &[(Key::Name("set"), set)], Attrs::ENUMERABLE)?;
-    define_data(
-        c,
+    define_data(c, state, &[(Key::Name("callback"), callback)], Attrs::ENUMERABLE)?;
+    let logger = c.host_function_named_with_data(
+        operation!("utilDebugLogger"),
+        "logger",
         state,
-        &[(Key::Name("callback"), callback)],
-        Attrs::ENUMERABLE,
     )?;
-    let logger = c.host_function_named_with_data(operation!("utilDebugLogger"), "logger", state)?;
-    let getter = c.host_function_named_with_data(operation!("utilDebugEnabled"), "get", state)?;
-    accessor(
-        c,
-        logger,
-        Key::Name("enabled"),
-        getter,
-        None,
-        ENUMERABLE_CONFIGURABLE,
+    let getter = c.host_function_named_with_data(
+        operation!("utilDebugEnabled"),
+        "get",
+        state,
     )?;
+    accessor(c, logger, Key::Name("enabled"), getter, None, ENUMERABLE_CONFIGURABLE)?;
     Ok(logger)
 }
 
@@ -87,7 +83,11 @@ pub(crate) fn debug_logger(
     if type_of(c, implementation) == ValueType::Undefined {
         let set_root = c.string_rooted(&set);
         implementation = if debug_enabled(&set) {
-            c.host_function_named_with_data(operation!("utilDebugWrite"), "debug", set_root)?
+            c.host_function_named_with_data(
+                operation!("utilDebugWrite"),
+                "debug",
+                set_root,
+            )?
         } else {
             c.host_function_named(operation!("utilNoop"), "noop")?
         };
@@ -108,12 +108,7 @@ fn announce_initialized(
     let initialized = get(c, state, "initialized")?;
     if !c.truthy_rooted(initialized)? {
         let yes = c.boolean(true);
-        define_data(
-            c,
-            state,
-            &[(Key::Name("initialized"), yes)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(c, state, &[(Key::Name("initialized"), yes)], Attrs::ENUMERABLE)?;
         let callback = get(c, state, "callback")?;
         if c.is_callable_rooted(callback)? {
             let undefined = c.undefined();
@@ -140,12 +135,7 @@ pub(crate) fn debug_write(
     let colors = super::util_style_shared_vm::should_colorize(c, stderr)?;
     let options = c.object_rooted()?;
     let colors_root = c.boolean(colors);
-    define_data(
-        c,
-        options,
-        &[(Key::Name("colors"), colors_root)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, options, &[(Key::Name("colors"), colors_root)], Attrs::ENUMERABLE)?;
     let message = inspect::format_with_options(c, Some(options), args)?;
     let pid = get(c, process, "pid")?;
     let pid = inspect::format_with_options(c, Some(options), &[pid])?;

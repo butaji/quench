@@ -188,18 +188,12 @@ pub(super) enum StreamPhase {
 impl StreamPhase {
     /// Whether the local endpoint may no longer send on the stream.
     pub(super) fn is_local_closed(self) -> bool {
-        matches!(
-            self,
-            Self::ReservedRemote | Self::HalfClosedLocal | Self::Closed
-        )
+        matches!(self, Self::ReservedRemote | Self::HalfClosedLocal | Self::Closed)
     }
 
     /// Whether the peer may no longer send on the stream.
     pub(super) fn is_remote_closed(self) -> bool {
-        matches!(
-            self,
-            Self::ReservedLocal | Self::HalfClosedRemote | Self::Closed
-        )
+        matches!(self, Self::ReservedLocal | Self::HalfClosedRemote | Self::Closed)
     }
 
     /// The local endpoint sent a head: an idle stream opens, a reserved one is half-closed

@@ -1,11 +1,11 @@
 //! `timerify`: wrapping a function so each call or construction is timed as a `function`
 //! entry and recorded in an optional histogram.
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::ensure;
+use super::*;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::util_shared_vm::validate_object;
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.
@@ -22,7 +22,11 @@ pub(crate) fn timerify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     let histogram = get(c, options, "histogram")?;
     check_histogram(c, histogram)?;
     let data = c.record_rooted(false, &TIMERIFIED, &[function, histogram])?;
-    let timerified = c.host_constructor_named_with_data(operation!("perfTimerified"), "", data)?;
+    let timerified = c.host_constructor_named_with_data(
+        operation!("perfTimerified"),
+        "",
+        data,
+    )?;
     mirror_identity(c, timerified, function)?;
     Ok(timerified)
 }
@@ -37,9 +41,12 @@ fn check_histogram(c: &mut Context<'_>, histogram: RootId) -> Result<(), RootedE
     } else {
         c.undefined()
     };
-    ensure(c.is_callable_rooted(record)?, || {
-        type_error_arg(c, histogram, "options.histogram", "RecordableHistogram")
-    })?;
+    ensure(c.is_callable_rooted(record)?, || type_error_arg(
+            c,
+            histogram,
+            "options.histogram",
+            "RecordableHistogram",
+        ))?;
     Ok(())
 }
 
@@ -50,21 +57,11 @@ fn mirror_identity(
     function: RootId,
 ) -> Result<(), RootedError> {
     let length = get(c, function, "length")?;
-    define_data(
-        c,
-        timerified,
-        &[(Key::Name("length"), length)],
-        Attrs::of(&[Attr::Enumerable]),
-    )?;
+    define_data(c, timerified, &[(Key::Name("length"), length)], Attrs::of(&[Attr::Enumerable]))?;
     let name = get(c, function, "name")?;
     let name = c.to_string(name)?;
     let name = c.string_rooted(&format!("timerified {name}"));
-    define_data(
-        c,
-        timerified,
-        &[(Key::Name("name"), name)],
-        Attrs::of(&[Attr::Enumerable]),
-    )?;
+    define_data(c, timerified, &[(Key::Name("name"), name)], Attrs::of(&[Attr::Enumerable]))?;
     Ok(())
 }
 

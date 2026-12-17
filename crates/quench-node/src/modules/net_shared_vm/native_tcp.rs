@@ -1,9 +1,9 @@
 //! Native TCP handle lifecycle: create, bind, listen, connect, close and receive.
-use super::*;
 use crate::modules::handle_state::RefState;
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::tcp_owned::TcpOwned;
+use super::*;
 use std::ops::{Deref, DerefMut};
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn native_tcp_create(transport: &mut Transport) -> std::io::Result<u64> {
     let socket = crate::modules::tcp_owned::TcpOwned::new()?;
@@ -42,18 +42,15 @@ pub(crate) fn native_tcp_listen(
         .native_unbound(id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))?;
     socket.start_listening(backlog)?;
-    transport
-        .endpoints
-        .transition(id, |endpoint| match endpoint {
-            Endpoint::NativeUnbound(socket) => {
-                let referenced = socket.referenced;
-                let mut listener =
-                    Listener::new(ListenerSocket::Tcp(socket.socket.into_listener()));
-                listener.referenced = referenced;
-                (Some(Endpoint::Listener(listener)), ())
-            }
-            other => (Some(other), ()),
-        });
+    transport.endpoints.transition(id, |endpoint| match endpoint {
+        Endpoint::NativeUnbound(socket) => {
+            let referenced = socket.referenced;
+            let mut listener = Listener::new(ListenerSocket::Tcp(socket.socket.into_listener()));
+            listener.referenced = referenced;
+            (Some(Endpoint::Listener(listener)), ())
+        }
+        other => (Some(other), ()),
+    });
     Ok(())
 }
 /// Project the descriptor owned by the current native lifecycle state.
@@ -126,9 +123,7 @@ pub(crate) fn try_native_write(
     let stream = transport
         .socket_mut(socket)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))?;
-    ensure(matches!(&stream.stream, SocketStream::Plain(_)), || {
-        std::io::Error::from_raw_os_error(libc::ENOTSUP)
-    })?;
+    ensure(matches!(&stream.stream, SocketStream::Plain(_)), || std::io::Error::from_raw_os_error(libc::ENOTSUP))?;
     if let Some(error) = &stream.write_failure {
         return Err(std::io::Error::from_raw_os_error(
             error.raw_os_error().unwrap_or(libc::EPIPE),
@@ -218,18 +213,16 @@ pub(crate) fn native_tcp_connect(
         Some(Endpoint::NativeUnbound(socket)) => socket.start_connect(address)?,
         _ => return Err(std::io::Error::from_raw_os_error(libc::EBADF)),
     }
-    transport
-        .endpoints
-        .transition(id, |endpoint| match endpoint {
-            Endpoint::NativeUnbound(socket) => (
-                Some(Endpoint::NativeConnecting(NativeConnecting {
-                    socket,
-                    request,
-                })),
-                (),
-            ),
-            other => (Some(other), ()),
-        });
+    transport.endpoints.transition(id, |endpoint| match endpoint {
+        Endpoint::NativeUnbound(socket) => (
+            Some(Endpoint::NativeConnecting(NativeConnecting {
+                socket,
+                request,
+            })),
+            (),
+        ),
+        other => (Some(other), ()),
+    });
     Ok(())
 }
 
@@ -285,9 +278,12 @@ pub(crate) fn udp_close_reference(transport: &mut Transport, id: u64, referenced
     }
 }
 pub(crate) fn udp_close_has_ref(transport: &Transport, id: u64) -> Option<bool> {
-    transport.closing_sockets.iter().find_map(|(key, owner)| {
-        (*key == CloseTarget::Datagram(id)).then_some(owner.referenced.has_ref())
-    })
+    transport
+        .closing_sockets
+        .iter()
+        .find_map(|(key, owner)| {
+            (*key == CloseTarget::Datagram(id)).then_some(owner.referenced.has_ref())
+        })
 }
 
 /// New kernel descriptor received over SCM_RIGHTS becomes this endpoint's sole

@@ -167,8 +167,7 @@ pub(super) fn check_usage(
     if text_is(c, kind, "boolean")? {
         let value = get(c, token, "value")?;
         ensure_built(is_nullish(c, value), || {
-            option_value_error(c, label, "' does not take an argument")
-        })?;
+            option_value_error(c, label, "' does not take an argument")})?;
     }
     Ok(())
 }

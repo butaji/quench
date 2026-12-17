@@ -1,18 +1,18 @@
 //! `timers/promises`: the promise-returning timers, abort wiring and the Scheduler API.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::host_members::define_data;
 use super::options::{require_timeout_delay, retain_promise_options};
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, is_undefined};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::plain_coded;
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
@@ -35,12 +35,7 @@ pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId,
     ];
     install_members(context, module, &functions, Attrs::ENUMERABLE, &[])?;
     let scheduler = scheduler_object(context)?;
-    define_data(
-        context,
-        module,
-        &[(Key::Name("scheduler"), scheduler)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, module, &[(Key::Name("scheduler"), scheduler)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -80,8 +75,9 @@ fn define_scheduler_constructor(
     let object_key = context.string_rooted("Object");
     let object = context.get_property_rooted(global, object_key)?;
     let handler = context.object_rooted()?;
-    let illegal_constructor =
-        context.host_function(operation!("timersPromiseSchedulerConstructor",))?;
+    let illegal_constructor = context.host_function(operation!(
+        "timersPromiseSchedulerConstructor",
+    ))?;
     define_data(
         context,
         handler,
@@ -180,12 +176,7 @@ pub(super) fn promise_timer(
 ) -> Result<RootId, RootedError> {
     let operation = context.object_rooted()?;
     let state = context.string_rooted(PROMISE_PENDING);
-    define_data(
-        context,
-        operation,
-        &[(Key::Name(PROMISE_STATE), state)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_STATE), state)], Attrs::ENUMERABLE)?;
     let (kind, delay, value, options) = match spec {
         PromiseTimerSpec::Timeout {
             delay,
@@ -204,23 +195,17 @@ pub(super) fn promise_timer(
         (PROMISE_VALUE, value),
         (PROMISE_OPTIONS, options),
     ] {
-        define_data(
-            context,
-            operation,
-            &[(Key::Name(name), slot)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(context, operation, &[(Key::Name(name), slot)], Attrs::ENUMERABLE)?;
     }
     schedule_timer_promise(context, operation)
 }
 
 /// The promise a timer's `operation` settles: a `Promise` built by its executor, which schedules the timer.
-fn schedule_timer_promise(
-    context: &mut NativeContext<'_>,
-    operation: RootId,
-) -> Result<RootId, RootedError> {
-    let executor =
-        context.host_function_with_data(operation!("timersPromiseSchedule"), operation)?;
+fn schedule_timer_promise(context: &mut NativeContext<'_>, operation: RootId) -> Result<RootId, RootedError> {
+    let executor = context.host_function_with_data(
+        operation!("timersPromiseSchedule"),
+        operation,
+    )?;
     let global = context.global_root()?;
     let promise_name = context.string_rooted("Promise");
     let promise_constructor = context.get_property_rooted(global, promise_name)?;
@@ -260,18 +245,8 @@ fn promise_executor_operation(
         .copied()
         .ok_or_else(|| RootedError::host("timers/promises Promise executor omitted reject"))?;
     let operation = context.host_function_data()?;
-    define_data(
-        context,
-        operation,
-        &[(Key::Name(PROMISE_RESOLVE), resolve)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        context,
-        operation,
-        &[(Key::Name(PROMISE_REJECT), reject)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_RESOLVE), resolve)], Attrs::ENUMERABLE)?;
+    define_data(context, operation, &[(Key::Name(PROMISE_REJECT), reject)], Attrs::ENUMERABLE)?;
     Ok(operation)
 }
 
@@ -292,13 +267,7 @@ fn listen_for_abort(
         return reject_operation(context, operation, error);
     }
     if property_truthy(context, signal, "aborted")? {
-        let error = abort_error(
-            context,
-            ABORTED,
-            AbortLayout::NameCode,
-            Some(Cause::EnumerableReason(signal)),
-            None,
-        )?;
+        let error = abort_error(context, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return reject_operation(context, operation, error);
     }
     attach_abort_listener(context, operation, signal, add_listener)?;
@@ -311,7 +280,10 @@ fn attach_abort_listener(
     signal: RootId,
     add_listener: RootId,
 ) -> Result<(), RootedError> {
-    let listener = context.host_function_with_data(operation!("timersPromiseAbort"), operation)?;
+    let listener = context.host_function_with_data(
+        operation!("timersPromiseAbort"),
+        operation,
+    )?;
     define_data(
         context,
         operation,
@@ -321,12 +293,7 @@ fn attach_abort_listener(
     let event_name = context.string_rooted("abort");
     let listener_options = context.object_rooted()?;
     let once = context.boolean(true);
-    define_data(
-        context,
-        listener_options,
-        &[(Key::Name("once"), once)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, listener_options, &[(Key::Name("once"), once)], Attrs::ENUMERABLE)?;
     context.call_rooted(
         add_listener,
         signal,
@@ -340,8 +307,10 @@ fn schedule_promise_operation(
     operation: RootId,
 ) -> Result<RootId, RootedError> {
     let kind = property_text(context, operation, PROMISE_KIND)?;
-    let callback =
-        context.host_function_with_data(operation!("timersPromiseComplete"), operation)?;
+    let callback = context.host_function_with_data(
+        operation!("timersPromiseComplete"),
+        operation,
+    )?;
     let handle = if kind == PROMISE_IMMEDIATE {
         let receiver = context.undefined();
         set_immediate(context, receiver, &[callback])?
@@ -351,12 +320,7 @@ fn schedule_promise_operation(
         let referenced = context.truthy_rooted(referenced)?;
         schedule_timer(context, &[callback, delay], false, referenced)?
     };
-    define_data(
-        context,
-        operation,
-        &[(Key::Name(PROMISE_HANDLE), handle)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_HANDLE), handle)], Attrs::ENUMERABLE)?;
     let referenced = get(context, operation, PROMISE_REFED)?;
     if !context.truthy_rooted(referenced)? {
         if kind == PROMISE_IMMEDIATE {
@@ -393,13 +357,7 @@ pub(crate) fn abort_promise_operation(
             clear_timer(context, receiver, &[handle])?;
         }
         let signal = get(context, operation, PROMISE_SIGNAL)?;
-        let error = abort_error(
-            context,
-            ABORTED,
-            AbortLayout::NameCode,
-            Some(Cause::EnumerableReason(signal)),
-            None,
-        )?;
+        let error = abort_error(context, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         reject_operation(context, operation, error)?;
     }
     Ok(context.undefined())

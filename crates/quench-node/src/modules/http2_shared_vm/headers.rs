@@ -259,9 +259,7 @@ fn pseudo_field(
         Pseudo::Response => name == STATUS,
         Pseudo::Trailer => false,
     };
-    ensure(valid, || {
-        super::throw(c, Fault::InvalidPseudoheader, &[name])
-    })?;
+    ensure(valid, || super::throw(c, Fault::InvalidPseudoheader, &[name]))?;
     let value = latin1(c, value)?;
     Ok(Field {
         name: name.as_bytes().to_vec(),

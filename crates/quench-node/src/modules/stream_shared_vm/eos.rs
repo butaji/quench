@@ -4,11 +4,11 @@
 use super::errors;
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool};
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::js::{
-    arg, closure, get, is_nullish, is_undefined, put, Context, Outcome, THIRD_ARGUMENT,
+    Context, Outcome, THIRD_ARGUMENT, arg, closure, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "eos/events.rs"]
 mod events;
@@ -21,17 +21,14 @@ pub(crate) use events::{
     abort, cleanup, on_close, on_closed, on_end, on_error, on_finish, on_legacy_finish, on_request,
 };
 pub(crate) use promises::{
-    dispose_settle, promises_finished, promises_finished_settle, settle_when_finished, Tolerated,
+    Tolerated, dispose_settle, promises_finished, promises_finished_settle, settle_when_finished,
 };
 use web::eos_web;
 pub(crate) use web::{web_abort, web_deliver, web_settled};
 
 /// The listeners `eos` installs, each sharing one record.
 const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "onlegacyfinish",
-        marked_operation!("streamEosOnLegacyFinish"),
-    ),
+    ("onlegacyfinish", marked_operation!("streamEosOnLegacyFinish")),
     ("onfinish", marked_operation!("streamEosOnFinish")),
     ("onend", marked_operation!("streamEosOnEnd")),
     ("onerror", marked_operation!("streamEosOnError")),
@@ -44,11 +41,8 @@ const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
 const CALLBACK_WITHOUT_OPTIONS_ARITY: usize = 2;
 /// `eos(stream[, options], callback)`, the exported `finished`.
 pub(crate) fn finished(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, mut options, mut callback) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, THIRD_ARGUMENT),
-    );
+    let (stream, mut options, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     if args.len() == CALLBACK_WITHOUT_OPTIONS_ARITY {
         callback = options;
         options = c.undefined();
@@ -76,7 +70,12 @@ pub(crate) fn eos(
     let facts = node_facts(c, record, stream, options)?;
     attach_listeners(c, record, stream, options, &facts)?;
     settle_if_finished(c, record, stream, &facts)?;
-    let cleanup = closure(c, operation!("streamEosCleanup"), "cleanup", &[record])?;
+    let cleanup = closure(
+        c,
+        operation!("streamEosCleanup"),
+        "cleanup",
+        &[record],
+    )?;
     if c.truthy_rooted(signal)? && !c.truthy_rooted(facts.closed)? {
         let operation = operation!("streamEosAbort");
         arm_signal(c, record, signal, operation)?;

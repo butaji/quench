@@ -2,8 +2,8 @@
 //! result it returns, the write of each chunk with its wait for drain, and the close of the
 //! iterator when the body throws.
 
-use crate::host::shared_vm::operation;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::pump::{fail, succeed, wait};
 use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, Context, Outcome};
@@ -20,8 +20,18 @@ pub(super) fn next(c: &mut Context<'_>, pump: RootId) -> Result<(), RootedError>
     if c.truthy_rooted(synchronous)? {
         return sync_step(c, pump, result);
     }
-    let fulfilled = closure(c, operation!("streamPumpResult"), "", &[pump])?;
-    let rejected = closure(c, operation!("streamPumpFailed"), "", &[pump])?;
+    let fulfilled = closure(
+        c,
+        operation!("streamPumpResult"),
+        "",
+        &[pump],
+    )?;
+    let rejected = closure(
+        c,
+        operation!("streamPumpFailed"),
+        "",
+        &[pump],
+    )?;
     await_then(c, result, fulfilled, rejected)
 }
 
@@ -36,8 +46,18 @@ fn sync_step(c: &mut Context<'_>, pump: RootId, result: RootId) -> Result<(), Ro
     match step {
         Ok((done, value)) => {
             let done = c.boolean(done);
-            let fulfilled = closure(c, operation!("streamPumpSyncValue"), "", &[pump, done])?;
-            let rejected = closure(c, operation!("streamPumpFailed"), "", &[pump])?;
+            let fulfilled = closure(
+                c,
+                operation!("streamPumpSyncValue"),
+                "",
+                &[pump, done],
+            )?;
+            let rejected = closure(
+                c,
+                operation!("streamPumpFailed"),
+                "",
+                &[pump],
+            )?;
             await_then(c, value, fulfilled, rejected)
         }
         Err(thrown) => fail(c, pump, thrown),
@@ -72,8 +92,18 @@ pub(crate) fn pump_sync_value(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let value = arg(c, args, 0);
     let done = c.truthy_rooted(done)?;
     let result = iterator_result(c, value, done)?;
-    let fulfilled = closure(c, operation!("streamPumpResult"), "", &[pump])?;
-    let rejected = closure(c, operation!("streamPumpFailed"), "", &[pump])?;
+    let fulfilled = closure(
+        c,
+        operation!("streamPumpResult"),
+        "",
+        &[pump],
+    )?;
+    let rejected = closure(
+        c,
+        operation!("streamPumpFailed"),
+        "",
+        &[pump],
+    )?;
     await_then(c, result, fulfilled, rejected)?;
     Ok(c.undefined())
 }
@@ -83,7 +113,11 @@ fn body(c: &mut Context<'_>, pump: RootId, chunk: RootId) -> Result<(), RootedEr
     let writable = get(c, pump, "writable")?;
     match attempt(call_method(c, writable, "write", &[chunk]))? {
         Ok(more) if c.truthy_rooted(more)? => next(c, pump),
-        Ok(_) => wait(c, pump, operation!("streamPumpNext")),
+        Ok(_) => wait(
+            c,
+            pump,
+            operation!("streamPumpNext"),
+        ),
         Err(thrown) => body_failed_now(c, pump, thrown),
     }
 }
@@ -106,7 +140,12 @@ fn body_failed_now(c: &mut Context<'_>, pump: RootId, error: RootId) -> Result<(
         let method = get(c, iterator, "return")?;
         if c.is_callable_rooted(method)? {
             if let Ok(result) = attempt(c.call_rooted(method, iterator, &[]))? {
-                let after = closure(c, operation!("streamPumpClosed"), "", &[pump, error])?;
+                let after = closure(
+                    c,
+                    operation!("streamPumpClosed"),
+                    "",
+                    &[pump, error],
+                )?;
                 return await_then(c, result, after, after);
             }
         }
@@ -125,5 +164,9 @@ fn after_loop(c: &mut Context<'_>, pump: RootId) -> Result<(), RootedError> {
     if let Err(thrown) = attempt(call_method(c, writable, "end", &[]))? {
         return fail(c, pump, thrown);
     }
-    wait(c, pump, operation!("streamPumpEnded"))
+    wait(
+        c,
+        pump,
+        operation!("streamPumpEnded"),
+    )
 }

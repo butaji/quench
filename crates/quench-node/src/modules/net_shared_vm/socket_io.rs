@@ -1,6 +1,6 @@
 //! Socket write, end, close and reference operations of the shared TCP projection.
-use super::*;
 use crate::modules::handle_state::RefState;
+use super::*;
 
 pub(crate) fn write(transport: &mut Transport, socket: u64, bytes: &[u8]) -> Result<(), String> {
     write_with(transport, socket, |pending| {
@@ -75,7 +75,12 @@ pub(super) fn is_raw_wrapped_socket(
     id: u64,
 ) -> Result<bool, RootedError> {
     let state = node_state(context);
-    let current = state.borrow().net.sockets.get(id).map(|socket| socket.root);
+    let current = state
+        .borrow()
+        .net
+        .sockets
+        .get(id)
+        .map(|socket| socket.root);
     match current {
         Some(current) => Ok(!context.same_value_rooted(socket, current)?),
         None => Ok(false),
@@ -187,13 +192,12 @@ pub(crate) fn socket_reference(transport: &mut Transport, id: u64, referenced: b
         Some(Endpoint::Connecting(socket)) => socket.referenced = RefState::from(referenced),
         Some(Endpoint::Socket(socket)) => socket.referenced = RefState::from(referenced),
         _ => {
-            if let Some(socket) =
-                transport
-                    .closing_sockets
-                    .iter_mut()
-                    .find_map(|(existing, socket)| {
-                        (*existing == CloseTarget::Stream(id)).then_some(socket)
-                    })
+            if let Some(socket) = transport
+                .closing_sockets
+                .iter_mut()
+                .find_map(|(existing, socket)| {
+                    (*existing == CloseTarget::Stream(id)).then_some(socket)
+                })
             {
                 socket.referenced = RefState::from(referenced);
             }

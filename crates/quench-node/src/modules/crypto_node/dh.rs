@@ -7,27 +7,27 @@ mod ecdh;
 mod finite_field;
 
 pub(crate) use ecdh::{
-    ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
-    ecdh_set_private_key, ecdh_set_public_key, Ecdh,
+    Ecdh, ecdh_constructor, ecdh_generate_keys, ecdh_get_private_key, ecdh_get_public_key,
+    ecdh_set_private_key, ecdh_set_public_key,
 };
 pub(crate) use finite_field::{
-    dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key, dh_get_public_key,
-    dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor, DiffieHellman,
+    DiffieHellman, dh_generate_keys, dh_get_generator, dh_get_prime, dh_get_private_key,
+    dh_get_public_key, dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor,
 };
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::keys::Key;
-use super::{construct_if_called, encode_output, Class};
+use super::{Class, construct_if_called, encode_output};
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::crypto_asymmetric::OwnedKey;
-use crate::modules::crypto_node::errors::OpenSslResult;
-use crate::modules::js::{arg, get, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::js::{Context, Outcome, arg, get, put};
 use finite_field::PeerError;
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{RootId, RootedError};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{CStr, c_char, c_int};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The generator a DiffieHellman uses when none is given.
 const DEFAULT_GENERATOR: u32 = 2;
@@ -154,14 +154,12 @@ pub(crate) fn diffie_hellman_constructor(
         arg(c, args, GENERATOR_ARG),
         arg(c, args, GENERATOR_ENCODING_ARG),
     );
-    ensure(finite_field::number_or_bytes(c, size_or_key)?, || {
-        errors::invalid_type(
+    ensure(finite_field::number_or_bytes(c, size_or_key)?, || errors::invalid_type(
             c,
             size_or_key,
             "sizeOrKey",
             finite_field::GROUP_ARGUMENT_TYPES,
-        )
-    })?;
+        ))?;
     let size = size_argument(c, size_or_key)?;
     let (key_encoding, generator, generator_encoding) =
         shift_generator_argument(c, key_encoding, generator, generator_encoding)?;
@@ -266,8 +264,12 @@ fn generated_prime(
         .ok()
         .and_then(|text| text.parse().ok())
         .unwrap_or(DEFAULT_GENERATOR);
-    let parameters = openssl::dh::Dh::generate_params(bits, generator_word).ossl(c)?;
-    parameters.prime_p().to_owned().ossl(c)
+    let parameters = openssl::dh::Dh::generate_params(bits, generator_word)
+        .ossl(c)?;
+    parameters
+        .prime_p()
+        .to_owned()
+        .ossl(c)
 }
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {

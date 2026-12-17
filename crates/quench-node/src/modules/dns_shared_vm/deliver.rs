@@ -2,10 +2,10 @@
 //! outcome, as Node's `ReqWrap::MakeCallback` does, and the guest values of an answer are built
 //! here.
 
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use super::answers::{self, Answer, Field, Item, Reply, Status};
 use super::requests::Pending;
-use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::host_members::define_value;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;

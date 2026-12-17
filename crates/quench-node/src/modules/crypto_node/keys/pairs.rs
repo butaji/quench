@@ -13,9 +13,9 @@ use crate::modules::crypto_node::{
     callback_argument, complete, errors, object_argument, string_argument,
 };
 use crate::modules::js::{arg, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The key pair a validated request generates.
 fn generate_pair(c: &mut Context<'_>, request: &PairRequest) -> Result<OwnedKey, RootedError> {
@@ -37,10 +37,7 @@ fn generate_pair(c: &mut Context<'_>, request: &PairRequest) -> Result<OwnedKey,
             divisor_bits: *divisor_bits,
         }),
         PairRequest::Ec { curve, explicit } => {
-            ensure(
-                crate::modules::crypto_asymmetric_generate::curve_available(curve),
-                || errors::throw(c, CryptoError::InvalidCurve),
-            )?;
+            ensure(crate::modules::crypto_asymmetric_generate::curve_available(curve), || errors::throw(c, CryptoError::InvalidCurve))?;
             OwnedKey::generate(Generation::Ec {
                 curve,
                 explicit: *explicit,

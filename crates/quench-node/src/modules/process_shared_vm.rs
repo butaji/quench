@@ -1,9 +1,8 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::host::node_host::PollSlot;
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Attr, Attrs};
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs, Attr};
+use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
 use crate::{host::node_host::NodeHost, modules::js::node_state};
 use quench_runtime::{
@@ -12,6 +11,7 @@ use quench_runtime::{
 use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
+use crate::host::shared_vm::{marked_operation, operation};
 
 mod callbacks;
 pub(crate) use callbacks::*;
@@ -58,8 +58,8 @@ pub(crate) fn collect_garbage(
 
 const STDOUT_FD: i32 = 1;
 const STDERR_FD: i32 = 2;
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::CASE_RESULT_ENV;
+use crate::modules::node_errors_shared_vm::ensure;
 const MAX_SAFE_EXIT_CODE: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
 const UNHANDLED_REJECTION_CLI_GUIDANCE: &str = "To terminate the node process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode).";
 
@@ -177,7 +177,8 @@ fn install_umask_dlopen_and_getgroups(
     }
     #[cfg(unix)]
     {
-        let function = context.host_function(operation!("processGetgroups"))?;
+        let function =
+            context.host_function(operation!("processGetgroups"))?;
         let name = context.string_rooted("getgroups");
         define_value(context, function, "name", name, Attrs::CONFIGURABLE)?;
         install(context, process, "getgroups", function)?;
@@ -223,7 +224,9 @@ fn install_control_methods(
     let raw_debug = context.host_function(operation!("processRawDebug"))?;
     install(context, process, "_rawDebug", raw_debug)?;
     install_binding_and_capture_methods(context, process)?;
-    let active_handles = context.host_function(operation!("processGetActiveHandles"))?;
+    let active_handles = context.host_function(operation!(
+        "processGetActiveHandles"
+    ))?;
     install(context, process, "_getActiveHandles", active_handles)?;
     Ok(())
 }
@@ -303,10 +306,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
     if let Some(title) = title {
         let global = context.global_root()?;
         let value = context.string_rooted(&title);
-        ensure(
-            context.set_named_property_rooted(global, "__quench_cli_title", value)?,
-            || RootedError::host("cannot install CLI process title"),
-        )?;
+        ensure(context.set_named_property_rooted(global, "__quench_cli_title", value)?, || RootedError::host("cannot install CLI process title"))?;
         set_text(context, process, "title", &title)?;
     }
     Ok(())
@@ -319,9 +319,11 @@ fn install_environment(
 ) -> Result<(), RootedError> {
     // Copied from the OS environment on the first read of `process.env`: most runs never read
     // it, and every variable costs a key and a string.
-    let initializer = context.host_function(operation!("processEnvInitialize"))?;
+    let initializer =
+        context.host_function(operation!("processEnvInitialize"))?;
     context.define_lazy_data_properties_rooted(process, &["env"], true, initializer)?;
-    let load_env_file = context.host_function(operation!("processLoadEnvFile"))?;
+    let load_env_file =
+        context.host_function(operation!("processLoadEnvFile"))?;
     install(context, process, "loadEnvFile", load_env_file)?;
     install_identity(context, process)?;
     let version = format!("v{}", process_state::NODE_VERSION);
@@ -339,19 +341,11 @@ fn install_environment(
     let tag_key = context.string_rooted("toStringTag");
     let tag = context.get_property_rooted(symbol, tag_key)?;
     let process_tag = context.string_rooted("process");
-    ensure(
-        context.set_property_rooted(process, tag, process_tag, process)?,
-        || RootedError::host("cannot set process toStringTag"),
-    )?;
+    ensure(context.set_property_rooted(process, tag, process_tag, process)?, || RootedError::host("cannot set process toStringTag"))?;
     // Built on their first read (`initialize_info`): few runs read them, and each is an
     // object of a dozen or more members.
     let info = context.host_function(operation!("processInfoInitialize"))?;
-    context.define_lazy_data_properties_rooted(
-        process,
-        &["config", "features", "versions"],
-        true,
-        info,
-    )
+    context.define_lazy_data_properties_rooted(process, &["config", "features", "versions"], true, info)
 }
 
 /// Makes `process` the realm's: `global`, the `process` global and the host's record.

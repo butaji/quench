@@ -1,8 +1,8 @@
 //! Named channels: the registry of subscribers, the activity state of a channel, subscribe and publish.
 
-use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use super::*;
 
 fn channels_get(c: &mut Context<'_>, name: RootId) -> Outcome {
     let channels = api_member(c, api::CHANNELS)?;

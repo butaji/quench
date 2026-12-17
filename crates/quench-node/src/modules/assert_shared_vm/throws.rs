@@ -2,8 +2,8 @@
 //! value against the expected error, as `rejects` and `doesNotReject` do once a promise settles.
 use super::error_object::fail_with;
 use super::expected::{expected_exception, has_matching_error};
-use super::{is_object_like, Assertion, Invocation};
-use crate::modules::js::{arg, get, is_nullish, Context};
+use super::{Assertion, Invocation, is_object_like};
+use crate::modules::js::{Context, arg, get, is_nullish};
 use crate::modules::node_errors_shared_vm::ensure_built;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -41,10 +41,8 @@ fn error_and_message(
     let error = arg(c, rest, 0);
     let message = arg(c, rest, 1);
     if c.value_type_rooted(error) != Some(ValueType::String) {
-        ensure_built(
-            !(!is_nullish(c, error) && !is_object_like(c, error)),
-            || invalid_error_argument(c, error),
-        )?;
+        ensure_built(!(!is_nullish(c, error) && !is_object_like(c, error)), || {
+            invalid_error_argument(c, error)})?;
         return Ok((error, message));
     }
     if matches!(call.assertion, Assertion::Throws | Assertion::Rejects) {

@@ -1,6 +1,6 @@
 //! Public endpoint views follow original handle methods and Node's lazy caches.
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 

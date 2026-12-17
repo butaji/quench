@@ -2,8 +2,8 @@
 use super::errors::native_error;
 use super::requests::HashRequest;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use std::sync::Arc;
 
 /// The argument index at which a hash job's cSHAKE options begin.

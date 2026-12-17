@@ -6,11 +6,11 @@ use super::args::{
 };
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{arg, get, Context};
-use crate::modules::node_errors_shared_vm::ensure_built;
 use crate::modules::util_shared_vm::{
     argument_type_error, validate_array, validate_boolean, validate_int32, validate_string,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 const DEFAULT_FUNCTION_FILENAME: &str = "";
 
@@ -122,10 +122,12 @@ fn validate_function_options(
 
 /// `parsingContext`: undefined, or a context.
 fn validate_parsing_context(c: &mut Context<'_>, context: RootId) -> Result<(), RootedError> {
-    ensure_built(
-        !(!is_undefined(c, context) && contextify::find_record(c, context)?.is_none()),
-        || argument_type_error(c, context, "options.parsingContext", "Context"),
-    )?;
+    ensure_built(!(!is_undefined(c, context) && contextify::find_record(c, context)?.is_none()), || argument_type_error(
+            c,
+            context,
+            "options.parsingContext",
+            "Context",
+        ))?;
     Ok(())
 }
 

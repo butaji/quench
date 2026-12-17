@@ -1,8 +1,8 @@
 //! Native key errors as thrown JavaScript errors: a provider stack decorates the error, and
 //! the other key errors carry Node's error class and code.
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
     match error {

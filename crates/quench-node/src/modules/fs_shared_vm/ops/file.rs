@@ -47,9 +47,7 @@ fn read_to_end(c: &mut Context<'_>, fd: i32) -> Result<Vec<u8>, RootedError> {
 /// thread and a native worker share.
 pub(crate) fn read_opened(file: &std::fs::File) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(MAX_READ_FILE_BYTES)
-        .read_to_end(&mut bytes)
-        .map(|_| bytes)
+    file.take(MAX_READ_FILE_BYTES).read_to_end(&mut bytes).map(|_| bytes)
 }
 
 /// The smallest file a deferred `readFile` reads on a native worker. A worker handoff (submit,
@@ -163,16 +161,10 @@ pub(super) fn read_file_start(
     };
     if size < OFFLOAD_MIN_BYTES {
         let bytes = failure::check(c, read_opened(&file), Syscall::bare("read"));
-        return Ok(Started::Now(
-            bytes.and_then(|bytes| read_reply(c, &request, bytes)),
-        ));
+        return Ok(Started::Now(bytes.and_then(|bytes| read_reply(c, &request, bytes))));
     }
     let (encoding, signal) = (request.encoding, request.signal);
-    Ok(Started::Later(Offload {
-        file,
-        encoding,
-        signal,
-    }))
+    Ok(Started::Later(Offload { file, encoding, signal }))
 }
 
 /// The reply of a read settled on this thread.
@@ -201,7 +193,8 @@ pub(crate) fn read_value(
         Encoding::Buffer if crate::modules::buffer_shared_vm::is_pooled(bytes.len()) => {
             unsafe_buffer(c, &bytes)
         }
-        Encoding::Buffer | Encoding::Text(..) => encoding.project(c, bytes),
+        Encoding::Buffer
+        | Encoding::Text(..) => encoding.project(c, bytes),
     }
 }
 

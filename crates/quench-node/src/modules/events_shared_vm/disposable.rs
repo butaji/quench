@@ -2,9 +2,9 @@
 
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, FunctionName, Key, Member, Method, MethodData,
+    Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{arg, Context};
+use crate::modules::js::{Context, arg};
 use quench_runtime::{RootId, RootedError};
 
 /// `(dispose, key) => ({ __proto__: null, [key]() { dispose(); } })`: the disposable an

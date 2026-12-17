@@ -213,7 +213,11 @@ fn report_lookup_error(
     if let Some(callback) = callback {
         return next_tick(c, callback, &[error]);
     }
-    let report = closure(c, operation!("dgramEmitError"), &[socket, error])?;
+    let report = closure(
+        c,
+        operation!("dgramEmitError"),
+        &[socket, error],
+    )?;
     next_tick(c, report, &[])
 }
 
@@ -234,7 +238,10 @@ fn send_request(
     put(c, request, "port", port)?;
     if let Some(callback) = callback {
         put(c, request, "callback", callback)?;
-        let complete = c.host_function_named(operation!("dgramAfterSend"), "afterSend")?;
+        let complete = c.host_function_named(
+            operation!("dgramAfterSend"),
+            "afterSend",
+        )?;
         put(c, request, "oncomplete", complete)?;
     }
     Ok(request)

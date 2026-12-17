@@ -1,9 +1,9 @@
 //! Deprecation wrappers: `deprecate`, the deprecated exports and one warning per code.
 
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// `util._extend`'s and `util.log`'s deprecations.
 pub(super) const EXTEND_DEPRECATION: (&str, &str) = (
@@ -54,14 +54,12 @@ pub(crate) fn deprecated_wrapper(
     for (name, value) in [("target", target), ("message", message), ("code", code)] {
         define_value(c, state, name, value, Attrs::ENUMERABLE)?;
     }
-    let wrapper =
-        c.host_constructor_named_with_data(operation!("utilDeprecated"), "deprecated", state)?;
-    define_data(
-        c,
+    let wrapper = c.host_constructor_named_with_data(
+        operation!("utilDeprecated"),
+        "deprecated",
         state,
-        &[(Key::Name("wrapper"), wrapper)],
-        Attrs::ENUMERABLE,
     )?;
+    define_data(c, state, &[(Key::Name("wrapper"), wrapper)], Attrs::ENUMERABLE)?;
     c.set_prototype_rooted(wrapper, target)?;
     let length = get(c, target, "length")?;
     if type_of(c, length) == ValueType::Number {

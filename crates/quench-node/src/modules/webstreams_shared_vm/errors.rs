@@ -1,11 +1,11 @@
 //! The coded errors the module raises, and the errors' construction.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 use crate::modules::codes;
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{build_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use crate::modules::util_shared_vm::{argument_type_error, argument_value_error};
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// The coded errors the module raises.
 pub(crate) enum WebError<'a> {
@@ -80,6 +80,7 @@ fn arg_value_range(c: &mut Context<'_>, name: &str, value: RootId) -> Outcome {
     let message = c.to_string(message)?;
     coded(c, &message, codes::INVALID_ARG_VALUE, true)
 }
+
 
 /// `ERR_ARG_NOT_ITERABLE(value)`: the inspected value must be iterable.
 fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {

@@ -1,8 +1,8 @@
 //! The classes of ReadableStream, its reader and its controller, installed on the module table.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};
 
 const STREAM_MEMBERS: [ClassMember<Member>; 7] = [

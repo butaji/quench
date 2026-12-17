@@ -1,6 +1,6 @@
 //! Certificate, private key, PKCS#12 and engine-backed key operations of a `SecureContext`.
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use foreign_types::ForeignTypeRef;
 
 /// `setClientCertEngine` and `setEngineKey`: selects an engine-backed client certificate or key.

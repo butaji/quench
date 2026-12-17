@@ -152,8 +152,6 @@ pub fn gai_error(code: i32) -> ResolveError {
         _ => NAMED_GAI_CODES
             .iter()
             .find(|(named, _)| *named == code)
-            .map_or(ResolveError::Unrecognized, |&(_, named)| {
-                ResolveError::Gai(named)
-            }),
+            .map_or(ResolveError::Unrecognized, |&(_, named)| ResolveError::Gai(named)),
     }
 }

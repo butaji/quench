@@ -1,17 +1,17 @@
 use super::net_connect_error::TcpConnectFailure;
-use crate::handle_table::HandleTable;
-use crate::modules::native_task_pool::{Completion, Disconnected};
 use crate::modules::node_errors_shared_vm::plain_text_coded;
 use crate::{
     host::shared_vm::marked_operation,
     modules::js::{node_host, node_state},
 };
+use crate::handle_table::HandleTable;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+use crate::modules::native_task_pool::{Completion, Disconnected};
 
 pub(crate) mod encrypted;
 pub(crate) mod transport_poll;

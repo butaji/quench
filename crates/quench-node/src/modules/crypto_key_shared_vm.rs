@@ -1,18 +1,18 @@
 //! Native key slot ownership for the configured Node key classes.
-use super::crypto_secret_material::Material;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{get, memo, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use super::crypto_secret_material::Material;
+use crate::modules::js::{Context, get, memo};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
+use crate::host::shared_vm::operation;
 
 #[path = "crypto_key_shared_vm/dispatch.rs"]
 mod dispatch;
 #[path = "crypto_key_shared_vm/stored.rs"]
 mod stored;
-use crate::modules::node_errors_shared_vm::ensure;
 pub(crate) use dispatch::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 // Node crypto_keys.cc's native key type and slot tuple ABI.
 const KEY_TYPE_SECRET: f64 = super::crypto_key_layout::Kind::Secret as u32 as f64;
 const KEY_TYPE_PUBLIC: f64 = super::crypto_key_layout::Kind::Public as u32 as f64;
@@ -220,12 +220,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             define_value(c, module, name, value, Attrs::ENUMERABLE)?;
         }
     }
-    define_data(
-        c,
-        state,
-        &[(Key::Name("binding"), module)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name("binding"), module)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -234,12 +229,7 @@ fn define_handle_methods(
     state: RootId,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    define_data(
-        c,
-        state,
-        &[(Key::Name("handleConstructor"), handle)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name("handleConstructor"), handle)], Attrs::ENUMERABLE)?;
     let proto = get(c, handle, "prototype")?;
     for name in [
         "init",
@@ -282,9 +272,7 @@ pub(crate) fn generated_secret(
     define_data(c, record, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        ensure(c.is_callable_rooted(constructor)?, || {
-            RootedError::host("SDK InternalCryptoKey not initialized")
-        })?;
+        ensure(c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,
@@ -333,9 +321,7 @@ pub(crate) fn generated_asymmetric(
     super::crypto_asymmetric_shared_vm::register(c, handle, key)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
-        ensure(c.is_callable_rooted(constructor)?, || {
-            RootedError::host("SDK InternalCryptoKey not initialized")
-        })?;
+        ensure(c.is_callable_rooted(constructor)?, || RootedError::host("SDK InternalCryptoKey not initialized"))?;
         c.construct_rooted(
             constructor,
             constructor,

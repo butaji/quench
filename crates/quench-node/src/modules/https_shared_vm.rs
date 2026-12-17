@@ -2,12 +2,12 @@
 //! connections the HTTP connection listener serves; its `Agent` is an HTTP agent whose
 //! connections are `tls.connect` sockets, with a TLS session cache per origin.
 
-use crate::host::shared_vm::operation;
 use crate::modules::host_members::{captured, constructor, current, function, members, methods};
 use crate::modules::http_shared_vm::server;
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::stream_shared_vm::{on, once, put_number};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "https_shared_vm/agent_name.rs"]
 mod agent_name;
@@ -54,9 +54,11 @@ static PER_REQUEST_CHECK_INDEX: std::sync::atomic::AtomicU64 = std::sync::atomic
 /// number (`kPerRequestCheckServerIdentity`): such sockets neither share sessions nor
 /// stay alive for reuse.
 fn per_request_check_slot(c: &mut Context<'_>) -> Outcome {
-    crate::modules::js::memo(c, "\0https:perRequestCheckServerIdentity", |c| {
-        Ok(c.symbol_rooted(Some("per-request checkServerIdentity")))
-    })
+    crate::modules::js::memo(
+        c,
+        "\0https:perRequestCheckServerIdentity",
+        |c| Ok(c.symbol_rooted(Some("per-request checkServerIdentity"))),
+    )
 }
 
 fn per_request_check(c: &mut Context<'_>, holder: RootId) -> Outcome {

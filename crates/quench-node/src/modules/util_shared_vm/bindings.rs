@@ -1,15 +1,19 @@
 //! Node's internal bindings over the shared VM: `util`, `symbols` and `types`.
 
-use super::*;
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_table, define_value};
+use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::functions;
 use quench_runtime::{BoxedBrand, BuiltinBrand};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// Cache the genuine internal key binding in Core-owned private formatter data.
 pub(crate) fn key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(context, "\0binding:util", build_key_binding)
+    crate::modules::js::memo(
+        context,
+        "\0binding:util",
+        build_key_binding,
+    )
 }
 
 // Node src/env_properties.h: PER_ISOLATE_PRIVATE_SYMBOL_PROPERTIES.
@@ -118,19 +122,10 @@ fn define_inspection_functions(
         binding,
         &[
             ("guessHandleType", marked_operation!("utilGuessHandleType")),
-            (
-                "getConstructorName",
-                marked_operation!("utilConstructorName"),
-            ),
+            ("getConstructorName", marked_operation!("utilConstructorName")),
             ("getCallSites", marked_operation!("utilGetCallSites")),
-            (
-                "getCallerLocation",
-                marked_operation!("utilGetCallerLocation"),
-            ),
-            (
-                "getOwnNonIndexProperties",
-                marked_operation!("utilOwnNonIndexProperties"),
-            ),
+            ("getCallerLocation", marked_operation!("utilGetCallerLocation")),
+            ("getOwnNonIndexProperties", marked_operation!("utilOwnNonIndexProperties")),
             ("getPromiseDetails", marked_operation!("utilPromiseDetails")),
         ],
     )?;
@@ -149,18 +144,9 @@ fn define_proxy_and_host_functions(
             ("getProxyDetails", marked_operation!("utilProxyDetails")),
             ("previewEntries", marked_operation!("utilPreviewEntries")),
             ("getExternalValue", marked_operation!("utilExternalValue")),
-            (
-                "markPromiseAsHandled",
-                marked_operation!("utilMarkPromiseHandled"),
-            ),
-            (
-                "defineLazyProperties",
-                marked_operation!("utilDefineLazyProperties"),
-            ),
-            (
-                "isInsideNodeModules",
-                marked_operation!("utilIsInsideNodeModules"),
-            ),
+            ("markPromiseAsHandled", marked_operation!("utilMarkPromiseHandled")),
+            ("defineLazyProperties", marked_operation!("utilDefineLazyProperties")),
+            ("isInsideNodeModules", marked_operation!("utilIsInsideNodeModules")),
         ],
     )?;
     Ok(())
@@ -176,13 +162,7 @@ fn define_private_symbols(
         let symbol = context.private_symbol_rooted(Some(description));
         define_value(context, symbols, name, symbol, Attrs::ENUMERABLE)?;
     }
-    define_value(
-        context,
-        binding,
-        "privateSymbols",
-        symbols,
-        Attrs::ENUMERABLE,
-    )?;
+    define_value(context, binding, "privateSymbols", symbols, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -199,27 +179,20 @@ fn define_key_constants(
 
 /// Messaging hooks use realm-owned unique symbols, never registry aliases.
 pub(crate) fn symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(context, "\0binding:symbols", build_symbols_binding)
+    crate::modules::js::memo(
+        context,
+        "\0binding:symbols",
+        build_symbols_binding,
+    )
 }
 
 fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(context)?;
     let key = context.string_rooted("owner_symbol");
-    define_data(
-        context,
-        binding,
-        &[(Key::Rooted(key), owner)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), owner)], Attrs::ENUMERABLE)?;
     let async_id = context.symbol_rooted(Some("async_id_symbol"));
-    define_value(
-        context,
-        binding,
-        "async_id_symbol",
-        async_id,
-        Attrs::ENUMERABLE,
-    )?;
+    define_value(context, binding, "async_id_symbol", async_id, Attrs::ENUMERABLE)?;
     for name in [
         "messaging_deserialize_symbol",
         "messaging_transfer_symbol",
@@ -233,7 +206,11 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
 }
 
 pub(crate) fn types_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(context, "\0binding:types", build_types_binding)
+    crate::modules::js::memo(
+        context,
+        "\0binding:types",
+        build_types_binding,
+    )
 }
 
 // node_types.cc's raw native slot predicates, in its export order.
@@ -286,7 +263,11 @@ fn define_native_predicate(
         .find(|(_, (_, candidate))| candidate == brand)
         .expect("native type predicate brand");
     let data = context.number(index as f64);
-    let predicate = context.host_function_named_with_data(operation!("utilTypeCheck"), "", data)?;
+    let predicate = context.host_function_named_with_data(
+        operation!("utilTypeCheck"),
+        "",
+        data,
+    )?;
     define_value(context, types, name, predicate, Attrs::ENUMERABLE)?;
     Ok(())
 }

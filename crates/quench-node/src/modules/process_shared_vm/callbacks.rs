@@ -1,10 +1,10 @@
 //! Shared callbacks and host jobs: calling a shared callback, draining shared jobs and releasing callback roots.
 
-use super::super::async_hook_registry_shared_vm::{emit_runtime, HookKind};
+use super::super::async_hook_registry_shared_vm::{HookKind, emit_runtime};
 use super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID;
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// What resolving a shared callback's optional slot decided: the call is finished, or it
 /// proceeds on the resolved function (`None`: the callback's own function).

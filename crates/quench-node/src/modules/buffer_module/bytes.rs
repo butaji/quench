@@ -1,10 +1,10 @@
 //! Byte ranges of a Buffer: `compare` and `copy` over ranges, `slice`, `indexOf` and the
 //! search operands the binding runs, `swap16`-style byte swaps, and `Buffer.copyBytesFrom`.
-use super::*;
 use crate::modules::js::number_option;
-use crate::modules::node_errors_shared_vm::ensure_built;
-use crate::modules::string_decoder_codec::ENCODINGS;
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
+use super::*;
+use crate::modules::string_decoder_codec::ENCODINGS;
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 /// The unit width `buf.swap16`-style methods assume when their data is missing.
 const SWAP_UNIT_WIDTH: f64 = 2.0;
@@ -67,14 +67,8 @@ fn copy_views(
     this: RootId,
     target: RootId,
 ) -> Result<(usize, usize), RootedError> {
-    ensure_built(
-        crate::modules::fs_shared_vm::args::is_view(c, this)?,
-        || not_a_buffer(c, this, "source"),
-    )?;
-    ensure_built(
-        crate::modules::fs_shared_vm::args::is_view(c, target)?,
-        || not_a_buffer(c, target, "target"),
-    )?;
+    ensure_built(crate::modules::fs_shared_vm::args::is_view(c, this)?, || not_a_buffer(c, this, "source"))?;
+    ensure_built(crate::modules::fs_shared_vm::args::is_view(c, target)?, || not_a_buffer(c, target, "target"))?;
     Ok((length_of(c, this), length_of(c, target)))
 }
 
@@ -84,13 +78,7 @@ fn copy_target_start(c: &mut Context<'_>, value: RootId) -> Result<f64, RootedEr
     }
     let number = to_integer(c, value, 0.0)?;
     if number < 0.0 {
-        return Err(out_of_range(
-            c,
-            "targetStart",
-            ">= 0",
-            value,
-            Decoration::Shown,
-        ));
+        return Err(out_of_range(c, "targetStart", ">= 0", value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -109,9 +97,7 @@ fn copy_source_start(
             c,
             "sourceStart",
             &format!(">= 0 && <= {source_length}"),
-            value,
-            Decoration::Shown,
-        ));
+            value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -126,13 +112,7 @@ fn copy_source_end(
     }
     let number = to_integer(c, value, 0.0)?;
     if number < 0.0 {
-        return Err(out_of_range(
-            c,
-            "sourceEnd",
-            ">= 0",
-            value,
-            Decoration::Shown,
-        ));
+        return Err(out_of_range(c, "sourceEnd", ">= 0", value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -144,17 +124,13 @@ pub(super) fn copy_view_bytes(
     offset: RootId,
     length: RootId,
 ) -> Result<RootId, RootedError> {
-    ensure_built(
-        c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)?,
-        || {
+    ensure_built(c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)?, || 
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 view,
                 "view",
                 "an instance of TypedArray",
-            )
-        },
-    )?;
+            ),)?;
     let elements = get(c, view, "length")?;
     let elements = number_option(c, elements).unwrap_or_default() as usize;
     let Some((start, count)) = element_range(c, (offset, length), elements)? else {

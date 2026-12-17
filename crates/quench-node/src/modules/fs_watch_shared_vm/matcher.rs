@@ -1,8 +1,8 @@
 //! The `ignore` option compiled into a native matcher.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 
 pub(super) fn ignore_matcher(
     context: &mut NativeContext<'_>,
@@ -23,7 +23,8 @@ pub(super) fn ignore_matcher(
         compiled.push(compile_ignore_entry(context, value, &name)?);
     }
     let array = context.array_rooted(&compiled)?;
-    let native = context.host_function_with_data(operation!("fsWatchIgnore"), array)?;
+    let native = context
+        .host_function_with_data(operation!("fsWatchIgnore"), array)?;
     Ok(native)
 }
 
@@ -58,7 +59,10 @@ fn compile_ignore_entry(
         return compile_ignore_pattern(context, &pattern, name);
     }
     if context.has_builtin_brand_rooted(value, BuiltinBrand::RegExp)? {
-        return context.host_function_with_data(operation!("fsWatchIgnoreRegExp"), value);
+        return context.host_function_with_data(
+            operation!("fsWatchIgnoreRegExp"),
+            value,
+        );
     }
     if context.is_callable_rooted(value)? {
         return Ok(value);
@@ -97,22 +101,15 @@ fn compile_ignore_pattern(
     let flags = context.string_rooted("u");
     let regexp = context.construct_rooted(constructor, constructor, &[source, flags])?;
     let data = context.object_rooted()?;
-    define_data(
-        context,
-        data,
-        &[(Key::Name("regexp"), regexp)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, data, &[(Key::Name("regexp"), regexp)], Attrs::ENUMERABLE)?;
     let basename = context.boolean(!pattern.contains('/'));
-    define_data(
-        context,
-        data,
-        &[(Key::Name("basename"), basename)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, data, &[(Key::Name("basename"), basename)], Attrs::ENUMERABLE)?;
     let dot = context.boolean(pattern.starts_with('.'));
     define_data(context, data, &[(Key::Name("dot"), dot)], Attrs::ENUMERABLE)?;
-    context.host_function_with_data(operation!("fsWatchIgnorePattern"), data)
+    context.host_function_with_data(
+        operation!("fsWatchIgnorePattern"),
+        data,
+    )
 }
 
 fn empty_pattern_error(

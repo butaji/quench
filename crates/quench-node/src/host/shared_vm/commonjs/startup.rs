@@ -35,7 +35,9 @@ fn install_console_global(context: &mut Context<'_>, global: RootId) -> Result<(
     // The SDK console reads its primordial snapshot. It loads on the first read of
     // `console`, inside the startup intrinsics, so it sees the original globals whatever a
     // preload or the entry script has done; most of a run that never logs never loads it.
-    let initializer = context.host_function(operation!("consoleGlobalInitialize"))?;
+    let initializer = context.host_function(operation!(
+        "consoleGlobalInitialize"
+    ))?;
     context.define_lazy_data_properties_rooted(global, &["console"], false, initializer)?;
     Ok(())
 }
@@ -54,10 +56,12 @@ fn install_bootstrap_require(context: &mut Context<'_>, global: RootId) -> Resul
 /// Defines the host hooks the bootstrap reads from the global: the builtin export values and
 /// the ESM WebAssembly instantiation.
 fn install_host_hooks(context: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
-    let export_values = context.host_function(operation!("builtinExportValues"))?;
+    let export_values =
+        context.host_function(operation!("builtinExportValues"))?;
     let key = context.string_rooted(BUILTIN_EXPORT_VALUES);
     context.define_data_property_rooted(global, key, export_values, false, false, false)?;
-    let instantiate_wasm = context.host_function(operation!("esmWasmInstantiate"))?;
+    let instantiate_wasm =
+        context.host_function(operation!("esmWasmInstantiate"))?;
     let key = context.string_rooted(super::super::esm_wasm::INSTANTIATE);
     context.define_data_property_rooted(global, key, instantiate_wasm, false, false, false)?;
     Ok(())
@@ -87,8 +91,7 @@ fn finish_or_build_snapshot(context: &mut Context<'_>) -> Result<(), RootedError
 /// The module record, globals and printing of an inline entry (`-e`, `-p`), as Node's
 /// `evalScript` binds them (a source route: `HostSourceRoutes::inline_entry`).
 pub(crate) fn install_inline_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let filename =
-        inline_directory(context)?.join(node_host(context).input.inline_source().label());
+    let filename = inline_directory(context)?.join(node_host(context).input.inline_source().label());
     let module = module_record(context, &filename, None, false)?;
     let label = node_host(context).input.inline_source().label();
     let label = context.string_rooted(label);
@@ -121,10 +124,14 @@ pub(super) fn define_process_members(context: &mut Context<'_>) -> Result<(), Ro
     let process = context.get_property_rooted(global, process_key)?;
     // `process.release` is its own group: Node's warning listener reads it, and it needs
     // none of the surface script.
-    let release = context.host_function(operation!("processReleaseInitialize"))?;
+    let release = context.host_function(operation!(
+        "processReleaseInitialize"
+    ))?;
     context.define_lazy_data_properties_rooted(process, &[PROCESS_RELEASE], true, release)?;
     context.release_root(release);
-    let initializer = context.host_function(operation!("processSurfaceInitialize"))?;
+    let initializer = context.host_function(operation!(
+        "processSurfaceInitialize"
+    ))?;
     context.define_lazy_data_properties_rooted(
         process,
         crate::modules::process_surface::LAZY_MEMBERS,

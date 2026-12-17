@@ -1,7 +1,7 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
     modules::js::{is_nullish, node_state},
-    modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
@@ -104,9 +104,7 @@ fn normalize_for(
         };
         return Ok(vec![specification; STANDARD_CHANNELS]);
     }
-    ensure_built(context.is_array_rooted(value)?, || {
-        invalid(context, value, Rejection::StdioArgument)
-    })?;
+    ensure_built(context.is_array_rooted(value)?, || invalid(context, value, Rejection::StdioArgument))?;
     array_specifications(context, value, synchronous)
 }
 
@@ -440,5 +438,5 @@ fn invalid(
 #[path = "child_process_stdio_shared_vm/descriptors.rs"]
 mod descriptors;
 
+pub(crate) use descriptors::{Configured, configure};
 use crate::modules::node_errors_shared_vm::ensure_built;
-pub(crate) use descriptors::{configure, Configured};

@@ -2,7 +2,7 @@
 use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::{
     host::NodeHost,
-    modules::js::{node_state, THIRD_ARGUMENT},
+    modules::js::{THIRD_ARGUMENT, node_state},
     modules::weak_entries,
 };
 use foreign_types::ForeignTypeRef;
@@ -34,20 +34,18 @@ pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
 /// An OpenSSL type whose ex-data indices the process makes once.
 pub(crate) trait ExOwner: Sized {
-    fn new_ex_index<T: Send + Sync + 'static>(
-    ) -> Result<openssl::ex_data::Index<Self, T>, ErrorStack>;
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Self, T>, ErrorStack>;
 }
 
 impl ExOwner for Ssl {
-    fn new_ex_index<T: Send + Sync + 'static>(
-    ) -> Result<openssl::ex_data::Index<Ssl, T>, ErrorStack> {
+    fn new_ex_index<T: Send + Sync + 'static>() -> Result<openssl::ex_data::Index<Ssl, T>, ErrorStack> {
         Ssl::new_ex_index::<T>()
     }
 }
 
 impl ExOwner for openssl::ssl::SslContext {
-    fn new_ex_index<T: Send + Sync + 'static>(
-    ) -> Result<openssl::ex_data::Index<openssl::ssl::SslContext, T>, ErrorStack> {
+    fn new_ex_index<T: Send + Sync + 'static>()
+    -> Result<openssl::ex_data::Index<openssl::ssl::SslContext, T>, ErrorStack> {
         openssl::ssl::SslContext::new_ex_index::<T>()
     }
 }
@@ -58,10 +56,7 @@ pub(crate) struct ExIndex<O, T>(PhantomData<fn() -> (O, T)>);
 impl<O: ExOwner, T: Send + Sync + 'static> Block for ExIndex<O, T> {
     type Source = ();
     type Ready = openssl::ex_data::Index<O, T>;
-    type Ctx<'c>
-        = ()
-    where
-        Self: 'c;
+    type Ctx<'c> = () where Self: 'c;
     type Error = ErrorStack;
 
     fn materialize((): &(), (): ()) -> Result<Self::Ready, ErrorStack> {
@@ -72,8 +67,8 @@ impl<O: ExOwner, T: Send + Sync + 'static> Block for ExIndex<O, T> {
 /// `fn $name()`: the process's one OpenSSL ex-data index for `$ty` on an `Ssl`, made on first use.
 macro_rules! ssl_ex_index {
     ($name:ident, $ty:ty) => {
-        pub(crate) fn $name(
-        ) -> Result<&'static openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack> {
+        pub(crate) fn $name()
+        -> Result<&'static openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack> {
             static INDEX: SharedLazy<ExIndex<Ssl, $ty>> = SharedLazy::new(());
             INDEX.demand(()).map_err(Clone::clone)
         }
@@ -168,7 +163,7 @@ pub(crate) fn owner(
     if let Some(index) = crate::modules::js::weak_position(context, identities, receiver)? {
         return Ok(index);
     }
-    Err(illegal_invocation(context))
+        Err(illegal_invocation(context))
 }
 
 pub(crate) fn register(
@@ -201,10 +196,7 @@ pub(crate) fn initialize(
     let index = owner(context, receiver)?;
     let protocol = args.first().copied().unwrap_or_else(|| context.undefined());
     let min = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let max = args
-        .get(THIRD_ARGUMENT)
-        .copied()
-        .unwrap_or_else(|| context.undefined());
+    let max = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
     let min = raw_version(context, min)?;
     let max = raw_version(context, max)?;
     let max = if max == 0 {
@@ -331,10 +323,7 @@ impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         super::sessions::cleanup(runtime);
         let shared = runtime.host_mut().shared_state();
-        weak_entries::drain(
-            &mut shared.borrow_mut().modules.tls_contexts.entries,
-            runtime,
-        );
+        weak_entries::drain(&mut shared.borrow_mut().modules.tls_contexts.entries, runtime);
         shared
             .borrow_mut()
             .modules
@@ -350,9 +339,6 @@ impl crate::host::Teardown for State {
     fn prune(runtime: &mut Runtime<NodeHost>) {
         super::sessions::prune(runtime);
         let shared = runtime.host_mut().shared_state();
-        weak_entries::prune(
-            &mut shared.borrow_mut().modules.tls_contexts.entries,
-            runtime,
-        );
+        weak_entries::prune(&mut shared.borrow_mut().modules.tls_contexts.entries, runtime);
     }
 }

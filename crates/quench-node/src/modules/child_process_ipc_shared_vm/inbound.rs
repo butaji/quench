@@ -2,8 +2,8 @@
 //! writes and handles, queues its frames for `ipcDecode`, and reports a disconnect.
 use super::flow::Frame;
 use super::*;
-use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
+use crate::host::shared_vm::operation;
 use crate::modules::shared_event_loop::SharedCallback;
 use std::cell::RefCell;
 

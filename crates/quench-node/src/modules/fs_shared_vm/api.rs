@@ -2,14 +2,14 @@
 //! callback API calls back with it, and the promise API settles with it. Each public
 //! function is one host function whose data names its operation and face.
 
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use super::offload::{submit, Delivery, Started};
 use super::ops::Op;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::host_members::define_value;
 use crate::modules::js::{arg, Context, Outcome};
 use crate::modules::stream_shared_vm::attempt;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The captures an `abort_guard` delivery closes over: its delivery, signal and settlement.
 const GUARD_CAPTURES: usize = 3;
@@ -206,7 +206,8 @@ fn settle_guarded(
     outcome: Result<RootId, RootId>,
     signal: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let settle = c.host_function_with_data(operation!("fsSettle"), promise)?;
+    let settle =
+        c.host_function_with_data(operation!("fsSettle"), promise)?;
     let settle = guarded(c, settle, signal, true)?;
     let (rejected, value) = match outcome {
         Ok(value) => (false, value),

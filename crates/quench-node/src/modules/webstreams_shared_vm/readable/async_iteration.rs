@@ -1,8 +1,8 @@
 //! Async iteration over a ReadableStream: `values()`, the iterator `next` and `return` steps.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{define_data, define_value};
 
 pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
@@ -26,12 +26,7 @@ pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     }
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
     let method = function(c, Member::IteratorSelf, "[Symbol.asyncIterator]", &[])?;
-    define_data(
-        c,
-        iterator,
-        &[(Key::Rooted(key), method)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, iterator, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
     let base = intrinsic(c, key::ASYNC_ITERATOR)?;
     c.set_prototype_rooted(iterator, base)?;
     Ok(iterator)

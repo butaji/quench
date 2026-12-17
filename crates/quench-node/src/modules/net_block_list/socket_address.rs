@@ -1,13 +1,13 @@
 //! `net.SocketAddress`: the class, its record encoding, option validation and text parsing.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::modules::dgram_shared_vm::checked_port;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{is_undefined, methods};
-use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::host::shared_vm::operation;
 
 /// A SocketAddress record: family, address, port, flow label.
 const SOCKET_FAMILY: usize = 0;
@@ -76,8 +76,10 @@ pub(super) fn build_class(
     holder: RootId,
     inspect: RootId,
 ) -> Result<(), RootedError> {
-    let socket_address =
-        c.host_constructor_named(operation!("netSocketAddressConstruct"), "SocketAddress")?;
+    let socket_address = c.host_constructor_named(
+        operation!("netSocketAddressConstruct"),
+        "SocketAddress",
+    )?;
     let prototype = get(c, socket_address, "prototype")?;
     getters(c, prototype, SOCKET_ADDRESS_GETTERS)?;
     methods(c, prototype, SOCKET_ADDRESS_METHODS)?;
@@ -88,12 +90,7 @@ pub(super) fn build_class(
         marked_operation!("netSocketAddressInspect"),
     )?;
     methods(c, socket_address, SOCKET_ADDRESS_STATICS)?;
-    define_data(
-        c,
-        holder,
-        &[(Key::Name("SocketAddress"), socket_address)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, holder, &[(Key::Name("SocketAddress"), socket_address)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -198,12 +195,7 @@ pub(super) fn instantiate(c: &mut Context<'_>, address: SocketAddress) -> Outcom
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let record = c.uint8_array_rooted(&address.encode())?;
-    define_data(
-        c,
-        object,
-        &[(Key::Rooted(intrinsics.socket_slot), record)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, object, &[(Key::Rooted(intrinsics.socket_slot), record)], Attrs::of(&[]))?;
     Ok(object)
 }
 

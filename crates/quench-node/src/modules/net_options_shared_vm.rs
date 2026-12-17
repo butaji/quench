@@ -150,11 +150,7 @@ fn validate_fd(context: &mut NativeContext<'_>, options: RootId) -> Result<(), R
             "The value of \"options.fd\" is out of range. It must be >= 0 && <= {}. Received {received}",
             i32::MAX,
         );
-        return Err(crate::modules::util_shared_vm::out_of_range_message(
-            context,
-            &message,
-            crate::modules::util_shared_vm::Decoration::Hidden,
-        ));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok(())
 }

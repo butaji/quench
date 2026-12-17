@@ -2,12 +2,12 @@
 //! given, checks the streams are writable, and installs the instance's members.
 
 use super::{
-    attach_state, class, install_instance_members, new_map, DEFAULT_GROUP_INDENTATION,
-    IGNORE_ERRORS_ARGUMENT, MAX_GROUP_INDENTATION, STDERR_ARGUMENT,
+    DEFAULT_GROUP_INDENTATION, IGNORE_ERRORS_ARGUMENT, MAX_GROUP_INDENTATION, STDERR_ARGUMENT,
+    attach_state, class, install_instance_members, new_map,
 };
-use crate::modules::js::{arg, get, Context};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::js::{Context, arg, get};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 fn writable(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
     if !c.is_object_rooted(stream)? {
@@ -103,11 +103,6 @@ fn group_indentation(c: &mut Context<'_>, indentation: RootId) -> Result<f64, Ro
         return Ok(DEFAULT_GROUP_INDENTATION);
     }
     let maximum = c.number(MAX_GROUP_INDENTATION);
-    crate::modules::util_shared_vm::validate_integer(
-        c,
-        indentation,
-        "groupIndentation",
-        0.0,
-        maximum,
-    )
+    crate::modules::util_shared_vm::validate_integer(c, indentation, "groupIndentation", 0.0, maximum)
 }
+

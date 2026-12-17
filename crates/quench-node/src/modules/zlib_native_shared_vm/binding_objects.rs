@@ -1,11 +1,11 @@
 //! The `internalBinding('zlib')` object: the handle constructors with their stream methods,
 //! and the functions lib/zlib.js calls directly.
-use super::*;
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
-};
 use crate::modules::host_members::define_data;
+use super::*;
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// Builds the binding object over a fresh `WeakMap` that holds the live handles.
 pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -19,15 +19,13 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_data(c, api, &[(Key::Name("set"), set)], Attrs::ENUMERABLE)?;
     let result = c.object_rooted()?;
     define_constructors(c, api, result)?;
-    let crc32 = c.host_function_named(operation!("zlibNativeCrc32"), "crc32")?;
+    let crc32 = c.host_function_named(
+        operation!("zlibNativeCrc32"),
+        "crc32",
+    )?;
     define_data(c, result, &[(Key::Name("crc32"), crc32)], Attrs::ENUMERABLE)?;
     let version = c.string_rooted(&super::super::zlib_native_codec::version());
-    define_data(
-        c,
-        result,
-        &[(Key::Name("ZLIB_VERSION"), version)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, result, &[(Key::Name("ZLIB_VERSION"), version)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 

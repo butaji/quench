@@ -21,12 +21,12 @@ mod snapshot;
 mod state_groups;
 pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
 
-pub use capabilities::{unlinked_operation, HostCapabilities, HostPoller, HostPollers};
+pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
 pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource, InputKind};
 pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, NetSocket, SharedChildProcess,
 };
-pub(crate) use poll::{PollSlot, PollSource, POLL_SLOTS};
+pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
@@ -171,8 +171,7 @@ pub(crate) struct Native {
     pub(crate) tcp_listeners: crate::handle_table::HandleMap<quench_runtime::RootId>,
     pub(crate) zlib: crate::modules::zlib_native_shared_vm::State,
     /// `fs` reads and stats running on native workers, by poll slot.
-    pub(crate) fs_offload:
-        crate::handle_table::HandleTable<crate::modules::fs_shared_vm::offload::Pending>,
+    pub(crate) fs_offload: crate::handle_table::HandleTable<crate::modules::fs_shared_vm::offload::Pending>,
 }
 
 /// The bootstrap's intrinsics of `node:util` and `node:stream`.

@@ -1,11 +1,12 @@
 //! The DOM event family's classes and the globals that name them, defined lazily on first use.
 
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::js::{get, Context};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{Context, get};
 use quench_runtime::{RootId, RootedError};
 
 /// The globals the messaging installer defines, in definition order.
-pub const MESSAGING_GLOBALS: &[&str] = &["MessagePort", "MessageChannel", "BroadcastChannel"];
+pub const MESSAGING_GLOBALS: &[&str] =
+    &["MessagePort", "MessageChannel", "BroadcastChannel"];
 /// The DOM event family's globals, in definition order, with the data member holding each.
 const EVENT_CLASSES: [(&str, &str); 6] = [
     ("DOMException", "domExceptionCtor"),

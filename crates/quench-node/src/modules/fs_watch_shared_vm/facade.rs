@@ -2,9 +2,9 @@
 //! `FSWatcher`) and the adapters that route their methods to the host operations, which
 //! take the receiver as their first argument.
 
-use crate::host::shared_vm::operation;
-use crate::modules::js::{get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "facade/recursive_class.rs"]
 mod recursive_class;
@@ -40,7 +40,11 @@ fn bound(c: &mut Context<'_>, native: RootId, values: &[RootId], name: &str) -> 
     let mut captured = vec![native];
     captured.extend_from_slice(values);
     let environment = c.array_rooted(&captured)?;
-    c.host_function_named_with_data(operation!("fsWatchBoundCall"), name, environment)
+    c.host_function_named_with_data(
+        operation!("fsWatchBoundCall"),
+        name,
+        environment,
+    )
 }
 
 /// `(...values) => (...args) => native(...values, ...args)`: a callback factory.
@@ -63,8 +67,10 @@ pub(crate) fn make_iterator(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
         "asyncIterator",
         "Symbol.asyncIterator",
     )?;
-    let identity =
-        c.host_function_named(operation!("fsDirIteratorSelf"), "[Symbol.asyncIterator]")?;
+    let identity = c.host_function_named(
+        operation!("fsDirIteratorSelf"),
+        "[Symbol.asyncIterator]",
+    )?;
     c.set_property_rooted(iterator, key, identity, iterator)?;
     Ok(iterator)
 }
@@ -81,8 +87,11 @@ fn receiver_method(
     let mut captured = vec![native];
     captured.extend_from_slice(bound);
     let environment = c.array_rooted(&captured)?;
-    let method =
-        c.host_function_named_with_data(operation!("fsWatchReceiverCall"), key, environment)?;
+    let method = c.host_function_named_with_data(
+        operation!("fsWatchReceiverCall"),
+        key,
+        environment,
+    )?;
     put(c, prototype, key, method)
 }
 
@@ -150,11 +159,27 @@ pub(crate) fn construct_stat_watcher(c: &mut Context<'_>, this: RootId, _: &[Roo
 /// The watch API the watchers read their classes and helpers from.
 pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
-    let (watcher, prototype) = emitter_class(c, operation!("fsWatcherConstruct"), "FSWatcher")?;
+    let (watcher, prototype) = emitter_class(
+        c,
+        operation!("fsWatcherConstruct"),
+        "FSWatcher",
+    )?;
     let yes = c.boolean(true);
     let no = c.boolean(false);
-    receiver_method(c, prototype, "close", operation!("fsWatchClose"), &[])?;
-    ref_methods(c, prototype, operation!("fsWatchRef"), yes, no)?;
+    receiver_method(
+        c,
+        prototype,
+        "close",
+        operation!("fsWatchClose"),
+        &[],
+    )?;
+    ref_methods(
+        c,
+        prototype,
+        operation!("fsWatchRef"),
+        yes,
+        no,
+    )?;
     put(c, api, "FSWatcher", watcher)?;
     event_class(c, api, yes, no)?;
     let watch = c.host_function_named(operation!("fsWatch"), "watch")?;
@@ -173,10 +198,25 @@ fn event_class(
     yes: RootId,
     no: RootId,
 ) -> Result<(), RootedError> {
-    let event = c.host_constructor_named(operation!("fsEventConstruct"), "FSEvent")?;
+    let event = c.host_constructor_named(
+        operation!("fsEventConstruct"),
+        "FSEvent",
+    )?;
     let prototype = get(c, event, "prototype")?;
-    receiver_method(c, prototype, "close", operation!("fsWatchHandleClose"), &[])?;
-    ref_methods(c, prototype, operation!("fsWatchHandleRef"), yes, no)?;
+    receiver_method(
+        c,
+        prototype,
+        "close",
+        operation!("fsWatchHandleClose"),
+        &[],
+    )?;
+    ref_methods(
+        c,
+        prototype,
+        operation!("fsWatchHandleRef"),
+        yes,
+        no,
+    )?;
     receiver_method(
         c,
         prototype,
@@ -190,7 +230,9 @@ fn event_class(
 
 /// The `initialized` accessor: `fsWatchHandleInitialized` run on the receiver.
 fn handle_initialized(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let native = c.host_function(operation!("fsWatchHandleInitialized"))?;
+    let native = c.host_function(operation!(
+        "fsWatchHandleInitialized"
+    ))?;
     let environment = c.array_rooted(&[native])?;
     let getter = c.host_function_named_with_data(
         operation!("fsWatchReceiverCall"),
@@ -215,7 +257,10 @@ fn make_iterator_function(
     let next = c.host_function(next)?;
     let finish = c.host_function(finish)?;
     let natives = c.array_rooted(&[next, finish])?;
-    c.host_function_with_data(operation!("fsWatchMakeIterator"), natives)
+    c.host_function_with_data(
+        operation!("fsWatchMakeIterator"),
+        natives,
+    )
 }
 
 /// The `Map` methods and the `path` functions the recursive watcher reads from the API.
@@ -231,7 +276,10 @@ fn promise_api(c: &mut Context<'_>) -> Outcome {
         put(c, api, name, function)?;
     }
     let error = get(c, global, "Error")?;
-    let abort = c.host_constructor_named(operation!("fsEventConstruct"), "AbortError")?;
+    let abort = c.host_constructor_named(
+        operation!("fsEventConstruct"),
+        "AbortError",
+    )?;
     let prototype = get(c, abort, "prototype")?;
     let parent = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, parent)?;
@@ -249,17 +297,27 @@ fn promise_api(c: &mut Context<'_>) -> Outcome {
 /// The stat-watcher API: `StatWatcher`, `watchFile` and `unwatchFile`.
 pub(crate) fn stat_watch_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
-    let (watcher, prototype) =
-        emitter_class(c, operation!("fsStatWatcherConstruct"), "StatWatcher")?;
-    let start = c.host_function_named(operation!("fsWatchNoop"), "start")?;
+    let (watcher, prototype) = emitter_class(
+        c,
+        operation!("fsStatWatcherConstruct"),
+        "StatWatcher",
+    )?;
+    let start =
+        c.host_function_named(operation!("fsWatchNoop"), "start")?;
     put(c, prototype, "start", start)?;
     let yes = c.boolean(true);
     let no = c.boolean(false);
     stat_watcher_methods(c, prototype, yes, no)?;
     put(c, api, "StatWatcher", watcher)?;
-    let watch = c.host_function_named(operation!("fsStatWatch"), "watchFile")?;
+    let watch = c.host_function_named(
+        operation!("fsStatWatch"),
+        "watchFile",
+    )?;
     put(c, api, "watchFile", watch)?;
-    let unwatch = c.host_function_named(operation!("fsStatUnwatch"), "unwatchFile")?;
+    let unwatch = c.host_function_named(
+        operation!("fsStatUnwatch"),
+        "unwatchFile",
+    )?;
     put(c, api, "unwatchFile", unwatch)?;
     Ok(api)
 }
@@ -271,8 +329,20 @@ fn stat_watcher_methods(
     yes: RootId,
     no: RootId,
 ) -> Result<(), RootedError> {
-    receiver_method(c, prototype, "stop", operation!("fsStatWatchStop"), &[])?;
-    ref_methods(c, prototype, operation!("fsStatWatchRef"), yes, no)
+    receiver_method(
+        c,
+        prototype,
+        "stop",
+        operation!("fsStatWatchStop"),
+        &[],
+    )?;
+    ref_methods(
+        c,
+        prototype,
+        operation!("fsStatWatchRef"),
+        yes,
+        no,
+    )
 }
 
 pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

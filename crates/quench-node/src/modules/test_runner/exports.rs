@@ -1,9 +1,9 @@
 //! `node:test`'s module exports: the `test` function carrying its variants, hooks and `mock`,
 //! the bootstrap of the root test, and `run({ files })`, which streams `--test` reports.
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::modules::host_members::{define_data, define_value};
+use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// The registration function of each `FACTORIES` tag, created as `node:test` names it.
 fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
@@ -17,7 +17,12 @@ fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, Root
         };
         factories.push((
             tag,
-            function(c, operation!("nodeTestRegister"), &name, data)?,
+            function(
+                c,
+                operation!("nodeTestRegister"),
+                &name,
+                data,
+            )?,
         ));
     }
     Ok(factories)
@@ -52,7 +57,12 @@ fn attach_variants(
 fn attach_hooks(c: &mut Context<'_>, test: RootId) -> Result<(), RootedError> {
     for name in ["after", "afterEach", "before", "beforeEach"] {
         let data = c.string_rooted(name);
-        let hook = function(c, operation!("nodeTestHook"), name, data)?;
+        let hook = function(
+            c,
+            operation!("nodeTestHook"),
+            name,
+            data,
+        )?;
         define_value(c, test, name, hook, Attrs::ENUMERABLE)?;
     }
     Ok(())
@@ -64,7 +74,12 @@ fn attach_mock_getter(
     test: RootId,
     undefined: RootId,
 ) -> Result<(), RootedError> {
-    let getter = function(c, operation!("nodeTestRootMock"), "get mock", undefined)?;
+    let getter = function(
+        c,
+        operation!("nodeTestRootMock"),
+        "get mock",
+        undefined,
+    )?;
     install_members(
         c,
         test,
@@ -87,7 +102,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     attach_variants(c, &factories, test, suite)?;
     attach_hooks(c, test)?;
     let undefined = c.undefined();
-    let run = function(c, operation!("nodeTestRun"), "run", undefined)?;
+    let run = function(
+        c,
+        operation!("nodeTestRun"),
+        "run",
+        undefined,
+    )?;
     for (name, value) in [
         ("describe", suite),
         ("it", test),
@@ -257,14 +277,14 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let readable = get(c, stream, "Readable")?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
-    define_data(
-        c,
-        options,
-        &[(Key::Name("objectMode"), yes)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, options, &[(Key::Name("objectMode"), yes)], Attrs::ENUMERABLE)?;
     let undefined = c.undefined();
-    let read = function(c, operation!("nodeTestRunRead"), "read", undefined)?;
+    let read = function(
+        c,
+        operation!("nodeTestRunRead"),
+        "read",
+        undefined,
+    )?;
     define_data(c, options, &[(Key::Name("read"), read)], Attrs::ENUMERABLE)?;
     c.construct_rooted(readable, readable, &[options])
 }
@@ -290,7 +310,12 @@ fn schedule_delivery(
     events: RootId,
 ) -> Result<(), RootedError> {
     let data = c.array_rooted(&[readable, events])?;
-    let deliver = function(c, operation!("nodeTestRunDeliver"), "", data)?;
+    let deliver = function(
+        c,
+        operation!("nodeTestRunDeliver"),
+        "",
+        data,
+    )?;
     let global = c.global_root()?;
     let set_immediate = get(c, global, "setImmediate")?;
     c.call_rooted(set_immediate, global, &[deliver])?;

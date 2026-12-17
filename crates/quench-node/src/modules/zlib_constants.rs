@@ -1,7 +1,7 @@
 //! `internalBinding('zlib')`'s mode ABI and `internalBinding('constants').zlib`
 //! (src/node_zlib.cc `node_zlib_mode`, `DefineZlibConstants`).
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
+    Attr, Attrs, DataValue, Key, Member, install_members,
 };
 use crate::modules::js::memo;
 use quench_runtime::{NativeContext, RootId, RootedError};

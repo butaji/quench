@@ -2,14 +2,16 @@
 
 use super::cursor::{movement_text, parameter};
 use super::{
-    invalid_type, is_function, text, thrown, units_of, CLEAR_LINE, CLEAR_SCREEN_DOWN,
-    CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
+    CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END, invalid_type,
+    is_function, text, thrown, units_of,
 };
-use crate::host::shared_vm::operation;
-use crate::modules::js::{arg, call_method, closure, get, is_undefined, memo, Context, Outcome};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, closure, get, is_undefined, memo,
+};
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `new Readline(stream, { autoCommit })`.
 pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -24,9 +26,7 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
     } else {
         c.undefined()
     };
-    ensure(is_function(c, writable), || {
-        invalid_type(c, stream, "stream", "an instance of Writable")
-    })?;
+    ensure(is_function(c, writable), || invalid_type(c, stream, "stream", "an instance of Writable"))?;
     put_slot_named(c, this, "#stream", stream)?;
     let auto = if c.is_object_rooted(options)? {
         truthy_member(c, options, "autoCommit")?
@@ -151,7 +151,12 @@ pub(crate) fn readline_commit(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
     put_slot_named(c, this, "#todo", empty)?;
     let promise = c.pending_promise_rooted()?;
     let data = c.string_units_rooted(&joined);
-    let resolve = closure(c, operation!("readlineQuestionResolve"), "", &[promise])?;
+    let resolve = closure(
+        c,
+        operation!("readlineQuestionResolve"),
+        "",
+        &[promise],
+    )?;
     call_method(c, stream, "write", &[data, resolve])?;
     Ok(promise)
 }

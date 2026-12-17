@@ -24,9 +24,9 @@ pub(crate) use script::{
     script, script_run_in_context, script_run_in_new_context, script_run_in_this_context,
 };
 
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attr, Attrs};
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs, Attr};
+use crate::host::shared_vm::operation;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 use script::script_class;

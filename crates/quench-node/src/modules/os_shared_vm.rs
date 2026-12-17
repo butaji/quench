@@ -3,12 +3,12 @@
 
 const OS_INSTALL_OWNER: &str = "install os.";
 
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[cfg(unix)]
 #[path = "os_shared_vm/exports.rs"]
@@ -19,7 +19,6 @@ mod interfaces;
 #[path = "os_shared_vm/priority.rs"]
 mod priority;
 
-use crate::modules::node_errors_shared_vm::ensure;
 #[cfg(unix)]
 use exports::{Export, Fact, HostFact, OwnFact, EXPORTS};
 #[cfg(unix)]
@@ -29,6 +28,7 @@ pub(crate) use interfaces::network_interfaces_operation;
 pub(crate) use interfaces::{INTERFACE_FIELDS, NO_SCOPE};
 #[cfg(unix)]
 pub(crate) use priority::{get_priority, set_priority};
+use crate::modules::node_errors_shared_vm::ensure;
 
 #[cfg(not(unix))]
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -63,7 +63,8 @@ fn define_host_strings(context: &mut NativeContext<'_>, module: RootId) -> Resul
         "type", "platform", "arch", "release", "hostname", "homedir", "tmpdir",
     ] {
         let data = context.string_rooted(name);
-        let function = context.host_function_with_data(operation!("osString"), data)?;
+        let function = context
+            .host_function_with_data(operation!("osString"), data)?;
         set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
     }
     Ok(())
@@ -78,10 +79,7 @@ fn define_host_operations(
     for (name, operation) in [
         ("totalmem", marked_operation!("osTotalmem")),
         ("uptime", marked_operation!("osUptime")),
-        (
-            "networkInterfaces",
-            marked_operation!("osNetworkInterfaces"),
-        ),
+        ("networkInterfaces", marked_operation!("osNetworkInterfaces")),
     ] {
         let function = context.host_function(operation.id())?;
         set_checked(context, module, name, function, OS_INSTALL_OWNER)?;
@@ -172,9 +170,7 @@ pub(crate) fn signal_constants(
     }
     let attrs = Attrs::of(&[Attr::Enumerable]);
     install_members(context, signals, &members, attrs, &[])?;
-    ensure(context.prevent_extensions_rooted(signals)?, || {
-        RootedError::host("cannot seal OS signal constants")
-    })?;
+    ensure(context.prevent_extensions_rooted(signals)?, || RootedError::host("cannot seal OS signal constants"))?;
     Ok(signals)
 }
 
@@ -319,11 +315,7 @@ pub(crate) fn fact(
 
 /// The facts the module reads itself.
 #[cfg(unix)]
-fn own_fact(
-    context: &mut NativeContext<'_>,
-    fact: OwnFact,
-    undefined: RootId,
-) -> Result<RootId, RootedError> {
+fn own_fact(context: &mut NativeContext<'_>, fact: OwnFact, undefined: RootId) -> Result<RootId, RootedError> {
     match fact {
         OwnFact::Arch => process_property(context, "arch"),
         OwnFact::Platform => process_property(context, "platform"),

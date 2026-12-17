@@ -27,8 +27,7 @@ fn file_url_filename(
         let text = context.to_string(input)?;
         let text = context.string_rooted(&text);
         let undefined = context.undefined();
-        let filename =
-            crate::modules::url_shared_vm::file_url_to_path(context, undefined, &[text])?;
+        let filename = crate::modules::url_shared_vm::file_url_to_path(context, undefined, &[text])?;
         context.to_string(filename)
     })();
     match conversion {
@@ -49,8 +48,7 @@ fn invalid_filename(context: &mut NativeContext<'_>, input: RootId) -> RootedErr
         input,
         "filename",
         "must be a file URL object, file URL string, or absolute path string",
-    )
-    .unwrap_or_else(|error| error)
+    ).unwrap_or_else(|error| error)
 }
 
 pub(crate) fn create_require(

@@ -3,15 +3,15 @@
 //! Server is an EventEmitter whose listener the transport owns. Every member reads the
 //! module's operation table (its function data) for the transport operations it projects.
 
-use crate::host::shared_vm::operation;
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData,
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{
-    arg, call_method, get, is_undefined, set, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_class_shared_vm/connect.rs"]
 mod connect;
@@ -251,12 +251,21 @@ pub(crate) fn build(
 
 /// The `connect`, `createServer` and `normalizeArgs` factories, in that order.
 fn factories(c: &mut Context<'_>, table: RootId) -> Result<(RootId, RootId, RootId), RootedError> {
-    let connect =
-        c.host_function_named_with_data(operation!("netConnectFactory"), "connect", table)?;
-    let create_server =
-        c.host_function_named_with_data(operation!("netCreateServer"), "createServer", table)?;
-    let normalize =
-        c.host_function_named_with_data(operation!("netNormalizeArgs"), "normalizeArgs", table)?;
+    let connect = c.host_function_named_with_data(
+        operation!("netConnectFactory"),
+        "connect",
+        table,
+    )?;
+    let create_server = c.host_function_named_with_data(
+        operation!("netCreateServer"),
+        "createServer",
+        table,
+    )?;
+    let normalize = c.host_function_named_with_data(
+        operation!("netNormalizeArgs"),
+        "normalizeArgs",
+        table,
+    )?;
     Ok((connect, create_server, normalize))
 }
 

@@ -1,13 +1,11 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error, ensure_built};
 use super::event_target_shared_vm::{flag, put_flag};
 use super::pull_queue::{add_listener, callable, remove_listener};
-use crate::host::shared_vm::operation;
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
-use crate::modules::node_errors_shared_vm::{
-    abort_error, ensure_built, AbortLayout, Cause, ABORTED,
-};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The argument position of `once`'s and `on`'s `options`.
 const EMITTER_OPTIONS_ARG: usize = 2;
@@ -42,9 +40,9 @@ fn options_signal(c: &mut Context<'_>, options: RootId) -> Result<RootId, Rooted
     let valid = c.is_object_rooted(options)?
         && !c.is_callable_rooted(options)?
         && !c.is_array_rooted(options)?;
-    ensure_built(!(!valid || is_nullish(c, options)), || {
-        crate::modules::util_shared_vm::argument_type_error(c, options, "options", "Object")
-    })?;
+    ensure_built(!(!valid || is_nullish(c, options)), || crate::modules::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        ))?;
     let signal = get(c, options, field::SIGNAL)?;
     crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
     Ok(signal)
@@ -82,13 +80,7 @@ fn start_once(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(
     let options = arg(c, args, EMITTER_OPTIONS_ARG);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
-        let error = abort_error(
-            c,
-            ABORTED,
-            AbortLayout::NameCode,
-            Some(Cause::EnumerableReason(signal)),
-            None,
-        )?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return Err(c.throw(error));
     }
     let state = once_state(c, emitter, name, signal, promise)?;
@@ -128,10 +120,17 @@ fn once_state(
         put(c, state, key, value)?;
     }
     put_flag(c, state, field::SETTLED, false)?;
-    let resolver = c.host_function_with_data(operation!("eventsOnceResolve"), state)?;
-    let error_listener = c.host_function_with_data(operation!("eventsOnceError"), state)?;
-    let abort_listener =
-        c.host_function_named_with_data(operation!("eventsOnceAbort"), "abortListener", state)?;
+    let resolver = c.host_function_with_data(
+        operation!("eventsOnceResolve"),
+        state,
+    )?;
+    let error_listener =
+        c.host_function_with_data(operation!("eventsOnceError"), state)?;
+    let abort_listener = c.host_function_named_with_data(
+        operation!("eventsOnceAbort"),
+        "abortListener",
+        state,
+    )?;
     put(c, state, field::RESOLVER, resolver)?;
     put(c, state, field::ERROR_LISTENER, error_listener)?;
     put(c, state, field::ABORT_LISTENER, abort_listener)?;
@@ -215,12 +214,6 @@ pub(crate) fn once_abort(
     let error_listener = get(c, state, field::ERROR_LISTENER)?;
     remove_listener(c, emitter, event, error_listener)?;
     let signal = get(c, state, field::SIGNAL)?;
-    let error = abort_error(
-        c,
-        ABORTED,
-        AbortLayout::NameCode,
-        Some(Cause::EnumerableReason(signal)),
-        None,
-    )?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     settle_once(c, state, Err(error))
 }

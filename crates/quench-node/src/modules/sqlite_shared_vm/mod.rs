@@ -6,7 +6,7 @@ pub(crate) mod statement;
 pub(crate) mod values;
 
 use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::host_members::{accessors, define_value, function, Members};
+use crate::modules::host_members::{accessors, function, Members, define_value};
 use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
@@ -266,3 +266,4 @@ pub(crate) fn boolean_argument(
     }
     c.truthy_rooted(value)
 }
+

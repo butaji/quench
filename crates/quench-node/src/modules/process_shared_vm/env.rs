@@ -1,11 +1,11 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
-use super::*;
-use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{node_state, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{ensure, ensure_built, throw_with_code};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use super::*;
+use crate::modules::js::{THIRD_ARGUMENT, node_state};
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure, ensure_built};
+use crate::host::shared_vm::marked_operation;
 
 #[path = "env/dotenv.rs"]
 mod dotenv;
@@ -132,10 +132,7 @@ fn copy_environment_entries(
         // One entry's handles at a time, however large the environment.
         context.scoped(|context| {
             let value = context.string_rooted(&value);
-            ensure(
-                context.set_named_property_rooted(env, &name, value)?,
-                || RootedError::host("cannot install process.env entry"),
-            )?;
+            ensure(context.set_named_property_rooted(env, &name, value)?, || RootedError::host("cannot install process.env entry"))?;
             Ok(())
         })?;
     }
@@ -148,14 +145,8 @@ fn install_env_proxy(context: &mut NativeContext<'_>, env: RootId) -> Result<Roo
     let handler = context.null_object_rooted()?;
     for (trap, operation) in [
         ("set", marked_operation!("processEnvSet")),
-        (
-            "defineProperty",
-            marked_operation!("processEnvDefineProperty"),
-        ),
-        (
-            "deleteProperty",
-            marked_operation!("processEnvDeleteProperty"),
-        ),
+        ("defineProperty", marked_operation!("processEnvDefineProperty")),
+        ("deleteProperty", marked_operation!("processEnvDeleteProperty")),
     ] {
         let function = context.host_function_named(operation.id(), trap)?;
         context.assign_named_property_rooted(handler, trap, function)?;
@@ -189,12 +180,7 @@ fn env_store(
     text: &str,
 ) -> Result<RootId, RootedError> {
     let value = context.string_rooted(text);
-    define_data(
-        context,
-        target,
-        &[(Key::Rooted(key), value)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, target, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     let missing = context.undefined();
     let name = context.to_string(key)?;
     let name = context.string_rooted(&name);
@@ -332,12 +318,10 @@ fn check_data_descriptor(
     for flag in ["configurable", "writable", "enumerable"] {
         let key = context.string_rooted(flag);
         let value = context.get_property_rooted(descriptor, key)?;
-        ensure_built(context.strict_equal_rooted(value, yes)?, || {
-            invalid_env_descriptor(
+        ensure_built(context.strict_equal_rooted(value, yes)?, || invalid_env_descriptor(
                 context,
                 "'process.env' only accepts a configurable, writable, and enumerable data descriptor",
-            )
-        })?;
+            ))?;
     }
     Ok(())
 }

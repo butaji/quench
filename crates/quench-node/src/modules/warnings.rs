@@ -1,6 +1,6 @@
 //! Warnings the host raises through `process.emitWarning`: the one spelling of that call.
 
-use crate::modules::js::{call_method, get, node_state, put, Context, Done, Outcome};
+use crate::modules::js::{Context, Done, Outcome, call_method, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 /// The `process` global, read through the global object.

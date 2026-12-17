@@ -1,9 +1,9 @@
 //! `node:domain` emitters: `EventEmitter.init` adopts an emitter into the active domain, and
 //! `emit` runs an emitter's events inside its domain.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::members::run_in;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 
 /// The domain-aware `EventEmitter.init`: an emitter made in a domain (other than a domain)
 /// belongs to it.
@@ -111,19 +111,9 @@ fn restore_stack(
     active: RootId,
 ) -> Result<(), RootedError> {
     let restored = c.array_rooted(original)?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_STACK), restored)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_STACK), restored)], Attrs::ENUMERABLE)?;
     let exports = get(c, state, STATE_EXPORTS)?;
-    define_data(
-        c,
-        exports,
-        &[(Key::Name("_stack"), restored)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, exports, &[(Key::Name("_stack"), restored)], Attrs::ENUMERABLE)?;
     set_active(c, state, active)?;
     update_capture(c, state)
 }

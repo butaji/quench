@@ -1,8 +1,8 @@
 //! Object URLs: `URL.createObjectURL` registration, its revocation and resolution.
 
-use super::*;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
+use super::*;
 
 /// Fills `bytes` from the system's random source, or the hasher's random keys without one.
 pub(crate) fn fill_random(bytes: &mut [u8]) {

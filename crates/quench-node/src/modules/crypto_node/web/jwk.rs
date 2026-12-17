@@ -139,8 +139,7 @@ fn check_jwk_key_ops(
 
 fn check_jwk_ext(c: &mut Context<'_>, jwk: RootId, extractable: bool) -> Result<(), RootedError> {
     let ext = get(c, jwk, "ext")?;
-    ensure(
-        !(!is_undefined(c, ext) && !c.truthy_rooted(ext)? && extractable),
+    ensure(!(!is_undefined(c, ext) && !c.truthy_rooted(ext)? && extractable),
         || data_error(c, "JWK \"ext\" Parameter and extractable mismatch"),
     )?;
     Ok(())

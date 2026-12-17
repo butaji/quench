@@ -1,6 +1,8 @@
 //! The `NodeEventTarget` class: an EventTarget with EventEmitter-style methods, whose
 //! Node-style listeners receive an event's value rather than the event.
-use super::class::{install_members, Attrs, MethodData};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Key, Member};
+use super::class::{Attrs, MethodData, install_members};
 use super::dispatch::hybrid_dispatch;
 use super::registry::{
     add_listener, listener_count, listener_options, listener_registers, remove_listener,
@@ -8,8 +10,6 @@ use super::registry::{
 use super::target::{event_target_constructor, initialize_target};
 use super::*;
 use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{Key, Member};
-use crate::modules::host_members::define_data;
 
 /// `NodeEventTarget.prototype`'s methods in Node's order; data is a `NodeMethod`.
 const NODE_TARGET_MEMBERS: [Member; 11] = [
@@ -105,19 +105,16 @@ pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedErr
     crate::modules::js::memo(c, "\0builtin:NodeEventTarget", |c| {
         let data = crate::modules::events_shared_vm::event_family(c)?;
         let base = get(c, data, "eventTargetCtor")?;
-        let class =
-            c.host_constructor_named(operation!("nodeEventTargetConstructor"), "NodeEventTarget")?;
+        let class = c.host_constructor_named(
+            operation!("nodeEventTargetConstructor"),
+            "NodeEventTarget",
+        )?;
         c.set_prototype_rooted(class, base)?;
         let prototype = get(c, class, "prototype")?;
         let base_prototype = get(c, base, "prototype")?;
         c.set_prototype_rooted(prototype, base_prototype)?;
         install_members(c, prototype, &NODE_TARGET_MEMBERS, Attrs::HIDDEN, &[])?;
-        define_data(
-            c,
-            class,
-            &[(Key::Name("prototype"), prototype)],
-            Attrs::of(&[]),
-        )?;
+        define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
         Ok(class)
     })
 }

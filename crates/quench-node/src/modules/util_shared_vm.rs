@@ -1,7 +1,7 @@
 //! Shared-VM utilities and native builtin-brand predicates.
 
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
@@ -101,23 +101,25 @@ pub(crate) fn inspect_quote(
 
 #[path = "util_shared_vm/arguments.rs"]
 mod arguments;
-#[path = "util_shared_vm/bindings.rs"]
-mod bindings;
 #[path = "util_shared_vm/ranges.rs"]
 mod ranges;
+#[path = "util_shared_vm/bindings.rs"]
+mod bindings;
 
 pub(crate) use arguments::{
-    argument_type_description, argument_type_error, argument_type_error_with_expected,
-    argument_value_error, argument_value_error_inspected, invalid_type, invalid_value, require_new,
-    require_string, validate_abort_signal, validate_array, validate_boolean, validate_encoding,
-    validate_function, validate_int32, validate_number, validate_object, validate_optional_boolean,
-    validate_string, validator_type_error, Encoding,
+    Encoding, argument_type_description, argument_type_error,
+    argument_type_error_with_expected, argument_value_error, argument_value_error_inspected,
+    invalid_type, invalid_value,
+    require_new, require_string,
+    validate_abort_signal, validate_array, validate_boolean, validate_function, validate_int32,
+    validate_number, validate_object, validate_optional_boolean,
+    validate_encoding, validate_string, validator_type_error,
 };
 
 pub(crate) use bindings::{key_binding, symbols_binding, types_binding};
 pub(crate) use ranges::{
-    out_of_range, out_of_range_message, range_error_received, validate_integer,
-    validate_integer_in, Decoration,
+    Decoration, out_of_range, out_of_range_message, range_error_received, validate_integer,
+    validate_integer_in,
 };
 
 /// `kRejected` of `internalBinding('util')`: the `promiseDetails` state of a rejected promise.

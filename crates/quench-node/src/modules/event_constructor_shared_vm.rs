@@ -1,12 +1,12 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member, MethodData,
+    Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member, MethodData, install_members,
 };
 use crate::modules::js::{get, is_nullish, node_state};
 use crate::modules::util_shared_vm::validate_boolean;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
 #[derive(Clone, Copy)]
@@ -63,10 +63,7 @@ fn define_emitter_prototype_fields(
     let fields = [
         Member::Data(Key::Name("_events"), DataValue::Capture(0)),
         Member::Data(Key::Name("_eventsCount"), DataValue::Capture(1)),
-        Member::Data(
-            Key::Name("_maxListeners"),
-            DataValue::Capture(MAX_LISTENERS_CAPTURE),
-        ),
+        Member::Data(Key::Name("_maxListeners"), DataValue::Capture(MAX_LISTENERS_CAPTURE)),
     ];
     install_members(
         context,
@@ -78,13 +75,7 @@ fn define_emitter_prototype_fields(
     let capture_key = get(context, data, "captureKey")?;
     let no = context.boolean(false);
     let capture = Member::Data(Key::Rooted(capture_key), DataValue::Capture(0));
-    install_members(
-        context,
-        prototype,
-        &[capture],
-        Attrs::of(&[Attr::Writable]),
-        &[no],
-    )
+    install_members(context, prototype, &[capture], Attrs::of(&[Attr::Writable]), &[no])
 }
 
 /// Defines `EventEmitter.captureRejections` as the accessor pair that reads and writes the
@@ -227,8 +218,10 @@ fn attach_rejection(
     if context.is_callable_rooted(then)? {
         let arguments = context.array_rooted(event_args)?;
         let callback_data = context.array_rooted(&[data, target, event, arguments])?;
-        let rejected =
-            context.host_function_with_data(operation!("emitterCaptureRejected"), callback_data)?;
+        let rejected = context.host_function_with_data(
+            operation!("emitterCaptureRejected"),
+            callback_data,
+        )?;
         context.call_rooted(then, result, &[undefined, rejected])?;
     }
     Ok(undefined)
@@ -239,7 +232,10 @@ pub(crate) fn capture_rejected(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
-    let callback = context.host_function_with_data(operation!("emitterCaptureDeliver"), data)?;
+    let callback = context.host_function_with_data(
+        operation!("emitterCaptureDeliver"),
+        data,
+    )?;
     let undefined = context.undefined();
     let error = args.first().copied().unwrap_or(undefined);
     super::shared_event_loop::queue_next_tick(context, callback, undefined, &[error])?;

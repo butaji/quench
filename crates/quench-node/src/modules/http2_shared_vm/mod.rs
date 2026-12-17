@@ -22,20 +22,19 @@ mod session;
 mod settings;
 pub(crate) mod stream;
 
-use crate::host::shared_vm::operation;
 pub(crate) use compat::member as compat_member;
 pub(crate) use server::member as server_member;
 pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
+use crate::host::shared_vm::operation;
 
-use crate::handle_table::HandleTable;
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::buffer_codec;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::handle_state::Latch;
 use crate::modules::host_members::{current, function, members};
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{
-    call_method, get, is_undefined, node_state, put, Context, Outcome, THIRD_ARGUMENT,
+    THIRD_ARGUMENT, call_method, get, is_undefined, node_state, put, Context, Outcome,
 };
 use crate::modules::util_shared_vm::{validate_boolean, validate_function, validate_number};
 use argument_types::{assert_is_object, types_expectation};
@@ -46,8 +45,9 @@ use js_objects::{
     assign, bound, cached_socket_proxy, class_methods, closure, inspect_as, install_inspect,
     proxy_handler, spread,
 };
-use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{RootId, RootedError};
+use crate::handle_table::HandleTable;
+use quench_runtime::dense_map::FlatMap;
 use std::collections::VecDeque;
 
 /// Node's default SETTINGS_MAX_HEADER_LIST_SIZE (`getDefaultSettings().maxHeaderListSize`).

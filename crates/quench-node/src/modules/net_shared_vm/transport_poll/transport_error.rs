@@ -1,12 +1,12 @@
 //! Transport errors: a raw stream's error fails its native requests, and a `net` socket's error
 //! is delivered as the argument of its `destroy`, or as a TLS stack's transport error.
 use super::native::{cancel_native_requests, queue_native_read};
+use crate::modules::handle_state::errno_status;
 use super::net_queue::{
     live_net_socket_root, net_socket_error_with_code, queue_net_method, set_number, set_text,
     tls_socket_path,
 };
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::handle_state::errno_status;
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
@@ -129,9 +129,7 @@ fn queue_tls_transport_error(
     // Only an encrypted socket fails with a TLS stack, and encrypting one
     // marks this operation (`net_shared_vm::encrypt`).
     let callback = runtime
-        .host_function(
-            const { crate::host::shared_vm::static_operation("tlsSocketTransportError") },
-        )
+        .host_function(const { crate::host::shared_vm::static_operation("tlsSocketTransportError") })
         .map_err(|error| error.to_string())?;
     let receiver = runtime.root(
         runtime

@@ -3,8 +3,8 @@
 
 use super::builtins::builtin_named;
 use super::*;
-use crate::modules::js::{set, Outcome};
 use std::path::Path;
+use crate::modules::js::{Outcome, set};
 
 /// One projection of ancestor search directories, shared with CJS module records.
 pub(crate) fn node_search_paths(directory: &Path) -> impl Iterator<Item = PathBuf> + '_ {

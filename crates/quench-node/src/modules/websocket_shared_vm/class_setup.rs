@@ -1,11 +1,11 @@
 //! The `WebSocket` class over `EventTarget`: its constructor, prototype methods, accessors and
 //! ready-state constants, built once per realm and the `WebSocket` global's initializer.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::function;
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{accessor, memo, ENUMERABLE_CONFIGURABLE};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, accessor, memo};
 
 /// The `builtin_cache` key of the class.
 const CLASS: &str = "\0webSocket:class";
@@ -39,12 +39,7 @@ fn build_class(c: &mut Context<'_>) -> Outcome {
     let constructor = crate::modules::host_members::constructor(c, Member::Construct, INTERFACE)?;
     web::set_length(c, constructor, 1)?;
     let prototype = get(c, constructor, "prototype")?;
-    define_data(
-        c,
-        constructor,
-        &[(Key::Name("prototype"), prototype)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     install_methods(c, prototype)?;
     install_accessors(c, prototype)?;
     install_ready_states(c, prototype, constructor)?;
@@ -54,12 +49,7 @@ fn build_class(c: &mut Context<'_>) -> Outcome {
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let name = c.string_rooted(INTERFACE);
-    define_data(
-        c,
-        prototype,
-        &[(Key::Rooted(tag), name)],
-        Attrs::CONFIGURABLE,
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
     Ok(constructor)
 }
 
@@ -75,39 +65,18 @@ fn install_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
 fn install_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, member) in PROTOTYPE_GETTERS {
         let getter = web::method_function(c, member, &format!("get {name}"), 0)?;
-        accessor(
-            c,
-            prototype,
-            Key::Name(name),
-            getter,
-            None,
-            ENUMERABLE_CONFIGURABLE,
-        )?;
+        accessor(c, prototype, Key::Name(name), getter, None, ENUMERABLE_CONFIGURABLE)?;
     }
     for (index, (name, _)) in HANDLERS.iter().enumerate() {
         let index = c.number(index as f64);
         let getter = function(c, Member::GetHandler, &format!("get {name}"), &[index])?;
         let setter = function(c, Member::SetHandler, &format!("set {name}"), &[index])?;
         web::set_length(c, setter, 1)?;
-        accessor(
-            c,
-            prototype,
-            Key::Name(name),
-            getter,
-            Some(setter),
-            ENUMERABLE_CONFIGURABLE,
-        )?;
+        accessor(c, prototype, Key::Name(name), getter, Some(setter), ENUMERABLE_CONFIGURABLE)?;
     }
     let getter = web::method_function(c, Member::GetBinaryType, "get binaryType", 0)?;
     let setter = web::method_function(c, Member::SetBinaryType, "set binaryType", 1)?;
-    accessor(
-        c,
-        prototype,
-        Key::Name("binaryType"),
-        getter,
-        Some(setter),
-        ENUMERABLE_CONFIGURABLE,
-    )
+    accessor(c, prototype, Key::Name("binaryType"), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
 }
 
 fn install_ready_states(

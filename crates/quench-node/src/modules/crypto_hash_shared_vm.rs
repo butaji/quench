@@ -6,18 +6,18 @@ use super::{
     crypto_digest_error::{self as errors, Operation},
     crypto_digest_state::{HashState, HmacState},
 };
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member, Method, MethodData,
+    Attr, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{
-    node_state, Context, EIGHTH_ARGUMENT, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT,
-    THIRD_ARGUMENT,
+    Context, EIGHTH_ARGUMENT, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, THIRD_ARGUMENT,
+    node_state,
 };
-use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Option<Handle>>,
@@ -190,9 +190,7 @@ fn cache(
             return Ok(());
         }
         let value = c.number(f64::from(id));
-        ensure(c.set_named_property_rooted(cache, name, value)?, || {
-            fail(c, "Digest cache rejected native alias")
-        })?;
+        ensure(c.set_named_property_rooted(cache, name, value)?, || fail(c, "Digest cache rejected native alias"))?;
     }
     Ok(())
 }

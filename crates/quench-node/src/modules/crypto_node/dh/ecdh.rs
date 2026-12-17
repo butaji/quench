@@ -1,16 +1,16 @@
 //! `ECDH`: an elliptic-curve key agreement party, its key setters and its prototype.
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
-use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::crypto_node::{
-    attach, binary_like, define_methods, string_argument, with_variant, Members, Native,
+    Members, Native, attach, binary_like, define_methods, string_argument, with_variant,
 };
 use openssl::bn::BigNumRef;
 use openssl::ec::{EcGroup, EcKey, EcPoint, PointConversionForm};
 use openssl::nid::Nid;
 use openssl::pkey::Private;
+use crate::host::shared_vm::operation;
 
 /// An ECDH party: its curve and, once generated or set, its key.
 pub(crate) struct Ecdh {
@@ -208,14 +208,20 @@ pub(super) fn ecdh_secret(state: &Ecdh, peer: &[u8]) -> Option<Vec<u8>> {
 
 /// The `ECDH` class: its prototype methods, then `convertKey` on the constructor.
 pub(super) fn build_ecdh(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let ecdh = c.host_constructor_named(operation!("cryptoEcdhConstructor"), "ECDH")?;
+    let ecdh = c.host_constructor_named(
+        operation!("cryptoEcdhConstructor"),
+        "ECDH",
+    )?;
     let prototype = get(c, ecdh, "prototype")?;
     define_key_methods(c, prototype)?;
     define_key_pair_methods(c, prototype)?;
     define_methods(
         c,
         ecdh,
-        &[("convertKey", marked_operation!("cryptoEcdhConvertKey"))],
+        &[(
+            "convertKey",
+            marked_operation!("cryptoEcdhConvertKey"),
+        )],
         Members::Assigned,
     )?;
     Ok(ecdh)

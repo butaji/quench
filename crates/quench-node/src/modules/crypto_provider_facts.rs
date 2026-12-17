@@ -1,6 +1,6 @@
 //! OpenSSL3 provider facts and the process-wide default-property generation owner.
 use std::{
-    ffi::{c_char, c_int, c_void, CStr, CString},
+    ffi::{CStr, CString, c_char, c_int, c_void},
     ptr,
     sync::Mutex,
 };
@@ -41,7 +41,7 @@ unsafe extern "C" {
         arg: *mut c_void,
     ) -> c_int;
     fn EVP_CIPHER_fetch(ctx: *mut c_void, name: *const c_char, props: *const c_char)
-        -> *mut c_void;
+    -> *mut c_void;
     fn EVP_MAC_fetch(ctx: *mut c_void, name: *const c_char, props: *const c_char) -> *mut c_void;
     fn EVP_CIPHER_free(value: *mut c_void);
     fn EVP_MAC_free(value: *mut c_void);

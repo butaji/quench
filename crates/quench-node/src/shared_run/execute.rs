@@ -1,7 +1,7 @@
 //! Runs one entry on its shared-VM host: starts its runtime, executes its program,
 //! and finishes it through Node's job, exit and error lifecycle.
 
-use super::entry::{entry_point, EntryPoint};
+use super::entry::{EntryPoint, entry_point};
 use super::*;
 use std::cell::RefCell;
 

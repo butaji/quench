@@ -1,14 +1,15 @@
 //! The public bundled trust list and SSL contexts share immutable PEM product data.
-use crate::host::shared_vm::operation;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::Attr;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn install(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let data = c.null_object_rooted()?;
-    let getter = c.host_constructor_with_data(operation!("tlsBundledRoots"), data)?;
+    let getter =
+        c.host_constructor_with_data(operation!("tlsBundledRoots"), data)?;
     let key = c.string_rooted("name");
     let name = c.string_rooted("cacheBundledRootCertificates");
     define_data(c, getter, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
@@ -44,13 +45,7 @@ pub(crate) fn bundled(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
     // This is a fresh ordinary array. Freeze its actual own descriptors without
     // consulting mutable guest Object/Array constructors or prototype methods.
     for (index, certificate) in certificates.iter().enumerate() {
-        define_value(
-            c,
-            array,
-            &index.to_string(),
-            *certificate,
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_value(c, array, &index.to_string(), *certificate, Attrs::of(&[Attr::Enumerable]))?;
     }
     let length = c.number(certificates.len() as f64);
     define_value(c, array, "length", length, Attrs::of(&[]))?;

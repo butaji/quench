@@ -1,9 +1,9 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish, node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "util_parse_args_shared_vm/collect.rs"]
 mod collect;
@@ -14,10 +14,10 @@ mod usage;
 #[path = "util_parse_args_shared_vm/validation.rs"]
 mod validation;
 
-use crate::modules::util_shared_vm::{validate_boolean, validate_object};
 use collect::collect_tokens;
 use tokens::tokenize;
 use validation::{validate_array, validate_options};
+use crate::modules::util_shared_vm::{validate_boolean, validate_object};
 
 /// The characters of `--`, the prefix of a long option.
 const LONG_PREFIX_LENGTH: usize = 2;
@@ -230,12 +230,7 @@ fn option_token(
         Some(value) => c.boolean(value),
         None => c.undefined(),
     };
-    define_data(
-        c,
-        token,
-        &[(Key::Name("inlineValue"), inline)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, token, &[(Key::Name("inlineValue"), inline)], Attrs::ENUMERABLE)?;
     Ok(token)
 }
 
@@ -404,25 +399,10 @@ fn parse_result(
     tokens_requested: bool,
 ) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
-    define_data(
-        c,
-        result,
-        &[(Key::Name("values"), values)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        c,
-        result,
-        &[(Key::Name("positionals"), positionals)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, result, &[(Key::Name("values"), values)], Attrs::ENUMERABLE)?;
+    define_data(c, result, &[(Key::Name("positionals"), positionals)], Attrs::ENUMERABLE)?;
     if tokens_requested {
-        define_data(
-            c,
-            result,
-            &[(Key::Name("tokens"), tokens)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(c, result, &[(Key::Name("tokens"), tokens)], Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }

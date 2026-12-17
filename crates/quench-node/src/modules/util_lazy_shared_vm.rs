@@ -1,10 +1,10 @@
 //! Node's lazy data properties: a property that reads a library module's export on first
 //! access (SetLazyDataProperty), and the lazy data globals of the host table.
-use crate::host::shared_vm::{operation, GlobalDefinition, HOST_GLOBALS};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::get;
 use quench_runtime::{HostClosure, NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{GlobalDefinition, HOST_GLOBALS, operation};
 
 fn lazy_initializer() -> HostClosure<5> {
     HostClosure::new(operation!("utilLazyPropertyInitialize"))

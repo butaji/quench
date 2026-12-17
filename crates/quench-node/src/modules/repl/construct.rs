@@ -1,16 +1,16 @@
 //! `new REPLServer(...)`: the options and positional arguments a server is built from,
 //! its interface, flags, evaluator and writer, and the state it starts with.
+use crate::modules::host_members::define_data;
 use super::commands::define_default_commands;
 use super::context::reset_context;
 use super::prompt::display_prompt;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context};
 use crate::modules::keys::DEFAULT_PROMPT;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The options a positional `new REPLServer(prompt, stream, eval, useGlobal,
 /// ignoreUndefined, replMode)` sets, by the index of the argument that holds each.
@@ -202,7 +202,12 @@ fn server_evaluator(c: &mut Context<'_>, options: RootId) -> Result<RootId, Root
         return Ok(evaluate);
     }
     let undefined = c.undefined();
-    function(c, operation!("replDefaultEval"), "defaultEval", undefined)
+    function(
+        c,
+        operation!("replDefaultEval"),
+        "defaultEval",
+        undefined,
+    )
 }
 
 /// The server's `writer`: the `writer` option when callable, else `repl.writer`. With colours
@@ -228,7 +233,12 @@ fn server_writer(
     assign(c, colored, defaults)?;
     let yes = c.boolean(true);
     set(c, colored, "colors", yes)?;
-    let writer = function(c, operation!("replColoredWriter"), "writer", colored)?;
+    let writer = function(
+        c,
+        operation!("replColoredWriter"),
+        "writer",
+        colored,
+    )?;
     set(c, writer, "options", colored)?;
     Ok(writer)
 }
@@ -242,12 +252,7 @@ fn attach_server_state(
 ) -> Result<(), RootedError> {
     let commands = c.null_object_rooted()?;
     set(c, server, "commands", commands)?;
-    define_data(
-        c,
-        server,
-        &[(Key::Name(INITIAL_PROMPT), prompt)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, server, &[(Key::Name(INITIAL_PROMPT), prompt)], Attrs::HIDDEN)?;
     let lines = c.array_rooted(&[])?;
     set(c, server, "lines", lines)?;
     let empty = c.string_rooted("");

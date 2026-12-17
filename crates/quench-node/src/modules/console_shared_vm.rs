@@ -3,19 +3,16 @@
 //! Every key but the writing methods (`WRITERS`) is a lazy member the Rust console
 //! (`console_class_shared_vm`) defines on first use. A writer writes a call of plain strings
 //! and primitives directly (`plain_line`), and formats any other (`console_format_shared_vm`).
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The global console (`facade`).
 const CONSOLE: &str = "\0node/console/global";
 
 use crate::modules::keys::STDERR;
-use crate::{
-    modules::js::{memo, node_state},
-    modules::keys::STDOUT,
-};
+use crate::{modules::js::{memo, node_state}, modules::keys::STDOUT};
 /// Set once `internal/util/inspect.js` has loaded: from then on its options
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
 /// non-string argument to the SDK.
@@ -139,12 +136,7 @@ fn build_facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
     let symbol = lookup_property(context, global, "Symbol")?;
     let tag = lookup_property(context, symbol, "toStringTag")?;
     let tag_value = context.string_rooted("console");
-    define_data(
-        context,
-        console,
-        &[(Key::Rooted(tag), tag_value)],
-        Attrs::CONFIGURABLE,
-    )?;
+    define_data(context, console, &[(Key::Rooted(tag), tag_value)], Attrs::CONFIGURABLE)?;
     Ok(console)
 }
 
@@ -165,24 +157,10 @@ fn bind_writers(
         let index = context.number(index as f64);
         let method = context.call_rooted(bind, write, &[console, index])?;
         let key = context.string_rooted(writer_key);
-        let attrs = if enumerable {
-            Attrs::ENUMERABLE
-        } else {
-            Attrs::HIDDEN
-        };
+        let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
         define_data(context, console, &[(Key::Rooted(key), method)], attrs)?;
-        define_data(
-            context,
-            method,
-            &[(Key::Rooted(name), key)],
-            Attrs::CONFIGURABLE,
-        )?;
-        define_data(
-            context,
-            method,
-            &[(Key::Rooted(length), variadic)],
-            Attrs::CONFIGURABLE,
-        )?;
+        define_data(context, method, &[(Key::Rooted(name), key)], Attrs::CONFIGURABLE)?;
+        define_data(context, method, &[(Key::Rooted(length), variadic)], Attrs::CONFIGURABLE)?;
     }
     Ok(())
 }
@@ -331,8 +309,8 @@ mod inspect;
 #[path = "console_shared_vm/layout.rs"]
 mod layout;
 
-use inspect::inspect_flat;
 pub(crate) use inspect::STRING_LINE_RESERVE;
+use inspect::inspect_flat;
 pub(crate) use layout::{ENTRY_INDENTATION, SEPARATOR_SPACE, SINGLE_LINE_START};
 
 /// Whether the SDK console could colorize `stream` (`shouldColorize`): `FORCE_COLOR` is set

@@ -3,7 +3,7 @@
 
 use super::socket::socket_error;
 use super::*;
-use crate::modules::node_errors_shared_vm::{build_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 
 /// `httpServerPreClose(server)`.
 pub(crate) fn pre_close(c: &mut Context<'_>, server: RootId) -> Result<(), RootedError> {

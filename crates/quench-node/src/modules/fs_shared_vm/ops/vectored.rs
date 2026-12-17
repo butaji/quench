@@ -40,8 +40,7 @@ fn vector_views(c: &mut Context<'_>, buffers: RootId) -> Result<Vec<RootId>, Roo
             buffers,
             "buffers",
             "an ArrayBufferView[]",
-        )
-    })?;
+        )})?;
     Ok(views)
 }
 

@@ -1,9 +1,9 @@
 //! `node:domain` async resources and native callbacks: the pairing of resources with the domain
 //! they were made in, and the top-level callback that runs a receiver's callback in its domain.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::members::run_in;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 
 /// The argument of `init` that carries the async resource itself.
 const RESOURCE_ARGUMENT: usize = 3;
@@ -136,12 +136,7 @@ fn warn_make_callback_deprecated(
     this: RootId,
 ) -> Result<(), RootedError> {
     let yes = c.boolean(true);
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_DEPRECATED), yes)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_DEPRECATED), yes)], Attrs::ENUMERABLE)?;
     let method = callee_name(c, callback)?;
     let constructor = get(c, this, "constructor")?;
     let target = get(c, constructor, "name")?;

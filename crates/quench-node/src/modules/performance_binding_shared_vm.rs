@@ -1,13 +1,13 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
-use super::perf_hooks::UNREACHED_MILESTONE;
-use crate::host::shared_vm::operation;
-use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{functions, node_state, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
+use super::perf_hooks::UNREACHED_MILESTONE;
+use crate::host::NodeHost;
+use crate::modules::js::{Context, functions, node_state};
 use quench_runtime::units::NANOSECONDS_PER_SECOND_F64;
 use quench_runtime::{RootId, RootedError, Runtime, Value};
+use crate::host::shared_vm::operation;
 include!("performance_constants.rs");
 #[derive(Default)]
 pub(crate) struct State {
@@ -53,20 +53,10 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     define_constants(c, module)?;
     let counts = typed_array(c, "Uint32Array", ENTRIES.len())?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("observerCounts"), counts)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("observerCounts"), counts)], Attrs::ENUMERABLE)?;
     let uv_metrics = define_uv_metrics(c, module)?;
     let milestones = milestone_buffer(c)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("milestones"), milestones)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("milestones"), milestones)], Attrs::ENUMERABLE)?;
     retain_buffers(c, counts, milestones, uv_metrics)?;
     define_functions(c, module)?;
     Ok(module)
@@ -84,13 +74,7 @@ fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
         };
         define_value(c, constants, name, value, attrs)?;
     }
-    define_value(
-        c,
-        module,
-        "constants",
-        constants,
-        Attrs::of(&[Attr::Enumerable]),
-    )?;
+    define_value(c, module, "constants", constants, Attrs::of(&[Attr::Enumerable]))?;
     Ok(())
 }
 
@@ -99,12 +83,7 @@ fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
 /// safe for number and bigint readers. Returns the number and bigint buffers.
 fn define_uv_metrics(c: &mut Context<'_>, module: RootId) -> Result<(RootId, RootId), RootedError> {
     let uv_metrics = typed_array(c, "Float64Array", UV_METRICS_FIELDS)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("uvMetricsBuffer"), uv_metrics)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("uvMetricsBuffer"), uv_metrics)], Attrs::ENUMERABLE)?;
     let uv_metrics_bigint = typed_array(c, "BigUint64Array", UV_METRICS_FIELDS)?;
     define_data(
         c,
@@ -161,15 +140,9 @@ fn define_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
             ("uvMetricsInfo", operation!("performanceUvMetricsInfo")),
             ("now", operation!("performanceNativeNow")),
             ("loopIdleTime", operation!("performanceLoopIdleTime")),
-            (
-                "updateGarbageCollectionTracking",
-                operation!("performanceGcTracking"),
-            ),
+            ("updateGarbageCollectionTracking", operation!("performanceGcTracking")),
             ("notify", operation!("performanceNotify")),
-            (
-                "markBootstrapComplete",
-                operation!("performanceBootstrapMark"),
-            ),
+            ("markBootstrapComplete", operation!("performanceBootstrapMark")),
         ],
     )?;
     Ok(())
@@ -399,11 +372,7 @@ pub(crate) fn bootstrap_mark(
         .max(monotonic + BOOTSTRAP_COMPLETE_MILESTONE_NS);
     drop(state);
     let value = c.number(value);
-    c.set_named_property_rooted(
-        milestones,
-        &milestone("bootstrapComplete").to_string(),
-        value,
-    )?;
+    c.set_named_property_rooted(milestones, &milestone("bootstrapComplete").to_string(), value)?;
     Ok(c.undefined())
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {

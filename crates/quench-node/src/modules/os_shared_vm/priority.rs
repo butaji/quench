@@ -57,13 +57,7 @@ pub(crate) fn set_priority(
     let undefined = context.undefined();
     let (pid, priority) = priority_arguments(context, args, undefined);
     validate_int32(context, pid, "pid")?;
-    validate_integer_in(
-        context,
-        priority,
-        "priority",
-        PRIORITY_HIGHEST,
-        PRIORITY_LOW,
-    )?;
+    validate_integer_in(context, priority, "priority", PRIORITY_HIGHEST, PRIORITY_LOW)?;
     let ctx = context.object_rooted()?;
     let status = crate::modules::os_binding_shared_vm::set_priority(
         context,

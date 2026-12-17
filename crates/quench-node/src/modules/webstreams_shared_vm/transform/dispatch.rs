@@ -14,12 +14,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     }
 }
 
-fn class_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: TransformClassMember,
-) -> Outcome {
+fn class_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: TransformClassMember) -> Outcome {
     match member {
         TransformClassMember::Construct => {
             crate::modules::util_shared_vm::require_new(c, Brand::TransformStream.name(), None)?;
@@ -42,11 +37,7 @@ fn class_member(
             custom_inspect(c, this, Brand::TransformStream.name(), data, args)
         }
         TransformClassMember::ControllerConstruct => {
-            crate::modules::util_shared_vm::require_new(
-                c,
-                Brand::TransformController.name(),
-                None,
-            )?;
+            crate::modules::util_shared_vm::require_new(c, Brand::TransformController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
     }

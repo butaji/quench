@@ -1,10 +1,10 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::host::shared_vm::operation;
-use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
+use crate::host::shared_vm::operation;
 
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
@@ -99,8 +99,10 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
 }
 
 fn install_host_functions(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
-    let fatal_error =
-        context.host_function_named(operation!("asyncHookFatalError"), "asyncHookFatalError")?;
+    let fatal_error = context.host_function_named(
+        operation!("asyncHookFatalError"),
+        "asyncHookFatalError",
+    )?;
     define_value(context, api, "fatalError", fatal_error, Attrs::HIDDEN)?;
     let operations = node_state(context)
         .borrow()
@@ -246,7 +248,8 @@ pub(super) fn emit_runtime(
     if !runtime_has_hooks(runtime, kind) {
         return Ok(());
     }
-    let function = runtime.host_function(operation!("asyncHookDispatch"))?;
+    let function =
+        runtime.host_function(operation!("asyncHookDispatch"))?;
     let kind = runtime.root(quench_runtime::Value::number(kind.index() as f64));
     let id = runtime.root(quench_runtime::Value::number(id as f64));
     let result = runtime.call_rooted(function, function, &[kind, id]);

@@ -14,12 +14,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// Constructors for the server and its TLS variant.
-fn construct_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: ConstructMember,
-) -> Outcome {
+fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ConstructMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
@@ -55,12 +50,7 @@ fn construct_member(
 }
 
 /// Timeouts, settings and the secure and plain close paths.
-fn control_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: ControlMember,
-) -> Outcome {
+fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ControlMember) -> Outcome {
     match member {
         ControlMember::SetTimeout => set_timeout(c, this, args),
         ControlMember::UpdateSettings => update_settings(c, this, args),
@@ -107,12 +97,7 @@ fn secure_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
 }
 
 /// Plain close, idle-connection closing and async disposal.
-fn close_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: CloseMember,
-) -> Outcome {
+fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: CloseMember) -> Outcome {
     let undefined = c.undefined();
     match member {
         CloseMember::Close => {
@@ -148,12 +133,7 @@ fn close_member(
 }
 
 /// Disposal completion, rejection capture and compatibility setup.
-fn dispose_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: DisposeMember,
-) -> Outcome {
+fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: DisposeMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
@@ -202,12 +182,7 @@ const SERVER_STREAM_RAW_ARGUMENT: usize = 3;
 
 /// Server stream events and the upgrade listener count.
 /// Server stream events and the upgrade listener count.
-fn event_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: EventMember,
-) -> Outcome {
+fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: EventMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
@@ -262,12 +237,7 @@ fn session_event_member(
 }
 
 /// Session timeouts, TLS client errors and unknown-protocol timers.
-fn socket_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: SocketMember,
-) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: SocketMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {

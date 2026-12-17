@@ -1,9 +1,9 @@
 //! Starting a handle (`init`): builds its engine from the initialization arguments and binds
 //! the write state and callback the JavaScript side passed with them.
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::{ensure, throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass, ensure};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,
@@ -13,10 +13,7 @@ pub(crate) fn initialize(
     let i = index(c, handle)?;
     let shared = node_state(c);
     let mode = shared.borrow().native.zlib.entries[i].mode;
-    ensure(
-        matches!(shared.borrow().native.zlib.entries[i].phase, Phase::New),
-        || fail(c, "Compression handle already initialized"),
-    )?;
+    ensure(matches!(shared.borrow().native.zlib.entries[i].phase, Phase::New), || fail(c, "Compression handle already initialized"))?;
     let (engine, state_index, callback_index) = engine_for(c, mode, args)?;
     let api = c.host_function_data()?;
     let engine = match engine {
@@ -116,12 +113,7 @@ fn bind_callbacks(
         .get(callback_index)
         .ok_or_else(|| RootedError::host("compression callback missing"))?;
     define_data(c, data, &[(Key::Name("state"), state)], Attrs::ENUMERABLE)?;
-    define_data(
-        c,
-        data,
-        &[(Key::Name("callback"), callback)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, data, &[(Key::Name("callback"), callback)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

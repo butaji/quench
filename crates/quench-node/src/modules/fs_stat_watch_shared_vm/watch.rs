@@ -1,9 +1,9 @@
 //! `fs.watch` and `fs.watchFile` registration: the watcher cache, its references and listeners.
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use super::*;
+use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn watch(
     context: &mut NativeContext<'_>,
@@ -168,7 +168,8 @@ pub(crate) fn stop(
             .active
             .take();
         if let Some(active) = active {
-            let callback = context.host_function(operation!("fsStatWatchStopNT"))?;
+            let callback =
+                context.host_function(operation!("fsStatWatchStopNT"))?;
             let undefined = context.undefined();
             crate::modules::shared_event_loop::queue_next_tick(
                 context,
@@ -253,12 +254,7 @@ fn new_watcher_roots(
     let constructor = get(context, api, "StatWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
     let handle = context.object_rooted()?;
-    define_data(
-        context,
-        watcher,
-        &[(Key::Name("_handle"), handle)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, watcher, &[(Key::Name("_handle"), handle)], Attrs::ENUMERABLE)?;
     let identity = context.host_weak_root(watcher)?;
     let watcher = context.retain(watcher)?;
     let cache_root = context.retain(watcher)?;

@@ -1,10 +1,10 @@
 //! Initialization of async resources: `emit_init` and the resource constructors.
 
-use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use super::*;
 use crate::modules::js::get;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Records a timer's async-begin trace event while the `node.async_hooks` category is enabled.
 fn trace_timeout_init(state: &RefCell<crate::host::SharedNodeState>, async_id: u64, trigger: i64) {
@@ -236,18 +236,8 @@ fn define_resource_fields(
         Attrs::HIDDEN,
     )?;
     let trigger_value = context.number(trigger as f64);
-    define_data(
-        context,
-        receiver,
-        &[(Key::Name(TRIGGER_ID), trigger_value)],
-        Attrs::HIDDEN,
-    )?;
-    define_data(
-        context,
-        receiver,
-        &[(Key::Name(RESOURCE_TYPE), kind)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(context, receiver, &[(Key::Name(TRIGGER_ID), trigger_value)], Attrs::HIDDEN)?;
+    define_data(context, receiver, &[(Key::Name(RESOURCE_TYPE), kind)], Attrs::HIDDEN)?;
     Ok(())
 }
 

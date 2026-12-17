@@ -1,10 +1,10 @@
 //! `node:repl`: `REPLServer`, a readline `Interface` that evaluates each line (or the
 //! lines a recoverable syntax error buffers) in its context and writes the result with
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
-use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::Attrs;
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::host_members::define_value;
-use crate::modules::js::{call_method, get, memo, node_state, set, Context};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::js::{Context, call_method, get, memo, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 use errors::recoverable_class;
@@ -115,7 +115,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let undefined = c.undefined();
-    let start = function(c, operation!("replStart"), "start", undefined)?;
+    let start = function(
+        c,
+        operation!("replStart"),
+        "start",
+        undefined,
+    )?;
     set(c, module, "start", start)?;
     let writer = writer(c)?;
     set(c, module, "writer", writer)?;
@@ -141,7 +146,10 @@ fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn server_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let constructor = c.host_constructor_named(operation!("replServer"), "REPLServer")?;
+    let constructor = c.host_constructor_named(
+        operation!("replServer"),
+        "REPLServer",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let interface = interface_constructor(c)?;
     let parent = get(c, interface, "prototype")?;

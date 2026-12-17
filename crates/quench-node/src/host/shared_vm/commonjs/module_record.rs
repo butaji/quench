@@ -341,11 +341,7 @@ fn set_module_identity<'a>(
     is_main: bool,
 ) -> Result<&'a Path, RootedError> {
     let id = if parent.is_none() {
-        if is_main {
-            "."
-        } else {
-            "[eval]"
-        }
+        if is_main { "." } else { "[eval]" }
     } else {
         filename
             .to_str()

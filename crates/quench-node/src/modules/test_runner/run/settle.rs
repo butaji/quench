@@ -52,9 +52,10 @@ fn rejected_step(
             (Some(FailureType::Hook), cleanup(kind))
         }
         Step::AfterEach(_) | Step::After(_) => (Some(FailureType::Hook), next(kind, step)),
-        Step::Pending | Step::Children | Step::Finishing | Step::Finished { .. } => {
-            (None, next(kind, step))
-        }
+        Step::Pending
+        | Step::Children
+        | Step::Finishing
+        | Step::Finished { .. } => (None, next(kind, step)),
     };
     if let Some(failure) = failure {
         fail(c, id, failure, Cause::Thrown(error))?;

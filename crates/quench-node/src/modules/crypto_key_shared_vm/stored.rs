@@ -10,7 +10,9 @@ pub(super) fn stored_key_method(
     op: &str,
 ) -> Result<RootId, RootedError> {
     let value = lookup(c, call.state, "handles", call.receiver)?;
-    ensure(c.is_object_rooted(value)?, || fail(c, "Invalid key handle"))?;
+    ensure(c.is_object_rooted(value)?, || {
+        fail(c, "Invalid key handle")
+    })?;
     if op == "getKeyType" {
         return get(c, value, "type");
     }
@@ -95,7 +97,9 @@ fn bytes_equals(
     bytes: &[u8],
 ) -> Result<RootId, RootedError> {
     let other = lookup(c, call.state, "handles", call.arg)?;
-    ensure(c.is_object_rooted(other)?, || fail(c, "Invalid key handle"))?;
+    ensure(c.is_object_rooted(other)?, || {
+        fail(c, "Invalid key handle")
+    })?;
     let kind = get(c, value, "type")?;
     let kind = c.to_number(kind)?;
     let other_kind = get(c, other, "type")?;

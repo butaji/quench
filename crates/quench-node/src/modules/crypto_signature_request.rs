@@ -2,7 +2,7 @@
 //! the existing task-pool boundary; sync byte views are supplied at run time.
 use super::{
     crypto_asymmetric::{KeyError, OwnedKey},
-    crypto_asymmetric_operations::{sign, verify, SignatureOptions},
+    crypto_asymmetric_operations::{SignatureOptions, sign, verify},
     crypto_digest::Digest,
 };
 use foreign_types::ForeignType;
@@ -153,9 +153,7 @@ impl Request {
             super::crypto_digest::DigestError::OpenSsl(stack) => KeyError::OpenSsl(stack),
             super::crypto_digest::DigestError::Unsupported
             | super::crypto_digest::DigestError::InvalidLength { .. }
-            | super::crypto_digest::DigestError::Allocation => {
-                KeyError::Unsupported("RSA-PSS digest operation failed")
-            }
+            | super::crypto_digest::DigestError::Allocation => KeyError::Unsupported("RSA-PSS digest operation failed"),
         })?;
         if self.verify {
             super::crypto_asymmetric_operations::verify_prehashed(

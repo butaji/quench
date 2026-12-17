@@ -1,7 +1,7 @@
 //! Timeout callback invocation, repeat delay and `refresh` of a live timer.
 
-use super::*;
 use crate::modules::host_members::define_data;
+use super::*;
 use quench_runtime::NativeArithmetic;
 use std::time::Duration;
 
@@ -153,12 +153,7 @@ fn initialize_refreshed_timer(
     receiver: RootId,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    define_data(
-        context,
-        receiver,
-        &[(Key::Name(TIMER_DESTROYED), live)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, receiver, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let value = context.number(async_id as f64);
     context.set_property_rooted(receiver, api.async_id_key, value, receiver)?;
@@ -183,13 +178,7 @@ fn requeue_if_new(
     // from the required read or initialization; do not read it again.
     let async_id = execution_id.ok_or_else(|| RootedError::host("timer async identity"))?;
     let callback = SharedCallback {
-        execution: Some(
-            crate::modules::shared_event_loop::CallbackExecution::operation(
-                None,
-                async_id,
-                context.retain(receiver)?,
-            ),
-        ),
+        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, async_id, context.retain(receiver)?)),
         callback: context.retain(api.timer_callback)?,
         receiver: context.retain(receiver)?,
         args: Vec::new(),

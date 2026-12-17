@@ -61,7 +61,7 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{get, get_slot, memo, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, get_slot, memo, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "readline";
@@ -92,9 +92,7 @@ const CLEAR_LINE: &str = "\x1b[2K";
 const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
-    memo(c, which.cache_key(), |c| {
-        Ok(c.symbol_rooted(Some(which.description())))
-    })
+    memo(c, which.cache_key(), |c| Ok(c.symbol_rooted(Some(which.description()))))
 }
 
 impl crate::modules::js::SlotKey for Slot {
@@ -109,6 +107,7 @@ fn call_slot(c: &mut Context<'_>, object: RootId, which: Slot, args: &[RootId]) 
     let method = get_slot(c, object, which)?;
     c.call_rooted(method, object, args)
 }
+
 
 fn units_of(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedError> {
     match c.string_code_units(value)? {

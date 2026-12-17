@@ -1,10 +1,10 @@
 //! Node's `ERR_TEST_FAILURE` for a failing test, captured as report data: the fields its
 //! TAP reporter writes (unwrapping the user's error for code and hook failures) and the
 //! inspection its spec reporter prints.
+use crate::modules::host_members::define_data;
 use super::report::{Failure, Yaml};
 use super::{get, Context};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 const TEST_FAILURE_CODE: crate::modules::codes::Code = crate::modules::codes::TEST_FAILURE;
@@ -256,19 +256,9 @@ fn inspect(c: &mut Context<'_>, value: &Value<'_>, colors: bool) -> Result<Strin
     let inspect = get(c, util, "inspect")?;
     let options = c.object_rooted()?;
     let colors = c.boolean(colors);
-    define_data(
-        c,
-        options,
-        &[(Key::Name("colors"), colors)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, options, &[(Key::Name("colors"), colors)], Attrs::ENUMERABLE)?;
     let unbounded = c.number(f64::INFINITY);
-    define_data(
-        c,
-        options,
-        &[(Key::Name("breakLength"), unbounded)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, options, &[(Key::Name("breakLength"), unbounded)], Attrs::ENUMERABLE)?;
     let text = c.call_rooted(inspect, util, &[value, options])?;
     c.to_string(text)
 }

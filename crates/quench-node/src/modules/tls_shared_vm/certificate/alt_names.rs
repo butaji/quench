@@ -1,8 +1,8 @@
 //! Subject alternative names (`subjectaltname`) projected from a certificate's general names.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 
 /// `subjectaltname`: each general name rendered, or the `DNS:` sentinel when one cannot be.
 pub(super) fn subject_alt_name_property(

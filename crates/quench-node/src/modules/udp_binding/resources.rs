@@ -80,11 +80,15 @@ pub(crate) fn from_owned_descriptor(
     fd: std::os::fd::OwnedFd,
 ) -> Result<RootId, RootedError> {
     binding(c)?;
-    let constructor = crate::modules::js::memo(c, "\0native:UDPConstructor", |_| {
-        Err(RootedError::host(
-            "native UDP constructor authority missing",
-        ))
-    })?;
+    let constructor = crate::modules::js::memo(
+        c,
+        "\0native:UDPConstructor",
+        |_| {
+            Err(RootedError::host(
+                "native UDP constructor authority missing",
+            ))
+        },
+    )?;
     let handle = c.construct_rooted(constructor, constructor, &[])?;
     let id = id(c, handle)?;
     let shared = node_state(c);

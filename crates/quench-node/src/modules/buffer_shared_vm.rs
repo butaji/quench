@@ -2,11 +2,11 @@
 //! gives host code its canonical `Buffer`, `FastBuffer` and prototype.
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::js::{get, memo, node_state, Context};
+use crate::modules::js::{Context, get, memo, node_state};
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 const FAST_BUFFER_CACHE: &str = "\0builtin:buffer/FastBuffer";

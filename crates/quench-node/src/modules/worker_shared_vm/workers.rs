@@ -1,8 +1,8 @@
 //! This VM's table of started workers: lookup by JavaScript object, reference and
 //! termination requests, and starting a worker's thread.
 
-use super::*;
 use crate::modules::handle_state::RefState;
+use super::*;
 use crate::modules::js::node_host;
 
 fn find_worker(c: &mut Context<'_>, object: RootId) -> Result<Option<usize>, RootedError> {

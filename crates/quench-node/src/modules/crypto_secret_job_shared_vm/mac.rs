@@ -30,7 +30,8 @@ fn create_mac<R>(
 ) -> Result<RootId, RootedError> {
     let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
     create_job(c, job, mode_arg, "SIGNREQUEST", |c, _| {
-        let verify = operation_is_verify(c, operation_arg, &format!("Invalid {family} operation"))?;
+        let verify =
+            operation_is_verify(c, operation_arg, &format!("Invalid {family} operation"))?;
         Ok((Vec::new(), wrap(request(c, verify, args)?).into()))
     })
 }
@@ -41,7 +42,8 @@ fn hmac_job(
     verify: bool,
     args: &[RootId],
 ) -> Result<HmacRequest, RootedError> {
-    let [_, _, digest_arg, key_arg, data_arg, signature_arg]: [RootId; 6] = first_args(c, args);
+    let [_, _, digest_arg, key_arg, data_arg, signature_arg]: [RootId; 6] =
+        first_args(c, args);
     let name = c
         .string_text(digest_arg)?
         .ok_or_else(|| fail(c, "HMAC digest must be a string"))?;
@@ -65,8 +67,16 @@ fn kmac_job(
     verify: bool,
     args: &[RootId],
 ) -> Result<super::kmac_request::Request, RootedError> {
-    let [_, _, key_arg, variant_arg, customization_arg, bits_arg, data_arg, signature_arg]: [RootId;
-        8] = first_args(c, args);
+    let [
+        _,
+        _,
+        key_arg,
+        variant_arg,
+        customization_arg,
+        bits_arg,
+        data_arg,
+        signature_arg,
+    ]: [RootId; 8] = first_args(c, args);
     let key = super::super::crypto_key_shared_vm::secret_bytes(c, key_arg)?;
     let variant = kmac_variant(c, variant_arg)?;
     let customization = optional_bytes(

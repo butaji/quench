@@ -17,18 +17,18 @@ mod phase;
 mod residency;
 
 pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
+pub use phase::COMPILED_ENTRY_SYMBOL;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use image::map_touched_pages_only;
-pub use phase::COMPILED_ENTRY_SYMBOL;
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn map_touched_pages_only() {}
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use pacing::{record_release, release_due, released_within_pace};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use quench_runtime::host::image::{self, page_size};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use residency::{file_pages_weigh, NEW_HIGH};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use quench_runtime::host::image::{self, page_size};
 
 /// Unmaps the read-only pages above from the resident set; the next touch of each refaults it
 /// from its file. At every boundary, so the resident code is what the run touched since the
@@ -115,3 +115,4 @@ pub fn release_free_heap_pages() {}
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages() {}
+

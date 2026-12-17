@@ -1,7 +1,7 @@
 //! RFC 3492 decoding: the basic prefix and the generalized variable-length delta stream.
 use super::{
-    adapt, basic_to_digit, threshold, Failure, BASE, BASIC_LIMIT, DELIMITER, INITIAL_BIAS,
-    INITIAL_N, MAX_INT,
+    BASE, BASIC_LIMIT, DELIMITER, Failure, INITIAL_BIAS, INITIAL_N, MAX_INT, adapt, basic_to_digit,
+    threshold,
 };
 
 /// The basic code points before the last delimiter, which `decode` copies through.

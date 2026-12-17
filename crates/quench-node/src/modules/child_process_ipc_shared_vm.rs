@@ -1,19 +1,19 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle. The channel's
 //! state and I/O, outbound sends, inbound polling, message delivery and handle transfer are
 //! child modules.
-use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
-use crate::host::SharedNodeState;
-use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
-};
 use crate::modules::host_members::define_value;
+use crate::host::SharedNodeState;
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
 use crate::modules::js::{get, node_state, set};
-use crate::modules::node_errors_shared_vm::{plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use channel::Phase;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use crate::host::shared_vm::operation;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 
@@ -486,3 +486,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     stringify,
     received,
 } quiescent(channel.is_none() && received.is_empty(), "an IPC channel") snapped(parse, stringify));
+

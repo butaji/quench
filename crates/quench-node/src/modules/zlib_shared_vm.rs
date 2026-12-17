@@ -5,15 +5,12 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{
-    install_members, plain_method, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName,
-    Key, Member, Method, MethodData,
-};
-use crate::modules::js::{call_method, get, put, Context, Outcome};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members, plain_method};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 use self::buffers::flush_buffers;
 use self::families::Family;
@@ -104,15 +101,31 @@ impl Internal {
             Self::FlushFlag => Ok(c.symbol_rooted(Some("kFlushFlag"))),
             Self::Error => Ok(c.symbol_rooted(Some("kError"))),
             Self::FlushBuffers => flush_buffers(c),
-            Self::ProcessCallback => {
-                function(c, operation!("zlibProcessCallback"), "processCallback")
-            }
-            Self::OnError => function(c, operation!("zlibOnError"), "zlibOnError"),
-            Self::BufferOnData => function(c, operation!("zlibBufferOnData"), "zlibBufferOnData"),
-            Self::BufferOnError => {
-                function(c, operation!("zlibBufferOnError"), "zlibBufferOnError")
-            }
-            Self::BufferOnEnd => function(c, operation!("zlibBufferOnEnd"), "zlibBufferOnEnd"),
+            Self::ProcessCallback => function(
+                c,
+                operation!("zlibProcessCallback"),
+                "processCallback",
+            ),
+            Self::OnError => function(
+                c,
+                operation!("zlibOnError"),
+                "zlibOnError",
+            ),
+            Self::BufferOnData => function(
+                c,
+                operation!("zlibBufferOnData"),
+                "zlibBufferOnData",
+            ),
+            Self::BufferOnError => function(
+                c,
+                operation!("zlibBufferOnError"),
+                "zlibBufferOnError",
+            ),
+            Self::BufferOnEnd => function(
+                c,
+                operation!("zlibBufferOnEnd"),
+                "zlibBufferOnEnd",
+            ),
         }
     }
 }
@@ -128,7 +141,8 @@ fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
 // ---------------------------------------------------------------------------------------
 
 fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(operation!("zlibAbstract"), name)?;
+    let constructor =
+        c.host_constructor_named(operation!("zlibAbstract"), name)?;
     inherit(c, constructor, parent)?;
     Ok(constructor)
 }
@@ -156,7 +170,9 @@ const CLOSED_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
 const BYTES_READ_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name("bytesRead"),
     getter: marked_operation!("zlibBytesRead"),
-    setter: Some(marked_operation!("zlibSetBytesRead")),
+    setter: Some(marked_operation!(
+        "zlibSetBytesRead"
+    )),
     getter_data: MethodData::Capture(0),
     setter_data: MethodData::Capture(1),
     naming: AccessorName::Exact("deprecated"),
@@ -269,8 +285,11 @@ fn public_classes(
     for (name, mode) in PUBLIC_CLASSES {
         let mode_value = c.number(mode.number() as f64);
         let data = c.array_rooted(&[mode_value])?;
-        let constructor =
-            c.host_constructor_named_with_data(operation!("zlibConstruct"), name, data)?;
+        let constructor = c.host_constructor_named_with_data(
+            operation!("zlibConstruct"),
+            name,
+            data,
+        )?;
         let index = c.number(1.0);
         c.set_property_rooted(data, index, constructor, data)?;
         let parent = match Family::of(mode) {

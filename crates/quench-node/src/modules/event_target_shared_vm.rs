@@ -5,7 +5,7 @@
 //! list of listener records in registration order, as Node keeps them: a removed record
 //! keeps its `next`, so a dispatch walking the list continues past it, and a listener added
 //! during a dispatch is reached unless it follows the record running.
-use crate::modules::js::{arg, get, is_nullish, is_undefined, node_state, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, node_state, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "event_target_shared_vm/class.rs"]
@@ -26,12 +26,12 @@ mod registry;
 mod target;
 
 pub(crate) use class::install;
-pub(super) use class::{
-    custom_inspect, install_members, install_tag_and_inspect, plain_method, plain_method_keyed,
-    Accessor, AccessorName, Attr, AttrUpdate, DataValue, DescriptorSlots, FunctionName, Member,
-    Method, MethodData, Shallow,
-};
 pub(crate) use class::{Attrs, Key, WellKnown};
+pub(super) use class::{
+    Accessor, AttrUpdate, AccessorName, Attr, DataValue, DescriptorSlots, FunctionName, Member, Method, MethodData,
+    Shallow, custom_inspect, install_members, install_tag_and_inspect, plain_method,
+    plain_method_keyed,
+};
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{
     dispatch_event, hybrid_dispatch, queue_listener_error, rethrow_listener_error,
@@ -165,7 +165,9 @@ pub(super) fn attach_slot(
     install_members(
         c,
         object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
         Attrs::HIDDEN,
         &[value],
     )?;

@@ -35,11 +35,7 @@ fn json_method(
 }
 
 /// The `detail` getter of an entry class, reporting `label` as its data.
-fn detail_getter(
-    c: &mut Context<'_>,
-    prototype: RootId,
-    label: &'static str,
-) -> Result<(), RootedError> {
+fn detail_getter(c: &mut Context<'_>, prototype: RootId, label: &'static str) -> Result<(), RootedError> {
     let members = [getter(
         "detail",
         marked_operation!("perfEntryDetail"),
@@ -60,7 +56,11 @@ pub(super) fn entry_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let entry_prototype = get(c, entry, "prototype")?;
     install_members(c, entry_prototype, &ENTRY_GETTERS, Attrs::ENUMERABLE, &[])?;
     json_method(c, entry_prototype, &ENTRY_JSON, Attrs::ENUMERABLE)?;
-    define_inspect(c, entry_prototype, marked_operation!("perfEntryInspect"))?;
+    define_inspect(
+        c,
+        entry_prototype,
+        marked_operation!("perfEntryInspect"),
+    )?;
     share(c, api::ENTRY_PROTOTYPE, entry_prototype)?;
     Ok(entry)
 }
@@ -133,21 +133,9 @@ pub(super) fn resource_class(c: &mut Context<'_>, entry: RootId) -> Result<RootI
     )?;
     let prototype = get(c, resource, "prototype")?;
     install_members(c, prototype, &RESOURCE_HIDDEN_FIELDS, Attrs::HIDDEN, &[])?;
-    install_members(
-        c,
-        prototype,
-        &RESOURCE_INITIATOR_FIELD,
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
+    install_members(c, prototype, &RESOURCE_INITIATOR_FIELD, Attrs::ENUMERABLE, &[])?;
     define_timing_getters(c, prototype)?;
-    install_members(
-        c,
-        prototype,
-        &RESOURCE_TRANSFER_MEMBERS,
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
+    install_members(c, prototype, &RESOURCE_TRANSFER_MEMBERS, Attrs::ENUMERABLE, &[])?;
     define_tag(c, prototype, "PerformanceResourceTiming")?;
     share(c, api::RESOURCE_PROTOTYPE, prototype)?;
     Ok(resource)
@@ -196,7 +184,11 @@ const RESOURCE_TRANSFER_MEMBERS: [Member; 4] = [
         marked_operation!("perfResourceField"),
         MethodData::Text("responseStatus"),
     ),
-    method("toJSON", marked_operation!("perfResourceToJson"), 0),
+    method(
+        "toJSON",
+        marked_operation!("perfResourceToJson"),
+        0,
+    ),
 ];
 
 /// The timing getters: each reads its path in the entry's timing info, which is its data.
@@ -228,13 +220,7 @@ pub(super) fn observer_class(c: &mut Context<'_>) -> Result<RootId, RootedError>
         None,
     )?;
     let observer_prototype = get(c, observer, "prototype")?;
-    install_members(
-        c,
-        observer_prototype,
-        &OBSERVER_METHODS,
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
+    install_members(c, observer_prototype, &OBSERVER_METHODS, Attrs::ENUMERABLE, &[])?;
     define_tag(c, observer_prototype, "PerformanceObserver")?;
     define_inspect(
         c,
@@ -276,7 +262,11 @@ pub(super) fn observer_entry_list_class(c: &mut Context<'_>) -> Result<RootId, R
     let list_prototype = get(c, list, "prototype")?;
     install_members(c, list_prototype, &LIST_METHODS, Attrs::ENUMERABLE, &[])?;
     define_tag(c, list_prototype, "PerformanceObserverEntryList")?;
-    define_inspect(c, list_prototype, marked_operation!("perfListInspect"))?;
+    define_inspect(
+        c,
+        list_prototype,
+        marked_operation!("perfListInspect"),
+    )?;
     share(c, api::LIST_PROTOTYPE, list_prototype)?;
     Ok(list)
 }

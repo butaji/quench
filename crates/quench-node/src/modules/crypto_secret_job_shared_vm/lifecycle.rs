@@ -21,10 +21,7 @@ impl crate::host::Teardown for State {
             );
             shared.borrow_mut().modules.crypto_secret_jobs.digests = Default::default();
         }
-        weak_entries::drain(
-            &mut shared.borrow_mut().modules.crypto_secret_jobs.running,
-            runtime,
-        );
+        weak_entries::drain(&mut shared.borrow_mut().modules.crypto_secret_jobs.running, runtime);
         let mut resources =
             std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.resources);
         weak_entries::drain_with(&mut resources, runtime, |runtime, resource| {
@@ -46,10 +43,7 @@ impl crate::host::Teardown for State {
 
 #[cfg(quench_openssl_provider)]
 fn prune_configured(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    weak_entries::prune(
-        &mut shared.borrow_mut().modules.crypto_secret_jobs.configured,
-        runtime,
-    );
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_secret_jobs.configured, runtime);
 }
 fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
     let dead = weak_entries::take_dead(
@@ -61,10 +55,7 @@ fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
     });
 }
 fn prune_running(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    weak_entries::prune(
-        &mut shared.borrow_mut().modules.crypto_secret_jobs.running,
-        runtime,
-    );
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_secret_jobs.running, runtime);
 }
 
 crate::host::startup_snapshot::snap_fields!(State {
@@ -75,3 +66,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     #[cfg(quench_openssl_provider)]
     digests,
 } quiescent(running.is_empty() && resources.is_empty(), "a crypto job") #[cfg(quench_openssl_provider)] quiescent(configured.is_empty() && digests.snapshot_quiescent(), "a crypto digest"));
+

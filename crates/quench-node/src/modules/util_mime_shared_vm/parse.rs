@@ -1,7 +1,7 @@
 //! The MIME grammar: HTTP token and quoted-string characters, the type and subtype split and
 //! the parameter list (`parseTypeAndSubtype` and `MIMEParams#parse`).
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `NOT_HTTP_TOKEN_CODE_POINT`'s complement.
 pub(super) fn token(character: char) -> bool {

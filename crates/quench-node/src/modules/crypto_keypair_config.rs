@@ -1,5 +1,4 @@
 //! Projects the native constructor ABI after unchanged SDK policy validation.
-use super::crypto_asymmetric_shared_vm::number;
 use super::{
     crypto_asymmetric::Format,
     crypto_digest::Digest,
@@ -8,8 +7,9 @@ use super::{
     },
     crypto_secret_material::Material,
 };
-use crate::modules::js::{is_nullish, Context};
-use crate::modules::node_errors_shared_vm::{ensure, throw_plain_coded, ErrorClass};
+use super::crypto_asymmetric_shared_vm::number;
+use crate::modules::js::{Context, is_nullish};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -220,17 +220,12 @@ fn ec_parameters(
     arg: impl Fn(usize) -> RootId,
 ) -> Result<(Parameters, usize), RootedError> {
     let curve = string(c, arg(1))?;
-    ensure(
-        super::crypto_asymmetric_generate::curve_available(&curve),
-        || {
-            throw_plain_coded(
-                c,
-                ErrorClass::TypeError,
-                crate::modules::codes::CRYPTO_INVALID_CURVE,
-                "Invalid EC curve name",
-            )
-        },
-    )?;
+    ensure(super::crypto_asymmetric_generate::curve_available(&curve), || throw_plain_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::CRYPTO_INVALID_CURVE,
+            "Invalid EC curve name",
+        ))?;
     let explicit = !is_nullish(c, arg(EC_EXPLICIT)) && number(c, arg(EC_EXPLICIT))? == 0;
     Ok((Parameters::Ec { curve, explicit }, EC_FIELDS))
 }

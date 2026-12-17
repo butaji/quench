@@ -135,7 +135,12 @@ fn detach_destroyed(
                     server.phase == NetServerPhase::Closing && server.connections.is_empty()
                 });
                 closed
-                    .then(|| host.net.servers.remove(server_id).map(|server| server.root))
+                    .then(|| {
+                        host.net
+                            .servers
+                            .remove(server_id)
+                            .map(|server| server.root)
+                    })
                     .flatten()
             });
             Some((

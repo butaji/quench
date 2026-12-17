@@ -1,8 +1,8 @@
 //! The end of a readable: `endReadable` and its tick, the writable half's end that a
 //! duplex follows, and `Symbol.asyncDispose`.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error};
 use super::*;
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, ABORTED};
 
 /// `endReadable(stream)`.
 pub(super) fn end_readable(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {

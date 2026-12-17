@@ -2,9 +2,9 @@
 //! its validators share), each as its code, class and message template.
 
 use crate::modules::js::{Context, Outcome};
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use crate::modules::node_errors_shared_vm::build_coded;
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::ErrorClass;
 use quench_runtime::RootedError;
 
 #[path = "faults/specs.rs"]

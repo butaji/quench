@@ -1,7 +1,9 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::js::{get, Context, THIRD_ARGUMENT};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_members,
+};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 crate::modules::js::memo_binding!(Context, "\0binding:encoding", |c| c
     .with_startup_intrinsics(build_binding));
@@ -32,18 +34,9 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let data_members = [
         Member::Data(Key::Name("set"), DataValue::Capture(0)),
         Member::Data(Key::Name("length"), DataValue::Capture(1)),
-        Member::Data(
-            Key::Name("results"),
-            DataValue::Capture(DATA_RESULTS_CAPTURE),
-        ),
+        Member::Data(Key::Name("results"), DataValue::Capture(DATA_RESULTS_CAPTURE)),
     ];
-    install_members(
-        c,
-        data,
-        &data_members,
-        Attrs::ENUMERABLE,
-        &[set, length, results],
-    )?;
+    install_members(c, data, &data_members, Attrs::ENUMERABLE, &[set, length, results])?;
     let binding = c.object_rooted()?;
     let encode_into = Member::Data(Key::Name("encodeIntoResults"), DataValue::Capture(0));
     install_members(c, binding, &[encode_into], Attrs::ENUMERABLE, &[results])?;
@@ -62,17 +55,8 @@ fn define_operations(
         let function = c.host_function_with_data(operation.id(), data)?;
         let function_name = c.string_rooted(name);
         let name_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
-        install_members(
-            c,
-            function,
-            &[name_member],
-            Attrs::CONFIGURABLE,
-            &[function_name],
-        )?;
-        members.push(Member::Data(
-            Key::Name(name),
-            DataValue::Capture(functions.len()),
-        ));
+        install_members(c, function, &[name_member], Attrs::CONFIGURABLE, &[function_name])?;
+        members.push(Member::Data(Key::Name(name), DataValue::Capture(functions.len())));
         functions.push(function);
     }
     install_members(c, binding, &members, Attrs::ENUMERABLE, &functions)
@@ -86,6 +70,7 @@ const OPERATIONS: [(&str, MarkedOperation); 5] = [
     ("toASCII", marked_operation!("encodingToAscii")),
     ("toUnicode", marked_operation!("encodingToUnicode")),
 ];
+
 
 pub(crate) fn encode(
     c: &mut Context<'_>,

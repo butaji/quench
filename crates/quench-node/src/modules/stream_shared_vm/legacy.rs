@@ -1,12 +1,12 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
 use super::{emit, inherit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `Stream(opts)`: `EventEmitter.call(this, opts)`.
 pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -17,7 +17,8 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
 }
 
 pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(operation!("streamLegacy"), "Stream")?;
+    let constructor =
+        c.host_constructor_named(operation!("streamLegacy"), "Stream")?;
     let prototype = inherit(c, constructor, emitter)?;
     let members = [
         plain_method(

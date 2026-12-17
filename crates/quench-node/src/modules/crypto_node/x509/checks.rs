@@ -145,7 +145,8 @@ fn check(c: &mut Context<'_>, this: RootId, args: &[RootId], kind: Check) -> Out
     let text = string_argument(c, name, argument)?;
     let flags = match kind {
         Check::Ip => 0,
-        Check::Host | Check::Email => check_flags(c, options)?,
+        Check::Host
+        | Check::Email => check_flags(c, options)?,
     };
     let cert = certificate(c, this)?;
     match matched_name(&cert, kind, &text, flags) {

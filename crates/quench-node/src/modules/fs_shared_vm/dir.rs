@@ -5,14 +5,14 @@ use super::api::{Reply, PAIR_CAPTURES};
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members;
 use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use crate::host::shared_vm::{marked_operation, operation};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `UV_DIRENT_*` type of a file type.
 pub(crate) fn entry_type(kind: std::fs::FileType) -> i32 {
@@ -86,7 +86,10 @@ pub(crate) fn dirent_is(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 }
 
 pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let constructor = c.host_constructor_named(operation!("fsDirentConstruct"), "Dirent")?;
+    let constructor = c.host_constructor_named(
+        operation!("fsDirentConstruct"),
+        "Dirent",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     for (name, _, kind) in super::stats::TYPE_PREDICATES {
         let key = c.string_rooted(name);
@@ -116,30 +119,22 @@ const DIR_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
 /// The symbol-keyed members of `Dir.prototype`: the symbol's name and description, then the
 /// operation and function name.
 const DIR_SYMBOL_METHODS: [(&str, &str, crate::host::shared_vm::MarkedOperation, &str); 3] = [
-    (
-        "dispose",
-        "nodejs.dispose",
-        marked_operation!("fsDirDispose"),
-        "[nodejs.dispose]",
-    ),
+    ("dispose", "nodejs.dispose", marked_operation!("fsDirDispose"), "[nodejs.dispose]"),
     (
         "asyncDispose",
         "nodejs.asyncDispose",
         marked_operation!("fsDirAsyncDispose"),
         "[nodejs.asyncDispose]",
     ),
-    (
-        "asyncIterator",
-        "Symbol.asyncIterator",
-        marked_operation!("fsDirEntries"),
-        "entries",
-    ),
+    ("asyncIterator", "Symbol.asyncIterator", marked_operation!("fsDirEntries"), "entries"),
 ];
 
 pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let constructor = c.host_constructor_named(operation!("fsDirConstruct"), "Dir")?;
+    let constructor =
+        c.host_constructor_named(operation!("fsDirConstruct"), "Dir")?;
     let prototype = get(c, constructor, "prototype")?;
-    let getter = c.host_function_named(operation!("fsDirPath"), "get path")?;
+    let getter =
+        c.host_function_named(operation!("fsDirPath"), "get path")?;
     classes::hidden_accessor(c, prototype, "path", getter, None)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
@@ -308,16 +303,17 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     // A settlement reads `(rejected, value)` and a callback `(error, entry)`: both take `null` first.
     let (deliver, result) = if args.is_empty() || is_undefined(c, args[0]) {
         let promise = c.pending_promise_rooted()?;
-        (
-            c.host_function_with_data(operation!("fsSettle"), promise)?,
-            promise,
-        )
+        (c.host_function_with_data(operation!("fsSettle"), promise)?, promise)
     } else {
         (args::function(c, args[0], "callback")?, c.undefined())
     };
     adjust_in_flight(c, state, 1.0)?;
-    let delivery =
-        crate::modules::js::closure(c, operation!("fsDirDeliverRead"), "", &[state, deliver])?;
+    let delivery = crate::modules::js::closure(
+        c,
+        operation!("fsDirDeliverRead"),
+        "",
+        &[state, deliver],
+    )?;
     super::streams::complete(c, delivery, &[])?;
     Ok(result)
 }
@@ -347,17 +343,12 @@ fn adjust_in_flight(c: &mut Context<'_>, state: RootId, delta: f64) -> Result<()
 fn idle_state(c: &mut Context<'_>, this: RootId) -> Outcome {
     let state = open_state(c, this)?;
     let count = get(c, state, "inFlight")?;
-    ensure(
-        !(!is_undefined(c, count) && c.to_number(count)? > 0.0),
-        || {
-            failure::plain(
+    ensure(!(!is_undefined(c, count) && c.to_number(count)? > 0.0), || failure::plain(
             c,
             crate::modules::codes::DIR_CONCURRENT_OPERATION,
             "Cannot do synchronous work on directory handle with concurrent asynchronous operations",
             false,
-        )
-        },
-    )?;
+        ))?;
     Ok(state)
 }
 
@@ -433,8 +424,10 @@ pub(crate) fn iterate_state(c: &mut Context<'_>, state: RootId) -> Outcome {
         put(c, iterator, name, function)?;
     }
     let key = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    let identity =
-        c.host_function_named(operation!("fsDirIteratorSelf"), "[Symbol.asyncIterator]")?;
+    let identity = c.host_function_named(
+        operation!("fsDirIteratorSelf"),
+        "[Symbol.asyncIterator]",
+    )?;
     c.set_property_rooted(iterator, key, identity, iterator)?;
     Ok(iterator)
 }

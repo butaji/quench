@@ -3,7 +3,7 @@
 //! the process's, the resolver, real paths and the directory probe are the effects, each read
 //! once at the edge of `NodeHost::import_location`.
 
-use super::{commonjs, esm_errors, with_import_resolver, ImportLocation, NodeHost};
+use super::{ImportLocation, NodeHost, commonjs, esm_errors, with_import_resolver};
 use quench_runtime::{ModuleLoadError, ModuleLoadErrorKind};
 use std::path::{Path, PathBuf};
 use url::Url;

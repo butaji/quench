@@ -30,10 +30,7 @@ pub(crate) enum InputKind {
     File,
     Stdin,
     /// Eval source, with whether it is nonempty and whether it binds `crypto`.
-    Eval {
-        nonempty: bool,
-        crypto: bool,
-    },
+    Eval { nonempty: bool, crypto: bool },
 }
 
 impl InputKind {

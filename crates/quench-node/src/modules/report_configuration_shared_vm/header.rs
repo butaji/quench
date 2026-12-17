@@ -1,9 +1,9 @@
 //! The report's `header`: what made the report and when, the process that wrote it, the
 //! software it ran with, and the host, CPUs and network interfaces it ran on.
-use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{node_state, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use super::*;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// src/node_report.cc's `NODE_REPORT_VERSION`.
@@ -108,12 +108,7 @@ fn header_event(
         Some(name) => context.string_rooted(name),
         None => context.null(),
     };
-    define_data(
-        context,
-        header,
-        &[(Key::Name("filename"), filename)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, header, &[(Key::Name("filename"), filename)], Attrs::ENUMERABLE)?;
     let time = LocalTime::now();
     let stamp = format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -139,12 +134,7 @@ fn header_process(context: &mut Context<'_>, header: RootId) -> Result<(), Roote
         .map(|argument| context.string_rooted(&argument))
         .collect();
     let command_line = context.array_rooted(&command_line)?;
-    define_data(
-        context,
-        header,
-        &[(Key::Name("commandLine"), command_line)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, header, &[(Key::Name("commandLine"), command_line)], Attrs::ENUMERABLE)?;
     string(
         context,
         header,
@@ -189,12 +179,7 @@ fn header_software(context: &mut Context<'_>, header: RootId) -> Result<(), Root
             .expect("listed release member");
         string(context, release, name, value)?;
     }
-    define_data(
-        context,
-        header,
-        &[(Key::Name("release"), release)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, header, &[(Key::Name("release"), release)], Attrs::ENUMERABLE)
 }
 
 /// The host: the OS members, the CPUs, the network interfaces and the host name.
@@ -209,12 +194,7 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
         define_value(context, header, name, value, Attrs::ENUMERABLE)?;
     }
     let cpus = cpus(context)?;
-    define_data(
-        context,
-        header,
-        &[(Key::Name("cpus"), cpus)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, header, &[(Key::Name("cpus"), cpus)], Attrs::ENUMERABLE)?;
     if !flag(context, Flag::ExcludeNetwork) {
         let interfaces = network_interfaces(context)?;
         define_data(
@@ -229,12 +209,7 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
         crate::modules::os_binding_shared_vm::hostname,
         &[],
     )?;
-    define_data(
-        context,
-        header,
-        &[(Key::Name("host"), host)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, header, &[(Key::Name("host"), host)], Attrs::ENUMERABLE)
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]

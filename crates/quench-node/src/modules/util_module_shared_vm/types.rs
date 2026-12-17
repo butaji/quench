@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
@@ -61,12 +61,22 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let types = c.object_rooted()?;
     for (index, &(name, _)) in TYPES.iter().enumerate() {
         let data = c.number(index as f64);
-        let predicate = function_with(c, operation!("utilTypeCheck"), name, data)?;
+        let predicate = function_with(
+            c,
+            operation!("utilTypeCheck"),
+            name,
+            data,
+        )?;
         define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     for &(name, class) in KEY_TYPES {
         let data = c.string_rooted(class);
-        let predicate = function_with(c, operation!("utilKeyTypeCheck"), name, data)?;
+        let predicate = function_with(
+            c,
+            operation!("utilKeyTypeCheck"),
+            name,
+            data,
+        )?;
         define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     Ok(types)

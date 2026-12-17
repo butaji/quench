@@ -3,13 +3,13 @@
 
 use super::slot::Slot;
 use super::{invalid_type, ITERATOR_HIGH_WATER_MARK};
-use crate::host::shared_vm::operation;
 use crate::modules::js::{
     arg, captures, closure, get_slot, is_undefined, put, put_slot, Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::pull_queue::{Flow, PullQueue};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `rl[Symbol.asyncIterator]()`: one iterator per interface.
 pub(crate) fn async_iterator(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -68,8 +68,10 @@ fn iterator_object(c: &mut Context<'_>, state: RootId) -> Outcome {
         let method = closure(c, operation, name, &[state])?;
         put(c, iterator, name, method)?;
     }
-    let itself =
-        c.host_function_named(operation!("readlineIteratorSelf"), "[Symbol.asyncIterator]")?;
+    let itself = c.host_function_named(
+        operation!("readlineIteratorSelf"),
+        "[Symbol.asyncIterator]",
+    )?;
     let key = crate::modules::stream_shared_vm::intrinsic(c, |i| {
         i.slot(crate::modules::stream_shared_vm::Slot::AsyncIterator)
     })?;
@@ -117,14 +119,12 @@ pub(crate) fn iterator_return(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
 /// `throw(err)`.
 pub(crate) fn iterator_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let error = arg(c, args, 0);
-    ensure(c.is_error_rooted(error)?, || {
-        invalid_type(
+    ensure(c.is_error_rooted(error)?, || invalid_type(
             c,
             error,
             "EventEmitter.AsyncIterator",
             "an instance of Error",
-        )
-    })?;
+        ))?;
     queue(c)?.fail(c, error)?;
     Ok(c.undefined())
 }

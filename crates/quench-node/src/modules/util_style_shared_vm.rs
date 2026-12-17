@@ -1,13 +1,13 @@
 //! ANSI color facts and native util.styleText policy.
 use crate::host::shared_vm::operation;
-use crate::modules::js::{get, is_nullish, set, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
+use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, set};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "util_style_shared_vm/cache.rs"]
 mod cache;
-use cache::{cached_style_text, CachedStyle};
+use cache::{CachedStyle, cached_style_text};
 
 const DEFAULT_FOREGROUND: u16 = 39;
 const BOLD: u16 = 1;
@@ -271,14 +271,12 @@ fn skips_colors(
     } else {
         stream
     };
-    ensure_built(valid_stream(context, stream)?, || {
-        super::util_shared_vm::argument_type_error(
+    ensure_built(valid_stream(context, stream)?, || super::util_shared_vm::argument_type_error(
             context,
             stream,
             "stream",
             "ReadableStream, WritableStream, or Stream",
-        )
-    })?;
+        ))?;
     Ok(!should_colorize(context, stream)?)
 }
 

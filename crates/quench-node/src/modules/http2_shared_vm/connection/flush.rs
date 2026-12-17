@@ -126,9 +126,7 @@ fn frame_chunk(
 
 /// Whether the stream's only queued chunk is the last data it sends before END_STREAM.
 fn ends_data(stream: &Stream) -> bool {
-    stream.queue.len() == 1
-        && stream.ending == Ending::Requested
-        && stream.trailers == Trailers::Unwanted
+    stream.queue.len() == 1 && stream.ending == Ending::Requested && stream.trailers == Trailers::Unwanted
 }
 
 /// A chunk framed in full leaves the queue, announced by WriteDone.

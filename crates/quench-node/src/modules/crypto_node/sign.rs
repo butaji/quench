@@ -4,9 +4,10 @@
 #[path = "sign/one_shot.rs"]
 mod one_shot;
 
-use crate::host::shared_vm::marked_operation;
 pub(crate) use one_shot::{sign_message, sign_one_shot, verify_message, verify_one_shot};
+use crate::host::shared_vm::marked_operation;
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::keys::{asymmetric_key, key_error, Key, KeyUse};
 use super::{attach, construct_if_called, define_methods, with_variant, Class, Members, Native};
@@ -15,13 +16,12 @@ use crate::modules::crypto_asymmetric_operations::{
     self as operations, RsaOperation, RsaOptions, SignatureOptions,
 };
 use crate::modules::crypto_digest::Digest;
-use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::js::{arg, get, is_undefined, Context, Outcome, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::ensure;
 use openssl::md_ctx::MdCtx;
 use openssl::rsa::Padding;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A streaming signature's digest in progress; `None` once `sign`/`verify` consumed it.
 pub(crate) struct Signer {
@@ -41,7 +41,9 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], class: Class) -
         .map(Arc::new)
         .map_err(|_| errors::throw(c, CryptoError::InvalidDigest(None)))?;
     let mut context = MdCtx::new().ossl(c)?;
-    context.digest_init(digest.native_md()).ossl(c)?;
+    context
+        .digest_init(digest.native_md())
+        .ossl(c)?;
     attach(
         c,
         this,
@@ -104,11 +106,8 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 /// `_write(chunk, encoding, callback)`: `update`, then `callback()`.
 pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, THIRD_ARGUMENT),
-    );
+    let (chunk, encoding, callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     super::call_method(c, this, "update", &[chunk, encoding])?;
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[])?;
@@ -180,7 +179,9 @@ fn finish_digest(c: &mut Context<'_>, this: RootId) -> Result<(Vec<u8>, Arc<Dige
         return Err(not_initialised(c));
     };
     let mut hashed = vec![0; digest.size()];
-    let length = context.digest_final(&mut hashed).ossl(c)?;
+    let length = context
+        .digest_final(&mut hashed)
+        .ossl(c)?;
     hashed.truncate(length);
     Ok((hashed, digest))
 }
@@ -193,9 +194,7 @@ fn requires_message(key: &OwnedKey) -> bool {
 /// `sign.sign(privateKey[, outputEncoding])`. // AUDIT(TOD-2544 #71f) open work order (do it, then delete this comment; never delete it unfixed): compare with crypto_signature_shared_vm.rs sign and delete this copy if equal
 pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (options, encoding) = (arg(c, args, 0), arg(c, args, 1));
-    ensure(c.truthy_rooted(options)?, || {
-        errors::throw(c, CryptoError::SignKeyRequired)
-    })?;
+    ensure(c.truthy_rooted(options)?, || errors::throw(c, CryptoError::SignKeyRequired))?;
     let key = asymmetric_key(c, options, KeyUse::ConsumePrivate)?;
     let settings = signature_options(c, options)?;
     let key = asymmetric(c, &key)?;
@@ -210,11 +209,8 @@ pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 
 /// `verify.verify(publicKey, signature[, signatureEncoding])`.
 pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (options, signature, encoding) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, THIRD_ARGUMENT),
-    );
+    let (options, signature, encoding) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let key = asymmetric_key(c, options, KeyUse::ConsumePublic)?;
     let settings = signature_options(c, options)?;
     let signature = super::binary_like(c, signature, "signature", encoding)?;

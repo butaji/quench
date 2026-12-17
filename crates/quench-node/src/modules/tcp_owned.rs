@@ -34,7 +34,10 @@ impl TcpOwned {
         } else {
             Phase::Bound
         };
-        Ok(Self { socket, phase })
+        Ok(Self {
+            socket,
+            phase,
+        })
     }
     fn socket(ipv6: bool) -> io::Result<socket2::Socket> {
         let socket = socket2::Socket::new(

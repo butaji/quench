@@ -138,7 +138,8 @@ fn load_declared_kind(
             declared_source_kind(&real_path_for_kind(filename).map_err(RootedError::host)?)
                 .map_err(RootedError::host)
         }
-        EntryGoal::CommonJs | EntryGoal::Module => Ok(Some(quench_runtime::SourceKind::Script)),
+        EntryGoal::CommonJs
+        | EntryGoal::Module => Ok(Some(quench_runtime::SourceKind::Script)),
     }
 }
 

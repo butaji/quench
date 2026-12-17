@@ -1,8 +1,8 @@
 //! Lazily created stdin and nonblocking host-loop admission of OS input.
 #[cfg(unix)]
 mod platform {
-    use crate::host::shared_vm::operation;
     use crate::host::NodeHost;
+    use crate::host::shared_vm::operation;
     use crate::modules::handle_state::RefState;
     use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};

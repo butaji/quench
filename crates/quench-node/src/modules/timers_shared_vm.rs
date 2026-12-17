@@ -1,13 +1,13 @@
 //! Shared timers, immediates and `timers/promises` for the shared VM.
-use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member,
-    Method, MethodData,
+    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    install_members,
 };
-use crate::modules::js::{arg, get, node_state, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::js::{THIRD_ARGUMENT, arg, get, node_state};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 #[path = "timers_shared_vm/handles.rs"]
 mod handles;
@@ -22,21 +22,22 @@ mod promises;
 #[path = "timers_shared_vm/schedule.rs"]
 mod schedule;
 
+use handles::{HandleKind, bind_handle, timer_id};
 pub(crate) use handles::{
-    active_resources, clear_timer, handle_has_ref, immediate_dispose, immediate_ref,
+    HandleRefs, active_resources, clear_timer, handle_has_ref, immediate_dispose, immediate_ref,
     immediate_unref, prune, settle_guest_immediate, timer_close, timer_dispose, timer_handle_api,
-    timer_ref, timer_unref, HandleRefs,
+    timer_ref, timer_unref,
 };
-use handles::{bind_handle, timer_id, HandleKind};
 pub(crate) use immediates::{clear_immediate, set_immediate};
 pub(crate) use invocation::{invoke_timeout, refresh, repeat_delay};
+use promises::{PromiseTimerSpec, promise_timer};
 pub(crate) use promises::{
-    abort_promise_operation, complete_promise_operation, promise_set_immediate, promises_module,
-    schedule_promise_timeout, scheduler_constructor, scheduler_wait, scheduler_yield,
+    abort_promise_operation, complete_promise_operation, promise_set_immediate,
+    promises_module, schedule_promise_timeout, scheduler_constructor, scheduler_wait,
+    scheduler_yield,
 };
-use promises::{promise_timer, PromiseTimerSpec};
 pub(super) use schedule::schedule_timer;
-pub(crate) use schedule::{set_interval, set_timeout, TimerDurationWarnings};
+pub(crate) use schedule::{TimerDurationWarnings, set_interval, set_timeout};
 
 pub(crate) const TIMER_DESTROYED: &str = "_destroyed";
 pub(crate) const TIMER_REPEAT: &str = "_repeat";

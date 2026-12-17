@@ -1,10 +1,10 @@
 //! Public async-hooks classes over the shared context and hook engines.
-use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member as TableMember,
-    Method, MethodData,
-};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member as TableMember, Method,
+    MethodData, install_members,
+};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -190,12 +190,7 @@ pub(crate) fn set_private(
 ) -> Result<(), RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
-    define_data(
-        c,
-        object,
-        &[(Key::Rooted(key), value)],
-        Attrs::of(&[Attr::Writable]),
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Writable]))?;
     Ok(())
 }
 
@@ -287,12 +282,7 @@ fn install_class(
 ) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named_with_data(class.operation.id(), class.name, data)?;
     let prototype = get(c, constructor, "prototype")?;
-    define_data(
-        c,
-        constructor,
-        &[(Key::Name("prototype"), prototype)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     put(c, data, class.name, constructor)?;
     if class.exported {
         let export = TableMember::Data(Key::Name(class.name), DataValue::Capture(0));
@@ -339,18 +329,16 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
         "[Symbol.dispose]",
         data,
     )?;
-    define_data(
-        c,
-        prototype,
-        &[(Key::Rooted(dispose), callback)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(dispose), callback)], Attrs::HIDDEN)?;
     Ok(())
 }
 
 /// The FinalizationRegistry that destroys collected AsyncResources, shared with the engine.
 fn install_finalizer(c: &mut Context<'_>, api: RootId, data: RootId) -> Result<(), RootedError> {
-    let finalize = c.host_function_with_data(operation!("asyncPublicResourceFinalize"), data)?;
+    let finalize = c.host_function_with_data(
+        operation!("asyncPublicResourceFinalize"),
+        data,
+    )?;
     let global = c.global_root()?;
     let registry = get(c, global, "FinalizationRegistry")?;
     let registry = c.construct_rooted(registry, registry, &[finalize])?;
@@ -363,10 +351,7 @@ fn install_finalizer(c: &mut Context<'_>, api: RootId, data: RootId) -> Result<(
 /// `asyncWrapProviders`: each provider type's code, frozen.
 fn install_providers(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let providers = c.null_object_rooted()?;
-    for (code, name) in crate::modules::native_async_wrap::PROVIDER_TYPES
-        .iter()
-        .enumerate()
-    {
+    for (code, name) in crate::modules::native_async_wrap::PROVIDER_TYPES.iter().enumerate() {
         let code = c.number(code as f64);
         put(c, providers, name, code)?;
     }

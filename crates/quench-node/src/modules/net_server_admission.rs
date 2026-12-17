@@ -1,10 +1,10 @@
 //! Admission and connection counts follow the original net.Server callback.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{get, node_state, set, THIRD_ARGUMENT};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 fn emit(
     context: &mut NativeContext<'_>,
     server: RootId,
@@ -246,8 +246,10 @@ pub(crate) fn get_connections(
 ) -> Result<RootId, RootedError> {
     let server = args[0];
     let count = get(context, server, "_connections")?;
-    let callback =
-        context.host_function_with_data(operation!("netServerConnectionsResult"), args[1])?;
+    let callback = context.host_function_with_data(
+        operation!("netServerConnectionsResult"),
+        args[1],
+    )?;
     let null = context.null();
     let undefined = context.undefined();
     super::shared_event_loop::queue_next_tick(context, callback, undefined, &[null, count])?;

@@ -3,9 +3,9 @@
 
 use super::timers::timer_duration;
 use super::*;
-use crate::host::shared_vm::operation;
 use crate::modules::host_members::leading;
-use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
+use crate::host::shared_vm::operation;
 
 /// The arguments a request takes: `input`, `options` and `callback`.
 const REQUEST_ARGUMENTS: usize = 3;
@@ -69,15 +69,15 @@ fn merged_options(c: &mut Context<'_>, input: RootId, options: RootId) -> Outcom
 
 /// `validateHost(host, name)`.
 pub(super) fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
-    ensure(!(!is_nullish(c, host) && !is_string(c, host)), || {
-        crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            host,
-            &format!("options.{name}"),
-            "of type string or one of undefined or null",
-        )
-        .unwrap_or_else(|error| error)
-    })?;
+    ensure(!(!is_nullish(c, host) && !is_string(c, host)), || 
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                host,
+                &format!("options.{name}"),
+                "of type string or one of undefined or null",
+            )
+            .unwrap_or_else(|error| error),
+        )?;
     Ok(host)
 }
 
@@ -129,8 +129,12 @@ fn given_method(c: &mut Context<'_>, method: RootId) -> Result<Option<String>, R
         return Ok(c.string_text(method)?.filter(|text| !text.is_empty()));
     }
     Err(
-        crate::modules::util_shared_vm::argument_type_error(c, method, "options.method", "string")
-            .unwrap_or_else(|error| error),
+        crate::modules::util_shared_vm::argument_type_error(
+            c,
+            method,
+            "options.method",
+            "string",
+        ).unwrap_or_else(|error| error),
     )
 }
 
@@ -168,13 +172,15 @@ fn boolean_option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
             .and_then(|value| value.as_bool())
             .is_none()
     {
-        return Err(crate::modules::util_shared_vm::argument_type_error(
-            c,
-            value,
-            &format!("options.{name}"),
-            "boolean",
-        )
-        .unwrap_or_else(|error| error));
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error(
+                c,
+                value,
+                &format!("options.{name}"),
+                "boolean",
+            )
+            .unwrap_or_else(|error| error),
+        );
     }
     Ok(value)
 }

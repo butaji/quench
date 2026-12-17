@@ -1,8 +1,8 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::handle_state::RefState;
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, Runtime};
 use std::cell::RefCell;
@@ -285,19 +285,9 @@ fn cancel_timer(
     id: u64,
 ) -> Result<(), RootedError> {
     let cancelled = context.null();
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_CALLBACK), cancelled)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_CALLBACK), cancelled)], Attrs::ENUMERABLE)?;
     let destroyed = context.boolean(true);
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_DESTROYED), destroyed)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), destroyed)], Attrs::ENUMERABLE)?;
     let undefined = context.undefined();
     primitive_cleanup(context, undefined, &[handle])?;
     let callback = node_state(context)
@@ -308,12 +298,7 @@ fn cancel_timer(
         release_callback(context, callback)?;
     }
     let inactive = context.number(-1.0);
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_DELAY), inactive)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, handle, &[(Key::Name(TIMER_DELAY), inactive)], Attrs::ENUMERABLE)
 }
 
 pub(crate) fn active_resources(

@@ -1,12 +1,12 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{BoxedBrand, BuiltinBrand, RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 #[path = "util_module_shared_vm/abort.rs"]
 mod abort;
@@ -91,12 +91,7 @@ pub(crate) fn build(
     export_support(c, module)?;
     export_formatting(c, module, inspect_function)?;
     export_introspection(c, module)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("inspect"), inspect_function)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)?;
     export_predicates(c, module)?;
     export_log_and_promisify(c, module, primordials)?;
     export_text_and_abort(c, module)?;
@@ -112,45 +107,30 @@ fn export_support(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
         module,
         &[
             ("_errnoException", operation!("utilErrnoException")),
-            (
-                "_exceptionWithHostPort",
-                operation!("utilExceptionWithHostPort"),
-            ),
+            ("_exceptionWithHostPort", operation!("utilExceptionWithHostPort")),
         ],
     )?;
-    let extend = function(c, operation!("utilExtend"), "_extend")?;
+    let extend = function(
+        c,
+        operation!("utilExtend"),
+        "_extend",
+    )?;
     let extend = deprecated_export(c, extend, EXTEND_DEPRECATION)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("_extend"), extend)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("_extend"), extend)], Attrs::ENUMERABLE)?;
     let callbackify = super::util_callbackify_shared_vm::function(c)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("callbackify"), callbackify)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("callbackify"), callbackify)], Attrs::ENUMERABLE)?;
     export_debuglog(c, module)
 }
 
 /// `debuglog`, and its `debug` alias.
 fn export_debuglog(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    let debuglog = function(c, operation!("utilDebuglog"), "debuglog")?;
-    define_data(
+    let debuglog = function(
         c,
-        module,
-        &[(Key::Name("debug"), debuglog)],
-        Attrs::ENUMERABLE,
+        operation!("utilDebuglog"),
+        "debuglog",
     )?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("debuglog"), debuglog)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, module, &[(Key::Name("debug"), debuglog)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("debuglog"), debuglog)], Attrs::ENUMERABLE)
 }
 
 /// `deprecate`, `format`, `styleText` and `formatWithOptions`.
@@ -168,28 +148,25 @@ fn export_formatting(
         ],
     )?;
     let style = super::util_style_shared_vm::function(c, inspect_function)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("styleText"), style)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("styleText"), style)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
-        &[("formatWithOptions", operation!("utilFormatWithOptions"))],
+        &[(
+            "formatWithOptions",
+            operation!("utilFormatWithOptions"),
+        )],
     )
 }
 
 /// `getCallSite`, the call-site and system-error helpers and `inherits`.
 fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    let get_call_site = function(c, operation!("utilGetCallSite"), "deprecated")?;
-    define_data(
+    let get_call_site = function(
         c,
-        module,
-        &[(Key::Name("getCallSite"), get_call_site)],
-        Attrs::ENUMERABLE,
+        operation!("utilGetCallSite"),
+        "deprecated",
     )?;
+    define_data(c, module, &[(Key::Name("getCallSite"), get_call_site)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
@@ -197,10 +174,7 @@ fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), Roote
             ("getCallSites", operation!("utilGetCallSitesPublic")),
             ("getSystemErrorMap", operation!("utilGetSystemErrorMap")),
             ("getSystemErrorName", operation!("utilGetSystemErrorName")),
-            (
-                "getSystemErrorMessage",
-                operation!("utilGetSystemErrorMessage"),
-            ),
+            ("getSystemErrorMessage", operation!("utilGetSystemErrorMessage")),
             ("inherits", operation!("utilInherits")),
         ],
     )
@@ -215,20 +189,14 @@ fn export_log_and_promisify(
     let log = function(c, operation!("utilLog"), "log")?;
     let log = deprecated_export(c, log, LOG_DEPRECATION)?;
     define_data(c, module, &[(Key::Name("log"), log)], Attrs::ENUMERABLE)?;
-    let promisify = function(c, operation!("utilPromisify"), "promisify")?;
-    let custom = get(c, primordials, "promisifyCustom")?;
-    define_data(
+    let promisify = function(
         c,
-        promisify,
-        &[(Key::Name("custom"), custom)],
-        Attrs::ENUMERABLE,
+        operation!("utilPromisify"),
+        "promisify",
     )?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("promisify"), promisify)],
-        Attrs::ENUMERABLE,
-    )
+    let custom = get(c, primordials, "promisifyCustom")?;
+    define_data(c, promisify, &[(Key::Name("custom"), custom)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("promisify"), promisify)], Attrs::ENUMERABLE)
 }
 
 /// `stripVTControlCharacters`, `toUSVString`, the transferable abort objects and `aborted`.
@@ -237,19 +205,10 @@ fn export_text_and_abort(c: &mut Context<'_>, module: RootId) -> Result<(), Root
         c,
         module,
         &[
-            (
-                "stripVTControlCharacters",
-                operation!("utilStripVTControlCharacters"),
-            ),
+            ("stripVTControlCharacters", operation!("utilStripVTControlCharacters")),
             ("toUSVString", operation!("utilToUSVString")),
-            (
-                "transferableAbortSignal",
-                operation!("utilTransferableAbortSignal"),
-            ),
-            (
-                "transferableAbortController",
-                operation!("utilTransferableAbortController"),
-            ),
+            ("transferableAbortSignal", operation!("utilTransferableAbortSignal")),
+            ("transferableAbortController", operation!("utilTransferableAbortController")),
             ("aborted", operation!("utilAborted")),
         ],
     )
@@ -280,28 +239,17 @@ fn export_functions(
 fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let types = types_object(c)?;
     define_data(c, module, &[(Key::Name("types"), types)], Attrs::ENUMERABLE)?;
-    export_functions(c, module, &[("parseEnv", operation!("parseEnv"))])?;
-    let parse_args = super::util_parse_args_shared_vm::function(c)?;
-    define_data(
+    export_functions(
         c,
         module,
-        &[(Key::Name("parseArgs"), parse_args)],
-        Attrs::ENUMERABLE,
+        &[("parseEnv", operation!("parseEnv"))],
     )?;
+    let parse_args = super::util_parse_args_shared_vm::function(c)?;
+    define_data(c, module, &[(Key::Name("parseArgs"), parse_args)], Attrs::ENUMERABLE)?;
     export_lazy_codecs(c, module)?;
     let (mime, params) = super::util_mime_shared_vm::classes(c)?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("MIMEType"), mime)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("MIMEParams"), params)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("MIMEType"), mime)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("MIMEParams"), params)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
@@ -317,7 +265,12 @@ fn export_lazy_codecs(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
     for name in ["TextDecoder", "TextEncoder"] {
         let name_value = c.string_rooted(name);
         let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
-        let initializer = function_with(c, operation!("utilGlobalExport"), "", data)?;
+        let initializer = function_with(
+            c,
+            operation!("utilGlobalExport"),
+            "",
+            data,
+        )?;
         c.define_lazy_data_properties_rooted(module, &[name], true, initializer)?;
     }
     Ok(())

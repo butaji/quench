@@ -6,7 +6,7 @@ use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, hash::MessageDigest, md::Md, md_ctx::MdCtx, pkey::PKey};
 use openssl_sys::EVP_MD;
 use std::{
-    ffi::{c_char, c_int, c_ulong, c_void, CStr},
+    ffi::{CStr, c_char, c_int, c_ulong, c_void},
     ptr,
 };
 /// The default output length, in bytes, of SHAKE128 when OpenSSL reports none (DEP0198).

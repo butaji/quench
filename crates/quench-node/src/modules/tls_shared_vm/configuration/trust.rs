@@ -1,6 +1,6 @@
 //! CA, root, CRL and partial-chain trust settings of a `SecureContext`.
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use foreign_types::{ForeignType, ForeignTypeRef};
 
 /// `addCACert`: adds the certificates of the PEM bundle to the context's trust store.

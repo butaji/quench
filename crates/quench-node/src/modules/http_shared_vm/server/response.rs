@@ -2,7 +2,7 @@
 //! socket, its `close`, and the head it writes.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ensure, throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded, ensure};
 
 /// `build_response`: the `ServerResponse` class over the outgoing message's prototype.
 pub(crate) fn build_response(c: &mut Context<'_>, outgoing: RootId) -> Outcome {
@@ -178,13 +178,9 @@ pub(super) fn write_early_hints(
     args: &[RootId],
 ) -> Result<(), RootedError> {
     let (hints, callback) = (arg(c, args, 0), arg(c, args, 1));
-    ensure(
-        !(!c.is_object_rooted(hints)? || c.is_array_rooted(hints)?),
-        || {
-            crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object")
-                .unwrap_or_else(|error| error)
-        },
-    )?;
+    ensure(!(!c.is_object_rooted(hints)? || c.is_array_rooted(hints)?), || 
+            crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object").unwrap_or_else(|error| error),
+        )?;
     match early_hints_head(c, hints)? {
         Some(head) => write_raw(c, this, &head, callback),
         None => Ok(()),
@@ -323,13 +319,14 @@ fn render_headers(
 fn set_header_pairs(c: &mut Context<'_>, this: RootId, headers: RootId) -> Result<(), RootedError> {
     let items = c.array_like_values_rooted(headers)?;
     if items.len() % HEADER_LINES_PER_PAIR != 0 {
-        return Err(crate::modules::util_shared_vm::argument_value_error(
-            c,
-            headers,
-            "headers",
-            "is invalid",
-        )
-        .unwrap_or_else(|error| error));
+        return Err(
+            crate::modules::util_shared_vm::argument_value_error(
+                c,
+                headers,
+                "headers",
+                "is invalid",
+            ).unwrap_or_else(|error| error),
+        );
     }
     for pair in items.chunks(HEADER_LINES_PER_PAIR) {
         call_method(c, this, "removeHeader", &[pair[0]])?;

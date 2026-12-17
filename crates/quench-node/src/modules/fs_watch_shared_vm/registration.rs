@@ -50,24 +50,12 @@ pub(super) fn register(
         Ok(descriptor) => subscribe(
             context,
             &state,
-            Subscription {
-                target,
-                id,
-                descriptor,
-                encoding,
-            },
+            Subscription { target, id, descriptor, encoding },
             &_pathname,
         ),
         Err(error) => unsubscribed_phase(context, weak, error, options, filename),
     }
-    .inspect_err(|_| {
-        state
-            .borrow_mut()
-            .modules
-            .fs_watch
-            .handles
-            .cancel_reserved(id)
-    })?;
+    .inspect_err(|_| state.borrow_mut().modules.fs_watch.handles.cancel_reserved(id))?;
     record_watch(&state, id, weak, referenced, phase);
     Ok(())
 }

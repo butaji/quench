@@ -2,7 +2,7 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use super::private_slots as slots;
-use crate::modules::js::{arg, cache, cached, get, Context};
+use crate::modules::js::{Context, arg, get, cache, cached};
 use quench_runtime::{RootId, RootedError, ValueType};
 use url::Url;
 
@@ -73,7 +73,7 @@ type Pairs = Vec<(String, String)>;
 /// The elements of one query pair: its name, then its value.
 const NAME_VALUE: usize = 2;
 
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
 /// `StringPrototypeToWellFormed(`${value}`)`.

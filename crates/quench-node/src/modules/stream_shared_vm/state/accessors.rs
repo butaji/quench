@@ -2,11 +2,8 @@
 //! runs through its table row, and the prototype builders that install them.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Accessor as AccessorMember, AccessorName, Attrs, FunctionName, Key as MemberKey, Member, MethodData, plain_method, plain_method_keyed};
 use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{
-    install_members, plain_method, plain_method_keyed, Accessor as AccessorMember, AccessorName,
-    Attrs, FunctionName, Key as MemberKey, Member, MethodData,
-};
 
 fn field_index(c: &mut Context<'_>) -> Result<usize, RootedError> {
     let data = c.host_function_data()?;
@@ -194,7 +191,8 @@ fn define_field(
     let members = [Member::Accessor(AccessorMember {
         key: MemberKey::Rooted(key),
         getter: marked_operation!("streamStateFieldGet"),
-        setter: (!read_only).then(|| marked_operation!("streamStateFieldSet")),
+        setter: (!read_only)
+            .then(|| marked_operation!("streamStateFieldSet")),
         getter_data: MethodData::Index(index as f64),
         setter_data: MethodData::Index(index as f64),
         naming: AccessorName::Bare,
@@ -203,8 +201,10 @@ fn define_field(
 }
 
 pub(crate) fn build_readable_state(c: &mut Context<'_>) -> Outcome {
-    let constructor =
-        c.host_constructor_named(operation!("streamReadableState"), "ReadableState")?;
+    let constructor = c.host_constructor_named(
+        operation!("streamReadableState"),
+        "ReadableState",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, READABLE_FIELDS, 0)?;
     let members = [plain_method_keyed(
@@ -217,8 +217,10 @@ pub(crate) fn build_readable_state(c: &mut Context<'_>) -> Outcome {
 }
 
 pub(crate) fn build_writable_state(c: &mut Context<'_>) -> Outcome {
-    let constructor =
-        c.host_constructor_named(operation!("streamWritableState"), "WritableState")?;
+    let constructor = c.host_constructor_named(
+        operation!("streamWritableState"),
+        "WritableState",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, WRITABLE_FIELDS, READABLE_FIELDS.len())?;
     let members = [plain_method(

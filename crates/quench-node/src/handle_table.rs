@@ -244,15 +244,12 @@ impl<T> HandleTable<T> {
     }
 
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut T)> + '_ {
-        self.slots
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(index, slot)| {
-                let generation = slot.generation;
-                slot.state
-                    .occupied_mut()
-                    .map(move |value| (pack(index as u32, generation), value))
-            })
+        self.slots.iter_mut().enumerate().filter_map(|(index, slot)| {
+            let generation = slot.generation;
+            slot.state
+                .occupied_mut()
+                .map(move |value| (pack(index as u32, generation), value))
+        })
     }
 
     pub(crate) fn keys(&self) -> impl Iterator<Item = u64> + '_ {
@@ -351,15 +348,9 @@ mod tests {
         let retained = table.transition(kept, |value| (Some(value + VAL_B_DELTA), value));
         assert_eq!(retained, Some(VAL_A));
         assert_eq!(table.get(kept), Some(&(VAL_A + VAL_B_DELTA)));
-        assert_eq!(
-            table.transition(removed, |value| (None, value)),
-            Some(VAL_B)
-        );
+        assert_eq!(table.transition(removed, |value| (None, value)), Some(VAL_B));
         assert_eq!(table.get(removed), None);
-        assert_eq!(
-            table.transition(removed, |value| (Some(value), value)),
-            None
-        );
+        assert_eq!(table.transition(removed, |value| (Some(value), value)), None);
         for (_, value) in table.iter_mut() {
             *value += VAL_B_DELTA;
         }

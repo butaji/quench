@@ -9,9 +9,9 @@ mod pools;
 #[path = "agent/sockets.rs"]
 mod sockets;
 
-use super::{current, function, Class};
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
+use super::{current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
 use crate::modules::js::{arg, first_args, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
@@ -64,13 +64,7 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let prototype = get(c, class, "prototype")?;
     let net = super::class(c, Class::Net)?;
     let create_connection = get(c, net, "createConnection")?;
-    define_value(
-        c,
-        prototype,
-        "createConnection",
-        create_connection,
-        Attrs::ENUMERABLE,
-    )?;
+    define_value(c, prototype, "createConnection", create_connection, Attrs::ENUMERABLE)?;
     super::methods(
         c,
         prototype,
@@ -126,12 +120,7 @@ fn own_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: OwnMem
 }
 
 /// The agent's prototype methods.
-fn method_member(
-    c: &mut Context<'_>,
-    member: MethodMember,
-    this: RootId,
-    args: &[RootId],
-) -> Outcome {
+fn method_member(c: &mut Context<'_>, member: MethodMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
         MethodMember::AddRequest => {
             pools::add_request(c, this, args)?;
@@ -161,12 +150,7 @@ fn method_member(
 }
 
 /// The agent's own listeners: the `free` listener and the create-socket callbacks.
-fn listener_member(
-    c: &mut Context<'_>,
-    member: ListenerMember,
-    this: RootId,
-    args: &[RootId],
-) -> Outcome {
+fn listener_member(c: &mut Context<'_>, member: ListenerMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
         ListenerMember::OnFree => sockets::on_free(c, this, args),
         ListenerMember::FreeSocketError => sockets::free_socket_error(c, this),
@@ -177,12 +161,7 @@ fn listener_member(
 }
 
 /// The listeners of a pooled socket and the agent's keylog forwarding.
-fn socket_member(
-    c: &mut Context<'_>,
-    member: SocketMember,
-    this: RootId,
-    args: &[RootId],
-) -> Outcome {
+fn socket_member(c: &mut Context<'_>, member: SocketMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
         SocketMember::SocketFree => sockets::socket_free(c),
         SocketMember::SocketClose => sockets::socket_close(c),

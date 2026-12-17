@@ -3,7 +3,7 @@
 //! (`resetQueue`, `enqueueValueWithSize`, `dequeueValue`, `peekQueueValue`).
 
 use super::readable::field::{HIGH_WATER_MARK, QUEUE, QUEUE_SIZE, SIZE, VALUE};
-use super::{get, list, num, put, put_num, record, throw, Context, Done, Outcome, WebError};
+use super::{Context, Done, Outcome, WebError, get, list, num, put, put_num, record, throw};
 use quench_runtime::{RootId, RootedError};
 
 /// The desired size of a controller in the readable state: its high water mark less

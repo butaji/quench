@@ -109,9 +109,7 @@ fn check_connect(
     if is_undefined(c, authority) {
         return Err(throw(c, Fault::ConnectAuthority, &[]));
     }
-    ensure(is_undefined(c, scheme), || {
-        throw(c, Fault::ConnectScheme, &[])
-    })?;
+    ensure(is_undefined(c, scheme), || throw(c, Fault::ConnectScheme, &[]))?;
     ensure(is_undefined(c, path), || throw(c, Fault::ConnectPath, &[]))?;
     Ok(())
 }

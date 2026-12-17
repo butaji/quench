@@ -1,8 +1,8 @@
 //! Completed sends and closes of a UDP wrapper: the callbacks a finished send or a closing socket
 //! queues onto the next tick, and the poll that finds them.
 
-use super::lifecycle::{copy_root, deliver_read, retire_dead_brands, retire_dead_identities};
 use super::*;
+use super::lifecycle::{copy_root, deliver_read, retire_dead_brands, retire_dead_identities};
 use crate::host::NodeHost;
 use quench_runtime::{Runtime, Value};
 
@@ -39,9 +39,7 @@ fn queued_send(
     let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         crate::modules::shared_event_loop::SharedCallback {
-            execution: Some(
-                crate::modules::shared_event_loop::CallbackExecution::operation(None, id, resource),
-            ),
+            execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, id, resource)),
             callback,
             receiver: token.request,
             args,
@@ -134,13 +132,7 @@ fn queue_handle_close(
     let callback = runtime.root(Value::UNDEFINED);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         crate::modules::shared_event_loop::SharedCallback {
-            execution: Some(
-                crate::modules::shared_event_loop::CallbackExecution::operation(
-                    optional_callback,
-                    id,
-                    resource,
-                ),
-            ),
+            execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(optional_callback, id, resource)),
             callback,
             receiver,
             args: vec![],

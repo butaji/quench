@@ -2,7 +2,7 @@
 //! id.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The address family a `setServers` entry names.
 const FAMILY_IPV4: i32 = 4;

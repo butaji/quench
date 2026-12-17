@@ -1,9 +1,9 @@
 //! `node:domain` domain objects: construction, entering and exiting, membership, and the
 //! `run`, `bind` and `intercept` wrappers that run callbacks inside a domain.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 
 /// `new Domain()`.
 pub(crate) fn construct(
@@ -153,7 +153,13 @@ pub(crate) fn bind(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let bound = wrapper(c, this, args, operation!("domainRunBound"), "runBound")?;
+    let bound = wrapper(
+        c,
+        this,
+        args,
+        operation!("domainRunBound"),
+        "runBound",
+    )?;
     define_data(c, bound, &[(Key::Name(DOMAIN), this)], Attrs::HIDDEN)?;
     Ok(bound)
 }

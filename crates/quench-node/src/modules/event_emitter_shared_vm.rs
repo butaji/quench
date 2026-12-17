@@ -1,11 +1,11 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
-use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{arg, get, is_undefined, node_state, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "event_emitter_shared_vm/dispatch.rs"]
 mod dispatch;
@@ -86,11 +86,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
             .position(|&(method, _, _)| method == name)
             .ok_or_else(|| RootedError::host("emitter prototype method missing"))
     };
-    members.push(Member::Alias(
-        Key::Name("on"),
-        position("addListener")?,
-        Attrs::ENUMERABLE,
-    ));
+    members.push(Member::Alias(Key::Name("on"), position("addListener")?, Attrs::ENUMERABLE));
     members.push(Member::Alias(
         Key::Name("off"),
         position("removeListener")?,
@@ -396,11 +392,18 @@ pub(crate) fn install_class(
     c: &mut NativeContext<'_>,
     data: RootId,
 ) -> Result<RootId, RootedError> {
-    let emitter =
-        c.host_constructor_named_with_data(operation!("emitterConstructor"), "EventEmitter", data)?;
+    let emitter = c.host_constructor_named_with_data(
+        operation!("emitterConstructor"),
+        "EventEmitter",
+        data,
+    )?;
     c.assign_named_property_rooted(data, "emitter", emitter)?;
     // Node assigns `init` an anonymous function.
-    let init = c.host_function_named_with_data(operation!("emitterInit"), "", data)?;
+    let init = c.host_function_named_with_data(
+        operation!("emitterInit"),
+        "",
+        data,
+    )?;
     c.assign_named_property_rooted(emitter, "init", init)?;
     let rejection = symbol_for(c, REJECTION_SYMBOL)?;
     c.assign_named_property_rooted(emitter, "captureRejectionSymbol", rejection)?;

@@ -1,9 +1,9 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish};
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_with_code};
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure_built};
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
@@ -327,12 +327,7 @@ fn snapshot(context: &mut NativeContext<'_>, original: RootId) -> Result<RootId,
             continue;
         }
         let value = context.get_property_rooted(original, key)?;
-        define_data(
-            context,
-            options,
-            &[(Key::Rooted(key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(context, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(options)
 }
@@ -347,10 +342,9 @@ pub(crate) fn sync_options(
     let options = if is_nullish(context, original) {
         context.null_object_rooted()?
     } else {
-        ensure_built(
-            !(!context.is_object_rooted(original)? || context.is_array_rooted(original)?),
-            || super::util_shared_vm::argument_type_error(context, original, "options", "object"),
-        )?;
+        ensure_built(!(!context.is_object_rooted(original)? || context.is_array_rooted(original)?), || super::util_shared_vm::argument_type_error(
+                context, original, "options", "object",
+            ))?;
         snapshot(context, original)?
     };
     let force_shell = is_true_arg(context, args, 1);

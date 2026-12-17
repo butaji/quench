@@ -1,7 +1,7 @@
 //! Global bindings of the CommonJS host: lazy globals, replaceable globals, web globals, `process.release`, `console`, and the builtin export values.
 
 use super::*;
-use crate::host::shared_vm::{marked_operation, operation, GlobalDefinition, HOST_GLOBALS};
+use crate::host::shared_vm::{GlobalDefinition, HOST_GLOBALS, marked_operation, operation};
 
 /// Install the replaceable performance singleton. Timeline interfaces use lazy data slots.
 pub(super) fn install_performance_global(context: &mut Context<'_>) -> Result<(), RootedError> {

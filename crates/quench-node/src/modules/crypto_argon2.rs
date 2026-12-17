@@ -2,7 +2,7 @@
 use super::crypto_kdf;
 use super::crypto_secret_material::Material;
 use openssl::error::ErrorStack;
-use openssl_sys::{OSSL_PARAM_construct_uint, OSSL_PARAM};
+use openssl_sys::{OSSL_PARAM, OSSL_PARAM_construct_uint};
 use std::ffi::CStr;
 
 /// Node exposes Argon2Job only when the linked provider has all three modes.

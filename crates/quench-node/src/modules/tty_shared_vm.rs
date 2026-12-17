@@ -4,22 +4,22 @@
 
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::host::shared_vm::MarkedOperation;
-use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{arg, call_method, get, is_undefined, memo, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, memo, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
+use crate::host::shared_vm::{marked_operation, operation};
 
 const MODULE_CACHE: &str = "tty";
 
-use super::color_depth::{color_depth, Environment};
+use super::color_depth::{Environment, color_depth};
 
 #[path = "tty_shared_vm/terminal_io.rs"]
 mod terminal_io;
 pub(crate) use terminal_io::{
-    cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode, write,
-    READ_CHUNK_BYTES,
+    READ_CHUNK_BYTES, cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode,
+    write,
 };
 
 /// The colors `hasColors()` asks about by default.
@@ -142,9 +142,10 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
 fn init_failed(c: &mut Context<'_>) -> RootedError {
     let built = (|| {
         let errno = -libc::EINVAL;
-        let (code, description) =
-            super::util_system_error_shared_vm::system_error_entry(f64::from(errno))
-                .ok_or_else(|| RootedError::host("EINVAL missing from the uv error table"))?;
+        let (code, description) = super::util_system_error_shared_vm::system_error_entry(
+            f64::from(errno),
+        )
+        .ok_or_else(|| RootedError::host("EINVAL missing from the uv error table"))?;
         const SYSCALL: &str = "uv_tty_init";
         let error = c.error_rooted(&format!(
             "TTY initialization failed: {SYSCALL} returned {code} ({description})"
@@ -358,8 +359,18 @@ fn install_write_prototype(c: &mut Context<'_>, write_class: RootId) -> Result<(
 /// Creates the `ReadStream` and `WriteStream` classes over `Duplex`, with their prototypes installed.
 fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let parent = duplex(c)?;
-    let read_class = class(c, "ReadStream", operation!("ttyReadStream"), parent)?;
-    let write_class = class(c, "WriteStream", operation!("ttyWriteStream"), parent)?;
+    let read_class = class(
+        c,
+        "ReadStream",
+        operation!("ttyReadStream"),
+        parent,
+    )?;
+    let write_class = class(
+        c,
+        "WriteStream",
+        operation!("ttyWriteStream"),
+        parent,
+    )?;
     install_read_prototype(c, read_class)?;
     install_write_prototype(c, write_class)?;
     Ok((read_class, write_class))
@@ -367,7 +378,11 @@ fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> 
 
 /// `tty`'s exports in Node's order: `isatty`, then the classes, which are the captured values.
 const MODULE_MEMBERS: [Member; 3] = [
-    Member::method("isatty", marked_operation!("ttyIsatty"), MethodData::Plain),
+    Member::method(
+        "isatty",
+        marked_operation!("ttyIsatty"),
+        MethodData::Plain,
+    ),
     Member::Data(Key::Name("ReadStream"), DataValue::Capture(0)),
     Member::Data(Key::Name("WriteStream"), DataValue::Capture(1)),
 ];

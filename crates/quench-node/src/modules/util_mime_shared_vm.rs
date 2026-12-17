@@ -4,9 +4,9 @@
 use super::private_slots as slots;
 use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, LENGTH_ONE,
+    Attrs, DataValue, Key, LENGTH_ONE, Member, Method, MethodData, WellKnown, install_members,
 };
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "util_mime_shared_vm/params.rs"]

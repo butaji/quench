@@ -1,13 +1,13 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use super::*;
 use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::handle_state::{has_ref, set_ref};
-use crate::modules::host_members::define_value;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::illegal_invocation;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -35,8 +35,10 @@ fn install_reference_methods(
     for (name, reference) in [("ref", true), ("unref", false)] {
         let reference = context.boolean(reference);
         let data = context.array_rooted(&[id_root, handle, reference])?;
-        let method =
-            context.host_function_with_data(operation!("childProcessHandleReference"), data)?;
+        let method = context.host_function_with_data(
+            operation!("childProcessHandleReference"),
+            data,
+        )?;
         let name_root = context.string_rooted(name);
         define_value(context, method, "name", name_root, Attrs::CONFIGURABLE)?;
         set_checked(context, handle, name, method, CHILD_RESULT_OWNER)?;
@@ -53,7 +55,10 @@ pub(super) fn install_process_handle(
     let id_root = context.number(id as f64);
     install_reference_methods(context, handle, id_root)?;
     let data = context.array_rooted(&[id_root, handle])?;
-    let has_ref = context.host_function_with_data(operation!("childProcessHandleHasRef"), data)?;
+    let has_ref = context.host_function_with_data(
+        operation!("childProcessHandleHasRef"),
+        data,
+    )?;
     let name = context.string_rooted("hasRef");
     define_value(context, has_ref, "name", name, Attrs::CONFIGURABLE)?;
     set_checked(context, handle, "hasRef", has_ref, CHILD_RESULT_OWNER)?;
@@ -96,9 +101,7 @@ fn handle_owner(
 ) -> Result<(u64, RootId), RootedError> {
     let data = context.host_function_data()?;
     let handle = property(context, data, "1")?;
-    ensure(context.strict_equal_rooted(receiver, handle)?, || {
-        illegal_invocation(context)
-    })?;
+    ensure(context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = property(context, data, "0")?;
     let id = context
         .rooted_value(id)

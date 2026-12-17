@@ -8,10 +8,10 @@ use super::readable::{
 };
 use super::writable::{self, error_if_needed};
 use super::{
-    algorithm, arg, attach, callback, custom_inspect, deferred, dictionary, fail, flag, get,
-    instance, is_undefined, literal, optional, put, put_flag, record, run_algorithm, settle,
-    settle_undefined, size_algorithm, this_state, throw, upon, Brand, ClassMember, Context,
-    Dictionary, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
+    callback, custom_inspect, deferred, dictionary, fail, flag, get, instance, is_undefined,
+    literal, optional, put, put_flag, record, run_algorithm, settle, settle_undefined,
+    size_algorithm, this_state, throw, upon,
 };
 use crate::modules::host_members::{function, members};
 use crate::modules::js::THIRD_ARGUMENT;
@@ -55,8 +55,8 @@ mod field {
     /// Whether the stream's transform is the identity (`defaultTransformAlgorithm`).
     pub(super) const IDENTITY: &str = "identity";
 }
-use crate::modules::node_errors_shared_vm::ensure;
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// What a finish reaction completes: the sink's close or abort, or the source's cancel.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -154,9 +154,7 @@ fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
 fn enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Done {
     let stream = get(c, controller, STREAM)?;
     let readable_controller = readable_controller(c, stream)?;
-    ensure(can_close_or_enqueue(c, readable_controller)?, || {
-        throw(c, WebError::InvalidState("Unable to enqueue"))
-    })?;
+    ensure(can_close_or_enqueue(c, readable_controller)?, || throw(c, WebError::InvalidState("Unable to enqueue")))?;
     if super::attempt(default_controller_enqueue(c, readable_controller, chunk))?.is_err() {
         let readable = get(c, stream, READABLE)?;
         let stored = get(c, readable, STORED_ERROR)?;
@@ -337,9 +335,7 @@ fn reject_type_members(c: &mut Context<'_>, transformer: RootId) -> Done {
         ("writableType", "transformer.writableType"),
     ] {
         let value = optional(c, transformer, member)?;
-        ensure(is_undefined(c, value), || {
-            throw(c, WebError::ArgValueRange(name, value))
-        })?;
+        ensure(is_undefined(c, value), || throw(c, WebError::ArgValueRange(name, value)))?;
     }
     Ok(())
 }

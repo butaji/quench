@@ -1,7 +1,7 @@
 //! File-backed private key URLs: the STORE record Node's prepareAsymmetricKey() builds,
 //! read from its file as PEM.
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Imports the private key a STORE `record` (`{ uri, properties }`, or a bare URI string)
 /// names. File URLs have already been converted to paths by fileURLToPath(), while provider

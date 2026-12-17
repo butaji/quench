@@ -246,11 +246,7 @@ fn mark_timer_destroyed(
     handle: RootId,
 ) -> Result<(), RootedError> {
     let destroyed = runtime.root(Value::TRUE);
-    let result = runtime.set_named_property_rooted(
-        handle,
-        crate::modules::timers_shared_vm::TIMER_DESTROYED,
-        destroyed,
-    );
+    let result = runtime.set_named_property_rooted(handle, crate::modules::timers_shared_vm::TIMER_DESTROYED, destroyed);
     runtime.release_root(destroyed);
     result.map(|_| ())
 }

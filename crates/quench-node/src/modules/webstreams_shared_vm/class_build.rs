@@ -1,8 +1,8 @@
 //! Class installation: members, accessors, symbol-keyed methods and the class constructors.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
-use crate::modules::host_members::{define_data, define_value};
 
 /// A class member: a method, or an accessor with an optional setter, by family member.
 pub(crate) enum ClassMember<M> {
@@ -57,12 +57,7 @@ pub(crate) fn method_function<M: Members>(
 
 pub(crate) fn set_length(c: &mut Context<'_>, function: RootId, length: u32) -> Done {
     let value = c.number(f64::from(length));
-    define_data(
-        c,
-        function,
-        &[(Key::Name("length"), value)],
-        Attrs::CONFIGURABLE,
-    )
+    define_data(c, function, &[(Key::Name("length"), value)], Attrs::CONFIGURABLE)
 }
 
 /// A symbol-keyed non-enumerable method or getter on `holder`.
@@ -150,21 +145,11 @@ pub(crate) fn class_with<M: Members>(
     let constructor = host_members::constructor(c, member, brand.name())?;
     set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    define_data(
-        c,
-        constructor,
-        &[(Key::Name("prototype"), prototype)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     if tagged {
         let tag = intrinsic(c, key::TO_STRING_TAG)?;
         let name = c.string_rooted(brand.name());
-        define_data(
-            c,
-            prototype,
-            &[(Key::Rooted(tag), name)],
-            Attrs::CONFIGURABLE,
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
     }
     install_symbol_method(
         c,

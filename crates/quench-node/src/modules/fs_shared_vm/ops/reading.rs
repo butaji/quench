@@ -1,9 +1,9 @@
 //! The `read` operation: which arguments a read names in each layout, and the transfer.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::transfer::read_into;
 use super::*;
 use crate::modules::node_errors_shared_vm::ensure_built;
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// `validateOffsetLengthRead(offset, length, bufferLength)`.
 fn offset_length_read(
@@ -15,31 +15,17 @@ fn offset_length_read(
     offset_root: RootId,
 ) -> Result<(), RootedError> {
     if offset < 0.0 {
-        return Err(out_of_range(
-            c,
-            "offset",
-            ">= 0",
-            offset_root,
-            Decoration::Shown,
-        ));
+        return Err(out_of_range(c, "offset", ">= 0", offset_root, Decoration::Shown));
     }
     if length < 0.0 {
-        return Err(out_of_range(
-            c,
-            "length",
-            ">= 0",
-            length_root,
-            Decoration::Shown,
-        ));
+        return Err(out_of_range(c, "length", ">= 0", length_root, Decoration::Shown));
     }
     if offset + length > capacity as f64 {
         return Err(out_of_range(
             c,
             "length",
             &format!("<= {}", capacity as f64 - offset),
-            length_root,
-            Decoration::Shown,
-        ));
+            length_root, Decoration::Shown));
     }
     Ok(())
 }
@@ -118,14 +104,13 @@ fn read_request(
     flavor: Flavor,
 ) -> Result<ReadRequest, RootedError> {
     let (mut request, options) = read_layout(c, args, given, flavor)?;
-    ensure_built(args::is_view(c, request.buffer)?, || {
-        crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            request.buffer,
-            "buffer",
-            "an instance of Buffer, TypedArray, or DataView",
-        )
-    })?;
+    ensure_built(args::is_view(c, request.buffer)?, || 
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                request.buffer,
+                "buffer",
+                "an instance of Buffer, TypedArray, or DataView",
+            ),)?;
     if !is_nullish(c, options) {
         request.offset = get(c, options, "offset")?;
         request.length = get(c, options, "length")?;

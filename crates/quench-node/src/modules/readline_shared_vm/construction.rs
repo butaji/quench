@@ -4,19 +4,19 @@ use super::code_units::utf8_decoder;
 use super::keypress::install_keypress_decoder;
 use super::slot::Slot;
 use super::{
-    call_slot, invalid_type, invalid_value, is_function, text, thrown, DEFAULT_PROMPT,
-    ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
+    call_slot, invalid_type, invalid_value, is_function, text, thrown,
+    DEFAULT_PROMPT, ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
 };
-use crate::host::shared_vm::operation;
 use crate::modules::js::{
-    arg, call_method, captures, closure, first_args, get, is_nullish, is_undefined, number_option,
-    put, put_slot, Context, Outcome,
+    arg, call_method, captures, closure, first_args, get, is_nullish, is_undefined, number_option, put, put_slot,
+    Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::stream_shared_vm::{
     next_tick, number, on, once, put_bool, put_number, truthy_member, Class,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The arguments of `InterfaceConstructor`: input, output, completer and terminal.
 pub(super) const INTERFACE_ARGUMENTS: usize = 4;
@@ -75,7 +75,12 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
     check_settings(c, &mut settings)?;
     let empty = text(c, "");
     let terminal = store_settings(c, this, &settings, empty)?;
-    let on_error = closure(c, operation!("readlineInputError"), "onerror", &[this])?;
+    let on_error = closure(
+        c,
+        operation!("readlineInputError"),
+        "onerror",
+        &[this],
+    )?;
     let undefined = c.undefined();
     put_slot(c, this, Slot::LineObjectStream, undefined)?;
     on(c, settings.input, "error", on_error)?;
@@ -170,10 +175,7 @@ fn read_escape_code_timeout(
 
 /// Checks the completer, history and history size, and derives the defaults of the rest.
 fn check_settings(c: &mut Context<'_>, settings: &mut Settings) -> Result<(), RootedError> {
-    ensure(
-        !(!is_undefined(c, settings.completer) && !is_function(c, settings.completer)),
-        || invalid_value(c, settings.completer, "completer"),
-    )?;
+    ensure(!(!is_undefined(c, settings.completer) && !is_function(c, settings.completer)), || invalid_value(c, settings.completer, "completer"))?;
     if is_undefined(c, settings.history) {
         settings.history = c.array_rooted(&[])?;
     } else if !c.is_array_rooted(settings.history)? {
@@ -271,8 +273,18 @@ fn terminal_closures(c: &mut Context<'_>, this: RootId) -> Result<[RootId; 3], R
         "onkeypress",
         &[this],
     )?;
-    let on_end = closure(c, operation!("readlineInputTermEnd"), "ontermend", &[this])?;
-    let on_resize = closure(c, operation!("readlineOutputResize"), "onresize", &[this])?;
+    let on_end = closure(
+        c,
+        operation!("readlineInputTermEnd"),
+        "ontermend",
+        &[this],
+    )?;
+    let on_resize = closure(
+        c,
+        operation!("readlineOutputResize"),
+        "onresize",
+        &[this],
+    )?;
     Ok([on_keypress, on_end, on_resize])
 }
 
@@ -324,8 +336,18 @@ fn attach_plain(
     settings: &Settings,
     on_error: RootId,
 ) -> Result<(), RootedError> {
-    let on_data = closure(c, operation!("readlineInputData"), "ondata", &[this])?;
-    let on_end = closure(c, operation!("readlineInputEnd"), "onend", &[this])?;
+    let on_data = closure(
+        c,
+        operation!("readlineInputData"),
+        "ondata",
+        &[this],
+    )?;
+    let on_end = closure(
+        c,
+        operation!("readlineInputEnd"),
+        "onend",
+        &[this],
+    )?;
     on(c, settings.input, "data", on_data)?;
     on(c, settings.input, "end", on_end)?;
     let undefined = c.undefined();
@@ -346,7 +368,12 @@ fn attach_signal(c: &mut Context<'_>, this: RootId, signal: RootId) -> Result<()
     if !c.truthy_rooted(signal)? {
         return Ok(());
     }
-    let aborted = closure(c, operation!("readlineAborted"), "onAborted", &[this])?;
+    let aborted = closure(
+        c,
+        operation!("readlineAborted"),
+        "onAborted",
+        &[this],
+    )?;
     if truthy_member(c, signal, "aborted")? {
         next_tick(c, aborted, &[])?;
     } else {
@@ -410,7 +437,12 @@ fn is_legacy_completer(c: &mut Context<'_>, completer: RootId) -> Result<bool, R
 }
 
 fn adapter_closure(c: &mut Context<'_>, completer: RootId) -> Outcome {
-    closure(c, operation!("readlineCompleterAdapter"), "", &[completer])
+    closure(
+        c,
+        operation!("readlineCompleterAdapter"),
+        "",
+        &[completer],
+    )
 }
 
 /// `(v, cb) => cb(null, completer(v))`.

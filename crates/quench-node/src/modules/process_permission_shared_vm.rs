@@ -1,11 +1,11 @@
 //! `process.permission`, Node's Permission Model API: present only under `--permission`
 //! or `--permission-audit`, answering from the grants of Node's normalized startup options.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
+use crate::host::shared_vm::operation;
 
 const PERMISSION: &str = "permission";
 const ENABLE: &str = "--permission";
@@ -185,12 +185,7 @@ pub(crate) fn define(c: &mut Context<'_>, process: RootId) -> Result<(), RootedE
     let freeze = get(c, object, "freeze")?;
     c.call_rooted(freeze, object, &[api])?;
     c.delete_property_rooted(process, key)?;
-    define_data(
-        c,
-        process,
-        &[(Key::Rooted(key), api)],
-        Attrs::of(&[Attr::Enumerable]),
-    )?;
+    define_data(c, process, &[(Key::Rooted(key), api)], Attrs::of(&[Attr::Enumerable]))?;
     Ok(())
 }
 

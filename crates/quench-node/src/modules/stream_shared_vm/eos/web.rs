@@ -1,9 +1,9 @@
 //! `eosWeb`: `finished` over a web stream, settled by its closed promise.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
-use crate::host::shared_vm::operation;
 use crate::modules::js::captures;
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
+use crate::host::shared_vm::operation;
 
 /// `eosWeb(stream, options, callback)`: settle when the web stream's closed promise does.
 pub(super) fn eos_web(
@@ -13,12 +13,22 @@ pub(super) fn eos_web(
     signal: RootId,
 ) -> Outcome {
     if c.truthy_rooted(signal)? {
-        arm_signal(c, record, signal, operation!("streamEosWebAbort"))?;
+        arm_signal(
+            c,
+            record,
+            signal,
+            operation!("streamEosWebAbort"),
+        )?;
     }
     let key = utils::registered_symbol(c, "nodejs.webstream.isClosedPromise")?;
     let closed = c.get_property_rooted(stream, key)?;
     let promise = get(c, closed, "promise")?;
-    let resolver = closure(c, operation!("streamEosWebSettled"), "", &[record])?;
+    let resolver = closure(
+        c,
+        operation!("streamEosWebSettled"),
+        "",
+        &[record],
+    )?;
     let then = get(c, promise, "then")?;
     c.call_rooted(then, promise, &[resolver, resolver])?;
     let nop = intrinsic(c, |i| i.nop)?;
@@ -29,7 +39,12 @@ pub(crate) fn web_settled(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let [record] = captures(c)?;
     if !super::super::truthy_member(c, record, "aborted")? {
         let values = c.array_rooted(args)?;
-        let deliver = closure(c, operation!("streamEosWebDeliver"), "", &[record, values])?;
+        let deliver = closure(
+            c,
+            operation!("streamEosWebDeliver"),
+            "",
+            &[record, values],
+        )?;
         next_tick(c, deliver, &[])?;
     }
     Ok(c.undefined())
@@ -45,13 +60,7 @@ pub(crate) fn web_deliver(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outco
 pub(crate) fn web_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record, signal] = captures(c)?;
     put_bool(c, record, "aborted", true)?;
-    let error = abort_error(
-        c,
-        ABORTED,
-        AbortLayout::CauseFirst,
-        Some(Cause::Reason(signal)),
-        None,
-    )?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     invoke(c, record, &[error], false)?;
     Ok(c.undefined())
 }

@@ -4,7 +4,7 @@
 use super::*;
 use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, MethodData,
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
 use crate::modules::host_members::define_value;
 

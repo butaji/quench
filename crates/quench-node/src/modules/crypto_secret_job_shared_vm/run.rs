@@ -1,10 +1,10 @@
 //! The worker life of a crypto job: `run` starts it, `poll` and `complete` deliver its outcome.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::encode::encode_output;
 use super::errors::{exception, native_error};
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::host_members::define_data;
 use crate::modules::native_task_pool::Disconnected;
 
 pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
@@ -210,11 +210,7 @@ pub(crate) fn complete(
 }
 
 /// Defines the `resolve` and `reject` members a WebCrypto job's record carries once settled.
-fn install_webcrypto_callbacks(
-    c: &mut Context<'_>,
-    record: RootId,
-    undefined: RootId,
-) -> Result<(), RootedError> {
+fn install_webcrypto_callbacks(c: &mut Context<'_>, record: RootId, undefined: RootId) -> Result<(), RootedError> {
     install_members(
         c,
         record,

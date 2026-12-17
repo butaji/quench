@@ -1,7 +1,7 @@
 //! Supplementary groups: `process.getgroups`, `setgroups` and `initgroups`.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_with_code};
+use crate::modules::node_errors_shared_vm::{throw_with_code, ensure_built};
 
 pub(crate) fn setgroups(
     context: &mut NativeContext<'_>,
@@ -12,8 +12,7 @@ pub(crate) fn setgroups(
         return Err(groups_type_error(context, None)?);
     };
     ensure_built(is_array(context, groups)?, || {
-        groups_type_error(context, Some(groups))
-    })?;
+        groups_type_error(context, Some(groups))})?;
     let length_key = context.string_rooted("length");
     let length = context.get_property_rooted(groups, length_key)?;
     let length = context

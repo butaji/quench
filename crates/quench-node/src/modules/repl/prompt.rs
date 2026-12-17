@@ -1,10 +1,10 @@
 //! The REPL's prompt (the initial prompt, or the continuation prompt while lines are
 //! buffered) and the readline `Interface` methods a REPL server answers: `close`,
 //! `setupHistory`, `complete`, `clearBufferedCommand` and `setPrompt`.
+use crate::modules::host_members::define_data;
 use super::input::{buffered, set_buffered};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -37,12 +37,7 @@ pub(crate) fn set_prompt(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let prompt = args.first().copied().unwrap_or_else(|| c.undefined());
-    define_data(
-        c,
-        this,
-        &[(Key::Name(INITIAL_PROMPT), prompt)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, this, &[(Key::Name(INITIAL_PROMPT), prompt)], Attrs::HIDDEN)?;
     let interface = interface_constructor(c)?;
     let prototype = get(c, interface, "prototype")?;
     let set_prompt = get(c, prototype, "setPrompt")?;

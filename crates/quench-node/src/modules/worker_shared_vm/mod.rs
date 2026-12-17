@@ -24,14 +24,11 @@ mod workers;
 pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
-use crate::handle_table::HandleTable;
-use crate::host::shared_vm::operation;
-use crate::host::NodeHost;
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::host_members::define_value;
-use crate::modules::js::{node_state, Context};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::host::NodeHost;
+use crate::modules::js::{Context, node_state};
 pub(crate) use api::{
     broadcast_close, broadcast_constructor, broadcast_inspect, broadcast_name,
     broadcast_post_message, broadcast_ref, broadcast_unref, channel_constructor,
@@ -44,11 +41,14 @@ pub(crate) use api::{
 };
 use broadcast_bus::{broadcast, subscribe, unsubscribe};
 pub(crate) use delivery::drain;
+use crate::handle_table::HandleTable;
 use ports::{Endpoint, Message};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-pub(crate) use thread::{capture_error, capture_fatal, WorkerContext};
+pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// Whether a port delivers messages. A port starts when it is listened to and stays started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -117,13 +117,9 @@ impl State {
     fn has_work(&self) -> bool {
         self.ports.values().any(|port| {
             port.liveness.is_closing()
-                || (port.started.is_started()
-                    && (port.referenced.has_ref() || port.endpoint.has_messages()))
+                || (port.started.is_started() && (port.referenced.has_ref() || port.endpoint.has_messages()))
                 || (port.referenced.has_ref() && port.endpoint.peer_closed())
-        }) || self
-            .workers
-            .iter()
-            .any(|worker| worker.referenced.has_ref())
+        }) || self.workers.iter().any(|worker| worker.referenced.has_ref())
             || self
                 .context
                 .as_ref()
@@ -254,9 +250,10 @@ fn validate_transfer_ports(
             .ports
             .get(*id)
             .is_some_and(|port| port.liveness.is_open());
-        ensure(usable, || {
-            data_clone_error(c, "MessagePort in transfer list is already detached")
-        })?;
+        ensure(usable, || data_clone_error(
+                c,
+                "MessagePort in transfer list is already detached",
+            ))?;
     }
     Ok(())
 }
@@ -438,7 +435,11 @@ pub(crate) fn poll(
     if !has_work(shared_state) {
         return Ok(false);
     }
-    crate::modules::process_shared_vm::deliver_each(runtime, program, operation!("messagingDrain"))
+    crate::modules::process_shared_vm::deliver_each(
+        runtime,
+        program,
+        operation!("messagingDrain"),
+    )
 }
 
 crate::host::startup_snapshot::snap_fields!(State {
@@ -447,3 +448,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     api,
     context,
 } quiescent(ports.is_empty() && workers.is_empty() && context.is_none(), "a message port") snapped(api) cleared(ports));
+

@@ -52,8 +52,7 @@ fn event_channel(
                     channel,
                     &format!("nameOrChannels.{event}"),
                     "Channel",
-                )
-            })?;
+                )})?;
             Ok(channel)
         }
         None => Err(

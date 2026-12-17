@@ -2,7 +2,7 @@
 use super::digests::named_digest;
 use super::requests::{Argon2Request, HkdfRequest, Pbkdf2Request};
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Argon2id, the largest Argon2 variant type a job may name.
 pub(super) const ARGON2_ID: u32 = 2;
@@ -12,8 +12,14 @@ pub(crate) fn create_hkdf(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let [mode_arg, digest_arg, key_arg, salt_arg, info_arg, length_arg]: [RootId; 6] =
-        first_args(c, args);
+    let [
+        mode_arg,
+        digest_arg,
+        key_arg,
+        salt_arg,
+        info_arg,
+        length_arg,
+    ]: [RootId; 6] = first_args(c, args);
     create_job(c, job, mode_arg, "DERIVEBITSREQUEST", |c, mode| {
         let (request, is_key_handle) = hkdf_request(
             c,
@@ -128,8 +134,14 @@ pub(crate) fn create_pbkdf2(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let [mode_arg, password_arg, salt_arg, iterations_arg, length_arg, digest_arg]: [RootId; 6] =
-        first_args(c, args);
+    let [
+        mode_arg,
+        password_arg,
+        salt_arg,
+        iterations_arg,
+        length_arg,
+        digest_arg,
+    ]: [RootId; 6] = first_args(c, args);
     create_job(c, job, mode_arg, "PBKDF2REQUEST", |c, mode| {
         let (request, handle) = pbkdf2_request(
             c,
@@ -168,7 +180,13 @@ fn pbkdf2_request(
     mode: u32,
     args: [RootId; 5],
 ) -> Result<(Pbkdf2Request, bool), RootedError> {
-    let [password_arg, salt_arg, iterations_arg, length_arg, digest_arg] = args;
+    let [
+        password_arg,
+        salt_arg,
+        iterations_arg,
+        length_arg,
+        digest_arg,
+    ] = args;
     let (password, handle) = key_material(c, password_arg, usize::MAX)?;
     let salt = c
         .bytes_prefix_rooted(salt_arg, usize::MAX)

@@ -5,7 +5,6 @@ use super::{
 };
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
 use crate::modules::js::{arg, get, Context, Outcome};
-use crate::modules::node_errors_shared_vm::ensure_built;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +12,7 @@ use turso_core::{
     ConnectOpts, Connection, Database, Dialect, LimboError, MemoryIO, OpenFlags, OpenOptions,
     PlatformIO, IO,
 };
+use crate::modules::node_errors_shared_vm::ensure_built;
 
 members!(
     Member,
@@ -170,11 +170,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 /// `new DatabaseSync(path, options)`.
 fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let target = crate::modules::util_shared_vm::require_new(
-        c,
-        "DatabaseSync",
-        Some(crate::modules::codes::CONSTRUCT_CALL_REQUIRED),
-    )?;
+    let target = crate::modules::util_shared_vm::require_new(c, "DatabaseSync", Some(crate::modules::codes::CONSTRUCT_CALL_REQUIRED))?;
     let path = arg(c, args, 0);
     let path = string_argument(c, path, "path")?;
     let options = arg(c, args, 1);
@@ -220,18 +216,14 @@ fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, Rooted
     {
         return Ok(defaults);
     }
-    ensure_built(c.is_object_rooted(options)?, || {
-        crate::modules::util_shared_vm::argument_type_error(c, options, "options", "object")
-    })?;
+    ensure_built(c.is_object_rooted(options)?, || crate::modules::util_shared_vm::argument_type_error(
+            c, options, "options", "object",
+        ))?;
     read_options(c, options, &defaults)
 }
 
 /// Reads each option the object carries, falling back to `defaults`.
-fn read_options(
-    c: &mut Context<'_>,
-    options: RootId,
-    defaults: &Options,
-) -> Result<Options, RootedError> {
+fn read_options(c: &mut Context<'_>, options: RootId, defaults: &Options) -> Result<Options, RootedError> {
     Ok(Options {
         opening: if flag(c, options, "open", true)? {
             Opening::OnConstruct

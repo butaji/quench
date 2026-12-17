@@ -21,8 +21,7 @@ fn diff_items(
         return Ok(units.into_iter().map(|unit| vec![unit]).collect());
     }
     ensure_built(c.is_array_rooted(value)?, || {
-        crate::modules::util_shared_vm::argument_type_error(c, value, name, "string")
-    })?;
+        crate::modules::util_shared_vm::argument_type_error(c, value, name, "string")})?;
     let mut items = Vec::new();
     for (index, item) in c.array_like_values_rooted(value)?.into_iter().enumerate() {
         match c.string_code_units(item)? {

@@ -1,6 +1,6 @@
 //! VM-independent byte codecs used by Node Buffer and string-decoder APIs.
 
-use quench_runtime::units::{hex_value, HEXADECIMAL_RADIX};
+use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
 
 /// Canonical encoding names accepted by `Buffer.isEncoding`.
 pub(crate) fn canonical_encoding(name: &str) -> Option<&'static str> {
@@ -164,7 +164,7 @@ pub(crate) fn is_standard_base64_digit(byte: u8) -> bool {
 
 /// Base64 encode with Node's standard and URL-safe output variants.
 pub(crate) fn base64_encode(bytes: &[u8], padding: bool, url: bool) -> String {
-    use base64::Engine;
+use base64::Engine;
     let engine = if url {
         if padding {
             base64::engine::general_purpose::URL_SAFE

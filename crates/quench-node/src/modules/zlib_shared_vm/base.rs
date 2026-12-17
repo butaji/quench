@@ -1,8 +1,8 @@
 //! `ZlibBase` construction: the Transform over a handle and its chunk and output options.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::js::{call_method, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::put_number;
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
 
@@ -59,9 +59,7 @@ pub(super) fn chunk_size_option(c: &mut Context<'_>, options: RootId) -> Result<
                 c,
                 "options.chunkSize",
                 &format!(">= {minimum}"),
-                size,
-                Decoration::Shown,
-            ))
+                size, Decoration::Shown))
         }
         Some(size) => Ok(size),
     }

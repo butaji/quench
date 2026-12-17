@@ -138,12 +138,7 @@ fn field_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Field
 }
 
 /// The raw header lines, and the destruction that waits on the socket.
-fn header_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    which: HeaderMember,
-) -> Outcome {
+fn header_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: HeaderMember) -> Outcome {
     match which {
         HeaderMember::AddHeaderLines => {
             let (headers, count) = (arg(c, args, 0), arg(c, args, 1));

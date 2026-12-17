@@ -24,12 +24,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// The request's lifecycle: construction, `_finish`, `abort`, `destroy` and `onSocket`.
-fn request_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    which: RequestMember,
-) -> Outcome {
+fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: RequestMember) -> Outcome {
     match which {
         RequestMember::Construct => construct(c, this, args).map(|_| c.undefined()),
         RequestMember::Finish => emit(c, this, "prefinish", &[]).map(|_| c.undefined()),
@@ -44,12 +39,7 @@ fn request_member(
 }
 
 /// The option setters, which act on the socket once it connects, and the timers.
-fn option_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    which: OptionMember,
-) -> Outcome {
+fn option_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: OptionMember) -> Outcome {
     match which {
         OptionMember::DeferToConnect => {
             let (method, values) = (arg(c, args, 0), arg(c, args, 1));
@@ -76,12 +66,7 @@ fn option_member(
 }
 
 /// The socket's and the response's listeners, which the socket and the parser fire.
-fn socket_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    which: SocketMember,
-) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: SocketMember) -> Outcome {
     match which {
         SocketMember::SocketClose => socket_close(c, this).map(|_| c.undefined()),
         SocketMember::SocketError => {

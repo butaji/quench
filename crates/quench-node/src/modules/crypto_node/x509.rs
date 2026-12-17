@@ -5,23 +5,23 @@ mod checks;
 #[path = "x509/spkac.rs"]
 mod spkac;
 
-use crate::host::shared_vm::{marked_operation, operation};
 pub(crate) use checks::{check_email, check_host, check_ip, check_issued};
 pub(crate) use spkac::{
     certificate_constructor, spkac_challenge, spkac_public_key_pem, verify_spkac,
 };
+use crate::host::shared_vm::{marked_operation, operation};
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::{attach, define_methods, with_native, Class, Members, Native};
-use crate::modules::crypto_node::errors::OpenSslResult;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, get, Context, Outcome};
 use crate::modules::tls_shared_vm::certificate;
 use foreign_types::ForeignTypeRef;
 use openssl::hash::MessageDigest;
 use openssl::x509::{X509Ref, X509};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::host_members::define_data;
 
 unsafe extern "C" {
     fn X509_check_private_key(
@@ -76,12 +76,7 @@ pub(crate) fn set_issuer(
     issuer: RootId,
 ) -> Result<(), RootedError> {
     let slot = issuer_slot(c)?;
-    define_data(
-        c,
-        certificate,
-        &[(Key::Rooted(slot), issuer)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, certificate, &[(Key::Rooted(slot), issuer)], Attrs::of(&[]))?;
     Ok(())
 }
 
@@ -206,7 +201,9 @@ fn raw_der(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
 }
 
 fn public_key_object(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
-    let key = cert.public_key().ossl(c)?;
+    let key = cert
+        .public_key()
+        .ossl(c)?;
     let key = crate::modules::crypto_asymmetric::OwnedKey::Public(key);
     super::keys::key_object(c, std::sync::Arc::new(super::keys::Key::Asymmetric(key)))
 }
@@ -360,15 +357,9 @@ fn define_check_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
             ("checkEmail", marked_operation!("cryptoX509CheckEmail")),
             ("checkIP", marked_operation!("cryptoX509CheckIp")),
             ("checkIssued", marked_operation!("cryptoX509CheckIssued")),
-            (
-                "checkPrivateKey",
-                marked_operation!("cryptoX509CheckPrivateKey"),
-            ),
+            ("checkPrivateKey", marked_operation!("cryptoX509CheckPrivateKey")),
             ("verify", marked_operation!("cryptoX509Verify")),
-            (
-                "toLegacyObject",
-                marked_operation!("cryptoX509ToLegacyObject"),
-            ),
+            ("toLegacyObject", marked_operation!("cryptoX509ToLegacyObject")),
         ],
         Members::Declared,
     )
@@ -376,15 +367,20 @@ fn define_check_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
 
 /// Defines `Certificate` (the SPKAC constructor) and returns its constructor.
 fn define_certificate_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let certificate = c.host_constructor_named(operation!("cryptoCertificate"), "Certificate")?;
+    let certificate = c.host_constructor_named(
+        operation!("cryptoCertificate"),
+        "Certificate",
+    )?;
     let prototype = get(c, certificate, "prototype")?;
     spkac::define_members(c, certificate, prototype)?;
     Ok(certificate)
 }
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
-    let constructor =
-        c.host_constructor_named(operation!("cryptoX509Constructor"), "X509Certificate")?;
+    let constructor = c.host_constructor_named(
+        operation!("cryptoX509Constructor"),
+        "X509Certificate",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     for index in 0..CA_FIELD {
         define_field(c, prototype, index)?;

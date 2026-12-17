@@ -1,8 +1,8 @@
 //! Compile-time projections of host operations into name order, ABI hash and name lookup.
 
 use super::catalog::OPERATION_DESCRIPTORS;
-use quench_runtime::fnv::{fnv_bytes, FNV_OFFSET_BASIS, FNV_PRIME};
 use quench_runtime::HostFunctionId;
+use quench_runtime::fnv::{FNV_OFFSET_BASIS, FNV_PRIME, fnv_bytes};
 
 const ABI_FIELD_END: u8 = u8::MAX;
 
@@ -159,11 +159,7 @@ const fn name_before(a: u32, name: &str, mut byte: usize) -> bool {
 }
 
 const fn min(a: usize, b: usize) -> usize {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 
 /// The rows an operation declares in the binding table (`[row KIND(...)]`, `host_row!`), one

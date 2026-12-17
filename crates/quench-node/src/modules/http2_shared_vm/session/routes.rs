@@ -5,12 +5,7 @@ use super::*;
 use crate::modules::handle_state::RefState;
 
 /// Route a session member to its family.
-pub(super) fn route(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: Arguments<'_>,
-    member: Member,
-) -> Outcome {
+pub(super) fn route(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Member) -> Outcome {
     match member.route() {
         SessionRoute::Construction(member) => construction(c, this, args, member),
         SessionRoute::Readers(member) => readers(c, this, member),
@@ -58,7 +53,11 @@ fn readers(c: &mut Context<'_>, this: RootId, member: ReaderMember) -> Outcome {
 }
 
 /// The goaway fields, the state, the settings and the proxy's traps.
-fn state_readers(c: &mut Context<'_>, this: RootId, member: StateReaderMember) -> Outcome {
+fn state_readers(
+    c: &mut Context<'_>,
+    this: RootId,
+    member: StateReaderMember,
+) -> Outcome {
     match member {
         StateReaderMember::GoawayCode => properties::goaway_field(
             c,
@@ -76,7 +75,11 @@ fn state_readers(c: &mut Context<'_>, this: RootId, member: StateReaderMember) -
 }
 
 /// The `Proxy` traps of `session.socket`.
-fn proxy_members(c: &mut Context<'_>, args: Arguments<'_>, member: ProxyMember) -> Outcome {
+fn proxy_members(
+    c: &mut Context<'_>,
+    args: Arguments<'_>,
+    member: ProxyMember,
+) -> Outcome {
     match member {
         ProxyMember::ProxyGet => socket::proxy_get(c, args.at(0), args.at(1)),
         ProxyMember::ProxySet => socket::proxy_set(c, args.at(0), args.at(1), args.at(TRAP_VALUE)),
@@ -85,12 +88,7 @@ fn proxy_members(c: &mut Context<'_>, args: Arguments<'_>, member: ProxyMember) 
 }
 
 /// The session's methods that submit to the connection or end the session.
-fn commands(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: Arguments<'_>,
-    member: CommandMember,
-) -> Outcome {
+fn commands(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: CommandMember) -> Outcome {
     match member {
         CommandMember::SetNextStreamId => control::set_next_stream_id(c, this, args),
         CommandMember::SetLocalWindowSize => control::set_local_window_size(c, this, args),
@@ -117,12 +115,8 @@ fn protocol_commands(
         ProtocolCommandMember::SetTimeout => timers::set_timeout(c, this, args.at(0), args.at(1)),
         ProtocolCommandMember::OnTimeout => timers::on_timeout(c, this).map(|()| args.undefined),
         ProtocolCommandMember::CaptureRejection => teardown::capture_rejection(c, this, args),
-        ProtocolCommandMember::Altsvc => {
-            control::altsvc(c, this, args.at(0), args.at(1)).map(|()| args.undefined)
-        }
-        ProtocolCommandMember::Origin => {
-            control::origin(c, this, args.values).map(|()| args.undefined)
-        }
+        ProtocolCommandMember::Altsvc => control::altsvc(c, this, args.at(0), args.at(1)).map(|()| args.undefined),
+        ProtocolCommandMember::Origin => control::origin(c, this, args.values).map(|()| args.undefined),
         ProtocolCommandMember::Request => requests::request(c, this, args.at(0), args.at(1)),
     }
 }
@@ -135,9 +129,7 @@ fn socket_callbacks(
     member: SocketCallbackMember,
 ) -> Outcome {
     match member {
-        SocketCallbackMember::SocketError => {
-            socket::socket_error(c, this, args.at(0)).map(|()| args.undefined)
-        }
+        SocketCallbackMember::SocketError => socket::socket_error(c, this, args.at(0)).map(|()| args.undefined),
         SocketCallbackMember::SocketClose => socket::socket_close(c, this).map(|()| args.undefined),
         SocketCallbackMember::SocketData => {
             let [session] = captured(c)?;
@@ -161,11 +153,7 @@ fn socket_callbacks(
 }
 
 /// The deferred callbacks of submissions, requests and pings.
-fn stream_callbacks(
-    c: &mut Context<'_>,
-    args: Arguments<'_>,
-    member: StreamCallbackMember,
-) -> Outcome {
+fn stream_callbacks(c: &mut Context<'_>, args: Arguments<'_>, member: StreamCallbackMember) -> Outcome {
     match member {
         StreamCallbackMember::SubmitSettings => {
             let [session, settings, callback] = captured(c)?;
@@ -195,11 +183,7 @@ fn stream_callbacks(
 }
 
 /// The session's own scheduled callbacks: its close, its deliveries, its timer and its aborts.
-fn session_callbacks(
-    c: &mut Context<'_>,
-    args: Arguments<'_>,
-    member: SessionCallbackMember,
-) -> Outcome {
+fn session_callbacks(c: &mut Context<'_>, args: Arguments<'_>, member: SessionCallbackMember) -> Outcome {
     match member {
         SessionCallbackMember::EmitClose => {
             let [session, error] = captured(c)?;

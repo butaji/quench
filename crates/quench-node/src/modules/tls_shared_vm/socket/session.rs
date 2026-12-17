@@ -206,8 +206,7 @@ fn encode_alpn_protocols(
             value,
             "options.ALPNProtocols",
             "Array or ArrayBufferView",
-        )
-    })?;
+        )})?;
     let length = get(context, value, "length")?;
     let length = context
         .rooted_value(length)

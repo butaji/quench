@@ -326,9 +326,7 @@ impl Parser {
         if self.unread().len() < CRLF.len() {
             return Ok(None);
         }
-        ensure(self.unread().starts_with(CRLF), || {
-            self.fail(failure::CHUNK_DATA_END, 0)
-        })?;
+        ensure(self.unread().starts_with(CRLF), || self.fail(failure::CHUNK_DATA_END, 0))?;
         self.consume(CRLF.len());
         self.state = State::ChunkSize;
         self.next()

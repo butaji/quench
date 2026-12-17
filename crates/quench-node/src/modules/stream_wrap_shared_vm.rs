@@ -83,12 +83,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// `_read`, `_write`, `_final` and `_destroy` on the socket, `this`, over the wrapped stream.
-fn prototype_method(
-    c: &mut Context<'_>,
-    method: MethodMember,
-    this: RootId,
-    args: &[RootId],
-) -> Outcome {
+fn prototype_method(c: &mut Context<'_>, method: MethodMember, this: RootId, args: &[RootId]) -> Outcome {
     match method {
         MethodMember::Read => {
             let stream = get(c, this, "stream")?;

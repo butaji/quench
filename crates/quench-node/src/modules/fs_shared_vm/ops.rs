@@ -53,7 +53,6 @@ mod attributes;
 mod descriptors;
 #[path = "ops/directory.rs"]
 mod directory;
-mod family;
 #[path = "ops/file.rs"]
 mod file;
 #[path = "ops/inspect.rs"]
@@ -72,10 +71,11 @@ mod transfer;
 mod vectored;
 #[path = "ops/writing.rs"]
 mod writing;
+mod family;
 
+use family::{DescriptorOp, Family, MetadataOp, PathOp, PermissionOp, TransferOp, TreeOp};
 pub(crate) use descriptors::close_descriptor;
 pub(crate) use directory::{join_shown, list_directory, make_directories};
-use family::{DescriptorOp, Family, MetadataOp, PathOp, PermissionOp, TransferOp, TreeOp};
 pub(crate) use file::{abortable, file_argument, read_opened, read_value, write_whole};
 pub(crate) use inspect::metadata;
 pub(crate) use links::copy_file_contents;
@@ -280,12 +280,7 @@ impl Op {
 
     /// Permissions and existence: `access`, `chmod` and `chown` in their path, descriptor and
     /// callback forms.
-    fn permission_call(
-        c: &mut Context<'_>,
-        op: PermissionOp,
-        args: &[RootId],
-        flavor: Flavor,
-    ) -> Call {
+    fn permission_call(c: &mut Context<'_>, op: PermissionOp, args: &[RootId], flavor: Flavor) -> Call {
         match op {
             PermissionOp::Access => attributes::access(c, args),
             PermissionOp::Exists => super::stats::exists(c, args, flavor),

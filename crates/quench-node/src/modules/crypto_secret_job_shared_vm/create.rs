@@ -6,8 +6,13 @@ pub(crate) fn create(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let [mode_arg, bits_arg, algorithm_arg, usages_arg, extractable_arg]: [RootId; 5] =
-        first_args(c, args);
+    let [
+        mode_arg,
+        bits_arg,
+        algorithm_arg,
+        usages_arg,
+        extractable_arg,
+    ]: [RootId; 5] = first_args(c, args);
     job_mode(c, mode_arg)?;
     uint(c, bits_arg)?;
     let fields = [

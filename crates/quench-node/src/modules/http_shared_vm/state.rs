@@ -25,3 +25,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     parsers,
     intrinsics,
 } quiescent(parsers.is_empty(), "an HTTP connection") snapped(intrinsics) cleared(parsers));
+

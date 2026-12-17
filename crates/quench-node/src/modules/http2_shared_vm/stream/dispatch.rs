@@ -33,12 +33,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// The constructors: the `Http2Stream` base and its server and client subclasses.
-fn construct_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    at: Args<'_>,
-    member: ConstructMember,
-) -> Outcome {
+fn construct_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: ConstructMember) -> Outcome {
     match member {
         ConstructMember::Construct => {
             let [session, options] = at.take();
@@ -123,12 +118,7 @@ fn io_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: IoMember) 
 }
 
 /// Closing, destroying and the timeout.
-fn lifecycle_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    at: Args<'_>,
-    member: LifecycleMember,
-) -> Outcome {
+fn lifecycle_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: LifecycleMember) -> Outcome {
     match member {
         LifecycleMember::Close => {
             let [code, callback] = at.take();
@@ -158,12 +148,7 @@ fn lifecycle_member(
 }
 
 /// The server's push and responses.
-fn respond_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    at: Args<'_>,
-    member: RespondMember,
-) -> Outcome {
+fn respond_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: RespondMember) -> Outcome {
     match member {
         RespondMember::PushStream => {
             let [given, options, callback] = at.take();
@@ -189,12 +174,7 @@ fn respond_member(
 }
 
 /// The continuations a write, a `_final` or a trailer step defers until the stream is ready.
-fn deferred_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    at: Args<'_>,
-    member: DeferredMember,
-) -> Outcome {
+fn deferred_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: DeferredMember) -> Outcome {
     match member {
         DeferredMember::WriteWhenReady => {
             let [stream, chunks, callback] = captured(c)?;
@@ -206,9 +186,7 @@ fn deferred_member(
             let [stream, callback] = captured(c)?;
             finalize(c, stream, callback).map(|()| at.undefined)
         }
-        DeferredMember::MaybeDestroy => {
-            maybe_destroy(c, this, ErrorCode::NoError as u32).map(|()| at.undefined)
-        }
+        DeferredMember::MaybeDestroy => maybe_destroy(c, this, ErrorCode::NoError as u32).map(|()| at.undefined),
         DeferredMember::FinishSendTrailers => {
             let [stream, headers] = captured(c)?;
             finish_send_trailers(c, stream, headers).map(|()| at.undefined)
@@ -227,12 +205,7 @@ fn deferred_member(
 }
 
 /// The listeners and callbacks the stream's host calls back into, and `util.inspect`.
-fn callback_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    at: Args<'_>,
-    member: CallbackMember,
-) -> Outcome {
+fn callback_member(c: &mut Context<'_>, this: RootId, at: Args<'_>, member: CallbackMember) -> Outcome {
     match member {
         CallbackMember::HeadersContinue => {
             let [received] = at.take();

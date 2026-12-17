@@ -157,7 +157,11 @@ pub(crate) fn destroy_input(
 ) -> Result<RootId, RootedError> {
     let id = number_arg(context, args, 0)
         .ok_or_else(|| RootedError::host("child stdin destroy id missing"))? as u64;
-    if let Some(process) = node_state(context).borrow_mut().child_processes.get_mut(id) {
+    if let Some(process) = node_state(context)
+        .borrow_mut()
+        .child_processes
+        .get_mut(id)
+    {
         process.stdin.close();
     }
     let error = args.get(1).copied().unwrap_or_else(|| context.null());

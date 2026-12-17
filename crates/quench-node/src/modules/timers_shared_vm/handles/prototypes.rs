@@ -5,9 +5,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::plain_method_keyed;
 use quench_runtime::HostFunctionId;
 
-pub(super) fn build_timer_handle_api(
-    context: &mut NativeContext<'_>,
-) -> Result<TimerHandleApi, RootedError> {
+pub(super) fn build_timer_handle_api(context: &mut NativeContext<'_>) -> Result<TimerHandleApi, RootedError> {
     let async_id_key = context.symbol_rooted(Some("asyncId"));
     let primitive_key = context.symbol_rooted(Some("kHasPrimitive"));
     // This is Node's primitive alias registry, not an activity projection.

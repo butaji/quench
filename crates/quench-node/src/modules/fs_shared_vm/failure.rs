@@ -1,9 +1,9 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
-use crate::modules::js::{put, Context};
+use crate::modules::js::{Context, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -203,13 +203,7 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
 
 /// `new AbortError(undefined, { cause: signal.reason })`, thrown.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
-    match abort_error(
-        c,
-        ABORTED,
-        AbortLayout::CodeName,
-        Some(Cause::Reason(signal)),
-        None,
-    ) {
+    match abort_error(c, ABORTED, AbortLayout::CodeName, Some(Cause::Reason(signal)), None) {
         Ok(error) => c.throw(error),
         Err(failure) => failure,
     }

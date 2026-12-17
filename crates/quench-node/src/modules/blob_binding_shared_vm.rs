@@ -4,18 +4,20 @@
 //! A handle holds its parts (buffers and the ranges they cover) under a private symbol,
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member, MethodData};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, Key, Member, MethodData, install_members,
+};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 mod object_url;
 
-use object_url::define_object_url_store;
 pub(crate) use object_url::{
     get_data_object, lookup, object_url, object_url_id, revoke_object_url, store, store_data_object,
 };
+use object_url::define_object_url_store;
 
 /// `bob::Status` values a reader reports to its pull callback.
 /// The `[handle, length, type]` arguments of `storeDataObject`.
@@ -86,13 +88,7 @@ fn native_prototype(
     data: RootId,
 ) -> Result<RootId, RootedError> {
     let prototype = c.object_rooted()?;
-    install_members(
-        c,
-        prototype,
-        &method_members(methods),
-        Attrs::HIDDEN,
-        &[data],
-    )?;
+    install_members(c, prototype, &method_members(methods), Attrs::HIDDEN, &[data])?;
     Ok(prototype)
 }
 
@@ -108,13 +104,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 .builtin_cache
                 .insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
-            install_members(
-                c,
-                binding,
-                &method_members(NATIVES),
-                Attrs::ENUMERABLE,
-                &[data],
-            )?;
+            install_members(c, binding, &method_members(NATIVES), Attrs::ENUMERABLE, &[data])?;
             Ok(binding)
         })
     })
@@ -125,12 +115,7 @@ fn define_binding_data(c: &mut Context<'_>, data: RootId) -> Result<(), RootedEr
     define_handle_prototypes(c, data)?;
     define_object_url_store(c, data)?;
     let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
-    define_data(
-        c,
-        data,
-        &[(Key::Name(data::BYTES), bytes)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, data, &[(Key::Name(data::BYTES), bytes)], Attrs::ENUMERABLE)
 }
 
 /// The handle and reader prototypes, whose methods are the blob natives.
@@ -143,12 +128,7 @@ fn define_handle_prototypes(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         ],
         data,
     )?;
-    define_data(
-        c,
-        data,
-        &[(Key::Name(data::HANDLE_PROTOTYPE), handle)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, data, &[(Key::Name(data::HANDLE_PROTOTYPE), handle)], Attrs::ENUMERABLE)?;
     let reader = native_prototype(
         c,
         &[
@@ -157,12 +137,7 @@ fn define_handle_prototypes(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         ],
         data,
     )?;
-    define_data(
-        c,
-        data,
-        &[(Key::Name(data::READER_PROTOTYPE), reader)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, data, &[(Key::Name(data::READER_PROTOTYPE), reader)], Attrs::ENUMERABLE)
 }
 
 /// The binding's private data, building the binding on first use.
@@ -379,12 +354,7 @@ pub(crate) fn pull(
         return Ok(status);
     };
     let following = c.number((next + 1) as f64);
-    define_data(
-        c,
-        state,
-        &[(Key::Name(state::NEXT), following)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(state::NEXT), following)], Attrs::ENUMERABLE)?;
     let bytes = part_bytes(c, part);
     let view = c.uint8_array_rooted(&bytes)?;
     let buffer = get(c, view, "buffer")?;

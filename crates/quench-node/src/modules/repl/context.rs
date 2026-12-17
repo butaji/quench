@@ -1,13 +1,13 @@
 //! The REPL's context: `createContext()` (the global object, or a vm context holding the
 //! globals, a console, `require` and the built-in modules), the lazily required built-ins,
 //! and the `_` and `_error` accessors.
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const UNDERSCORE_DISABLED: &str = "Expression assignment to _ now disabled.\n";
 const UNDERSCORE_ERROR_DISABLED: &str = "Expression assignment to _error now disabled.\n";
@@ -53,19 +53,9 @@ fn new_vm_context(
     let console_class = get(c, console, "Console")?;
     let output = get(c, this, "output")?;
     let console = c.construct_rooted(console_class, console_class, &[output])?;
-    define_data(
-        c,
-        context,
-        &[(Key::Name("console"), console)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, context, &[(Key::Name("console"), console)], Attrs::HIDDEN)?;
     let require = repl_require(c)?;
-    define_data(
-        c,
-        context,
-        &[(Key::Name("require"), require)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, context, &[(Key::Name("require"), require)], Attrs::HIDDEN)?;
     Ok(context)
 }
 
@@ -142,8 +132,18 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
             continue;
         }
         let data = c.array_rooted(&[context, key])?;
-        let getter = function(c, operation!("replBuiltinGet"), "get", data)?;
-        let setter = function(c, operation!("replBuiltinSet"), "set", data)?;
+        let getter = function(
+            c,
+            operation!("replBuiltinGet"),
+            "get",
+            data,
+        )?;
+        let setter = function(
+            c,
+            operation!("replBuiltinSet"),
+            "set",
+            data,
+        )?;
         install_members(
             c,
             context,

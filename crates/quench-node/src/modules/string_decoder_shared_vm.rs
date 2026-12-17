@@ -1,13 +1,13 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
-use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, LENGTH_ONE,
-};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{memo, Context};
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
+use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, LENGTH_ONE, Member, Method, MethodData, install_members,
+};
+use crate::modules::js::{Context, memo};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 crate::modules::js::memo_binding!(Context, "\0binding:string_decoder", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -18,12 +18,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .map(|name| c.string_rooted(name))
         .collect::<Vec<_>>();
     let encodings = c.array_rooted(&encodings)?;
-    define_data(
-        c,
-        binding,
-        &[(Key::Name("encodings"), encodings)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, binding, &[(Key::Name("encodings"), encodings)], Attrs::ENUMERABLE)?;
     install_members(c, binding, &DECODER_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
     Ok(binding)
 }
@@ -142,9 +137,7 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, STATE_SYMBOL_KEY, |c| {
-        Ok(c.symbol_rooted(Some("kNativeDecoder")))
-    })
+    memo(c, STATE_SYMBOL_KEY, |c| Ok(c.symbol_rooted(Some("kNativeDecoder"))))
 }
 
 /// The `length` of `decoder.text(buf, offset)`: its two parameters.
@@ -200,18 +193,16 @@ const fn field_getter(name: &'static str, index: f64) -> Member {
 
 /// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(operation!("stringDecoderConstruct"), "StringDecoder")?;
+    let class = c.host_constructor_named(
+        operation!("stringDecoderConstruct"),
+        "StringDecoder",
+    )?;
     install_members(c, class, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
     let prototype = c.get_named_property_rooted(class, "prototype")?;
     install_members(c, prototype, &DECODER_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &FIELD_GETTERS, Attrs::ENUMERABLE, &[])?;
     let module = c.object_rooted()?;
-    define_data(
-        c,
-        module,
-        &[(Key::Name("StringDecoder"), class)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, module, &[(Key::Name("StringDecoder"), class)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -290,12 +281,7 @@ pub(crate) fn construct(
         return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
-    define_data(
-        c,
-        this,
-        &[(Key::Name("encoding"), name_root)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, this, &[(Key::Name("encoding"), name_root)], Attrs::ENUMERABLE)?;
     let mut bytes = [0; Layout::SIZE];
     bytes[Layout::ENCODING] = ENCODINGS
         .iter()
@@ -336,17 +322,12 @@ pub(crate) fn write(
     if c.value_type_rooted(input) == Some(quench_runtime::ValueType::String) {
         return Ok(input);
     }
-    ensure_built(
-        c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?,
-        || {
-            super::util_shared_vm::argument_type_error_with_expected(
-                c,
-                input,
-                "buf",
-                "an instance of Buffer, TypedArray, or DataView",
-            )
-        },
-    )?;
+    ensure_built(c.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?, || super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            input,
+            "buf",
+            "an instance of Buffer, TypedArray, or DataView",
+        ))?;
     let state = native_state(c, this)?;
     let undefined = c.undefined();
     decode(c, undefined, &[state, input])

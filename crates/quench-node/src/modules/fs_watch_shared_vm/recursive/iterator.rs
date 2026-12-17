@@ -1,21 +1,16 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
-use super::{closed, method, operation};
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use super::{closed, method, operation};
 use crate::modules::js::{get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     let yes = context.boolean(true);
-    define_data(
-        context,
-        result,
-        &[(Key::Name("done"), yes)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, result, &[(Key::Name("done"), yes)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 pub(crate) fn iterate(
@@ -47,8 +42,10 @@ pub(crate) fn next(
         Attrs::ENUMERABLE,
         &[owner, state],
     )?;
-    let executor =
-        context.host_function_with_data(operation!("fsRecursiveIteratorExecutor"), data)?;
+    let executor = context.host_function_with_data(
+        operation!("fsRecursiveIteratorExecutor"),
+        data,
+    )?;
     let global = context.global_root()?;
     let promise = get(context, global, "Promise")?;
     context.construct_rooted(promise, promise, &[executor])
@@ -89,8 +86,10 @@ pub(crate) fn executor(
             return Ok(aborted);
         }
     }
-    let callback =
-        context.host_function_with_data(operation!("fsRecursiveIteratorChange"), data)?;
+    let callback = context.host_function_with_data(
+        operation!("fsRecursiveIteratorChange"),
+        data,
+    )?;
     let once = get(context, owner, "once")?;
     let change = context.string_rooted("change");
     context.call_rooted(once, owner, &[change, callback])?;
@@ -102,19 +101,12 @@ fn watch_abort(
     data: RootId,
     signal: RootId,
 ) -> Result<Option<RootId>, RootedError> {
-    define_data(
-        context,
+    define_data(context, data, &[(Key::Name("signal"), signal)], Attrs::ENUMERABLE)?;
+    let abort = context.host_function_with_data(
+        operation!("fsRecursiveIteratorAbort"),
         data,
-        &[(Key::Name("signal"), signal)],
-        Attrs::ENUMERABLE,
     )?;
-    let abort = context.host_function_with_data(operation!("fsRecursiveIteratorAbort"), data)?;
-    define_data(
-        context,
-        data,
-        &[(Key::Name("abort"), abort)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, data, &[(Key::Name("abort"), abort)], Attrs::ENUMERABLE)?;
     let aborted = get(context, signal, "aborted")?;
     if context.truthy_rooted(aborted)? {
         let undefined = context.undefined();
@@ -159,12 +151,7 @@ pub(crate) fn change(
         &[kind, filename],
     )?;
     let result = context.null_object_rooted()?;
-    define_data(
-        context,
-        result,
-        &[(Key::Name("value"), value)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, result, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
     let resolve = get(context, data, "resolve")?;
     let undefined = context.undefined();
     context.call_rooted(resolve, undefined, &[result])
@@ -179,13 +166,7 @@ pub(crate) fn abort(
     method(context, owner, "close")?;
     let signal = get(context, data, "signal")?;
     let prototype = super::super::promise::abort_prototype(context)?;
-    let error = abort_error(
-        context,
-        ABORTED,
-        AbortLayout::CauseFirst,
-        Some(Cause::Reason(signal)),
-        Some(prototype),
-    )?;
+    let error = abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?;
     let reject = get(context, data, "reject")?;
     let undefined = context.undefined();
     context.call_rooted(reject, undefined, &[error])

@@ -169,17 +169,14 @@ pub(crate) fn kill(
     let process = context.get_property_rooted(data, key)?;
     // The signal table is built per call: `kill` is rare, and building it at startup cost
     // every run a null-prototype object of every signal name.
-    let signals = super::super::os_shared_vm::signal_constants(
-        context,
-        super::super::process_signals_state::SIGNALS,
-    )?;
+    let signals =
+        super::super::os_shared_vm::signal_constants(context, super::super::process_signals_state::SIGNALS)?;
     let undefined = context.undefined();
     let pid = args.first().copied().unwrap_or(undefined);
     let zero = context.number(0.0);
     let integer = context.bitwise_or_rooted(pid, zero)?;
     ensure_built(context.equal_rooted(pid, integer)?, || {
-        super::super::util_shared_vm::argument_type_error(context, pid, "pid", "number")
-    })?;
+        super::super::util_shared_vm::argument_type_error(context, pid, "pid", "number")})?;
     let signal = args.get(1).copied().unwrap_or(undefined);
     let signal = resolve_kill_signal(context, signals, signal, zero)?;
     let key = context.string_rooted("_kill");
@@ -220,8 +217,7 @@ fn resolve_kill_signal(
     };
     let number = context.get_property_rooted(signals, signal)?;
     ensure_built(context.truthy_rooted(number)?, || {
-        unknown_signal_error(context, signal)
-    })?;
+        unknown_signal_error(context, signal)})?;
     Ok(KillSignal::Name(signal))
 }
 

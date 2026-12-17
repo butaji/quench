@@ -15,8 +15,7 @@ pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(
     if let Some(other) = private_slot::read(c, init, Slot::Headers)? {
         return fill_from_headers(c, state, other);
     }
-    ensure(
-        !(!c.is_object_rooted(init)? && !c.is_callable_rooted(init)?),
+    ensure(!(!c.is_object_rooted(init)? && !c.is_callable_rooted(init)?),
         || type_error(c, NOT_CONVERTIBLE),
     )?;
     let global = c.global_root()?;

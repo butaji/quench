@@ -1,8 +1,8 @@
 //! `pumpToNode`'s lifecycle: the pump's record and the wait for drain, the resume and settle
 //! callbacks, and the single finish that concludes the pump. The loop itself is in `iterate`.
 
-use crate::host::shared_vm::operation;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::iterate::next;
 use crate::modules::js::{
@@ -34,7 +34,11 @@ pub(super) fn pump(
     }
     let need_drain = get(c, writable, "writableNeedDrain")?;
     if c.truthy_rooted(need_drain)? {
-        return wait(c, pump, operation!("streamPumpNext"));
+        return wait(
+            c,
+            pump,
+            operation!("streamPumpNext"),
+        );
     }
     next(c, pump)
 }
@@ -48,7 +52,12 @@ fn pump_record(c: &mut Context<'_>, writable: RootId, finish: RootId, end: bool)
     put_bool(c, pump, "end", end)?;
     let undefined = c.undefined();
     put(c, pump, "error", undefined)?;
-    let resume = closure(c, operation!("streamPumpResume"), "resume", &[pump])?;
+    let resume = closure(
+        c,
+        operation!("streamPumpResume"),
+        "resume",
+        &[pump],
+    )?;
     put(c, pump, "resume", resume)?;
     on(c, writable, "drain", resume)?;
     let cleanup = eos::eos_with(c, writable, Some(false), None, resume)?;
@@ -90,7 +99,12 @@ pub(super) fn wait(
         put(c, pump, "waiting", promise)?;
     }
     let fulfilled = closure(c, operation, "", &[pump])?;
-    let rejected = closure(c, operation!("streamPumpBodyFailed"), "", &[pump])?;
+    let rejected = closure(
+        c,
+        operation!("streamPumpBodyFailed"),
+        "",
+        &[pump],
+    )?;
     await_then(c, promise, fulfilled, rejected)
 }
 

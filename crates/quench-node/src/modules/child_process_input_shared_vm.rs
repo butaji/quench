@@ -1,7 +1,7 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
-use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
-use crate::modules::node_errors_shared_vm::{ensure, plain_text_coded, ErrorClass};
+use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded, ensure};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
 #[cfg(unix)]

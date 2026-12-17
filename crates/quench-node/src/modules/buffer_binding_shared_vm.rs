@@ -3,10 +3,8 @@
 use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
-use crate::modules::js::{arg, is_undefined, Context, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{
-    ensure, throw_out_of_range, throw_plain_coded, ErrorClass,
-};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg, is_undefined};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded, ensure};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -27,7 +25,7 @@ pub(crate) use byte_ops::{
 };
 use byte_ops::{check_compare_starts, compare_bytes, copy_bytes, fill_pattern};
 pub(crate) use natives::binding;
-use search::{index_of, index_of_offset, search_width, Needle};
+use search::{Needle, index_of, index_of_offset, search_width};
 pub(crate) use text::writable_prefix;
 pub(crate) use text::{
     ascii_slice, ascii_write, base64_slice, base64_write, base64url_slice, base64url_write,
@@ -88,17 +86,12 @@ const INDEX_OF_NUMBER_END_ARG: usize = 4;
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
-    ensure(
-        c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?,
-        || {
-            throw_plain_coded(
-                c,
-                ErrorClass::TypeError,
-                crate::modules::codes::INVALID_ARG_TYPE,
-                "argument must be a buffer",
-            )
-        },
-    )?;
+    ensure(c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)?, || throw_plain_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "argument must be a buffer",
+        ))?;
     Ok(byte_length(c, value))
 }
 

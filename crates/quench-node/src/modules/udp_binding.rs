@@ -1,21 +1,21 @@
 //! UDPWrap native objects own genuine sockets and actual async identities.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{
-    functions, get, node_state, Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, functions, get, node_state,
 };
-use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
+use quench_runtime::dense_map::FlatMap;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
     net::SocketAddr,
     rc::Rc,
 };
+use crate::host::shared_vm::operation;
 #[path = "udp_binding/completion.rs"]
 mod completion;
 #[path = "udp_binding/lifecycle.rs"]
@@ -32,7 +32,6 @@ mod socket_ops;
 mod teardown;
 #[path = "udp_binding/wrap.rs"]
 mod wrap;
-use crate::modules::handle_state::{errno_status, status};
 pub(crate) use completion::{poll, queue_close};
 pub(crate) use lifecycle::{close, deliver_send};
 pub(crate) use options::{
@@ -49,6 +48,7 @@ pub(crate) use socket_ops::{
 };
 pub(crate) use teardown::cleanup;
 use wrap::{address, id, uint32_value};
+use crate::modules::handle_state::{errno_status, status};
 pub(crate) use wrap::{construct, identity, send_wrap};
 #[derive(Default)]
 pub(crate) struct State {
@@ -94,8 +94,13 @@ impl State {
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:udp_wrap", |c| {
         let b = c.object_rooted()?;
-        let constructor = c.host_constructor_named(operation!("udpConstruct"), "UDP")?;
-        crate::modules::js::memo(c, "\0native:UDPConstructor", |_| Ok(constructor))?;
+        let constructor =
+            c.host_constructor_named(operation!("udpConstruct"), "UDP")?;
+        crate::modules::js::memo(
+            c,
+            "\0native:UDPConstructor",
+            |_| Ok(constructor),
+        )?;
         let prototype = get(c, constructor, "prototype")?;
         let handle = super::tcp_binding::handle_prototype(c)?;
         c.set_prototype_rooted(prototype, handle)?;
@@ -349,23 +354,13 @@ fn report_buffer_size_error(
     ));
     define_data(c, ctx, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
     let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
-    define_data(
-        c,
-        ctx,
-        &[(Key::Name("message"), message)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, ctx, &[(Key::Name("message"), message)], Attrs::ENUMERABLE)?;
     let syscall = c.string_rooted(if recv {
         "uv_recv_buffer_size"
     } else {
         "uv_send_buffer_size"
     });
-    define_data(
-        c,
-        ctx,
-        &[(Key::Name("syscall"), syscall)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, ctx, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

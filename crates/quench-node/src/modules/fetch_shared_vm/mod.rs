@@ -9,14 +9,14 @@ pub(crate) mod headers;
 pub(crate) mod request;
 pub(crate) mod response;
 
-use crate::host::shared_vm::operation;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::Members;
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The `builtin_cache` key of the realm's fetch classes.
 const CLASSES: &str = "\0fetch:classes";
@@ -142,12 +142,7 @@ pub(crate) fn class<M: Members>(
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    define_data(
-        c,
-        constructor,
-        &[(Key::Name("prototype"), prototype)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     tag(c, prototype, name)?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;

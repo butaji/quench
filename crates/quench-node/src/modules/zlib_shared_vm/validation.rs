@@ -1,8 +1,8 @@
 //! Errors thrown by the zlib module and the argument validators that raise them.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::js::{get, is_undefined, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 use super::tables::INTERNAL_ASSERTION_NOTE;
@@ -29,6 +29,7 @@ pub(super) fn plain_error(c: &mut Context<'_>, message: &str, code: Code) -> Out
     crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?;
     Ok(error)
 }
+
 
 pub(super) use crate::modules::util_shared_vm::invalid_type;
 
@@ -63,13 +64,7 @@ pub(super) fn finite_number(
     } else if number.is_nan() {
         Ok(None)
     } else {
-        Err(out_of_range(
-            c,
-            name,
-            "a finite number",
-            value,
-            Decoration::Shown,
-        ))
+        Err(out_of_range(c, name, "a finite number", value, Decoration::Shown))
     }
 }
 
@@ -87,9 +82,7 @@ pub(super) fn in_range_or(
             c,
             name,
             &format!(">= {lower} and <= {upper}"),
-            value,
-            Decoration::Shown,
-        )),
+            value, Decoration::Shown)),
         Some(number) => Ok(number),
     }
 }

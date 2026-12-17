@@ -6,9 +6,9 @@ use crate::modules::codes::{
     STREAM_PREMATURE_CLOSE, STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT,
     STREAM_WRITE_AFTER_END, UNKNOWN_ENCODING,
 };
-use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{build_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use quench_runtime::{RootId, RootedError};
 use ErrorClass::{Error, TypeError};
 

@@ -2,7 +2,7 @@
 
 use super::typescript_files::TypeScriptFile;
 use crate::host::EntryGoal;
-use crate::modules::js::{get, node_host, node_state, Context};
+use crate::modules::js::{Context, get, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 pub(crate) const BOOTSTRAP_REQUIRE: &str = "\0quench:require";
 
 // Node's public CommonJS wrapper; this is guest compilation input, not an API shim.
-pub const WRAPPER_PREFIX: &str = "(function (exports, require, module, __filename, __dirname) { ";
+pub const WRAPPER_PREFIX: &str =
+    "(function (exports, require, module, __filename, __dirname) { ";
 pub const WRAPPER_SUFFIX: &str = "\n});";
 
 mod builtin_modules;
@@ -48,24 +49,24 @@ use source_kind::*;
 
 pub(crate) use builtin_modules::{
     buffer_module, cares_binding, child_process_module, console_module, crypto_module, dns_module,
-    events_module, fs_module, http2_binding, http2_module, http_module, https_module,
+    events_module, fs_module, http_module, http2_binding, http2_module, https_module,
     module_module, net_module, path_module, perf_hooks_module, readline_module, stream_module,
     timers_promises_module, tls_module, url_module, util_module, vm_module, zlib_module,
     zlib_module_named,
 };
-pub(crate) use builtin_operations::named_operation;
+pub(super) use builtins::refresh_module_paths;
 pub use builtin_operations::{binding_operations, builtin_operation_of, operation_name};
 pub use builtins::is_builtin_specifier;
-pub(super) use builtins::refresh_module_paths;
+pub(crate) use builtin_operations::named_operation;
 pub(crate) use builtins::{builtin, builtin_require, keyed_builtin};
 pub use execute::native_commonjs_source;
 pub(crate) use execute::{compile_public, execute_user_module};
 pub(super) use globals::initialize_process_release;
-pub(crate) use globals::{
-    builtin_export_values, initialize_console_global, lazy_global_get, lazy_global_set,
-    navigator_get, BUILTIN_EXPORT_VALUES, RELEASE_MEMBERS,
-};
 pub use globals::{FETCH_API_GLOBALS, WEB_API_GLOBALS, WEB_STREAM_GLOBALS};
+pub(crate) use globals::{
+    BUILTIN_EXPORT_VALUES, RELEASE_MEMBERS, builtin_export_values, initialize_console_global,
+    lazy_global_get, lazy_global_set, navigator_get,
+};
 pub(crate) use microtask::{queue_microtask, queue_microtask_job, queue_microtask_run};
 pub(crate) use module_record::{
     attach_module_cache, create_require, register_module_parent_accessors,
@@ -73,12 +74,12 @@ pub(crate) use module_record::{
 pub(crate) use reload::{hmr_loaded, hmr_replace};
 pub(crate) use require_call::require_for_module;
 pub(super) use require_call::{module_run_main, require};
+pub use resolver::{resolve_kept, with_commonjs_resolver};
 pub(crate) use resolver::{entry_path, resolve_from_parent, with_import_resolver};
 pub(super) use resolver::{exact_file_path, resolve, resolve_paths};
-pub use resolver::{resolve_kept, with_commonjs_resolver};
 pub(super) use source_kind::failed_wrapper_goal_parsed;
-pub(crate) use source_kind::package_scope_files;
 pub use source_kind::{script_body, source_kind, source_kind_of_real_bytes, source_text};
+pub(crate) use source_kind::package_scope_files;
 pub(crate) use startup::install_inline_entry;
 pub(super) use startup::{finish_initialize, initialize};
 

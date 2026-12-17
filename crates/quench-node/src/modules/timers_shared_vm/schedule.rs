@@ -1,10 +1,10 @@
 //! Timeout scheduling: delay normalization, duration warnings and `setTimeout`/`setInterval`.
 
-use super::*;
 use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::ensure;
+use super::*;
 use quench_runtime::NativeArithmetic;
 use std::time::Duration;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn set_timeout(
     context: &mut NativeContext<'_>,
@@ -57,17 +57,9 @@ fn new_timeout_handle(
 ) -> Result<RootId, RootedError> {
     let handle = context.object_rooted()?;
     let live = context.boolean(false);
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_DESTROYED), live)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
-    ensure(
-        context.set_prototype_rooted(handle, api.timeout_prototype)?,
-        || RootedError::host("cannot install Timeout prototype"),
-    )?;
+    ensure(context.set_prototype_rooted(handle, api.timeout_prototype)?, || RootedError::host("cannot install Timeout prototype"))?;
     Ok(handle)
 }
 
@@ -94,23 +86,13 @@ fn install_timeout_callback(
     callback: RootId,
     args: &[RootId],
 ) -> Result<(), RootedError> {
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_CALLBACK), callback)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_CALLBACK), callback)], Attrs::ENUMERABLE)?;
     let callback_args = if args.len() > TIMER_CALLBACK_ARGS_START {
         context.array_rooted(&args[TIMER_CALLBACK_ARGS_START..])?
     } else {
         context.undefined()
     };
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_ARGS), callback_args)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, handle, &[(Key::Name(TIMER_ARGS), callback_args)], Attrs::ENUMERABLE)
 }
 
 /// The delay of a `Timeout` and the delay it repeats at, or `null` when it runs once.
@@ -120,23 +102,13 @@ fn install_timeout_schedule(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_DELAY), delay.number)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DELAY), delay.number)], Attrs::ENUMERABLE)?;
     let repeat = if repeating {
         delay.number
     } else {
         context.null()
     };
-    define_data(
-        context,
-        handle,
-        &[(Key::Name(TIMER_REPEAT), repeat)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, handle, &[(Key::Name(TIMER_REPEAT), repeat)], Attrs::ENUMERABLE)
 }
 
 /// Allocates the async identity of a `Timeout` and emits its `init` hook.
@@ -192,13 +164,7 @@ fn queue_timeout(
     // The public callback/argument slots are canonical; the scheduler retains
     // only an invocation view and the original handle.
     let callback = SharedCallback {
-        execution: Some(
-            crate::modules::shared_event_loop::CallbackExecution::operation(
-                None,
-                async_id,
-                context.retain(handle)?,
-            ),
-        ),
+        execution: Some(crate::modules::shared_event_loop::CallbackExecution::operation(None, async_id, context.retain(handle)?)),
         callback: context.retain(api.timer_callback)?,
         receiver: context.retain(handle)?,
         args: Vec::new(),

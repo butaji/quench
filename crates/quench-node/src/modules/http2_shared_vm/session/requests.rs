@@ -1,10 +1,10 @@
 //! Client requests: a request opens a stream that waits for its session to connect, then the
 //! stream's head is submitted; the requests a session holds before it connects run in turn.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::delivery::drive_object;
 use super::*;
-use crate::modules::node_errors_shared_vm::{abort_error, AbortLayout, Cause, ABORTED};
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 
 /// `clientSession.request(headers, options)`.
 pub(super) fn request(
@@ -204,13 +204,7 @@ fn validate_priority(c: &mut Context<'_>, options: RootId) -> Result<(), RootedE
     } else {
         let number = validate_number(c, parent, "options.parent")?;
         if number < 0.0 {
-            return Err(out_of_range(
-                c,
-                "options.parent",
-                ">= 0",
-                parent,
-                Decoration::Shown,
-            ));
+            return Err(out_of_range(c, "options.parent", ">= 0", parent, Decoration::Shown));
         }
     }
     for name in ["exclusive", "silent"] {
@@ -277,13 +271,7 @@ pub(super) fn abort_request(
     signal: RootId,
 ) -> Result<(), RootedError> {
     let reason = get(c, signal, "reason")?;
-    let error = abort_error(
-        c,
-        ABORTED,
-        AbortLayout::NameCode,
-        Some(Cause::Value(reason)),
-        None,
-    )?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::Value(reason)), None)?;
     call_method(c, stream, "destroy", &[error])?;
     Ok(())
 }

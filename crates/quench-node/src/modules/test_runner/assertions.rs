@@ -1,11 +1,11 @@
 //! `t.assert`: the assertion methods bound to a test's plan, each counting itself in the node.
 
 use super::{function, with_state, NodeId};
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The assertion methods `t.assert` binds to the test's plan.
 const PLANNED_ASSERTIONS: [&str; 18] = [
@@ -42,7 +42,12 @@ pub(super) fn assert(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedEr
             continue;
         }
         let data = c.array_rooted(&[method, node])?;
-        let wrapper = function(c, operation!("nodeTestAssert"), name, data)?;
+        let wrapper = function(
+            c,
+            operation!("nodeTestAssert"),
+            name,
+            data,
+        )?;
         define_value(c, object, name, wrapper, Attrs::ENUMERABLE)?;
     }
     let object = c.retain(object)?;

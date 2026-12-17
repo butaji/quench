@@ -3,14 +3,14 @@
 //! bytes, a string or parsed JSON. Each consumer is Node's `for await` loop as a state
 //! machine: one step per `next()` result, the iterator closed when a chunk fails.
 
-use crate::host::shared_vm::operation;
-use crate::modules::blob_shared_vm;
-use crate::modules::fetch_shared_vm::body::{self, Consume};
 use crate::modules::host_members::{captured, current, members};
-use crate::modules::js::resolved;
 use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::fetch_shared_vm::body::{self, Consume};
+use crate::modules::js::resolved;
+use crate::modules::blob_shared_vm;
 use crate::modules::webstreams_shared_vm::{deferred, literal, record, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 members!(
     Member,
@@ -45,8 +45,8 @@ mod field {
     pub(super) const TEXT: &str = "text";
     pub(super) const DECODER: &str = "decoder";
 }
-use crate::modules::node_errors_shared_vm::ensure;
 use field::*;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
@@ -371,3 +371,4 @@ fn sync_value(c: &mut Context<'_>, value: RootId) -> Outcome {
     }
     Ok(c.undefined())
 }
+

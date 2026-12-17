@@ -19,20 +19,10 @@ pub(super) fn watch_error(
     let exception = context.error_rooted(&format!("{code}: {message}, watch '{display}'"))?;
     if let Some(errno) = errno {
         let errno = context.number(errno);
-        define_data(
-            context,
-            exception,
-            &[(Key::Name("errno"), errno)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(context, exception, &[(Key::Name("errno"), errno)], Attrs::ENUMERABLE)?;
     }
     let syscall = context.string_rooted("watch");
-    define_data(
-        context,
-        exception,
-        &[(Key::Name("syscall"), syscall)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, exception, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
     let code = context.string_rooted(&code);
     install_watch_members(context, exception, code, filename)?;
     Ok(context.throw(exception))

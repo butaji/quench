@@ -1,11 +1,11 @@
 //! Pipe endpoints: the `Pipe` constructor, adopting and opening descriptors, binding a socket
 //! path, the read state and reference, and the descriptor and queue queries.
-use super::{id, Entry};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::handle_state::{errno_status, status, Liveness, RefState};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::handle_state::{Liveness, RefState, errno_status, status};
+use super::{id, Entry};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{node_state, type_error, Context};
+use crate::modules::js::{node_state, Context, type_error};
 use crate::modules::native_async_wrap::{Provider, Resource};
 use quench_runtime::{RootId, RootedError, Value};
 use std::{
@@ -24,19 +24,9 @@ pub(crate) fn construct(
     check_pipe_kind(c, args)?;
     let id = register_endpoint(c, receiver)?;
     let no = c.boolean(false);
-    define_data(
-        c,
-        receiver,
-        &[(Key::Name("reading"), no)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, receiver, &[(Key::Name("reading"), no)], Attrs::ENUMERABLE)?;
     let null = c.null();
-    define_data(
-        c,
-        receiver,
-        &[(Key::Name("pendingHandle"), null)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, receiver, &[(Key::Name("pendingHandle"), null)], Attrs::ENUMERABLE)?;
     crate::modules::async_hooks_shared_vm::emit_init(c, receiver, "PIPEWRAP", id)?;
     Ok(receiver)
 }

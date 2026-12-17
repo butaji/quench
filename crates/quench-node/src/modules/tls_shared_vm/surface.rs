@@ -2,12 +2,12 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::{accessors, constructor, current, function, members};
 use crate::modules::js::{
-    call_method, get, is_nullish, node_state, set, Context, Outcome, FOURTH_ARGUMENT,
-    THIRD_ARGUMENT,
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_nullish, node_state,
+    set,
 };
-use crate::modules::node_errors_shared_vm::illegal_invocation;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "surface/alpn.rs"]
@@ -137,12 +137,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// The context facades and the constructors that build a secure context or a server.
-fn context_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    surface: ContextMember,
-) -> Outcome {
+fn context_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: ContextMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match surface {
@@ -172,12 +167,7 @@ fn context_member(
 }
 
 /// The server's keylog, ticket, context registry and handshake-timeout members.
-fn server_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    surface: ServerMember,
-) -> Outcome {
+fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: ServerMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match surface {
@@ -193,12 +183,7 @@ fn server_member(
 }
 
 /// The module functions and the certificate projections they share with sockets.
-fn module_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    surface: ModuleMember,
-) -> Outcome {
+fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: ModuleMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match surface {
@@ -240,12 +225,7 @@ fn info_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Info
 }
 
 /// Construction and the connect and control operations of a TLSSocket.
-fn socket_member(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    surface: SocketMember,
-) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: SocketMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match surface {

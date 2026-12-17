@@ -1,10 +1,10 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
-use super::*;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::host_members::{define_data, define_value};
+use super::*;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::ensure;
 
 /// The installed `process`.
@@ -120,8 +120,14 @@ pub(super) fn install_clocks(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
-    let hrtime = context.host_function_named(operation!("processHrtime"), "hrtime")?;
-    let bigint = context.host_function_named(operation!("processHrtimeBigint"), "hrtimeBigInt")?;
+    let hrtime = context.host_function_named(
+        operation!("processHrtime"),
+        "hrtime",
+    )?;
+    let bigint = context.host_function_named(
+        operation!("processHrtimeBigint"),
+        "hrtimeBigInt",
+    )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;
     Ok(())
@@ -169,10 +175,16 @@ pub(super) fn define_global_process(
     // `globalThis.process` is an accessor over one slot, which assignment replaces.
     let slot = context.null_object_rooted()?;
     install(context, slot, GLOBAL_PROCESS_SLOT, process)?;
-    let getter =
-        context.host_function_named_with_data(operation!("processGlobalGet"), "get", slot)?;
-    let setter =
-        context.host_function_named_with_data(operation!("processGlobalSet"), "set", slot)?;
+    let getter = context.host_function_named_with_data(
+        operation!("processGlobalGet"),
+        "get",
+        slot,
+    )?;
+    let setter = context.host_function_named_with_data(
+        operation!("processGlobalSet"),
+        "set",
+        slot,
+    )?;
     let descriptor = context.object_rooted()?;
     let enumerable = context.boolean(false);
     let configurable = context.boolean(true);
@@ -182,10 +194,7 @@ pub(super) fn define_global_process(
         ("enumerable", enumerable),
         ("configurable", configurable),
     ] {
-        ensure(
-            context.set_named_property_rooted(descriptor, key, value)?,
-            || RootedError::host("cannot define global process descriptor"),
-        )?;
+        ensure(context.set_named_property_rooted(descriptor, key, value)?, || RootedError::host("cannot define global process descriptor"))?;
     }
     context.call_rooted(define, object, &[global, name, descriptor])?;
     Ok(())
@@ -222,9 +231,7 @@ pub(super) fn install_config(
     }
     install_frozen(context, config, "variables", variables)?;
     for object in [variables, config] {
-        ensure(context.prevent_extensions_rooted(object)?, || {
-            RootedError::host("cannot freeze process.config")
-        })?;
+        ensure(context.prevent_extensions_rooted(object)?, || RootedError::host("cannot freeze process.config"))?;
     }
     install(context, process, "config", config)
 }
@@ -239,12 +246,7 @@ fn install_frozen(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    define_data(
-        context,
-        object,
-        &[(Key::Rooted(key), value)],
-        Attrs::of(&[Attr::Enumerable]),
-    )
+    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))
     .map_err(|_| {
         RootedError::host(format!(
             "cannot install frozen process.config member {name}"

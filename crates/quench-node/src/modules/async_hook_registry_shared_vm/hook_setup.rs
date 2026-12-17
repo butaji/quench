@@ -1,7 +1,7 @@
 //! Validation and installation of the hook callbacks a `setHooks` call supplies.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn initialize_hook(
     context: &mut NativeContext<'_>,

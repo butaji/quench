@@ -8,9 +8,7 @@ pub(super) fn poll_connects(transport: &mut Transport) -> Vec<TransportEvent> {
         .endpoints
         .iter()
         .filter_map(|(id, endpoint)| match endpoint {
-            Endpoint::Connecting(connection) => {
-                connect_result(connection).map(|result| (id, result))
-            }
+            Endpoint::Connecting(connection) => connect_result(connection).map(|result| (id, result)),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -138,11 +136,9 @@ pub(super) fn poll_accepts(transport: &mut Transport) -> Vec<TransportEvent> {
         if stream.set_nonblocking(true).is_err() {
             continue;
         }
-        let Ok(socket) = transport.insert_endpoint(Endpoint::Socket(SharedSocket::new(
-            stream,
-            ReadDemand::Active,
-            true,
-        ))) else {
+        let Ok(socket) =
+            transport.insert_endpoint(Endpoint::Socket(SharedSocket::new(stream, ReadDemand::Active, true)))
+        else {
             continue;
         };
         events.push(TransportEvent::Accepted { listener, socket });
@@ -208,8 +204,7 @@ fn settle_native_connect(
     let (next, status) = match result {
         Ok(()) => {
             let referenced = connection.socket.referenced.has_ref();
-            let stream =
-                SocketStream::Plain(RawStream::Tcp(connection.socket.socket.into_stream()));
+            let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.socket.into_stream()));
             (
                 Endpoint::Socket(SharedSocket::new(stream, ReadDemand::Idle, referenced)),
                 0,

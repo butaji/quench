@@ -7,10 +7,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{call_method, get, Context, Outcome};
 
 use super::utils;
-use crate::modules::event_target_shared_vm::{
-    install_members, plain_method, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName,
-    Key as MemberKey, Member, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key as MemberKey, Member, MethodData};
 
 /// The names of the stream classes, in the order their captured constructors are passed.
 const CLASS_NAMES: [&str; 5] = ["Readable", "Writable", "Duplex", "Transform", "PassThrough"];
@@ -67,11 +64,7 @@ fn define_pipe_methods(c: &mut Context<'_>, stream: RootId) -> Result<(), Rooted
             marked_operation!("streamAddAbortSignal"),
             FunctionName::Exact("addAbortSignal"),
         ),
-        plain_method(
-            "finished",
-            marked_operation!("streamFinished"),
-            FunctionName::Exact("eos"),
-        ),
+        plain_method("finished", marked_operation!("streamFinished"), FunctionName::Exact("eos")),
     ];
     install_members(c, stream, &members, Attrs::ENUMERABLE, &[])
 }

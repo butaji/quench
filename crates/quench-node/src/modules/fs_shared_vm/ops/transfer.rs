@@ -1,7 +1,7 @@
 //! The positions and byte moves every read and write shares.
 
-use super::*;
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
+use super::*;
 
 /// A validated read or write position: the descriptor's own offset, or an absolute one.
 pub(super) fn position(
@@ -51,13 +51,7 @@ fn bigint_position(
     let maximum = i128::from(i64::MAX) - length as i128;
     if !(-1..=maximum).contains(&position) {
         let requirement = format!(">= -1 && <= {maximum}");
-        return Err(out_of_range(
-            c,
-            "position",
-            &requirement,
-            value,
-            Decoration::Shown,
-        ));
+        return Err(out_of_range(c, "position", &requirement, value, Decoration::Shown));
     }
     Ok((position >= 0).then_some(position as u64))
 }

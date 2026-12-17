@@ -4,10 +4,10 @@
 use super::callback_argument;
 use super::errors::{self, CryptoError};
 use crate::modules::crypto_error_shared_vm;
-use crate::modules::crypto_secret_job_shared_vm::{derive_async, Derivation, Derived};
+use crate::modules::crypto_secret_job_shared_vm::{Derivation, Derived, derive_async};
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
+use crate::modules::util_shared_vm::{Decoration, out_of_range};
 use quench_runtime::{RootId, RootedError};
 
 /// The job failure message a derivation reports.
@@ -134,8 +134,7 @@ impl Kdf for Pbkdf2Parameters {
         let undefined = c.undefined();
         let password = super::binary_like(c, password, "password", undefined)?;
         let salt = super::binary_like(c, salt, "salt", undefined)?;
-        let iterations =
-            super::integer_argument(c, iterations, "iterations", 1.0, INT32_MAX)? as u32;
+        let iterations = super::integer_argument(c, iterations, "iterations", 1.0, INT32_MAX)? as u32;
         let length = super::integer_argument(c, length, "keylen", 0.0, INT32_MAX)? as usize;
         let digest = digest(c, &name)?;
         Ok(Pbkdf2Parameters {
@@ -172,8 +171,7 @@ pub(crate) fn pbkdf2_derive(
     length: usize,
 ) -> Result<Vec<u8>, RootedError> {
     let digest = digest(c, digest_name)?;
-    let derived =
-        crate::modules::crypto_pbkdf2::derive(&digest, password, salt, iterations, length);
+    let derived = crate::modules::crypto_pbkdf2::derive(&digest, password, salt, iterations, length);
     Ok(derived_bytes(c, derived)?.to_vec())
 }
 
@@ -231,7 +229,8 @@ impl Kdf for ScryptParameters {
     }
 
     fn derivation(self, _: &mut Context<'_>) -> Result<Derivation, RootedError> {
-        let derivation: Derivation = Box::new(move || scrypt_key(&self).map(Material::new));
+        let derivation: Derivation =
+            Box::new(move || scrypt_key(&self).map(Material::new));
         Ok(derivation)
     }
 }

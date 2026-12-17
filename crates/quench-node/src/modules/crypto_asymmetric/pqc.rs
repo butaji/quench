@@ -1,6 +1,5 @@
 use super::super::crypto_provider_facts::{self, KeyAlgorithm, KeyFamily};
 use super::{Format, Jwk, KeyError, KeyKind, OwnedKey};
-use crate::modules::node_errors_shared_vm::ensure;
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{
     asn1::Asn1Object,
@@ -8,6 +7,7 @@ use openssl::{
     pkey::{PKey, PKeyRef, Private},
 };
 use std::ffi::{CStr, CString};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// DER tags used by the PKCS#8 and SubjectPublicKeyInfo encodings of PQC keys.
 pub(super) const DER_INTEGER: u8 = 0x02;
@@ -145,7 +145,10 @@ fn akp_private<'a>(
             let expected_len = match descriptor.family {
                 KeyFamily::MlDsa => Some(ML_DSA_PRIVATE_BYTES),
                 KeyFamily::MlKem => Some(ML_KEM_PRIVATE_BYTES),
-                KeyFamily::Other | KeyFamily::EdDSA | KeyFamily::Xdh | KeyFamily::SlhDsa => None,
+                KeyFamily::Other
+                | KeyFamily::EdDSA
+                | KeyFamily::Xdh
+                | KeyFamily::SlhDsa => None,
             };
             if expected_len.is_some_and(|len| value.len() != len) {
                 return Err(KeyError::InvalidJwk);
@@ -281,10 +284,7 @@ pub(super) fn import_akp_params(
         return Err(KeyError::OpenSsl(ErrorStack::get()));
     }
     let mut pkey = std::ptr::null_mut();
-    ensure(
-        !(!fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null()),
-        || KeyError::OpenSsl(ErrorStack::get()),
-    )?;
+    ensure(!(!fromdata_key(bld, &name, kind, public, private, &mut pkey) || pkey.is_null()), || KeyError::OpenSsl(ErrorStack::get()))?;
     Ok(if kind == KeyKind::Private {
         OwnedKey::Private(unsafe { PKey::from_ptr(pkey) })
     } else {

@@ -8,11 +8,13 @@
 pub(crate) mod child;
 pub(crate) mod primary;
 
-use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, Member, Method, MethodData};
-use crate::modules::js::{call_method, get, node_state, number_option, set, Context};
-use quench_runtime::dense_map::FlatMap;
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::modules::event_target_shared_vm::{
+    Attrs, Member, Method, MethodData, install_members,
+};
+use crate::modules::js::{Context, call_method, get, node_state, number_option, set};
 use quench_runtime::{RootId, RootedError};
+use quench_runtime::dense_map::FlatMap;
 use std::collections::{HashMap, VecDeque};
 
 /// The environment variable naming a worker's id (Node's cluster child marker).
@@ -161,7 +163,10 @@ const SHARED_METHODS: [(&str, MarkedOperation); 4] = [
 
 /// Node's `internal/cluster/worker`: an EventEmitter over its process.
 fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedError> {
-    let constructor = c.host_constructor_named(operation!("clusterWorker"), "Worker")?;
+    let constructor = c.host_constructor_named(
+        operation!("clusterWorker"),
+        "Worker",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let emitter_prototype = get(c, events, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
@@ -175,9 +180,7 @@ fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedErr
     let members: Vec<Member> = SHARED_METHODS
         .iter()
         .chain(side)
-        .map(|&(name, operation)| {
-            Member::Method(Method::named(name, operation, MethodData::Capture(0)))
-        })
+        .map(|&(name, operation)| Member::Method(Method::named(name, operation, MethodData::Capture(0))))
         .collect();
     install_members(c, prototype, &members, Attrs::HIDDEN, &[undefined])?;
     let prototype = c.retain(prototype)?;

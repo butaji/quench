@@ -4,8 +4,8 @@
 use super::builtins::BUILTIN_MODULES;
 use super::compile_cache::COMPILE_CACHE_STATUS;
 use super::*;
-use crate::host::shared_vm::operation;
 use crate::modules::js::set;
+use crate::host::shared_vm::operation;
 
 /// `Module.prototype`'s `constructor` and `parent` accessors.
 pub(super) fn install_prototype_accessors(
@@ -118,13 +118,7 @@ pub(super) fn install_constants(
         let value = context.number(*value);
         set_checked(context, status, name, value, "install module.")?;
     }
-    set_checked(
-        context,
-        constants,
-        "compileCacheStatus",
-        status,
-        "install module.",
-    )?;
+    set_checked(context, constants, "compileCacheStatus", status, "install module.")?;
     set_checked(context, module, "constants", constants, "install module.")
 }
 

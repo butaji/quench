@@ -3,7 +3,7 @@
 use super::worker_thread::*;
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `setEnvironmentData(key, value)`: undefined removes the key.
 pub(crate) fn set_environment_data(

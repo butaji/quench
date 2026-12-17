@@ -1,5 +1,4 @@
 //! Stat polling owns its resource lifetime separately from the public path cache.
-use crate::host::shared_vm::operation;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::weak_entries;
@@ -9,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_POLL_INTERVAL_MS: u32 = 5007; // Node retains libev's historical interval.
 const MIN_POLL_INTERVAL_MS: u32 = 1; // uv_fs_poll_start normalizes zero to one.
@@ -60,7 +60,8 @@ pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<Ro
         None => {
             let api = super::fs_watch_shared_vm::facade::stat_watch_api(context)?;
             let api = context.retain(api)?;
-            let dispatcher = context.host_function(operation!("fsStatWatchDispatch"))?;
+            let dispatcher =
+                context.host_function(operation!("fsStatWatchDispatch"))?;
             let dispatcher = context.retain(dispatcher)?;
             let mut state = shared.borrow_mut();
             state.modules.fs_stat_watch.api = Some(api);
@@ -127,11 +128,7 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let message = format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         );
-        return Err(crate::modules::util_shared_vm::out_of_range_message(
-            context,
-            &message,
-            crate::modules::util_shared_vm::Decoration::Hidden,
-        ));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
 }
@@ -229,15 +226,11 @@ pub(crate) fn poll(
 
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    weak_entries::drain_with(
-        &mut shared.borrow_mut().modules.fs_stat_watch.watchers,
-        runtime,
-        |runtime, entry| {
-            if let Some(active) = entry.active {
-                runtime.release_root(active.watcher);
-            }
-        },
-    );
+    weak_entries::drain_with(&mut shared.borrow_mut().modules.fs_stat_watch.watchers, runtime, |runtime, entry| {
+        if let Some(active) = entry.active {
+            runtime.release_root(active.watcher);
+        }
+    });
     let cache = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.cache);
     for root in cache.into_values() {
         runtime.release_root(root);

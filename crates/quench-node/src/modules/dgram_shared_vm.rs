@@ -21,12 +21,12 @@ mod setup;
 #[path = "dgram_shared_vm/socket.rs"]
 mod socket;
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::js::node_state;
 use crate::modules::js::{
     arg, call_method, captures, emit, get, is_nullish, is_undefined, methods, number_option, put,
     Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::illegal_invocation;
 use quench_runtime::{RootId, RootedError};
 
 use bind::bind_implicitly;
@@ -213,7 +213,8 @@ struct Intrinsics {
 }
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    let holder = crate::modules::js::memo(c, "\0dgram:intrinsics", build)?;
+    let holder =
+        crate::modules::js::memo(c, "\0dgram:intrinsics", build)?;
     Ok(Intrinsics {
         state_slot: get(c, holder, "stateSlot")?,
         owner: get(c, holder, "owner")?,
@@ -226,7 +227,7 @@ fn state(c: &mut Context<'_>, socket: RootId) -> Outcome {
     let slot = intrinsics(c)?.state_slot;
     let state = c.get_property_rooted(socket, slot)?;
     if is_undefined(c, state) {
-        return Err(illegal_invocation(c));
+                return Err(illegal_invocation(c));
     }
     Ok(state)
 }

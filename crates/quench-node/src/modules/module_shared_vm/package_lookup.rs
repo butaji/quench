@@ -18,8 +18,7 @@ pub(super) fn find_specifier_package(
         Specifier::Absolute => {
             let path = PathBuf::from(specifier);
             ensure_built(path.exists(), || {
-                module_not_found(context, &path, Some(&base_path.path))
-            })?;
+                module_not_found(context, &path, Some(&base_path.path))})?;
             Ok(package_scope(&path))
         }
         Specifier::Bare => match resolve_package_json(base_path, specifier) {

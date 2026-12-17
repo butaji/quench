@@ -1,8 +1,8 @@
 //! Authority information access (`infoAccess`, `infoaccess`) projected from a certificate.
 
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{define_data, define_value};
 
 /// `infoAccess` (grouped values per `method - kind` key) and `infoaccess` (display lines).
 pub(super) fn info_access_property(
@@ -18,19 +18,9 @@ pub(super) fn info_access_property(
     context.set_prototype_rooted(info_access, null)?;
     let (fields, display) = access_fields(access);
     define_access_fields(context, info_access, fields)?;
-    define_data(
-        context,
-        object,
-        &[(Key::Name("infoAccess"), info_access)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, object, &[(Key::Name("infoAccess"), info_access)], Attrs::ENUMERABLE)?;
     let text = context.string_rooted(&display.join("\n"));
-    define_data(
-        context,
-        object,
-        &[(Key::Name("infoaccess"), text)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(context, object, &[(Key::Name("infoaccess"), text)], Attrs::ENUMERABLE)
 }
 
 /// The grouped `method - kind` values and the display lines of an authority-info list.

@@ -1,8 +1,8 @@
 //! `Cipheriv` and `Decipheriv`, `getCiphers()` and `getCipherInfo()`.
 
 use super::errors::{self, CryptoError};
-use super::{attach, construct_if_called, with_variant, Class, Native};
-use crate::modules::js::{arg, put, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use super::{Class, Native, attach, construct_if_called, with_variant};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, put};
 use crate::modules::string_decoder_codec as decoder;
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};
@@ -17,12 +17,12 @@ mod init;
 #[path = "cipher/operation.rs"]
 mod operation;
 
-use crate::modules::node_errors_shared_vm::ensure;
 pub(crate) use classes::build;
 pub(crate) use info::{get_cipher_info, get_ciphers};
 use init::{auth_tag_error, initialize, uint_option};
 pub(crate) use operation::CipherState;
 use operation::{TagState, UpdateError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `EVP_CIPH_*_MODE` and the AEAD flag, from openssl/evp.h.
 mod mode {
@@ -207,9 +207,7 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 fn final_bytes(c: &mut Context<'_>, this: RootId) -> Result<Vec<u8>, RootedError> {
     let (started, aead) = state(c, this, |state| (state.is_active(), state.aead))?;
-    ensure(started, || {
-        errors::throw(c, CryptoError::InvalidState(None))
-    })?;
+    ensure(started, || errors::throw(c, CryptoError::InvalidState(None)))?;
     match state(c, this, CipherState::finish)? {
         Ok(output) => Ok(output),
         Err(stack) => {
@@ -242,9 +240,10 @@ pub(crate) fn set_auto_padding(c: &mut Context<'_>, this: RootId, args: &[RootId
         }
         None => false,
     })?;
-    ensure(applied, || {
-        errors::throw(c, CryptoError::InvalidState(Some("setAutoPadding")))
-    })?;
+    ensure(applied, || errors::throw(
+            c,
+            CryptoError::InvalidState(Some("setAutoPadding")),
+        ))?;
     Ok(this)
 }
 
@@ -273,9 +272,10 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let ready = state(c, this, |state| {
         state.is_active() && state.aead && state.decrypt && state.tag_state == TagState::Unknown
     })?;
-    ensure(ready, || {
-        errors::throw(c, CryptoError::InvalidState(Some("setAuthTag")))
-    })?;
+    ensure(ready, || errors::throw(
+            c,
+            CryptoError::InvalidState(Some("setAuthTag")),
+        ))?;
     let valid = state(c, this, |state| {
         if state.mode == mode::GCM {
             state.tag_length.is_none_or(|length| length == tag.len())
@@ -284,12 +284,10 @@ pub(crate) fn set_auth_tag(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             state.tag_length == Some(tag.len())
         }
     })?;
-    ensure(valid, || {
-        auth_tag_error(
+    ensure(valid, || auth_tag_error(
             c,
             format!("Invalid authentication tag length: {}", tag.len()),
-        )
-    })?;
+        ))?;
     state(c, this, |state| {
         state.tag_length = Some(tag.len());
         state.tag_state = TagState::Known;
@@ -313,9 +311,7 @@ pub(crate) fn set_aad(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         ));
     }
     let applied = state(c, this, |state| apply_aad(state, &aad, plaintext_length))?;
-    ensure(applied, || {
-        errors::throw(c, CryptoError::InvalidState(Some("setAAD")))
-    })?;
+    ensure(applied, || errors::throw(c, CryptoError::InvalidState(Some("setAAD"))))?;
     Ok(this)
 }
 
@@ -378,17 +374,13 @@ pub(crate) fn flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
 /// `crypto.createCipheriv(algorithm, key, iv[, options])`.
 pub(crate) fn create_cipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::Cipheriv)?;
-    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT)
-        .map(|index| arg(c, args, index))
-        .collect();
+    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(constructor, constructor, &values)
 }
 
 /// `crypto.createDecipheriv(algorithm, key, iv[, options])`.
 pub(crate) fn create_decipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::Decipheriv)?;
-    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT)
-        .map(|index| arg(c, args, index))
-        .collect();
+    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(constructor, constructor, &values)
 }

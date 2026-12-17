@@ -1,7 +1,7 @@
 //! `path.format(pathObject)`: the path a parsed object names, from its `dir` or `root`, and
 //! its `base`, or else its `name` and `ext`.
 use super::*;
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use crate::modules::single_quote::single_quoted;
 
 pub(super) fn format_operation_result(
@@ -11,8 +11,7 @@ pub(super) fn format_operation_result(
 ) -> Result<RootId, RootedError> {
     let object = argument.unwrap_or_else(|| context.undefined());
     ensure_built(context.is_object_rooted(object)?, || {
-        non_object_error(context, object)
-    })?;
+        non_object_error(context, object)})?;
     let (directory, root) = directory_and_root(context, object)?;
     let base = format_base(context, object)?;
     let result = with_directory(context, directory, root, &base, flavor)?;

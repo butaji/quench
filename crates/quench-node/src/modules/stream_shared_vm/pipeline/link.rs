@@ -1,8 +1,8 @@
 //! A pipe between two stages: `source.pipe(destination)`, the end and close bookkeeping that
 //! goes with it, and the destination's and source's end-of-stream callbacks.
 
-use crate::host::shared_vm::operation;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::complete::finish_impl;
 use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
@@ -31,7 +31,12 @@ pub(super) fn pipe(
         let undefined = c.undefined();
         c.call_rooted(finish, undefined, &[])?;
     }
-    let source_done = closure(c, operation!("streamPipelineSourceDone"), "", &[link])?;
+    let source_done = closure(
+        c,
+        operation!("streamPipelineSourceDone"),
+        "",
+        &[link],
+    )?;
     eos::eos_with(c, source, Some(true), Some(false), source_done)?;
     eos::eos_with(c, destination, Some(false), Some(true), finish)
 }

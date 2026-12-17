@@ -1,6 +1,6 @@
 //! Validation and recording of a `timers/promises` call's `options` (`signal`, `ref`).
-use super::*;
 use crate::modules::host_members::define_data;
+use super::*;
 use crate::modules::js::is_undefined;
 
 /// A `setTimeout` promise's delay is a Number or `undefined`.
@@ -32,12 +32,7 @@ pub(super) fn retain_promise_options(
         check_timer_options(context, options)?;
     }
     let signal = optional_property(context, options, "signal")?;
-    define_data(
-        context,
-        operation,
-        &[(Key::Name(PROMISE_SIGNAL), signal)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_SIGNAL), signal)], Attrs::ENUMERABLE)?;
     let referenced = refed_option(context, options)?;
     define_data(
         context,

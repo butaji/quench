@@ -10,10 +10,10 @@ use super::{
 use crate::modules::js::{
     arg, call_method, get, get_slot, is_nullish, is_string, put_slot, Context, Outcome,
 };
-use crate::modules::node_errors_shared_vm::ensure;
 use crate::modules::stream_shared_vm::{emit, number, put_bool, put_number, truthy_member};
 use quench_runtime::units::LINE_FEED;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// The `columns` getter: the output's, or `Infinity`.
 pub(crate) fn columns(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -123,9 +123,7 @@ pub(crate) fn question_cancel(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
 /// `[kWriteToOutput](stringToWrite)`.
 pub(crate) fn write_to_output(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 0);
-    ensure(is_string(c, value), || {
-        invalid_type(c, value, "stringToWrite", "of type string")
-    })?;
+    ensure(is_string(c, value), || invalid_type(c, value, "stringToWrite", "of type string"))?;
     let output = get(c, this, "output")?;
     if !is_nullish(c, output) {
         call_method(c, output, "write", &[value])?;

@@ -2,7 +2,7 @@
 //! `util.inspect` renderings of a params object and of its iterators.
 use super::params::this_pairs;
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// What an iterator over search params yields (`'key'`, `'value'`, `'key+value'`).
 #[derive(Clone, Copy)]

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `SerializerContext` as V8's delegate.
 struct ScriptedSerializer {

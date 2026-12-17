@@ -1,15 +1,13 @@
 //! Internal slots of host classes (Node's `#private` fields): own properties keyed by
 //! host-private symbols, which script can neither see nor reach. Each slot's symbol is
 //! made once per realm and cached under its name.
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{memo, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{Context, memo};
 use quench_runtime::{RootId, RootedError};
 
 fn symbol(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
-    memo(c, name, |c| {
-        Ok(c.private_symbol_rooted(Some(name.trim_start_matches('\0'))))
-    })
+    memo(c, name, |c| Ok(c.private_symbol_rooted(Some(name.trim_start_matches('\0')))))
 }
 
 /// The slot's value, or `None` when `object` has no such slot (the receiver check).

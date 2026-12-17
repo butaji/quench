@@ -1,7 +1,7 @@
 //! The queue of values: a record heading a singly linked list of `{ value, next }` cells.
 
 use super::{num, put_num, record};
-use crate::modules::js::{get, is_undefined, put, Context, Done, Outcome};
+use crate::modules::js::{Context, Done, Outcome, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 const HEAD: &str = "head";

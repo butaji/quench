@@ -8,7 +8,6 @@ use super::options::{
     require_operation,
 };
 use super::{is_function, non_negative_integer, performing_io, thrown, Slot};
-use crate::host::shared_vm::operation;
 use crate::modules::fs_shared_vm::{args as fs_args, failure};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, get_slot, is_null, is_undefined, put, Context,
@@ -16,6 +15,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::{attempt, eos, number, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The default `highWaterMark` of a read stream: 64 KiB.
 const READ_HIGH_WATER_MARK: f64 = 64.0 * 1024.0;
@@ -109,7 +109,12 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
         return Ok(c.undefined());
     }
     performing_io(c, this, true)?;
-    let done = closure(c, operation!("fsStreamsReadChunk"), "", &[this])?;
+    let done = closure(
+        c,
+        operation!("fsStreamsReadChunk"),
+        "",
+        &[this],
+    )?;
     let fd = get(c, this, "fd")?;
     let size = c.number(size);
     if let Some(read) = custom_operation(c, this, "read")? {

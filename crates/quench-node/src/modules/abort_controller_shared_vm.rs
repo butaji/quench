@@ -5,12 +5,12 @@
 //! marks the signal and every dependent aborted first, then dispatches each one's trusted
 //! `abort` event in that order.
 use super::event_target_shared_vm::{
-    api, attach_slot, custom_inspect, flag, install_members, install_tag_and_inspect, put_flag,
-    receiver_slot, slot, Attrs, Member, MethodData, Shallow,
+    Attrs, Member, MethodData, Shallow, api, attach_slot, custom_inspect, flag, install_members,
+    install_tag_and_inspect, put_flag, receiver_slot, slot,
 };
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::js::{arg, get, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "abort_controller_shared_vm/composite.rs"]
 mod composite;
@@ -44,7 +44,12 @@ const SIGNAL_PROTOTYPE_ENUMERABLE_HEAD: [Member; 1] = [Member::accessor(
     0.0,
 )];
 const SIGNAL_PROTOTYPE_HIDDEN: [Member; 2] = [
-    Member::accessor("reason", marked_operation!("abortSignalReason"), None, 0.0),
+    Member::accessor(
+        "reason",
+        marked_operation!("abortSignalReason"),
+        None,
+        0.0,
+    ),
     Member::method(
         "throwIfAborted",
         marked_operation!("abortSignalThrowIfAborted"),
@@ -54,7 +59,9 @@ const SIGNAL_PROTOTYPE_HIDDEN: [Member; 2] = [
 const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::accessor(
     "onabort",
     marked_operation!("abortSignalGetOnabort"),
-    Some(marked_operation!("abortSignalSetOnabort")),
+    Some(marked_operation!(
+        "abortSignalSetOnabort"
+    )),
     0.0,
 )];
 const SIGNAL_STATICS: [Member; 3] = [
@@ -92,7 +99,10 @@ const CONTROLLER_MEMBERS: [Member; 2] = [
 pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     install_signal_class(c, data)?;
     install_controller_class(c, data)?;
-    let abort = c.host_function_named(operation!("abortSignalAbort"), "abortSignal")?;
+    let abort = c.host_function_named(
+        operation!("abortSignalAbort"),
+        "abortSignal",
+    )?;
     put(c, data, "abortSignal", abort)?;
     Ok(())
 }
@@ -100,46 +110,43 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
 fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let target = get(c, data, "eventTargetCtor")?;
     let target_prototype = get(c, target, "prototype")?;
-    let signal = c.host_constructor_named(operation!("abortSignalConstructor"), "AbortSignal")?;
+    let signal = c.host_constructor_named(
+        operation!("abortSignalConstructor"),
+        "AbortSignal",
+    )?;
     c.set_prototype_rooted(signal, target)?;
     let prototype = get(c, signal, "prototype")?;
     c.set_prototype_rooted(prototype, target_prototype)?;
-    install_members(
-        c,
-        prototype,
-        &SIGNAL_PROTOTYPE_ENUMERABLE_HEAD,
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
+    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_HEAD, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &SIGNAL_PROTOTYPE_HIDDEN, Attrs::HIDDEN, &[])?;
-    install_members(
-        c,
-        prototype,
-        &SIGNAL_PROTOTYPE_ENUMERABLE_TAIL,
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
+    install_members(c, prototype, &SIGNAL_PROTOTYPE_ENUMERABLE_TAIL, Attrs::ENUMERABLE, &[])?;
     install_members(c, signal, &SIGNAL_STATICS, Attrs::HIDDEN, &[])?;
     install_tag_and_inspect(
         c,
         prototype,
         "AbortSignal",
-        Some(marked_operation!("abortSignalInspect")),
+        Some(marked_operation!(
+            "abortSignalInspect"
+        )),
     )?;
     put(c, data, "abortSignalCtor", signal)?;
     Ok(())
 }
 
 fn install_controller_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let controller =
-        c.host_constructor_named(operation!("abortControllerConstructor"), "AbortController")?;
+    let controller = c.host_constructor_named(
+        operation!("abortControllerConstructor"),
+        "AbortController",
+    )?;
     let prototype = get(c, controller, "prototype")?;
     install_members(c, prototype, &CONTROLLER_MEMBERS, Attrs::ENUMERABLE, &[])?;
     install_tag_and_inspect(
         c,
         prototype,
         "AbortController",
-        Some(marked_operation!("abortControllerInspect")),
+        Some(marked_operation!(
+            "abortControllerInspect"
+        )),
     )?;
     put(c, data, "abortControllerCtor", controller)?;
     Ok(())
@@ -354,7 +361,10 @@ pub(crate) fn static_timeout(
     let maximum = c.number(MAX_TIMEOUT_DELAY);
     super::util_shared_vm::validate_integer(c, delay, "delay", 0.0, maximum)?;
     let signal = create_signal(c, None, false)?;
-    let fire = c.host_function_with_data(operation!("abortSignalTimeoutFire"), signal)?;
+    let fire = c.host_function_with_data(
+        operation!("abortSignalTimeoutFire"),
+        signal,
+    )?;
     super::timers_shared_vm::schedule_timer(c, &[fire, delay], false, false)?;
     Ok(signal)
 }

@@ -1,7 +1,7 @@
 //! The `Cipheriv` and `Decipheriv` classes: their constructors and the methods they share.
-use super::super::{define_methods, subclass, Class, Members};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{get, Context};
+use super::super::{Class, Members, define_methods, subclass};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, get};
 use quench_runtime::{RootId, RootedError};
 
 /// The methods both classes share, and each one's own.

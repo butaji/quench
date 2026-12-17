@@ -159,7 +159,8 @@ pub(super) fn enter_unobserved_frame(
 pub(super) fn unobserved_frame(outer: StoreContext) -> StoreContext {
     match outer {
         StoreContext::Unobserved(depth) => StoreContext::Unobserved(depth + 1),
-        StoreContext::Resource(..) | StoreContext::Job(..) => StoreContext::Unobserved(0),
+        StoreContext::Resource(..)
+        | StoreContext::Job(..) => StoreContext::Unobserved(0),
     }
 }
 

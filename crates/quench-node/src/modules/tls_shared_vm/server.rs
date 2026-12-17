@@ -1,9 +1,9 @@
 //! TLS Server projects accepted TCP owners into actual SSL sessions.
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::js::{call_method, get, set, FOURTH_ARGUMENT, THIRD_ARGUMENT};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The handshake deadline a server gives each connection unless `handshakeTimeout` sets
 /// one, in milliseconds (`120 * 1000`).
@@ -11,9 +11,11 @@ const DEFAULT_HANDSHAKE_TIMEOUT: f64 = 120_000.0;
 
 /// The private slot holding a server's effective handshake timeout (`kHandshakeTimeout`).
 fn handshake_timeout_slot(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(context, "\0tls:handshakeTimeout", |context| {
-        Ok(context.private_symbol_rooted(Some("kHandshakeTimeout")))
-    })
+    crate::modules::js::memo(
+        context,
+        "\0tls:handshakeTimeout",
+        |context| Ok(context.private_symbol_rooted(Some("kHandshakeTimeout"))),
+    )
 }
 
 pub(crate) fn create(
@@ -70,7 +72,8 @@ fn initialize_base(
 ) -> Result<(), RootedError> {
     let net = get(context, api, "identityNet")?;
     let base = get(context, net, "Server")?;
-    let connection = context.host_function(operation!("tlsServerConnection"))?;
+    let connection =
+        context.host_function(operation!("tlsServerConnection"))?;
     context.call_rooted(base, receiver, &[options, connection])?;
     if context.truthy_rooted(listener)? {
         let secure = context.string_rooted("secureConnection");
@@ -136,12 +139,7 @@ fn apply_handshake_timeout(
         context.number(DEFAULT_HANDSHAKE_TIMEOUT)
     };
     let slot = handshake_timeout_slot(context)?;
-    define_data(
-        context,
-        receiver,
-        &[(Key::Rooted(slot), handshake_timeout)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(context, receiver, &[(Key::Rooted(slot), handshake_timeout)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -254,8 +252,10 @@ fn forward_socket_events(
     for (event, controlled) in [("_tlsError", true), ("error", false)] {
         let event = context.string_rooted(event);
         let controlled = context.boolean(controlled);
-        let callback =
-            context.host_function_with_data(operation!("tlsServerSocketError"), controlled)?;
+        let callback = context.host_function_with_data(
+            operation!("tlsServerSocketError"),
+            controlled,
+        )?;
         call_method(context, socket, "on", &[event, callback])?;
     }
     let event = context.string_rooted("keylog");

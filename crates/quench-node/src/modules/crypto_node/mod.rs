@@ -38,7 +38,7 @@ pub(crate) use globals::{
 pub(crate) use handles::{attach, with_native, with_variant};
 
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
+    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::host_members::define_data;
 use crate::{host::NodeHost, modules::js::node_state};
@@ -46,7 +46,7 @@ use errors::CryptoError;
 use quench_runtime::{BuiltinBrand, HostWeakRoot, RootId, RootedError, Runtime};
 
 use crate::modules::js::{
-    arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
 };
 pub(crate) use crate::modules::stream_shared_vm::{attempt, inherit};
 
@@ -331,11 +331,7 @@ pub(crate) fn define_methods(
     let mut table = Vec::with_capacity(methods.len());
     for &(name, operation) in methods {
         let key = Key::Rooted(c.string_rooted(name));
-        table.push(Member::Method(Method::keyed(
-            key,
-            operation,
-            MethodData::Plain,
-        )));
+        table.push(Member::Method(Method::keyed(key, operation, MethodData::Plain)));
     }
     install_members(c, target, &table, members.attrs(), &[])
 }

@@ -1,13 +1,13 @@
 //! The resolver half of `internalBinding('cares_wrap')`: the `QueryReqWrap` request class and
 //! the `ChannelWrap` class with its methods.
 
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::answers::QUERIES;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// Add the resolver half to `cares_binding`'s `internalBinding('cares_wrap')`: the
 /// `QueryReqWrap` request class and the `ChannelWrap` class, whose instances carry their
@@ -25,23 +25,19 @@ pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<()
             ("strerror", marked_operation!("caresStrerror")),
         ],
     )?;
-    let request = c.host_constructor_named(operation!("dnsRequestConstruct"), "QueryReqWrap")?;
-    define_data(
-        c,
-        binding,
-        &[(Key::Name("QueryReqWrap"), request)],
-        Attrs::ENUMERABLE,
+    let request = c.host_constructor_named(
+        operation!("dnsRequestConstruct"),
+        "QueryReqWrap",
     )?;
-    let channel = c.host_constructor_named(operation!("caresChannelConstruct"), "ChannelWrap")?;
+    define_data(c, binding, &[(Key::Name("QueryReqWrap"), request)], Attrs::ENUMERABLE)?;
+    let channel = c.host_constructor_named(
+        operation!("caresChannelConstruct"),
+        "ChannelWrap",
+    )?;
     let key = c.string_rooted("prototype");
     let prototype = c.get_property_rooted(channel, key)?;
     install_channel_methods(c, prototype)?;
-    define_data(
-        c,
-        binding,
-        &[(Key::Name("ChannelWrap"), channel)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, binding, &[(Key::Name("ChannelWrap"), channel)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -68,8 +64,11 @@ fn install_channel_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
 fn install_query_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (index, (name, _)) in QUERIES.iter().enumerate() {
         let kind = c.number(index as f64);
-        let function =
-            c.host_function_named_with_data(operation!("caresChannelQuery"), name, kind)?;
+        let function = c.host_function_named_with_data(
+            operation!("caresChannelQuery"),
+            name,
+            kind,
+        )?;
         {
             define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
         }

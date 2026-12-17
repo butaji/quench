@@ -15,7 +15,6 @@ mod pump;
 #[path = "pipeline/stage.rs"]
 mod stage;
 
-use crate::host::shared_vm::operation;
 pub(crate) use complete::{abort, add_finishes, finish, finish_only_handle_error, on_error};
 pub(crate) use iterate::{pump_body_failed, pump_result, pump_sync_value};
 pub(crate) use link::{destination_closed, end_destination, source_done};
@@ -24,6 +23,7 @@ pub(crate) use pump::{pump_closed, pump_ended, pump_failed, pump_next, pump_resu
 pub(crate) use stage::{
     remove_error_listener, stage_closed, stage_destroy, stage_settled, value, value_failed,
 };
+use crate::host::shared_vm::operation;
 
 use link::{pipe, PIPE_FINISHES};
 use pump::pump;
@@ -32,10 +32,10 @@ use stage::destroyer;
 use super::errors::{self, StreamError};
 use super::utils::{self, is_iterable, is_node_stream, is_readable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool, put_number, Class, Slot};
-use crate::modules::js::THIRD_ARGUMENT;
 use crate::modules::js::{arg, call_method, closure, get, is_nullish, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::ensure;
+use crate::modules::js::THIRD_ARGUMENT;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// `pipeline(...streams, callback)`.
 pub(crate) fn pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -48,11 +48,8 @@ pub(crate) fn pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
 
 /// `pipelineImpl(streams, callback, opts)`, as the pipeline module exports it.
 pub(crate) fn pipeline_impl(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (streams, callback, options) = (
-        arg(c, args, 0),
-        arg(c, args, 1),
-        arg(c, args, THIRD_ARGUMENT),
-    );
+    let (streams, callback, options) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     run(c, streams, callback, options)
 }
 
@@ -97,7 +94,12 @@ fn new_record(c: &mut Context<'_>, callback: RootId, outer_signal: RootId) -> Ou
     put(c, record, "lastStreamCleanup", last_cleanup)?;
     put_number(c, record, "finishCount", 0.0)?;
     put(c, record, "outerSignal", outer_signal)?;
-    let finish = closure(c, operation!("streamPipelineFinish"), "finish", &[record])?;
+    let finish = closure(
+        c,
+        operation!("streamPipelineFinish"),
+        "finish",
+        &[record],
+    )?;
     put(c, record, "finish", finish)?;
     let finish_only = closure(
         c,
@@ -117,7 +119,12 @@ fn listen_outer_signal(
     outer_signal: RootId,
 ) -> Result<(), RootedError> {
     if c.truthy_rooted(outer_signal)? {
-        let abort = closure(c, operation!("streamPipelineAbort"), "abort", &[record])?;
+        let abort = closure(
+            c,
+            operation!("streamPipelineAbort"),
+            "abort",
+            &[record],
+        )?;
         let disposable = utils::add_abort_listener(c, outer_signal, abort)?;
         put(c, record, "disposable", disposable)?;
     }
@@ -175,7 +182,12 @@ fn watch_stage(
             push_cleanup(c, record, cleanup)?;
         }
     }
-    let on_error = closure(c, operation!("streamPipelineOnError"), "onError", &[record])?;
+    let on_error = closure(
+        c,
+        operation!("streamPipelineOnError"),
+        "onError",
+        &[record],
+    )?;
     on(c, stream, "error", on_error)?;
     if last && utils::is_readable(c, stream)? == Some(true) {
         let remove = closure(
@@ -197,7 +209,12 @@ fn abort_if_aborted(
 ) -> Result<(), RootedError> {
     let signal = get(c, record, "signal")?;
     if is_aborted(c, signal)? || is_aborted(c, outer_signal)? {
-        let abort = closure(c, operation!("streamPipelineAbort"), "abort", &[record])?;
+        let abort = closure(
+            c,
+            operation!("streamPipelineAbort"),
+            "abort",
+            &[record],
+        )?;
         next_tick(c, abort, &[])?;
     }
     Ok(())
@@ -248,16 +265,14 @@ fn source(c: &mut Context<'_>, record: RootId, stream: RootId) -> Outcome {
         let options = stage_options(c, record)?;
         let undefined = c.undefined();
         let produced = c.call_rooted(stream, undefined, &[options])?;
-        ensure(is_iterable(c, produced, None)?, || {
-            errors::throw(
+        ensure(is_iterable(c, produced, None)?, || errors::throw(
                 c,
                 StreamError::InvalidReturnValue(
                     "Iterable, AsyncIterable or Stream",
                     "source".to_owned(),
                     produced,
                 ),
-            )
-        })?;
+            ))?;
         return Ok(produced);
     }
     if is_iterable(c, stream, None)?
@@ -330,16 +345,14 @@ fn stage_input(c: &mut Context<'_>, previous: RootId) -> Outcome {
 
 /// The value a reading function stage returns: an async iterable.
 fn read_output(c: &mut Context<'_>, produced: RootId, index: usize) -> Outcome {
-    ensure(is_iterable(c, produced, Some(true))?, || {
-        errors::throw(
+    ensure(is_iterable(c, produced, Some(true))?, || errors::throw(
             c,
             StreamError::InvalidReturnValue(
                 "AsyncIterable",
                 format!("transform[{}]", index - 1),
                 produced,
             ),
-        )
-    })?;
+        ))?;
     Ok(produced)
 }
 

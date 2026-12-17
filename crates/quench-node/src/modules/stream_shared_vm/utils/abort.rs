@@ -1,10 +1,8 @@
 //! Abort-signal wiring: `addAbortListener`, `addAbortSignal` and the symbols they use.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error, ensure_built};
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::node_errors_shared_vm::{
-    abort_error, ensure_built, AbortLayout, Cause, ABORTED,
-};
 
 pub(crate) fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
     let global = c.global_root()?;
@@ -32,9 +30,12 @@ fn is_signal_shaped(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedE
 
 /// `addAbortSignal(signal, stream)`, validated.
 pub(crate) fn add_abort_signal(c: &mut Context<'_>, signal: RootId, stream: RootId) -> Outcome {
-    ensure_built(is_signal_shaped(c, signal)?, || {
-        crate::modules::util_shared_vm::argument_type_error(c, signal, "signal", "AbortSignal")
-    })?;
+    ensure_built(is_signal_shaped(c, signal)?, || crate::modules::util_shared_vm::argument_type_error(
+            c,
+            signal,
+            "signal",
+            "AbortSignal",
+        ))?;
     if !is_node_stream(c, stream)? && !is_web_stream(c, stream)? {
         let error = errors::invalid_argument_type(
             c,
@@ -89,13 +90,7 @@ pub(crate) fn add_abort_signal_unchecked_export(
 
 pub(crate) fn on_signal_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [stream, signal, node] = captures(c)?;
-    let error = abort_error(
-        c,
-        ABORTED,
-        AbortLayout::CauseFirst,
-        Some(Cause::Reason(signal)),
-        None,
-    )?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     if c.truthy_rooted(node)? {
         call_method(c, stream, "destroy", &[error])?;
     } else {

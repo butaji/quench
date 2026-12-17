@@ -20,8 +20,10 @@ mod traces;
 mod tracing;
 
 use super::event_target_shared_vm::queue_uncaught;
-use crate::modules::js::node_state;
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::{
+    modules::js::node_state,
+};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::collections::HashMap;
 

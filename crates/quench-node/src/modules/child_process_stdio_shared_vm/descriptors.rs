@@ -1,7 +1,7 @@
 //! Installs normalized stdio specifications on a spawned command and reports the parent-side descriptors.
 use super::*;
 use crate::modules::child_process_ipc_shared_vm::{
-    IpcChannel, Serialization, SERIALIZATION_MODE_VARIABLE,
+    IpcChannel, SERIALIZATION_MODE_VARIABLE, Serialization,
 };
 
 pub(crate) struct Configured {

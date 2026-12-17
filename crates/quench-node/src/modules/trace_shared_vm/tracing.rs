@@ -1,9 +1,9 @@
 //! The `Tracing` class of `trace_events` and its category queries: creating and enabling a
 //! handle, its categories, and the per-category buffers.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::node_errors_shared_vm::{ensure, ensure_built};
 
 pub(crate) fn create(
@@ -13,27 +13,20 @@ pub(crate) fn create(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let options = args.first().copied().unwrap_or(absent);
-    ensure_built(
-        !(!context.is_object_rooted(options)? || context.is_array_rooted(options)?),
-        || {
-            crate::modules::util_shared_vm::argument_type_error(
-                context, options, "options", "Object",
-            )
-        },
-    )?;
+    ensure_built(!(!context.is_object_rooted(options)? || context.is_array_rooted(options)?), || crate::modules::util_shared_vm::argument_type_error(
+            context, options, "options", "Object",
+        ))?;
     let categories = get(context, options, "categories")?;
     string_array(context, categories, true)?;
     let categories = get(context, options, "categories")?;
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
-    ensure(context.greater_than_rooted(length, zero)?, || {
-        throw_plain_coded(
+    ensure(context.greater_than_rooted(length, zero)?, || throw_plain_coded(
             context,
             ErrorClass::TypeError,
             crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED,
             "At least one category is required",
-        )
-    })?;
+        ))?;
     let original = get(context, options, "categories")?;
     let api = context.host_function_data()?;
     let constructor = get(context, api, "constructor")?;
@@ -68,12 +61,7 @@ pub(crate) fn initialize(
     put(context, state, "original", original)?;
     put(context, state, "snapshot", snapshot)?;
     let slot = get(context, api, "slot")?;
-    define_data(
-        context,
-        object,
-        &[(Key::Rooted(slot), state)],
-        Attrs::of(&[]),
-    )?;
+    define_data(context, object, &[(Key::Rooted(slot), state)], Attrs::of(&[]))?;
     Ok(absent)
 }
 

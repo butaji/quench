@@ -1,9 +1,9 @@
 //! Errors and the pending exception.
 
 use super::abi::node_api;
-use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
-use crate::modules::node_errors_shared_vm::codes::Code;
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
 use crate::modules::node_errors_shared_vm::ErrorClass;
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
 

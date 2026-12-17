@@ -82,7 +82,8 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
                 .connection
                 .as_ref()
                 .is_some_and(Connection::has_events);
-        (more && handle.continuation.arm()).then_some(handle.object)
+        (more && handle.continuation.arm())
+            .then_some(handle.object)
     });
     if let Some(session) = continuation {
         let resume = closure(c, Member::ContinueDelivery, &[session])?;

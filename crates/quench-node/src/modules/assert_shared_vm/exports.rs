@@ -1,11 +1,11 @@
 //! The `assert` module's surface: its assertion functions, `AssertionError`, `Assert` with its
 //! options symbol, and `assert.strict`.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::error_object::error_class;
 use super::{Assertion, DEFAULT_DIFF};
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::js::{arg, get, is_undefined, memo, put, Context};
+use crate::modules::js::{Context, arg, get, is_undefined, memo, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
 /// `Assert.prototype`'s methods, in Node's order; its `ok` is its own function.
@@ -55,8 +55,11 @@ fn strict_form(assertion: Assertion) -> Assertion {
 
 fn assertion_function(c: &mut Context<'_>, assertion: Assertion) -> Result<RootId, RootedError> {
     let data = c.number(assertion.code());
-    let function =
-        c.host_function_named_with_data(operation!("assertCall"), assertion.name(), data)?;
+    let function = c.host_function_named_with_data(
+        operation!("assertCall"),
+        assertion.name(),
+        data,
+    )?;
     set_length(c, function, assertion.length())?;
     Ok(function)
 }
@@ -121,7 +124,10 @@ fn assert_class(
     c: &mut Context<'_>,
     functions: &[(Assertion, RootId)],
 ) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(operation!("assertAssert"), ASSERT_CLASS)?;
+    let class = c.host_constructor_named(
+        operation!("assertAssert"),
+        ASSERT_CLASS,
+    )?;
     set_length(c, class, 1.0)?;
     let prototype = get(c, class, "prototype")?;
     let mut members = Vec::with_capacity(PROTOTYPE_MEMBERS.len());
@@ -145,9 +151,7 @@ fn assert_class(
 }
 
 fn options_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, OPTIONS_KEY, |c| {
-        Ok(c.symbol_rooted(Some(OPTIONS_DESCRIPTION)))
-    })
+    memo(c, OPTIONS_KEY, |c| Ok(c.symbol_rooted(Some(OPTIONS_DESCRIPTION))))
 }
 
 /// `Class constructor Assert cannot be invoked without `new``, the `TypeError` thrown.

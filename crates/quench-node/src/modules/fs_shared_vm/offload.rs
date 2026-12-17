@@ -5,11 +5,11 @@ use super::api::{deliver_callback, deliver_promise, Reply};
 use super::args::Encoding;
 use super::failure::{self, Syscall};
 use super::ops::{abortable, read_opened, read_value};
+use crate::modules::js::{get, node_state, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 use crate::handle_table::HandleTable;
 use crate::host::shared_vm::operation;
-use crate::modules::js::{get, node_state, Context, Outcome};
 use crate::modules::native_task_pool::{Completion, Disconnected};
-use quench_runtime::{RootId, RootedError};
 use std::io;
 
 /// What a deferred call starts: its reply now, or a read a worker finishes.
@@ -47,8 +47,7 @@ fn take_finished(
 ) -> Option<(Delivery, Encoding, io::Result<Vec<u8>>)> {
     let result = table.get(handle)?.completion.poll()?;
     let pending = table.remove(handle)?;
-    let result =
-        result.unwrap_or_else(|Disconnected| Err(io::Error::from(io::ErrorKind::BrokenPipe)));
+    let result = result.unwrap_or_else(|Disconnected| Err(io::Error::from(io::ErrorKind::BrokenPipe)));
     Some((pending.delivery, pending.encoding, result))
 }
 

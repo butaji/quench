@@ -20,10 +20,7 @@ pub(super) fn failure(c: &mut Context<'_>, error: RootId) -> Result<Failure, Roo
     let wrapper_message = text_of(c, error, "message")?.unwrap_or_default();
     let mut fields = Vec::new();
     if !failure_type.is_empty() {
-        fields.push((
-            "failureType".to_owned(),
-            Yaml::Scalar(single_quoted(&failure_type)),
-        ));
+        fields.push(("failureType".to_owned(), Yaml::Scalar(single_quoted(&failure_type))));
     }
     if has_cause {
         fields.push(("cause".to_owned(), Yaml::Map(Vec::new())));

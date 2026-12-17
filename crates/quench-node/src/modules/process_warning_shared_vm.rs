@@ -1,9 +1,9 @@
 //! Node's process warnings: `process.emitWarning` and the default `warning` listener
 //! (`lib/internal/process/warning.js`'s semantics), in Rust.
 
-use crate::host::shared_vm::operation;
 use std::cell::Cell;
 use std::io::Write;
+use crate::host::shared_vm::operation;
 
 use crate::modules::js::{get, is_undefined, node_state, Context};
 use quench_runtime::{RootId, RootedError};
@@ -67,12 +67,18 @@ pub(crate) fn prepare(_: &mut Context<'_>) -> Result<(), RootedError> {
 
 /// `process.emitWarning`.
 pub(crate) fn emit_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_function_named(operation!("processEmitWarning"), "emitWarning")
+    c.host_function_named(
+        operation!("processEmitWarning"),
+        "emitWarning",
+    )
 }
 
 /// The default `warning` listener.
 pub(crate) fn on_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_function_named(operation!("processOnWarning"), "onWarning")
+    c.host_function_named(
+        operation!("processOnWarning"),
+        "onWarning",
+    )
 }
 
 use crate::modules::util_shared_vm::require_string as validate_string;
@@ -94,7 +100,10 @@ pub(crate) fn emit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     if deprecation_dropped(c, warning)? {
         return Ok(undefined);
     }
-    let dispatch = c.host_function_with_data(operation!("processEmitWarningEvent"), warning)?;
+    let dispatch = c.host_function_with_data(
+        operation!("processEmitWarningEvent"),
+        warning,
+    )?;
     super::shared_event_loop::queue_next_tick(c, dispatch, undefined, &[])?;
     Ok(undefined)
 }

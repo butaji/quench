@@ -1,5 +1,5 @@
 use crate::modules::node_errors_shared_vm::ensure;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn structured_clone(
@@ -152,8 +152,7 @@ fn serialize_options_transfer(
     {
         return Ok(Vec::new());
     }
-    ensure(
-        !(!context.is_object_rooted(options)? && !context.is_callable_rooted(options)?),
+    ensure(!(!context.is_object_rooted(options)? && !context.is_callable_rooted(options)?),
         || conversion_error(context, NOT_DICTIONARY),
     )?;
     let transfer = context.get_named_property_rooted(options, "transfer")?;
@@ -183,8 +182,7 @@ fn transfer_objects(
     };
     let mut transfers = Vec::new();
     while let Some(item) = context.iterator_step_rooted(&iterator)? {
-        ensure(
-            !(!context.is_object_rooted(item)? && !context.is_callable_rooted(item)?),
+        ensure(!(!context.is_object_rooted(item)? && !context.is_callable_rooted(item)?),
             || conversion_error(context, NOT_OBJECT),
         )?;
         transfers.push(item);

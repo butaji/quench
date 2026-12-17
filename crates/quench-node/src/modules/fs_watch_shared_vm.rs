@@ -1,21 +1,19 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
-use crate::handle_table::HandleTable;
-use crate::host::shared_vm::operation;
-use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::handle_state::RefState;
 use crate::modules::host_members::{define_data, define_value};
-use quench_runtime::{
-    BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value,
-};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::handle_table::HandleTable;
+use crate::host::NodeHost;
+use crate::modules::handle_state::RefState;
+use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use crate::host::shared_vm::operation;
 
 mod abort;
 use abort::attach_signal;
 mod events;
-pub(crate) mod facade;
 mod failures;
+pub(crate) mod facade;
 mod filters;
 mod handles;
 mod kernel;
@@ -25,13 +23,13 @@ pub(crate) mod promise;
 pub(crate) mod recursive;
 mod registration;
 pub(crate) use events::*;
-use failures::watch_error;
 pub(crate) use filters::{ignore, ignore_pattern, ignore_regexp};
 pub(crate) use handles::*;
 use kernel::{EventKind, WatchDescriptor};
 use matcher::ignore_matcher;
 use options::{clone_options, watch_encoding};
 use registration::register;
+use failures::watch_error;
 
 /// The position of `watch`'s listener argument.
 pub(crate) const LISTENER_ARGUMENT: usize = 2;
@@ -194,7 +192,10 @@ pub(crate) fn promise_watch_function(
     context: &mut NativeContext<'_>,
 ) -> Result<RootId, RootedError> {
     api(context)?;
-    let watch = context.host_function_named(operation!("fsRecursivePromiseWatch"), "_watch")?;
+    let watch = context.host_function_named(
+        operation!("fsRecursivePromiseWatch"),
+        "_watch",
+    )?;
     let length = context.number(1.0);
     define_value(context, watch, "length", length, Attrs::CONFIGURABLE)?;
     Ok(watch)
@@ -207,12 +208,7 @@ pub(crate) fn event_binding(context: &mut NativeContext<'_>) -> Result<RootId, R
     };
     let constructor = get(context, api, "FSEvent")?;
     let binding = context.object_rooted()?;
-    define_data(
-        context,
-        binding,
-        &[(Key::Name("FSEvent"), constructor)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, binding, &[(Key::Name("FSEvent"), constructor)], Attrs::ENUMERABLE)?;
     Ok(binding)
 }
 pub(super) fn path(
@@ -350,27 +346,12 @@ fn new_watcher(
         .ok_or_else(|| RootedError::host("filesystem watcher API missing"))?;
     let constructor = get(context, api, "FSWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
-    define_data(
-        context,
-        watcher,
-        &[(Key::Name("_ignoreMatcher"), matcher)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, watcher, &[(Key::Name("_ignoreMatcher"), matcher)], Attrs::ENUMERABLE)?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
     let undefined = context.undefined();
-    define_data(
-        context,
-        handle,
-        &[(Key::Name("onchange"), undefined)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        context,
-        watcher,
-        &[(Key::Name("_handle"), handle)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name("onchange"), undefined)], Attrs::ENUMERABLE)?;
+    define_data(context, watcher, &[(Key::Name("_handle"), handle)], Attrs::ENUMERABLE)?;
     Ok((watcher, handle))
 }
 
@@ -391,12 +372,7 @@ pub(super) fn raw_watch(
         .ok_or_else(|| RootedError::host("watch API missing"))?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
-    define_data(
-        context,
-        handle,
-        &[(Key::Name("onchange"), callback)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, handle, &[(Key::Name("onchange"), callback)], Attrs::ENUMERABLE)?;
     register(
         context,
         handle,
@@ -419,3 +395,4 @@ crate::host::startup_snapshot::snap_fields!(State {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     kernel,
 } quiescent(handles.is_empty() && groups.is_empty() && deliveries.is_empty(), "a file watcher") #[cfg(any(target_os = "linux", target_os = "macos"))] quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport") snapped(api, dispatch) cleared(handles));
+

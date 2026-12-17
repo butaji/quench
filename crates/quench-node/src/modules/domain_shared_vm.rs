@@ -2,11 +2,11 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
-use crate::host::shared_vm::{marked_operation, operation};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::host_members::{define_data, define_value};
-use crate::modules::js::{arg, call_method, functions, get, put, Context};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{Context, arg, call_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 use crate::{modules::js::node_state, modules::keys::STATE};
 
@@ -232,25 +232,10 @@ fn create_state(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
         .builtin_cache
         .insert(STATE.into(), state);
     let exports = c.object_rooted()?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_EXPORTS), exports)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_EXPORTS), exports)], Attrs::ENUMERABLE)?;
     let stack = c.array_rooted(&[])?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_STACK), stack)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        c,
-        exports,
-        &[(Key::Name("_stack"), stack)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_STACK), stack)], Attrs::ENUMERABLE)?;
+    define_data(c, exports, &[(Key::Name("_stack"), stack)], Attrs::ENUMERABLE)?;
     Ok((state, exports))
 }
 
@@ -265,12 +250,7 @@ fn define_prototype(
     let prototype = get(c, class, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     let undefined = c.undefined();
-    define_data(
-        c,
-        prototype,
-        &[(Key::Name("members"), undefined)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, prototype, &[(Key::Name("members"), undefined)], Attrs::ENUMERABLE)?;
     for (name, operation_name) in PROTOTYPE_METHODS {
         let function = c.host_function_named(operation_name.id(), "")?;
         {
@@ -282,7 +262,10 @@ fn define_prototype(
 
 /// Defines `createDomain`, `create`, and `exports.active` starting unset.
 fn define_create_helpers(c: &mut Context<'_>, exports: RootId) -> Result<(), RootedError> {
-    let create = c.host_function_named(operation!("domainCreate"), "createDomain")?;
+    let create = c.host_function_named(
+        operation!("domainCreate"),
+        "createDomain",
+    )?;
     install_members(
         c,
         exports,
@@ -305,20 +288,13 @@ fn define_domain_class(
 ) -> Result<(RootId, RootId), RootedError> {
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let emitter_prototype = get(c, emitter, "prototype")?;
-    let class = c.host_constructor_named(operation!("domainConstruct"), "Domain")?;
+    let class = c.host_constructor_named(
+        operation!("domainConstruct"),
+        "Domain",
+    )?;
     define_prototype(c, class, emitter, emitter_prototype)?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_CLASS), class)],
-        Attrs::ENUMERABLE,
-    )?;
-    define_data(
-        c,
-        exports,
-        &[(Key::Name("Domain"), class)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_CLASS), class)], Attrs::ENUMERABLE)?;
+    define_data(c, exports, &[(Key::Name("Domain"), class)], Attrs::ENUMERABLE)?;
     define_create_helpers(c, exports)?;
     Ok((emitter, emitter_prototype))
 }
@@ -328,16 +304,8 @@ fn define_domain_class(
 fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     for (name, operation_name, function_name) in [
         (STATE_CAPTURE, operation!("domainCapture"), ""),
-        (
-            STATE_CLEAR,
-            operation!("domainClear"),
-            "domainUncaughtExceptionClear",
-        ),
-        (
-            STATE_UPDATE,
-            operation!("domainUpdateCapture"),
-            "updateExceptionCapture",
-        ),
+        (STATE_CLEAR, operation!("domainClear"), "domainUncaughtExceptionClear"),
+        (STATE_UPDATE, operation!("domainUpdateCapture"), "updateExceptionCapture"),
     ] {
         let function = c.host_function_named(operation_name, function_name)?;
         {
@@ -349,12 +317,7 @@ fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), Root
     functions(c, hooks, &HOOK_CALLBACKS)?;
     let async_hooks = super::async_hooks_shared_vm::module(c)?;
     let hook = call_method(c, async_hooks, "createHook", &[hooks])?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_HOOK), hook)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, state, &[(Key::Name(STATE_HOOK), hook)], Attrs::ENUMERABLE)
 }
 
 /// Defines the state's pairing `Map`, constructed from the startup `Map` intrinsic.
@@ -364,12 +327,7 @@ fn define_pairing(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError>
         get(c, global, "Map")
     })?;
     let pairing = c.construct_rooted(map, map, &[])?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_PAIRING), pairing)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, state, &[(Key::Name(STATE_PAIRING), pairing)], Attrs::ENUMERABLE)
 }
 
 /// Subscribes to `process`'s `'newListener'` and `'removeListener'` to keep the clearer first.
@@ -391,29 +349,17 @@ fn observe_process(c: &mut Context<'_>) -> Result<(), RootedError> {
 fn route_capture_through_domains(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let require_stack = c.error_rooted("require(`domain`) at this point")?;
     let require_stack = get(c, require_stack, "stack")?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_REQUIRE_STACK), require_stack)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_REQUIRE_STACK), require_stack)], Attrs::ENUMERABLE)?;
     let process = process(c)?;
     let set_capture = get(c, process, "setUncaughtExceptionCaptureCallback")?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_SET_CAPTURE), set_capture)],
-        Attrs::ENUMERABLE,
+    define_data(c, state, &[(Key::Name(STATE_SET_CAPTURE), set_capture)], Attrs::ENUMERABLE)?;
+    let refuse = c.host_function_named(
+        operation!("domainRefuseCapture"),
+        "",
     )?;
-    let refuse = c.host_function_named(operation!("domainRefuseCapture"), "")?;
     put(c, process, "setUncaughtExceptionCaptureCallback", refuse)?;
     let no = c.boolean(false);
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_DEPRECATED), no)],
-        Attrs::ENUMERABLE,
-    )
+    define_data(c, state, &[(Key::Name(STATE_DEPRECATED), no)], Attrs::ENUMERABLE)
 }
 
 /// Patches `EventEmitter` so emitters join the active domain, keeping the originals in the state.
@@ -426,22 +372,16 @@ fn install_emitter_overrides(
     let yes = c.boolean(true);
     put(c, emitter, "usingDomains", yes)?;
     let init = get(c, emitter, "init")?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_INIT), init)],
-        Attrs::ENUMERABLE,
-    )?;
-    let init = c.host_function_named(operation!("domainEmitterInit"), "")?;
+    define_data(c, state, &[(Key::Name(STATE_INIT), init)], Attrs::ENUMERABLE)?;
+    let init =
+        c.host_function_named(operation!("domainEmitterInit"), "")?;
     put(c, emitter, "init", init)?;
     let emit = get(c, emitter_prototype, "emit")?;
-    define_data(
-        c,
-        state,
-        &[(Key::Name(STATE_EMIT), emit)],
-        Attrs::ENUMERABLE,
+    define_data(c, state, &[(Key::Name(STATE_EMIT), emit)], Attrs::ENUMERABLE)?;
+    let emit = c.host_function_named(
+        operation!("domainEmitterEmit"),
+        "emit",
     )?;
-    let emit = c.host_function_named(operation!("domainEmitterEmit"), "emit")?;
     put(c, emitter_prototype, "emit", emit)
 }
 

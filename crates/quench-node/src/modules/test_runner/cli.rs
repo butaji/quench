@@ -2,10 +2,10 @@
 //! streams its completed reports back as JSON lines; the coordinator renumbers, renders and
 //! counts them, and reports a file whose process failed outside any test.
 use super::report::{Directive, Failure, Kind, Location, Reporter, Style, TestReport, Yaml};
-use crate::modules::single_quote::single_quoted;
 use std::io::{BufRead, Read, Stdout, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use crate::modules::single_quote::single_quoted;
 use std::time::Instant;
 
 /// Node's environment marker for a test file run by the coordinator.
@@ -34,8 +34,8 @@ const COORDINATOR_OPTIONS: [&str; 6] = [
 const IGNORED_DIRECTORY: &str = "node_modules";
 const GLOB_CHARACTERS: [char; 4] = ['*', '?', '{', '['];
 const FILE_FAILURE: &str = "test failed";
-use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn stream_line(report: &TestReport) -> String {
     format!(
@@ -288,10 +288,7 @@ fn failure_fields(code: Option<i32>, signal: Option<String>) -> Vec<(String, Yam
                 .as_deref()
                 .map_or(Yaml::Null, |signal| Yaml::Scalar(single_quoted(signal))),
         ),
-        (
-            "error".to_owned(),
-            Yaml::Scalar(single_quoted(FILE_FAILURE)),
-        ),
+        ("error".to_owned(), Yaml::Scalar(single_quoted(FILE_FAILURE))),
         (
             "code".to_owned(),
             Yaml::Scalar(single_quoted(crate::modules::codes::TEST_FAILURE.as_str())),

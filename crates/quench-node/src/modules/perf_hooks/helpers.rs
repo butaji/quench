@@ -1,10 +1,10 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key as TableKey, Member};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use super::*;
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::event_target_shared_vm::{Attrs, Key as TableKey, Member};
-use crate::modules::host_members::define_data;
-use crate::modules::node_errors_shared_vm::{throw_coded, ErrorClass};
 
 /// The group's shared data, building the module on first use.
 pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
@@ -86,8 +86,7 @@ pub(in crate::modules) fn type_error_arg(
     name: &str,
     expected: &str,
 ) -> RootedError {
-    crate::modules::util_shared_vm::argument_type_error(c, value, name, expected)
-        .unwrap_or_else(|error| error)
+    crate::modules::util_shared_vm::argument_type_error(c, value, name, expected).unwrap_or_else(|error| error)
 }
 
 /// `${value}`, a symbol throwing.
@@ -132,12 +131,7 @@ pub(in crate::modules) fn define_inspect(
 ) -> Result<(), RootedError> {
     let key = api_member(c, api::INSPECT)?;
     let function = c.host_function_named(op.id(), "[nodejs.util.inspect.custom]")?;
-    define_data(
-        c,
-        holder,
-        &[(TableKey::Rooted(key), function)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, holder, &[(TableKey::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -152,19 +146,9 @@ pub(in crate::modules) fn class(
 ) -> Outcome {
     let class = c.host_constructor_named(constructor.id(), name)?;
     let length = c.number(length);
-    define_data(
-        c,
-        class,
-        &[(TableKey::Name("length"), length)],
-        Attrs::CONFIGURABLE,
-    )?;
+    define_data(c, class, &[(TableKey::Name("length"), length)], Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
-    define_data(
-        c,
-        class,
-        &[(TableKey::Name("prototype"), prototype)],
-        Attrs::of(&[]),
-    )?;
+    define_data(c, class, &[(TableKey::Name("prototype"), prototype)], Attrs::of(&[]))?;
     if let Some(parent) = parent {
         c.set_prototype_rooted(class, parent)?;
         let parent_prototype = get(c, parent, "prototype")?;

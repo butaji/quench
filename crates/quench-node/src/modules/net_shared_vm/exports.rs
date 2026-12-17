@@ -1,9 +1,9 @@
 //! The native `net` module object and the IP address predicates.
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use super::super::net_class_shared_vm::Operations;
 use super::*;
 use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::Attrs;
-use crate::modules::host_members::define_value;
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?; // AUDIT(TOD-2544 #63c) open work order (do it, then delete this comment; never delete it unfixed): make module() a table walk over the catalog rows in host/shared_vm/catalog/net.rs; rows carry the bound data
@@ -100,8 +100,12 @@ fn shared_hooks(context: &mut NativeContext<'_>) -> Result<SharedHooks, RootedEr
     let (duplex, byte_length) = stream_base(context)?;
     let emitter = emitter_constructor(context)?;
     let internal_net = crate::modules::net_internal_shared_vm::module(context)?;
-    let [init_socket_options, set_no_delay, set_keep_alive, init_server_options] =
-        crate::modules::net_socket_options::install(context, internal_net)?;
+    let [
+        init_socket_options,
+        set_no_delay,
+        set_keep_alive,
+        init_server_options,
+    ] = crate::modules::net_socket_options::install(context, internal_net)?;
     let normalized_args =
         context.get_named_property_rooted(internal_net, "normalizedArgsSymbol")?;
     Ok(SharedHooks {
@@ -121,9 +125,14 @@ fn shared_hooks(context: &mut NativeContext<'_>) -> Result<SharedHooks, RootedEr
 /// callback is retained for the transport.
 fn close_destroy(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let close_outcome = context.symbol_rooted(Some("kSocketCloseHadError"));
-    let destroy = context.host_function_with_data(operation!("netSocketDestroy"), close_outcome)?;
-    let close_completed =
-        context.host_function_with_data(operation!("netSocketCloseCompleted"), close_outcome)?;
+    let destroy = context.host_function_with_data(
+        operation!("netSocketDestroy"),
+        close_outcome,
+    )?;
+    let close_completed = context.host_function_with_data(
+        operation!("netSocketCloseCompleted"),
+        close_outcome,
+    )?;
     let close_completed = context.retain(close_completed)?;
     node_state(context).borrow_mut().net.socket_close_completed = Some(close_completed);
     Ok(destroy)
@@ -143,9 +152,15 @@ fn readable_end_hook(
     context: &mut NativeContext<'_>,
     duplex: RootId,
 ) -> Result<RootId, RootedError> {
-    let fin = context.host_function_with_data(operation!("netSocketWriteAfterFin"), duplex)?;
+    let fin = context.host_function_with_data(
+        operation!("netSocketWriteAfterFin"),
+        duplex,
+    )?;
     let fin = crate::modules::net_internal_shared_vm::method(context, fin, "writeAfterFIN")?;
-    let readable_end = context.host_function_with_data(operation!("netSocketReadableEnd"), fin)?;
+    let readable_end = context.host_function_with_data(
+        operation!("netSocketReadableEnd"),
+        fin,
+    )?;
     crate::modules::net_internal_shared_vm::method(context, readable_end, "onReadableStreamEnd")
 }
 
@@ -157,7 +172,10 @@ fn end_stream_hook(
     let duplex_prototype = context.get_named_property_rooted(duplex, "prototype")?;
     let original_end = context.get_named_property_rooted(duplex_prototype, "end")?;
     let end_data = context.array_rooted(&[original_end, byte_length])?;
-    context.host_function_with_data(operation!("netSocketEndStream"), end_data)
+    context.host_function_with_data(
+        operation!("netSocketEndStream"),
+        end_data,
+    )
 }
 
 fn read_hook(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -203,8 +221,10 @@ fn export_surface(
     module: RootId,
     surface: &[(&'static str, RootId)],
 ) -> Result<(), RootedError> {
-    let simultaneous_accepts =
-        context.host_function_named(operation!("streamNop"), "_setSimultaneousAccepts")?;
+    let simultaneous_accepts = context.host_function_named(
+        operation!("streamNop"),
+        "_setSimultaneousAccepts",
+    )?;
     let (block_list, socket_address) = crate::modules::net_block_list::classes(context)?;
     export(
         context,

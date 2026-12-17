@@ -1,8 +1,8 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{ensure_built, throw_plain_coded, ErrorClass};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded, ensure_built};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.
@@ -45,9 +45,7 @@ fn array(
     value: RootId,
     name: &str,
 ) -> Result<Vec<RootId>, RootedError> {
-    ensure_built(context.is_array_rooted(value)?, || {
-        invalid(context, value, name, "an instance of Array")
-    })?;
+    ensure_built(context.is_array_rooted(value)?, || invalid(context, value, name, "an instance of Array"))?;
     let length = get(context, value, "length")?;
     let length = context
         .rooted_value(length)
@@ -74,12 +72,7 @@ pub(crate) fn plan(
     invocation.extend(arguments);
     let arguments = context.array_rooted(&invocation)?;
     let stdio = fork_stdio_option(context, options)?;
-    define_data(
-        context,
-        options,
-        &[(Key::Name("stdio"), stdio)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, options, &[(Key::Name("stdio"), stdio)], Attrs::ENUMERABLE)?;
     let plan = context.object_rooted()?;
     install_members(
         context,
@@ -87,10 +80,7 @@ pub(crate) fn plan(
         &[
             Member::Data(Key::Name("file"), DataValue::Capture(0)),
             Member::Data(Key::Name("args"), DataValue::Capture(1)),
-            Member::Data(
-                Key::Name("options"),
-                DataValue::Capture(PLAN_OPTIONS_CAPTURE),
-            ),
+            Member::Data(Key::Name("options"), DataValue::Capture(PLAN_OPTIONS_CAPTURE)),
         ],
         Attrs::ENUMERABLE,
         &[file, arguments, options],
@@ -179,12 +169,7 @@ fn fork_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Root
         }
     }
     let shell = context.boolean(false);
-    define_data(
-        context,
-        copied,
-        &[(Key::Name("shell"), shell)],
-        Attrs::ENUMERABLE,
-    )?;
+    define_data(context, copied, &[(Key::Name("shell"), shell)], Attrs::ENUMERABLE)?;
     Ok(copied)
 }
 
@@ -207,12 +192,7 @@ fn fork_exec_path(
     let mut file = get(context, options, "execPath")?;
     if !context.truthy_rooted(file)? {
         file = get(context, process, "execPath")?;
-        define_data(
-            context,
-            options,
-            &[(Key::Name("execPath"), file)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_data(context, options, &[(Key::Name("execPath"), file)], Attrs::ENUMERABLE)?;
     }
     null_check(context, file, "options.execPath")?;
     Ok(file)

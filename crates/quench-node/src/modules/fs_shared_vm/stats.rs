@@ -3,7 +3,7 @@
 
 use super::classes::{self, Root};
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member,
+    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
 use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
 use quench_runtime::{NativeArithmetic, RootId, RootedError};

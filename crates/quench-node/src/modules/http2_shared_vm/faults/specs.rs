@@ -1,8 +1,8 @@
 //! The code, class and message template of each fault, in declaration order
 //! of `Fault`: `Fault::spec` indexes this table by discriminant.
 
-use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::ErrorClass::{self, Error, RangeError, TypeError};
+use crate::modules::node_errors_shared_vm::codes::Code;
 
 pub(super) const FAULT_SPECS: [(Code, ErrorClass, &str); 47] = [
     (

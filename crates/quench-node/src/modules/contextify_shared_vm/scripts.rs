@@ -2,7 +2,7 @@
 //! context, the cache facts V8 reports for it and the decoration of errors it throws.
 use super::*;
 use crate::modules::node_errors_shared_vm::illegal_invocation;
-use quench_runtime::fnv::{fnv_bytes, FNV_OFFSET_BASIS};
+use quench_runtime::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 
 /// What precedes a source to start it at a positive line or column offset, which a
 /// wrapper origin (a count of lines and columns discounted) cannot express.
@@ -245,12 +245,7 @@ fn decorate_stack(c: &mut Context<'_>, exception: RootId) -> Result<(), RootedEr
     let decorated_stack = c.string_rooted(&format!("{arrow}\n{stack}"));
     c.assign_named_property_rooted(exception, "stack", decorated_stack)?;
     let yes = c.boolean(true);
-    define_data(
-        c,
-        exception,
-        &[(Key::Rooted(decorated), yes)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, exception, &[(Key::Rooted(decorated), yes)], Attrs::HIDDEN)?;
     Ok(())
 }
 

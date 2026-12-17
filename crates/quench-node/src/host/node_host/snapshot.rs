@@ -45,10 +45,7 @@ impl NodeHost {
 }
 
 impl quench_runtime::snapshot::Snap for CommonJsCache {
-    fn snap(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+    fn snap(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
         let (tag, root) = match *self {
             Self::Bootstrap(root) => (false, root),
             Self::Module(root) => (true, root),
@@ -56,9 +53,7 @@ impl quench_runtime::snapshot::Snap for CommonJsCache {
         writer.bool(tag);
         writer.root(root)
     }
-    fn unsnap(
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<Self> {
+    fn unsnap(reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<Self> {
         let module = match reader.u8()? {
             0 => false,
             1 => true,

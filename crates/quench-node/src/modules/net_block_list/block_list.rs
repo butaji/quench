@@ -1,17 +1,17 @@
 //! `net.BlockList`: an ordered list of address, range and subnet rules, each stored as a
 //! byte record under the list's private slot, newest first.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::define_data;
 use super::socket_address::{
     convert, instantiate, socket_address_from_options, socket_record, text_address_options,
 };
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::methods;
-use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::{node_errors_shared_vm, stream_shared_vm, util_shared_vm};
+use crate::host::shared_vm::operation;
 
 /// The `family` argument of `addRange(start, end, family)` and `addSubnet(network, prefix, family)`.
 const FAMILY_ARGUMENT: usize = 2;
@@ -103,7 +103,10 @@ pub(super) fn build_class(
     holder: RootId,
     inspect: RootId,
 ) -> Result<(), RootedError> {
-    let block_list = c.host_constructor_named(operation!("netBlockListConstruct"), "BlockList")?;
+    let block_list = c.host_constructor_named(
+        operation!("netBlockListConstruct"),
+        "BlockList",
+    )?;
     let prototype = get(c, block_list, "prototype")?;
     methods(c, prototype, BLOCK_LIST_METHODS)?;
     getters(c, prototype, BLOCK_LIST_GETTERS)?;
@@ -114,12 +117,7 @@ pub(super) fn build_class(
         marked_operation!("netBlockListInspect"),
     )?;
     methods(c, block_list, BLOCK_LIST_STATICS)?;
-    define_data(
-        c,
-        holder,
-        &[(Key::Name("BlockList"), block_list)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(c, holder, &[(Key::Name("BlockList"), block_list)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -136,7 +134,7 @@ fn rules_root(c: &mut Context<'_>, this: RootId) -> Outcome {
     if let Some(table) = rules_table(c, this)? {
         return Ok(table);
     }
-    Err(illegal_invocation(c))
+        Err(illegal_invocation(c))
 }
 
 fn rules(c: &mut Context<'_>, this: RootId) -> Result<Vec<Rule>, RootedError> {

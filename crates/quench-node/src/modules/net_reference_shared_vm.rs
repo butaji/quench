@@ -1,9 +1,9 @@
 //! Public net reference requests project onto the owning transport endpoint.
-use crate::host::shared_vm::operation;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state, set};
-use crate::modules::node_errors_shared_vm::illegal_invocation;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_reference_shared_vm/handle_methods.rs"]
 mod handle_methods;
@@ -12,7 +12,6 @@ mod stream_handle;
 #[path = "net_reference_shared_vm/tcp_options.rs"]
 mod tcp_options;
 
-use crate::modules::node_errors_shared_vm::ensure;
 pub(crate) use stream_handle::{
     close, close_complete, has_pending_read, read_start, read_stop, store_onclose,
 };
@@ -20,6 +19,7 @@ pub(crate) use tcp_options::{
     get_peer_name, get_sock_name, get_type_of_service, set_keep_alive, set_no_delay,
     set_type_of_service,
 };
+use crate::modules::node_errors_shared_vm::ensure;
 
 pub(crate) fn reference_server(
     context: &mut NativeContext<'_>,
@@ -217,9 +217,7 @@ fn owner(
 ) -> Result<(u64, RootId, EndpointKind), RootedError> {
     let data = context.host_function_data()?;
     let handle = get(context, data, "1")?;
-    ensure(context.strict_equal_rooted(receiver, handle)?, || {
-        illegal_invocation(context)
-    })?;
+    ensure(context.strict_equal_rooted(receiver, handle)?, || illegal_invocation(context))?;
     let id = get(context, data, "0")?;
     let id = context
         .rooted_value(id)
@@ -350,7 +348,8 @@ fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
     if let Some(callback) = shared.borrow().net.server_on_connection {
         return Ok(callback);
     }
-    let operation = context.host_function(operation!("netServerOnConnection"))?;
+    let operation =
+        context.host_function(operation!("netServerOnConnection"))?;
     let callback = super::net_internal_shared_vm::method(context, operation, "onconnection")?;
     let retained = context.retain(callback)?;
     shared.borrow_mut().net.server_on_connection = Some(retained);

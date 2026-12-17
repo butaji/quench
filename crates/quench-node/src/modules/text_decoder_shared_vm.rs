@@ -1,20 +1,22 @@
 //! Shared-VM TextDecoder facade over the Node-owned decoder semantics.
 
-use crate::host::shared_vm::operation;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
 
 /// Installs `TextDecoder` and `TextEncoder` as lazy data properties, built on first use.
 pub(crate) fn install_global(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let initializer = context.host_function(operation!("textDecoderInitialize"))?;
+    let initializer =
+        context.host_function(operation!("textDecoderInitialize"))?;
     let global = context.global_root()?;
     context.define_lazy_data_properties_rooted(global, GLOBAL_NAMES, false, initializer)?;
     context.release_root(initializer);
-    let initializer = context.host_function(operation!("textEncoderInitialize"))?;
+    let initializer =
+        context.host_function(operation!("textEncoderInitialize"))?;
     context.define_lazy_data_properties_rooted(global, &["TextEncoder"], false, initializer)?;
     context.release_root(initializer);
     Ok(())
@@ -25,23 +27,23 @@ pub(crate) fn initialize(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let decoder =
-        context.host_constructor_named(operation!("textDecoderConstructor"), "TextDecoder")?;
+    let decoder = context.host_constructor_named(
+        operation!("textDecoderConstructor"),
+        "TextDecoder",
+    )?;
     let decoder_prototype = context.get_named_property_rooted(decoder, "prototype")?;
     functions(
         context,
         decoder_prototype,
-        &[("decode", operation!("textDecoderDecodeMethod"))],
+        &[(
+            "decode",
+            operation!("textDecoderDecodeMethod"),
+        )],
     )?;
     define_decoder_getters(context, decoder_prototype)?;
     to_string_tag(context, decoder_prototype, "TextDecoder")?;
     let global = context.global_root()?;
-    define_data(
-        context,
-        global,
-        &[(Key::Name("TextDecoder"), decoder)],
-        Attrs::HIDDEN,
-    )?;
+    define_data(context, global, &[(Key::Name("TextDecoder"), decoder)], Attrs::HIDDEN)?;
     Ok(context.undefined())
 }
 
@@ -84,7 +86,7 @@ fn reset_stream(context: &mut NativeContext<'_>, state: RootId) -> Result<(), Ro
 
 use crate::modules::js::define_to_string_tag as to_string_tag;
 use crate::modules::js::{
-    accessor, functions, ENUMERABLE_CONFIGURABLE, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    ENUMERABLE_CONFIGURABLE, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, functions,
 };
 
 fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
@@ -96,8 +98,7 @@ fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> R
 
 /// A TextDecoder's state, or `ERR_INVALID_THIS`.
 fn decoder_state(context: &mut NativeContext<'_>, receiver: RootId) -> Result<RootId, RootedError> {
-    super::private_slots::read(context, receiver, DECODER_SLOT)?
-        .ok_or_else(|| illegal_invocation_coded(context))
+    super::private_slots::read(context, receiver, DECODER_SLOT)?.ok_or_else(|| illegal_invocation_coded(context))
 }
 
 /// `new TextDecoder([label[, options]])`.

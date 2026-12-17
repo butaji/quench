@@ -1,8 +1,8 @@
 //! A pipeline stage's callbacks: its `destroy` registration and end-of-stream cleanup, the
 //! error listener a Node stream carries, and the settlement of a function stage's promise.
 
-use crate::host::shared_vm::operation;
 use quench_runtime::RootId;
+use crate::host::shared_vm::operation;
 
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, put, Context, Outcome,
@@ -22,9 +22,19 @@ pub(super) fn destroyer(
     let stage = c.null_object_rooted()?;
     put(c, stage, "stream", stream)?;
     put_bool(c, stage, "finished", false)?;
-    let closed = closure(c, operation!("streamPipelineStageClosed"), "", &[stage])?;
+    let closed = closure(
+        c,
+        operation!("streamPipelineStageClosed"),
+        "",
+        &[stage],
+    )?;
     on(c, stream, "close", closed)?;
-    let settled = closure(c, operation!("streamPipelineStageSettled"), "", &[stage])?;
+    let settled = closure(
+        c,
+        operation!("streamPipelineStageSettled"),
+        "",
+        &[stage],
+    )?;
     let cleanup = eos::eos_with(c, stream, Some(reading), Some(writing), settled)?;
     let destroy = closure(
         c,

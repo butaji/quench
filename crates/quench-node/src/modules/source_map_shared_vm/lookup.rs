@@ -2,8 +2,8 @@
 //! `findOrigin` reports.
 
 use super::*;
-use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 
 /// The fields of a mapping entry, in Node's order.
 const ENTRY_FIELDS: [&str; 6] = [

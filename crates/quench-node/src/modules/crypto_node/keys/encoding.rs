@@ -9,8 +9,8 @@ use crate::modules::crypto_node::{
     binary_like, buffer, buffer_bytes, cipher, errors, object_argument,
 };
 use crate::modules::js::{get, is_nullish, is_string, is_undefined, Context, Outcome};
-use crate::modules::node_errors_shared_vm::ensure;
 use quench_runtime::{RootId, RootedError};
+use crate::modules::node_errors_shared_vm::ensure;
 
 /// A key's encoding options, as `parseKeyEncoding` reads them.
 pub(super) struct KeyEncoding {
@@ -213,14 +213,12 @@ fn output_cipher(
     object: Option<&str>,
 ) -> Result<Option<String>, RootedError> {
     if is_nullish(c, cipher_value) {
-        ensure(is_undefined(c, passphrase_value), || {
-            errors::invalid_value(
+        ensure(is_undefined(c, passphrase_value), || errors::invalid_value(
                 c,
                 cipher_value,
                 &option_name("cipher", object),
                 "is invalid",
-            )
-        })?;
+            ))?;
         return Ok(None);
     }
     let Some(name) = c.string_text(cipher_value)? else {
@@ -245,7 +243,8 @@ fn output_cipher(
 fn encoded(c: &mut Context<'_>, bytes: Vec<u8>, format: KeyFormat) -> Outcome {
     match format {
         KeyFormat::Pem => Ok(c.string_rooted(&String::from_utf8_lossy(&bytes))),
-        KeyFormat::Der | KeyFormat::Jwk => buffer(c, bytes),
+        KeyFormat::Der
+        | KeyFormat::Jwk => buffer(c, bytes),
     }
 }
 
