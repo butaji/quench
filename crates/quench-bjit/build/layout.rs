@@ -12,6 +12,8 @@
 //! as its own bytes, so its relocation offsets move with it unchanged. A row that does not
 //! decode into runs ending in unconditional jumps, or does not re-encode, keeps its built bytes.
 
+use std::ops::Range;
+
 use iced_x86::{
     BlockEncoder, BlockEncoderOptions, BlockEncoderResult, Decoder, DecoderOptions, FlowControl,
     Instruction, InstructionBlock, Mnemonic,
@@ -337,37 +339,44 @@ fn fold_trampolines(ops: &mut Vec<Op>, tail: Tail) {
     });
 }
 
-/// Each run ends at an unconditional jump. Only the entry run and the
-/// first continuation run stay hot. Both groups retain their original order.
-fn placement(ops: &[Op], tail: Tail) -> Option<[Vec<usize>; 2]> {
-    let (mut hot, mut cold) = (Vec::new(), Vec::new());
+/// Keeping the entry and first continuation hot leaves at most two
+/// contiguous spans per part. The encoder and relocator share this order.
+type Part = std::iter::Chain<Range<usize>, Range<usize>>;
+
+fn placement(ops: &[Op], tail: Tail) -> Option<[Part; 2]> {
+    if !matches!(ops.last()?.flow, Flow::Jump(_)) {
+        return None;
+    }
+    let mut entry_end = 0;
     let mut start = 0;
-    let mut continuing = false;
     for (at, op) in ops.iter().enumerate() {
         if !matches!(op.flow, Flow::Jump(_)) {
             continue;
         }
-        let next = !continuing && tail.ends(op.flow, op.relocs());
-        continuing |= next;
-        if start == 0 || next {
-            hot.extend(start..=at);
-        } else {
-            cold.extend(start..=at);
+        let end = at + 1;
+        if tail.ends(op.flow, op.relocs()) {
+            let hot = (0..entry_end).chain(start..end);
+            let cold = (entry_end..start).chain(end..ops.len());
+            return Some([hot, cold]);
         }
-        start = at + 1;
+        if start == 0 {
+            entry_end = end;
+        }
+        start = end;
     }
-    (continuing && start == ops.len()).then_some([hot, cold])
+    None
 }
 
 fn encode(
     ops: &[Op],
-    placement: &[Vec<usize>; 2],
+    [hot, cold]: &[Part; 2],
     buffer: &mut Vec<Instruction>,
 ) -> Option<Vec<BlockEncoderResult>> {
-    for indexes in placement {
-        buffer.extend(indexes.iter().map(|&k| ops[k].instr));
-    }
-    let (hot, cold) = buffer.split_at(placement[0].len());
+    let instruction = |k: usize| ops[k].instr;
+    buffer.extend(hot.clone().map(instruction));
+    let split = buffer.len();
+    buffer.extend(cold.clone().map(instruction));
+    let (hot, cold) = buffer.split_at(split);
     let blocks = [
         InstructionBlock::new(hot, HOT_BASE),
         InstructionBlock::new(cold, COLD_BASE),
@@ -414,7 +423,7 @@ impl Layout {
 /// rewritten instruction sequences for which iced returns no unique offset.
 fn assemble(
     ops: &[Op],
-    parts: [Vec<usize>; 2],
+    parts: [Part; 2],
     buffer: &mut Vec<Instruction>,
     tail: Tail,
 ) -> Option<Layout> {
@@ -423,7 +432,7 @@ fn assemble(
     let mut address = vec![0; ops.len()];
     let mut code = Vec::new();
     for (indexes, block) in parts.iter().zip(blocks) {
-        for (&k, offset) in indexes.iter().zip(block.new_instruction_offsets) {
+        for (k, offset) in indexes.clone().zip(block.new_instruction_offsets) {
             let offset = (offset != NO_NEW_OFFSET).then_some(offset)?;
             address[k] = code.len() + usize::try_from(offset).ok()?;
         }
