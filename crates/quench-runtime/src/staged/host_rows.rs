@@ -230,6 +230,8 @@ pub enum HostRow {
     ReturnTrailing,
     /// A single literal text instantiates its parentless bytecode body.
     LiteralChunk,
+    /// Pattern substitution returns the text and the number of matches.
+    StringGsub,
     /// Return the argument window if its first value is neither false nor nil.
     ReturnMultiIfFirstHolds,
     /// Two tables. The second supplies the first's metadata and the call
@@ -258,6 +260,7 @@ impl HostRow {
     pub fn result_channel(intrinsic: crate::HostIntrinsic) -> Option<Self> {
         use crate::HostIntrinsic;
         Some(match intrinsic {
+            HostIntrinsic::StringGsub => Self::StringGsub,
             HostIntrinsic::ReturnMulti => Self::ReturnMulti,
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
@@ -275,7 +278,7 @@ impl HostRow {
             HostIntrinsic::RestCount | HostIntrinsic::RestFrom |
             HostIntrinsic::StringLen | HostIntrinsic::StringFind |
             HostIntrinsic::StringByte | HostIntrinsic::StringChar | HostIntrinsic::StringRep |
-            HostIntrinsic::StringMatch | HostIntrinsic::StringGmatch | HostIntrinsic::StringGsub |
+            HostIntrinsic::StringMatch | HostIntrinsic::StringGmatch |
             HostIntrinsic::StringFormat |
             HostIntrinsic::SetMetaDescriptor => return None,
         })

@@ -1,4 +1,4 @@
-//! The semantic analysis of a parsed source (`CompilePhase::Analysis`): the private names, the
+//! The semantic analysis of a parsed source: the private names, the
 //! functions no text observes the prototype of, the imports the types elide, and the facts a
 //! lazily parsed program's bodies add.
 
@@ -34,7 +34,6 @@ pub(super) fn analyze_program<'a, 'r>(
     lazy: bool,
     wrapped_eval: bool,
 ) -> Result<Analysis<'r>, Vec<Diagnostic>> {
-    compile_phase_boundary(CompilePhase::Analysis);
     let inherited_directive =
         add_use_strict(&mut parsed.program, allocator, request.inherited_strict);
     let semantic = semantic_stats::checked_semantic(

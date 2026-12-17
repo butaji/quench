@@ -1,21 +1,11 @@
-//! When the read-only pages leave: the release pace on the engine's work clock, and the
-//! once-per-interval releases at compile boundaries.
+//! When the read-only pages leave during a run: the release pace on the engine's work clock.
 
 /// A release and the refaults of the code a run touches again after it cost about 1.2 ms
-/// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Releases after
-/// library loads (`release_read_only_pages_after_load`) and at code generation's compile
-/// boundary (`at_compile_phase`) each come at most once per this interval; the encoding
-/// boundary releases at every compile,
-/// which bounds that cost to about 1% of a run's time: loads that follow each other faster run
-/// the same loader and compiler code, which a release would only refault (semver scenario
-/// 926 -> 741 ms). Collections release them only under memory-first
-/// (`release_at_collection`). Compile phases had released every 5 ms, and inside that when
-/// resident code passed 512 KiB, up to a tenth of a run's time: JetStream 3 refaulted its
-/// code at nearly every lazy compilation, 2-5x Node's minor faults. At this interval (no-JIT,
-/// x86_64, 2026-11-07): minor faults Air 43.6K -> 13.6K, ML 87K -> 16K, octane-code-load
-/// 36K -> 15K, Babylon 18K -> 12K; max RSS +0-2 MB (ML 12 -> 14), scores within noise.
-/// The interval is engine work (`quench_runtime::clock::now_work`), not wall time, so a run
-/// releases at the same points on every run and host.
+/// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Native
+/// compilations past the first few release at most once per this interval
+/// (`at_native_compilation`), which bounds that cost to about 1% of a run's time. The interval
+/// is engine work (`quench_runtime::clock::now_work`), not wall time, so a run releases at the
+/// same points on every run and host.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 
@@ -37,44 +27,6 @@ pub(super) const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 /// 19.8, gbemu/proxy-mobx/Air equal), V8-v7 equal or lower (crypto 5.8 -> 5.5, splay 44.9 ->
 /// 44.6, richards 4.5 -> 4.4), scores within this host's noise.
 const RUN_CODE_RELEASE_WORK: u64 = 100_000_000;
-
-/// The compile-phase releases paced by `LOAD_RELEASE_INTERVAL` (`at_compile_phase`).
-#[derive(Clone, Copy)]
-pub(super) enum CompileRelease {
-    CodeGeneration,
-    Encoding,
-}
-
-impl CompileRelease {
-    #[cfg_attr(
-        not(all(target_os = "linux", target_arch = "x86_64")),
-        allow(dead_code)
-    )]
-    const COUNT: usize = 2;
-}
-
-/// When each compile-phase release last ran, indexed by `CompileRelease`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static LAST_COMPILE_RELEASES: std::sync::Mutex<[Option<u64>; CompileRelease::COUNT]> =
-    std::sync::Mutex::new([None; CompileRelease::COUNT]);
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn release_once_per_interval(release: CompileRelease, action: fn()) {
-    let Ok(mut releases) = LAST_COMPILE_RELEASES.lock() else {
-        return;
-    };
-    let last = &mut releases[release as usize];
-    let now = quench_runtime::clock::now_work();
-    if last.is_some_and(|last| now.saturating_sub(last) < LOAD_RELEASE_INTERVAL) {
-        return;
-    }
-    *last = Some(now);
-    drop(releases);
-    action();
-}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub(super) fn release_once_per_interval(_: CompileRelease, _: fn()) {}
 
 /// The work clock (`quench_runtime::clock::now_work`) at the last release of the read-only pages.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

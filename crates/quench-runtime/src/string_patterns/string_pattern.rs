@@ -346,3 +346,14 @@ fn pos_relative(pos: i64, len: usize) -> usize {
         p.max(0) as usize
     }
 }
+
+/// Only a definite miss can elide the substitution. Leave variable
+/// repetition, captures and pattern errors to the ordinary host row.
+pub(crate) fn anchored_miss(src: &[u8], pattern: &[u8]) -> bool {
+    let Some(pat) = pattern.strip_prefix(b"^") else { return false };
+    if pat.iter().any(|byte| matches!(byte, b'*' | b'+' | b'-' | b'?' | b'(' | b'[')) {
+        return false;
+    }
+    let mut state = MatchState { src, pat, caps: Vec::new(), depth: 0 };
+    matches!(state.match_pat(0, 0), Ok(None))
+}

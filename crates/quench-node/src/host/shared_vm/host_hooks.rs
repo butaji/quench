@@ -323,19 +323,16 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-        crate::host::resident_pages::release_read_only_pages();
         // Each step stores what it builds in the heap or retains it, so its own handles are
         // released as it ends (`scoped`) instead of piling up for the whole bootstrap.
         context.scoped(crate::modules::text_decoder_shared_vm::install_global)?;
         node_state(context).borrow_mut().reset_cached_vm_roots();
         context.scoped(crate::modules::process_shared_vm::initialize)?;
-        crate::host::resident_pages::release_read_only_pages();
         context.scoped(|context| {
             crate::modules::events_shared_vm::initialize_targets(context)?;
             crate::modules::async_hook_registry_shared_vm::initialize(context).map(|_| ())
         })?;
         context.scoped(install_event_emitter)?;
-        crate::host::resident_pages::release_read_only_pages();
         context.scoped(install_gc_global)?;
         context.scoped(crate::modules::timers_shared_vm::install_promisify_globals)?;
         commonjs::initialize(context)?;
@@ -355,7 +352,6 @@ impl quench_runtime::Host for NodeHost {
     /// A restored snapshot finished installing before it was saved: only the process's own
     /// inputs are bound again.
     fn resume_at_rest(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-        crate::host::resident_pages::release_read_only_pages();
         context.scoped(crate::modules::process_shared_vm::refresh_identity)?;
         context.scoped(commonjs::refresh_module_paths)?;
         context.scoped(crate::modules::performance_binding_shared_vm::refresh_time_origins)?;

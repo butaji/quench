@@ -276,7 +276,7 @@ pub(super) fn wrapping_of(
     (wrapped_eval, ordinary_private_context)
 }
 
-/// The parse is checked, then analyzed (`CompilePhase::Analysis`): its early errors and the
+/// The parse is checked, then analyzed: its early errors and the
 /// shape its wrapper takes come first.
 pub(super) fn check_and_analyze<'a, 'r>(
     request: &SourceRequest<'r>,

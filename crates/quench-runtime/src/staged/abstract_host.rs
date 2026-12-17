@@ -20,6 +20,7 @@ use crate::typed_ir::{IntRange, Type};
 pub(in crate::staged) mod callbacks;
 pub(super) mod numbers;
 pub(super) mod slices;
+mod replace;
 
 /// A host object the solve models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -364,6 +365,14 @@ impl Abstract {
             && self.input_source(base, atom) == Some(HostObject::Arguments)
         {
             return Effect::Input(Input::Count);
+        }
+        // The exact native is held by the realm. Reading it from a primitive
+        // needs no object record while the implicit holder stays pristine.
+        if base.ty == Type::language(ValueType::String) && self.realm_held(read) {
+            let holder = self.holder_site(crate::vm::native_rows::Holder::StringPrototype);
+            if self.pristine(holder) {
+                return Effect::Virtual;
+            }
         }
         // Consume the joined read, including releases and stores. The receiver
         // must be a single realm record before the lookup can disappear.
