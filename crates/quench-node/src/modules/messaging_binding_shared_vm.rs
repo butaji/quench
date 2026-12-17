@@ -64,8 +64,7 @@ pub(crate) fn set_deserializer(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let binding = context.host_function_data()?;
-    let key = context.string_rooted("deserializerCreateObjectFunction");
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
-    context.set_property_rooted(binding, key, value, binding)?;
+    context.set_named_property_rooted(binding, "deserializerCreateObjectFunction", value)?;
     Ok(context.undefined())
 }

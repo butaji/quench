@@ -98,9 +98,8 @@ fn define_uv_metrics(c: &mut Context<'_>, module: RootId) -> Result<(RootId, Roo
 fn milestone_buffer(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let milestones = typed_array(c, "Float64Array", MILESTONES.len())?;
     for &(_, index) in MILESTONES {
-        let key = c.string_rooted(&index.to_string());
         let unknown = c.number(UNREACHED_MILESTONE);
-        c.set_property_rooted(milestones, key, unknown, milestones)?;
+        c.set_named_property_rooted(milestones, &index.to_string(), unknown)?;
     }
     set_time_origins(c, milestones)?;
     Ok(milestones)
@@ -178,9 +177,8 @@ fn set_time_origins(c: &mut Context<'_>, milestones: RootId) -> Result<(), Roote
             monotonic_ns + BOOTSTRAP_COMPLETE_MILESTONE_NS,
         ),
     ] {
-        let key = c.string_rooted(&milestone(label).to_string());
         let value = c.number(value);
-        c.set_property_rooted(milestones, key, value, milestones)?;
+        c.set_named_property_rooted(milestones, &milestone(label).to_string(), value)?;
     }
     Ok(())
 }
@@ -219,12 +217,10 @@ pub(crate) fn uv_metrics_info(
         .ok_or_else(|| RootedError::host("libuv bigint metrics buffer is not initialized"))?;
     let count = process_control.event_loop_iterations();
     for (index, value) in [(0, count), (1, count), (UV_EVENTS_WAITING_FIELD, 0)] {
-        let key = c.string_rooted(&index.to_string());
         let number = c.number(value as f64);
-        c.set_property_rooted(number_buffer, key, number, number_buffer)?;
-        let key = c.string_rooted(&index.to_string());
+        c.set_named_property_rooted(number_buffer, &index.to_string(), number)?;
         let bigint = c.bigint_rooted(value as i128);
-        c.set_property_rooted(bigint_buffer, key, bigint, bigint_buffer)?;
+        c.set_named_property_rooted(bigint_buffer, &index.to_string(), bigint)?;
     }
     Ok(c.undefined())
 }
@@ -375,9 +371,8 @@ pub(crate) fn bootstrap_mark(
     let value = (monotonic + state.process_control.uptime() * NANOSECONDS_PER_SECOND_F64)
         .max(monotonic + BOOTSTRAP_COMPLETE_MILESTONE_NS);
     drop(state);
-    let key = c.string_rooted(&milestone("bootstrapComplete").to_string());
     let value = c.number(value);
-    c.set_property_rooted(milestones, key, value, milestones)?;
+    c.set_named_property_rooted(milestones, &milestone("bootstrapComplete").to_string(), value)?;
     Ok(c.undefined())
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
@@ -442,10 +437,9 @@ pub(crate) fn mark_loop_exit(runtime: &mut Runtime<NodeHost>) -> Result<(), Stri
     let value = control
         .monotonic_now_ns()
         .unwrap_or_else(|| origin + control.uptime() * NANOSECONDS_PER_SECOND_F64);
-    let key = runtime.string_rooted(&milestone("loopExit").to_string());
     let value = runtime.root(Value::number(value));
     runtime
-        .set_property_rooted(milestones, key, value, milestones)
+        .set_named_property_rooted(milestones, &milestone("loopExit").to_string(), value)
         .map_err(|error| error.to_string())?;
     Ok(())
 }

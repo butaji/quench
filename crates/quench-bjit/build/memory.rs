@@ -131,8 +131,7 @@ pub(super) fn killed(status: &std::process::ExitStatus) -> bool {
 
 /// A pass owns its cold reservation and measured peak history together.
 /// Discovery stops before LLVM optimization. Across 672 Linux x86-64 samples
-/// it peaked below 520 MiB. Leave room for growth and keep the full 3 GiB
-/// estimate for object generation, which has reached 2.6 GB.
+/// it peaked below 520 MiB.
 pub(super) struct Pass {
     extension: &'static str,
     cold: u64,
@@ -140,7 +139,16 @@ pub(super) struct Pass {
 
 impl Pass {
     pub(super) const IR: Self = Self { extension: "ir.peak", cold: 1 << 30 };
-    pub(super) const OBJECT: Self = Self { extension: "peak", cold: 3 << 30 };
+
+    /// Before a shard has its own measurement, reserve 2 GiB for bounded
+    /// units (below 1 GiB in both x86-64 Linux sweeps). Unsplit optimizers
+    /// have reached 2.6 GB and retain the full 3 GiB reservation.
+    pub(super) fn object(layout: UnitLayout) -> Self {
+        const BOUNDED: u64 = 2 << 30;
+        const UNSPLIT: u64 = 3 << 30;
+        let cold = if layout.limit().is_some() { BOUNDED } else { UNSPLIT };
+        Self { extension: "peak", cold }
+    }
 
     fn reservation(&self, measured: Option<u64>) -> u64 {
         match measured {
@@ -182,9 +190,13 @@ mod tests {
 
     #[test]
     fn each_pass_uses_its_own_cold_budget_until_measured() {
-        assert_ne!(Pass::IR.extension, Pass::OBJECT.extension);
-        assert!(Pass::IR.reservation(None) < Pass::OBJECT.reservation(None));
-        for pass in [Pass::IR, Pass::OBJECT] {
+        let bounded = Pass::object(UnitLayout::Mixed);
+        let original = Pass::object(UnitLayout::Original);
+        assert_ne!(Pass::IR.extension, bounded.extension);
+        assert_eq!(bounded.extension, original.extension);
+        assert!(Pass::IR.reservation(None) < bounded.reservation(None));
+        assert!(bounded.reservation(None) < original.reservation(None));
+        for pass in [Pass::IR, bounded, original] {
             assert_eq!(pass.reservation(Some(0)), pass.cold);
             assert_eq!(pass.reservation(Some(PEAK_SLACK_DIVISOR)), PEAK_SLACK_DIVISOR + 1);
         }

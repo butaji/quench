@@ -58,32 +58,13 @@ impl InlineObjectHeader {
         }
     }
 
-    /// The header words of an object with prototype `proto` whose `shape`'s values live in an
-    /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
-    /// apart from the run's position.
+    /// A fresh, ordinary arena run has no extras, storage flags or integrity
+    /// bits. Its position lives in the payload. Intern just the final pair so
+    /// construction cannot publish a transient shape-zero layout to snapshots.
     #[inline]
-    pub fn of_run(proto: Value, shape: ShapeId, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
-        Self::of_storage(proto, ValueVec::from_parts(0, shape.raw()), extras, elements)
-    }
-
-    pub(super) fn of_storage(
-        proto: Value,
-        storage: ValueVec,
-        extras: &mut ExtrasArena,
-        elements: &mut ElementArena,
-    ) -> Self {
-        // Its inline values are `undefined`, which the payload word holds, so the object has
-        // no extras and nothing to drop.
-        let object = std::mem::ManuallyDrop::new(Object::with_property_storage(
-            proto,
-            storage,
-            [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-            extras,
-            elements,
-        ));
-        Self {
-            layout: object.layout_id(),
-        }
+    pub fn of_run(proto: Value, shape: ShapeId) -> Self {
+        let word = header_word(Object::encode_proto(proto), shape.raw());
+        Self { layout: super::super::layouts::intern(word) }
     }
 }
 

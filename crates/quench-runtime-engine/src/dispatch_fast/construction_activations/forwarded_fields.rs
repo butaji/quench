@@ -60,7 +60,6 @@ pub(crate) fn record_forwarded_fields_in_lane(
     };
     // Preserve the dependency watching the callee and prototype when refining its plan.
     vm.lane_stack.construct_plans[index] = plan.with_recorded(
-        vm,
         fields,
         shape,
         ForwardedResolution {

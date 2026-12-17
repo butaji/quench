@@ -252,8 +252,7 @@ fn install_warning_listener(
     let count = get(context, process, "_eventsCount")?;
     let count = context.to_number(count)? + 1.0;
     let count = context.number(count);
-    let key = context.string_rooted("_eventsCount");
-    context.set_property_rooted(process, key, count, process)?;
+    context.set_named_property_rooted(process, "_eventsCount", count)?;
     Ok(())
 }
 

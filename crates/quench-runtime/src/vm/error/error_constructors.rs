@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// The first member installs the family's prototype layout in the normal
+/// order, including the intermediate headers recorded by snapshots. Remaining
+/// members can fill the three slots directly. The proof stays in this loop.
+struct ErrorPrototypes {
+    parent: Value,
+    header: crate::heap::InlineObjectHeader,
+}
+
+impl ErrorPrototypes {
+    fn allocate(&self, vm: &mut Vm, constructor: Value, name: &str) -> Value {
+        let name = vm.heap.alloc_string(JsString::from_text(name));
+        let message = vm.heap.alloc_string(JsString::from_text(""));
+        let values = [constructor, name, message];
+        vm.heap.alloc_retained_record(self.header, self.parent, &values)
+    }
+}
+
 /// The argument of `AggregateError` that holds its options.
 const AGGREGATE_OPTIONS_ARGUMENT: usize = 2;
 
@@ -11,14 +28,9 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let error_prototype = self.object();
-        for (index, &(name, native)) in ERROR_CONSTRUCTORS.iter().enumerate() {
-            let prototype = if index == 0 {
-                error_prototype
-            } else {
-                self.heap.alloc_object(Self::empty_object(error_prototype))
-            };
-            self.install_error_class(program, native, name, prototype)?;
-        }
+        let (&(name, native), subclasses) = ERROR_CONSTRUCTORS.split_first().expect("Error");
+        self.install_error_class(program, native, name, error_prototype)?;
+        self.install_error_subclasses(program, error_prototype, subclasses, |_, _, _| Ok(()))?;
         self.set_builtin_named(program, error_prototype, "toString", Native::ErrorToString)?;
         let error_constructor = self.native_value(Native::Error);
         self.install_error_stack_api(program, error_constructor)?;
@@ -32,21 +44,46 @@ impl Vm {
         Ok(())
     }
 
-    /// Installs error constructor `native` named `name` with `prototype` as its intrinsic
-    /// prototype; every class but `Error` itself inherits from the `Error` constructor.
-    pub(in crate::vm) fn install_error_class(
+    /// Derive one family from its first member. The namespace publication
+    /// happens in declaration order, after the constructor is fully linked.
+    pub(in crate::vm) fn install_error_subclasses(
+        &mut self,
+        program: &ResidualProgram,
+        parent: Value,
+        classes: &[(&str, Native)],
+        mut publish: impl FnMut(&mut Vm, &str, Value) -> Result<(), JsError>,
+    ) -> Result<(), JsError> {
+        let Some((&(name, native), rest)) = classes.split_first() else {
+            return Ok(());
+        };
+        let first = self.heap.alloc_object(Self::empty_object(parent));
+        let constructor = self.install_error_class(program, native, name, first)?;
+        let shape = self.object_data(first).expect("fresh error prototype").shape();
+        let row = ErrorPrototypes {
+            parent,
+            header: crate::heap::InlineObjectHeader::of_run(parent, shape),
+        };
+        publish(self, name, constructor)?;
+        for &(name, native) in rest {
+            let constructor = self.native_value(native);
+            let prototype = row.allocate(self, constructor, name);
+            self.link_error_prototype(program, native, prototype, constructor)?;
+            self.set_builtin_function_name(constructor, name)?;
+            self.inherit_error_constructor(constructor);
+            publish(self, name, constructor)?;
+        }
+        Ok(())
+    }
+
+    fn install_error_class(
         &mut self,
         program: &ResidualProgram,
         native: Native,
         name: &str,
         prototype: Value,
-    ) -> Result<(), JsError> {
+    ) -> Result<Value, JsError> {
         let constructor = self.native_value(native);
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((self.realm.globals, native), prototype);
-        self.set_named_constant(program, constructor, "prototype", prototype)?;
+        self.link_error_prototype(program, native, prototype, constructor)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_function_name(constructor, name)?;
         let name_value = self.heap.alloc_string(JsString::from_text(name));
@@ -54,12 +91,30 @@ impl Vm {
         let empty_message = self.heap.alloc_string(JsString::from_text(""));
         self.set_builtin_value_named(prototype, "message", empty_message)?;
         if native != Native::Error {
-            let error_constructor = self.native_value(Native::Error);
-            if let Some(mut function) = self.heap.object_mutation(constructor) {
-                function.set_prototype(error_constructor);
-            }
+            self.inherit_error_constructor(constructor);
         }
-        Ok(())
+        Ok(constructor)
+    }
+
+    fn link_error_prototype(
+        &mut self,
+        program: &ResidualProgram,
+        native: Native,
+        prototype: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
+        self.realm
+            .intrinsics
+            .builtin_prototypes
+            .insert((self.realm.globals, native), prototype);
+        self.set_named_constant(program, constructor, "prototype", prototype)
+    }
+
+    fn inherit_error_constructor(&mut self, constructor: Value) {
+        let error_constructor = self.native_value(Native::Error);
+        if let Some(mut function) = self.heap.object_mutation(constructor) {
+            function.set_prototype(error_constructor);
+        }
     }
 
     #[quench_macros::test_visible]

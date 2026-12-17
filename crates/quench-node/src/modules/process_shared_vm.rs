@@ -305,9 +305,8 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
     }
     if let Some(title) = title {
         let global = context.global_root()?;
-        let key = context.string_rooted("__quench_cli_title");
         let value = context.string_rooted(&title);
-        ensure(context.set_property_rooted(global, key, value, global)?, || RootedError::host("cannot install CLI process title"))?;
+        ensure(context.set_named_property_rooted(global, "__quench_cli_title", value)?, || RootedError::host("cannot install CLI process title"))?;
         set_text(context, process, "title", &title)?;
     }
     Ok(())

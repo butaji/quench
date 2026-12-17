@@ -84,8 +84,7 @@ pub(super) fn summarize(c: &mut Context<'_>) -> Result<(), RootedError> {
     if !success {
         let process = super::super::exports::process(c)?;
         let code = c.number(FAILURE_EXIT_CODE);
-        let key = c.string_rooted("exitCode");
-        c.set_property_rooted(process, key, code, process)?;
+        c.set_named_property_rooted(process, "exitCode", code)?;
     }
     Ok(())
 }

@@ -245,10 +245,8 @@ fn mark_timer_destroyed(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    let key = runtime.string_rooted(crate::modules::timers_shared_vm::TIMER_DESTROYED);
     let destroyed = runtime.root(Value::TRUE);
-    let result = runtime.set_property_rooted(handle, key, destroyed, handle);
-    runtime.release_root(key);
+    let result = runtime.set_named_property_rooted(handle, crate::modules::timers_shared_vm::TIMER_DESTROYED, destroyed);
     runtime.release_root(destroyed);
     result.map(|_| ())
 }

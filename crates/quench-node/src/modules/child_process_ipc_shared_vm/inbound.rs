@@ -192,10 +192,8 @@ fn disconnect_target(
     target: RootId,
 ) -> Result<(), String> {
     for (name, value) in [("connected", Value::FALSE), ("channel", Value::NULL)] {
-        let key = runtime.string_rooted(name);
         let value = runtime.root(value);
-        let result = runtime.set_property_rooted(target, key, value, target);
-        runtime.release_root(key);
+        let result = runtime.set_named_property_rooted(target, name, value);
         runtime.release_root(value);
         result.map_err(|error| runtime.format_error(program, &error.error))?;
     }
