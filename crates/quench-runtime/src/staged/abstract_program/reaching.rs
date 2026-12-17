@@ -344,6 +344,7 @@ impl Store {
     /// Preserving a named field needs a plain integer store. Forwarding
     /// that store into an indexed read additionally needs an exact key.
     pub(in crate::staged) fn integer_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
+        if ins.op() != Op::SetIndex || !row.slots[ins.register_c().index()].ty.is_int32() { return None }
         let (site, value) = Self::plain_write(stage, ins, row, child)?;
         value.ty.is_int32().then_some((site, value))
     }
@@ -353,7 +354,7 @@ impl Store {
     pub(super) fn plain_write(stage: &Abstract, ins: WideInstruction, row: &Snapshot, child: Option<Self>) -> Option<(Site, Slot)> {
         if !stage.closed() || stage.escaped() || ins.op() != Op::SetIndex || ins.returns_from_frame() { return None }
         let key = row.slots[ins.register_c().index()];
-        if !key.ty.is_int32() { return None }
+        if !stage.plain_element_key(key.ty) { return None }
         let (site, value) = match row.effect? {
             Effect::Element { base, write: Some(value), .. } => (Self::reached_site(stage, base, child)?, value),
             _ => {
