@@ -81,10 +81,7 @@ fn admits(stage: &Abstract, instruction: WideInstruction, row: &Snapshot) -> boo
             return false;
         };
         let time = stage.reachable_sites(slot.value).iter().any(|&site| {
-            stage
-                .objects
-                .definite
-                .contains(&(site, crate::staged::abstract_objects::TIME_VALUE))
+            stage.objects.definite(site, crate::staged::abstract_objects::TIME_VALUE)
         });
         !time || (matches!(row.effect, Some(Effect::TimeValue)) && stage.dates(slot))
     })
@@ -294,7 +291,7 @@ impl PrivateRead {
         let key = (self.site, self.atom);
         // A sibling write changes the shape, not this cell. The converged
         // lookup joins all writes to this atom, including unknown keys.
-        if !stage.objects.definite.contains(&key) {
+        if !stage.objects.definite(key.0, key.1) {
             return None;
         }
         scalar_value(stage.named_load(self.base, self.atom))

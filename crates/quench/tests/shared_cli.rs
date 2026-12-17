@@ -517,6 +517,16 @@ fn callee_writes_child_before_advancing_counter() {
             (&["run"], "1", "7\n"),
         ],
     );
+    check_scalar_images(
+        "call-copy-assigned",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_assigned.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_assigned.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_assigned.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
 }
 
 #[cfg(feature = "jit")]
@@ -1078,6 +1088,24 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_readback.js")
                 .replace("v.storage[v.last]=elem;", "if(v.last===4)return; v.storage[v.last]=elem;"),
             ["undefined", "17"],
+            false,
+        ),
+        (
+            "assigned-inherited-setter.js",
+            "function make(n){let t={}; t.capacity=n; return t}
+             const a=make(3);
+             Object.defineProperty(Object.prototype,'capacity',{get(){return 37},set(x){}});
+             const b=make(5);
+             console.log(a.capacity+b.capacity);".to_owned(),
+            ["40", "40"],
+            false,
+        ),
+        (
+            "assigned-conditional.js",
+            "function make(n){let t={}; if(n)t.capacity=n; return t}
+             const a=make(process.argv[2] ? 7 : 0);
+             console.log(a.capacity || 11);".to_owned(),
+            ["11", "7"],
             false,
         ),
         (

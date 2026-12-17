@@ -419,7 +419,7 @@ impl Store {
         if !stage.closed() || stage.escaped() || stage.objects.cells.contains_key(&(site, ANY_KEY)) {
             return None;
         }
-        (stage.objects.definite.contains(&(site, atom))
+        (stage.objects.definite(site, atom)
             && stage.private_fields(site)?.contains(&atom)).then_some(())
     }
 
