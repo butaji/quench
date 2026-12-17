@@ -27,6 +27,9 @@ fn offset_comparisons_require_the_same_input_and_no_overflow() {
         ("local n = arg[1] and 5 or 3", "n + 1 > n", Some(false)),
         ("local n = arg[1] and 5 or 3", "n <= n - 1", Some(true)),
         ("local n = arg[1] and 5 or 3", "8 - n > n", None),
+        ("local n = arg[1] and 5 or 3 local a = {} local v = {a=a, last=n+1}", "v.last > n", Some(false)),
+        ("local n = arg[1] and 5 or 3 local v = {last=n+1, other=2} v.last=4", "v.last > n", None),
+        ("local n = arg[1] and 5 or 3 local v = {last=n+1, other=2} n=4", "v.last > n", None),
         ("local n = arg[1] and 5 or 3 local m = arg[2] and 5 or 3", "m + 1 > n", None),
         ("local n = arg[1] and 2147483647 or 2147483645", "n + 1 > n", None),
     ] {

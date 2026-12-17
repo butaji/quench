@@ -422,6 +422,12 @@ impl Visits<'_> {
                 at += 1;
                 continue
             }
+            if at > exit && !self.blocks.leaders.contains(at) && ins.register_a() != receiver
+                && let Some((atom, input)) = Store::literal_scalar(stage, at, self.code, self.before) {
+                reads.push(CopyEffect::Bound { pc: at, input, atom });
+                at += 1;
+                continue
+            }
             let mut binding = None;
             if let Some((store, _)) = owner
                 && let Some(dst) = store.matches(stage, ins, self.before[at].as_ref()?) {
