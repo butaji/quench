@@ -13,8 +13,9 @@ pub(crate) const MAX_CALL_ARGS: usize = 4;
 pub(crate) const MAX_METHOD_ARGS: usize = MAX_CALL_ARGS - 1;
 
 impl Lowerer<'_> {
-    /// A call as the list of its results: `(lua-callN f a ...)` or `(lua-methodN o name a ...)`, or
-    /// `(lua-apply f args)` and `(lua-method-apply o name args)` for a list of arguments.
+    /// A call as the list of its results: `(lua-callN f a ...)` or `(lua-methodN cells site o name a
+    /// ...)`, or `(lua-apply f args)` and `(lua-method-apply cells site o name args)` for a list of
+    /// arguments. A method call's cells and site number name its entry in the method cache.
     pub(crate) fn call(&mut self, c: &CallExpr) -> Lowered<T> {
         if let Some(src) = self.literal_load(c) {
             return self.load_literal(src);
@@ -23,12 +24,13 @@ impl Lowerer<'_> {
             Some(name) => {
                 let o = self.expr(&c.callee)?;
                 let key = self.bytes(name.as_bytes());
+                let (cells, site) = self.call_site();
                 if let Some(mut args) = self.positional(&c.args, MAX_METHOD_ARGS)? {
-                    args.splice(0..0, [o, key]);
+                    args.splice(0..0, [cells, site, o, key]);
                     return Ok(self.app(&format!("lua-method{}", c.args.len()), &args));
                 }
                 let args = self.explist(&c.args)?;
-                Ok(self.app("lua-method-apply", &[o, key, args]))
+                Ok(self.app("lua-method-apply", &[cells, site, o, key, args]))
             }
             None => {
                 let f = self.expr(&c.callee)?;

@@ -59,6 +59,8 @@ struct FuncCtx {
 /// The slot index of a one-slot cell, and the size of a cell.
 const CELL_SLOT: i64 = 0;
 const CELL_SIZE: i64 = 1;
+/// The DSL symbol of the chunk's method-cache cell (see `dsl/lua.qc`, lua-site-index).
+const SITES: &str = "%sites";
 /// The loop-exit marker a loop's reset returns on a normal exit or a `break`.
 const LOOP_DONE: &str = "done";
 /// The symbol `shift` binds its continuation to; the lowering never resumes it.
@@ -82,6 +84,9 @@ pub struct Lowerer<'s> {
     /// Every name assigned anywhere in the chunks lowered so far (a superset is safe).
     assigned: HashSet<String>,
     locals: Vec<(String, Local)>,
+    /// The number of `obj:name(...)` expressions lowered so far: each has a method-cache entry
+    /// in the chunk's cache cell (see `call_site`).
+    sites: i64,
     funcs: Vec<FuncCtx>,
     /// The loops around the current statement, innermost last: each one's state names.
     loops: Vec<Vec<String>>,
@@ -102,7 +107,8 @@ pub fn lower_program(store: &mut Store, chunk: &Block, script: &str, args: &[Str
     let globals = lw.atom("lua-globals");
     let arg_key = lw.bytes(b"arg");
     let set_arg = lw.app("lua-setindex", &[globals, arg_key, arg_table]);
-    Ok(lw.app("do", &[set_arg, run]))
+    let body = lw.app("do", &[set_arg, run]);
+    Ok(lw.with_sites(body))
 }
 
 impl<'s> Lowerer<'s> {
@@ -111,6 +117,7 @@ impl<'s> Lowerer<'s> {
             store,
             assigned: HashSet::new(),
             locals: Vec::new(),
+            sites: 0,
             funcs: Vec::new(),
             loops: Vec::new(),
             fresh_count: 0,
@@ -178,6 +185,26 @@ impl<'s> Lowerer<'s> {
         let binding = self.list(&[sym, init]);
         let bindings = self.list(&[binding]);
         self.app("let", &[bindings, body])
+    }
+
+    /// The method-cache site of a new `obj:name(...)` expression: its number, and the chunk's cache
+    /// cell that holds its entries (see `dsl/lua.qc`, lua-site-index).
+    pub(crate) fn call_site(&mut self) -> (T, T) {
+        let number = self.int(self.sites);
+        self.sites += 1;
+        let cells = self.atom(SITES);
+        (cells, number)
+    }
+
+    /// `body` inside the binding of the chunk's cache cell, sized for every site it serves.
+    fn with_sites(&mut self, body: T) -> T {
+        if self.sites == 0 {
+            return body;
+        }
+        let count = self.int(self.sites);
+        let alloc = self.app("lua-site-alloc", &[count]);
+        let cells = self.atom(SITES);
+        self.let1(cells, alloc, body)
     }
 
     /// A DSL symbol no Lua name or DSL definition can equal.

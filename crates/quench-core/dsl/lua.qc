@@ -18,6 +18,8 @@
 ;                          or () before the first hash key
 ;                  slot 3  hash slots in use (keys present, tombstones included)
 ;                  slot 4  metatable: a table or ()
+;                  slot 5  version: bumped by every hash-part write and every metatable change, so a
+;                          cached lookup (lua-site-index) holds while it is unchanged
 ;                Invariants: array[n-1] is non-nil (or n = 0); the hash never holds a
 ;                non-nil integer key in 1..n+1. Keys are normalized first: a float with an
 ;                integral value becomes that integer (t[1.0] is t[1]). Hash slots are found by
@@ -30,7 +32,7 @@
 ;
 ; Operations: lua-truthy lua-typename lua-tostr lua-tonum lua-add lua-sub lua-mul lua-div
 ; lua-idiv lua-mod lua-pow lua-unm lua-eq lua-lt lua-le lua-concat lua-len lua-new-table
-; lua-rawget lua-rawset lua-index lua-setindex lua-call0..4 lua-apply lua-method0..3 lua-next lua-pairs-iter
+; lua-rawget lua-rawset lua-index lua-setindex lua-call0..4 lua-apply lua-method0..3 (cached per site) lua-next lua-pairs-iter
 ; lua-metafield lua-raise lua-format lua-float-str.
 ; Globals (lua-globals): print io.write io.stdout tostring tonumber type assert error pcall
 ; xpcall select setmetatable getmetatable rawget rawset rawequal rawlen next pairs ipairs
@@ -68,12 +70,13 @@
 ; ---- tables -----------------------------------------------------------------------------
 
 (define lua-new-table (fn ()
-  (let ((h (alloc 5)))
+  (let ((h (alloc 6)))
     (do (store! h 0 (alloc 0))
         (store! h 1 0)
         (store! h 2 ())
         (store! h 3 0)
         (store! h 4 ())
+        (store! h 5 0)
         (list 'lua-table h)))))
 
 ; Keys: integral floats become integers.
@@ -96,11 +99,13 @@
     (if (nil? hc) ()
       (let ((i (lua-hfind hc key)))
         (if (nil? (load hc (* 2 i))) () (load hc (+ (* 2 i) 1))))))))
+(define lua-bump (fn (a) (store! a 5 (+ (load a 5) 1))))
 ; Store into a hash cell that has room (no growth check).
 (define lua-hput-raw (fn (a key v)
   (let ((hc (load a 2)))
     (let ((i (lua-hfind hc key)))
-      (do (if (nil? (load hc (* 2 i))) (store! a 3 (+ (load a 3) 1)) ())
+      (do (lua-bump a)
+          (if (nil? (load hc (* 2 i))) (store! a 3 (+ (load a 3) 1)) ())
           (store! hc (* 2 i) key)
           (store! hc (+ (* 2 i) 1) v))))))
 (define lua-reinsert (fn (a old i cap)
@@ -120,7 +125,7 @@
   (let ((hc (load a 2)))
     (if (nil? hc) (lua-hset-new a key v)
       (let ((i (lua-hfind hc key)))
-        (if (eq (load hc (* 2 i)) key) (store! hc (+ (* 2 i) 1) v) (lua-hset-new a key v)))))))
+        (if (eq (load hc (* 2 i)) key) (do (lua-bump a) (store! hc (+ (* 2 i) 1) v)) (lua-hset-new a key v)))))))
 (define lua-hset-new (fn (a key v)
   (if (and (nil? v) (nil? (lua-hget a key))) ()
     (let ((hc (load a 2)))
@@ -286,12 +291,60 @@
 (define lua-call4 (fn (f a b c d)
   (if (fn? f) (let ((n (fn-arity f))) (if (or (eq n 4) (eq n -1)) (f a b c d) (lua-spread f (list a b c d) n)))
       (lua-call-meta f (list a b c d)))))
+; Method lookup for obj:name(...) through a call site's cache. The chunk's cache cell holds, for
+; call site s, eight entries of seven words at 56*s + 7*w: entry w is the one whose class c has
+; term id = w (mod 8). An entry is the class c that a receiver's metatable indexes, then the tables
+; the method was found through, each with its version at the fill: m (c's metatable) and h (m.__index),
+; and the method v that h holds under the name. A method of c itself has m = h = c. A hit needs the
+; receiver to lack the name in its own hash, and its metatable to index c (both read live: a
+; metatable is often one per object), and every table of the entry to be unchanged since the fill.
+; Every hash write and metatable change bumps the version, so a stale entry is never used; a miss
+; refills the entry. Methods found deeper than two tables are not cached.
+(define lua-site-alloc (fn (n) (alloc (* 56 n))))
+(define lua-way (fn (s c) (+ (* 56 s) (* 7 (band (term-id c) 7)))))
+(define lua-ver (fn (t) (load (item t 1) 5)))
+(define lua-site-index (fn (sites s o name)
+  (if (lua-table? o)
+      (let ((v (lua-hget (item o 1) name)))
+        (if (nil? v) (lua-site-miss sites s o name) v))
+      (lua-index o name))))
+(define lua-site-miss (fn (sites s o name)
+  (let ((mt (load (item o 1) 4)))
+    (if (nil? mt) ()
+      (let ((c (lua-hget (item mt 1) "__index")))
+        (if (lua-table? c)
+          (let ((w (lua-way s c)))
+            (if (lua-site-valid? sites w c) (load sites (+ w 6))
+                (lua-site-fill sites w c o name)))
+          (lua-index-miss o name)))))))
+(define lua-site-valid? (fn (sites w c)
+  (and (eq c (load sites w))
+    (and (eq (lua-ver c) (load sites (+ w 1)))
+      (and (eq (lua-ver (load sites (+ w 2))) (load sites (+ w 3)))
+        (eq (lua-ver (load sites (+ w 4))) (load sites (+ w 5))))))))
+(define lua-site-fill (fn (sites w c o name)
+  (let ((v (lua-hget (item c 1) name)))
+    (if (nil? v) (lua-site-fill-up sites w c o name) (lua-site-store sites w c c c v)))))
+(define lua-site-fill-up (fn (sites w c o name)
+  (let ((m (load (item c 1) 4)))
+    (if (nil? m) (lua-index-miss o name)
+      (let ((h (lua-hget (item m 1) "__index")))
+        (if (lua-table? h)
+          (let ((v (lua-hget (item h 1) name)))
+            (if (nil? v) (lua-index-miss o name) (lua-site-store sites w c m h v)))
+          (lua-index-miss o name)))))))
+(define lua-site-store (fn (sites w c m h v)
+  (do (store! sites w c) (store! sites (+ w 1) (lua-ver c))
+      (store! sites (+ w 2) m) (store! sites (+ w 3) (lua-ver m))
+      (store! sites (+ w 4) h) (store! sites (+ w 5) (lua-ver h))
+      (store! sites (+ w 6) v)
+      v)))
 ; obj:name(...): the method is looked up once, and obj is its first argument.
-(define lua-method-apply (fn (o name xs) (lua-apply (lua-index o name) (cons o xs))))
-(define lua-method0 (fn (o name) (lua-call1 (lua-index o name) o)))
-(define lua-method1 (fn (o name a) (lua-call2 (lua-index o name) o a)))
-(define lua-method2 (fn (o name a b) (lua-call3 (lua-index o name) o a b)))
-(define lua-method3 (fn (o name a b c) (lua-call4 (lua-index o name) o a b c)))
+(define lua-method-apply (fn (sites s o name xs) (lua-apply (lua-site-index sites s o name) (cons o xs))))
+(define lua-method0 (fn (sites s o name) (lua-call1 (lua-site-index sites s o name) o)))
+(define lua-method1 (fn (sites s o name a) (lua-call2 (lua-site-index sites s o name) o a)))
+(define lua-method2 (fn (sites s o name a b) (lua-call3 (lua-site-index sites s o name) o a b)))
+(define lua-method3 (fn (sites s o name a b c) (lua-call4 (lua-site-index sites s o name) o a b c)))
 
 ; ---- numbers ----------------------------------------------------------------------------
 
@@ -558,6 +611,7 @@
 (define lua-setmetatable (fn args0 (let ((args (lua-args args0)))
   (let ((t (lua-arg args 0)))
     (do (store! (item t 1) 4 (lua-arg args 1))
+        (lua-bump (item t 1))
         (list t))))))
 (define lua-getmetatable (fn args0 (let ((args (lua-args args0)))
   (let ((t (lua-arg args 0)))
