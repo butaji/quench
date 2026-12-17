@@ -1,4 +1,4 @@
-use super::wtf16::JsString;
+use super::wtf16::{HashedUnits, JsString};
 use super::wtf16::{TextHash, Units, str_text_hash, table_hash};
 use super::*;
 use crate::bytecode::AtomText;
@@ -63,25 +63,21 @@ impl Vm {
     }
 
     pub fn intern_atom(&mut self, name: &str) -> Atom {
-        self.intern_spelling(
-            Self::atom_hash_str(name),
-            |text| text.equals_str(name),
-            || JsString::from_text(name),
-        )
+        HashedUnits::with_text(name, |key| self.intern_units(key))
     }
 
-    /// Both encodings use the same vacancy proof. Only a vacant entry
-    /// may force the owned spelling and extend the parallel atom columns.
-    fn intern_spelling(
-        &mut self,
-        hash: TextHash,
-        equal: impl Fn(AtomText<'_>) -> bool,
-        own: impl FnOnce() -> JsString,
-    ) -> Atom {
+    fn intern_units(&mut self, key: HashedUnits<'_>) -> Atom {
+        self.intern_spelling(key, || JsString::from_unit_run(key.units()))
+    }
+
+    /// Only a vacant entry forces an owned spelling. A JS string already
+    /// owns its storage and can share it on that same path.
+    fn intern_spelling(&mut self, key: HashedUnits<'_>, own: impl FnOnce() -> JsString) -> Atom {
+        let hash = key.hash();
         let sequence = &self.atom.sequence;
         let slot = self.atoms.entry(
             table_hash(hash),
-            |entry| entry.hash == hash && equal(sequence.text(entry.id.index())),
+            |entry| entry.hash == hash && sequence.text(entry.id.index()).equals_units(key.units()),
             IndexedAtom::bucket_hash,
         );
         slot.or_insert_with(|| IndexedAtom {
@@ -106,21 +102,12 @@ impl Vm {
 
     /// The atom for a run of code units, interned without a string when it already exists.
     pub(super) fn intern_unit_run_atom(&mut self, units: Units<'_>) -> Atom {
-        self.intern_spelling(
-            units.text_hash(),
-            |text| text.equals_units(units),
-            || JsString::from_unit_run(units),
-        )
+        self.intern_units(HashedUnits::new(units))
     }
 
     #[quench_macros::test_visible]
     pub(super) fn intern_js_atom(&mut self, name: &JsString) -> Atom {
-        let units = name.units();
-        self.intern_spelling(
-            units.text_hash(),
-            |text| text.equals_units(units),
-            || name.clone(),
-        )
+        self.intern_spelling(HashedUnits::new(name.units()), || name.clone())
     }
 
     pub(super) fn lookup_js_atom(&self, name: &JsString) -> Option<Atom> {
