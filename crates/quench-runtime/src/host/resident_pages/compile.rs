@@ -2,18 +2,18 @@
 
 use super::phase;
 use super::*;
-use quench_runtime::host::PhaseEnd;
+use crate::host::PhaseEnd;
 
-/// The process's action at one of the entry's phase ends (`quench_runtime::host::phase_end`):
+/// The process's action at one of the entry's phase ends (`crate::host::phase_end`):
 /// its profiling marker, then the text no later phase executes and the clean pages of the
 /// read-only data, which a later phase refaults where it reads them. Once the entry is
 /// compiled, the allocator also returns the pages the compiler's scratch memory freed.
 pub fn at_phase_end(end: PhaseEnd) {
-    phase::mark(end);
+    let _boundary = phase::finish(end);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         record_release();
-        image::release_after(phase::released_from(end));
+        image::release_after(_boundary);
         if end == PhaseEnd::EntryCompiled && !image::registration_active() {
             image::release_unwritten_relro();
         }
@@ -23,17 +23,6 @@ pub fn at_phase_end(end: PhaseEnd) {
         darwin::release_main_text();
         release_free_heap_pages();
     }
-}
-
-/// A native compilation's boundaries (`Host::before_native_compilation` and
-/// `Host::after_native_compilation`).
-#[derive(Clone, Copy)]
-pub enum NativeCompilation {
-    /// The program's pages leave before the code generator's join them.
-    Before,
-    /// The code generator's pages, and the allocator pages its scratch memory freed, leave
-    /// before the program runs on.
-    After,
 }
 
 /// The native compilations whose boundaries release unpaced under a policy that keeps pages
@@ -57,11 +46,11 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         NativeCompilation::Before => STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
         NativeCompilation::After => STARTED.load(std::sync::atomic::Ordering::Relaxed),
     };
-    let returns_pages = crate::shared_run::process_memory_policy()
-        .is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
+    let returns_pages = startup::process_memory_policy()
+        .is_some_and(crate::MemoryPolicy::returns_pages_at_collections);
     let release = returns_pages || started <= UNPACED_NATIVE_COMPILATIONS || release_due();
     if release {
-        release_read_only_pages_weighed(false);
+        release_full::<false>();
     }
     if matches!(boundary, NativeCompilation::After) {
         release_free_heap_pages();

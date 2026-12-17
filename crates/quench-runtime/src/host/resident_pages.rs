@@ -1,43 +1,47 @@
-//! Read-only file pages are clean: bootstrap and compilation fault in code and constant data
-//! that a script's run never touches again. Releasing them from the process after compilation
-//! keeps only what the run touches resident; a released page that is used again refaults from
-//! the page cache. Two kinds of segment qualify: the executable's read-only segments (headers,
-//! `.rodata`, `.eh_frame` and `.text`, linked at a fixed address with nothing relocated in
-//! them) and every library's code segment. A library's read-only data does not: its RELRO
-//! pages hold relocations the loader wrote.
-//!
-//! Faults on these mappings map only the touched page (`map_touched_pages_only`), so what stays
-//! resident is what bootstrap, compilation and the run touch, without their cached neighbours.
+//! Process memory boundaries for every frontend. Startup owns process policy,
+//! phase owns code lifetimes, pacing and pressure decide when work can be
+//! reclaimed, and the image and allocator modules own platform operations.
 
+mod allocator;
 mod compile;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod darwin;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod pacing;
 mod phase;
-mod residency;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pressure;
+mod startup;
 
-pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
-pub use phase::{quench_pages_registered, COMPILED_ENTRY_SYMBOL};
+pub use crate::host::NativeCompilationBoundary as NativeCompilation;
+pub use allocator::configure_main_allocator;
+#[cfg(feature = "native-execution")]
+pub(crate) use allocator::select_size_classes;
+pub use compile::{at_native_compilation, at_phase_end};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use image::map_touched_pages_only;
+pub use phase::{COMPILED_ENTRY_SYMBOL, quench_pages_registered};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use startup::fault_only_touched_pages;
+pub use startup::{default_collection_boundary, select_memory_policy, select_memory_policy_for};
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn map_touched_pages_only() {}
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::host::image::{self, page_size};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use pacing::{record_release, release_due, released_within_pace};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use residency::{file_pages_weigh, NEW_HIGH};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use quench_runtime::host::image::{self, page_size};
+use pressure::{NEW_HIGH, file_pages_weigh};
 
-/// Unmaps the read-only pages above from the resident set; the next touch of each refaults it
+/// Unmaps clean image pages from the resident set; the next touch of each refaults it
 /// from its file. At every boundary, so the resident code is what the run touched since the
 /// last release, its working set, not every page it ever touched (V8-v7 richards, x86_64,
 /// median of 3, 2026-11-27: max RSS no-JIT 7.2 -> 6.0 MB, default 16.4 -> 12.6 MB; minor faults
 /// +10-80% across V8-v7, CPU time within 1% but splay default +4%).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_pages() {
-    release_read_only_pages_weighed(true);
+    release_full::<true>();
 }
 
 /// The release at the process's start, before anything but the loader's pages is resident: the
@@ -46,7 +50,7 @@ pub fn release_read_only_pages() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_pages_at_start() {
     if image::registration_active() {
-        release_read_only_pages_weighed(false);
+        release_full::<false>();
     } else {
         // Keep the executable through startup, including its RELRO pages.
         // The first full release will classify those pages.
@@ -55,14 +59,14 @@ pub fn release_read_only_pages_at_start() {
     }
 }
 
-/// Releases the read-only pages; `weighed` skips the release when the file pages are a small
+/// Releases the read-only pages; `WEIGH` skips the release when the file pages are a small
 /// share of the resident set (`file_pages_weigh`), which a paced release does not need: at
 /// its pace the refaults stay bounded however large the heap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn release_read_only_pages_weighed(weighed: bool) {
+fn release_full<const WEIGH: bool>() {
     record_release();
     NEW_HIGH.released_now();
-    if weighed && !file_pages_weigh() {
+    if WEIGH && !file_pages_weigh() {
         return;
     }
     image::release_all();
@@ -77,7 +81,7 @@ pub(super) fn release_read_only_pages_weighed(weighed: bool) {
 /// AWFY Lua `sieve`, slowing it 2.3x).
 pub fn release_at_collection(returns_pages: bool) {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let released = release_when_due::<true>();
+    let released = release_when_due();
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let released = true;
     if returns_pages && released {
@@ -90,10 +94,10 @@ pub fn release_at_collection(returns_pages: bool) {
 /// the next comparison includes the peak just before a periodic release.
 /// Returns `true` when pages were released.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
-    let pace_elapsed = PERIODIC && !released_within_pace();
-    if let Some(file) = NEW_HIGH.collection_due(PERIODIC, pace_elapsed) {
-        release_read_only_pages_weighed(false);
+fn release_when_due() -> bool {
+    let pace_elapsed = !released_within_pace();
+    if let Some(file) = NEW_HIGH.collection_due(pace_elapsed) {
+        release_full::<false>();
         NEW_HIGH.record_collection_release(file);
         return true;
     }
@@ -115,4 +119,3 @@ pub fn release_free_heap_pages() {}
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages() {}
-

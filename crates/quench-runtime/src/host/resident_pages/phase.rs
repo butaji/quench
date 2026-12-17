@@ -7,27 +7,26 @@
 //! run | quench_run_text_end | compile | quench_compile_text_end | boot | quench_boot_text_end | realm | rest
 //! ```
 //!
-//! so a phase's end releases exactly the text after its marker: code no later phase executes.
-//! Nothing a later phase runs leaves, so nothing refaults. The marker calls double as the
-//! profiling boundaries the training splits at (`--dump-before`).
+//! The marker and release boundary come from the same row. The link order
+//! controls how much of the prefix is actually reused by the next phase.
 
-use quench_runtime::host::PhaseEnd;
+use crate::host::PhaseEnd;
 
-/// The first address of the text whose residency ends at `end`.
-pub(super) fn released_from(end: PhaseEnd) -> extern "C" fn() -> u32 {
+/// Emit the profiling marker and return the last text boundary to retain.
+pub(super) fn finish(end: PhaseEnd) -> extern "C" fn() -> u32 {
     match end {
-        PhaseEnd::RealmBuilt => quench_boot_text_end,
-        PhaseEnd::Boot => quench_compile_text_end,
-        PhaseEnd::EntryCompiled => quench_run_text_end,
-    }
-}
-
-/// Calls the profiling marker of `end`.
-pub(super) fn mark(end: PhaseEnd) {
-    match end {
-        PhaseEnd::RealmBuilt => quench_realm_built(),
-        PhaseEnd::Boot => quench_boot_done(),
-        PhaseEnd::EntryCompiled => quench_entry_compiled(),
+        PhaseEnd::RealmBuilt => {
+            quench_realm_built();
+            quench_boot_text_end
+        }
+        PhaseEnd::Boot => {
+            quench_boot_done();
+            quench_compile_text_end
+        }
+        PhaseEnd::EntryCompiled => {
+            quench_entry_compiled();
+            quench_run_text_end
+        }
     }
 }
 
@@ -91,3 +90,11 @@ pub extern "C" fn quench_boot_text_end() -> u32 {
 
 /// Preserve the profiling boundary in the native image's exported interface.
 pub const COMPILED_ENTRY_SYMBOL: &str = stringify!(quench_entry_compiled);
+
+#[cfg(test)]
+#[test]
+fn each_entry_phase_releases_only_its_suffix() {
+    assert_eq!(finish(PhaseEnd::RealmBuilt)(), BOOT_TEXT_END_MARK);
+    assert_eq!(finish(PhaseEnd::Boot)(), COMPILE_TEXT_END_MARK);
+    assert_eq!(finish(PhaseEnd::EntryCompiled)(), RUN_TEXT_END_MARK);
+}

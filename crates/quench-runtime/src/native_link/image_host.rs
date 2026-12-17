@@ -82,7 +82,7 @@ impl ImageHost for CoreImage {
         resolver: impl Fn(&str, &[&str]) -> Result<Option<NativeJsProgram>, NativeSourceError> + 'static,
     ) -> Result<ImageExit, String> {
         let policy = MemoryPolicy::default();
-        apply_allocator_policy(policy);
+        crate::host::resident_pages::select_size_classes(policy);
         let mut runtime = Runtime::new_static_with_builtins(SystemHost, self.builtins);
         runtime.set_execution_mode(ExecutionMode::NativeOnly);
         runtime.set_memory_policy(policy);
@@ -105,17 +105,6 @@ impl ImageHost for CoreImage {
             false => ImageExit::Completed,
         })
     }
-}
-
-/// Serve small requests from Quench's allocator under the throughput policy, as the Node host's
-/// `allocator_policy` does; the memory-first policy keeps the system allocator.
-fn apply_allocator_policy(policy: MemoryPolicy) {
-    #[cfg(unix)]
-    if policy == MemoryPolicy::Throughput {
-        quench_alloc::QuenchAlloc::enable();
-    }
-    #[cfg(not(unix))]
-    let _ = policy;
 }
 
 /// An uncaught guest exception ends the process with status 1 and the error on stderr, as the
