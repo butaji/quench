@@ -15,25 +15,50 @@
 ; Termination (decision 21): calls unfold until the same closure is already being unfolded;
 ; then the call is generalized (statics that differ become dynamic) and becomes a call to a
 ; memoized residual function. A global unfold budget bounds the rest.
+;
+; The decisions of the specializer are threaded, not read from cells: the state st is
+; (budget active memo), the unfold budget, the active unfoldings and the memo of residual
+; functions. A specializer function that may change it takes st and returns (value st'), so
+; its decisions are arguments of the evaluation, static when the PE itself is specialized.
+; Cells hold only what accumulates and decides nothing: the gensym counter, the residual defs,
+; the origins, the installs and the block memory (see pe-block).
 
 (lattice! 'type 'int 'num) (lattice! 'type 'f64 'num) (lattice! 'type 'num 'any)
 (lattice! 'type 'bool 'any) (lattice! 'type 'bytes 'any) (lattice! 'type 'sym 'any)
 (lattice! 'type 'list 'any)
 
 ; ---- PE state: one cell of named slots ------------------------------------------------
-(define pe-state (alloc 7))   ; 0 gensym counter, 1 residual defs, 2 memo, 3 unfold budget,
-                              ; 4 origins: (name callee) per residual fn, read by QUENCH_TRACE,
-                              ; 5 installs: (addr index residual) per stored closure, for the library cache,
-                              ; 6 library reads: (cell index) of the library's residual, which the installs scan
+(define pe-state (alloc 7))   ; 0 gensym counter, 1 residual defs, 2 memo (the library's copy:
+                              ; the run threads it in st and stores it back at the end),
+                              ; 3 unused, 4 origins: (name callee) per residual fn, read by
+                              ; QUENCH_TRACE, 5 installs: (addr index residual) per stored
+                              ; closure, for the library cache, 6 library reads: (cell index)
+                              ; of the library's residual, which the installs scan
 ; The gensym counter is never reset, so residual names stay unique across programs.
 (store! pe-state 0 0)
-(define pe-reset! (fn (budget)
-  (do (store! pe-state 1 ()) (store! pe-state 2 ()) (store! pe-state 4 ()) (store! pe-state 5 ()) (store! pe-state 6 ())
-      (store! pe-state 3 budget))))
+(define pe-reset! (fn ()
+  (do (store! pe-state 1 ()) (store! pe-state 2 ()) (store! pe-state 4 ()) (store! pe-state 5 ()) (store! pe-state 6 ()))))
 (define pe-gensym (fn (prefix)
   (let ((n (load pe-state 0)))
     (do (store! pe-state 0 (+ n 1))
         (bytes->sym (bytes-concat prefix (num->bytes n)))))))
+
+; The decision state: (budget active memo). See the header.
+(define st-budget (fn (st) (item st 0)))
+(define st-active (fn (st) (item st 1)))
+(define st-memo (fn (st) (item st 2)))
+(define st-with-budget (fn (st b) (list b (item st 1) (item st 2))))
+(define st-with-active (fn (st a) (list (item st 0) a (item st 2))))
+(define st-with-memo (fn (st m) (list (item st 0) (item st 1) m)))
+(define st-start (fn (budget memo) (list budget () memo)))
+
+; Threads a state through a list: f takes an item and the state and returns (value state).
+; Returns (values state), the items in order.
+(define pe-map-st (fn (f xs st)
+  (if (nil? xs) (list () st)
+    (let ((r (f (first xs) st)))
+      (let ((more (pe-map-st f (rest xs) (item r 1))))
+        (list (cons (item r 0) (item more 0)) (item more 1)))))))
 
 ; Whether the term t contains the symbol x.
 (define pe-mentions? (fn (t x)
@@ -141,14 +166,17 @@
     ())))
 (define pe-slot-arg? (fn (args n)
   (and (eq (len args) n) (and (pe-dynamic? (first args)) (pe-static-int? (item args 1))))))
-; Memory primitives: a list holding the result, or () for the rest.
-(define pe-memory (fn (name args blk)
-  (if (and (eq name 'load) (pe-slot-arg? args 2)) (list (pe-load blk (first args) (item args 1)))
-  (if (and (eq name 'store!) (pe-slot-arg? args 3)) (list (pe-store blk (first args) (item args 1) (item args 2)))
-  (if (and (eq name 'cell-len) (pe-dynamic? (first args))) (list (pe-cell-len blk (first args)))
-  (if (eq name 'alloc) (list (pe-new-cell! blk (pe-prim-row name args blk) args))
-  (if (and (eq name 'eq) (pe-fresh-nil-test? blk args)) (list (pe-s false))
+; Memory primitives: a (value state) pair, or () for the rest.
+(define pe-memory (fn (name args blk st)
+  (if (and (eq name 'load) (pe-slot-arg? args 2)) (list (pe-load blk (first args) (item args 1)) st)
+  (if (and (eq name 'store!) (pe-slot-arg? args 3)) (pe-store blk (first args) (item args 1) (item args 2) st)
+  (if (and (eq name 'cell-len) (pe-dynamic? (first args))) (list (pe-cell-len blk (first args)) st)
+  (if (eq name 'alloc) (pe-alloc blk name args st)
+  (if (and (eq name 'eq) (pe-fresh-nil-test? blk args)) (list (pe-s false) st)
   ())))))))
+(define pe-alloc (fn (blk name args st)
+  (let ((r (pe-prim-row name args blk st)))
+    (list (pe-new-cell! blk (item r 0) args) (item r 1)))))
 ; A fresh cell is an address, never nil: comparing it with nil is false.
 (define pe-fresh-nil-test? (fn (blk args)
   (and (eq (len args) 2)
@@ -169,34 +197,40 @@
                     (pe-emit blk (list 'load (item cell 1) (pe-value i)) 'any))))
         (do (pe-remember! blk cell i pv) pv)))))))
 ; Storing a fresh cell into a fresh cell keeps it fresh (it is a content); anything else escapes.
-(define pe-store (fn (blk cell i v)
+(define pe-store (fn (blk cell i v st)
   (let ((into (and (pe-dynamic? v) (and (pe-fresh blk (item cell 1)) (pe-fresh blk (item v 1))))))
-    (let ((val (if into (item v 1) (pe-residual v blk))))
-      (let ((pv (pe-emit blk (list 'store! (item cell 1) (pe-value i) val) 'any)))
+    (let ((r (if into (list (item v 1) st) (pe-residual v blk st))))
+      (let ((pv (pe-emit blk (list 'store! (item cell 1) (pe-value i) (item r 0)) 'any)))
         (do (if into (pe-note-content! blk (item cell 1) (item v 1)) ())
-            (pe-remember! blk cell i v) pv))))))
+            (pe-remember! blk cell i v)
+            (list pv (item r 1))))))))
 
 ; ---- residual expressions of PE values --------------------------------------------------
 (define pe-quote (fn (v)
   (if (or (int? v) (f64? v) (bytes? v) (eq v true) (eq v false)) v (list 'quote v))))
 (define pe-closure-term? (fn (v) (and (fn? v) (eq (item v 0) 'closure))))
 ; A kernel closure that escapes into residual code is lifted like any closure.
-(define pe-lift-static (fn (v blk) (pe-lift (list 'c (item v 1) (item v 2) (pe-env-of (item v 3))) blk)))
-(define pe-residual (fn (pv blk)
-  (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk) (pe-quote (pe-value pv)))
-  (if (pe-dynamic? pv) (do (pe-escape! blk pv) (item pv 1))
-  (if (pe-plist? pv) (cons 'list (map (fn (x) (pe-residual x blk)) (pe-items pv)))
-  (pe-lift pv blk))))))
+(define pe-lift-static (fn (v blk st) (pe-lift (list 'c (item v 1) (item v 2) (pe-env-of (item v 3))) blk st)))
+; The residual expression of pv and the state: (expr state).
+(define pe-residual (fn (pv blk st)
+  (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk st) (list (pe-quote (pe-value pv)) st))
+  (if (pe-dynamic? pv) (do (pe-escape! blk pv) (list (item pv 1) st))
+  (if (pe-plist? pv) (pe-residual-list (pe-items pv) blk st)
+  (pe-lift pv blk st))))))
+(define pe-residual-list (fn (pvs blk st)
+  (let ((r (pe-map-st (fn (x s) (pe-residual x blk s)) pvs st)))
+    (list (cons 'list (item r 0)) (item r 1)))))
 
 ; A closure that escapes into residual code becomes a residual fn whose parameters are dynamic.
-(define pe-lift (fn (pv blk)
+(define pe-lift (fn (pv blk st)
   (let ((params (item pv 1)) (body (item pv 2)) (env (item pv 3))
         (names (pe-lift-names params))
         (escaped (map (fn (v) (pe-escape-var! blk v)) (fold (fn (acc b) (concat acc (pe-dyns (item b 1)))) () env)))
         (inner (pe-block))
         (env2 (pe-bind-all (pe-formals params) (pe-lift-values params names) env))
-        (result (pe body env2 inner)))
-    (list 'fn names (pe-close inner (pe-residual result inner))))))
+        (r (pe body env2 inner st)))
+    (let ((rr (pe-residual (item r 0) inner (item r 1))))
+      (list (list 'fn names (pe-close inner (item rr 0))) (item rr 1))))))
 ; A variadic closure lifts to a residual fn whose one parameter receives the list of arguments.
 (define pe-lift-names (fn (params)
   (if (sym? params) (pe-gensym "p") (map (fn (p) (pe-gensym "p")) params))))
@@ -213,11 +247,12 @@
     (pe-bind-all (rest names) (rest pvs) (cons (list (first names) (first pvs)) env)))))
 
 ; ---- the specializer --------------------------------------------------------------------
-(define pe (fn (e env blk)
-  (if (sym? e) (pe-var e env)
-  (if (not (list? e)) (pe-s e)
-  (if (nil? e) (pe-s e)
-  (pe-form (first e) e env blk))))))
+; Every specializer function takes the state st and returns (value st').
+(define pe (fn (e env blk st)
+  (if (sym? e) (list (pe-var e env) st)
+  (if (not (list? e)) (list (pe-s e) st)
+  (if (nil? e) (list (pe-s e) st)
+  (pe-form (first e) e env blk st))))))
 
 (define pe-var (fn (name env)
   (let ((bound (assoc name env)))
@@ -227,16 +262,16 @@
       (if (not (nil? g)) (pe-s (first g))
       (pe-s (list 'prim name)))))))))
 
-(define pe-form (fn (head e env blk)
-  (if (eq head 'quote) (pe-s (item e 1))
-  (if (eq head 'if) (pe-if e env blk)
-  (if (eq head 'fn) (pe-closure-of (item e 1) (pe-body (slice e 2 (len e))) env)
-  (if (eq head 'let) (pe-let (item e 1) (pe-body (slice e 2 (len e))) env blk)
-  (if (eq head 'do) (pe-do (rest e) env blk)
-  (if (eq head 'reset) (pe-reset (pe-body (rest e)) env blk)
-  (if (eq head 'shift) (pe-shift (item e 1) (pe-body (slice e 2 (len e))) env blk)
-  (if (eq head 'define) (pe-define e env blk)
-  (pe-app e env blk)))))))))))
+(define pe-form (fn (head e env blk st)
+  (if (eq head 'quote) (list (pe-s (item e 1)) st)
+  (if (eq head 'if) (pe-if e env blk st)
+  (if (eq head 'fn) (list (pe-closure-of (item e 1) (pe-body (slice e 2 (len e))) env) st)
+  (if (eq head 'let) (pe-let (item e 1) (pe-body (slice e 2 (len e))) env blk st)
+  (if (eq head 'do) (pe-do (rest e) env blk st)
+  (if (eq head 'reset) (pe-reset (pe-body (rest e)) env blk st)
+  (if (eq head 'shift) (pe-shift (item e 1) (pe-body (slice e 2 (len e))) env blk st)
+  (if (eq head 'define) (pe-define e env blk st)
+  (pe-app e env blk st)))))))))))
 
 ; A closure keeps only the environment its body names: the rest would become parameters of
 ; every residual function the closure is passed to.
@@ -247,18 +282,22 @@
       (if (pe-mentions? body (item (first env) 0)) (cons (first env) rest-env) rest-env)))))
 (define pe-body (fn (forms) (if (eq (len forms) 1) (first forms) (cons 'do forms))))
 
-(define pe-do (fn (forms env blk)
-  (if (nil? forms) (pe-s ())
-    (fold (fn (last f) (pe f env blk)) (pe-s ()) forms))))
+(define pe-do (fn (forms env blk st)
+  (pe-do-at forms env blk (pe-s ()) st)))
+(define pe-do-at (fn (forms env blk last st)
+  (if (nil? forms) (list last st)
+    (let ((r (pe (first forms) env blk st)))
+      (pe-do-at (rest forms) env blk (item r 0) (item r 1))))))
 
-(define pe-let (fn (bindings body env blk)
-  (if (nil? bindings) (pe body env blk)
-    (let ((b (first bindings)) (pv (pe (item b 1) env blk)))
-      (pe-let (rest bindings) body (cons (list (item b 0) pv) env) blk)))))
+(define pe-let (fn (bindings body env blk st)
+  (if (nil? bindings) (pe body env blk st)
+    (let ((b (first bindings)) (r (pe (item b 1) env blk st)))
+      (pe-let (rest bindings) body (cons (list (item b 0) (item r 0)) env) blk (item r 1))))))
 
-(define pe-define (fn (e env blk)
-  (let ((pv (pe (item e 2) env blk)))
-    (pe-emit blk (list 'define (item e 1) (pe-residual pv blk)) 'any))))
+(define pe-define (fn (e env blk st)
+  (let ((r (pe (item e 2) env blk st)))
+    (let ((rr (pe-residual (item r 0) blk (item r 1))))
+      (list (pe-emit blk (list 'define (item e 1) (item rr 0)) 'any) (item rr 1))))))
 
 ; ---- branches: a static test picks one; a type test refines its variable ----------------
 (define pe-type-tests '((int? int) (f64? f64) (bytes? bytes) (sym? sym) (list? list)))
@@ -278,25 +317,32 @@
 (define pe-retype (fn (env x ty)
   (map (fn (b) (if (and (pe-dynamic? (item b 1)) (eq (item (item b 1) 1) x)) (list (item b 0) (pe-d x ty)) b)) env)))
 
-; An arm runs after the code before it, so it sees the tag tests that code emitted.
-(define pe-arm (fn (e env outer)
-  (let ((blk (pe-block-from outer)) (pv (pe e env blk)))
-    (list (pe-close blk (pe-residual pv blk)) (pe-type pv)))))
+; An arm runs after the code before it, so it sees the tag tests that code emitted. The arm is
+; (expr type), with the state after it.
+(define pe-arm (fn (e env outer st)
+  (let ((blk (pe-block-from outer)) (r (pe e env blk st)))
+    (let ((rr (pe-residual (item r 0) blk (item r 1))))
+      (list (list (pe-close blk (item rr 0)) (pe-type (item r 0))) (item rr 1))))))
 (define pe-block-from (fn (outer)
   (let ((b (pe-block))) (do (store! b 3 (load outer 3)) b))))
 
-(define pe-if (fn (e env blk)
-  (let ((c (item e 1)) (then (item e 2)) (els (if (eq (len e) 4) (item e 3) ()))
-        (pc (pe c env blk)))
-    (if (pe-static? pc)
-      (pe (if (eq (pe-value pc) false) els (if (nil? (pe-value pc)) els then)) env blk)
-      (let ((a (pe-arm then (pe-refine-tag blk pc (pe-refine c env)) blk)) (b (pe-arm els env blk)))
-        (pe-emit blk (list 'if (pe-residual pc blk) (item a 0) (item b 0))
-                 (pe-join (item a 1) (item b 1))))))))
+(define pe-if (fn (e env blk st)
+  (let ((c (item e 1)) (then (item e 2)) (els (if (eq (len e) 4) (item e 3) ())))
+    (let ((pr (pe c env blk st)))
+      (let ((pc (item pr 0)) (st1 (item pr 1)))
+        (if (pe-static? pc)
+          (pe (if (eq (pe-value pc) false) els (if (nil? (pe-value pc)) els then)) env blk st1)
+          (let ((a (pe-arm then (pe-refine-tag blk pc (pe-refine c env)) blk st1)))
+            (let ((b (pe-arm els env blk (item a 1))))
+              (let ((rc (pe-residual pc blk (item b 1))))
+                (list (pe-emit blk (list 'if (item rc 0) (item (item a 0) 0) (item (item b 0) 0))
+                               (pe-join (item (item a 0) 1) (item (item b 0) 1)))
+                      (item rc 1)))))))))))
 
 ; ---- control stays residual; the body is specialized inside it --------------------------
-(define pe-reset (fn (body env blk)
-  (let ((arm (pe-arm body env blk))) (pe-emit blk (list 'reset (item arm 0)) 'any))))
+(define pe-reset (fn (body env blk st)
+  (let ((ar (pe-arm body env blk st)))
+    (list (pe-emit blk (list 'reset (item (item ar 0) 0)) 'any) (item ar 1)))))
 ; The continuation is bound only when the body names it: otherwise every closure and residual
 ; call made in the body would carry it as a dynamic argument, and the printer would see a
 ; resumed continuation where the program never uses one.
@@ -306,27 +352,28 @@
     (if (or (eq (first t) 'quote) (and (eq (first t) 'shift) (eq (item t 1) k))) false
       (any? (fn (s) (pe-resumes? k s)) t))
     false))))
-(define pe-shift (fn (k body env blk)
-  (let ((kx (pe-gensym "k"))
-        (arm (pe-arm body (if (pe-resumes? k body) (cons (list k (pe-d kx 'any)) env) env) blk)))
-    (pe-emit blk (list 'shift kx (item arm 0)) 'any))))
+(define pe-shift (fn (k body env blk st)
+  (let ((kx (pe-gensym "k")))
+    (let ((ar (pe-arm body (if (pe-resumes? k body) (cons (list k (pe-d kx 'any)) env) env) blk st)))
+      (list (pe-emit blk (list 'shift kx (item (item ar 0) 0)) 'any) (item ar 1))))))
 
 ; ---- applications -----------------------------------------------------------------------
-(define pe-app (fn (e env blk)
-  (let ((pf (pe (first e) env blk))
-        (args (map (fn (a) (pe a env blk)) (rest e))))
-    (pe-apply pf args blk))))
+(define pe-app (fn (e env blk st)
+  (let ((pr (pe (first e) env blk st)))
+    (let ((ar (pe-map-st (fn (a s) (pe a env blk s)) (rest e) (item pr 1))))
+      (pe-apply (item pr 0) (item ar 0) blk (item ar 1))))))
 
-(define pe-apply (fn (pf args blk)
-  (if (pe-closure? pf) (pe-call-closure pf (item pf 1) (item pf 2) (item pf 3) args blk)
-  (if (pe-dynamic? pf) (pe-emit-call (item pf 1) args blk 'any)
+(define pe-apply (fn (pf args blk st)
+  (if (pe-closure? pf) (pe-call-closure pf (item pf 1) (item pf 2) (item pf 3) args blk st)
+  (if (pe-dynamic? pf) (pe-emit-call (item pf 1) args blk 'any st)
   (let ((f (pe-value pf)))
-    (if (eq (first f) 'prim) (pe-prim (item f 1) args blk)
-    (if (eq (first f) 'closure) (pe-call-closure pf (item f 1) (item f 2) (pe-env-of (item f 3)) args blk)
-    (pe-emit-call (pe-quote f) args blk 'any))))))))
+    (if (eq (first f) 'prim) (pe-prim (item f 1) args blk st)
+    (if (eq (first f) 'closure) (pe-call-closure pf (item f 1) (item f 2) (pe-env-of (item f 3)) args blk st)
+    (pe-emit-call (pe-quote f) args blk 'any st))))))))
 
-(define pe-emit-call (fn (fx args blk ty)
-  (pe-emit blk (cons fx (map (fn (a) (pe-residual a blk)) args)) ty)))
+(define pe-emit-call (fn (fx args blk ty st)
+  (let ((rs (pe-map-st (fn (a s) (pe-residual a blk s)) args st)))
+    (list (pe-emit blk (cons fx (item rs 0)) ty) (item rs 1)))))
 
 ; A kernel closure's environment holds values: all static.
 (define pe-env-of (fn (env) (map (fn (pair) (list (item pair 0) (pe-s (item pair 1)))) env)))
@@ -338,29 +385,29 @@
     (list (pe-s (pe-arity-of (item (first args) 1))))
     ())))
 (define pe-arity-of (fn (params) (if (sym? params) -1 (len params))))
-(define pe-prim (fn (name args blk)
+(define pe-prim (fn (name args blk st)
   (let ((arity (pe-arity-op name args)))
-  (if (not (nil? arity)) (first arity)
+  (if (not (nil? arity)) (list (first arity) st)
   (let ((shaped (pe-list-op name args)))
-    (if (not (nil? shaped)) (first shaped)
-      (let ((mem (pe-memory name args blk)))
-        (if (not (nil? mem)) (first mem)
-          (let ((tag (pe-tag-test name args blk)))
-            (if (not (nil? tag)) (first tag) (pe-prim-row name args blk)))))))))))
+    (if (not (nil? shaped)) (list (first shaped) st)
+      (let ((mem (pe-memory name args blk st)))
+        (if (not (nil? mem)) mem
+          (let ((tag (pe-tag-test name args blk st)))
+            (if (not (nil? tag)) tag (pe-prim-row name args blk st)))))))))))
 
 ; A tag test on a dynamic variable: folded when the variable's type is known, else emitted once
 ; per block and reused by every later test of the same variable.
-(define pe-tag-test (fn (name args blk)
+(define pe-tag-test (fn (name args blk st)
   (let ((test (assoc name pe-type-tests)))
     (if (or (nil? test) (not (eq (len args) 1))) ()
     (if (not (pe-dynamic? (first args))) ()
       (let ((known (pe-type-test name args)))
-        (if (not (nil? known)) (list (pe-s known))
+        (if (not (nil? known)) (list (pe-s known) st)
           (let ((key (list name (item (first args) 1))) (hit (assoc key (load blk 3))))
             (if (nil? hit)
-              (let ((pv (pe-emit-call name args blk 'bool)))
-                (do (store! blk 3 (cons (list key (item pv 1)) (load blk 3))) (list pv)))
-              (list (pe-d (item hit 1) 'bool)))))))))))
+              (let ((r (pe-emit-call name args blk 'bool st)))
+                (do (store! blk 3 (cons (list key (item (item r 0) 1)) (load blk 3))) r))
+              (list (pe-d (item hit 1) 'bool) st))))))))))
 
 ; List rows on partially static lists: building one keeps its items; reading a static
 ; position, the length, a static slice or a concatenation of known lists folds.
@@ -392,14 +439,14 @@
         (list (pe-s false)))
       ()))))
 
-(define pe-prim-row (fn (name args blk)
+(define pe-prim-row (fn (name args blk st)
   (let ((info (prim-info name)))
     (let ((folded (if (and (not (nil? info)) (and (eq (item info 2) 'pure) (all? pe-static? args)))
                       (try-prim name (map pe-value args)) ())))
-      (if (not (nil? folded)) (pe-s (first folded))
+      (if (not (nil? folded)) (list (pe-s (first folded)) st)
         (let ((known (pe-type-test name args)))
-          (if (not (nil? known)) (pe-s known)
-            (pe-emit-call name args blk (pe-result-type name info args)))))))))
+          (if (not (nil? known)) (list (pe-s known) st)
+            (pe-emit-call name args blk (pe-result-type name info args) st))))))))
 
 (define pe-type-test (fn (name args)
   (let ((test (assoc name pe-type-tests)))
@@ -445,27 +492,29 @@
     (list 'c (item pv 1) (item pv 2) (map (fn (b) (list (item b 0) (pe-rebuild (item b 1) names))) (item pv 3)))
   pv)))))
 
-(define pe-active (alloc 1))
-(store! pe-active 0 ())
 (define pe-fn-key (fn (pf) (term-id (pe-skel pf))))
 
-(define pe-call-closure (fn (pf params body env args blk)
-  (pe-call pf (pe-formals params) body env (pe-pack params args) blk)))
-(define pe-call (fn (pf params body env args blk)
-  (let ((active (assoc (pe-fn-key pf) (load pe-active 0))) (budget (load pe-state 3)))
+(define pe-call-closure (fn (pf params body env args blk st)
+  (pe-call pf (pe-formals params) body env (pe-pack params args) blk st)))
+; The decisions: a call unfolds when nothing of it is active and the budget or the body's size
+; and the arguments allow it; otherwise it is a residual call. Reads the state, changes none.
+(define pe-call (fn (pf params body env args blk st)
+  (let ((active (assoc (pe-fn-key pf) (st-active st))) (budget (st-budget st)))
     (if (and (nil? active) (or (< 0 budget) (and (pe-small? body) (pe-foldable? args))))
-      (pe-unfold pf params body env args blk)
-      (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (pe-generalize (pe-pad args params) active pf blk) blk)))))
+      (pe-unfold pf params body env args blk st)
+      (let ((g (pe-generalize (pe-pad args params) active pf blk st)))
+        (pe-residual-call (if (nil? active) 0 pe-loop-budget) pf (item g 0) blk (item g 1)))))))
 
-(define pe-with-active (fn (pf args thunk)
-  (let ((saved (load pe-active 0)))
-    (do (store! pe-active 0 (cons (list (pe-fn-key pf) args) saved))
-        (let ((result (thunk))) (do (store! pe-active 0 saved) result))))))
+; Runs thunk with pf's call made active: a call of it inside is generalized, not unfolded.
+(define pe-with-active (fn (pf args st thunk)
+  (let ((saved (st-active st)))
+    (let ((r (thunk (st-with-active st (cons (list (pe-fn-key pf) args) saved)))))
+      (list (item r 0) (st-with-active (item r 1) saved))))))
 
-(define pe-unfold (fn (pf params body env args blk)
-  (do (store! pe-state 3 (- (load pe-state 3) (pe-size body)))
-      (let ((padded (pe-pad args params)))
-        (pe-with-active pf padded (fn () (pe body (pe-bind-all params padded env) blk)))))))
+(define pe-unfold (fn (pf params body env args blk st)
+  (let ((st1 (st-with-budget st (- (st-budget st) (pe-size body))))
+        (padded (pe-pad args params)))
+    (pe-with-active pf padded st1 (fn (s) (pe body (pe-bind-all params padded env) blk s))))))
 
 ; A small body is unfolded when an argument has something to fold: a static value, a known type,
 ; or a closure (a loop step handed to its driver, which calls it). Unfolding it otherwise costs
@@ -483,9 +532,9 @@
 
 ; An argument stays as it is only if the active unfolding had the same skeleton there and it
 ; is not a static list; otherwise it becomes dynamic (a static value is quoted into the call,
-; a closure is lifted).
-(define pe-generalize (fn (args active pf blk)
-  (pe-generalize-each args (if (nil? active) () (item active 1)) pf blk)))
+; a closure is lifted). Returns (args state).
+(define pe-generalize (fn (args active pf blk st)
+  (pe-generalize-each args (if (nil? active) () (item active 1)) pf blk st)))
 ; A loop step passes itself on: a closure equal to the callee stays static, so the residual
 ; function is specialized to it and its recursive call sees the parameters' types.
 (define pe-self? (fn (pf a) (and (pe-closure? a) (eq (pe-skel a) (pe-skel pf)))))
@@ -493,45 +542,45 @@
   (and (not (nil? b))
        (and (eq (pe-skel a) (pe-skel b))
             (not (and (pe-static? a) (list? (pe-value a))))))))
-(define pe-generalize-each (fn (args before pf blk)
-  (if (nil? args) ()
+(define pe-generalize-each (fn (args before pf blk st)
+  (if (nil? args) (list () st)
     (let ((a (first args)) (b (if (nil? before) () (first before))))
-      (cons (if (or (pe-dynamic? a) (or (pe-self? pf a) (pe-keep? a b))) a (pe-d (pe-residual a blk) (pe-type a)))
-            (pe-generalize-each (rest args) (if (nil? before) () (rest before)) pf blk))))))
+      (let ((ra (if (or (pe-dynamic? a) (or (pe-self? pf a) (pe-keep? a b))) (list a st)
+                    (let ((r (pe-residual a blk st))) (list (pe-d (item r 0) (pe-type a)) (item r 1))))))
+        (let ((more (pe-generalize-each (rest args) (if (nil? before) () (rest before)) pf blk (item ra 1))))
+          (list (cons (item ra 0) (item more 0)) (item more 1))))))))
 
-(define pe-residual-call (fn (budget pf args blk)
+(define pe-residual-call (fn (budget pf args blk st)
   (let ((whole (cons pf args))
         (key (term-id (map pe-skel whole)))
-        (memo (assoc key (load pe-state 2)))
-        (name (if (nil? memo) (pe-specialize budget key whole) (item memo 1)))
+        (memo (assoc key (st-memo st)))
+        (sp (if (nil? memo) (pe-specialize budget key whole st) (list (item memo 1) st)))
         (vars (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)))
-    (do (map (fn (v) (pe-escape-var! blk v)) vars) (pe-emit blk (cons name vars) 'any)))))
+    (do (map (fn (v) (pe-escape-var! blk v)) vars)
+        (list (pe-emit blk (cons (item sp 0) vars) 'any) (item sp 1))))))
 
 ; A residual function's body spends its own unfold budget, and the caller's is restored after it.
 ; A body is given budget only when recursion enters it (a loop step): the others are called.
 (define pe-loop-budget 300)
-(define pe-with-budget (fn (budget thunk)
-  (let ((saved (load pe-state 3)))
-    (do (store! pe-state 3 budget)
-        (let ((result (thunk))) (do (store! pe-state 3 saved) result))))))
-(define pe-specialize (fn (budget key whole)
+(define pe-specialize (fn (budget key whole st)
   (let ((name (pe-gensym "f")) (inner (pe-block))
         (formals (map (fn (x) (pe-gensym "a")) (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)))
         (names (let ((cell (alloc 1))) (do (store! cell 0 formals) cell)))
         (rebuilt (map (fn (pv) (pe-rebuild pv names)) whole))
         (pf (first rebuilt)) (args (rest rebuilt)))
-    (do (store! pe-state 2 (cons (list key name) (load pe-state 2)))
-        (store! pe-state 4 (cons (list name (first whole)) (load pe-state 4)))
-        (let ((result (pe-with-budget budget (fn () (pe-with-active pf args (fn () (pe-enter pf args inner)))))))
-          (do (store! pe-state 1 (cons (list 'define name (list 'fn formals (pe-close inner (pe-residual result inner))))
-                                       (load pe-state 1)))
-              name))))))
+    (do (store! pe-state 4 (cons (list name (first whole)) (load pe-state 4)))
+        (let ((st1 (st-with-memo st (cons (list key name) (st-memo st)))))
+          (let ((r (pe-with-active pf args (st-with-budget st1 budget) (fn (s) (pe-enter pf args inner s)))))
+            (let ((rr (pe-residual (item r 0) inner (item r 1))))
+              (do (store! pe-state 1 (cons (list 'define name (list 'fn formals (pe-close inner (item rr 0))))
+                                           (load pe-state 1)))
+                  (list name (st-with-budget (st-with-active (item rr 1) (st-active st)) (st-budget st)))))))))))
 
 ; Enters a closure's body with its parameters bound (no unfold budget spent).
-(define pe-enter (fn (pf args blk)
+(define pe-enter (fn (pf args blk st)
   (if (pe-closure? pf)
-    (pe (item pf 2) (pe-bind-all (pe-formals (item pf 1)) args (item pf 3)) blk)
+    (pe (item pf 2) (pe-bind-all (pe-formals (item pf 1)) args (item pf 3)) blk st)
     (let ((f (pe-value pf)))
-      (pe (item f 2) (pe-bind-all (pe-formals (item f 1)) args (pe-env-of (item f 3))) blk)))))
+      (pe (item f 2) (pe-bind-all (pe-formals (item f 1)) args (pe-env-of (item f 3))) blk st)))))
 
 (define pe-program (fn (e) (pe-program-with e () ())))
