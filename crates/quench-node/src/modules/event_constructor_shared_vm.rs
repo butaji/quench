@@ -44,8 +44,7 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError
     let global = context.global_root()?;
     let constructor = get(context, global, "__nodeEventEmitter")?;
     context.assign_named_property_rooted(data, "emitterCtor", constructor)?;
-    define_emitter_prototype_fields(context, data, constructor)?;
-    define_capture_rejections(context, data, constructor)
+    define_emitter_prototype_fields(context, data, constructor)
 }
 
 /// Defines the EventEmitter prototype's own state fields and the private capture key.
@@ -80,7 +79,7 @@ fn define_emitter_prototype_fields(
 
 /// Defines `EventEmitter.captureRejections` as the accessor pair that reads and writes the
 /// canonical capture default.
-fn define_capture_rejections(
+pub(crate) fn define_capture_rejections(
     context: &mut NativeContext<'_>,
     data: RootId,
     constructor: RootId,

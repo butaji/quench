@@ -4,8 +4,12 @@
 use super::*;
 use crate::host::shared_vm::operation;
 use crate::modules::js::node_state;
+use quench_runtime::RootId;
 
-/// The shared EventEmitter, and the process streams that take part in its protocol.
+/// The shared EventEmitter class, and the process's EventEmitter state: `process`'s own
+/// `_events`, `_eventsCount` and `_maxListeners` are built on the first read of any of them
+/// (`initialize_process_events`), so a program that never touches the process's events pays
+/// nothing for them.
 pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let event_data = node_state(context)
         .borrow()
@@ -15,9 +19,6 @@ pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(
     crate::modules::event_emitter_shared_vm::install_class(context, event_data)?;
     crate::modules::event_constructor_shared_vm::install(context)?;
     crate::modules::event_emitter_shared_vm::initialize(context)?;
-    crate::modules::event_limits_shared_vm::initialize(context)?;
-    // Native stdio writes still participate in the shared EventEmitter
-    // protocol; consumers such as util.styleText validate that protocol.
     let global = context.global_root()?;
     let key = context.string_rooted("__nodeEventEmitter");
     let emitter = context.get_property_rooted(global, key)?;
@@ -25,17 +26,44 @@ pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(
     let prototype = context.get_property_rooted(emitter, key)?;
     let key = context.string_rooted("process");
     let process = context.get_property_rooted(global, key)?;
-    for name in ["stdout", "stderr"] {
-        let key = context.string_rooted(name);
-        let stream = context.get_property_rooted(process, key)?;
-        context.set_prototype_rooted(stream, prototype)?;
-    }
     crate::modules::process_prototype::inherit_emitter(context, process, prototype)?;
+    let warnings = crate::modules::process_shared_vm::warning_listener_wanted(context);
+    let warnings = context.boolean(warnings);
+    let initializer =
+        context.host_function_with_data(operation!("processEventsInitialize"), warnings)?;
+    let members = ["_events", "_eventsCount", "_maxListeners"].map(|name| {
+        (context.string_rooted(name), true, true)
+    });
+    context.define_lazy_members_rooted(process, &members, initializer)?;
+    context.release_root(initializer);
+    Ok(())
+}
+
+/// The first read of `process`'s EventEmitter state (`install_event_emitter`): the process
+/// becomes an EventEmitter, and its `newListener` and `removeListener` events start and stop
+/// listening for the signals a listener asks for, and the warning listener is added when the
+/// bootstrap wanted one.
+pub(super) fn initialize_process_events(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let process = args
+        .first()
+        .copied()
+        .ok_or_else(|| RootedError::host("process events initializer has no holder"))?;
+    let global = context.global_root()?;
+    let key = context.string_rooted("__nodeEventEmitter");
+    let emitter = context.get_property_rooted(global, key)?;
     context.call_rooted(emitter, process, &[])?;
     let key = context.string_rooted("on");
     let on = context.get_property_rooted(process, key)?;
     start_listening_on_signal_listeners(context, on, process)?;
-    Ok(())
+    let warnings = context.host_function_data()?;
+    if context.truthy_rooted(warnings)? {
+        crate::modules::process_shared_vm::install_warning_listener(context, process)?;
+    }
+    Ok(context.undefined())
 }
 
 /// The process's `newListener` and `removeListener` events start and stop listening for the

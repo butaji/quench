@@ -15,6 +15,11 @@ use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
+/// A slot's snapshot value: a deleted slot reads as `undefined`.
+fn snapshot_value(slot: Value) -> Value {
+    if slot.is_deleted() { Value::UNDEFINED } else { slot }
+}
+
 /// A shape-held property's state: the slot value (unused by an accessor) and its attributes.
 #[derive(Clone, Copy, PartialEq)]
 struct SlotProperty {
@@ -194,14 +199,29 @@ impl Vm {
 
     /// The same projection seals and compares a holder. Missing or deleted
     /// slots have the snapshot value `undefined`, including dictionary holes.
-    fn intrinsic_values<'a>(
-        &'a self,
-        object: &'a Object,
-        count: usize,
-    ) -> impl ExactSizeIterator<Item = Value> + 'a {
+    /// A flat run is read as one slice; other storage reads slot by slot.
+    fn intrinsic_values(&self, object: &Object, count: usize) -> Vec<Value> {
+        if let Some(slots) = self.heap.flat_property_slice(object, count) {
+            return slots.iter().copied().map(snapshot_value).collect();
+        }
         (0..count)
             .map(self.heap.property_reader(object))
             .map(|slot| slot.unwrap_or(Value::UNDEFINED))
+            .collect()
+    }
+
+    /// Whether `object`'s first `expected.len()` slots project to `expected`.
+    fn intrinsic_values_equal(&self, object: &Object, expected: &[Value]) -> bool {
+        if let Some(slots) = self.heap.flat_property_slice(object, expected.len()) {
+            return slots
+                .iter()
+                .zip(expected)
+                .all(|(&slot, &value)| snapshot_value(slot) == value);
+        }
+        (0..expected.len())
+            .map(self.heap.property_reader(object))
+            .map(|slot| slot.unwrap_or(Value::UNDEFINED))
+            .eq(expected.iter().copied())
     }
 
     /// `holder`'s current shape and slot values.
@@ -209,11 +229,10 @@ impl Vm {
         let object = self.object_data(holder)?;
         let shape = object.shape();
         let count = self.shapes[shape.index()].storage_len();
-        let values = self.intrinsic_values(object, count).collect();
         Some(SealedHolder {
             holder,
             shape,
-            values,
+            values: self.intrinsic_values(object, count).into_boxed_slice(),
             roots: self.shape_roots(shape),
         })
     }
@@ -222,10 +241,7 @@ impl Vm {
     fn holder_unchanged(&self, index: usize) -> bool {
         let sealed = &self.startup_intrinsics.holders[index];
         self.object_data(sealed.holder).is_some_and(|object| {
-            object.shape() == sealed.shape
-                && self
-                    .intrinsic_values(object, sealed.values.len())
-                    .eq(sealed.values.iter().copied())
+            object.shape() == sealed.shape && self.intrinsic_values_equal(object, &sealed.values)
         })
     }
 
@@ -307,16 +323,33 @@ impl Vm {
         outcome
     }
 
-    /// Replaces each holder the host changed meanwhile with its sealed state.
+    /// Replaces each holder the host changed meanwhile with its sealed state. A holder still in
+    /// its sealed shape keeps that shape's roots, which a shape never changes.
     fn seal_changed_holders(&mut self) {
         for index in 0..self.startup_intrinsics.holders.len() {
-            if !self.holder_unchanged(index) {
-                let holder = self.startup_intrinsics.holders[index].holder;
-                if let Some(sealed) = self.sealed_holder(holder) {
-                    self.startup_intrinsics.holders[index] = sealed;
-                    self.startup_intrinsics.roots_old = false;
-                }
+            if self.holder_unchanged(index) {
+                continue;
             }
+            let previous = &self.startup_intrinsics.holders[index];
+            let holder = previous.holder;
+            let Some(object) = self.object_data(holder) else {
+                continue;
+            };
+            let shape = object.shape();
+            let count = self.shapes[shape.index()].storage_len();
+            let roots = if shape == previous.shape {
+                previous.roots.clone()
+            } else {
+                self.shape_roots(shape)
+            };
+            let sealed = SealedHolder {
+                holder,
+                shape,
+                values: self.intrinsic_values(object, count).into_boxed_slice(),
+                roots,
+            };
+            self.startup_intrinsics.holders[index] = sealed;
+            self.startup_intrinsics.roots_old = false;
         }
     }
 

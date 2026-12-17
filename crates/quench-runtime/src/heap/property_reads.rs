@@ -68,6 +68,14 @@ impl Heap {
         self.property_reader(object)(slot)
     }
 
+    /// `object`'s first `count` slot values as one slice when its storage is a flat run
+    /// (`ValueArena::flat_values`); `None` for inline, narrow, or dictionary storage. The values
+    /// are raw: a deleted slot holds the deleted marker, which the caller reads as `undefined`.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
+    pub(crate) fn flat_property_slice(&self, object: &Object, count: usize) -> Option<&[Value]> {
+        self.properties.flat_values(object.properties(&self.extras_arena), count)
+    }
+
     /// Specialize reads to one owner's storage. The shared borrows keep both
     /// the descriptor and its run stable until the last slot is read.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
