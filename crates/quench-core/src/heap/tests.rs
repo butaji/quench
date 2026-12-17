@@ -30,11 +30,21 @@ fn truth_values_are_the_symbols_true_and_false() {
 }
 
 #[test]
-fn tuples_are_canonical_and_nil_is_the_empty_list() {
+fn tuples_compare_structurally_and_nil_is_the_empty_list() {
     let mut h = Heap::new();
     let (a, b) = (h.int(1), h.int(2));
-    assert_eq!(h.list(&[a, b]), h.list(&[a, b]));
-    assert_ne!(h.list(&[a, b]), h.list(&[b, a]));
+    let (ab, ab_again) = (h.list(&[a, b]), h.list(&[a, b]));
+    assert_ne!(ab, ab_again, "each list is a fresh tuple");
+    assert!(h.eq(ab, ab_again));
+    let (ba, a_only) = (h.list(&[b, a]), h.list(&[a]));
+    assert!(!h.eq(ab, ba));
+    assert!(!h.eq(ab, a_only));
+    let inner = h.list(&[a]);
+    let outer = h.list(&[inner, b]);
+    let inner_again = h.list(&[a]);
+    let outer_again = h.list(&[inner_again, b]);
+    assert!(h.eq(outer, outer_again));
+    assert_eq!(h.list(&[]), h.nil());
     assert_eq!(h.list(&[]), h.nil());
     assert_eq!(h.items(h.nil()), Some(&[][..]));
     let pair = h.list(&[a, b]);

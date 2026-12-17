@@ -182,8 +182,8 @@ fn hashes_follow_equality_in_both_worlds() {
     for (i, (&ti, &wi)) in terms.iter().zip(&words).enumerate() {
         for (&tj, &wj) in terms.iter().zip(&words) {
             assert_eq!(ti == tj, heap.to_term(wi, &mut term.store) == heap.to_term(wj, &mut term.store), "{i}");
-            assert_eq!(ti == tj, wi == wj, "{i}");
-            if wi == wj {
+            assert_eq!(ti == tj, heap.eq(wi, wj), "{i}");
+            if heap.eq(wi, wj) {
                 assert_eq!(heap.hash(wi), heap.hash(wj));
             }
         }
