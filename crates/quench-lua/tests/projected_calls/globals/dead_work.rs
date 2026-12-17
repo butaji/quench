@@ -275,14 +275,14 @@ fn counted_call_sums_require_a_bounded_integer_result() {
 }
 
 /// visit reads storage, last, storage again, then the capacity of that storage.
-fn capacity_base(bodies: &[Option<super::super::Solved>], source: u32) -> super::Type {
+fn capacity_base(bodies: &[Option<super::super::Solved>], source: u32, read: usize) -> super::Type {
     use super::super::{Effect, effects};
     use quench_runtime::staged::abstract_frame::Access;
     let visit = bodies.iter().flatten().find(|b| b.source == source).unwrap();
     effects(visit).filter_map(|row| match row {
         Effect::Field { base, access: Access::Read(..), .. } => Some(base.ty),
         _ => None,
-    }).nth(3).expect("capacity read")
+    }).nth(read).expect("capacity read")
 }
 
 #[test]
@@ -291,8 +291,24 @@ fn optional_field_is_present_on_the_checked_edge_in_both_languages() {
     let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua");
     let js = include_str!("../../../../../quench-bench/primitives/cd/optional.js");
     let object = Type::language(ValueType::Object);
-    assert_eq!(capacity_base(&project(lua), 3), object);
-    assert_eq!(capacity_base(&solve_js(js).1, 4), object);
+    assert_eq!(capacity_base(&project(lua), 3, 3), object);
+    assert_eq!(capacity_base(&solve_js(js).1, 4, 3), object);
+}
+
+#[test]
+fn capacity_stays_present_across_numeric_comparison_and_capture() {
+    use super::super::{NIL, Type, ValueType, Lattice};
+    let lua = include_str!("../../../../../quench-bench/primitives/cd/optional.lua");
+    let js = include_str!("../../../../../quench-bench/primitives/cd/optional.js");
+    let object = Type::language(ValueType::Object);
+    // The second capacity read supplies the argument to the captured allocator.
+    assert_eq!(capacity_base(&project(lua), 3, 5), object);
+    // A JS read must also have a definite own property at every site.
+    let own = js.replace("const t={};\n    t.n=n;", "const t={n:n};");
+    assert_ne!(own, js);
+    assert_eq!(capacity_base(&solve_js(&own).1, 4, 5), object);
+    let changed = lua.replace("v.storage=array(v.storage.n", "v.storage=nil v.storage=array(v.storage.n");
+    assert_eq!(capacity_base(&project(&changed), 3, 5), object.join(NIL));
 }
 
 #[test]
@@ -302,7 +318,7 @@ fn optional_field_expires_on_an_alias_write() {
     let changed = lua.replace("if v.storage==nil", "local alias=v if v.storage==nil")
         .replace("elseif v.last>", "else alias.storage=nil if v.last>")
         .replace("v.last=v.last+1", "end v.last=v.last+1");
-    assert_eq!(capacity_base(&project(&changed), 3), Type::language(ValueType::Object).join(NIL));
+    assert_eq!(capacity_base(&project(&changed), 3, 3), Type::language(ValueType::Object).join(NIL));
 }
 
 #[test]

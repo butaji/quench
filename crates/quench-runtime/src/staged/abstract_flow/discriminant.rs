@@ -100,21 +100,40 @@ impl Flow<'_> {
     fn plain_read(&self, base: super::Slot, atom: Atom) -> bool {
         let mut stage = self.stage.borrow_mut();
         if !stage.closed() { return false }
-        let Some(site) = stage.local_record(base) else { return false };
-        stage.data_field(site, atom)
-            && (stage.objects.definite.contains(&(site, atom)) || stage.hook_free_table(base))
+        if stage.local_records(base).is_none() { return false }
+        let sites = stage.sites(base.value);
+        sites.iter().all(|&site| stage.data_field(site, atom))
+            && (sites.iter().all(|&site| stage.objects.definite.contains(&(site, atom)))
+                || stage.hook_free_table(base))
     }
 
-    /// Consume the proof on every row. Only another side-effect-free data
-    /// read can pass it on. Stores through any alias and calls end its life.
+    /// Preserve the receiver identity across silent rows only. Numeric
+    /// relations cannot call a conversion hook. Loading a captured binding
+    /// doesn't run the function it names. Calls and alias writes still kill it.
     pub(super) fn follow_read(
         &self, pc: usize, frame: &mut AbstractFrame, proof: PresentField,
     ) -> Option<PresentField> {
+        use crate::bytecode::Op;
+        use crate::staged::Comparison;
+        let ins = self.code[pc];
+        if ins.written_registers().any(|dst| dst == proof.receiver) { return None }
+        match ins.op() {
+            Op::LoadCapture if matches!(frame.effect, Some(Effect::Environment { write: false, .. })) =>
+                return Some(proof),
+            Op::JumpBinaryFalse => {
+                let Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } =
+                    Row::decode(ins, self.context)? else { return None };
+                return [left, right].into_iter().all(|operand| {
+                    frame.operand_slot(operand).is_some_and(|slot| slot.ty.is_subtype(Type::NUMBER))
+                }).then_some(proof);
+            }
+            _ => {}
+        }
         let (field, dst, base) = self.data_read(pc, frame.effect?)?;
         if !self.plain_read(base, field.atom) { return None }
         if field == proof {
             frame.narrow(dst, Type::language(ValueType::Object));
         }
-        (dst != proof.receiver).then_some(proof)
+        Some(proof)
     }
 }
