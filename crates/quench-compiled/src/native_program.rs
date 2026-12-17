@@ -255,9 +255,9 @@ impl Vm {
         ) -> quench_runtime::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         self.check_execution_interrupt()?;
-        self.restore_snapshot_state(bytes, Some(&native.program), read_host)
+        let entry = quench_runtime::vm::snapshot::SnapshotEntry::Native(native.program.clone());
+        self.restore_snapshot_state(bytes, entry, read_host)
             .map_err(|error| JsError::validation(error.0))?;
-        self.install_restored_main(native.program.clone());
         self.attach_native_js(ProgramId::MAIN, &native.code)
             .map_err(JsError::validation)
     }

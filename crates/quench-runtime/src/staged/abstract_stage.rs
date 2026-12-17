@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 mod math_reals;
 mod numeric;
+pub(super) use numeric::Intervals;
 mod points;
 pub mod refine;
 mod store;

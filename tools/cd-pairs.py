@@ -29,11 +29,17 @@ INITIALIZATIONS = ("vector_first_alloc", "vector_repeat_alloc")
 INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard", "vector_nested_guard", "vector_dual_guard", "vector_cold_alloc")
 OBSERVED_WRITES = ("vector_loop_alloc", "vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
-TIMED = ("copy_counter", "copy_capacity", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length", "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", "xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
+DOUBLED_CAPACITY = ("copy_limit_guard", "copy_last", "copy_offset", "copy_guard", "copy_counter", "copy_capacity")
+BUFFER_CASES = (
+    *DOUBLED_CAPACITY, "copy_publish", "copy_owner_bound", "copy_nested", "copy_length",
+    "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth",
+    "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth",
+)
+TIMED = (*BUFFER_CASES, "xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
 
 
 def cases(stem, full=True):
-    if stem in ("copy_counter", "copy_capacity"):
+    if stem in DOUBLED_CAPACITY:
         return [((), "6\n"), (("run",), "10\n")]
     if stem in ("first_fill", "copy_fill"):
         return [((), "1\n"), (("run",), "1\n")]
@@ -101,7 +107,7 @@ def check_image(source, report):
         allowed = allowed | {"quench_string_value_number"}
         if reachable_edges(report) != 1 or len(symbols) != 2:
             raise RuntimeError((source, "unexpected Wasm call graph"))
-    elif source.stem in CONTROLS or source.stem in ("copy_counter", "copy_capacity", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length", "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", "nested", *VECTORS):
+    elif source.stem in CONTROLS or source.stem in (*BUFFER_CASES, "nested", *VECTORS):
         # A fresh receiver used only for its own scalar field needs no runtime storage.
         if source.stem in (*OBSERVED_WRITES, "vector_return", "vector_literal", *SIZE_READS):
             # A record crossing the constructor's return may need a home.
@@ -530,7 +536,7 @@ def main():
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
     parser.add_argument("--wasm", type=Path, help="binary assembled from the selected scalar primitive's .wat")
     args = parser.parse_args()
-    if args.wasm and args.primitive not in ("copy_counter", "copy_capacity", "copy_publish", "copy_owner_bound", "copy_nested", "copy_length", "copy_growth", "copy_fill", "first_fill", "copy_cell", "last_growth", "index_growth", "factory_growth", "counter_growth", "replace_storage", "initializer_read", "checked_growth", *LOOKUPS, *OBSERVED_WRITES):
+    if args.wasm and args.primitive not in (*BUFFER_CASES, *LOOKUPS, *OBSERVED_WRITES):
         parser.error("--wasm requires a scalar --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None

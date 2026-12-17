@@ -47,6 +47,9 @@ trace_corpus() {
     done
     if [[ $binary == quench ]]; then
         trace_layout "$work/hello.cjs"
+        # One allocation round covers JS object, closure and collection paths
+        # without streaming the full GC stress run through Lackey.
+        layout_example "$image" trace_layout "rt-gc 3798 3" tools/layout-corpus/rt-gc.js 1
     fi
 }
 

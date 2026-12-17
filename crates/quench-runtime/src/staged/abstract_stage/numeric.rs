@@ -100,7 +100,7 @@ fn both_constant<T>(
 /// The interval stage of the rows' operator tables: a relation of two int32 intervals decides where
 /// it holds on every pair or on none, and a sum, difference or product is the interval where no
 /// pair overflows int32.
-struct Intervals;
+pub(in crate::staged) struct Intervals;
 
 crate::projection!(Intervals => Emit);
 

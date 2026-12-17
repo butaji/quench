@@ -194,6 +194,25 @@ impl Store {
         stage.sites(base.value).contains(&site).then_some(site)
     }
 
+    /// The immediately preceding literal is the reaching definition.
+    /// The caller proves straight-line control between these two rows.
+    pub(in crate::staged) fn literal_scalar(stage: &Abstract, pc: usize, code: &[WideInstruction],
+        rows: &[Option<Snapshot>]) -> Option<(Atom, Register)> {
+        let at = pc.checked_sub(1)?;
+        let make = code[at];
+        if !matches!(make.op(), Op::MakeObject2 | Op::MakeObjectLiteral)
+            || make.returns_from_frame() || rows[at].as_ref()?.effect.is_some() { return None }
+        let receiver = make.defined_register()?;
+        let row = rows[pc].as_ref()?;
+        let site = views::single(stage, row.slots[receiver.index()])?;
+        let (atom, _) = Self::receiver_read(stage, code[pc], row, receiver, site)?;
+        Self::private_field(stage, site, atom)?;
+        let mut inputs = stage.literal_inputs(site)?.filter(|&(key, _)| key == atom);
+        let (_, input) = inputs.next()?;
+        if inputs.next().is_some() || input == receiver || !row.slots[input.index()].ty.is_int32() { return None }
+        Some((atom, input))
+    }
+
     /// A literal defines all fields together. Select its unique reference
     /// input without treating the whole allocation as a removable write.
     pub(in crate::staged) fn literal_child(stage: &Abstract, pc: usize, make: WideInstruction,

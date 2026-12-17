@@ -144,21 +144,5 @@ impl Solution {
 pub(super) fn linear(program: &ResidualProgram, source: &Body<'_>, body: &Solved, pc: usize) -> bool {
     if !body.leaders.contains(pc) { return true }
     if !program.function(body.source as usize).handlers.is_empty() { return false }
-    let blocks = &source.blocks;
-    let target = blocks.block_of[pc];
-    let mut fallthrough = false;
-    for (from, edges) in blocks.targets.iter().enumerate() {
-        if !edges.contains(&target) { continue }
-        let at = blocks.ranges[from].end - 1;
-        let Some(row) = body.before[at].as_ref() else { continue };
-        let ins = source.code[at];
-        let decided = ins.op() == crate::bytecode::Op::JumpBinaryFalse
-            && matches!(row.effect, Some(Effect::Branch(false)));
-        if at + 1 == pc {
-            fallthrough = edges.len() == 1 || decided;
-        } else if !decided || ins.jump_target() as usize != pc {
-            return false;
-        }
-    }
-    fallthrough
+    crate::staged::abstract_flow::linear(&source.blocks, &source.code, &body.before, pc)
 }
