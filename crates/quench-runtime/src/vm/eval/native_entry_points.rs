@@ -77,7 +77,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let Some(source_text) = self.heap.string(source) else {
+        let Some(source_text) = self
+            .heap
+            .unflattened_ascii_rope_js_string(source)
+            .or_else(|| self.heap.string(source))
+        else {
             return Ok(source);
         };
         self.require_source_compilation(p)?;

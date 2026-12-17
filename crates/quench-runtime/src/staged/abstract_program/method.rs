@@ -569,7 +569,7 @@ impl Origin {
 /// Read the original argument only while every operation before the read
 /// preserves that particular cell. Other fields may have been replaced.
 fn argument_read(
-    calls: &Calls, stage: &Abstract, path: guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored],
+    calls: &Calls, stage: &mut Abstract, path: guard::Prefix<'_>, rows: &[Option<Snapshot>], stored: &[Stored],
 ) -> Option<(Register, Slot)> {
     let (&read, prefix) = path.code.split_last()?;
     let row = rows[prefix.len()].as_ref()?;
@@ -602,8 +602,10 @@ fn argument_read(
             (Op::GetField, Some(Effect::Field { base, atom, access: Access::Read(..) })) => {
                 // A sibling may point at either the original or the replacement.
                 // Both reads must be ordinary, but their addresses need not agree.
-                for &owner in views::objects(stage, base)? {
-                    Store::private_field(stage, owner, atom)?;
+                if !stage.plain_field_read(base, atom) {
+                    for &owner in views::objects(stage, base)? {
+                        Store::private_field(stage, owner, atom)?;
+                    }
                 }
             }
             (Op::SetField | Op::SetFieldStrict, Some(Effect::Field { base, atom: key, access: Access::Store(_) }))

@@ -6,7 +6,6 @@
 use super::{EnvironmentRun, EnvironmentRunHeader, EnvironmentRuns};
 use crate::heap::side_arena::{ArenaReader, RunRead};
 use crate::heap::cell::{EnvironmentSlot, EnvironmentSlotState, SlotUse};
-use crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE;
 use crate::value::Value;
 
 /// A sparse run's listed entries start after its length and default owner.
@@ -42,7 +41,7 @@ pub(super) fn as_slots_mut(body: &mut [u64]) -> &mut [EnvironmentSlot] {
 pub(crate) trait EnvironmentRead: RunRead<EnvironmentRunHeader> {
     /// Whether the run is dense: its body holds one slot per slot of the environment.
     fn is_dense(&self, run: EnvironmentRun) -> bool {
-        self.header(run).flags & ENVIRONMENT_RUN_SPARSE == 0
+        self.header(run).dense_len().is_some()
     }
 
     /// The logical length of the run's environment.

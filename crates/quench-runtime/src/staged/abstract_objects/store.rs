@@ -140,8 +140,10 @@ impl Abstract {
     }
 
     fn private_indexed_record(&self, site: Site) -> Option<()> {
-        // A typed empty table has no shape descriptor.
-        if self.initially_empty_table(site) {
+        // An empty object has no literal descriptor. Arrays still need
+        // typed table semantics for ordinary indexed accesses.
+        if self.initially_empty_table(site) || matches!(self.sites[site as usize],
+            (Position::Allocation(..), Allocation::Empty)) {
             return (!self.objects.released.contains(site as usize)).then_some(());
         }
         self.literal_keys(site).map(|_| ())
@@ -220,10 +222,51 @@ impl Abstract {
     pub(in crate::staged) fn definite_fields(&mut self, record: Slot, atoms: &[Atom]) {
         for site in self.sites(record.value).to_vec() {
             for &atom in atoms {
-                if self.objects.definite.insert((site, atom)) {
+                if self.objects.initial.insert((site, atom), Initial::Defined) != Some(Initial::Defined) {
                     self.changed(Location::Object(site));
                 }
             }
+        }
+    }
+
+    pub(in crate::staged) fn initial_assignment(&mut self, base: Slot, site: Site, atom: Atom) {
+        if self.sites(base.value) != [site] || !self.data_field(site, atom) { return }
+        if self.initially_empty_table(site) {
+            self.definite_fields(base, &[atom]);
+        } else if self.closed() && matches!(self.allocation(site), Allocation::Empty)
+            && let std::collections::hash_map::Entry::Vacant(entry) = self.objects.initial.entry((site, atom))
+        {
+            entry.insert(Initial::Assigned);
+            self.changed(Location::Object(site));
+        }
+    }
+
+    /// Repeating a read preserves its bound only if every receiver
+    /// supplies an own field or uses hook-free table lookup.
+    pub(in crate::staged) fn plain_field_read(&mut self, base: Slot, atom: Atom) -> bool {
+        if !self.closed() { return false }
+        let Some(sites) = self.local_records(base) else { return false };
+        let mut own = true;
+        for i in 0..sites.len() {
+            let site = self.sites(base.value)[i];
+            if !self.data_field(site, atom) { return false }
+            own &= self.initialized_own(site, atom);
+        }
+        own || self.hook_free_table(base)
+    }
+
+    /// Subscribe before checking the chain, even when the program has
+    /// not yet reached its first mutation of Object.prototype.
+    pub(in crate::staged) fn initialized_own(&mut self, site: Site, atom: Atom) -> bool {
+        match self.objects.initial.get(&(site, atom)) {
+            Some(Initial::Defined) => true,
+            Some(Initial::Assigned) if !self.escaped() => {
+                let parent = self.holder_site(Holder::ObjectPrototype);
+                self.watch(Location::Object(parent));
+                self.watch_field(site, atom);
+                self.plain_indexed_literal(site).is_some()
+            }
+            _ => false,
         }
     }
 
@@ -231,7 +274,7 @@ impl Abstract {
     #[cold]
     pub fn define(&mut self, record: Slot, atom: Atom, value: Slot) {
         for site in self.sites(record.value).to_vec() {
-            self.objects.definite.insert((site, atom));
+            self.objects.initial.insert((site, atom), Initial::Defined);
         }
         self.store_property(record, atom, value, true);
     }

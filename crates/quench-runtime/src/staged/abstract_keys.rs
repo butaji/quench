@@ -406,7 +406,7 @@ impl Abstract {
         stored: &[Stored],
     ) -> Option<Slot> {
         let unique = self.proven_field(site, atom, stored);
-        let defined = self.objects.definite.contains(&(site, atom));
+        let defined = self.initialized_own(site, atom);
         let through_receiver = (defined || self.has_field(receiver, atom))
             && !self.objects.released.contains(site as usize)
             && self.data_field(site, atom);

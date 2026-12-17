@@ -18,6 +18,7 @@ pub(super) fn kept(text: &str, eval: bool) -> SourceText {
 /// hashbang-stripped text is never `provided`'s.
 pub(super) fn kept_or_provided(text: &str, eval: bool, provided: Option<SourceText>) -> SourceText {
     match provided {
+        Some(SourceText::Rope(rope)) if rope.len_units() == text.len() => SourceText::Rope(rope),
         Some(provided)
             if provided.len() == text.len()
                 && (std::ptr::eq(provided.as_ptr(), text.as_ptr()) || *provided == *text) =>

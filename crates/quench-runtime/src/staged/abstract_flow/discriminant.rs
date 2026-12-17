@@ -151,13 +151,7 @@ impl Flow<'_> {
     }
 
     fn plain_read(&self, base: super::Slot, atom: Atom) -> bool {
-        let mut stage = self.stage.borrow_mut();
-        if !stage.closed() { return false }
-        if stage.local_records(base).is_none() { return false }
-        let sites = stage.sites(base.value);
-        sites.iter().all(|&site| stage.data_field(site, atom))
-            && (sites.iter().all(|&site| stage.objects.definite.contains(&(site, atom)))
-                || stage.hook_free_table(base))
+        self.stage.borrow_mut().plain_field_read(base, atom)
     }
 
     /// Preserve the receiver identity across silent rows only. Numeric

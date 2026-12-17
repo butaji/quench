@@ -134,6 +134,16 @@ impl Vm {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
             return self.string_position_native(p, native, this, args);
         }
+        if native == Native::StringConcat {
+            if !self.heap.is_string(this) {
+                return Err(JsError("string method receiver is not a string".into()));
+            }
+            // The receiver then each argument, converted in order: the one StringConcat step of
+            // `+` and template literals (`string_concat`).
+            return self.string_concat(p, 1 + args.len(), |_, part| {
+                if part == 0 { this } else { args[part - 1] }
+            });
+        }
         let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
@@ -145,11 +155,6 @@ impl Vm {
                 self.string_case_native(p, native, this, &receiver, args)
             }
             Native::StringLocaleCompare => self.string_locale_compare_native(p, &receiver, args),
-            // The receiver then each argument, converted in order: the one StringConcat step of
-            // `+` and template literals (`string_concat`).
-            Native::StringConcat => self.string_concat(p, 1 + args.len(), |_, part| {
-                if part == 0 { this } else { args[part - 1] }
-            }),
             Native::StringNormalize => self.string_normalize_native(p, &receiver, args),
             _ => unreachable!(),
         }
@@ -408,16 +413,18 @@ impl Vm {
         // Any other flat text: the same row over its units, the semantics the tiers share.
         if let Some(code) = self
             .heap
-            .flat_text(receiver)
+            .existing_flat_text(receiver)
             .and_then(|text| concrete_char_code_at(ConcreteString::Units(text.units()), index))
         {
             return Some(code);
         }
         let position = string_unit_index(index)?;
-        let text = self.heap.string(receiver)?;
+        if !self.heap.is_string(receiver) {
+            return None;
+        }
         let unit = usize::try_from(position)
             .ok()
-            .and_then(|position| text.units().get(position));
+            .and_then(|position| self.heap.string_unit_at(receiver, position));
         Some(unit.map_or_else(
             || Value::number(f64::NAN),
             |unit| Value::number(unit.into()),
@@ -447,7 +454,7 @@ impl Vm {
         // is made by the general steps below.
         if let Some(character) = self
             .heap
-            .flat_text(receiver)
+            .existing_flat_text(receiver)
             .and_then(|text| concrete_char_at(ConcreteString::Units(text.units()), table, index))
         {
             return Some(character);
@@ -461,12 +468,12 @@ impl Vm {
     #[inline(never)]
     fn char_at_general(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let position = string_unit_index(index)?;
-        let unit = {
-            let text = self.heap.string(receiver)?;
-            usize::try_from(position)
-                .ok()
-                .and_then(|position| text.units().get(position))
-        };
+        if !self.heap.is_string(receiver) {
+            return None;
+        }
+        let unit = usize::try_from(position)
+            .ok()
+            .and_then(|position| self.heap.string_unit_at(receiver, position));
         Some(match unit {
             None => self.heap.alloc_string(JsString::from_units(&[])),
             Some(unit) => match self.ascii_unit_string(unit) {

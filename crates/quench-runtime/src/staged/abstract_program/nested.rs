@@ -24,7 +24,7 @@ impl Own {
         let objects = &stage.objects;
         if objects.released.contains(site as usize) || !stage.data_field(site, atom)
             || objects.cells.contains_key(&(site, ANY_KEY)) { return None }
-        if !objects.definite.contains(&(site, atom)) && !stage.has_field(receiver.value, atom) {
+        if !objects.definite(site, atom) && !stage.has_field(receiver.value, atom) {
             return None;
         }
         let cell = *objects.cells.get(&(site, atom))?;
@@ -213,7 +213,7 @@ impl super::reaching::Forward {
                         }
                     }
                     if reads.iter().any(|r| matches!(r, CopyEffect::Owner(_))) && publication.is_none() { return None }
-                    super::payload::carry(stage, pair, body, at, site, *make, *input, write, publication, &reads)?;
+                    super::payload::carry(stage, pair, body, at, site, *make, (atom, *input), write, publication, &reads)?;
                     for &candidate in stage.sites(base.value) {
                         readers.retire_lookup(stage, candidate, atom, at);
                     }

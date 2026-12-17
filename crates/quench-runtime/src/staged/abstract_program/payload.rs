@@ -107,13 +107,13 @@ fn discard_publication(stage: &Abstract, pair: (&crate::ResidualProgram, &super:
     let (block, write) = source.published_sweep(context, &body.before, pc, buffer)?;
     let (target, _) = super::Store::integer_write(stage, source.code[write], body.before[write].as_ref()?, None)?;
     if target != site { return None }
-    let (make, input) = super::Forward::payload(stage, site, None, buffer, block, &body.before,
+    let (make, key, input) = super::Forward::payload(stage, site, None, buffer, block, &body.before,
         &source.code, context, Some(proofs))?;
     let mut retired = Vec::new();
     if ins.op() == Op::Move {
         unread_transport(stage, pair, body, pc, site, &mut retired)?;
     }
-    carry(stage, pair, body, at, site, make, input, write, None, &[])?;
+    carry(stage, pair, body, at, site, make, (key, input), write, None, &[])?;
     for point in [write, pc].into_iter().chain(retired) {
         body.before[point].as_mut().unwrap().effect = Some(Effect::Virtual);
     }
@@ -160,20 +160,18 @@ fn unread_transport(stage: &Abstract, (program, source): (&crate::ResidualProgra
 /// consume the record. No remaining alias may observe its identity.
 pub(super) fn carry(stage: &Abstract, (program, source): (&crate::ResidualProgram, &super::Body<'_>),
     body: &mut Solved, (owner, end): (usize, usize), site: Site, make: usize,
-    input: Register, write: usize, publication: Option<usize>, effects: &[super::CopyEffect]) -> Option<()> {
+    (key, input): (Atom, Register), write: usize, publication: Option<usize>, effects: &[super::CopyEffect]) -> Option<()> {
     use crate::bytecode::Op;
     let alloc = source.code[make];
     if alloc.returns_from_frame()
         || u32::from(program.function(body.source as usize).registers) > RegisterSet::BITS
         || super::quiet::literal(stage, body, make, alloc)? != site { return None }
     let row = body.before[make].as_ref()?;
-    let inputs = match (alloc.op(), row.effect) {
-        (Op::MakeObjectLiteral, None) => stage.literal_inputs(site)?.collect(),
-        // Forward::field mapped the callee's single field to its actual argument.
-        (Op::Call, Some(Effect::Direct(_))) => BTreeMap::from([(stage.literal_inputs(site)?.next()?.0, input)]),
-        _ => return None,
-    };
-    let payload = Payload::select(site, owner, inputs, &row.slots)?;
+    // Forward::payload already proved a single field and mapped its
+    // initializer to the register in this activation.
+    if !matches!((alloc.op(), row.effect),
+        (Op::MakeObjectLiteral, None) | (Op::Call, Some(Effect::Direct(_)))) { return None }
+    let payload = Payload::select(site, owner, BTreeMap::from([(key, input)]), &row.slots)?;
     if payload.input != input { return None }
     for pc in make + 1..end {
         let ins = source.code[pc];

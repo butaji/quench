@@ -122,6 +122,18 @@ impl Heap {
     /// `record_id` names a live string, retained by a reachable Value.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub unsafe fn string_record_by_id(&self, record_id: u32) -> crate::vm::wtf16::JsString {
+        if !super::super::is_small_string(record_id) {
+            // SAFETY: caller contract guarantees `record_id` names a live string record.
+            let record = *unsafe { self.string_records.get_live(record_id) };
+            let text = record.text();
+            if record.is_flat()
+                && record.ascii()
+                && (text.len as usize) >= super::super::string_arena::ROPE_SHARED_LEAF_MIN_BYTES
+            {
+                let shared = self.string_arenas.shared_ascii_leaf(text);
+                return crate::vm::wtf16::JsString::from_shared_text(&shared);
+            }
+        }
         crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
     }
 

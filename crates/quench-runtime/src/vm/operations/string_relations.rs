@@ -35,10 +35,8 @@ impl Vm {
             return Ok(value);
         }
         // Not interned: hashing the result would read every unit of a growing `out += n`.
-        let text = self
-            .coerce_js_string(p, left)?
-            .concat(&self.coerce_js_string(p, right)?);
-        Ok(self.heap.alloc_string(text))
+        let operands = [left, right];
+        self.converted_string_concat(p, operands.len(), |_, index| operands[index])
     }
 
     /// `+` of two operands that become strings without guest code, Numbers and strings,

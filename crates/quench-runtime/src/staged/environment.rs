@@ -2,7 +2,7 @@
 //! interpreter reads it on `Concrete`; a specializer emits it.
 
 use super::environment_run_layout::{
-    ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
+    ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
 };
 use super::region::Region;
 use super::value::{Kind, is_kind};
@@ -163,23 +163,10 @@ pub(crate) unsafe fn concrete_dense_capture_store(
 /// frame entry. A run ID is resolved by the owner while it holds the arena.
 /// The row needs only the common header layout. Sparse runs leave at `miss`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn storage_run<S: Stage>(
-    stage: &mut S,
-    header: S::Word,
-    miss: S::Miss,
-) -> Option<(S::Word, S::Word)> {
-    let flags = stage.load_u32(
-        Region::Cells.mutable(),
-        header,
-        ENVIRONMENT_RUN_FLAGS_OFFSET as i32,
-    );
-    let dense = stage.eq_imm(flags, 0u64);
-    stage.guard(dense, miss)?;
+fn storage_run<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
+    // Sparse and absent storage publish zero directly indexable slots.
     let len = stage.load_u32(Region::Cells.mutable(), header, ENVIRONMENT_RUN_LEN_OFFSET as i32);
-    Some((
-        stage.add_imm(header, ENVIRONMENT_RUN_HEADER_BYTES as u64),
-        len,
-    ))
+    (stage.add_imm(header, ENVIRONMENT_RUN_HEADER_BYTES as u64), len)
 }
 
 /// Value `slot` of the dense environment storage at `storage` (`storage_run`): an ordinary value,
@@ -191,7 +178,7 @@ pub fn environment_slot<S: Stage>(
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (values, len) = storage_run(stage, storage, miss)?;
+    let (values, len) = storage_run(stage, storage);
     dense_capture(stage, values, len, slot, miss)
 }
 
@@ -206,7 +193,7 @@ pub fn environment_slot_store<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let (values, len) = storage_run(stage, storage, miss)?;
+    let (values, len) = storage_run(stage, storage);
     let (address, _) = dense_slot(stage, values, len, slot, miss)?;
     stage.store_u64(Region::Cells.mutable(), address, 0, value);
     Some(())
@@ -226,7 +213,7 @@ pub fn environment_slot_define<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let (values, len) = storage_run(stage, storage, miss)?;
+    let (values, len) = storage_run(stage, storage);
     let address = slot_address(stage, values, len, slot, miss)?;
     let current = stage.load_u64(Region::Cells.mutable(), address, 0);
     let ordinary = is_kind(stage, current, Kind::Ordinary);

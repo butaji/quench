@@ -192,3 +192,43 @@ fn return_free_pages_decommits_large_interior_run_above_warm_budget() {
     assert_eq!(restored.run(sentinel, 2).len(), 2);
     assert_eq!(restored.run(tail_keep, 1), &[42]);
 }
+
+#[test]
+fn decommitted_large_runs_stay_marked_and_small_coalesced_runs_return_to_buckets() {
+    let mut arena = SideArena::<u64>::default();
+    let _sentinel = arena.alloc(2).unwrap();
+    let large_a = arena.alloc(128 * 1024).unwrap();
+    let sep = arena.alloc(1).unwrap();
+    arena.run_mut(sep, 1)[0] = 7;
+    let small_a = arena.alloc(700).unwrap();
+    let small_b = arena.alloc(700).unwrap();
+    let tail = arena.alloc(1).unwrap();
+    arena.run_mut(tail, 1)[0] = 9;
+    arena.release(large_a, 128 * 1024);
+    arena.release(small_a, 700);
+    arena.release(small_b, 700);
+    arena.return_free_pages(1 + 2);
+    assert!(
+        arena
+            .free_large
+            .borrow()
+            .iter()
+            .any(|run| run.start == large_a.raw() && run.decommitted)
+    );
+    assert!(
+        arena
+            .free_large
+            .borrow()
+            .iter()
+            .all(|run| run.start < sep.raw())
+    );
+    // Second trim still preserves `decommitted` without re-moving small buckets into `free_large`.
+    arena.return_free_pages(1 + 2);
+    assert!(
+        arena
+            .free_large
+            .borrow()
+            .iter()
+            .all(|run| run.decommitted && run.start < sep.raw())
+    );
+}

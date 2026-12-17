@@ -2243,11 +2243,21 @@ fn copy_factory_preserves_argument_identity_and_observers() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/copy_factory.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory.lua");
-    for (prefix, selected) in [("", Some(1)), ("n=17;", None), ("print(n);", None)] {
-        let change = |text: &str, setup: &str| text.replace("alloc(n)", "alloc(other,n)")
-            .replace("alloc(2 *", "alloc(19,2 *").replace("return {", &format!("{setup}return {{"));
-        let js = change(js, &prefix.replace("print", "console.log"));
-        let lua = change(lua, prefix);
+    for (init, selected) in [
+        ("return {n=n}", Some(1)),
+        ("n=17; return {n=n}", None),
+        ("print(n); return {n=n}", None),
+        ("local t={}; t.n=n; return t", Some(1)),
+        ("local t={}; t.n=other; return t", Some(0)),
+        ("local t={}; t.m=n; return t", None),
+        ("local t={}; t.n=n; t.n=other; return t", None),
+        ("local t={}; t.n=n; print(n); return t", None),
+    ] {
+        let change = |text: &str| text.replace("alloc(n)", "alloc(other,n)")
+            .replace("alloc(2 *", "alloc(19,2 *");
+        let lua = change(lua).replace("return {n=n}", init);
+        let js_init = init.replace("print", "console.log").replace("local ", "let ").replace("{n=n}", "{n:n}");
+        let js = change(js).replace("return {n:n}", &js_init);
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
         for (program, mut stage) in [
@@ -2264,7 +2274,7 @@ fn copy_factory_preserves_argument_identity_and_observers() {
             let Arguments::Window { first, .. } = call.arguments else { panic!("expected direct call") };
             let effect = solved[0].as_ref().unwrap().before[pc].as_ref().unwrap().effect;
             let alias = match effect { Some(Effect::Alias(reg)) => Some(reg), _ => None };
-            assert_eq!(alias, selected.map(|index| first.offset(index)), "{prefix} {effect:?}");
+            assert_eq!(alias, selected.map(|index| first.offset(index)), "{init} {effect:?}");
         }
     }
 }

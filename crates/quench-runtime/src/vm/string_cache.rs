@@ -100,11 +100,15 @@ impl Vm {
         {
             return None;
         }
-        match self.heap.string(operand) {
-            Some(text) => match text.existing_flat()?.view() {
-                super::wtf16::Units::Ascii(text) => bytes.try_extend(text)?,
-                super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_) => return None,
-            },
+        match self.heap.existing_flat_text(operand) {
+            Some(
+                crate::heap::FlatText::Record(super::wtf16::Units::Ascii(text))
+                | crate::heap::FlatText::Small(text),
+            ) => bytes.try_extend(text)?,
+            Some(crate::heap::FlatText::Record(
+                super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_),
+            )) => return None,
+            None if operand.direct_string_index().is_some() => return None,
             None if let Some(integer) = operand.as_int() => {
                 bytes.try_extend(itoa::Buffer::new().format(integer).as_bytes())?
             }
@@ -154,6 +158,24 @@ impl Vm {
     /// Join two string values directly; primitive string identity is not observable.
     #[quench_macros::test_visible]
     pub(super) fn intern_dynamic_concat(&mut self, left: Value, right: Value) -> Option<Value> {
+        let (Some(left_len), Some(right_len)) = (
+            self.heap.string_len_without_flatten(left),
+            self.heap.string_len_without_flatten(right),
+        ) else {
+            return None;
+        };
+        if left_len == 0 {
+            return Some(right);
+        }
+        if right_len == 0 {
+            return Some(left);
+        }
+        let total = left_len
+            .checked_add(right_len)
+            .filter(|&len| len <= wtf16::MAX_STRING_UNITS)?;
+        if total > wtf16::ROPE_LEAF_MAX_UNITS {
+            return Some(self.heap.alloc_rope_pair(left, right));
+        }
         let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
             return None;
         };
@@ -372,12 +394,6 @@ impl Vm {
         count: usize,
         part: impl Fn(&Self, usize) -> Value,
     ) -> Result<Value, JsError> {
-        let mut texts = smallvec::SmallVec::<[JsString; STRING_CONCAT_INLINE_PARTS]>::new();
-        for index in 0..count {
-            let value = part(self, index);
-            texts.push(self.coerce_js_string(p, value)?);
-        }
-        let text = self.string_build_result(p, JsString::concat_all(&texts))?;
-        Ok(self.heap.alloc_string(text))
+        self.converted_concat_impl(p, count, part)
     }
 }

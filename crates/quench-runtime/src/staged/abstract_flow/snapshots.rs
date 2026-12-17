@@ -29,6 +29,20 @@ impl Flow<'_> {
             frame.present = None;
             self.before[pc].as_mut().unwrap().effect = Some(effect);
         }
+        // Every instance crosses this store before it can be observed.
+        // Only the initialization is shared. Each read still checks
+        // the receiver semantics and joins subsequent writes.
+        use crate::bytecode::Op;
+        if matches!(self.code[pc].op(), Op::SetField | Op::SetFieldStrict)
+            && pc > self.entry.at.1 as usize && !self.blocks.leaders.contains(pc)
+            && let Some(Effect::EmptyRecord(site)) = self.before[pc - 1].as_ref().and_then(|r| r.effect)
+            && self.code[pc - 1].op() == Op::MakeObject
+            && self.code[pc - 1].defined_register() == Some(self.code[pc].register_b())
+            && let Some(Effect::Field { base, atom, access: crate::staged::abstract_frame::Access::Store(_) }) =
+                self.before[pc].as_ref().and_then(|r| r.effect)
+        {
+            self.stage.get_mut().initial_assignment(base, site, atom);
+        }
         self.initial_field(pc, frame, reaching);
         self.method_effects(pc, frame, post);
         if let Some(proof) = reaching.step(
