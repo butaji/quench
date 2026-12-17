@@ -66,16 +66,110 @@
 (define pe-join (fn (a b) (join 'type a b)))
 
 ; ---- blocks and let-insertion -----------------------------------------------------------
-(define pe-block (fn () (let ((b (alloc 1))) (do (store! b 0 ()) b))))
+; A block holds its bindings (slot 0, newest first) and the memory it knows (slot 1): an alist
+; from (cell-var slot) to the PE value last stored or loaded there. Memory knowledge is a fact
+; about the residual code so far, so it is dropped where the code may write memory (see
+; pe-memory-after!). A dynamic cell of known length keeps it on its value: (d x ty n).
+(define pe-block (fn () (let ((b (alloc 3))) (do (store! b 0 ()) (store! b 1 ()) (store! b 2 ()) b))))
 (define pe-emit (fn (blk expr ty)
   (let ((x (pe-gensym "v")))
     (do (store! blk 0 (cons (list x expr) (load blk 0)))
+        (pe-memory-after! blk expr)
         (assert! x 'type ty)
         (pe-d x ty)))))
 (define pe-reverse (fn (xs) (fold (fn (acc x) (cons x acc)) () xs)))
 (define pe-close (fn (blk result)
   (let ((bindings (pe-reverse (load blk 0))))
     (if (nil? bindings) result (list 'let bindings result)))))
+
+; ---- memory: what a block knows of the cells it touches -------------------------------------
+; Slot 1 holds ((cell slot) pv): the value last stored or loaded at a slot. A write to slot j
+; forgets the entries for slot j in every cell, since two names may be one cell; a call or
+; any other code that may write forgets them all. Reads, allocations and pure rows keep them.
+; Slot 2 holds (cell written-slots contents) for a fresh cell: allocated in this block and not
+; escaped, so only this block reaches it by name. An unwritten slot of a fresh cell holds nil
+; (cells start nil). Its contents are the fresh cells stored into it: they stay fresh while it
+; does, and escape with it, or when a residual load may read them back. Control forms (if,
+; reset, shift) forget both: their arms may write any cell they can name.
+(define pe-keeps-memory? (fn (expr)
+  (let ((info (if (sym? (first expr)) (prim-info (first expr)) ())))
+    (if (nil? info) false (any? (fn (e) (eq e (item info 2))) '(pure alloc read))))))
+(define pe-without (fn (key alist)
+  (fold (fn (acc e) (if (eq (item e 0) key) acc (cons e acc))) () alist)))
+(define pe-forget-slot (fn (blk j)
+  (store! blk 1 (fold (fn (acc e) (if (eq (item (item e 0) 1) j) acc (cons e acc))) () (load blk 1)))))
+(define pe-fresh (fn (blk x) (assoc x (load blk 2))))
+(define pe-fresh-written? (fn (blk x j)
+  (any? (fn (w) (eq w j)) (item (pe-fresh blk x) 1))))
+(define pe-fresh-put! (fn (blk x written contents)
+  (store! blk 2 (cons (list x written contents) (pe-without x (load blk 2))))))
+(define pe-note-write! (fn (blk x j)
+  (let ((f (pe-fresh blk x)))
+    (if (nil? f) () (pe-fresh-put! blk x (cons j (item f 1)) (item f 2))))))
+(define pe-note-content! (fn (blk x y)
+  (let ((f (pe-fresh blk x)))
+    (pe-fresh-put! blk x (item f 1) (cons y (item f 2))))))
+(define pe-escape-var! (fn (blk x)
+  (let ((f (pe-fresh blk x)))
+    (if (nil? f) ()
+      (do (store! blk 2 (pe-without x (load blk 2)))
+          (map (fn (y) (pe-escape-var! blk y)) (item f 2)))))))
+; A residual load from a fresh cell may read back any cell stored into it.
+(define pe-escape-contents! (fn (blk x)
+  (let ((f (pe-fresh blk x)))
+    (if (nil? f) () (map (fn (y) (pe-escape-var! blk y)) (item f 2))))))
+; A dynamic value that reaches residual code escapes. The type of a cell is int, so any name.
+(define pe-escape! (fn (blk pv)
+  (if (pe-dynamic? pv) (pe-escape-var! blk (item pv 1)) ())))
+(define pe-memory-after! (fn (blk expr)
+  (let ((h (first expr)))
+    (if (any? (fn (f) (eq f h)) '(if reset shift)) (do (store! blk 1 ()) (store! blk 2 ()))
+    (if (pe-keeps-memory? expr) ()
+    (if (and (eq h 'store!) (int? (item expr 2)))
+      (do (pe-forget-slot blk (item expr 2)) (pe-note-write! blk (item expr 1) (item expr 2)))
+    (if (eq h 'store!) (do (store! blk 1 ()) (store! blk 2 ()))
+      (store! blk 1 ()))))))))
+(define pe-mem-key (fn (cell i) (list (item cell 1) (pe-value i))))
+(define pe-remember! (fn (blk cell i pv)
+  (if (or (pe-dynamic? pv) (and (pe-static? pv) (not (fn? (pe-value pv)))))
+    (store! blk 1 (cons (list (pe-mem-key cell i) pv) (load blk 1)))
+    ())))
+(define pe-slot-arg? (fn (args n)
+  (and (eq (len args) n) (and (pe-dynamic? (first args)) (pe-static-int? (item args 1))))))
+; Memory primitives: a list holding the result, or () for the rest.
+(define pe-memory (fn (name args blk)
+  (if (and (eq name 'load) (pe-slot-arg? args 2)) (list (pe-load blk (first args) (item args 1)))
+  (if (and (eq name 'store!) (pe-slot-arg? args 3)) (list (pe-store blk (first args) (item args 1) (item args 2)))
+  (if (and (eq name 'cell-len) (pe-dynamic? (first args))) (list (pe-cell-len blk (first args)))
+  (if (eq name 'alloc) (list (pe-new-cell! blk (pe-prim-row name args blk) args))
+  (if (and (eq name 'eq) (pe-fresh-nil-test? blk args)) (list (pe-s false))
+  ())))))))
+; A fresh cell is an address, never nil: comparing it with nil is false.
+(define pe-fresh-nil-test? (fn (blk args)
+  (and (eq (len args) 2)
+    (let ((a (first args)) (b (item args 1)))
+      (or (and (pe-dynamic? a) (and (pe-fresh blk (item a 1)) (and (pe-static? b) (nil? (pe-value b)))))
+          (and (pe-dynamic? b) (and (pe-fresh blk (item b 1)) (and (pe-static? a) (nil? (pe-value a))))))))))
+(define pe-cell-len (fn (blk cell)
+  (if (eq (len cell) 4) (pe-s (item cell 3))
+    (pe-emit blk (list 'cell-len (item cell 1)) 'int))))
+(define pe-new-cell! (fn (blk pv args)
+  (let ((sized (if (pe-static-int? (first args)) (append1 pv (pe-value (first args))) pv)))
+    (do (pe-fresh-put! blk (item pv 1) () ()) sized))))
+(define pe-load (fn (blk cell i)
+  (let ((hit (assoc (pe-mem-key cell i) (load blk 1))))
+    (if (not (nil? hit)) (item hit 1)
+    (if (and (pe-fresh blk (item cell 1)) (not (pe-fresh-written? blk (item cell 1) (pe-value i)))) (pe-s ())
+      (let ((pv (do (pe-escape-contents! blk (item cell 1))
+                    (pe-emit blk (list 'load (item cell 1) (pe-value i)) 'any))))
+        (do (pe-remember! blk cell i pv) pv)))))))
+; Storing a fresh cell into a fresh cell keeps it fresh (it is a content); anything else escapes.
+(define pe-store (fn (blk cell i v)
+  (let ((into (and (pe-dynamic? v) (and (pe-fresh blk (item cell 1)) (pe-fresh blk (item v 1))))))
+    (let ((val (if into (item v 1) (pe-residual v blk))))
+      (let ((pv (pe-emit blk (list 'store! (item cell 1) (pe-value i) val) 'any)))
+        (do (if into (pe-note-content! blk (item cell 1) (item v 1)) ())
+            (pe-remember! blk cell i v) pv))))))
 
 ; ---- residual expressions of PE values --------------------------------------------------
 (define pe-quote (fn (v)
@@ -85,7 +179,7 @@
 (define pe-lift-static (fn (v blk) (pe-lift (list 'c (item v 1) (item v 2) (pe-env-of (item v 3))) blk)))
 (define pe-residual (fn (pv blk)
   (if (pe-static? pv) (if (pe-closure-term? (pe-value pv)) (pe-lift-static (pe-value pv) blk) (pe-quote (pe-value pv)))
-  (if (pe-dynamic? pv) (item pv 1)
+  (if (pe-dynamic? pv) (do (pe-escape! blk pv) (item pv 1))
   (if (pe-plist? pv) (cons 'list (map (fn (x) (pe-residual x blk)) (pe-items pv)))
   (pe-lift pv blk))))))
 
@@ -93,6 +187,7 @@
 (define pe-lift (fn (pv blk)
   (let ((params (item pv 1)) (body (item pv 2)) (env (item pv 3))
         (names (map (fn (p) (pe-gensym "p")) params))
+        (escaped (map (fn (v) (pe-escape-var! blk v)) (fold (fn (acc b) (concat acc (pe-dyns (item b 1)))) () env)))
         (inner (pe-block))
         (env2 (pe-bind-all params (map (fn (n) (pe-d n 'any)) names) env))
         (result (pe body env2 inner)))
@@ -213,7 +308,9 @@
 ; ---- primitives: pure with static arguments fold; type tests fold on known types --------
 (define pe-prim (fn (name args blk)
   (let ((shaped (pe-list-op name args)))
-    (if (not (nil? shaped)) (first shaped) (pe-prim-row name args blk)))))
+    (if (not (nil? shaped)) (first shaped)
+      (let ((mem (pe-memory name args blk)))
+        (if (not (nil? mem)) (first mem) (pe-prim-row name args blk)))))))
 
 ; List rows on partially static lists: building one keeps its items; reading a static
 ; position, the length, a static slice or a concatenation of known lists folds.
@@ -343,8 +440,9 @@
   (let ((whole (cons pf args))
         (key (term-id (map pe-skel whole)))
         (memo (assoc key (load pe-state 2)))
-        (name (if (nil? memo) (pe-specialize budget key whole) (item memo 1))))
-    (pe-emit blk (cons name (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)) 'any))))
+        (name (if (nil? memo) (pe-specialize budget key whole) (item memo 1)))
+        (vars (fold (fn (acc pv) (concat acc (pe-dyns pv))) () whole)))
+    (do (map (fn (v) (pe-escape-var! blk v)) vars) (pe-emit blk (cons name vars) 'any)))))
 
 ; A residual function's body spends its own unfold budget, and the caller's is restored after it.
 ; A body is given budget only when recursion enters it (a loop step): the others are called.

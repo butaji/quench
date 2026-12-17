@@ -66,3 +66,43 @@
   '(reset (+ 1 (shift k ((fn (lp) (lp lp 0)) (fn (lp i) (if (< i (load c 0)) (lp lp (+ i 1)) i))))))))
 (pe-law 'loop-escape-law pe-loop-escape)
 (check 'loop-escape-no-resumed-shift (pe-resumed-shift? (pe-program pe-loop-escape)) false)
+
+; A cell of static size knows its length: cell-len of it folds in the residual.
+(define pe-sized (list 'let (list (list 'c '(alloc 8)))
+  '(do (store! c 7 3) (+ (cell-len c) (load c 7)))))
+(pe-law 'sized-cell-law pe-sized)
+(check 'sized-cell-len-folds (pe-mentions? (pe-program pe-sized) 'cell-len) false)
+
+; Store-to-load forwarding: a slot just written is read back without a load, and a write to
+; another slot leaves it so. A call may write any cell it can reach, so a load after one stays.
+(define pe-fwd '(let ((c (alloc 2))) (store! c 0 5) (store! c 1 6) (+ (load c 0) (load c 1))))
+(pe-law 'forward-law pe-fwd)
+(check 'forward-folds (pe-mentions? (pe-program pe-fwd) 'load) false)
+(define pe-call-alias '(let ((c (alloc 2)) (h (alloc 1)))
+  (do (store! h 0 (fn (d) (store! d 0 9)))
+      (store! c 0 5)
+      ((load h 0) c)
+      (load c 0))))
+(pe-law 'call-alias-law pe-call-alias)
+(check 'call-alias-keeps-load (pe-mentions? (pe-program pe-call-alias) 'load) true)
+; A cell stored into another fresh cell is an alias through that cell: the write through the
+; loaded name must reach the first cell's slot.
+(define pe-content-alias '(let ((c (alloc 1)) (h (alloc 1)))
+  (do (store! c 0 5) (store! h 0 c) (store! (load h 0) 0 9) (load c 0))))
+(pe-law 'content-alias-law pe-content-alias)
+; A residual load from a fresh cell may read back a cell stored into it: that cell escapes, so
+; an unwritten slot of it is no longer known to be nil.
+(define pe-read-back '(let ((c (alloc 2)) (h (alloc 1)))
+  (do (store! c 0 5) (store! h 0 c)
+      (out! "")
+      (store! (load h 0) 1 9)
+      (load c 1))))
+(pe-law 'read-back-law pe-read-back)
+(check 'read-back-keeps-load (pe-mentions? (pe-program pe-read-back) 'load) true)
+; A residual call may write any cell passed to it: the cell is no longer fresh. (The callee is
+; made before c is bound, so that c is not captured by its environment.)
+(define pe-call-alias-slot1 '(let ((h (alloc 1)))
+  (do (store! h 0 (fn (d) (store! d 1 9)))
+      (let ((c (alloc 2)))
+        (do (store! c 0 5) ((load h 0) c) (load c 1))))))
+(pe-law 'call-alias-slot1-law pe-call-alias-slot1)
