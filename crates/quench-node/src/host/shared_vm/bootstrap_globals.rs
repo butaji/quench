@@ -19,7 +19,6 @@ pub(super) fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(
     crate::modules::event_emitter_shared_vm::install_class(context, event_data)?;
     crate::modules::event_constructor_shared_vm::install(context)?;
     crate::modules::event_emitter_shared_vm::initialize(context)?;
-    crate::modules::event_limits_shared_vm::initialize(context)?;
     let global = context.global_root()?;
     let key = context.string_rooted("__nodeEventEmitter");
     let emitter = context.get_property_rooted(global, key)?;

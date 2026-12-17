@@ -22,6 +22,7 @@ macro_rules! events {
     family crate::modules::event_emitter_shared_vm {
         method "emitterConstructor" (1) => constructor,
         method "emitterInit" (1) => init,
+        method "emitterStaticsInitialize" (0) => initialize_statics,
         method "emitterProtoEventNames" (0) => proto_event_names,
         method "emitterProtoListeners" (1) => proto_listeners,
         method "emitterProtoRawListeners" (1) => proto_raw_listeners,
