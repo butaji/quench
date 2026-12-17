@@ -125,11 +125,17 @@ fn build_facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
     let console = context.object_rooted()?;
     let prototype = context.object_rooted()?;
     context.set_prototype_rooted(console, prototype)?;
-    // Bound to the console, as the SDK binds every method of its global console, and to the
-    // writer's index. Called directly: compiling a helper would fault the compiler back in
-    // after the entry's compilation released it.
+    // `log` is the writer every program calls, so it is bound now; the other writers are
+    // bound on their first read (`initialize_writer`), each at its place in `CONSOLE_KEYS`.
     let write = context.host_function(operation!("consoleWrite"))?;
-    bind_writers(context, console, write)?;
+    bind_writer(context, console, write, 0)?;
+    let writer = context.host_function(operation!("consoleWriterInitialize"))?;
+    let lazy_writers: Vec<&str> = CONSOLE_KEYS[1..WRITERS.len()]
+        .iter()
+        .map(|&(name, _)| name)
+        .collect();
+    context.define_lazy_members_each_rooted(console, &lazy_writers, true, writer)?;
+    context.release_root(writer);
     let initializer = context.host_function(operation!("consoleLoad"))?;
     context.define_lazy_holder_keys_rooted(console, &CONSOLE_KEYS[WRITERS.len()..], initializer)?;
     let global = context.global_root()?;
@@ -140,12 +146,15 @@ fn build_facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
     Ok(console)
 }
 
-/// Defines each writer on the console, bound to the console and to its own index.
-fn bind_writers(
+/// Defines the writer at `index` of `WRITERS` on the console, bound to the console and to that
+/// index, as the SDK binds every method of its global console.
+fn bind_writer(
     context: &mut NativeContext<'_>,
     console: RootId,
     write: RootId,
+    index: usize,
 ) -> Result<(), RootedError> {
+    let (writer_key, enumerable) = CONSOLE_KEYS[index];
     let global = context.global_root()?;
     let function = lookup_property(context, global, "Function")?;
     let function_prototype = lookup_property(context, function, "prototype")?;
@@ -153,16 +162,36 @@ fn bind_writers(
     let name = context.string_rooted("name");
     let length = context.string_rooted("length");
     let variadic = context.number(0.0);
-    for (index, &(writer_key, enumerable)) in CONSOLE_KEYS[..WRITERS.len()].iter().enumerate() {
-        let index = context.number(index as f64);
-        let method = context.call_rooted(bind, write, &[console, index])?;
-        let key = context.string_rooted(writer_key);
-        let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
-        define_data(context, console, &[(Key::Rooted(key), method)], attrs)?;
-        define_data(context, method, &[(Key::Rooted(name), key)], Attrs::CONFIGURABLE)?;
-        define_data(context, method, &[(Key::Rooted(length), variadic)], Attrs::CONFIGURABLE)?;
-    }
-    Ok(())
+    let index = context.number(index as f64);
+    let method = context.call_rooted(bind, write, &[console, index])?;
+    let key = context.string_rooted(writer_key);
+    let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
+    define_data(context, console, &[(Key::Rooted(key), method)], attrs)?;
+    define_data(context, method, &[(Key::Rooted(name), key)], Attrs::CONFIGURABLE)?;
+    define_data(context, method, &[(Key::Rooted(length), variadic)], Attrs::CONFIGURABLE)
+}
+
+/// The initializer of a lazy writer: `args` are the console and the writer's name, which
+/// `WRITERS` gives its index.
+pub(crate) fn initialize_writer(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let console = *args
+        .first()
+        .ok_or_else(|| RootedError::host("console writer initializer has no console"))?;
+    let key = *args
+        .get(1)
+        .ok_or_else(|| RootedError::host("console writer initializer has no name"))?;
+    let name = context.to_string(key)?;
+    let index = CONSOLE_KEYS[..WRITERS.len()]
+        .iter()
+        .position(|&(writer, _)| writer == name)
+        .ok_or_else(|| RootedError::host("console writer name missing"))?;
+    let write = context.host_function(operation!("consoleWrite"))?;
+    bind_writer(context, console, write, index)?;
+    Ok(context.undefined())
 }
 
 fn lookup_property(

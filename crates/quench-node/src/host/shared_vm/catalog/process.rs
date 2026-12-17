@@ -4,6 +4,7 @@
 macro_rules! process {
     ($next:ident $(, $rest:ident)*; $($done:tt)*) => { $next! { $($rest),*; $($done)*
     family crate::modules::process_shared_vm {
+        method "processStandardStreamsInitialize" (0) => initialize_standard_streams,
         method "processRawUmask" (0) => raw_umask,
         method "gc" (0) => collect_garbage,
         method "uptime" (0) => uptime,
@@ -142,6 +143,9 @@ macro_rules! process {
     }
     family crate::modules::messaging_binding_shared_vm {
         method "messagingSetDeserializer" (1) => set_deserializer,
+    }
+    family crate::host::shared_vm::bootstrap_globals {
+        method "processEventsInitialize" (0) => initialize_process_events,
     }
     family crate::modules::process_lazy_shared_vm {
         method "processSurfaceInitialize" (0) => initialize,

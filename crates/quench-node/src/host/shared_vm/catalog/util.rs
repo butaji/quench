@@ -176,6 +176,7 @@ macro_rules! util {
         method "consoleWrite" (0) => write [row plain_text(1, "consoleWritePlain")],
         method "consoleWritePlain" (0) => write_plain,
         method "consoleLoad" (0) => load,
+        method "consoleWriterInitialize" (0) => initialize_writer,
     }
     family crate::modules::console_class_shared_vm {
         method "consoleMethod" (0) => invoke,
