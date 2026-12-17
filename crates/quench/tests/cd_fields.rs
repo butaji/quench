@@ -921,6 +921,16 @@ fn vector_size_call_across_depths() {
 }
 
 #[test]
+fn vector_size_alloc_across_depths() {
+    check_first_index!("vector_size_alloc", 0, 9);
+    check_observers(
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.lua"),
+        quench_runtime::bytecode::Op::GetField,
+    );
+}
+
+#[test]
 fn vector_size_store_across_depths() {
     check_first_index!("vector_size_store", 0, 9);
 }
@@ -964,6 +974,7 @@ fn counted_field_uses_the_seed_and_signed_stride() {
         (include_str!("../../../quench-bench/primitives/cd/vector_size_loop.lua"), 0),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_call.lua"), 1),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_store.lua"), 1),
+        (include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.lua"), 1),
         (include_str!("../../../quench-bench/primitives/cd/vector_size_index.lua"), 1),
     ] {
         check_counted_field(source, function);
@@ -1001,6 +1012,7 @@ fn counted_field_on_this_requires_a_stable_compared_loop() {
     for source in [
         include_str!("../../../quench-bench/primitives/cd/vector_size_call.js"),
         include_str!("../../../quench-bench/primitives/cd/vector_size_store.js"),
+        include_str!("../../../quench-bench/primitives/cd/vector_size_alloc.js"),
         include_str!("../../../quench-bench/primitives/cd/vector_size_index.js"),
     ] {
         check_compared_field(source);
@@ -1020,8 +1032,11 @@ fn vector_size_store_preserves_observed_elements() {
 }
 
 fn check_store_observers(js: &str, lua: &str) {
+    check_observers(js, lua, quench_runtime::bytecode::Op::SetIndex);
+}
+
+fn check_observers(js: &str, lua: &str, operation: quench_runtime::bytecode::Op) {
     use quench_lua::{compiler, stdlib::LuaHost};
-    use quench_runtime::bytecode::Op;
     use quench_runtime::staged::{
         abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract, program_set::ProgramSet,
     };
@@ -1043,7 +1058,7 @@ fn check_store_observers(js: &str, lua: &str) {
             let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
             let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
             let method = solved[1].as_ref().unwrap();
-            let pc = program.function(1).instructions().position(|i| i.op() == Op::SetIndex).unwrap();
+            let pc = program.function(1).instructions().position(|i| i.op() == operation).unwrap();
             let effect = method.before[pc].as_ref().unwrap().effect;
             assert_eq!(matches!(effect, Some(Effect::Virtual)), discarded, "{output:?} {effect:?}");
         }

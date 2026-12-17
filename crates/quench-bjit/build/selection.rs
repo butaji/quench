@@ -23,6 +23,7 @@ enum Gate {
     Numeric,
     Heap,
     Element,
+    Array,
     Staged,
     Leaf(Leaf),
 }
@@ -35,6 +36,7 @@ impl Gate {
             Self::Numeric => family.numeric(),
             Self::Leaf(leaf) => leaf.enabled(family),
             Self::Element => family.element(),
+            Self::Array => family.array(),
             Self::Heap => family.uses_heap(),
             Self::Staged => family.staged(),
         }
@@ -46,6 +48,7 @@ impl Gate {
             Meta::NameValue(pair) => match family_name(&pair)?.as_str() {
                 "numeric" => Some(Self::Numeric),
                 "element" => Some(Self::Element),
+                "array" => Some(Self::Array),
                 "heap" => Some(Self::Heap),
                 "staged" => Some(Self::Staged),
                 _ => None,
@@ -292,11 +295,13 @@ fn stencil_bindings_follow_their_family() {
         rows.join("elements.rs"), root.with_file_name("element_rows.rs"),
         root.with_file_name("places_view.rs"), root.with_file_name("places_heap.rs"),
     ];
+    let arrays = [elements.as_slice(), &[root.with_file_name("array_rows.rs")]].concat();
     let families = [
         (Family::number(ADD), numeric.as_slice()),
         (Family::heap(super::library::FIELD_ROW), heap.as_slice()),
         (Family::heap(super::library::STAGED_FIRST), staged.as_slice()),
         (Family::heap(super::library::TYPED_INDEX_ROW), elements.as_slice()),
+        (Family::heap(super::library::APPEND_ROW), arrays.as_slice()),
     ];
     let all = families.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
     let (common, tail) = selection.split(all);

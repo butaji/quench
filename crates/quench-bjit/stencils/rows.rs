@@ -150,6 +150,8 @@ mod numeric;
 
 #[cfg(stencil_family = "element")]
 modules!(element_rows, places_heap, places_view);
+#[cfg(stencil_family = "array")]
+mod array_rows;
 
 #[cfg(stencil_family = "heap")]
 modules!(

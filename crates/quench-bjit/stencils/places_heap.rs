@@ -1,28 +1,19 @@
-//! The heap frame of a stencil's operand places: the element callouts (`ElementFrame`) and the
-//! array operations' frame answers (`Frame::direct_array`, `array_length`, `typed_length`,
-//! `array_append`) over `Places`. The dense rows read the array records the dispatch payload holds
-//! and prove each access's array (`elements::prove_view`); a frame keeps no view, so nothing is
-//! cached between rows. An operation the places cannot decide leaves at the row's miss edge.
-//!
-//! The four `Frame` answers are inherent methods here (`heap_*`), because `Frame<Concrete> for
-//! Places` is the one impl in `places.rs`; that impl delegates to them (see the report).
+//! The element frame for dense and typed accesses over stencil places.
 
 use crate::bytecode::{Operand, Register};
-use crate::stage::stage_site;
 use crate::layout::{
     JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS, JS_STEP_ARRAY_MARK_BLOCK_COUNT,
     JS_STEP_ARRAY_MARK_BLOCKS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_BUFFER_RELOCATIONS,
-    JS_STEP_LOOP_ENTRY, JS_STEP_STORE_WATCH, JS_STEP_TYPED_VIEW_DIRECTORY,
-    JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
+    JS_STEP_STORE_WATCH, JS_STEP_TYPED_VIEW_DIRECTORY,
+    JS_STEP_TYPED_VIEW_PAGES, STORE_WATCH_COUNTS,
 };
 use crate::places::on_place;
 use crate::places::{Places, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
-use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
-use crate::typed_ir::Rep;
-use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
+use crate::staged::{Concrete, ElementFrame, Frame, value};
+use crate::words::{HOLE_A, HOLE_B, payload, word_at};
 
 impl<V: View> ElementFrame<Concrete> for Places<V> {
     /// The array records the activation's dispatch payload holds, where one is reserved: the stage
@@ -148,65 +139,5 @@ impl<V: View> Places<V> {
         (records.directory != 0).then_some(())?;
         prove_viewed(&mut stage, records, base, native, writable, ())
             .map(|viewed| ElementView::Typed(viewed.view()))
-    }
-}
-
-impl<V: View> Places<V> {
-    /// `Frame::direct_array`: whether the register `source` holds a direct array.
-    #[inline(always)]
-    pub(crate) fn heap_direct_array(
-        &mut self,
-        stage: &mut Concrete,
-        source: Register,
-    ) -> Option<()> {
-        let base = self.tagged(stage, source);
-        value::is_kind(stage, base, value::Kind::DirectArray).then_some(())
-    }
-
-    /// `Frame::array_length`: the length of the direct array in `source`, as its int32 word, where
-    /// it has a plain dense backing (`elements::array_length`).
-    #[inline(always)]
-    pub(crate) fn heap_array_length(
-        &mut self,
-        stage: &mut Concrete,
-        source: Register,
-    ) -> Option<(u64, Rep)> {
-        self.array_records(stage)?;
-        let base = self.tagged(stage, source);
-        let length = elements::array_length(stage, base, ())?;
-        Some((length, Rep::Tagged))
-    }
-
-    /// `Frame::typed_length`: the count of the typed array the loop's entry proved, whose entry
-    /// words lie at the site the row's stage names (hole 1 for the `TypedLength` row), as an int32.
-    /// The entry proves the register's array, so `source` is not read.
-    #[inline(always)]
-    pub(crate) fn heap_typed_length(
-        &mut self,
-        stage: &mut Concrete,
-        _source: Register,
-    ) -> Option<(u64, Rep)> {
-        let offset = stage_site(stage);
-        let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
-        let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-        Some((int_bits(length as u32 as i32), Rep::Tagged))
-    }
-
-    /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through
-    /// the staged addition (`elements::store_added`), which reads no integrity bit. The gate admits the value's barrier log,
-    /// and the row rests on the ordinary-elements proof (`rests_on_ordinary`).
-    #[inline(always)]
-    pub(crate) fn heap_array_append(
-        &mut self,
-        stage: &mut Concrete,
-        array: Register,
-        value: u64,
-    ) -> Option<()> {
-        self.addition_records(stage)?;
-        let base = self.tagged(stage, array);
-        let length = elements::array_length(stage, base, ())?;
-        self.array_store_gate(stage, base, value, ())?;
-        let chain = self.index_free_chain(stage)?;
-        elements::store_added(stage, chain, (base, length, value), ())
     }
 }

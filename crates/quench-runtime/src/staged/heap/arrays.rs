@@ -34,7 +34,7 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 
 /// The direct array check: the frame's answer is the constant zero word.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn direct_array_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn direct_array_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: DirectArrayFields,
@@ -69,7 +69,7 @@ fn array_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// A typed array's length: the frame's length word is written to the destination.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: TypedLengthFields,
@@ -90,7 +90,7 @@ fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// An array append: the appended word is the value the append defines.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn array_append_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn array_append_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ArrayAppendFields,

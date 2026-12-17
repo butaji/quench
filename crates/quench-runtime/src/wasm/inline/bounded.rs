@@ -222,17 +222,32 @@ impl<'s, 'a> Countdown<'s, 'a> {
             matches!(op, I32Const { .. })
                 || matches!(op, LocalGet { local_index } if local_index != counter)
         };
-        // The guard is the only read. After one visit it either skips the
-        // writes or repeats identical bytes, even for overlapping stores.
-        // Replay the whole guarded body to preserve first-visit traps.
-        if let [LocalGet { local_index }, I32Load { memarg: load }, I32Eqz,
-            If { blockty: BlockType::Empty }, stores @ .., End] = rows {
-            if local_index == counter || memories.get(load.memory as usize)?.ty.shared
-                || stores.is_empty() { return None }
+        // An invariant store sequence is idempotent even when its writes
+        // overlap. A guard either skips that sequence or repeats identical
+        // bytes. When composed with a sum, every access must also be
+        // disjoint from the evolving word. Keep the first visit intact
+        // so that traps and the order of writes remain observable.
+        let independent = |prefix: &[Operator<'_>], sum: Option<(u32, u32, u64)>| -> Option<()> {
+            let permits = |addr: &Operator<'_>, arg: &wasmparser::MemArg| {
+                invariant(addr) && memories.get(arg.memory as usize).is_some_and(|m| !m.ty.shared)
+                    && sum.is_none_or(|(base, memory, offset)| {
+                        matches!(addr, LocalGet { local_index } if *local_index == base)
+                            && arg.memory == memory && arg.offset.abs_diff(offset) >= 4
+                    })
+            };
+            let stores = match prefix {
+                [addr, I32Load { memarg }, I32Eqz, If { blockty: BlockType::Empty }, body @ .., End]
+                    if permits(addr, memarg) && !body.is_empty() => body,
+                _ if sum.is_some() => prefix,
+                _ => return None,
+            };
             for write in stores.chunks(3) {
                 let [addr, value, I32Store { memarg }] = write else { return None };
-                if !invariant(addr) || !invariant(value) || memarg.memory != load.memory { return None }
+                if !permits(addr, memarg) || !invariant(value) { return None }
             }
+            Some(())
+        };
+        if independent(rows, None).is_some() {
             return Some(Self { counter: *counter, binding, body: Transfer::Once(rows) });
         }
         let (writes, recurrence) = rows.split_at(rows.len().checked_sub(6)?);
@@ -258,21 +273,7 @@ impl<'s, 'a> Countdown<'s, 'a> {
         if !invariant(delta) {
             return None;
         }
-        // An ordered sequence of invariant writes is idempotent, even if
-        // they overlap each other. Only the recurrence reads memory. Prove
-        // disjoint byte ranges using the common base (offsets never wrap).
-        for write in writes.chunks(3) {
-            let [LocalGet { local_index }, value, I32Store { memarg }] = write else {
-                return None;
-            };
-            if local_index != src
-                || !invariant(value)
-                || memarg.memory != load.memory
-                || memarg.offset.abs_diff(load.offset) < 4
-            {
-                return None;
-            }
-        }
+        independent(writes, Some((*src, load.memory, load.offset)))?;
         Some(Self {
             counter: *counter,
             binding,
