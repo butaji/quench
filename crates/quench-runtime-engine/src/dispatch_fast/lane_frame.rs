@@ -411,5 +411,6 @@ pub(crate) use suspends::*;
 #[path = "lane_frame/fused.rs"]
 pub(crate) mod fused;
 pub(crate) use fused::fused_row;
+pub(crate) use fused::chain_closes_at;
 #[cfg(feature = "lane")]
-pub(crate) use fused::{chain_closes_at, fuse_chains, fuse_rows};
+pub(crate) use fused::{fuse_chains, fuse_rows};
