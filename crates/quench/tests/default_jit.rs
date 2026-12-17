@@ -580,3 +580,20 @@ fn dense_entry_reads_keep_the_logical_origin() {
         }
     }
 }
+
+/// Each entry observes its current local, including a change to a proxy or
+/// indexed object. A call inside the loop may also rebind the captured slot.
+#[test]
+fn indexed_locals_follow_rebinding_between_and_within_runs() {
+    for fixture in ["local_views.lua", "local_views.js"] {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (output, _) = fixture_events(flag, fixture);
+            let text = std::str::from_utf8(&output).unwrap();
+            assert_eq!(
+                text.split_whitespace().collect::<Vec<_>>(),
+                ["117000", "51000", "186000", "105000"],
+                "{fixture} {flag:?}"
+            );
+        }
+    }
+}
