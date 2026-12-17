@@ -683,6 +683,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-literal",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_literal.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_literal.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_literal.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1597,6 +1604,34 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "second-literal.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.js")
+                .replace("storage[1].x", "storage[2].x"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "second-literal.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.lua")
+                .replace("storage[1].x", "storage[2].x"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "overwritten-literal.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.js")
+                .replace("add(v,second);", "v.last_idx=1; add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "overwritten-literal.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_literal.lua")
+                .replace("add(v,second);", "v.last_idx=1; add(v,second);"),
+            ["22", "24"],
             false,
         ),
         (

@@ -796,9 +796,8 @@ impl super::Calls {
         if Store::receiver_read(stage, base, rows[load].as_ref()?, receiver, parent)? != (field, child)
             || child == receiver { return None }
         if seeded {
-            // Compare the two expressions by operand identity, never by
-            // overlapping ranges. A previous call may have advanced the
-            // field, so require a fresh owner on this straight-line edge.
+            // Only a fresh owner on this straight-line edge identifies
+            // the initial field before the first advance.
             if prefix == PrefixProof::Unknown || offset.defined_register()? == child
                 || read.operand_c().register_index()? != offset.defined_register()? { return None }
             let make = code[..pc].iter().rposition(|i| i.written_registers().any(|r| r == receiver))?;
@@ -821,8 +820,23 @@ impl super::Calls {
                     || rows[at].as_ref().is_some_and(|r| Store::preserves(receiver, stage, code[at], r)))
             { return None }
             let input = Store::unique_input(stage, site, expected)?;
-            let sums = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);
-            if sums(make, input)? != sums(at+2, offset.defined_register()?)? { return None }
+            let index = offset.defined_register()?;
+            // A literal denotes its exact integer at both uses. A computed
+            // key instead needs the same surviving operands. Neither proof
+            // follows from two overlapping ranges.
+            match offset.op() {
+                Op::LoadConst if rows[at + 1].as_ref()?.effect.is_none() => {
+                    let exact = |pc: usize, reg: Register| {
+                        super::super::fresh::exact_int(rows[pc].as_ref()?.slots[reg.index()])?.as_int()
+                    };
+                    if exact(make, input)? != exact(at + 2, index)? { return None }
+                }
+                Op::Binary => {
+                    let sum = |before, reg| super::super::ExactSum::preserved(context, &code[..at+2], rows, before, reg);
+                    if sum(make, input)? != sum(at+2, index)? { return None }
+                }
+                _ => return None,
+            }
         } else {
             let (atom, counter) = Store::receiver_read(stage, key, rows[load+1].as_ref()?, receiver, parent)?;
             let Operation::Number(NumberOperation::Arithmetic(sub)) = Operation::<u64, ()>::decode_generic(offset)? else { return None };
