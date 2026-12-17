@@ -54,16 +54,16 @@ impl Vm {
         if let Some(next) = self.owned_dictionary_edit(shape, transition) {
             return next;
         }
-        let key = transition.cache_key();
-        if let Some(key) = key
-            && let Some(next) = self.shape.transitions.get(&self.shapes, shape, key)
-        {
-            self.carry_lookup_index(shape, next);
-            return next;
-        }
+        let vacant = match self.shape.transitions.entry(&self.shapes, shape, transition) {
+            Ok(next) => {
+                self.carry_lookup_index(shape, next);
+                return next;
+            }
+            Err(vacant) => vacant,
+        };
         let next_storage_len =
             transition_storage_len(transition, self.shapes[shape.index()].storage_len());
-        self.append_transition_shape(shape, key, transition, next_storage_len)
+        self.append_transition_shape(shape, vacant, transition, next_storage_len)
     }
     /// The shape an object of `shape` had before `shape` added `key` at `slot`, its last slot,
     /// when deleting `key` can return the object to it: a plain add from an ordinary shape,
