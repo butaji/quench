@@ -15,7 +15,7 @@ fn unit_limits_distinguish_identical_ir() {
         (stamp, invocation.object(""))
     };
     use UnitLayout::*;
-    let layouts = [Original, Numeric, Heap, Indexed(Arch::X86_64)];
+    let layouts = [Original, Numeric, Mixed, Heap, Indexed(Arch::X86_64)];
     assert_eq!(keys(Original), keys(Indexed(Arch::Aarch64)));
     let identities = layouts.map(keys);
     for (i, left) in identities.iter().enumerate() {
