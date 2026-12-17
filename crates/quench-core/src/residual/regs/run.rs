@@ -12,8 +12,9 @@
 use super::{Code, Ins, Opnd, Reg};
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, Shape};
+use crate::residual::counters;
 use crate::residual::exec::{Args, Callee, Exit, Flow, Program, State, Step, fault, invoke, maybe_collect};
-use crate::residual::row::{Binary, binary};
+use crate::residual::row::{Binary, binary, binary_inline, test_inline};
 
 /// A caller the loop is inside of: its function, where it resumes, its frame's base, and the
 /// slot its callee's value goes to.
@@ -72,11 +73,16 @@ fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize
     loop {
         let ins = cur.code.ins[cur.pc];
         cur.pc += 1;
+        if counters::on() { counters::note(&mut st.counts, cur.code, ins) }
         let base = cur.base;
         match ins {
             Ins::Mov { dst, src } => st.stack[base + usize::from(dst)] = read(&st.stack, base, src),
             Ins::Bin { op, row, dst, a, b } => {
-                let v = binop(prog, cur.code, st, op, row, read(&st.stack, base, a), read(&st.stack, base, b))?;
+                let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
+                let v = match binary_inline(op, x, y) {
+                    Some(v) => v,
+                    None => binop_cold(prog, cur.code, st, op, row, x, y)?,
+                };
                 st.stack[base + usize::from(dst)] = v;
             }
             Ins::Heap1 { .. } | Ins::Heap2 { .. } | Ins::Heap3 { .. } => heap_op(prog, st, base, ins)?,
@@ -91,8 +97,15 @@ fn exec<'p>(prog: &'p Program, st: &mut State, cur: &mut Cursor<'p>, mark: usize
             Ins::Jump { to } => jump(prog, st, cur, to),
             Ins::Branch { c, to } => { if !st.truthy(read(&st.stack, base, c)) { cur.pc = to as usize } }
             Ins::CmpBranch { op, row, a, b, to } => {
-                let v = binop(prog, cur.code, st, op, row, read(&st.stack, base, a), read(&st.stack, base, b))?;
-                if !st.truthy(v) { cur.pc = to as usize }
+                let (x, y) = (read(&st.stack, base, a), read(&st.stack, base, b));
+                let c = match test_inline(op, x, y) {
+                    Some(c) => c,
+                    None => {
+                        let v = binop_cold(prog, cur.code, st, op, row, x, y)?;
+                        st.truthy(v)
+                    }
+                };
+                if !c { cur.pc = to as usize }
             }
             Ins::Ret { src } => { if let Some(v) = leave(prog, st, cur, mark, read(&st.stack, base, src)) { return Ok(v) } }
         }
@@ -129,9 +142,10 @@ fn heap_op(prog: &Program, st: &mut State, base: usize, ins: Ins) -> Result<(), 
     heap_ins(st, base, ins)
 }
 
-/// A binary operation: the words' inline fast path, or the row's own body on the operands.
-#[inline(always)]
-fn binop(prog: &Program, code: &Code, st: &mut State, op: Binary, row: u16, x: Boxed, y: Boxed) -> Result<Boxed, Flow> {
+/// A binary operation the inline path does not cover: the generic word rule, then the row itself.
+#[cold]
+#[inline(never)]
+fn binop_cold(prog: &Program, code: &Code, st: &mut State, op: Binary, row: u16, x: Boxed, y: Boxed) -> Result<Boxed, Flow> {
     match binary(op, x, y) {
         Some(v) => Ok(v),
         None => binop_row(prog, code, st, row, x, y),

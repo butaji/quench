@@ -148,7 +148,14 @@ impl Boxed {
     /// The word of an integer that fits the 48-bit payload; `None` for a wider one.
     #[must_use]
     pub fn small_int(value: i64) -> Option<Self> {
-        try_box(Repr::I64, Word::from_i64(value))
+        Self::int_word(value)
+    }
+
+    /// `small_int` made directly: the tag field and the payload, with no generic boxing.
+    #[inline(always)]
+    #[must_use]
+    pub fn int_word(value: i64) -> Option<Self> {
+        (SMALL_INT_MIN..=SMALL_INT_MAX).contains(&value).then_some(Self(INT_TAG_FIELD | (value as u64 & PAYLOAD_MASK)))
     }
 
     /// A byte string, by its index in the heap's string table.
@@ -193,6 +200,15 @@ impl Boxed {
     pub fn int_value(self) -> Option<i64> {
         let is_int = self.0 & TAG_FIELD_MASK == INT_TAG_FIELD;
         is_int.then(|| sign_extend(self.0 & PAYLOAD_MASK))
+    }
+
+    /// The integers of two words when both are `TAG_INT` words: one test on the two tag fields
+    /// together, which the inline paths of the binary operations take first.
+    #[inline(always)]
+    #[must_use]
+    pub fn int_pair(x: Boxed, y: Boxed) -> Option<(i64, i64)> {
+        let miss = ((x.0 & TAG_FIELD_MASK) ^ INT_TAG_FIELD) | ((y.0 & TAG_FIELD_MASK) ^ INT_TAG_FIELD);
+        (miss == 0).then(|| (sign_extend(x.0 & PAYLOAD_MASK), sign_extend(y.0 & PAYLOAD_MASK)))
     }
 
     /// The double a word holds, read from its prefix bits; `None` for a tagged word.

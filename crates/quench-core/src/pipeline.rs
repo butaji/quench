@@ -58,6 +58,9 @@ fn execute(m: &mut Machine, heap: Heap, program: &Program, code: T, clock: &Phas
             cost_report::counted(counts, program);
         }
     }
+    if residual::counters::on() {
+        residual::counters::report(&state.counts, &m.store, &state.heap, m.facts.retire_log.len());
+    }
     m.out.extend_from_slice(&state.heap.out);
     let value = match outcome {
         Ok(v) => v,
