@@ -1,3 +1,4 @@
+use super::arena::Kind;
 use crate::domain::Domain;
 use crate::heap::Heap;
 use crate::repr::word::{Boxed, SMALL_INT_MAX, Shape};
@@ -147,7 +148,7 @@ fn collect(h: &mut Heap, roots: &[Boxed]) {
 }
 
 fn live_tuples(h: &Heap) -> usize {
-    h.tuple_slots.live_count()
+    h.census()[1].1
 }
 
 #[test]
@@ -175,7 +176,7 @@ fn a_freed_tuples_elements_are_dropped() {
     let dead = h.list(&vec![a; LIST_LEN]);
     collect(&mut h, &[]);
     let Shape::Tuple(i) = dead.shape() else { panic!("a tuple") };
-    assert!(h.tuples[i as usize].is_empty(), "the elements of a freed tuple are released");
+    assert!(h.arena.block(i, Kind::Tuple).is_none(), "a freed tuple's block is no longer a tuple");
 }
 
 #[test]
@@ -207,14 +208,15 @@ fn a_cell_reachable_from_a_boot_cell_is_kept_and_an_unreachable_one_is_freed() {
     let mut h = Heap::new();
     let boot = h.cell_new(1);
     let held = h.list(&[boot]);
-    h.cell_store(0, 0, held).expect("the boot cell");
+    let boot_addr = h.cell_addr(boot).expect("a cell");
+    h.cell_store(boot_addr, 0, held).expect("the boot cell");
     h.pin_boot_cells();
     let dead = h.cell_new(2);
     collect(&mut h, &[]);
     assert_eq!(live_tuples(&h), 1, "the tuple the boot cell holds is kept");
-    assert!(h.cell_slots.is_live(0), "the boot cell is kept");
+    assert!(h.arena.block(boot_addr as u32, Kind::Cell).is_some(), "the boot cell is kept");
     let dead_addr = h.cell_addr(dead).expect("a cell");
-    assert!(!h.cell_slots.is_live(dead_addr), "the unreachable cell is freed");
+    assert!(h.arena.block(dead_addr as u32, Kind::Cell).is_none(), "the unreachable cell is freed");
 }
 
 #[test]
@@ -224,7 +226,7 @@ fn an_integer_does_not_keep_a_cell_alive() {
     let addr = h.cell_addr(cell).expect("a cell");
     let as_int = h.int(i64::try_from(addr).expect("a small address"));
     collect(&mut h, &[as_int]);
-    assert!(!h.cell_slots.is_live(addr), "an address that is only an integer names nothing");
+    assert!(h.arena.block(addr as u32, Kind::Cell).is_none(), "an address that is only an integer names nothing");
     assert_eq!(h.cell_new(1), cell, "the freed address is reused");
 }
 
@@ -239,7 +241,7 @@ fn a_closure_keeps_its_captured_values_and_a_dead_one_is_freed() {
     collect(&mut h, &[kept]);
     assert_eq!(live_tuples(&h), 1, "only the captured tuple of the kept closure survives");
     let Shape::Func(c) = kept.shape() else { panic!("a closure word") };
-    assert_eq!(h.closure(c).captured.as_ref(), &[captured]);
+    assert_eq!(h.closure(c).captured, &[captured]);
 }
 
 #[test]

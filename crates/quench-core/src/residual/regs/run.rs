@@ -246,7 +246,7 @@ fn enter_frame(prog: &Program, st: &mut State, base: usize, args: &[Opnd], calle
         st.stack.push(v);
     }
     if let Some(c) = closure {
-        st.stack.extend_from_slice(&st.heap.closure(c).captured);
+        st.stack.extend_from_slice(st.heap.closure(c).captured);
     }
     frame_up(st, code, start);
     Some((func, start))

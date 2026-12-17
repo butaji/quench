@@ -7,6 +7,7 @@
 //! that names an object (`Shape::Cell`, `Func`, `Tuple`, `Str`, `Sym`, `Big`): `alloc` and closure
 //! creation return such words, so an integer is never a reference and is not scanned.
 
+use super::arena::{CLOSURE_FIXED, Kind};
 use super::{FALSE_SYM, Heap, TRUE_SYM};
 use crate::repr::word::{Boxed, Shape};
 
@@ -97,8 +98,10 @@ impl Heap {
             work.extend_from_slice(root);
         }
         self.facts.roots(&mut work);
-        for addr in 0..self.boot_cells {
-            self.visit_cell(addr, &mut work);
+        if self.pinned {
+            for k in 0..self.boot.len() {
+                self.visit_block(self.boot[k], &mut work);
+            }
         }
         for (&name, &v) in &self.globals {
             self.string_slots.mark(name as usize);
@@ -116,44 +119,36 @@ impl Heap {
     /// Marks what `v` names and queues what that object holds.
     fn visit(&mut self, v: Boxed, work: &mut Vec<Boxed>) {
         match v.shape() {
-            Shape::Cell(a) => self.visit_cell(a as usize, work),
-            Shape::Func(c) => {
-                if self.closure_slots.mark(c as usize) {
-                    work.extend_from_slice(&self.closures[c as usize].captured);
-                }
-            }
+            Shape::Cell(off) | Shape::Tuple(off) | Shape::Func(off) => self.visit_block(off, work),
             Shape::Big(k) => {
                 self.big_slots.mark(k as usize);
             }
             Shape::Str(i) | Shape::Sym(i) => {
                 self.string_slots.mark(i as usize);
             }
-            Shape::Tuple(i) => {
-                if self.tuple_slots.mark(i as usize) {
-                    self.live_words += self.span(i).len();
-                    work.extend_from_slice(self.span(i));
-                }
-            }
             Shape::Int(_) | Shape::Nil | Shape::Bool(_) | Shape::Double(_) | Shape::Other => {}
         }
     }
 
-    fn visit_cell(&mut self, addr: usize, work: &mut Vec<Boxed>) {
-        if self.cell_slots.mark(addr) {
-            work.extend_from_slice(&self.cells[addr]);
+    /// Marks the block at `off` and queues what it holds: a closure's captured values (not its
+    /// function and arity), a tuple's and a cell's elements.
+    fn visit_block(&mut self, off: u32, work: &mut Vec<Boxed>) {
+        if !self.arena.mark(off) {
+            return;
         }
+        let kind = self.arena.kind(off);
+        let block = self.arena.payload(off);
+        if kind == Kind::Tuple {
+            self.live_words += block.len();
+        }
+        let held = if kind == Kind::Closure { &block[CLOSURE_FIXED..] } else { block };
+        work.extend_from_slice(held);
     }
 
     /// Frees the unmarked slots of every table and sets when the next collection is due.
     fn sweep(&mut self) {
-        for i in self.tuple_slots.sweep() {
-            self.tuples[i as usize] = Box::default();
-            self.free_tuples.push(i);
-        }
-        for i in self.cell_slots.sweep() {
-            self.cells[i as usize] = Vec::new();
-            self.free_cells.push(i);
-        }
+        let [tuples, cells, closures] = self.arena.sweep();
+        let live_blocks = tuples + cells + closures;
         for i in self.string_slots.sweep() {
             let text = std::mem::take(&mut self.strings[i as usize]);
             self.string_index.remove(&*text);
@@ -163,11 +158,7 @@ impl Heap {
             self.big_index.remove(&self.bigs[i as usize]);
             self.free_bigs.push(i);
         }
-        for i in self.closure_slots.sweep() {
-            self.closures[i as usize].captured = Box::default();
-            self.free_closures.push(i);
-        }
-        let live = self.tuple_slots.live_count() + self.cell_slots.live_count() + self.string_slots.live_count() + self.big_slots.live_count() + self.closure_slots.live_count();
+        let live = live_blocks + self.string_slots.live_count() + self.big_slots.live_count();
         self.allocs = 0;
         self.gc_due_at = GC_MIN_ALLOCS.max(live * GC_GROWTH);
         self.tuple_words = 0;

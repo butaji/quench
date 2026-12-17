@@ -12,8 +12,10 @@ use crate::domain::{Domain, Outcome, VARIADIC, content};
 use crate::kernel::{self, Prim, lookup_name};
 use crate::repr::word::{Boxed, Shape};
 use facts::{Registry, Table};
+use arena::{Arena, CLOSURE_FIXED, Kind};
 use gc::Slots;
 
+mod arena;
 mod convert;
 mod facts;
 mod gc;
@@ -25,18 +27,19 @@ pub(crate) const TRUE_SYM: u32 = 0;
 pub(crate) const FALSE_SYM: u32 = 1;
 
 /// A closure: a residual function (by its index in the program) over the values it captured.
-pub struct Closure {
+/// A view of its block in the arena.
+pub struct Closure<'a> {
     pub func: u32,
     /// The function's fixed parameter count, or `VARIADIC` (`Domain::arity`).
     pub arity: i64,
-    pub captured: Box<[Boxed]>,
+    pub captured: &'a [Boxed],
 }
 
 /// The heap: flat tables for each kind of object, indexed by the word's index. A cell is its
 /// address, an integer, as in the term world (`alloc` has result type `int`).
 ///
-/// Objects that no root reaches are freed by `collect` (see `gc.rs`): their slots go to free
-/// lists, and a tuple's elements are dropped, so the allocator reuses their memory.
+/// Objects that no root reaches are freed by `collect` (see `gc.rs`): their blocks go to the
+/// arena's bins, and `alloc` reuses them.
 pub struct Heap {
     strings: Vec<Box<[u8]>>,
     /// The content hash of each string (`domain::content::bytes`).
@@ -44,25 +47,18 @@ pub struct Heap {
     string_index: FxHashMap<Box<[u8]>, u32>,
     string_slots: Slots,
     free_strings: Vec<u32>,
-    /// Each tuple's elements, by its index. A freed tuple's elements are dropped (empty).
-    tuples: Vec<Box<[Boxed]>>,
-    tuple_slots: Slots,
-    /// Freed tuple indices, reused by `push_tuple`.
-    free_tuples: Vec<u32>,
+    /// Tuples, cells and closures: one block each (`arena.rs`).
+    arena: Arena,
     bigs: Vec<i64>,
     big_index: FxHashMap<i64, u32>,
     big_slots: Slots,
     free_bigs: Vec<u32>,
-    cells: Vec<Vec<Boxed>>,
-    cell_slots: Slots,
-    free_cells: Vec<u32>,
-    closures: Vec<Closure>,
-    closure_slots: Slots,
-    free_closures: Vec<u32>,
     /// The DSL's globals: the symbol (its string index) to its value. Roots of every collection.
     globals: FxHashMap<u32, Boxed>,
-    /// The cells transferred at start: they are roots (`pin_boot_cells`).
-    boot_cells: usize,
+    /// The cells allocated before `pin_boot_cells`, in order: the boot cells, whose term-world
+    /// address is their position here. Once pinned they are roots of every collection.
+    boot: Vec<u32>,
+    pinned: bool,
     /// Allocations since the last collection, and the count at which the next one is due.
     allocs: usize,
     gc_due_at: usize,
@@ -92,7 +88,8 @@ impl Heap {
     /// Object counts by kind, for `QUENCH_TRACE=rss`: strings, tuples, cells, closures.
     #[must_use]
     pub fn census(&self) -> [(&'static str, usize); 4] {
-        [("strings", self.strings.len()), ("tuples", self.tuples.len()), ("cells", self.cells.len()), ("closures", self.closures.len())]
+        let [tuples, cells, closures] = self.arena.census();
+        [("strings", self.strings.len()), ("tuples", tuples), ("cells", cells), ("closures", closures)]
     }
 
     #[must_use]
@@ -103,21 +100,14 @@ impl Heap {
             string_index: FxHashMap::default(),
             string_slots: Slots::default(),
             free_strings: Vec::new(),
-            tuples: Vec::new(),
-            tuple_slots: Slots::default(),
-            free_tuples: Vec::new(),
+            arena: Arena::new(),
             bigs: Vec::new(),
             big_index: FxHashMap::default(),
             big_slots: Slots::default(),
             free_bigs: Vec::new(),
-            cells: Vec::new(),
-            cell_slots: Slots::default(),
-            free_cells: Vec::new(),
-            closures: Vec::new(),
-            closure_slots: Slots::default(),
-            free_closures: Vec::new(),
             globals: FxHashMap::default(),
-            boot_cells: 0,
+            boot: Vec::new(),
+            pinned: false,
             allocs: 0,
             gc_due_at: gc::GC_MIN_ALLOCS,
             tuple_words: 0,
@@ -159,18 +149,9 @@ impl Heap {
     fn push_tuple(&mut self, items: &[Boxed]) -> u32 {
         self.allocs += 1;
         self.tuple_words += items.len();
-        let elements: Box<[Boxed]> = items.into();
-        match self.free_tuples.pop() {
-            Some(i) => {
-                self.tuples[i as usize] = elements;
-                self.tuple_slots.revive(i as usize);
-                i
-            }
-            None => {
-                self.tuples.push(elements);
-                index_of(self.tuple_slots.push())
-            }
-        }
+        let off = self.arena.alloc(Kind::Tuple, items.len());
+        self.arena.payload_mut(off).copy_from_slice(items);
+        off
     }
 
     fn big(&mut self, value: i64) -> Boxed {
@@ -196,24 +177,19 @@ impl Heap {
     /// A closure of residual function `func`, of `arity` parameters, over `captured`.
     pub fn new_closure(&mut self, func: u32, arity: i64, captured: Box<[Boxed]>) -> Boxed {
         self.allocs += 1;
-        let i = match self.free_closures.pop() {
-            Some(i) => {
-                self.closures[i as usize] = Closure { func, arity, captured };
-                self.closure_slots.revive(i as usize);
-                i
-            }
-            None => {
-                self.closures.push(Closure { func, arity, captured });
-                index_of(self.closure_slots.push())
-            }
-        };
-        Boxed::func(i)
+        let off = self.arena.alloc(Kind::Closure, CLOSURE_FIXED + captured.len());
+        let block = self.arena.payload_mut(off);
+        block[0] = Boxed::from_bits(u64::from(func));
+        block[1] = Boxed::from_bits(arity as u64);
+        block[CLOSURE_FIXED..].copy_from_slice(&captured);
+        Boxed::func(off)
     }
 
     /// The closure a func word names.
     #[must_use]
-    pub fn closure(&self, i: u32) -> &Closure {
-        &self.closures[i as usize]
+    pub fn closure(&self, off: u32) -> Closure<'_> {
+        let block = self.arena.payload(off);
+        Closure { func: block[0].to_bits() as u32, arity: block[1].to_bits() as i64, captured: &block[CLOSURE_FIXED..] }
     }
 
     /// Defines the DSL global `name` as `v`: whoever loads the program on words fills the table.
@@ -259,11 +235,11 @@ impl Heap {
 
     /// Makes the cells allocated so far the boot cells: roots of every collection.
     pub fn pin_boot_cells(&mut self) {
-        self.boot_cells = self.cells.len();
+        self.pinned = true;
     }
 
     fn span(&self, i: u32) -> &[Boxed] {
-        &self.tuples[i as usize]
+        self.arena.payload(i)
     }
 }
 
@@ -393,32 +369,32 @@ impl Domain for Heap {
 
     fn cell_new(&mut self, n: usize) -> Boxed {
         self.allocs += 1;
-        let addr = match self.free_cells.pop() {
-            Some(a) => {
-                self.cells[a as usize] = vec![Boxed::NIL; n];
-                self.cell_slots.revive(a as usize);
-                a
-            }
-            None => {
-                self.cells.push(vec![Boxed::NIL; n]);
-                index_of(self.cell_slots.push())
-            }
-        };
-        Boxed::cell(addr)
+        let off = self.arena.alloc(Kind::Cell, n);
+        if !self.pinned {
+            self.boot.push(off);
+        }
+        Boxed::cell(off)
     }
 
-    /// The address a cell word names. An integer names one too: the boot cells' addresses are
-    /// integers in the residual's constants, and an integer names no cell the heap allocated.
+    /// The address a cell word names: its block, or for an integer (a boot cell's term-world
+    /// address, which residual constants carry) the block of that boot cell. An integer past the
+    /// boot cells names no block, and `cell_items` faults on it as the term world does.
     fn cell_addr(&self, v: Boxed) -> Option<usize> {
-        usize::try_from(self.as_int(v)?).ok()
+        match v.shape() {
+            Shape::Cell(off) => Some(off as usize),
+            _ => {
+                let k = usize::try_from(self.as_int(v)?).ok()?;
+                Some(self.boot.get(k).map_or(k, |&off| off as usize))
+            }
+        }
     }
 
     fn cell_items(&self, addr: usize) -> Option<&[Boxed]> {
-        self.cells.get(addr).map(Vec::as_slice)
+        self.arena.block(u32::try_from(addr).ok()?, Kind::Cell)
     }
 
     fn cell_store(&mut self, addr: usize, i: usize, v: Boxed) -> Option<()> {
-        *self.cells.get_mut(addr)?.get_mut(i)? = v;
+        *self.arena.block_mut(u32::try_from(addr).ok()?, Kind::Cell)?.get_mut(i)? = v;
         Some(())
     }
 

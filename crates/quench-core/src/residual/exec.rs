@@ -228,7 +228,7 @@ fn enter(prog: &Program, st: &mut State, callee: Callee, start: usize) -> Result
         return Err(fault(Fault::Arity("closure")));
     }
     if let Some(c) = closure {
-        st.stack.extend_from_slice(&st.heap.closure(c).captured);
+        st.stack.extend_from_slice(st.heap.closure(c).captured);
     }
     Ok(func)
 }
