@@ -40,7 +40,7 @@ impl Scope<'_> {
         edge
     }
 
-    pub(super) fn confined(&self, owner: usize, captures: &[Point]) -> Option<()> {
+    pub(super) fn confined(&self, owner: usize, captures: &[Point], initialized: Option<usize>) -> Option<()> {
         let mut current = owner;
         // Every entry traces back to the root without reentering the
         // caller that installs the cell, even while evaluating arguments.
@@ -54,7 +54,7 @@ impl Scope<'_> {
         for &(callback, _) in captures {
             let (bridge, invoke) = self.parent(callback)?;
             let (creator, pass) = self.parent(bridge)?;
-            if creator != owner { return None }
+            if creator != owner || initialized.is_some_and(|at| pass <= at) { return None }
             let child = self.solution.solved[callback].as_ref()?;
             let position = self.fresh_argument(owner, pass, child.source)?;
             self.invoked(self.solution.solved[bridge].as_ref()?, invoke, position)?;

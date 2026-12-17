@@ -1,0 +1,13 @@
+(module
+  (memory 1)
+  (func $write (param $record i32)
+    (i32.store (local.get $record) (i32.const 24)))
+  (func $visit (param $record i32)
+    (call $write (local.get $record)))
+  (func $update (result i32)
+    (i32.store (i32.const 0) (i32.const 0))
+    (call $visit (i32.const 0))
+    (i32.load (i32.const 0)))
+  (func (export "reduce") (param $arg i32) (result i32)
+    (drop (call $update))
+    (i32.add (call $update) (select (i32.const 2) (i32.const 0) (local.get $arg)))))

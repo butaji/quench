@@ -83,6 +83,9 @@ impl<W, P> Operation<W, P> {
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
+            (Self::LoadLocalPlain { destination, slot }, Some(Effect::Environment { write: false, .. })) => {
+                Self::LoadEnvLocal { destination, slot }
+            }
             (Self::Move { destination, source }, Some(Effect::Environment { slot, write: true, .. })) => {
                 Self::StoreEnvLocal { source, slot, result: Some(destination), initialize: false }
             }

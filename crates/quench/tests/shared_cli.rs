@@ -657,6 +657,114 @@ fn replacement_preserves_match_state_and_extra_results() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn omitted_parameters_preserve_evaluation_and_descendant_reads() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unused-formal-observers");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "copied.js",
+                "function f(e){class X{} e.x=24;} const e={};f(e);console.log(e.x);"
+                    .to_owned(),
+                ["24", "24"],
+                true,
+            ),
+            (
+                "occupied.js",
+                "function f(m,e){class X{} e.x=24;} const m={exports:{}};
+                 f(m,m.exports);console.log(m.exports.x?24:26);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "effect.js",
+                "function f(m,e){function g(){} e.x=24;}
+                 const m={v:24},e={}; f((m.v=26,m),e); console.log(m.v);"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+            (
+                "capture.js",
+                "function f(m,e){function g(){return ()=>m.v;} e.x=g()();}
+                 const m={v:process.argv[2]?26:24},e={}; f(m,e);console.log(e.x);"
+                    .to_owned(),
+                ["24", "26"],
+                false,
+            ),
+            (
+                "capture.lua",
+                "local function f(m,e) local function g() return function() return m.v end end e.x=g()() end
+                 local m,e={v=arg[1] and 26 or 24},{} f(m,e) print(e.x)"
+                    .to_owned(),
+                ["24", "26"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callback_cell_requires_a_stable_binding() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("callback-rebind");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "local.lua",
+                "local function visit(fn) fn() end
+                 local function f() local r={x=0} visit(function() r.x=24 end)
+                 r={x=26} return r.x end
+                 local n=0 for i=1,2 do n=f() end print(n)"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+            (
+                "capture.js",
+                "function visit(fn){fn();} function f(){var r={x:0};
+                 visit(()=>{r={x:26};});return r.x;}
+                 let n=0;for(let i=0;i<2;i++) n=f();console.log(n);"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn synchronous_callback_reads_the_current_activation() {
+    check_scalar_images(
+        "callback-cell",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_cell.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_cell.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_cell.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn unused_module_parameter_keeps_the_exports_alias() {
+    check_scalar_images(
+        "unused-formal",
+        include_bytes!("../../../quench-bench/primitives/cd/unused_formal.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/unused_formal.lua"),
+        include_str!("../../../quench-bench/primitives/cd/unused_formal.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn normalized_key_reuses_the_property_name() {
     check_scalar_images(
         "prefix-key",
