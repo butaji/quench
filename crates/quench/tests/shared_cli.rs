@@ -434,6 +434,21 @@ fn callee_reads_field_of_private_child() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callee_replaces_and_advances_private_child() {
+    check_scalar_images(
+        "call-replace-advance",
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_replace_advance.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_replace_advance.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_read_observes_the_published_copy() {
     check_scalar_images(
         "copy-factory-index",
@@ -932,6 +947,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
              if x ~= nil and x.child ~= nil then n = x.child.value end
              print(n)".to_owned(),
             ["0", "9"],
+            false,
+        ),
+        (
+            "argument-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("if v.storage ==", "local alias=v alias.last=40 if v.storage =="),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "argument-second-call.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_replace_advance.lua")
+                .replace("print(add", "add(v,17) print(add"),
+            ["6", "8"],
             false,
         ),
         (
