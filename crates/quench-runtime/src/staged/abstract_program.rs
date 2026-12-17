@@ -428,6 +428,18 @@ pub fn project_with<R: Reduction>(
     } else {
         initial
     };
+    // A projected call may have entered a body before its reaching
+    // definition was known. Settle observers before considering dead writes.
+    if stage.closed() && !stage.escaped() && stage.objects.callbacks.is_empty()
+        && solution.solved.iter().flatten().any(|body| {
+            body.before.iter().enumerate().any(|(pc, row)| {
+                matches!(row.as_ref().and_then(|row| row.effect), Some(Effect::Alias(_)))
+                    && program.function(body.source as usize).instruction_at(pc).op() == crate::bytecode::Op::Call
+            })
+        })
+    {
+        solution.retain_called(stage);
+    }
     scalarize::unobserved(stage, program, context, &mut solution);
     payload::replace(stage, &set, &mut solution);
     predicates::reduce(stage, program, context, &mut solution);

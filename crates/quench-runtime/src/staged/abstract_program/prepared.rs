@@ -131,6 +131,7 @@ impl Solution {
                 }
             }
         }
+        self.readers.retain_live(&live);
         for (index, body) in self.solved.iter_mut().enumerate() {
             if !live.contains(index) {
                 *body = None;
