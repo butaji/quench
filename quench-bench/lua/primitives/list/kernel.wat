@@ -48,10 +48,26 @@
       call $record
     else local.get $z end)
   (func (export "paired_walk") (param $rounds i32) (result i32)
-    local.get $rounds i32.const 0 call $paired_walk)
+    local.get $rounds i32.const 0 i32.const 0 call $paired_walk)
   (func (export "paired_walk_extended") (param $rounds i32) (result i32)
-    local.get $rounds i32.const 16 call $paired_walk)
-  (func $paired_walk (param $rounds i32) (param $extra i32) (result i32)
+    local.get $rounds i32.const 16 i32.const 0 call $paired_walk)
+  (func (export "paired_walk_single") (param $rounds i32) (result i32)
+    local.get $rounds i32.const 0 i32.const 1 call $paired_walk)
+  ;; Keep both suffixes starting one step before the first null.
+  (func $trim (param $p i32) (local $x i32) (local $y i32)
+    (loop $pair
+      local.get $p i32.load local.set $x
+      local.get $p i32.load offset=4 local.set $y
+      (block $done (loop $walk
+        local.get $x i32.load offset=4 i32.eqz br_if $done
+        local.get $y i32.load offset=4 i32.eqz br_if $done
+        local.get $x i32.load offset=4 local.set $x
+        local.get $y i32.load offset=4 local.set $y
+        br $walk))
+      local.get $p local.get $x i32.store
+      local.get $p local.get $y i32.store offset=4
+      local.get $p i32.const 8 i32.add local.tee $p global.get $heap i32.lt_u br_if $pair))
+  (func $paired_walk (param $rounds i32) (param $extra i32) (param $single i32) (result i32)
     (local $start i32) (local $p i32) (local $sum i32)
     i32.const 8 global.set $heap
     i32.const 15 local.get $extra i32.add call $make
@@ -59,6 +75,7 @@
     i32.const 6 local.get $extra i32.add call $make
     global.get $heap local.set $start
     call $record drop
+    local.get $single if local.get $start call $trim end
     (block $exit (loop $round
       local.get $rounds i32.eqz br_if $exit
       local.get $start local.set $p

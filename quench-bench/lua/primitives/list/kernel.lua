@@ -110,6 +110,17 @@ local function paired_walk()
     -- 16 paired steps per comparison. Only the unextended run scores.
     local extra = args[3] == 'extended' and 16 or 0
     record(list:make_list(15 + extra), list:make_list(10 + extra), list:make_list(6 + extra))
+    -- Remove an equal prefix from both operands until just one paired
+    -- step remains. Keep the original suffixes and the replay loop.
+    if args[3] == 'single' then
+        for i = 1, #xs do
+            local x, y = xs[i], ys[i]
+            while x.next and y.next do
+                x, y = x.next, y.next
+            end
+            xs[i], ys[i] = x, y
+        end
+    end
     local total = 0
     for _ = 1, rounds do
         for i = 1, #xs do
