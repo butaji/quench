@@ -17,19 +17,19 @@ use path::Path;
 /// attached until the last live alias has been checked for retirement.
 pub(in crate::staged) enum Forward {
     Stored { store: Store, path: Option<Path>, dst: Register },
-    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, fields: Option<(Register, std::ops::Range<usize>)> },
+    Indexed { site: Site, write: usize, dst: Register, value: Slot, effect: Option<Effect>, owner: Option<Store>, fields: Option<(Register, std::ops::Range<usize>)> },
 }
 
 impl Forward {
     pub(in crate::staged) fn identity(stage: &Abstract, read: WideInstruction, row: &Snapshot,
-        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, fields: Option<(Register, std::ops::Range<usize>)>) -> Option<Self> {
+        write: usize, store: &Snapshot, counter: Register, destination: &Snapshot, owner: Option<Store>, fields: Option<(Register, std::ops::Range<usize>)>) -> Option<Self> {
         let site = Self::private_cell(stage, row, store)?;
         let Effect::Element { base, write: Some(_), .. } = destination.effect? else { return None };
         let target = views::single(stage, base)?;
         if target == site { return None }
         stage.plain_indexed_literal(target)?;
         let value = row.slots[counter.index()];
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, fields, effect: Some(Effect::Alias(counter)) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, owner, fields, effect: Some(Effect::Alias(counter)) })
     }
 
     fn private_cell(stage: &Abstract, row: &Snapshot, store: &Snapshot) -> Option<Site> {
@@ -51,7 +51,7 @@ impl Forward {
         let range = value.ty.int_range().filter(crate::typed_ir::IntRange::fits_int32)?;
         if !covered.contains(&range.min) || !covered.contains(&range.max) { return None }
         let effect = super::fresh::exact_int(value).map_or(Effect::Alias(key), Effect::Constant);
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, fields: None, effect: Some(effect) })
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, owner: None, fields: None, effect: Some(effect) })
     }
 
     pub(in crate::staged) fn apply(&self, slots: &mut Registers) {
@@ -130,7 +130,7 @@ impl Forward {
                 code[write + 1..pc].iter().all(|i| !i.written_registers().any(|r| r == src))
                     .then_some(Effect::Alias(src))
             };
-            return Some(Self::Indexed { site, write, dst: read.register_a(), value, fields: None, effect })
+            return Some(Self::Indexed { site, write, dst: read.register_a(), value, owner: None, fields: None, effect })
         }
         None
     }
@@ -157,6 +157,16 @@ pub(in crate::staged) struct Store {
 }
 
 impl Store {
+    /// A fresh owner initialized immediately after the fill can supply
+    /// its child on every visit if the caller proves the path stable.
+    pub(in crate::staged) fn child(stage: &Abstract, pc: usize, init: WideInstruction,
+        row: &Snapshot, read: WideInstruction, lookup: &Snapshot) -> Option<Self> {
+        if init.op() != Op::SetField || read.op() != Op::GetField { return None }
+        let store = Self::prove(stage, pc, init, row)?;
+        store.matches(stage, read, lookup)?;
+        Some(store)
+    }
+
     fn prove(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
         if ins.returns_from_frame() { return None }
         if ins.op() == Op::SetIndex { return Self::indexed(stage, pc, ins, row) }

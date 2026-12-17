@@ -231,6 +231,7 @@ impl Body<'_> {
 struct Sweep {
     entry: usize,
     head: usize,
+    body: usize,
     write: usize,
     counter: Register,
     first: IntRange,
@@ -247,7 +248,7 @@ impl Visits<'_> {
         if read.op() != Op::GetIndex { return None }
         let receiver = read.register_b();
         let exit = self.blocks.ranges[self.blocks.block_of[pc]].start;
-        if exit == pc && self.code.get(pc + 1)?.op() == Op::SetIndex {
+        if (exit == pc || exit + 1 == pc) && self.code.get(pc + 1)?.op() == Op::SetIndex {
             let dst = self.code[pc + 1].register_b();
             for end in [pc + 3, pc + 4] {
                 if end < self.code.len() && let Some(mut pass) = self.sweep(end, dst)
@@ -315,8 +316,38 @@ impl Visits<'_> {
     /// corresponding counter written by its producer.
     fn source(&self, stage: &Abstract, pass: &mut Sweep) -> Option<Forward> {
         let read = self.code[pass.head];
-        let receiver = read.register_b();
+        use crate::bytecode::Op;
+        let mut receiver = read.register_b();
         let exit = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        let mut start = exit;
+        let mut owner = None;
+        if pass.body != pass.head {
+            // Follow the projection back to the same instance, not just
+            // another allocation with the same shape or element range.
+            let projection = self.code[pass.body];
+            let parent = projection.register_b();
+            if !self.stable(parent, pass.entry..pass.write + 1) { return None }
+            if projection.op() == Op::Move {
+                receiver = parent;
+                for at in (exit..pass.entry).rev() {
+                    let ins = self.code[at];
+                    if ins.written_registers().any(|r| r == receiver) {
+                        if ins.op() != Op::Move { return None }
+                        receiver = ins.register_b();
+                    }
+                }
+            } else {
+                let init = self.code[exit];
+                let set = self.code[exit + 1];
+                if init.op() != Op::MakeArray || init.register_a() != parent
+                    || !self.stable(parent, exit + 2..pass.entry) { return None }
+                owner = Some(Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?,
+                    projection, self.before[pass.body].as_ref()?)?);
+                receiver = set.register_a();
+                if receiver == parent { return None }
+                start += 2;
+            }
+        }
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         let mut fields = None;
@@ -328,7 +359,7 @@ impl Visits<'_> {
             pass.limit = Some((limit, strict));
             fields = Some((limit, exit..at + 1));
         }
-        for at in exit..pass.entry {
+        for at in start..pass.entry {
             if self.code[at].op() == crate::bytecode::Op::GetField && fields.is_some() {
                 self.field_limit(stage, &producer, receiver, fields.as_ref()?.0, at)?;
             } else {
@@ -343,7 +374,7 @@ impl Visits<'_> {
             { return None }
         }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
-            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, fields)
+            self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, owner, fields)
     }
 
     /// Recover the register that initialized a private length. Compare
@@ -402,15 +433,19 @@ impl Visits<'_> {
         if store.op() != Op::SetIndex || store.register_b() != receiver { return None }
         let head = write.checked_sub(usize::from(store.register_a() != store.register_c()))?;
         let load = self.code[head];
+        let body = if head != write && head > 0
+            && matches!(self.code[head - 1].op(), Op::Move | Op::GetField)
+            && self.code[head - 1].register_a() == load.register_b()
+        { head - 1 } else { head };
         let mut field = None;
         let (entry, test, counter, first, last, mut limit) = if let Some(step) = counted {
             let LoopPhase::Step { register } = step.phase else { return None };
-            let entry = head.checked_sub(COUNTED_ROWS)?;
+            let entry = body.checked_sub(COUNTED_ROWS)?;
             let prep = CountedLoop::decode(self.code[entry])?;
-            let copy = self.code[head - 1];
+            let copy = self.code[body - 1];
             let window = step.window;
             if prep.phase != LoopPhase::Prep || prep.window != window || prep.target as usize != exit
-                || step.target as usize != head || window.registers().contains(&receiver)
+                || step.target as usize != body || window.registers().contains(&receiver)
                 || window.registers().contains(&register) || copy.op() != Op::Move
                 || copy.register_a() != register || copy.register_b() != window.counter()
             { return None }
@@ -432,7 +467,7 @@ impl Visits<'_> {
             });
             (entry, entry, register, range(window.counter())?, range(window.limit())?, limit)
         } else {
-            let test = head.checked_sub(1)?;
+            let test = body.checked_sub(1)?;
             if self.code[latch].op() != Op::Jump { return None }
             let header = self.code[latch].jump_target() as usize;
             if header != test {
@@ -467,19 +502,21 @@ impl Visits<'_> {
             || load.register_a() != store.register_a() || load.register_b() == counter
             || [receiver, counter, load.register_b()].contains(&load.register_a()))
         { return None }
+        if body != head && (load.register_b() == receiver
+            || limit.is_some_and(|(reg, _)| reg == load.register_b())) { return None }
         if receiver == counter || store.register_c() != counter || first.max > last.min
             || last.max >= i64::from(i32::MAX) { return None }
         if let Some(at) = field && let Some(crate::staged::abstract_frame::Effect::Alias(reg)) = self.before[at].as_ref()?.effect {
             limit = Some((reg, limit.is_some_and(|(_, strict)| strict)));
         }
-        self.single_entry(entry, if test == entry { head } else { field.unwrap_or(test) }, exit)?;
+        self.single_entry(entry, if test == entry { body } else { field.unwrap_or(test) }, exit)?;
         for (from, targets) in self.blocks.targets.iter().enumerate() {
             for (&to, &kind) in targets.iter().zip(&self.blocks.kinds[from]) {
                 if to == block && (kind != ControlEdge::Normal
                     || ![test, latch].contains(&(self.blocks.ranges[from].end - 1))) { return None }
             }
         }
-        Some(Sweep { entry, head, write, counter, first, last, limit, field })
+        Some(Sweep { entry, head, body, write, counter, first, last, limit, field })
     }
 
     /// A counted visit is shared by an inline update and a direct method

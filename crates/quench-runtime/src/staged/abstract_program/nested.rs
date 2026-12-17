@@ -152,9 +152,19 @@ impl super::reaching::Forward {
         let (program, source) = pair;
         let (store, path) = match self {
             Self::Stored { store, path, .. } => (store, path),
-            Self::Indexed { site, write, value, effect, fields, .. } => {
+            Self::Indexed { site, write, value, effect, owner, fields, .. } => {
                 use crate::staged::abstract_objects::ELEMENTS;
                 let effect = effect?;
+                if let Some(store) = owner {
+                    let pc = at.1.checked_sub(1)?;
+                    let temp = source.code[pc].defined_register()?;
+                    if !source.dead_at(program, body.source, at.1 + 1, temp) { return None }
+                    readers.retire_lookup(stage, store.site, store.dependency(), (at.0, pc));
+                    body.before[pc].as_mut()?.effect = Some(Effect::Virtual);
+                    if readers.observers(store.site, store.dependency()).next().is_none() {
+                        body.before[store.pc].as_mut()?.effect = Some(Effect::Virtual);
+                    }
+                }
                 let row = body.before[at.1].as_mut()?;
                 if let Effect::Alias(src) = effect { row.slots[src.index()] = value; }
                 row.effect = Some(effect);

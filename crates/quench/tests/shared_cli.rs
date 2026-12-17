@@ -182,6 +182,18 @@ fn copy_limit_can_be_read_from_the_filled_buffer() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_source_can_be_read_through_a_private_owner() {
+    check_scalar_images(
+        "copy-nested",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_nested.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_nested.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_nested.wat"),
+        &[(&[], "0", "3\n"), (&["run"], "1", "5\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
@@ -313,6 +325,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "changed-owner.lua",
+            include_str!("../../../quench-bench/primitives/cd/copy_nested.lua")
+                .replace("local b =", "v.storage = {}; local b ="),
+            ["nil", "nil"],
+            false,
+        ),
+        (
+            "changed-child.js",
+            include_str!("../../../quench-bench/primitives/cd/copy_nested.js")
+                .replace("let b =", "v.storage[n] = 91; let b ="),
+            ["91", "91"],
+            false,
+        ),
         (
             "changed-length.lua",
             include_str!("../../../quench-bench/primitives/cd/copy_length.lua")
