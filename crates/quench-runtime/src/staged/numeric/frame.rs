@@ -227,6 +227,18 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<(S::Word, Self::Fact)> {
         None
     }
+    /// Proof of the guest subtype, independent of the register's machine representation.
+    #[inline(always)]
+    fn guest_float(&self, _register: Register) -> bool {
+        false
+    }
+
+    /// Preserve a float-producing exact row's subtype through copies and joins.
+    #[inline(always)]
+    fn float_result(&self, word: S::Word) -> S::Word {
+        word
+    }
+
     /// The int32 interval at this use, independent of the operand's home.
     #[cfg(not(stencil_build))]
     #[inline]

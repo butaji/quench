@@ -948,6 +948,18 @@ fn optional_record_initializer_preserves_absence_and_identity() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn float_proof_survives_record_and_call() {
+    check_scalar_images(
+        "float-relay",
+        include_bytes!("../../../quench-bench/primitives/cd/float_relay.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/float_relay.lua"),
+        include_str!("../../../quench-bench/primitives/cd/float_relay.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",
