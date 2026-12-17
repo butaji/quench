@@ -13,6 +13,8 @@
 // `heap::array_proofs` reads its armed pointer as a plain thread-local load on every array
 // storage change (`ARMED_PROOFS`).
 #![feature(thread_local)]
+// Fill Linux pagemap entries directly and expose only initialized bytes.
+#![cfg_attr(all(target_os = "linux", target_arch = "x86_64"), feature(core_io_borrowed_buf, read_buf_at))]
 // Staged rows mark their branch closures `#[inline]`, so the interpreter's stage runs them
 // in place: a closure is one instantiation per crate, which another unit only calls.
 #![feature(stmt_expr_attributes)]
