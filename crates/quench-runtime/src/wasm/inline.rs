@@ -230,6 +230,8 @@ enum LeafKind {
     None,
     CallFree,
     Calls,
+    /// A positional forwarding chain ending at a call-free definition.
+    Forward(u32),
 }
 
 /// One inlining round's leaves, by defined index: which functions are leaves, decided for
@@ -291,18 +293,27 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         };
         for round in 0..INLINE_ROUNDS {
             // Only the kinds are kept: a lowering builds the forms it copies.
-            let kinds = (0..sources.count())
+            let mut kinds = (0..sources.count())
                 .map(|index| match plan.rounds.last() {
                     Some(previous) if previous.kinds[index] == LeafKind::None => Ok(LeafKind::None),
                     _ => plan.leaf(round, index, budget).map(|leaf| match leaf {
                         None => LeafKind::None,
-                        Some(Leaf::Body(leaf)) if leaf.form.calls => LeafKind::Calls,
+                        Some(Leaf::Body(leaf)) if leaf.form.calls => {
+                            if round == 0 && leaf.form.length == leaf.params.len() + 2 {
+                                plan.forwarded(index, leaf.params.len()).map_or(LeafKind::Calls, LeafKind::Forward)
+                            } else {
+                                LeafKind::Calls
+                            }
+                        }
                         Some(_) => LeafKind::CallFree,
                     }),
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
             if kinds.iter().all(|kind| *kind == LeafKind::None) {
                 break;
+            }
+            if round == 0 {
+                LeafKind::resolve_forwards(&mut kinds);
             }
             std::rc::Rc::get_mut(&mut plan.rounds)
                 .expect("a plan being made shares no rounds")

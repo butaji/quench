@@ -731,3 +731,25 @@ fn private_table_index_requires_one_invariant_argument() {
         compile(&format!("private-argument-{name}"), &other, false);
     }
 }
+
+#[test]
+fn positional_forwarding_composes_without_erasing_work() {
+    let source = include_str!("../../../quench-bench/primitives/cd/callback_cell.wat");
+    let chain = source.replace(
+        "(call $write (local.get $record))",
+        "(call $next (local.get $record))) (func $next (param i32) (call $write (local.get 0))",
+    );
+    let image = compile("forward-chain", &chain, true);
+    check(&image, 0, Some(24));
+    check(&image, 1, Some(26));
+
+    // Keep calls whose bodies do any additional work, or cycle.
+    for (name, body) in [
+        ("side-effect", "(i32.store (local.get $record) (i32.const 8)) (call $write (local.get $record))"),
+        ("different-input", "(call $write (i32.const 4))"),
+        ("cycle", "(call $visit (local.get $record))"),
+    ] {
+        let changed = source.replace("(call $write (local.get $record))", body);
+        compile(&format!("forward-{name}"), &changed, false);
+    }
+}
