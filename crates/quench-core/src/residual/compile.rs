@@ -11,7 +11,9 @@ use crate::heap::Heap;
 use crate::kernel;
 use crate::residual::call::{Target, bind_args, call};
 use crate::residual::exec::{Exit, Func, Node, Operand, Program};
+use crate::residual::regs;
 use crate::residual::row::row_node;
+use crate::trace;
 use crate::repr::word::Boxed;
 use crate::term::{NodeRef, Store, Sym, T};
 
@@ -60,6 +62,8 @@ struct Printer<'a> {
     constants: Vec<Boxed>,
     /// The lifted closures printed so far, for the native printer.
     lifted: Vec<Lifted>,
+    /// Whether functions are also printed as register code (`QUENCH_DEV=regs`).
+    regs: bool,
 }
 
 /// A lifted `fn`: its function index, its parameter names, the names it captures (its frame's
@@ -86,14 +90,20 @@ pub fn compile_program(store: &Store, heap: &mut Heap, t: T, jit: bool, leaves: 
         _ => vec![t],
     };
     let (main, defs) = forms.split_last().ok_or("empty residual")?;
-    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new() };
+    let mut p = Printer { store, heap, defs: FxHashMap::default(), leaves: FxHashMap::default(), inlining: Vec::new(), funcs: Vec::new(), constants: Vec::new(), lifted: Vec::new(), regs: trace::dev("regs") };
     p.definitions(defs, leaves)?;
     let main_index = p.reserve();
     let mut scope = Scope::default();
     let body = p.expr(&mut scope, *main, true)?;
-    p.funcs[main_index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots: scope.slots, body, label: "main".into() });
+    let regs = p.register_code(None, &[], *main);
+    let slots = regs.as_ref().map_or(scope.slots, |c| c.slots);
+    p.funcs[main_index as usize] = Some(Func { params: 0, variadic: false, captures: 0, slots, body, label: "main".into(), regs });
     let native = crate::residual::attach_native(jit, store, defs, &p.defs, &mut p.funcs, &mut *p.heap, &mut p.constants, &p.lifted)?;
-    let funcs = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
+    let funcs: Vec<Func> = p.funcs.into_iter().map(|f| f.ok_or("unprinted function")).collect::<Result<_, _>>()?;
+    if trace::on("residual") {
+        let coded = funcs.iter().filter(|f| f.regs.is_some()).count();
+        eprintln!("register code: {coded} functions, {} closures", funcs.len() - coded);
+    }
     Ok(Program { funcs, main: main_index, constants: p.constants, native })
 }
 
@@ -153,7 +163,7 @@ impl Printer<'_> {
         }
         for (name, f) in bodies {
             let index = self.defs[&name];
-            let func = self.definition(f)?;
+            let func = self.definition(f, index)?;
             self.funcs[index as usize] = Some(func);
         }
         Ok(())
@@ -358,27 +368,36 @@ impl Printer<'_> {
 
     /// A function of `params` and `body` over `captured` (slots of the enclosing scope, copied
     /// into the frame after the arguments when the closure is made).
-    fn function(&mut self, params: T, body: T, captured: &[Sym]) -> Result<Func, String> {
+    fn function(&mut self, params: T, body: T, captured: &[Sym], me: Option<u32>) -> Result<Func, String> {
         let (names, variadic) = self.params(params)?;
         let count = names.len();
+        let bound: Vec<Sym> = names.into_iter().chain(captured.iter().copied()).collect();
         let mut sc = Scope::default();
-        for s in names {
-            sc.bind(s);
-        }
-        for &s in captured {
+        for &s in &bound {
             sc.bind(s);
         }
         let label = label(self.store, body);
-        let body = self.expr(&mut sc, body, true)?;
-        Ok(Func { params: count, variadic, captures: captured.len(), slots: sc.slots, body, label })
+        let printed = self.expr(&mut sc, body, true)?;
+        let regs = if variadic { None } else { self.register_code(me.map(|i| (i, count)), &bound, body) };
+        let slots = regs.as_ref().map_or(sc.slots, |c| c.slots);
+        Ok(Func { params: count, variadic, captures: captured.len(), slots, body: printed, label, regs })
     }
 
-    fn definition(&mut self, f: T) -> Result<Func, String> {
+    /// The register code of a function over `bound` (its parameters, then its captures), when
+    /// the printer runs register code and every form of `body` is covered.
+    fn register_code(&mut self, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Option<regs::Code> {
+        if !self.regs {
+            return None;
+        }
+        regs::compile(self.store, &mut *self.heap, &mut self.constants, &self.defs, me, bound, body).ok()
+    }
+
+    fn definition(&mut self, f: T, index: u32) -> Result<Func, String> {
         let Some(&[head, params, body]) = self.store.items(f) else { return Err("definition is not a fn".into()) };
         if !self.store.is(head, "fn") {
             return Err("definition is not a fn".into());
         }
-        self.function(params, body, &[])
+        self.function(params, body, &[], Some(index))
     }
 
     /// A lifted closure: captures every enclosing variable its body names.
@@ -386,7 +405,7 @@ impl Printer<'_> {
         let mut captured = Vec::new();
         free_vars(self.store, body, sc, &mut captured);
         let index = self.reserve();
-        let func = self.function(params, body, &captured)?;
+        let func = self.function(params, body, &captured, None)?;
         if !func.variadic {
             let (names, _) = self.params(params)?;
             self.lifted.push(Lifted { index, params: names, captured: captured.clone(), body });

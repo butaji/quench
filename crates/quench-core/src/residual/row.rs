@@ -14,7 +14,7 @@ const BINARY: usize = 2;
 
 /// A row the printer specializes on its operands.
 #[derive(Clone, Copy)]
-enum Binary {
+pub enum Binary {
     Add,
     Sub,
     Mul,
@@ -23,7 +23,7 @@ enum Binary {
     Eq,
 }
 
-fn binary_of(name: &str) -> Option<Binary> {
+pub fn binary_of(name: &str) -> Option<Binary> {
     Some(match name {
         "+" => Binary::Add,
         "-" => Binary::Sub,
@@ -78,7 +78,7 @@ fn equal(x: Boxed, y: Boxed) -> Option<Boxed> {
 
 /// `op` on two words when both are integers, or both doubles; `None` leaves it to the row.
 #[inline]
-fn binary(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
+pub fn binary(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
     if let (Binary::Eq, Some(v)) = (op, equal(x, y)) {
         return Some(v);
     }

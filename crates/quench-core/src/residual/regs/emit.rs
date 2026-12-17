@@ -1,0 +1,353 @@
+//! Printing a residual function as register code. The forms are those `compile` prints as
+//! closures, with the same meaning; a form not covered (a lifted `fn`, a computed call, `reset`,
+//! `shift`, a definition used as a value) makes the whole function refuse, and it stays closures.
+
+use rustc_hash::FxHashMap;
+
+use super::{CONST_BIT, Code, Ins, Opnd, Reg};
+use crate::heap::Heap;
+use crate::kernel::{self, WordFn};
+use crate::repr::word::Boxed;
+use crate::residual::row::{Binary, binary_of};
+use crate::term::{NodeRef, Store, Sym, T};
+
+type Res<X = ()> = Result<X, String>;
+
+/// Where an expression's value goes: a register, or the function's return.
+#[derive(Clone, Copy)]
+enum Sink {
+    Dst(Reg),
+    Tail,
+}
+
+/// The state of one function's printing.
+struct Emitter<'a> {
+    store: &'a Store,
+    heap: &'a mut Heap,
+    /// The program's constant roots: every word the code's pool holds is one of them.
+    constants: &'a mut Vec<Boxed>,
+    defs: &'a FxHashMap<Sym, u32>,
+    /// The function's own index and its parameter count, for self tail calls.
+    me: Option<(u32, usize)>,
+    ins: Vec<Ins>,
+    args: Vec<Opnd>,
+    consts: Vec<Boxed>,
+    rows: Vec<(Sym, WordFn)>,
+    /// Variables in scope, innermost last: each one's slot.
+    vars: Vec<(Sym, Reg)>,
+    /// The next free slot, and the frame's size (one more than the highest slot used).
+    top: usize,
+    slots: usize,
+}
+
+/// Prints the function whose body is `body` as register code. `bound` are the names of the
+/// frame's first slots (the parameters, then the captures); `me` is its index and parameter count
+/// when it is a definition, whose tail calls to itself jump back. Refuses (`Err`) what it does not cover.
+pub fn compile(store: &Store, heap: &mut Heap, constants: &mut Vec<Boxed>, defs: &FxHashMap<Sym, u32>, me: Option<(u32, usize)>, bound: &[Sym], body: T) -> Res<Code> {
+    let vars: Vec<(Sym, Reg)> = bound.iter().enumerate().map(|(i, &s)| Ok((s, Reg::try_from(i).map_err(|_| "frame")?))).collect::<Res<_>>()?;
+    let mut e = Emitter { store, heap, constants, defs, me, ins: Vec::new(), args: Vec::new(), consts: Vec::new(), rows: Vec::new(), vars, top: bound.len(), slots: bound.len() };
+    e.expr(body, Sink::Tail)?;
+    let rows = e.rows.into_iter().map(|(_, w)| w).collect();
+    Ok(Code { ins: e.ins.into(), args: e.args.into(), consts: e.consts.into(), rows, slots: e.slots })
+}
+
+impl Emitter<'_> {
+    fn push(&mut self, ins: Ins) -> usize {
+        self.ins.push(ins);
+        self.ins.len() - 1
+    }
+
+    fn here(&self) -> u32 {
+        u32::try_from(self.ins.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Points the jump at `at` to the instruction `to`.
+    fn patch(&mut self, at: usize, to: u32) {
+        match &mut self.ins[at] {
+            Ins::Jump { to: t } | Ins::Branch { to: t, .. } | Ins::CmpBranch { to: t, .. } => *t = to,
+            _ => {}
+        }
+    }
+
+    fn alloc(&mut self) -> Res<Reg> {
+        let r = Reg::try_from(self.top).ok().filter(|&r| r < CONST_BIT).ok_or("too many registers")?;
+        self.top += 1;
+        self.slots = self.slots.max(self.top);
+        Ok(r)
+    }
+
+    /// The pool index of constant word `v` as an operand.
+    fn pool(&mut self, v: Boxed) -> Res<Opnd> {
+        let k = Opnd::try_from(self.consts.len()).ok().filter(|&k| k < CONST_BIT).ok_or("constant pool")?;
+        self.consts.push(v);
+        Ok(CONST_BIT | k)
+    }
+
+    /// The operand of quoted `t`: its word is made once, and kept as a root of the program.
+    fn konst(&mut self, t: T) -> Res<Opnd> {
+        let v = self.heap.from_term(self.store, t);
+        self.constants.push(v);
+        self.pool(v)
+    }
+
+    fn slot_of(&self, s: Sym) -> Option<Reg> {
+        self.vars.iter().rev().find(|&&(v, _)| v == s).map(|&(_, r)| r)
+    }
+
+    /// An operand that needs no code: a variable, a constant, a global.
+    fn simple(&mut self, e: T) -> Res<Option<Opnd>> {
+        let store = self.store;
+        match store.node(e) {
+            NodeRef::Sym(s) => self.symbol(s, e).map(Some),
+            NodeRef::List(&[]) => self.konst(e).map(Some),
+            NodeRef::List(&[head, x]) if store.as_sym(head).is_some_and(|s| store.name(s) == "quote") => self.konst(x).map(Some),
+            NodeRef::List(_) => Ok(None),
+            _ => self.konst(e).map(Some),
+        }
+    }
+
+    fn symbol(&mut self, s: Sym, e: T) -> Res<Opnd> {
+        if let Some(r) = self.slot_of(s) {
+            return Ok(r);
+        }
+        if self.defs.contains_key(&s) {
+            return Err("a definition used as a value".into());
+        }
+        let store = self.store;
+        match store.name(s) {
+            "true" | "false" => self.konst(e),
+            other => match self.heap.global_named(other) {
+                Some(v) => self.pool(v),
+                None => Err(format!("unbound variable {other}")),
+            },
+        }
+    }
+
+    /// The operand of an argument: computed into a fresh register (kept until the enclosing
+    /// form's instruction is emitted) unless it is simple.
+    fn operand(&mut self, e: T) -> Res<Opnd> {
+        if let Some(op) = self.simple(e)? {
+            return Ok(op);
+        }
+        let r = self.alloc()?;
+        self.expr(e, Sink::Dst(r))?;
+        Ok(r)
+    }
+
+    /// Delivers an operand to the sink.
+    fn finish(&mut self, op: Opnd, sink: Sink) {
+        match sink {
+            Sink::Dst(r) if op != r => {
+                self.push(Ins::Mov { dst: r, src: op });
+            }
+            Sink::Dst(_) => {}
+            Sink::Tail => {
+                self.push(Ins::Ret { src: op });
+            }
+        }
+    }
+
+    fn expr(&mut self, e: T, sink: Sink) -> Res {
+        if let Some(op) = self.simple(e)? {
+            self.finish(op, sink);
+            return Ok(());
+        }
+        let store = self.store;
+        let Some(items) = store.items(e) else { return Err("not a form".into()) };
+        self.form(items, sink)
+    }
+
+    fn form(&mut self, items: &[T], sink: Sink) -> Res {
+        let store = self.store;
+        let head = items.first().and_then(|&h| store.as_sym(h)).map(|s| store.name(s));
+        match (head, items) {
+            (Some("let"), &[_, bindings, body]) => self.let_form(bindings, body, sink),
+            (Some("if"), &[_, c, then]) => self.if_form(c, then, None, sink),
+            (Some("if"), &[_, c, then, els]) => self.if_form(c, then, Some(els), sink),
+            (Some("do"), &[_, ref forms @ ..]) => self.do_form(forms, sink),
+            (Some("fn" | "reset" | "shift"), _) => Err("a form without register code".into()),
+            _ => self.app(items, sink),
+        }
+    }
+
+    fn let_form(&mut self, bindings: T, body: T, sink: Sink) -> Res {
+        let store = self.store;
+        let mut pairs = store.items(bindings).ok_or("let bindings")?.to_vec();
+        // `(let (... (v e)) v)` returns e, as the closure printer does.
+        let last = pairs.last().and_then(|&p| store.items(p)).and_then(|p| p.first().copied());
+        let returned = if last == Some(body) { pairs.pop().and_then(|p| store.items(p)?.get(1).copied()) } else { None };
+        let (mark, vmark) = (self.top, self.vars.len());
+        for pair in pairs {
+            let &[name, init] = store.items(pair).ok_or("let binding")? else { return Err("let binding".into()) };
+            let r = self.alloc()?;
+            self.expr(init, Sink::Dst(r))?;
+            let s = store.as_sym(name).ok_or("let name")?;
+            self.vars.push((s, r));
+        }
+        self.expr(returned.unwrap_or(body), sink)?;
+        self.vars.truncate(vmark);
+        self.top = mark;
+        Ok(())
+    }
+
+    fn if_form(&mut self, c: T, then: T, els: Option<T>, sink: Sink) -> Res {
+        let unless = self.branch_unless(c)?;
+        self.expr(then, sink)?;
+        let end = match sink {
+            Sink::Tail => None,
+            Sink::Dst(_) => Some(self.push(Ins::Jump { to: 0 })),
+        };
+        let here = self.here();
+        self.patch(unless, here);
+        match els {
+            Some(e) => self.expr(e, sink)?,
+            None => {
+                let nil = self.konst(self.store.nil)?;
+                self.finish(nil, sink);
+            }
+        }
+        if let Some(end) = end {
+            let here = self.here();
+            self.patch(end, here);
+        }
+        Ok(())
+    }
+
+    /// Emits a jump taken when `c` is false, returning its index to patch. A binary operation's
+    /// test is fused into the jump.
+    fn branch_unless(&mut self, c: T) -> Res<usize> {
+        let mark = self.top;
+        let at = match self.binary_app(c)? {
+            Some((op, row, a, b)) => {
+                let (a, b) = (self.operand(a)?, self.operand(b)?);
+                self.push(Ins::CmpBranch { op, row, a, b, to: 0 })
+            }
+            None => {
+                let c = self.operand(c)?;
+                self.push(Ins::Branch { c, to: 0 })
+            }
+        };
+        self.top = mark;
+        Ok(at)
+    }
+
+    /// `(op a b)` for a binary row not shadowed by a variable or definition: its operation, row
+    /// index and operand terms.
+    fn binary_app(&mut self, t: T) -> Res<Option<(Binary, u16, T, T)>> {
+        let store = self.store;
+        let Some(items) = store.items(t) else { return Ok(None) };
+        let &[head, a, b] = items else { return Ok(None) };
+        let Some(s) = store.as_sym(head) else { return Ok(None) };
+        let Some(op) = binary_of(store.name(s)) else { return Ok(None) };
+        if self.slot_of(s).is_some() || self.defs.contains_key(&s) {
+            return Ok(None);
+        }
+        Ok(Some((op, self.row(s)?, a, b)))
+    }
+
+    fn do_form(&mut self, forms: &[T], sink: Sink) -> Res {
+        let Some((&last, init)) = forms.split_last() else {
+            let nil = self.konst(self.store.nil)?;
+            self.finish(nil, sink);
+            return Ok(());
+        };
+        for &f in init {
+            self.effect(f)?;
+        }
+        self.expr(last, sink)
+    }
+
+    /// A form whose value is discarded: computed into a scratch register when it is not simple.
+    fn effect(&mut self, e: T) -> Res {
+        if self.simple(e)?.is_some() {
+            return Ok(());
+        }
+        let mark = self.top;
+        let r = self.alloc()?;
+        self.expr(e, Sink::Dst(r))?;
+        self.top = mark;
+        Ok(())
+    }
+
+    /// `(f args...)`: a call of a definition, or a row.
+    fn app(&mut self, items: &[T], sink: Sink) -> Res {
+        let store = self.store;
+        let s = store.as_sym(items[0]).ok_or("computed call")?;
+        if self.slot_of(s).is_some() {
+            return Err("computed call".into());
+        }
+        let mark = self.top;
+        let ops = items[1..].iter().map(|&a| self.operand(a)).collect::<Res<Vec<_>>>()?;
+        match (self.defs.get(&s).copied(), sink) {
+            (Some(f), Sink::Tail) if self.me == Some((f, ops.len())) => self.self_tail(&ops)?,
+            (Some(f), Sink::Tail) => {
+                let (at, n) = self.arg_range(&ops)?;
+                self.push(Ins::Tail { func: f, at, n });
+            }
+            (Some(f), Sink::Dst(dst)) => {
+                let (at, n) = self.arg_range(&ops)?;
+                self.push(Ins::Call { func: f, at, n, dst });
+            }
+            (None, _) => {
+                let dst = match sink {
+                    Sink::Dst(r) => r,
+                    Sink::Tail => self.alloc()?,
+                };
+                self.row_app(s, &ops, dst)?;
+                self.finish(dst, sink);
+            }
+        }
+        self.top = mark;
+        Ok(())
+    }
+
+    /// Stores the arguments of a call and returns their range.
+    fn arg_range(&mut self, ops: &[Opnd]) -> Res<(u32, u16)> {
+        let at = u32::try_from(self.args.len()).map_err(|_| "argument table")?;
+        let n = u16::try_from(ops.len()).map_err(|_| "argument count")?;
+        self.args.extend_from_slice(ops);
+        Ok((at, n))
+    }
+
+    /// A self tail call: the arguments are staged in fresh registers (each may read a parameter
+    /// the call overwrites), copied into the parameters, and the body starts again.
+    fn self_tail(&mut self, ops: &[Opnd]) -> Res {
+        let mut staged = Vec::with_capacity(ops.len());
+        for &op in ops {
+            let t = self.alloc()?;
+            self.push(Ins::Mov { dst: t, src: op });
+            staged.push(t);
+        }
+        for (i, t) in staged.into_iter().enumerate() {
+            let dst = Reg::try_from(i).map_err(|_| "frame")?;
+            self.push(Ins::Mov { dst, src: t });
+        }
+        self.push(Ins::Jump { to: 0 });
+        Ok(())
+    }
+
+    fn row_app(&mut self, s: Sym, ops: &[Opnd], dst: Reg) -> Res {
+        let row = self.row(s)?;
+        match (binary_of(self.store.name(s)), ops) {
+            (Some(op), &[a, b]) => {
+                self.push(Ins::Bin { op, row, dst, a, b });
+            }
+            _ => {
+                let (at, n) = self.arg_range(ops)?;
+                self.push(Ins::Row { row, at, n, dst });
+            }
+        }
+        Ok(())
+    }
+
+    /// The index of row `s` in the code's row table, added on first use.
+    fn row(&mut self, s: Sym) -> Res<u16> {
+        if let Some(i) = self.rows.iter().position(|&(v, _)| v == s) {
+            return u16::try_from(i).map_err(|_| "row table".into());
+        }
+        let store = self.store;
+        let word = kernel::lookup(store, s).and_then(|p| p.word).ok_or_else(|| format!("no word row for {}", store.name(s)))?;
+        self.rows.push((s, word));
+        u16::try_from(self.rows.len() - 1).map_err(|_| "row table".into())
+    }
+}

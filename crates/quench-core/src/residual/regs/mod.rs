@@ -1,0 +1,58 @@
+//! Register code (`QUENCH_DEV=regs`): a residual function printed as compact instructions over its
+//! frame's slots, run by one dispatch loop (`run`) instead of a tree of closures.
+//!
+//! Every value lives in a frame slot: variables take the slots of their bindings (numbered as in
+//! `compile::Scope`), and temporaries take the slots above them until their use ends. So the
+//! collector's roots are the stack, as for the closures, and a call's arguments are pushed above
+//! the frame. An operand is a slot, or a constant of the function's pool (`CONST_BIT` set). A
+//! function that contains a form not covered here is printed as closures only (`emit::compile`
+//! refuses it), so every program still runs.
+
+mod emit;
+mod run;
+
+pub use emit::compile;
+pub use run::run;
+
+use crate::kernel::WordFn;
+use crate::repr::word::Boxed;
+use crate::residual::row::Binary;
+
+/// A frame slot.
+pub type Reg = u16;
+/// A slot, or with `CONST_BIT` set, an index into the function's constant pool.
+pub type Opnd = u16;
+const CONST_BIT: Opnd = 0x8000;
+
+/// One instruction. Jump targets are indices into `Code::ins`; argument lists are ranges
+/// `at..at + n` of `Code::args`; a row's index is into `Code::rows`.
+#[derive(Clone, Copy)]
+pub enum Ins {
+    Mov { dst: Reg, src: Opnd },
+    /// An integer or double operation with the row as its fallback.
+    Bin { op: Binary, row: u16, dst: Reg, a: Opnd, b: Opnd },
+    Row { row: u16, at: u32, n: u16, dst: Reg },
+    Call { func: u32, at: u32, n: u16, dst: Reg },
+    /// A call in tail position: the trampoline makes it after this function returns.
+    Tail { func: u32, at: u32, n: u16 },
+    Jump { to: u32 },
+    /// Jumps when `c` is false.
+    Branch { c: Opnd, to: u32 },
+    /// Jumps when the binary operation's result is false: a fused compare and branch.
+    CmpBranch { op: Binary, row: u16, a: Opnd, b: Opnd, to: u32 },
+    Ret { src: Opnd },
+}
+
+/// An instruction fits two machine words with room to spare.
+const INS_BYTES: usize = 16;
+const _: () = assert!(std::mem::size_of::<Ins>() <= INS_BYTES);
+
+/// A compiled function: its code, the argument operands of its calls, its constant pool, the
+/// word bodies of the rows it calls, and its frame's size.
+pub struct Code {
+    pub ins: Box<[Ins]>,
+    pub args: Box<[Opnd]>,
+    pub consts: Box<[Boxed]>,
+    pub rows: Box<[WordFn]>,
+    pub slots: usize,
+}

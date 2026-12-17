@@ -17,6 +17,7 @@ use crate::domain::{Domain, VARIADIC};
 use crate::heap::Heap;
 use crate::kernel::Fault;
 use crate::repr::word::{Boxed, Shape};
+use crate::residual::regs::{self, Code};
 
 /// Arguments of one call, inline for the common small arities.
 pub type Args = SmallVec<[Boxed; 6]>;
@@ -79,6 +80,8 @@ pub struct Func {
     pub body: Node,
     /// The function's source, kept only when profiling (`QUENCH_CORE_PROFILE`).
     pub label: String,
+    /// The register code of the body, when it is printed (`QUENCH_DEV=regs`): run in place of `body`.
+    pub regs: Option<Code>,
 }
 
 impl Func {
@@ -173,7 +176,11 @@ fn trampoline(prog: &Program, st: &mut State, mut callee: Callee, start: usize) 
         let slots = prog.funcs[func as usize].slots;
         let nil = st.nil;
         st.stack.resize(start + slots, nil);
-        let result = (prog.funcs[func as usize].body)(prog, st, start);
+        let f = &prog.funcs[func as usize];
+        let result = match &f.regs {
+            Some(code) => regs::run(prog, st, code, start),
+            None => (f.body)(prog, st, start),
+        };
         st.stack.truncate(start);
         match result {
             Err(flow) => match *flow {

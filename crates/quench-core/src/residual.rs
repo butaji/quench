@@ -12,6 +12,7 @@ mod call;
 pub mod compile;
 pub mod row;
 pub mod exec;
+pub mod regs;
 #[cfg(feature = "native")]
 pub mod native;
 pub mod transfer;
