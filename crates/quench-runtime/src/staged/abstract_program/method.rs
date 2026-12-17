@@ -591,6 +591,9 @@ fn argument_read(
             }
             (Op::SetField | Op::SetFieldStrict, Some(Effect::Field { base, atom: key, access: Access::Store(_) }))
                 if key != atom && views::single(stage, base)? == site => Store::own_literal(stage, site, key)?,
+            (Op::GetIndex, _) => {
+                elements::plain_read(stage, ins, before)?;
+            }
             (Op::SetIndex, _) => {
                 let (_, write) = elements::ChildWrite::ending_at(stage, path.code, rows, pc)?;
                 if write.parent != site { return None }

@@ -1,0 +1,25 @@
+#include <cstdio>
+
+struct Storage { int n; int elements[11]; };
+struct Owner { Storage* storage; int last; };
+
+static int add(Owner& v, int elem, Storage& replacement) {
+    if (v.storage == nullptr) {
+        replacement = Storage{10};
+        v.storage = &replacement;
+    } else if (v.last > v.storage->n) {
+        replacement = Storage{2 * v.storage->n};
+        const int t = v.storage->elements[1];
+        (void)t;
+        v.storage = &replacement;
+    }
+    return v.last;
+}
+
+int main(int argc, char**) {
+    const int n = argc > 1 ? 5 : 3;
+    Storage a{n};
+    Storage replacement{};
+    Owner v{&a, n + 1};
+    std::printf("%d\n", add(v, 17, replacement));
+}
