@@ -235,6 +235,7 @@ macro_rules! route {
     ($out:expr $(, $reg:ident)*) => {
         match $out {
             Out::Next(s) => route!(@send HOLE_NEXT, s $(, $reg)*),
+            #[cfg(not(stencil_linear))]
             Out::Taken(s) => route!(@send HOLE_TAKEN, s $(, $reg)*),
             Out::Exit(s) => {
                 core::hint::cold_path();

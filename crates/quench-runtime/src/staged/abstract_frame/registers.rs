@@ -147,9 +147,9 @@ impl super::AbstractFrame {
         }
         // A binding is stored on every path here only where it is on each joined one.
         grew |= self.stored.intersect(&other.stored);
-        if self.present.is_some() && self.present != other.present {
-            self.present = None;
-            grew = true;
+        if let Some(proof) = self.present {
+            self.present = proof.intersect(other.present);
+            grew |= self.present != Some(proof);
         }
         grew |= self.copies.intersect(&other.copies);
         grew |= self.slots.join(stage, &other.slots, widen, live);
