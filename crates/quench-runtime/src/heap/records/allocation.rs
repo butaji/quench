@@ -299,7 +299,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.free_word_occupied = &raw mut block.occupied[word_index];
         self.free_word_base = id - bit as RecordId;
         self.free_cursor = self.free_word_base;
-        self.young_words.push(self.free_word_base);
+        self.logs.get_or_insert_default().young_words.push(self.free_word_base);
     }
 
     /// # Safety

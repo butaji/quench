@@ -84,7 +84,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 *word.get_mut() = 0;
             }
         }
-        self.remembered.clear();
+        if let Some(logs) = &mut self.logs {
+            logs.remembered.clear();
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -138,15 +140,20 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// survivors as the marked aged ones, with no list. Listing them cost acorn-wtb a
     /// quarter of a megabyte of max RSS, the capacity those lists kept.
     pub(in crate::heap) fn prepare_minor(&mut self, logged: &[RecordId], age: PromotionAge) {
-        debug_assert!(self.minor_words.is_empty());
+        debug_assert!(self.logs.as_ref().is_none_or(|logs| logs.minor_words.is_empty()));
         // The newborns are named from occupancy: an unallocated run id is not one.
         self.retire_cursor();
         if !age.ages() {
             return self.age_newborns(logged);
         }
         let mut bases: Vec<RecordId> =
-            Self::young_word_bases(&self.young_words, self.young_floor, self.next_id).collect();
-        bases.append(&mut self.aged_words);
+            Self::young_word_bases(GenerationLogs::recycled(&self.logs), self.young_floor, self.next_id).collect();
+        if let Some(logs) = &mut self.logs {
+            bases.append(&mut logs.aged_words);
+        }
+        if bases.is_empty() {
+            return;
+        }
         bases.sort_unstable();
         bases.dedup();
         // The stopped mutator's log names old records whose barrier cleared their mark.
@@ -154,7 +161,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // excludes each old record in O(1), without searching the sparse word list.
         // No observer runs until the bits are cleared again below.
         self.set_logged_marks(logged, true);
-        self.minor_words.extend(bases.into_iter().map(|base| {
+        self.logs.get_or_insert_default().minor_words.extend(bases.into_iter().map(|base| {
             let (block_index, word_index) = Self::word_position(base);
             let block = &self.blocks[block_index];
             (
@@ -170,7 +177,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// `prepare_minor` under `PromotionAge::First`: every unmarked young record is marked aged
     /// in place, except the logged old ones.
     fn age_newborns(&mut self, logged: &[RecordId]) {
-        for base in Self::young_word_bases(&self.young_words, self.young_floor, self.next_id) {
+        for base in Self::young_word_bases(GenerationLogs::recycled(&self.logs), self.young_floor, self.next_id) {
             let (block_index, word_index) = Self::word_position(base);
             let block = &mut self.blocks[block_index];
             let marked = block.marked[word_index].load(Ordering::Relaxed);
@@ -203,11 +210,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Every aged record becomes old, as a full collection leaves every survivor.
     pub(in crate::heap) fn forget_ages(&mut self) {
-        for base in self.aged_words.drain(..) {
+        let Some(logs) = &mut self.logs else { return };
+        for base in logs.aged_words.drain(..) {
             let (block_index, word_index) = Self::word_position(base);
             self.blocks[block_index].aged[word_index] = 0;
         }
-        self.minor_words.clear();
-        self.promoted.clear();
+        logs.minor_words.clear();
+        logs.promoted.clear();
     }
 }
