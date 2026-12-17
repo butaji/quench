@@ -376,8 +376,20 @@ impl Visits<'_> {
             let set = self.code[exit + 1];
             if set.register_b() != parent || set.register_a() == parent
                 || !self.stable(parent, exit + 2..pass.write + 1) { return None }
-            owner = Some(Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?);
+            let store = Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?)?;
+            owner = Some((store, set.register_a()));
             start += 2;
+        } else if let Some(pc) = (exit..pass.entry).find(|&pc| matches!(self.code[pc].op(),
+            Op::MakeObject2 | Op::MakeObjectLiteral | Op::GetField))
+            && self.code[pc].op() != Op::GetField
+            && let Some((store, input)) = Store::literal_child(stage, pc, self.code[pc],
+                self.before[pc].as_ref()?, self.before[pc + 1].as_ref()?) {
+            let parent = self.code[pc].register_a();
+            let (original, None) = self.origin(input, exit..pc) else { return None };
+            if parent == original || !self.stable(parent, pc + 1..pass.write + 1) { return None }
+            for at in exit..pc { self.preserves_source(stage, original, at)?; }
+            owner = Some((store, original));
+            start = pc + 1;
         }
         if pass.body != pass.head {
             let projection = self.code[pass.body];
@@ -387,14 +399,14 @@ impl Visits<'_> {
                 let (source, None) = self.origin(parent, exit..pass.entry) else { return None };
                 receiver = source;
             } else {
-                let store = owner?;
+                let (store, original) = owner?;
                 store.matches(stage, projection, self.before[pass.body].as_ref()?)?;
                 child = Some(store);
                 reads.push(CopyEffect::Child { pc: pass.body, store });
-                receiver = self.code[exit + 1].register_a();
+                receiver = original;
             }
         }
-        if owner.is_some() && self.code[exit + 1].register_a() != receiver { return None }
+        if owner.is_some_and(|(_, reg)| reg != receiver) { return None }
         let producer = self.sweep(exit, receiver)?;
         if producer.head != producer.write || producer.first.max > pass.first.min { return None }
         let mut at = start;
@@ -406,7 +418,7 @@ impl Visits<'_> {
                 continue
             }
             let mut binding = None;
-            if let Some(store) = owner
+            if let Some((store, _)) = owner
                 && let Some(dst) = store.matches(stage, ins, self.before[at].as_ref()?) {
                 if dst == receiver || at + 1 >= pass.entry || self.code[at + 1].op() != Op::GetField
                     || self.code[at + 1].register_b() != dst { return None }
@@ -443,7 +455,7 @@ impl Visits<'_> {
             { return None }
         }
         // Only retire the owner store after all dependent reads.
-        if let Some(store) = owner { reads.push(CopyEffect::Owner(store)); }
+        if let Some((store, _)) = owner && self.code[exit].op() == Op::MakeArray { reads.push(CopyEffect::Owner(store)); }
         Forward::identity(stage, read, self.before[pass.head].as_ref()?, producer.write,
             self.before[producer.write].as_ref()?, pass.counter, self.before[pass.write].as_ref()?, child, reads)
     }

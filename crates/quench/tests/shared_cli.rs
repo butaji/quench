@@ -230,6 +230,18 @@ fn copy_capacity_survives_disjoint_indexed_writes() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn copy_source_survives_sibling_counter_initialization() {
+    check_scalar_images(
+        "copy-counter",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_counter.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_counter.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_counter.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn copied_buffer_survives_rebinding_at_the_dynamic_limit() {
     check_scalar_images(
         "copy-growth",
