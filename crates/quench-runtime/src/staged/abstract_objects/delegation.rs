@@ -36,6 +36,45 @@ impl AbstractFrame {
             self.mark_copies(stage, source, LINK);
             return Some((Effect::Callee(callee), Slot::UNSET));
         }
+        self.link_parent(stage, source, receiver, parent, Some(meta))
+    }
+
+    /// Only a fresh literal can take a prototype without an extensibility
+    /// check. The direct native must return that same object.
+    pub(in crate::staged) fn literal_prototype(
+        &mut self, stage: &mut Abstract, (caller, function): (u32, &crate::bytecode::Function),
+        site: &Invocation, callee: Slot, args: &[Slot],
+    ) -> Option<(Effect, Slot)> {
+        let [target, parent] = args else { return None };
+        let super::super::Arguments::Window { first, count: 2 } = site.arguments else { return None };
+        if !stage.closed() || !stage.prototype_setter(callee)
+            || !function.instruction_at(self.at.1 as usize).returns_from_frame() { return None }
+        let receiver = stage.plain_table(*target)?;
+        let Position::Allocation(owner, at) = stage.sites[receiver as usize].0 else { return None };
+        if owner != caller || at >= self.at.1 || stage.typed_table(receiver) { return None }
+        stage.literal_keys(receiver)?;
+        // The receiver must still be the newly allocated value. Loading
+        // the parent may neither expose it nor enter through another edge.
+        use crate::bytecode::Op;
+        let make = function.instruction_at(at as usize);
+        if make.defined_register()? != first || !matches!(make.op(), Op::MakeObjectLiteral | Op::MakeObject2) {
+            return None
+        }
+        let end = self.at.1 as usize;
+        for pc in at as usize + 1..=end {
+            if !crate::bytecode::entered_only_by_fallthrough(function, pc) { return None }
+            if pc == end { break }
+            let ins = function.instruction_at(pc);
+            if !matches!(ins.op(), Op::Move | Op::LoadCapture | Op::LoadEnvLocal | Op::LoadConst)
+                || ins.returns_from_frame() || ins.written_registers().any(|r| r == first) { return None }
+        }
+        let prototype = stage.plain_table(*parent)?;
+        stage.plain_indexed_literal(prototype)?;
+        self.link_parent(stage, first, receiver, *parent, None)
+    }
+
+    fn link_parent(&mut self, stage: &mut Abstract, source: Register, receiver: Site,
+        parent: Slot, descriptor: Option<Site>) -> Option<(Effect, Slot)> {
         let prototypes = stage.plain_tables(parent)?;
         // Re-linking a receiver would need versioned facts, unless the parent is the same one.
         if stage.objects.links.get(&receiver).is_some_and(|&old| old != parent) {
@@ -45,7 +84,10 @@ impl AbstractFrame {
         if stage.reaches(prototypes, receiver)? {
             return None;
         }
-        stage.install(receiver, meta, parent);
+        match descriptor {
+            Some(meta) => stage.install(receiver, meta, parent),
+            None => stage.inherit_link(receiver, parent),
+        }
         self.mark_copies(stage, source, LINK);
         Some((Effect::Alias(source), self.slot(source)))
     }
@@ -67,6 +109,12 @@ impl AbstractFrame {
 }
 
 impl Abstract {
+    pub(in crate::staged) fn prototype_setter(&self, callee: Slot) -> bool {
+        callee.ty == Type::language(ValueType::Function)
+            && matches!(self.sites(callee.value), &[id] if matches!(self.sites[id as usize].0,
+                Position::Native(Native::ObjectSetPrototypeOf)))
+    }
+
     /// Typed lookup stops at the end of the explicit descriptor chain.
     /// Only program tables have this rule. Host and realm objects retain
     /// their own declarations even when represented by an empty record.
@@ -317,6 +365,10 @@ impl Abstract {
         }
         if parent.ty == Type::NEVER {
             return Slot::UNSET;
+        }
+        if !self.typed_table(site) {
+            // A present JS property shadows its prototype even when undefined.
+            return self.site_load(site, atom, seen, stored);
         }
         self.inherited_field(own, parent, atom, stored, seen)
     }

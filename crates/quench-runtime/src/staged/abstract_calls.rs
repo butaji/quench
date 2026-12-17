@@ -127,6 +127,7 @@ fn direct_result(
     let (program, _) = set.function(source);
     frame
         .host_call(stage, set, source, call.callee, site, &passed.listed)
+        .or_else(|| frame.literal_prototype(stage, (call.caller, set.record(source)), site, call.callee, &passed.listed))
         .or_else(|| stage.math_result(frame, call.callee, site, &passed.listed, program))
         .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
 }

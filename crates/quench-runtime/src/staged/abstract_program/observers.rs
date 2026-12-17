@@ -200,7 +200,8 @@ impl PrivateResult {
         if !tails::transparent(program, body) || body.exits.abrupt.is_some() {
             return None;
         }
-        Self::literal(stage, program, context, body, quiet)
+        let (_, site) = Self::literal_exit(stage, program, context, body, quiet, 0)?;
+        Some(Self::Literal(site))
     }
 
     fn allocates(stage: &Abstract, body: &Solved, site: Site, pc: usize, ins: WideInstruction) -> Option<bool> {
@@ -209,14 +210,17 @@ impl PrivateResult {
         Some(false)
     }
 
-    fn literal(
-        stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, body: &Solved, quiet: &quiet::Quiet<'_>,
-    ) -> Option<Self> {
+    /// Scanning from entry proves the whole producer quiet. A suffix
+    /// starting at the allocation only proves the returned identity.
+    pub(super) fn literal_exit(
+        stage: &Abstract, program: &ResidualProgram, context: DecodeContext<'_>, body: &Solved,
+        quiet: &quiet::Quiet<'_>, start: usize,
+    ) -> Option<(usize, Site)> {
         let site = views::single(stage, body.returned)?;
-        stage.private_literal(site)?;
+        stage.private_fields(site)?;
         let function = program.function(body.source as usize);
         let mut fresh = BitSet::new(usize::from(function.registers));
-        for (pc, before) in body.before.iter().enumerate() {
+        for (pc, before) in body.before.iter().enumerate().skip(start) {
             let Some(row) = before else { continue };
             let ins = function.instruction_at(pc);
             if quiet.admits(pc, ins, row) {
@@ -225,7 +229,7 @@ impl PrivateResult {
             }
             if ins.op() == Op::Return || ins.returns_from_frame() {
                 let result = quiet_return(stage, context, ins, row)?;
-                return fresh.contains(result.index()).then_some(Self::Literal(site));
+                return fresh.contains(result.index()).then_some((pc, site));
             }
             let dest = ins.defined_register()?.index();
             let own = if matches!(ins.op(), Op::MakeObjectLiteral | Op::MakeObject2) && row.effect.is_none() {
@@ -254,8 +258,9 @@ fn quiet_return(
     }
     let Effect::Alias(source) = row.effect? else { return None };
     let callee = closed::register_call(crate::staged::Invocation::of(ins, context)?)?;
-    matches!(stage.host_value(row.slots[callee.index()]),
-        Some(HostObject::Operation(_, HostRow::SetDescriptor { .. }))).then_some(source)
+    let target = row.slots[callee.index()];
+    (stage.prototype_setter(target) || matches!(stage.host_value(target),
+        Some(HostObject::Operation(_, HostRow::SetDescriptor { .. })))).then_some(source)
 }
 
 /// Track fresh copies by definition, since a parameter may hold an older

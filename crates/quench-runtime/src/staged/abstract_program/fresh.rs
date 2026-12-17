@@ -126,7 +126,8 @@ impl Fresh {
 
     /// The allocation must supply the sole reachable return, whether
     /// fused or explicit. Effects before the allocation still execute.
-    fn returned_literal(stage: &Abstract, program: &ResidualProgram, body: &Solved) -> Option<Self> {
+    fn returned_literal(stage: &Abstract, program: &ResidualProgram, body: &Solved,
+        context: super::DecodeContext<'_>, quiet: &quiet::Quiet<'_>) -> Option<Self> {
         if !super::tails::transparent(program, body) { return None }
         let site = views::single(stage, body.returned)?;
         let at = body.allocation_pc(stage, site)? as usize;
@@ -136,6 +137,13 @@ impl Fresh {
         let row = body.before[at].as_ref()?;
         let exit = if make.returns_from_frame() {
             at
+        } else if stage.objects.links.contains_key(&site) {
+            // A resolved descriptor install returns its target. Follow
+            // actual copies from this allocation, never just the site.
+            if body.exits.abrupt.is_some() || row.effect.is_some() { return None }
+            let (end, _) = observers::PrivateResult::literal_exit(stage, program, context, body, quiet, at)?;
+            if (at+1..=end).any(|pc| body.leaders.contains(pc)) { return None }
+            end
         } else {
             let next = at + 1;
             let after = body.before.get(next)?.as_ref()?;
@@ -156,9 +164,9 @@ impl Fresh {
     fn prove(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<Self> {
         if !stage.closed() || stage.escaped() || set.programs().count() != 1 { return None }
         let (program, _) = set.function(body.source);
-        if let Some(literal) = Self::returned_literal(stage, program, body) { return Some(literal) }
         let context = set.context(body.source);
         let quiet = quiet::Quiet::new(stage, program, context, &[]);
+        if let Some(literal) = Self::returned_literal(stage, program, body, context, &quiet) { return Some(literal) }
         let result = observers::PrivateResult::prove(stage, program, context, body, &quiet)?;
         match result {
             observers::PrivateResult::Constructed(init) => Some(Self::Constructed(init)),

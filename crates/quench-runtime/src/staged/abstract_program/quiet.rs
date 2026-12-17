@@ -46,21 +46,21 @@ impl<'a> Quiet<'a> {
             (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
-                ins.jump_target() as usize > pc && self.numeric(ins, row).is_some(),
-            (Op::Binary, None) => self.numeric(ins, row).is_some(),
+                ins.jump_target() as usize > pc && Self::numeric(self.context, ins, row).is_some(),
+            (Op::Binary, None) => Self::numeric(self.context, ins, row).is_some(),
             _ => inherit(ins, row, |id| self.builds(id).then_some(())).is_some(),
         }
     }
 
-    fn numeric(&self, ins: WideInstruction, row: &Snapshot) -> Option<()> {
+    pub(super) fn numeric(context: DecodeContext<'_>, ins: WideInstruction, row: &Snapshot) -> Option<()> {
         type Row = Operation<(), ()>;
-        let operands = match Row::decode(ins, self.context)? {
+        let operands = match Row::decode(ins, context)? {
             Row::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. } => [left, right],
             Row::Number(NumberOperation::Arithmetic(op)) if op.operation.is_additive() => [op.left, op.right],
             Row::Number(NumberOperation::RelationValue(op)) => [op.left, op.right],
             _ => return None,
         };
-        row.integer_inputs(operands, self.context)?;
+        row.integer_inputs(operands, context)?;
         Some(())
     }
 }

@@ -110,7 +110,12 @@ impl Abstract {
     pub(in crate::staged) fn private_fields(&self, site: Site) -> Option<&[Atom]> {
         let keys = self.literal_keys(site)?;
         if !self.typed_table(site) {
-            self.plain_indexed_literal(site)?;
+            if self.objects.links.contains_key(&site) {
+                if !keys.iter().all(|&key| self.objects.definite(site, key)) { return None }
+                self.plain_named_literal(site)?;
+            } else {
+                self.plain_indexed_literal(site)?;
+            }
             if !keys.iter().all(|&key| self.data_field(site, key)) {
                 return None;
             }
@@ -155,9 +160,13 @@ impl Abstract {
     /// An indexed assignment can invoke inherited behavior even when its
     /// receiver is private. Check the default prototype as well as redirects.
     pub(in crate::staged) fn plain_indexed_literal(&self, site: Site) -> Option<()> {
+        if self.objects.links.contains_key(&site) { return None }
+        self.plain_named_literal(site)
+    }
+
+    fn plain_named_literal(&self, site: Site) -> Option<()> {
         self.private_indexed_record(site)?;
-        if self.objects.links.contains_key(&site)
-            || self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
+        if self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
             || self.objects.cells.contains_key(&(site, self.objects.proto_atom)) { return None }
         if !self.typed_table(site)
             && let Some(&parent) = self.site_index.get(&Position::Intrinsic(Holder::ObjectPrototype))

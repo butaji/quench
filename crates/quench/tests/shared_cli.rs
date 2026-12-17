@@ -732,6 +732,13 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
     );
     check_scalar_images(
+        "call-seed-linked",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_linked.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_linked.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_linked.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "22\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1676,6 +1683,45 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_seed_checked.js")
                 .replace("return null", "return second")
                 .replace("ops.add(v,second);", "ops.add(v,second); a[1]=second;"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "linked-early-read.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_linked.js")
+                .replace("const ops=", "try{owner(10)}catch(e){first.x=second.x} const ops="),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "linked-shadow.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_linked.js")
+                .replace("function owner(a){",
+                    "function owner(a){const Object={setPrototypeOf(o,p){first.x=second.x;return o}};"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "linked-delete.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_linked.js")
+                .replace("add:add,at:at", "add:add,at:at,last_idx:1")
+                .replace("ops.add(v,second);", "delete v.last_idx; ops.add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "linked-delete.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_linked.lua")
+                .replace("add=add,at=at", "add=add,at=at,last_idx=1")
+                .replace("ops.add(v,second);", "v.last_idx=nil; ops.add(v,second);"),
+            ["22", "24"],
+            false,
+        ),
+        (
+            "linked-newindex.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_linked.lua")
+                .replace("{__index=ops}", "{__index=ops,__newindex=function() first.x=second.x end}")
+                .replace("ops.add(v,second);", "ops.add(v,second); v.new=1;"),
             ["22", "24"],
             false,
         ),
