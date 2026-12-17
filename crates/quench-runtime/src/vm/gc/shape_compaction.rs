@@ -100,12 +100,10 @@ pub(super) fn append_compacted_shape(
     transition: ShapeTransition,
     storage_len: usize,
 ) -> ShapeId {
-    let cache_key = transition.cache_key();
-    if let Some(key) = cache_key
-        && let Some(shape) = transitions.get(shapes, parent, key)
-    {
-        return shape;
-    }
+    let vacant = match transitions.entry(shapes, parent, transition) {
+        Ok(shape) => return shape,
+        Err(vacant) => vacant,
+    };
     let dictionary_trigger = match transition {
         ShapeTransition::Dictionary { trigger } => Some(trigger),
         _ => shapes[parent.index()].dictionary_trigger(),
@@ -121,8 +119,8 @@ pub(super) fn append_compacted_shape(
             parent_facts,
         ),
     );
-    if let Some(key) = cache_key {
-        transitions.insert(shapes, parent, key, shape);
+    if let Some(vacant) = vacant {
+        transitions.insert(shapes, vacant, shape);
     }
     shape
 }
