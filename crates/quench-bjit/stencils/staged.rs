@@ -152,6 +152,8 @@ pub(crate) mod element_rows;
 pub(crate) mod stencil_rows;
 #[path = "../../quench-runtime/src/staged/heap.rs"]
 mod heap;
+#[cfg(stencil_family = "array")]
+pub(crate) use heap::{heap_step_of, arrays::{array_append_step, direct_array_step, typed_length_step}};
 #[path = "../../quench-runtime/src/staged/bump.rs"]
 pub(crate) mod bump;
 pub(crate) use element_frame::ElementFrame;

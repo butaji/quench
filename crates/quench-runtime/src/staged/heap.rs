@@ -6,7 +6,7 @@ use crate::staged::op_kind::KindGroup;
 use op_kind::{split_admitted, admitted, kind_types::*};
 
 #[path = "heap/arrays.rs"]
-mod arrays;
+pub(super) mod arrays;
 #[path = "heap/sites.rs"]
 mod sites;
 
@@ -16,7 +16,7 @@ use sites::site_step_of;
 /// The heap operations: literal allocation, the host helpers and element access. A frame with
 /// no heap for the operation leaves it `Unresolved` for its host path.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

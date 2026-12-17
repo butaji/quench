@@ -313,6 +313,10 @@ impl Node {
                 let module = match HeapRoot::of(kind) {
                     HeapRoot::Heap => "heap_rows",
                     HeapRoot::Element => "element_rows",
+                    HeapRoot::Array => {
+                        write!(out, ", array_rows::run::<{kind}, {dst}, {a}>(s)").unwrap();
+                        return;
+                    }
                     HeapRoot::Staged => {
                         write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))").unwrap();
                         return;
