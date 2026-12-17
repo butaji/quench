@@ -9,6 +9,7 @@
 //! at print time.
 
 pub mod compile;
+pub mod row;
 pub mod exec;
 #[cfg(feature = "native")]
 pub mod native;

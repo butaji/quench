@@ -41,6 +41,9 @@ const SMALL_INT_MIN: i64 = -(1 << (PAYLOAD_BITS - 1));
 pub const SMALL_INT_MAX: i64 = (1 << (PAYLOAD_BITS - 1)) - 1;
 
 const TAG_INT: u64 = 0;
+/// The prefix and tag bits of an integer word: all of a `TAG_INT` word's bits above its payload.
+const TAG_FIELD_MASK: u64 = TAG_PREFIX | (TAG_MASK << TAG_SHIFT);
+const INT_TAG_FIELD: u64 = TAG_PREFIX | (TAG_INT << TAG_SHIFT);
 const TAG_I32: u64 = 1;
 const TAG_BOOL: u64 = 2;
 const TAG_NIL: u64 = 3;
@@ -182,6 +185,21 @@ impl Boxed {
     #[must_use]
     pub const fn big(index: u32) -> Self {
         Self(object(KIND_BIG, index))
+    }
+
+    /// The integer a `TAG_INT` word holds, read from its tag bits; `None` for any other word.
+    #[inline]
+    #[must_use]
+    pub fn int_value(self) -> Option<i64> {
+        let is_int = self.0 & TAG_FIELD_MASK == INT_TAG_FIELD;
+        is_int.then(|| sign_extend(self.0 & PAYLOAD_MASK))
+    }
+
+    /// The double a word holds, read from its prefix bits; `None` for a tagged word.
+    #[inline]
+    #[must_use]
+    pub fn double_value(self) -> Option<f64> {
+        (self.0 & TAG_PREFIX != TAG_PREFIX).then(|| f64::from_bits(self.0))
     }
 
     /// The decoded kind of this word.

@@ -40,6 +40,25 @@ pub type Step = Result<Boxed, Flow>;
 /// A printed expression: runs on the frame starting at `base` in the state's stack.
 pub type Node = Box<dyn Fn(&Program, &mut State, usize) -> Step>;
 
+/// A printed argument. A frame slot or a constant is read in place, with no node call; any other
+/// expression runs as its node.
+pub enum Operand {
+    Slot(usize),
+    Const(Boxed),
+    Node(Node),
+}
+
+impl Operand {
+    #[inline]
+    pub fn get(&self, prog: &Program, st: &mut State, base: usize) -> Step {
+        match self {
+            Self::Slot(i) => Ok(st.stack[base + *i]),
+            Self::Const(v) => Ok(*v),
+            Self::Node(n) => n(prog, st, base),
+        }
+    }
+}
+
 /// A printed function: `params` arguments, then `captures` captured values, then its locals.
 pub struct Func {
     pub params: usize,
@@ -102,10 +121,10 @@ impl State {
 /// Pushes the values of `args` (evaluated in the frame at `base`) onto the stack, one by one, so
 /// each is a root while the next is computed. Returns where they start; on a flow the pushes are
 /// undone.
-pub fn push_args(prog: &Program, st: &mut State, base: usize, args: &[Node]) -> Result<usize, Flow> {
+pub fn push_args(prog: &Program, st: &mut State, base: usize, args: &[Operand]) -> Result<usize, Flow> {
     let start = st.stack.len();
     for a in args {
-        match a(prog, st, base) {
+        match a.get(prog, st, base) {
             Ok(v) => st.stack.push(v),
             Err(flow) => {
                 st.stack.truncate(start);

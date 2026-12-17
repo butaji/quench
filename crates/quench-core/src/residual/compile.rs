@@ -8,8 +8,9 @@
 use rustc_hash::FxHashMap;
 
 use crate::heap::Heap;
-use crate::kernel::{self, WordFn};
-use crate::residual::exec::{Args, Callee, Flow, Func, Node, Program, State, Step, invoke, push_args};
+use crate::kernel;
+use crate::residual::exec::{Args, Callee, Flow, Func, Node, Operand, Program, State, Step, invoke, push_args};
+use crate::residual::row::row_node;
 use crate::repr::word::Boxed;
 use crate::term::{Node as TermNode, Store, Sym, T};
 
@@ -79,9 +80,31 @@ fn slot(i: usize) -> Node {
 impl Printer<'_> {
     /// The node of quoted `t`: its word is made once, and kept as a root of the program.
     fn quoted(&mut self, t: T) -> Node {
+        let v = self.constant(t);
+        Box::new(move |_, _, _| Ok(v))
+    }
+
+    /// The word of quoted `t`, made once and kept as a root of the program.
+    fn constant(&mut self, t: T) -> Boxed {
         let v = self.heap.from_term(self.store, t);
         self.constants.push(v);
-        Box::new(move |_, _, _| Ok(v))
+        v
+    }
+
+    /// The operand of an argument: a slot or a quoted constant is read in place.
+    fn operand(&mut self, sc: &mut Scope, e: T) -> Result<Operand, String> {
+        let store = self.store;
+        match store.node(e) {
+            TermNode::Sym(s) => match sc.slot(*s) {
+                Some(i) => Ok(Operand::Slot(i)),
+                None => self.expr(sc, e, false).map(Operand::Node),
+            },
+            TermNode::List(items) => match &items[..] {
+                [head, x] if self.name(*head) == Some("quote") => Ok(Operand::Const(self.constant(*x))),
+                _ => self.expr(sc, e, false).map(Operand::Node),
+            },
+            _ => Ok(Operand::Const(self.constant(e))),
+        }
     }
 
 
@@ -136,7 +159,7 @@ impl Printer<'_> {
     }
 
     /// A leaf call printed inline: the arguments go to fresh slots of this frame.
-    fn inline(&mut self, sc: &mut Scope, params: T, body: T, args: Vec<Node>, tail: bool) -> Printed {
+    fn inline(&mut self, sc: &mut Scope, params: T, body: T, args: Vec<Operand>, tail: bool) -> Printed {
         let params = self.store.items(params).ok_or("fn params")?.to_vec();
         if params.len() != args.len() {
             return Err("leaf arity".into());
@@ -145,10 +168,10 @@ impl Printer<'_> {
         let slots: Vec<usize> = params.iter().map(|&p| self.store.as_sym(p).map(|s| sc.bind(s))).collect::<Option<_>>().ok_or("fn param")?;
         let body = self.expr(sc, body, tail)?;
         sc.vars.truncate(depth);
-        let steps: Vec<(usize, Node)> = slots.into_iter().zip(args).collect();
+        let steps: Vec<(usize, Operand)> = slots.into_iter().zip(args).collect();
         Ok(Box::new(move |prog, st, base| {
-            for (i, node) in &steps {
-                let v = node(prog, st, base)?;
+            for (i, arg) in &steps {
+                let v = arg.get(prog, st, base)?;
                 st.stack[base + i] = v;
             }
             body(prog, st, base)
@@ -204,18 +227,18 @@ impl Printer<'_> {
         let last = pairs.last().and_then(|&p| self.store.items(p)).and_then(|p| p.first().copied());
         let returned = if last == Some(body) { pairs.pop().and_then(|p| self.store.items(p)?.get(1).copied()) } else { None };
         let depth = sc.vars.len();
-        let mut steps = Vec::with_capacity(pairs.len());
+        let mut steps: Vec<(usize, Operand)> = Vec::with_capacity(pairs.len());
         for pair in pairs {
             let Some(&[name, init]) = self.store.items(pair) else { return Err("let binding".into()) };
-            let node = self.expr(sc, init, false)?;
+            let operand = self.operand(sc, init)?;
             let s = self.store.as_sym(name).ok_or("let name")?;
-            steps.push((sc.bind(s), node));
+            steps.push((sc.bind(s), operand));
         }
         let body = self.expr(sc, returned.unwrap_or(body), tail)?;
         sc.vars.truncate(depth);
         Ok(Box::new(move |prog, st, base| {
-            for (i, node) in &steps {
-                let v = node(prog, st, base)?;
+            for (i, init) in &steps {
+                let v = init.get(prog, st, base)?;
                 st.stack[base + i] = v;
             }
             body(prog, st, base)
@@ -223,14 +246,14 @@ impl Printer<'_> {
     }
 
     fn if_form(&mut self, sc: &mut Scope, c: T, then: T, els: Option<T>, tail: bool) -> Printed {
-        let c = self.expr(sc, c, false)?;
+        let c = self.operand(sc, c)?;
         let then = self.expr(sc, then, tail)?;
         let els = match els {
             Some(e) => self.expr(sc, e, tail)?,
             None => self.quoted(self.store.nil),
         };
         Ok(Box::new(move |prog, st, base| {
-            let v = c(prog, st, base)?;
+            let v = c.get(prog, st, base)?;
             if st.truthy(v) { then(prog, st, base) } else { els(prog, st, base) }
         }))
     }
@@ -320,8 +343,8 @@ impl Printer<'_> {
 
     /// `(head args...)`: a call of a residual function, a kernel row, or a computed value.
     fn app(&mut self, sc: &mut Scope, items: &[T], tail: bool) -> Printed {
-        let (head, args) = (items[0], &items[1..]);
-        let args = args.iter().map(|&a| self.expr(sc, a, false)).collect::<Result<Vec<_>, _>>()?;
+        let head = items[0];
+        let args = items[1..].iter().map(|&a| self.operand(sc, a)).collect::<Result<Vec<_>, _>>()?;
         let named = self.store.as_sym(head).filter(|&s| sc.slot(s).is_none());
         if let Some(s) = named {
             if let Some(&(params, body)) = self.leaves.get(&s).filter(|_| self.inlining.len() < INLINE_DEPTH && !self.inlining.contains(&s)) {
@@ -339,13 +362,13 @@ impl Printer<'_> {
         Ok(call(Target::Computed(callee), args, tail))
     }
 
-    fn row(&mut self, sc: &Scope, s: Sym, items: &[T], args: Vec<Node>) -> Printed {
+    fn row(&mut self, sc: &Scope, s: Sym, items: &[T], args: Vec<Operand>) -> Printed {
         let name = self.store.name(s);
         let word = kernel::lookup(self.store, s).and_then(|p| p.word).ok_or_else(|| format!("no word row for {name}"))?;
         // An argument's value is held while the later arguments are computed: it needs a root
         // on the stack only when a later argument may call a residual function.
         let rooted = items[2..].iter().any(|&a| self.may_call(sc, a));
-        Ok(row_node(word, args, rooted))
+        Ok(row_node(name, word, args, rooted))
     }
 
     /// Whether printing `t` may make a residual call, which may collect the heap. A row, a quote,
@@ -363,50 +386,6 @@ impl Printer<'_> {
     }
 }
 
-/// A kernel row call. When a later argument may call (`rooted`), each earlier value is pushed on
-/// the stack, so it is a root while the rest are computed. Otherwise the values stay in Rust:
-/// one, two and three arguments are read straight into an array.
-fn row_node(word: WordFn, args: Vec<Node>, rooted: bool) -> Node {
-    if rooted {
-        return Box::new(move |prog, st, base| {
-            let start = push_args(prog, st, base, &args)?;
-            let result = call_row(word, st, start);
-            st.stack.truncate(start);
-            result
-        });
-    }
-    let mut it = args.into_iter();
-    match (it.next(), it.next(), it.next(), it.next()) {
-        (Some(a), None, ..) => Box::new(move |prog, st, base| {
-            let x = a(prog, st, base)?;
-            word(&mut st.heap, &[x]).map_err(Flow::Fault)
-        }),
-        (Some(a), Some(b), None, _) => Box::new(move |prog, st, base| {
-            let (x, y) = (a(prog, st, base)?, b(prog, st, base)?);
-            word(&mut st.heap, &[x, y]).map_err(Flow::Fault)
-        }),
-        (Some(a), Some(b), Some(c), None) => Box::new(move |prog, st, base| {
-            let (x, y, z) = (a(prog, st, base)?, b(prog, st, base)?, c(prog, st, base)?);
-            word(&mut st.heap, &[x, y, z]).map_err(Flow::Fault)
-        }),
-        (first, second, third, fourth) => {
-            let args: Vec<Node> = [first, second, third, fourth].into_iter().flatten().chain(it).collect();
-            Box::new(move |prog, st, base| {
-                let mut values = Args::new();
-                for a in &args {
-                    values.push(a(prog, st, base)?);
-                }
-                word(&mut st.heap, &values).map_err(Flow::Fault)
-            })
-        }
-    }
-}
-
-fn call_row(word: WordFn, st: &mut State, start: usize) -> Step {
-    let State { heap, stack, .. } = st;
-    word(heap, &stack[start..]).map_err(Flow::Fault)
-}
-
 /// What a call calls: a residual function, or the value an expression evaluates to.
 enum Target {
     Func(u32),
@@ -415,7 +394,7 @@ enum Target {
 
 /// A call: the callee (a computed one is pushed, so it is a root while the arguments are
 /// computed) and the arguments, then the call itself. The stack is back at its height on entry.
-fn call(target: Target, args: Vec<Node>, tail: bool) -> Node {
+fn call(target: Target, args: Vec<Operand>, tail: bool) -> Node {
     Box::new(move |prog, st, base| {
         let mark = st.stack.len();
         let result = call_once(&target, &args, tail, prog, st, base);
@@ -424,7 +403,7 @@ fn call(target: Target, args: Vec<Node>, tail: bool) -> Node {
     })
 }
 
-fn call_once(target: &Target, args: &[Node], tail: bool, prog: &Program, st: &mut State, base: usize) -> Step {
+fn call_once(target: &Target, args: &[Operand], tail: bool, prog: &Program, st: &mut State, base: usize) -> Step {
     let callee = match target {
         Target::Computed(node) => {
             let v = node(prog, st, base)?;
