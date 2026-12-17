@@ -89,6 +89,9 @@ impl Abstract {
 
     #[cold]
     pub(super) fn store_property(&mut self, base: Slot, atom: Atom, value: Slot, initial: bool) {
+        if self.aliases_elements(atom) {
+            self.store_cell(base, ELEMENTS, value, initial, None);
+        }
         self.store_cell(base, atom, value, initial, None);
     }
 

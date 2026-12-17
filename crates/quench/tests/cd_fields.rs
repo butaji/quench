@@ -2810,7 +2810,10 @@ fn record_argument_store_retires_only_without_a_reader() {
 
     let js = include_str!("../../../quench-bench/primitives/cd/call_copy_record.js");
     let lua = include_str!("../../../quench-bench/primitives/cd/call_copy_record.lua");
-    for (read, unused) in [("v.last", true), ("e.x", true), ("v.storage[v.last-1].x", false)] {
+    for (read, unused) in [
+        ("v.last", true), ("e.x", true),
+        ("v.storage[v.last-1].x", true), ("v.storage[v.last-2].x", false),
+    ] {
         let mut stage = Abstract::default();
         stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
         for (program, mut stage) in [
@@ -2821,6 +2824,13 @@ fn record_argument_store_retires_only_without_a_reader() {
             let set = ProgramSet::new(vec![&program]).unwrap();
             let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
             let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            if read.starts_with("v.storage") {
+                let caller = solved[0].as_ref().unwrap();
+                let (load, _) = program.function(0).instructions().enumerate()
+                    .filter(|(_, ins)| ins.op() == Op::GetIndex).last().unwrap();
+                let result = caller.before[load].as_ref().unwrap().effect;
+                assert_eq!(matches!(result, Some(Effect::Alias(_))), unused, "{read} {result:?}");
+            }
             let body = solved[2].as_ref().unwrap();
             let (pc, _) = program.function(body.source as usize).instructions().enumerate()
                 .filter(|(_, ins)| ins.op() == Op::SetIndex).last().unwrap();

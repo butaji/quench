@@ -118,7 +118,7 @@ impl Abstract {
         let Some(site) = super::views::single(self, base) else {
             return false;
         };
-        if !self.precedes_write(Location::Field(site, atom), pc) {
+        if self.aliases_elements(atom) || !self.precedes_write(Location::Field(site, atom), pc) {
             return false;
         }
         self.watch_field(site, atom);

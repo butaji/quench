@@ -341,21 +341,27 @@ impl Node {
                     ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
                 )
             }
-            Self::Heap((kind, entry, dst, a, b)) => match HeapRoot::of(kind) {
-                HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
-                HeapRoot::Read if kind == library::INDEX_ROW =>
-                    write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),
-                HeapRoot::Read =>
-                    write!(out, ", element_rows::typed_index_row::<{kind}, {entry}, {dst}, {b}>(s)"),
-                HeapRoot::Store if kind == library::STORE_ROW =>
-                    write!(out, ", element_store_rows::store_row::<{entry}, {a}, {b}>(s)"),
-                HeapRoot::Store =>
-                    write!(out, ", element_store_rows::typed_store_row::<{kind}, {entry}, {a}, {b}>(s)"),
-                HeapRoot::Array => write!(out, ", array_rows::run::<{kind}, {dst}, {a}>(s)"),
-                HeapRoot::Staged => write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))"),
-            },
+            Self::Heap(code) => emit_heap(out, code),
         }
         .unwrap();
+    }
+}
+
+fn emit_heap(out: &mut impl Write, (kind, entry, dst, a, b): library::HeapCode) -> std::fmt::Result {
+    match HeapRoot::of(kind) {
+        HeapRoot::Heap => write!(out, ", heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"),
+        HeapRoot::Ic => write!(out, ", ic_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
+        HeapRoot::Known => write!(out, ", known_rows::run::<{kind}, {entry}, {dst}, {a}>(s)"),
+        HeapRoot::Read if kind == library::INDEX_ROW =>
+            write!(out, ", element_rows::index_row::<{entry}, {dst}, {b}>(s)"),
+        HeapRoot::Read =>
+            write!(out, ", element_rows::typed_index_row::<{kind}, {entry}, {dst}, {b}>(s)"),
+        HeapRoot::Store if kind == library::STORE_ROW =>
+            write!(out, ", element_store_rows::store_row::<{entry}, {a}, {b}>(s)"),
+        HeapRoot::Store =>
+            write!(out, ", element_store_rows::typed_store_row::<{kind}, {entry}, {a}, {b}>(s)"),
+        HeapRoot::Array => write!(out, ", array_rows::run::<{kind}, {dst}, {a}>(s)"),
+        HeapRoot::Staged => write!(out, ", words::hop(staged_rows::run::<{kind}, {dst}, {a}, {b}>(s))"),
     }
 }
 

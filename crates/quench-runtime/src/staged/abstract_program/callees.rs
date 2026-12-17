@@ -110,7 +110,7 @@ impl Argument {
         // Keep capacity calls and bounded integer tuples distinct by edge.
         // Joining unrelated fields can widen a bounded product to a double.
         // The per-source version limit also bounds recursive contexts.
-        if stage.typed_keys() && matches!(origin, Some(super::Stored::ArgumentField(_))) {
+        if matches!(origin, Some(super::Stored::ArgumentField(_))) {
             let caller = stage.readers.summary().unwrap_or(at.0);
             return Some(Self::Private { caller, pc: at.1 });
         }

@@ -11,6 +11,21 @@ pub(in crate::staged::abstract_program) struct Summary {
     pub(super) writes: Option<super::elements::Writes>,
 }
 
+/// Locate the last operation before a normal return. A literal return
+/// value can be prepared after the write, but no edge may bypass it.
+pub(super) fn return_tail(set: &ProgramSet<'_>, body: &Solved) -> Option<(usize, usize)> {
+    use super::Op;
+    let f = set.record(body.source);
+    let end = body.before.iter().rposition(Option::is_some)?;
+    if f.instruction_at(end).op() != Op::Return || body.leaders.contains(end) { return None }
+    let mut pc = end.checked_sub(1)?;
+    if f.instruction_at(pc).op() == Op::LoadConst {
+        if body.leaders.contains(pc) || body.before[pc].as_ref()?.effect.is_some() { return None }
+        pc = pc.checked_sub(1)?;
+    }
+    Some((pc, end))
+}
+
 /// A final private write dominates every normal return. Preserve its
 /// integer range independently of earlier values joined into the heap.
 fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<super::ArgumentField> {
@@ -22,9 +37,7 @@ fn final_field(stage: &Abstract, set: &ProgramSet<'_>, body: &Solved) -> Option<
     })?;
     let f = set.record(body.source);
     if !f.handlers.is_empty() || f.kind.is_async() || f.kind.is_generator() || !body.edge_checks.is_empty() { return None }
-    let end = body.before.iter().rposition(Option::is_some)?;
-    let pc = end.checked_sub(1)?;
-    if f.instruction_at(end).op() != Op::Return || body.leaders.contains(end) { return None }
+    let (pc, end) = return_tail(set, body)?;
     let ins = f.instruction_at(pc);
     if !matches!(ins.op(), Op::SetField | Op::SetFieldStrict) || ins.register_b().index() != 0 { return None }
     for prior in f.instructions().take(end) {
