@@ -3,6 +3,11 @@
 use super::*;
 use crate::staged::abstract_flow::Extra;
 use crate::staged::abstract_frame::WindowValue;
+use crate::heap::Native;
+use crate::staged::abstract_program::text_literal;
+use crate::staged::{Callee, Invocation};
+use crate::vm::native_rows::Holder;
+use quench_regexp::{RegExpFlags, Regex};
 
 /// Only an empty replacement of a prefix can reuse an interned suffix.
 /// The matchers supply byte offsets on the shared ASCII domain.
@@ -17,11 +22,6 @@ fn deleted_prefix(
     }
     set.find_text(subject.get(end..)?).map(Extra::Text)
 }
-use crate::heap::Native;
-use crate::staged::abstract_program::text_literal;
-use crate::staged::{Callee, Invocation};
-use crate::vm::native_rows::Holder;
-use quench_regexp::{RegExpFlags, Regex};
 
 impl Abstract {
     pub(in crate::staged) fn literal_replace(

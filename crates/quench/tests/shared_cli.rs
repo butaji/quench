@@ -594,6 +594,16 @@ fn replacement_preserves_match_state_and_extra_results() {
                 false,
             ),
             (
+                "observed-key.js",
+                "const registry={cd:24}, r=RegExp;
+                 const key=process.argv[2]?'lastMatch':'rightContext';
+                 const name='./cd'.replace(/^../,'');
+                 console.log(r[key]===name?registry[name]:26);"
+                    .to_owned(),
+                ["24", "26"],
+                false,
+            ),
+            (
                 "match.js",
                 "const x='cd'.replace(/^c/,'');console.log(RegExp.lastMatch==='c'?24:26);"
                     .to_owned(),
@@ -642,6 +652,18 @@ fn replacement_preserves_match_state_and_extra_results() {
                 false,
             ),
         ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn normalized_key_reuses_the_property_name() {
+    check_scalar_images(
+        "prefix-key",
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/prefix_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
     );
 }
 
