@@ -339,7 +339,7 @@ impl Visits<'_> {
             } else {
                 let init = self.code[exit];
                 let set = self.code[exit + 1];
-                if init.op() != Op::MakeArray || init.register_a() != parent
+                if exit + 2 > pass.entry || init.op() != Op::MakeArray || init.register_a() != parent
                     || !self.stable(parent, exit + 2..pass.entry) { return None }
                 owner = Some(Store::child(stage, exit + 1, set, self.before[exit + 1].as_ref()?,
                     projection, self.before[pass.body].as_ref()?)?);
