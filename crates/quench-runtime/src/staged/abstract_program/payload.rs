@@ -57,6 +57,104 @@ pub(super) fn replace(stage: &mut Abstract, set: &ProgramSet<'_>, solution: &mut
     }
 }
 
+/// Once all reads have been resolved, a private publication may itself
+/// be dead. Use the same definition, sweep and identity proofs as a
+/// forwarded field. Keep all operand computations and their effects.
+pub(super) fn discard_unread(stage: &Abstract, program: &crate::ResidualProgram,
+    context: super::DecodeContext<'_>, solution: &mut super::Solution) {
+    for (owner, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = &solution.bodies[body.source as usize] else { continue };
+        for block in &source.blocks.ranges {
+            let pc = block.start;
+            let Some(ins) = source.code.get(pc) else { continue };
+            if matches!(ins.op(), crate::bytecode::Op::SetField | crate::bytecode::Op::Move) {
+                let _ = discard_publication(stage, (program, source), context, body, (owner, pc),
+                    &solution.readers, &solution.proofs);
+            }
+        }
+    }
+}
+
+fn discard_publication(stage: &Abstract, pair: (&crate::ResidualProgram, &super::Body<'_>),
+    context: super::DecodeContext<'_>, body: &mut Solved, at: (usize, usize),
+    readers: &super::Readers, proofs: &super::Proofs) -> Option<()> {
+    use crate::staged::abstract_objects::ELEMENTS;
+    let (program, source) = pair;
+    let pc = at.1;
+    let ins = source.code[pc];
+    use crate::bytecode::Op;
+    let row = body.before[pc].as_ref()?;
+    // A scalarized owner publishes into a register instead of a cell.
+    // Both destinations must have no surviving observer.
+    let (buffer, site) = match ins.op() {
+        Op::Move if row.effect.is_none() && !ins.returns_from_frame() => {
+                let src = ins.register_b();
+                (src, single(stage, row.slots[src.index()])?)
+            }
+        Op::SetField => {
+            let store = super::Store::child(stage, pc, ins, row)?;
+            let site = single(stage, store.value)?;
+            if site == store.site || readers.observers(store.site, store.dependency()).next().is_some() {
+                return None
+            }
+            (ins.register_a(), site)
+        }
+        _ => return None,
+    };
+    if readers.observers(site, ELEMENTS).next().is_some()
+        || !source.dead_at(program, body.source, pc + 1, buffer) { return None }
+    let (block, write) = source.published_sweep(context, &body.before, pc, buffer)?;
+    let (target, _) = super::Store::integer_write(stage, source.code[write], body.before[write].as_ref()?, None)?;
+    if target != site { return None }
+    let (make, input) = super::Forward::payload(stage, site, None, buffer, block, &body.before,
+        &source.code, context, Some(proofs))?;
+    let mut retired = Vec::new();
+    if ins.op() == Op::Move {
+        unread_transport(stage, pair, body, pc, site, &mut retired)?;
+    }
+    carry(stage, pair, body, at, site, make, input, write, None, &[])?;
+    for point in [write, pc].into_iter().chain(retired) {
+        body.before[point].as_mut().unwrap().effect = Some(Effect::Virtual);
+    }
+    Some(())
+}
+
+/// Follow one live reference through register moves. Each move must
+/// consume the previous reference. Only private integer stores can use
+/// the buffer, and their key and value computations stay in place.
+fn unread_transport(stage: &Abstract, (program, source): (&crate::ResidualProgram, &super::Body<'_>),
+    body: &Solved, pc: usize, site: Site, retired: &mut Vec<usize>) -> Option<()> {
+    use crate::bytecode::Op;
+    let mut live = source.code[pc].register_a();
+    for at in pc + 1..source.code.len() {
+        if source.dead_at(program, body.source, at, live) { return Some(()) }
+        let ins = source.code[at];
+        if ins.returns_from_frame() || !super::prepared::linear(program, source, body, at) { return None }
+        let row = body.before[at].as_ref()?;
+        match ins.op() {
+            Op::Move if ins.register_b() == live => {
+                if row.effect.is_some() || !source.dead_at(program, body.source, at + 1, live) {
+                    return None
+                }
+                live = ins.register_a();
+            }
+            Op::SetIndex if ins.register_b() == live => {
+                let (target, _) = super::Store::integer_write(stage, ins, row, None)?;
+                if target != site { return None }
+            }
+            _ => {
+                if !super::Store::preserves(live, stage, ins, row) { return None }
+                let (uses, _) = transfer(ins, program, &program.field_sites, &program.superinstructions);
+                if uses.contains(live.index()) { return None }
+                continue
+            }
+        }
+        retired.push(at);
+    }
+    None
+}
+
 /// A private literal can carry its numeric payload across a sweep.
 /// Only transports, discharged writes and the final lookup may
 /// consume the record. No remaining alias may observe its identity.

@@ -2471,3 +2471,45 @@ fn private_literal_range_stops_at_a_loop_carried_write() {
         }
     }
 }
+
+#[test]
+fn private_publication_requires_a_dead_destination_and_buffer() {
+    use quench_lua::{compiler, stdlib::LuaHost};
+    use quench_runtime::bytecode::Op;
+    use quench_runtime::staged::{
+        abstract_frame::{AbstractFrame, Effect, Slot}, abstract_program, abstract_stage::Abstract,
+        program_set::ProgramSet,
+    };
+
+    let js = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_observe.lua");
+    let append_js = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.js");
+    let append_lua = include_str!("../../../quench-bench/primitives/cd/copy_factory_append.lua");
+    for (js, lua, extra, result, retired) in [
+        (js, lua, "", "v.last", true),
+        (js, lua, "", "v.storage[n-1]", false),
+        (js, lua, "v.saved = b;", "v.saved[n-1]", false),
+        (append_js, append_lua, "", "v.last", true),
+        (append_js, append_lua, "", "v.storage[n-1]", false),
+        (append_js, append_lua, "v.saved = b;", "v.saved[n-1]", false),
+    ] {
+        let observe = |text: &str| text.replace("v.storage = b;", &format!("v.storage = b; {extra}"))
+            .replace("(v.last)", &format!("({result})"));
+        let mut stage = Abstract::default();
+        stage.close_host(vec!["console".to_owned(), "process".to_owned()]);
+        for (program, mut stage) in [
+            (Engine::specialize_module(&observe(js), "observe.mjs").unwrap(), stage),
+            (compiler::compile_chunk(observe(lua).as_bytes(), "observe.lua").unwrap(),
+                Abstract::bare_host(&LuaHost::new("observe.lua", Vec::new()), "_G")),
+        ] {
+            let set = ProgramSet::new(vec![&program]).unwrap();
+            let entry = AbstractFrame::entry(set.record(0), Slot::ANY);
+            let solved = abstract_program::project(&mut stage, &program, set.context(0), (0, entry));
+            let body = solved[0].as_ref().unwrap();
+            let copy = program.function(0).instructions().enumerate()
+                .filter(|(_, ins)| ins.op() == Op::SetIndex).nth(1).unwrap().0;
+            let effect = body.before[copy].as_ref().unwrap().effect;
+            assert_eq!(matches!(effect, Some(Effect::Virtual)), retired, "{extra} {result} {effect:?}");
+        }
+    }
+}

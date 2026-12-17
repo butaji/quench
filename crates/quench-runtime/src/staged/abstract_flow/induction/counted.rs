@@ -216,6 +216,16 @@ pub(in crate::staged) struct Covered {
 use crate::staged::abstract_program::{CopyEffect, Forward, Store};
 
 impl Body<'_> {
+    /// A private store at the only exit can consume the swept buffer
+    /// directly, even when no later read asks for its payload.
+    pub(in crate::staged) fn published_sweep(&self, context: DecodeContext<'_>,
+        before: &[Option<Snapshot>], exit: usize, buffer: Register) -> Option<(std::ops::Range<usize>, usize)> {
+        let visits = Visits { proofs: None, program: None, code: &self.code, context, blocks: &self.blocks, before };
+        let pass = visits.sweep(exit, buffer)?;
+        let start = self.blocks.ranges[self.blocks.block_of[pass.entry]].start;
+        Some((start..pass.entry, pass.write))
+    }
+
     pub(in crate::staged) fn filled_element(&self, stage: &Abstract, program: &crate::ResidualProgram, context: DecodeContext<'_>,
         proofs: &crate::staged::abstract_program::Proofs, before: &[Option<Snapshot>], pc: usize) -> Option<Forward> {
         Visits { proofs: Some(proofs), program: Some(program), code: &self.code, context, blocks: &self.blocks, before }.fill(stage, pc)

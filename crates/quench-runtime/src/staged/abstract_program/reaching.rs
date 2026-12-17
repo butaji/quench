@@ -79,6 +79,15 @@ impl Forward {
         if reads.iter().any(|effect| matches!(effect, CopyEffect::Write { site: target, .. } if *target != site)) {
             return None
         }
+        let (make, input) = Self::payload(stage, site, Some(atom), receiver, block, rows, code, context, proofs)?;
+        let value = rows[make].as_ref()?.slots[input.index()];
+        reads.push(CopyEffect::Payload { make, input });
+        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
+    }
+
+    pub(super) fn payload(stage: &Abstract, site: Site, atom: Option<Atom>, receiver: Register,
+        block: std::ops::Range<usize>, rows: &[Option<Snapshot>], code: &[WideInstruction],
+        context: crate::staged::DecodeContext<'_>, proofs: Option<&super::Proofs>) -> Option<(usize, Register)> {
         // Locate the actual definition in this activation. A callee's
         // allocation pc belongs to a different register file.
         let make = block.rev().find(|&pc| code[pc].written_registers().any(|r| r == receiver))?;
@@ -86,7 +95,7 @@ impl Forward {
         if ins.defined_register()? != receiver { return None }
         let mut fields = stage.literal_inputs(site)?;
         let (key, input) = fields.next()?;
-        if key != atom || fields.next().is_some() { return None }
+        if atom.is_some_and(|a| a != key) || fields.next().is_some() { return None }
         let input = if ins.op() == Op::Call {
             proofs?.payload(site, ins, rows[make].as_ref()?, context)?
         } else {
@@ -96,8 +105,7 @@ impl Forward {
         };
         let value = rows[make].as_ref()?.slots[input.index()];
         if !value.ty.is_int32() { return None }
-        reads.push(CopyEffect::Payload { make, input });
-        Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
+        Some((make, input))
     }
 
     /// An identity fill supplies the observed index itself. Reuse the
