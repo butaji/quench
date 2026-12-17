@@ -211,6 +211,26 @@ impl BitSet {
         self.words.fill(0);
     }
 
+    /// Clear one packed row without disturbing its neighbours in the boundary words.
+    pub(crate) fn clear_range(&mut self, range: std::ops::Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        debug_assert!(range.end <= self.len);
+        let (first, low) = slot_bit(range.start);
+        let (last, high) = slot_bit(range.end - 1);
+        let prefix = low - 1;
+        let suffix = !(high | (high - 1));
+        let words = &mut self.words[first..=last];
+        if first == last {
+            words[0] &= prefix | suffix;
+        } else {
+            words[0] &= prefix;
+            words[last - first] &= suffix;
+            words[1..last - first].fill(0);
+        }
+    }
+
     /// Removes every member and sets the bound to `len`, reusing the words' storage.
     pub(crate) fn reset(&mut self, len: usize) {
         self.words.clear();
@@ -326,6 +346,21 @@ impl BitRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_packed_ranges_preserves_both_neighbours() {
+        let len = 3 * WORD_BITS + 1;
+        let original = BitSet::from_fn(len, |i| i % 3 != 1);
+        for start in 0..=len {
+            for end in start..=len {
+                let mut actual = original.clone();
+                actual.clear_range(start..end);
+                for i in 0..len {
+                    assert_eq!(actual.contains(i), original.contains(i) && !(start..end).contains(&i));
+                }
+            }
+        }
+    }
 
     #[test]
     fn static_flags_cross_words_and_leave_padding_clear() {
