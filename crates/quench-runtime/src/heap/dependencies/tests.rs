@@ -76,3 +76,29 @@ fn a_dying_prototype_and_a_global_event_retire_layout_holds() {
         "a hold retires at a change to any of its subjects"
     );
 }
+
+#[test]
+fn sparse_fact_readers_share_storage_with_distinct_proof_keys() {
+    let count = 4096;
+    let mut entries = vec![[std::cell::Cell::new(1), std::cell::Cell::new(0)]; count];
+    let store = FactStore::new(NonNull::new(entries.as_mut_ptr()).unwrap(), count as u32);
+    let (dependencies, [child, parent, other]) = three();
+    let last = (count - 1) as u32;
+    let subject = |watch: &Watch| [watch.subject().unwrap()];
+    dependencies.prove_fact(store, last, &subject(&child));
+    dependencies.prove_fact(store, last, &subject(&child));
+    assert_eq!(dependencies.table().readers.len(), 1);
+    dependencies.prove_fact(store, 0, &subject(&parent));
+    dependencies.prove(ProofKind::IndexFreeChain, &subject(&other), |_| {});
+    assert_eq!(dependencies.table().readers.len(), 3);
+    other.retire();
+    assert_eq!(entries[0][0].get(), 1);
+    child.retire();
+    assert_eq!(entries[last as usize][0].get(), 0);
+    assert_eq!(entries[0][0].get(), 1);
+    entries[last as usize][0].set(2);
+    dependencies.prove_fact(store, last, &subject(&parent));
+    parent.retire();
+    assert_eq!(entries[0][0].get(), 0);
+    assert_eq!(entries[last as usize][0].get(), 0);
+}
