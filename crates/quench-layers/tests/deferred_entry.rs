@@ -78,3 +78,53 @@ fn execution_errors_reach_the_host() {
     )
     .unwrap();
 }
+
+#[test]
+fn prepared_module_announces_completion_before_guest_code() {
+    use quench_runtime::host::{PhaseEnd, set_default_phase_end};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static PHASES: RefCell<Vec<PhaseEnd>> = const { RefCell::new(Vec::new()) };
+    }
+    set_default_phase_end(|end| PHASES.with_borrow_mut(|phases| phases.push(end)));
+
+    #[derive(Default)]
+    struct Observer(Vec<PhaseEnd>);
+    impl Host for Observer {
+        fn write_line(&mut self, _: &str) {
+            PHASES.with_borrow(|phases| self.0.extend_from_slice(phases));
+        }
+
+        fn clock_millis(&mut self) -> f64 {
+            0.0
+        }
+    }
+
+    let module = ExecutionRequest {
+        source: "print('module'); export {};",
+        name: "main.mjs",
+        kind: quench_runtime::SourceKind::Module,
+    };
+    let script = ExecutionRequest::script("print('script');", "bootstrap.js");
+    let compiled = [PhaseEnd::RealmBuilt, PhaseEnd::EntryCompiled];
+    let bootstrap = [PhaseEnd::RealmBuilt];
+    for (request, expected) in [(module, &compiled[..]), (script, &bootstrap[..])] {
+        PHASES.with_borrow_mut(Vec::clear);
+        EntryRuntime::with_deferred_entry(
+            Observer::default(),
+            ExecutionMode::Interpreted,
+            MemoryPolicy::Throughput,
+            Teardown::Free,
+            |_| Engine::compile_entry(request),
+            |runtime, program, execution| {
+                execution.unwrap();
+                assert_eq!(runtime.host_mut().0, expected);
+                PHASES.with_borrow(|phases| assert_eq!(phases, expected));
+                runtime.finish_deferred_execution(program).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+}
