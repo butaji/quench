@@ -1275,6 +1275,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             true,
         ),
         (
+            "growth-literal-capacity.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.js")
+                .replace("=alloc(10)", "={n:10}")
+                .replace("log(v.last)", "log(v.storage.n)"),
+            ["10", "10"],
+            true,
+        ),
+        (
+            "growth-literal-original.js",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_grow.js")
+                .replace("=alloc(10)", "={n:10}")
+                .replace("log(v.last)", "log(a.n)"),
+            ["3", "5"],
+            true,
+        ),
+        (
             "growth-capacity.lua",
             include_str!("../../../quench-bench/primitives/cd/call_counter_grow.lua")
                 .replace("print(v.last)", "print(v.storage.n)"),
