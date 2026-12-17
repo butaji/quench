@@ -110,13 +110,6 @@ impl FieldCache {
     }
 }
 
-/// The internal keys of a bound function's environment object.
-pub(in crate::vm) const BOUND_TARGET_KEY: &str = "\0quench:bound-target";
-
-pub(in crate::vm) const BOUND_THIS_KEY: &str = "\0quench:bound-this";
-
-pub(in crate::vm) const BOUND_ARGS_KEY: &str = "\0quench:bound-args";
-
 pub const NO_FIELD_HOLDER: u32 = field_cache_layout::NO_HOLDER;
 
 /// The holder layout id an entry holds where no holder object was at hand (`FieldCache::holder_id`).

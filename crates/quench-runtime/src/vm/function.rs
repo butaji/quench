@@ -1,6 +1,6 @@
 
 use super::*;
-use quench_edge::ShapeId;
+use crate::heap::EnvironmentRead;
 
 /// The forwarding layers `Vm::forwarded_call` peels from one call: an uncurried builtin is
 /// two (its bound `call`, then `call`); more is left to the general call path, which needs
@@ -166,7 +166,7 @@ impl Vm {
     }
 
     /// A bound function's target, bound `this` and bound arguments, read from the
-    /// environment object `Function.prototype.bind` made (`env`); `None` for any other.
+    /// private native environment `Function.prototype.bind` made.
     pub(super) fn bound_function_parts(
         &self,
         env: Value,
@@ -181,60 +181,17 @@ impl Vm {
         Some((target, receiver, arguments))
     }
 
-    /// The slots of a bound function's three words in `shape`'s layout: the layout
-    /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
-    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[quench_rows::SlotIndex; 3]> {
-        match self.shape.bound_parts_layout.get() {
-            Some((layout, slots)) if layout == shape => Some(slots),
-            _ => {
-                let atoms = self.atom.runtime;
-                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args]
-                    .map(|atom| self.shape_slot(shape, atom));
-                match slots {
-                    [Some(target), Some(this), Some(args)]
-                        if !self.shape_may_have_accessors(shape)
-                            && !self.shape_is_dictionary(shape) =>
-                    {
-                        self.shape
-                            .bound_parts_layout
-                            .set(Some((shape, [target, this, args])));
-                        Some([target, this, args])
-                    }
-                    _ => None,
-                }
-            }
-        }
+    /// The fixed capture tuple published by bind. Its environment is private, so
+    /// a call site can retain the words without a shape or a property dependency.
+    pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
+        let run = self.heap.environment(env)?.slots;
+        let [target, receiver, arguments] =
+            [0, 1, 2].map(|slot| self.heap.environment_runs.owned(run, slot));
+        Some((target?, receiver?, arguments?))
     }
 
-    /// `bound_function_parts` as the three words the environment holds: the target, the bound
-    /// `this` and the list of bound arguments (`undefined` for none), which `bind` made and no
-    /// script can reach, so its elements never change. A call site may keep the words for a
-    /// bound function it calls again (`LaneStack::callees.bound_call`).
-    pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
-        let data = self.object_data(env)?;
-        let shape = data.shape();
-        // The environment's three slots, read through the layout its shape keeps for every
-        // bound function (`bound_parts_layout`), found by name once per shape.
-        let slots = self.bound_parts_slots(shape);
-        let (target, receiver, arguments) = match slots {
-            // SAFETY: the environment's shape is the layout's, outside dictionary storage, which
-            // holds the three slots; nothing deletes a bound function's internal properties.
-            Some([target, this, args]) => unsafe {
-                (
-                    self.heap.property_get_flat(data, target.index()),
-                    self.heap.property_get_flat(data, this.index()),
-                    Some(self.heap.property_get_flat(data, args.index()))
-                        .filter(|list| !list.is_undefined()),
-                )
-            },
-            None => (
-                self.own_property(env, self.atom.runtime.bound_target)?,
-                self.own_property(env, self.atom.runtime.bound_this)
-                    .unwrap_or(Value::UNDEFINED),
-                self.own_property(env, self.atom.runtime.bound_args),
-            ),
-        };
-        Some((target, receiver, arguments.unwrap_or(Value::UNDEFINED)))
+    pub(super) fn bound_target(&self, env: Value) -> Option<Value> {
+        self.bound_function_words(env).map(|(target, _, _)| target)
     }
 }
 
