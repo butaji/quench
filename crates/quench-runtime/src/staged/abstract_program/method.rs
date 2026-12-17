@@ -1,6 +1,7 @@
 //! Bind a fresh instance to a direct invocation. Only the argument actually
 //! receiving the instance can import its initial fields at method entry.
 use super::{Atom, Body, DecodeContext, ResidualProgram, Slot, Solution, Solved, observers, quiet, reaching::Store};
+use crate::staged::abstract_bindings::ArgumentField;
 use super::{Abstract, Calls, Effect, Stored, views};
 use crate::bytecode::{FieldBase, FieldLookup, Op, Register, RegisterWindow, WideInstruction};
 use crate::staged::{Arguments, Invocation, Receiver};
@@ -513,11 +514,11 @@ fn summaries(stage: &Abstract, program: &ResidualProgram, solution: &Solution, q
 }
 
 impl Origin {
-    /// Trace the actual argument back to a private literal in this block.
-    /// A later call on the same object cannot reuse this edge's definition.
+    /// Follow the actual argument to its latest definition in this block.
+    /// A call kills the old value. Only its normal result may seed another edge.
     #[cold]
     pub(in crate::staged) fn argument_field(
-        stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
+        calls: &Calls, stage: &Abstract, code: &[WideInstruction], rows: &[Option<Snapshot>],
         leaders: &crate::bitset::BitSet, pc: usize, call: Invocation, context: DecodeContext<'_>,
     ) -> Option<Stored> {
         let Arguments::Window { first, count } = call.arguments else { return None };
@@ -543,10 +544,32 @@ impl Origin {
                         let (atom, range) = fields.next()?;
                         if fields.next().is_some() { return None }
                         Store::unique_input(stage, site, atom)?;
-                        return Some(Stored::ArgumentField { site, atom, range });
+                        return Some(Stored::ArgumentField(ArgumentField { site, atom, range }));
                     }
                     _ => return None,
                 }
+            } else if ins.op() == Op::Call {
+                let start = (0..=at).rev().find(|&i| leaders.contains(i)).unwrap_or(0);
+                let (summary, _, _) = calls.argument_post(stage, context, &code[start..=at],
+                    &rows[start..=at], at + 1 - start, source, site)?;
+                let field = summary.result?;
+                if field.site != site { return None }
+                Store::private_field(stage, site, field.atom)?;
+                return Some(Stored::ArgumentField(field))
+            } else if ins.op() == Op::SetField && ins.register_b() == source && at > 0
+                && !leaders.contains(at) && stage.initially_empty_table(site)
+            {
+                // A single-field table may be built as an empty allocation
+                // followed immediately by the defining write.
+                let make = code[at - 1];
+                if make.defined_register()? != source
+                    || !matches!(rows[at - 1].as_ref()?.effect, Some(Effect::EmptyRecord(id)) if id == site)
+                    || !matches!(make.op(), Op::MakeArray | Op::MakeObject) { return None }
+                let Effect::Field { base, atom, access: Access::Store(input) } = row.effect? else { return None };
+                if views::single(stage, base)? != site { return None }
+                Store::private_field(stage, site, atom)?;
+                let range = row.slots[input.index()].ty.int_range()?;
+                return range.fits_int32().then_some(Stored::ArgumentField(ArgumentField { site, atom, range }))
             } else if matches!(ins.op(), Op::MakeObject2 | Op::MakeObjectLiteral) && row.effect.is_none() {
                 // A different literal initializes only its own fields.
                 // Its input expressions still have to preserve this argument.
@@ -579,7 +602,7 @@ fn argument_read(
     let site = views::single(stage, row.slots[receiver.index()])?;
     let (atom, dst) = Store::receiver_read(stage, read, row, receiver, site)?;
     let range = stored.iter().find_map(|fact| match *fact {
-        Stored::ArgumentField { site: owner, atom: key, range } if site == owner && atom == key => Some(range),
+        Stored::ArgumentField(field) if site == field.site && atom == field.atom => Some(field.range),
         _ => None,
     })?;
     Store::private_field(stage, site, atom)?;

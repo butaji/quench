@@ -73,7 +73,7 @@ pub(super) fn realize(
     let (effect, result) = parsed.unwrap_or_else(|| {
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
         let args = positional.then_some(super::abstract_program::CallEdge {
-            at: call.at, arguments: &passed.listed,
+            at: call.at, arguments: &passed.listed, origin: origin.as_ref(),
         });
         let effect = calls
             .resolve(stage, &mut call.known, call.callee, args)

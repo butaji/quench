@@ -575,7 +575,7 @@ impl Writes {
         if !f.handlers.is_empty() || body.exits.abrupt.is_some() || !body.edge_checks.is_empty()
             || f.kind.is_async() || f.kind.is_generator() || body.before.len() < 5 { return None }
         if !entry.stored.iter().any(|s| matches!(s, Stored::CountedReceiver { .. })) {
-            if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField { .. })) { return None }
+            if !entry.stored.iter().any(|s| matches!(s, Stored::ArgumentField(_))) { return None }
             // Only the last write survives an arbitrary replacement. All normal
             // exits must pass through the same uninterrupted store and step.
             let end = body.before.iter().rposition(Option::is_some)?;
@@ -585,8 +585,8 @@ impl Writes {
             let code = [start, start + 1, start + 2].map(|pc| f.instruction_at(pc));
             let path = ChildWrite::<Slot>::checked(stage, &code, &body.before[start..at])?;
             let key = path.key?.0;
-            if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField { site, atom, .. }
-                if site == path.parent && atom == key)) { return None }
+            if !entry.stored.iter().any(|s| matches!(*s, Stored::ArgumentField(field)
+                if field.site == path.parent && field.atom == key)) { return None }
             let receiver = Register::from_raw(0);
             for pc in 0..=end {
                 if pc >= start { body.before[pc].as_ref()?; }
@@ -665,7 +665,7 @@ impl Writes {
 impl super::Calls {
     /// Only an uninterrupted move chain identifies the same instance.
     /// A matching allocation site alone may describe several calls.
-    fn argument_post(&self, stage: &Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
+    pub(super) fn argument_post(&self, stage: &Abstract, context: super::DecodeContext<'_>, code: &[WideInstruction],
         rows: &[Option<Snapshot>], load: usize, receiver: Register, site: Site) -> Option<(&super::Summary, usize, super::RegisterWindow)> {
         use crate::staged::{Arguments, Invocation};
         let pc = code[..load].iter().rposition(|ins| ins.op() == Op::Call)?;
@@ -700,9 +700,10 @@ impl super::Calls {
         let row = rows.last()?.as_ref()?;
         let site = super::receiver_site(stage, row)?;
         let (summary, pc, _) = self.argument_post(stage, context, code, rows, prefix.len(), receiver, site)?;
-        let (owner, key, value) = summary.result?;
+        let super::ArgumentField { site: owner, atom: key, range } = summary.result?;
         if site != owner { return None }
         Store::private_field(stage, site, key)?;
+        let value = Slot::of_ints(range);
         let dst = Store::returned(pc, site, key, receiver, value).matches(stage, read, row)?;
         Some((dst, value))
     }

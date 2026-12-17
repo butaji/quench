@@ -541,6 +541,21 @@ fn callee_writes_child_before_advancing_counter() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn final_private_write_seeds_the_next_call() {
+    check_scalar_images(
+        "call-counter-twice",
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_twice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_counter_twice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_counter_twice.wat"),
+        &[
+            (&[], "0", "5\n"),
+            (&["run"], "1", "7\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1119,6 +1134,34 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_copy_reused.lua")
                 .replace("print(v.last)", "local alias=v alias.last=42 print(v.last)"),
             ["42", "42"],
+            false,
+        ),
+        (
+            "counter-fresh.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("storage={},", ""),
+            ["5", "7"],
+            true,
+        ),
+        (
+            "counter-alias.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("step(v);\nstep(v);", "step(v); local u=v u.last=40 step(v);"),
+            ["41", "41"],
+            false,
+        ),
+        (
+            "counter-other.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("step(v);\nstep(v);", "step(v); local u={last=40} step(u);"),
+            ["4", "6"],
+            false,
+        ),
+        (
+            "counter-skipped.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_counter_twice.lua")
+                .replace("v.last=v.last+1;", "if v.last>3 then v.last=v.last+1 end"),
+            ["3", "7"],
             false,
         ),
         (

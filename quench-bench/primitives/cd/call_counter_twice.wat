@@ -1,0 +1,13 @@
+(module
+  (memory 1)
+  (func $step (param $owner i32)
+    (i32.store offset=4 (local.get $owner)
+      (i32.add (i32.load offset=4 (local.get $owner)) (i32.const 1))))
+  (func (export "reduce") (param $arg i32) (result i32)
+    (local $n i32)
+    (local.set $n (select (i32.const 5) (i32.const 3) (local.get $arg)))
+    (i32.store (i32.const 0) (i32.const 8))
+    (i32.store offset=4 (i32.const 0) (local.get $n))
+    (call $step (i32.const 0))
+    (call $step (i32.const 0))
+    (i32.load offset=4 (i32.const 0))))

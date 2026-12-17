@@ -24,12 +24,21 @@ pub enum Binding {
     Name(Atom),
 }
 
+/// A private field on a call edge. The same fact can be the output of
+/// one activation and the input to the next, subject to alias checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArgumentField {
+    pub(super) site: super::abstract_stage::Site,
+    pub(super) atom: Atom,
+    pub(super) range: crate::typed_ir::IntRange,
+}
+
 /// A cell with one address on every path to a read. Its contents still
 /// come from the shared store, including all later writes through aliases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stored {
-    /// A fresh argument carries one integer definition into this activation only.
-    ArgumentField { site: super::abstract_stage::Site, atom: Atom, range: crate::typed_ir::IntRange },
+    /// The first argument carries one reaching definition into this activation.
+    ArgumentField(ArgumentField),
     /// Entry-only fact about this invocation’s receiver, intersected across calls.
     Receiver(super::abstract_stage::Site, u32),
     /// Entry-only bound on preceding invocations of one method on a fresh receiver.
