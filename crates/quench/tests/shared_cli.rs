@@ -788,6 +788,27 @@ fn private_copy_preserves_the_last_record_argument() {
         &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
     );
     check_scalar_images(
+        "call-seed-regrow",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+    check_scalar_images(
+        "call-seed-regrow-checked",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow_checked.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow_checked.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_checked.wat"),
+        &[(&[], "0", "22\n"), (&["run"], "1", "24\n")],
+    );
+    check_scalar_images(
+        "call-seed-regrow-last",
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow_last.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_seed_regrow_last.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_last.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+    check_scalar_images(
         "call-copy-last",
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.js"),
         include_bytes!("../../../quench-bench/primitives/cd/call_copy_last.lua"),
@@ -1747,6 +1768,55 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             "latest-overwrite.js",
             include_str!("../../../quench-bench/primitives/cd/call_seed_latest.js")
                 .replace("ops.add(v,second);", "ops.add(v,second);v.storage[2]=first;"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-wrong-input.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_last.js")
+                .replace("2*v.storage.n", "2*v.first_idx")
+                .replace("ops.at(v,3)", "(ops.at(v,3) || first)"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-rebound.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_last.lua")
+                .replace("ops.add(v,c);", "v.storage.n=1;ops.add(v,c);")
+                .replace("ops.at(v,3)", "(ops.at(v,3) or first)"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-above.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_checked.js")
+                .replace("2*v.storage.n", "2")
+                .replace("ops.at(v,2)", "(ops.at(v,3) || first)"),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "regrow-strict.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow_checked.lua")
+                .replace("2*v.storage.n", "2")
+                .replace("i>v.storage.n", "i>=v.storage.n")
+                .replace("ops.at(v,2)", "(ops.at(v,2) or first)"),
+            ["20", "22"],
+            true,
+        ),
+        (
+            "regrow-flat.js",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.js")
+                .replace("2*v.storage.n", "v.storage.n")
+                .replace("v.storage[2].x", "(v.storage[2] || first).x"),
+            ["20", "22"],
+            false,
+        ),
+        (
+            "regrow-mutated.lua",
+            include_str!("../../../quench-bench/primitives/cd/call_seed_regrow.lua")
+                .replace("v.storage=a", "a.n=1;v.storage=a")
+                .replace("v.storage[2].x", "(v.storage[2] or first).x"),
             ["20", "22"],
             false,
         ),

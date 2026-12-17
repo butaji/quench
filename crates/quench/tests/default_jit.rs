@@ -659,3 +659,12 @@ fn counted_advance_recovers_at_both_integer_limits() {
         assert_eq!(output, expected, "{flag:?}");
     }
 }
+
+/// Replay the receiver read on a bound index miss before calling the getter.
+#[test]
+fn indexed_local_miss_restores_the_current_receiver() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (output, _) = fixture_events(flag, "local_index_recovery.js");
+        assert_eq!(output, b"123180 20\n", "{flag:?}");
+    }
+}
