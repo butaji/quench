@@ -25,7 +25,7 @@ impl<H: Host> EntryRuntime<H> {
         teardown: Teardown,
     ) -> Result<(), JsError> {
         Self::with(|| Runtime::new_bare(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run(program.into(), RealmScope::Bare, false)
+            FirstRealm(&mut runtime.vm).run_entry(program.into(), RealmScope::Bare, false)
         })
     }
 
@@ -41,6 +41,7 @@ impl<H: Host> EntryRuntime<H> {
     ) -> Result<R, JsError> {
         Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
             let instance = FirstRealm(&mut runtime.vm).instantiate(module)?;
+            crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
             run(runtime, &instance)
         })
     }
@@ -72,16 +73,29 @@ impl<H: Host> EntryRuntime<H> {
         teardown: Teardown,
     ) -> Result<(), JsError> {
         Self::with(|| Runtime::new(host), mode, memory, teardown, |runtime| {
-            FirstRealm(&mut runtime.vm).run(program.into(), RealmScope::Complete, true)
+            FirstRealm(&mut runtime.vm).run_entry(program.into(), RealmScope::Complete, true)
         })
     }
 }
 
-impl FirstRealm<'_> {
+impl<'a> FirstRealm<'a> {
     fn run(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
-        self.0.check_entry(&program)?;
-        let vm = self.install(&program, scope)?;
+        self.installed(&program, scope)?.run_main(&program, drain).map(drop)
+    }
+
+    /// Runs a compiled entry: with its realm installed, the entry's compilation and boot are
+    /// over and its run begins. A deferred entry's host builds and compiles its own entry
+    /// inside `run`, and ends those phases itself.
+    fn run_entry(self, program: Rc<ResidualProgram>, scope: RealmScope, drain: bool) -> Result<(), JsError> {
+        let vm = self.installed(&program, scope)?;
+        crate::host::phase_end(crate::host::PhaseEnd::EntryCompiled);
         vm.run_main(&program, drain).map(drop)
+    }
+
+    /// The VM with `program` checked and its realm installed.
+    fn installed(self, program: &Rc<ResidualProgram>, scope: RealmScope) -> Result<&'a mut Vm, JsError> {
+        program.validate_unless_proven().map_err(JsError::validation)?;
+        self.0.check_entry(program)?;
+        self.install(program, scope)
     }
 }

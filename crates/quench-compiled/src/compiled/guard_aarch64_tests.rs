@@ -126,7 +126,7 @@ unsafe extern "C" fn nested(
     // SAFETY: the outer entry lends its interrupt owner and protected page.
     let mut child = CallContext::native_adapter(
         std::ptr::null_mut(),
-        unsafe { (&(*context)).interrupt },
+        unsafe { (&(*context)).interrupt.as_ptr() },
         Some((page as usize, bytes as usize)),
     );
     let status = unsafe {

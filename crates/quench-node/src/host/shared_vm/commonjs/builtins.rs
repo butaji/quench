@@ -391,12 +391,9 @@ fn build_module(
     let build = node_host(context)
         .capabilities
         .callback(operation.0 as usize);
-    let module = host_load(|| {
-        HOST_LOADS.with(|loads| loads.compiled.set(true));
-        context.with_startup_intrinsics(|context| {
-            let undefined = context.undefined();
-            build(context, undefined, &[])
-        })
+    let module = context.with_startup_intrinsics(|context| {
+        let undefined = context.undefined();
+        build(context, undefined, &[])
     })?;
     let retained = context.retain(module)?;
     let previous = roots
@@ -424,31 +421,3 @@ pub(crate) fn builtin_require(context: &mut Context<'_>, id: &str) -> Result<Roo
     Err(context.throw(error))
 }
 
-/// Runs a load of host code: a library module or a builtin the host builds. A load on first
-/// use compiles after the entry's compilation released the pages compiling touches; they are
-/// released again once the outermost load ends, if any load inside it compiled, at most once
-/// per `LOAD_RELEASE_INTERVAL` (`release_read_only_pages_after_load`).
-pub(super) fn host_load<T>(load: impl FnOnce() -> T) -> T {
-    HOST_LOADS.with(|loads| loads.depth.set(loads.depth.get() + 1));
-    let result = load();
-    let compiled = HOST_LOADS.with(|loads| {
-        loads.depth.set(loads.depth.get() - 1);
-        loads.depth.get() == 0 && loads.compiled.replace(false)
-    });
-    if compiled {
-        crate::host::resident_pages::release_read_only_pages_after_load();
-    }
-    result
-}
-
-/// Host loads in progress, and whether one compiled since the last release.
-pub(super) struct HostLoads {
-    depth: std::cell::Cell<u32>,
-    compiled: std::cell::Cell<bool>,
-}
-
-thread_local! {
-    static HOST_LOADS: HostLoads = const {
-        HostLoads { depth: std::cell::Cell::new(0), compiled: std::cell::Cell::new(false) }
-    };
-}

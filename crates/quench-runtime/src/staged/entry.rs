@@ -28,16 +28,22 @@ const _: () = assert!(ENTRY.receiver_complement == u32::MAX && ENTRY.slot_comple
 
 /// Guards that the shape of the object record at `record` is the one the entry at `entry`
 /// stores in its word at `offset`, complemented by `complement`: the stored word and the
-/// record's shape complemented differ by zero.
+/// record's shape complemented differ by zero. A read (`READ`) compares the shape the entry
+/// recorded (`object::entry_shape`); a store compares it with the constant mark
+/// (`object::exact_shape`), so it misses an object whose values code holds as constants.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-fn shape_matches<S: ArenaStage>(
+fn shape_matches<S: ArenaStage, const READ: bool>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
     (offset, complement): (usize, u32),
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    let exact = super::object::exact_shape(stage, record);
+    let exact = if READ {
+        super::object::entry_shape(stage, record)
+    } else {
+        super::object::exact_shape(stage, record)
+    };
     let stored = stage.load_u32(Region::HeapMeta.mutable(), entry, offset as i32);
     let complement = stage.constant(u64::from(complement));
     let wanted = stage.sub(complement, exact);

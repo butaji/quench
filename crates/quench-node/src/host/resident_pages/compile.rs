@@ -1,116 +1,34 @@
-//! The read-only pages' releases at each compilation's boundaries: compile phases, the entry
-//! compilation's sequence, kept programs, and native compilations.
+//! The read-only pages' releases at the run's phase ends (`phase`) and at native compilations.
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::pacing::release_due;
-use super::pacing::{release_once_per_interval, CompileRelease};
+use super::phase;
 use super::*;
+use quench_runtime::host::PhaseEnd;
 
-/// The host's action at a compilation's phase boundaries (`set_compile_phase_boundary`). Code
-/// generation pages code and data out (`release_read_only_code_and_data`), at most once per
-/// `LOAD_RELEASE_INTERVAL`: compilations that follow it quickly (functions a program builds at
-/// run time with `new Function`, `eval` or `vm`) run the same parser and code generator, which
-/// a release would only refault, and each release reads the whole mapping table (7% of the
-/// `@testing-library/dom` npm scenario's instructions). The encoding boundary (the
-/// `finish_embedding_script` of a `load` or `loadString` compile) releases at every compile,
-/// unpaced, so compile-only text leaves as soon as the program is encoded. First calls
-/// and lane derivations release nothing: a run's code refaulted after each release, and
-/// JetStream 3 without those releases faulted about half as often, ran 5-12% less CPU on its
-/// startup tests (prismjs-startup-es6 0.43 -> 0.38 s, crypto 0.24 -> 0.21) and peaked at most
-/// 1-2 MB higher (Babylon 12.9 -> 14.6 MB), 2026-11-07.
-pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
-    match phase {
-        // The entry's analysis and code generation release whatever the pace says
-        // (`EntryCompile`); other compilations' analyses run on the parser's pages.
-        quench_runtime::CompilePhase::Analysis =>
-        {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            if EntryCompile::Analysis.advance() {
-                release_read_only_code_and_data();
-            }
-        }
-        quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
-        quench_runtime::CompilePhase::Encoding => at_encoding(),
-        quench_runtime::CompilePhase::NativeCodeBegin => {}
-        quench_runtime::CompilePhase::NativeCodeDone => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            release_read_only_pages_at_boundary();
-        }
-    }
-}
-
-/// Code generation's boundary: the entry's code generation releases whatever the pace says, and
-/// the other compilations' release at the interval.
-fn at_code_generation() {
+/// The process's action at one of the entry's phase ends (`quench_runtime::host::phase_end`):
+/// its profiling marker, then the text no later phase executes and the clean pages of the
+/// read-only data, which a later phase refaults where it reads them. Once the entry is
+/// compiled, the allocator also returns the pages the compiler's scratch memory freed.
+pub fn at_phase_end(end: PhaseEnd) {
+    phase::mark(end);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if EntryCompile::CodeGeneration.advance() {
-        return release_read_only_code_and_data();
+    release_from(phase::released_from(end));
+    if end == PhaseEnd::EntryCompiled {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        darwin::release_main_text();
+        release_free_heap_pages();
     }
-    release_once_per_interval(
-        CompileRelease::CodeGeneration,
-        release_read_only_code_and_data,
-    )
 }
 
-/// Encoding's boundary: the entry's encoding releases whatever the pace says, and later evals or
-/// dynamic loads release at the interval.
-fn at_encoding() {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if EntryCompile::Encoding.advance() {
-        return release_read_only_code_and_data();
-    }
-    release_once_per_interval(
-        CompileRelease::Encoding,
-        release_read_only_code_and_data,
-    )
-}
-
+/// Releases the text from `start` (rounded up to a page) and every other clean segment.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod entry;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use entry::EntryCompile;
-
-/// Keep the entry's release schedule local to the wrapper compilation, including
-/// cache hits and exits to the ES module loader.
-pub(crate) fn compile_module<T>(is_entry: bool, compile: impl FnOnce() -> T) -> T {
-    if !is_entry {
-        return compile();
+fn release_from(start: usize) {
+    record_release();
+    let page = page_size();
+    let start = start.next_multiple_of(page);
+    for (from, to) in loaded_segments(ReleasedSegment::Clean) {
+        let from = if (from..to).contains(&start) { start } else { from };
+        discard_file_pages(from, to - from);
     }
-    let entry = || {
-        release_before_entry_compile();
-        compile()
-    };
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    return entry::scoped(entry);
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    entry()
-}
-
-/// Releases before the entry's compilation, the start-up peak, and lets its own code
-/// generation boundary release again whatever the release pace says: only the
-/// parser's and compiler's pages, not the bootstrap's, need be resident across it, and the
-/// parser's not across its code generation. A bootstrap compilation within the interval had
-/// held that boundary (V8-v7 max RSS, entry compiled with the bootstrap cached, bolted static
-/// x86_64, 2026-10-22: Crypto 3100-3276 -> 2704-3052 KiB, RayTrace 2996 -> 2764, Richards
-/// 2812 -> 2484).
-pub fn release_before_entry_compile() {
-    release_read_only_code_and_data();
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    EntryCompile::begin();
-}
-
-/// The main entry is compiled: the parser's and compiler's pages leave.
-pub fn release_after_entry_compile() {
-    release_read_only_code_and_data();
-    release_main_text_at_phase_boundary();
-}
-
-/// Retire the previous phase's resident main-image translations. Code needed by
-/// the next phase refaults at the same addresses from the same backing object.
-/// Other platforms retain their existing phase-specific release policy.
-pub fn release_main_text_at_phase_boundary() {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    darwin::release_main_text();
 }
 
 /// A native compilation's boundaries (`Host::before_native_compilation` and

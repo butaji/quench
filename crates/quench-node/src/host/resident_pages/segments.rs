@@ -21,12 +21,6 @@ pub(super) enum ReleasedSegment {
     /// Every non-writable segment of the executable, and every library's code segment: clean
     /// file pages a release discards (`release_read_only_pages`).
     Clean,
-    /// Every library's non-writable data segment, which `release_read_only_code_and_data`
-    /// pages out. A library's RELRO pages lie in its writable segment, and the executable's
-    /// read-only data is `Clean`. The read-only file mappings had been found by parsing the
-    /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
-    /// instructions (x86_64, 2026-10-22).
-    LibraryData,
     /// Every non-writable segment of the executable and every library, and each one's RELRO
     /// range, read-only once the loader has relocated it: the read-only file mappings
     /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
@@ -79,7 +73,7 @@ unsafe extern "C" fn visit_object(
     segments.extend(
         headers
             .iter()
-            .filter_map(|header| released_range(info, header, *kind, page, executable, library)),
+            .filter_map(|header| released_range(info, header, *kind, page, executable)),
     );
     0
 }
@@ -93,10 +87,9 @@ fn released_range(
     kind: ReleasedSegment,
     page: usize,
     executable: bool,
-    library: bool,
 ) -> Option<(usize, usize)> {
     let relro = header.p_type == libc::PT_GNU_RELRO;
-    let wanted = segment_is_released(kind, executable, library, header);
+    let wanted = segment_is_released(kind, executable, header);
     let start = info.dlpi_addr as usize + header.p_vaddr as usize;
     let end = start + header.p_memsz as usize;
     // The loader protects a RELRO range's whole pages only (`_dl_protect_relro`).
@@ -109,33 +102,16 @@ fn released_range(
 }
 
 /// Whether the program header `header` of an object is a segment `kind` releases: the object is
-/// the executable (`executable`) or a library (`library`).
+/// the executable (`executable`) or a library.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn segment_is_released(
-    kind: ReleasedSegment,
-    executable: bool,
-    library: bool,
-    header: &libc::Elf64_Phdr,
-) -> bool {
+fn segment_is_released(kind: ReleasedSegment, executable: bool, header: &libc::Elf64_Phdr) -> bool {
     let code = header.p_flags & libc::PF_X != 0;
     let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
     let relro = header.p_type == libc::PT_GNU_RELRO;
     match kind {
         ReleasedSegment::Registered => read_only || relro,
-        ReleasedSegment::Clean | ReleasedSegment::LibraryData => {
-            read_only && role_admits(kind, executable, library, code)
-        }
-    }
-}
-
-/// Whether a read-only segment of the given role is one a `kind` other than `Registered` releases:
-/// the executable's code or data, or a library's data.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn role_admits(kind: ReleasedSegment, executable: bool, library: bool, code: bool) -> bool {
-    match kind {
-        ReleasedSegment::Clean => executable || code,
-        ReleasedSegment::LibraryData => library && !code,
-        ReleasedSegment::Registered => false,
+        // The executable's code and data, and every library's code.
+        ReleasedSegment::Clean => read_only && (executable || code),
     }
 }
 
