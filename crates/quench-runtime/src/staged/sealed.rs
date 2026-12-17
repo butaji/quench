@@ -10,6 +10,7 @@
 use crate::staged::machine::Staged;
 use crate::bytecode::Atom;
 use super::Stage;
+use super::layout_offsets::Origin;
 use super::region::Region;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
 
@@ -34,15 +35,33 @@ pub enum Held {
 /// words (a class word, a length, a slot) name none.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Place {
+    origin: Origin,
     pub offset: i32,
     pub held: Held,
     pub property: Option<Atom>,
 }
 
 impl Place {
+    pub(super) fn elements(words: usize, held: Held, origin: Origin) -> Self {
+        let mut place = Self::word(words, held);
+        place.origin = origin;
+        place.offset -= (origin.base() * FIELD_BYTES) as i32;
+        place
+    }
+
+    /// Literal definitions carry a physical ordinal, independent of the
+    /// guest origin. Compose it with the same place used for indexed access.
+    pub fn definition_lens(self, ordinal: u32) -> Option<super::optic::PlaceLens<true>> {
+        let key = self.origin.base().checked_add(ordinal as usize)?;
+        let bytes = i32::try_from(key.checked_mul(FIELD_BYTES)?).ok()?;
+        let offset = self.offset.checked_add(bytes)?;
+        Some(Self { offset, ..self }.element_lens())
+    }
+
     /// The place of the word `index` past a record's start (its fields after any header words).
     pub fn word(index: usize, held: Held) -> Self {
         Place {
+            origin: Origin::Zero,
             offset: (index * FIELD_BYTES) as i32,
             held,
             property: None,
