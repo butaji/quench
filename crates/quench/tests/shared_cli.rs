@@ -111,3 +111,37 @@ fn counted_initialization_images_preserve_both_exits() {
         }
     }
 }
+
+#[cfg(feature = "jit")]
+#[test]
+fn canonical_product_images_preserve_signed_zero_and_overflow() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("canonical-products");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    for (name, expr, zero, product) in [
+        ("negative-left", "-2 * x", "-Infinity", "-14"),
+        ("negative-right", "x * -2", "-Infinity", "-14"),
+        ("positive", "x * 2", "Infinity", "14"),
+        ("wide", "x * 1073741824", "Infinity", "7516192768"),
+    ] {
+        let file = root.join(name).with_extension("js");
+        let image = root.join(name);
+        let source = format!(
+            "function product(x) {{ return {expr}; }}
+             const x = process.argv[2] ? 7 : 0;
+             const y = product(x);
+             console.log(x ? y : 1 / y);"
+        );
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{expr} {built:?}");
+        for (args, expected) in [(&[][..], zero), (&["run"][..], product)] {
+            let interpreted = invoke(&file, None, args);
+            let compiled = Command::new(&image).args(args).output().unwrap();
+            for output in [interpreted, compiled] {
+                assert!(output.status.success(), "{expr} {output:?}");
+                assert_eq!(output.stdout, format!("{expected}\n").as_bytes(), "{expr}");
+            }
+        }
+    }
+}
