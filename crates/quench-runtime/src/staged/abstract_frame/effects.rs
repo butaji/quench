@@ -92,6 +92,8 @@ pub enum Effect {
     Pack(Option<crate::staged::Arguments>),
     /// The branch direction, after applying the instruction's polarity.
     Branch(bool),
+    /// Both operands are private, hook-free tables or the same nil sentinel.
+    TableIdentity,
     /// A consumed predicate has the integer encoding zero or one.
     Predicate(Register),
     /// The ordinary literal pool holds this immutable read.

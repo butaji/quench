@@ -172,12 +172,58 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         returned
     }
 
-    /// The blocks `return_free_pages` releases, in order: the returnable ones beyond the reserve
-    /// on each side of `pivot`, the block the high water mark is in.
+    /// Minimum contiguous byte length for returning interior empty record blocks below `pivot`;
+    /// smaller fragmented holes stay warm for `free_cursor` reuse instead of thrashing `madvise`.
+    const INTERIOR_RETURN_MIN_BYTES: usize = 64 << 10;
+
+    /// The blocks `return_free_pages` releases, in order: the returnable tail blocks past the
+    /// reserve and the contiguous interior runs of at least `INTERIOR_RETURN_MIN_BYTES` past
+    /// the interior reserve nearest `pivot`.
     fn releasable_blocks(&mut self, pivot: usize) -> Vec<usize> {
         let reserve =
             (self.live.div_ceil(RECORDS_PER_BLOCK) / RESERVE_SHARE_DIVISOR).max(RESERVE_MIN_BLOCKS);
         let mut released = Vec::new();
+        self.collect_interior_releasable(pivot, reserve, &mut released);
+        self.collect_tail_releasable(pivot, reserve, &mut released);
+        debug_assert!(released.windows(2).all(|pair| pair[0] < pair[1]));
+        released
+    }
+
+    fn collect_interior_releasable(
+        &mut self,
+        pivot: usize,
+        reserve: usize,
+        released: &mut Vec<usize>,
+    ) {
+        let mut kept = 0;
+        let mut candidates = Vec::new();
+        for index in (0..pivot.min(self.blocks.len())).rev() {
+            if self.returnable(index) {
+                if kept < reserve {
+                    kept += 1;
+                } else {
+                    candidates.push(index);
+                }
+            }
+        }
+        candidates.reverse();
+        let block_bytes = RECORDS_PER_BLOCK * size_of::<MaybeUninit<T>>();
+        for run in candidates.chunk_by(|&first, &next| first + 1 == next) {
+            if run.len().saturating_mul(block_bytes) >= Self::INTERIOR_RETURN_MIN_BYTES {
+                for &index in run {
+                    self.dirty.remove(index);
+                }
+                released.extend_from_slice(run);
+            }
+        }
+    }
+
+    fn collect_tail_releasable(
+        &mut self,
+        pivot: usize,
+        reserve: usize,
+        released: &mut Vec<usize>,
+    ) {
         let mut kept = 0;
         for index in pivot..self.blocks.len() {
             if self.returnable(index) {
@@ -189,19 +235,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 }
             }
         }
-        kept = 0;
-        for index in (0..pivot.min(self.blocks.len())).rev() {
-            if self.returnable(index) {
-                if kept < reserve {
-                    kept += 1;
-                } else {
-                    self.dirty.remove(index);
-                    released.push(index);
-                }
-            }
-        }
-        released.sort_unstable();
-        released
     }
 
     /// Returns the pages of the released blocks, `released` sorted; returns the bytes returned.

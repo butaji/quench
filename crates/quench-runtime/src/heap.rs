@@ -218,7 +218,6 @@ use extras_arena::{ExtrasArena, ExtrasRead};
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind, RunRead};
 mod live_bases;
-pub(crate) use live_bases::LiveBases;
 mod native_layout;
 mod rc_drop;
 mod record_layouts;
@@ -323,12 +322,13 @@ use heap_limits::{
     WITHHELD_PROTOTYPE_IDS, dense_storage_fits, payload_unit,
 };
 pub use pacing::MemoryPolicy;
+pub(crate) use property_stores::AddStep as PropertyAddStep;
 #[quench_macros::test_visible]
 pub(crate) use pacing::PromotionAge;
 #[cfg(test)]
 use property_stores::{OFFSET_RADIX_BITS, OFFSET_RADIX_PASSES, OWNER_KEY_HALF_BITS};
 use property_stores::{
-    YoungOwner, append_property, join_object_slot_values, note_young_owner, owner_of_packed,
+    AddStep, YoungOwner, append_properties, append_property, join_object_slot_values, note_young_owner, owner_of_packed,
     pack_offset_owner, read_exact_slot, store_exact_slot,
 };
 /// The index keys an object's dense elements leave out: present far indices, and for an array

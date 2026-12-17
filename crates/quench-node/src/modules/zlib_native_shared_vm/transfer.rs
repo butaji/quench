@@ -218,8 +218,7 @@ fn record_progress(
         ("1", delivery.input_length - step.consumed),
     ] {
         let n = c.number(n as f64);
-        let k = c.string_rooted(name);
-        c.set_property_rooted(state, k, n, state)?;
+        c.set_named_property_rooted(state, name, n)?;
     }
     Ok(())
 }

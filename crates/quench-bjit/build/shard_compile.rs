@@ -135,7 +135,7 @@ fn compile(job: &Shard, stamp: &Resolved, parallelism: usize) -> PathBuf {
     if copy_from_cache(shared.as_ref(), &building, &object) {
         return object;
     }
-    let output = Pass::OBJECT.run(&job.stem, shard, |permit, peak| {
+    let output = Pass::object(job.layout).run(&job.stem, shard, |permit, peak| {
         compile_once(job, &units, peak, permit, parallelism)
     });
     assert!(

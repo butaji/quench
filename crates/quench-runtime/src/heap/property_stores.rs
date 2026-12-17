@@ -48,6 +48,13 @@ pub(super) enum YoungOwner {
     Function(RecordId),
 }
 
+/// One add of a run of adds: the value it stores, and the shape the owner holds once it is in.
+#[derive(Clone, Copy)]
+pub(crate) struct AddStep {
+    pub(crate) value: Value,
+    pub(crate) shape: ShapeId,
+}
+
 /// `Heap::property_add` on the owner's storage: writes `value` at `slot`, the owner's
 /// storage length, and moves the owner to `shape`. `want` is the capacity a moved arena run
 /// takes (`ValueArena::push`), zero for the next class.
@@ -72,38 +79,79 @@ pub(super) fn append_property(
         data.set_shape(shape, properties, extras);
         return;
     }
-    append_property_cold(data, properties, extras, elements, vector, slot, value, shape, want);
+    append_properties_cold(data, properties, extras, elements, vector, slot, &[AddStep { value, shape }], want);
+}
+
+/// `append_property` of the run `steps` at `slot..`: each value lands in the owner's storage
+/// as its own add would put it, and the owner publishes only the run's last shape, once (one
+/// storage move, one departure, one layout). `referents` as `stored_referents` gives them.
+pub(super) fn append_properties(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+    slot: usize,
+    steps: &[AddStep],
+    want: usize,
+    referents: &[Referent],
+) {
+    let Some(last) = steps.last() else {
+        return;
+    };
+    for (index, step) in steps.iter().enumerate() {
+        let referent = crate::value_vec::referent_at(referents, index);
+        properties.note_shape_value(step.shape, slot + index, step.value, referent);
+    }
+    let vector = data.properties(extras);
+    let mut stored = 0;
+    if vector.has_inline_property_storage() {
+        while stored < steps.len()
+            && slot + stored < INLINE_PROPERTY_COUNT
+            && data.store_inline_narrow(extras, elements, slot + stored, &class_of(steps[stored].value.to_bits()))
+        {
+            stored += 1;
+        }
+    }
+    if stored == steps.len() {
+        return data.set_shape(last.shape, properties, extras);
+    }
+    let vector = data.properties(extras);
+    append_properties_cold(data, properties, extras, elements, vector, slot + stored, &steps[stored..], want);
 }
 
 /// Grow privately, then publish just the final descriptor. A narrow run can
-/// both widen and move on one add. Neither intermediate layout has readers.
+/// both widen and move on one add. No intermediate layout has readers.
 #[cold]
 #[inline(never)]
-fn append_property_cold(
+fn append_properties_cold(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
     elements: &mut ElementArena,
     previous: ValueVec,
     slot: usize,
-    value: Value,
-    shape: ShapeId,
+    steps: &[AddStep],
     want: usize,
 ) {
+    let shape = steps[steps.len() - 1].shape;
     let next = if previous.has_inline_property_storage() {
         let inline = data.inline_properties(extras).expect("inline storage");
-        let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
-        grown[..slot].copy_from_slice(&inline[..slot]);
-        let mut moved = properties.with_values(shape, &grown[..=slot]);
+        let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT + 1]>::from_slice(&inline[..slot]);
+        values.extend(steps.iter().map(|step| step.value));
+        let mut moved = properties.with_values(shape, &values);
         moved.preserve_integrity_from(previous);
         moved
     } else {
         let mut run = if previous.is_narrow() { properties.widen(previous) } else { previous };
-        properties.push(&mut run, value, want);
-        if run.into_parts() == previous.into_parts() {
+        for step in steps {
+            properties.push(&mut run, step.value, want);
+            run.set_shape(step.shape);
+        }
+        let mut unmoved = run;
+        unmoved.set_shape(previous.shape());
+        if unmoved.into_parts() == previous.into_parts() {
             return data.set_shape(shape, properties, extras);
         }
-        run.set_shape(shape);
         run
     };
     data.publish_moved_add(next, properties, extras, elements);

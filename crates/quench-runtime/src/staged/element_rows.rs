@@ -271,9 +271,9 @@ fn load_operand_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
-/// it (`ElementFrame::element_store`).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+/// it (`ElementFrame::element_store`). In line in every row as `read_step` is: out of line, the
+/// row builds its whole frame and stage in memory for the call (~200 Ir per store).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,

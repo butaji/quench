@@ -136,7 +136,7 @@ impl Vm {
     ) {
         let before = self.prototype_mutations_before_add();
         self.add_by_transition_step(object, record_id, transition, value);
-        self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
+        self.sync_prototype_nil_invalidation(&[PropertyKey::String(atom)], before);
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]

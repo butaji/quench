@@ -324,8 +324,7 @@ fn project_shards(
     for (shard, part) in parts.iter().enumerate() {
         rows.clear();
         let layout = UnitLayout::of(target, part);
-        let limit = layout.limit().unwrap_or(usize::MAX);
-        let units = part.body.iter().flat_map(|members| members.chunks(limit));
+        let units = part.body.iter().flat_map(|members| layout.units(members));
         for (unit, members) in units.enumerate() {
             writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
             let mut source = quench_stencil_key::RowSource(&mut rows);

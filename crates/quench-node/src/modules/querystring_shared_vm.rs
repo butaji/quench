@@ -65,8 +65,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;
-        let key = c.string_rooted(slot);
-        c.set_property_rooted(data, key, function, data)?;
+        c.set_named_property_rooted(data, slot, function)?;
     }
     Ok(module)
 }

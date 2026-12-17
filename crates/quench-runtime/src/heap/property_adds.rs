@@ -4,6 +4,7 @@ use super::*;
 use super::property_writes::joined_referent;
 use quench_edge::ShapeId;
 use quench_rows::SlotIndex;
+use crate::typed_ir::Referent;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
@@ -164,6 +165,52 @@ impl Heap {
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         debug_assert_eq!(slot, properties.len(data.properties(extras)));
         append_property(data, properties, extras, elements, slot, value, shape, want, referent);
+    }
+
+    /// The run of adds `steps` to `object` from slot `slot`, its storage length: each value
+    /// stored as its own add would store it, the object publishing only the last step's shape,
+    /// once (`append_properties`), its storage moved at most to the capacity `want`.
+    pub(crate) fn record_properties_add(
+        &mut self,
+        object: Value,
+        slot: usize,
+        steps: &[AddStep],
+        want: usize,
+    ) {
+        let referents: smallvec::SmallVec<[Referent; INLINE_PROPERTY_COUNT]> =
+            if self.properties.tracks() {
+                steps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, step)| self.stored_referent_at(step.shape, slot + index, step.value))
+                    .collect()
+            } else {
+                smallvec::SmallVec::new()
+            };
+        let Some(record_id) = object.direct_object_index() else {
+            let (data, properties, extras, elements) = self
+                .object_arenas_mut(object)
+                .expect("property owner is an object");
+            debug_assert_eq!(slot, properties.len(data.properties(extras)));
+            return append_properties(data, properties, extras, elements, slot, steps, want, &referents);
+        };
+        // The barrier remembers the record once for the run where any value is a reference.
+        let last = steps
+            .iter()
+            .map(|step| step.value)
+            .find(|value| value.heap_index().is_some())
+            .unwrap_or(Value::UNDEFINED);
+        let Self {
+            object_records,
+            properties,
+            extras_arena: extras,
+            element_arena: elements,
+            ..
+        } = &mut *self;
+        // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
+        let data = unsafe { object_records.get_live_mut_storing(record_id, last) };
+        debug_assert_eq!(slot, properties.len(data.properties(extras)));
+        append_properties(data, properties, extras, elements, slot, steps, want, &referents);
     }
 
     /// `record_property_add_at` out of line, for an add whose storage moves or whose store

@@ -170,8 +170,7 @@ pub(super) fn start(
         "emitLookup",
         owner,
     )?;
-    let name = context.string_rooted("_host");
-    context.set_property_rooted(socket, name, host, socket)?;
+    context.set_named_property_rooted(socket, "_host", host)?;
     context.call_rooted(lookup, undefined, &[host, dns_options, callback])?;
     Ok(socket)
 }

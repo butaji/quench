@@ -753,6 +753,90 @@ fn synchronous_callback_reads_the_current_activation() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn synchronous_callbacks_share_a_capture_without_a_local_read() {
+    check_scalar_images(
+        "callback-pair",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_pair.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_pair.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_pair.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn callback_uses_the_solved_argument_window() {
+    check_scalar_images(
+        "callback-result",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_result.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_result.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_result.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn zero_result_callbacks_compose_with_a_checked_result() {
+    check_scalar_images(
+        "callback-check",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_check.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_check.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_check.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn tail_calls_forward_the_zero_result_demand() {
+    check_scalar_images(
+        "callback-tail",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_tail.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_tail.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_tail.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn tree_key_keeps_the_identity_of_a_linked_record() {
+    check_scalar_images(
+        "tree-key",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn optional_node_preserves_identity_and_absence() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_identity.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_identity.lua");
+    let wat = include_str!("../../../quench-bench/primitives/cd/tree_identity.wat");
+    let cases: &[(&[&str], &str, &str)] = &[(&[], "0", "24\n"), (&["run"], "1", "26\n")];
+    check_scalar_images("tree-identity", js.as_bytes(), lua.as_bytes(), wat, cases);
+    check_scalar_images(
+        "tree-absence",
+        js.replace("current === node", "current !== undefined").replace("node.key.x", "26").as_bytes(),
+        lua.replace("current == node", "current ~= nil").replace("node.key.x", "26").as_bytes(),
+        wat,
+        cases,
+    );
+    check_scalar_images(
+        "tree-stored-identity",
+        js.replace("return current === node", "const same = node === current; return same").as_bytes(),
+        lua.replace("if current == node", "local same = node == current\n    if same").as_bytes(),
+        wat,
+        cases,
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

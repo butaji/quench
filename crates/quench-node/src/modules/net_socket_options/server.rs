@@ -34,8 +34,7 @@ pub(crate) fn initialize_server(
         ("keepAliveInitialDelay", delay),
         ("highWaterMark", high_water),
     ] {
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
+        context.set_named_property_rooted(server, name, value)?;
     }
     store_server_flags(context, server, options)?;
     store_block_list(context, server, options)?;
@@ -100,12 +99,10 @@ fn store_server_flags(
         let value = get(context, options, name)?;
         let value = context.truthy_rooted(value)?;
         let value = context.boolean(value);
-        let key = context.string_rooted(name);
-        context.set_property_rooted(server, key, value, server)?;
+        context.set_named_property_rooted(server, name, value)?;
     }
-    let key = context.string_rooted("_connections");
     let zero = context.number(0.0);
-    context.set_property_rooted(server, key, zero, server)?;
+    context.set_named_property_rooted(server, "_connections", zero)?;
     Ok(())
 }
 
@@ -130,7 +127,6 @@ fn store_block_list(
             "options.blockList",
             "net.BlockList",
         ))?;
-    let key = context.string_rooted("blockList");
-    context.set_property_rooted(server, key, block, server)?;
+    context.set_named_property_rooted(server, "blockList", block)?;
     Ok(())
 }
