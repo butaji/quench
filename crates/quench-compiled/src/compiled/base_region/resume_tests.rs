@@ -150,7 +150,7 @@ fn built_body(
         function::build_region(
             region,
             &spec,
-            ElementViews::Dense,
+            Some(ElementViews::Dense),
             &callees::Callees::default(),
             helpers,
         )

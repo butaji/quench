@@ -36,20 +36,31 @@ pub(crate) use concrete::{
 pub use concrete::{concrete_replace_elements};
 #[cfg(not(stencil_build))]
 pub(super) use concrete::{FillRange, immediate};
+
+/// One activation's evidence for the three projections of an indexed local.
+/// The value and length are tagged words. Only the backing is an address.
+#[cfg(not(stencil_build))]
+pub struct TaggedEntry<W> {
+    pub base: W,
+    pub length: W,
+    pub values: W,
+}
+
 /// A direct array whose run is compatible with a tagged entry view. The
 /// origin bit is independent of the representation. A caller retaining the
 /// result must exclude guest reentry and backing replacement until last use.
 #[cfg(not(stencil_build))]
-pub fn tagged_entry_values<S: super::ArenaStage>(
+pub fn tagged_entry<S: super::ArenaStage>(
     stage: &mut S,
     base: S::Word,
     miss: S::Miss,
-) -> Option<S::Word> {
+) -> Option<TaggedEntry<S::Word>> {
     let run = backing::flagged_backing(stage, base, miss)?;
     let encoded = stage.and_imm(run.length, u64::from(crate::heap::ENCODED_LEN));
     let tagged = stage.eq_imm(encoded, 0u32);
     stage.guard(tagged, miss)?;
-    Some(run.values)
+    let length = backing::tagged_length(stage, run.length, miss)?;
+    Some(TaggedEntry { base, length, values: run.values })
 }
 
 pub use view::{DenseEncoding, DenseView, live_view};

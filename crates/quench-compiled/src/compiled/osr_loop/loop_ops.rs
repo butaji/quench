@@ -46,8 +46,12 @@ pub const ENTRY_WORDS: usize = ENTRY_CAPTURES
 impl LoopEntry {
     /// Bind additional read-only views from the far end of the same record.
     /// A run checks that the two ends do not overlap before entering code.
-    pub(crate) fn view_word(index: usize) -> Option<usize> {
-        (ENTRY_WORDS - 1).checked_sub(index).filter(|word| *word != 0)
+    pub(crate) fn view_words(index: usize) -> Option<quench_runtime::staged::elements::TaggedEntry<usize>> {
+        use quench_runtime::staged::elements::TaggedEntry;
+
+        const WIDTH: usize = 3;
+        let start = ENTRY_WORDS.checked_sub((index + 1) * WIDTH)?;
+        (start != 0).then_some(TaggedEntry { base: start, length: start + 1, values: start + 2 })
     }
 
     #[quench_macros::test_visible]

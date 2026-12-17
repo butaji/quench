@@ -156,7 +156,7 @@ pub(super) fn loop_run_left_in_lane(
     use crate::compiled::{LaneExit, RegionRun};
     let RegionRun { exit, nested, backedges } = run;
     if run.entered_nothing() {
-        return loop_entry_missed_in_lane(cx, site, region, exit);
+        return loop_entry_missed_in_lane(cx, site, exit);
     }
     if matches!(exit, LaneExit::Terminated) {
         return LoopContinuation::Safepoint;
@@ -180,11 +180,10 @@ pub(super) fn loop_run_left_in_lane(
 fn loop_entry_missed_in_lane(
     cx: *mut LaneContext,
     site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
     // SAFETY: as `lane_body`; the code memo is borrowed for this one transition.
-    site.tier.borrow_mut().missed_entry(unsafe { code_memo(cx) }, site, region);
+    site.tier.borrow_mut().missed_entry(unsafe { code_memo(cx) }, site, exit);
     // The continuation consumer accounts for this jump once, as for a pre-entry decline.
     site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
         RegionDecline::Stub
