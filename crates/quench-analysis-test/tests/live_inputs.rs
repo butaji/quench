@@ -40,15 +40,14 @@ fn backward_masks_match_repeated_substitution_on_all_two_instruction_graphs() {
             }
             starts.push(targets.len());
         }
-        let live = analyze_graph(&transfers, &starts, &targets, &kinds, |pc| {
-            if pc == 2 {
-                exit
-            } else {
-                RegisterSet::default()
-            }
-        });
         let expected = substitute(&starts, &targets, &kinds, [a, b, exit], [b, a]);
-        assert_eq!(live, expected, "graph {graph:#x}");
+        let end = kinds.iter().rposition(|&kind| kind == Handler).map_or(0, |i| i + 1);
+        for labels in [&kinds[..], &kinds[..end]] {
+            let live = analyze_graph(&transfers, &starts, &targets, labels, |pc| {
+                if pc == 2 { exit } else { RegisterSet::default() }
+            });
+            assert_eq!(live, expected, "graph {graph:#x}, labels {labels:?}");
+        }
     }
 }
 

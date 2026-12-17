@@ -140,7 +140,7 @@ pub(super) fn solve_with_observable<M: LiveMask>(
 /// Solve shared instruction transfers with per-PC recovery requirements.
 /// `starts` indexes a compact successor table; the final requirement describes
 /// falling off the graph. Rewritten native units add their recovery floors here.
-/// `kinds` gives how control reaches each successor (empty: every one in order).
+/// `kinds` gives how control reaches each successor (omitted suffix: normal).
 ///
 /// A backward fold over the instructions (`fold_cfg`), with one node past the last instruction
 /// that falls off the graph and holds `required` there. An instruction an abrupt completion may
@@ -172,7 +172,7 @@ pub fn analyze_graph<M: LiveMask, P: Pc>(
 }
 
 /// The raw successor table `analyze_graph` is given: each pc's successors are
-/// `targets[starts[pc]..starts[pc + 1]]`, with the kind of each edge in `kinds` (empty: normal).
+/// `targets[starts[pc]..starts[pc + 1]]`, with the kind of each edge in `kinds` (omitted suffix: normal).
 struct Table<'a, P> {
     starts: &'a [P],
     targets: &'a [P],
@@ -186,7 +186,7 @@ impl<P: Pc> Cfg for Table<'_, P> {
 
     fn successors(&self, pc: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
         for edge in self.starts[pc].index()..self.starts[pc + 1].index() {
-            let kind = self.kinds.get(edge).copied().unwrap_or(ControlEdge::Normal);
+            let kind = ControlEdge::at(self.kinds, edge);
             visit(self.targets[edge].index(), kind);
         }
     }
