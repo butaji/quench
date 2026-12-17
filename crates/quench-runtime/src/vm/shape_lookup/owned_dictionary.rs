@@ -33,12 +33,8 @@ fn mostly_vacated(storage_len: usize, live: usize) -> bool {
 
 /// `facts` with those the attributes of `slots` introduce.
 fn facts_with(facts: ShapeFacts, slots: &[SlotEntry]) -> ShapeFacts {
-    let live = slots
-        .iter()
-        .enumerate()
-        .filter_map(|(slot, entry)| Some((slot as u32, entry.as_ref()?.1)));
-    live.fold(facts, |facts, (slot, attributes)| {
-        facts.extended_by(ShapeTransition::Descriptor { slot, attributes })
+    slots.iter().flatten().fold(facts, |facts, &(_, attributes)| {
+        ShapeFacts(facts.0 | ShapeFacts::of_attributes(attributes).0)
     })
 }
 
@@ -121,7 +117,7 @@ pub(in crate::vm) fn restore_owned_dictionaries(
 }
 
 impl Vm {
-    /// `transition` applied to owned dictionary `shape`, or `None` when `shape` is not one or
+    /// `transition` applied to owned dictionary `shape`, or `None` when
     /// `transition` is metadata, which provenance reads from the chain. An add, which lengthens
     /// the storage its shape id records (`ValueArena::len`), makes the next shape, which takes
     /// the index; so do the first `SHAPE_MAKING_EDITS` deletes and descriptor edits, and the one
@@ -134,9 +130,7 @@ impl Vm {
         shape: ShapeId,
         transition: ShapeTransition,
     ) -> Option<ShapeId> {
-        if !is_owned(&self.shapes[shape.index()]) {
-            return None;
-        }
+        debug_assert!(is_owned(&self.shapes[shape.index()]));
         let added = match transition {
             ShapeTransition::Add { .. } => 1,
             ShapeTransition::Delete { .. } | ShapeTransition::Descriptor { .. } => 0,

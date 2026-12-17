@@ -24,7 +24,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot.word(),
+                    slot,
                     attributes: recorded,
                 },
             );
@@ -70,7 +70,7 @@ impl Vm {
         let next = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Descriptor {
-                slot: slot.word(),
+                slot,
                 attributes: recorded,
             },
         );
@@ -131,7 +131,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot.word(),
+                    slot,
                     attributes: DEFAULT_SHAPE_ATTRIBUTES,
                 },
             );

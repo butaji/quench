@@ -38,7 +38,7 @@ fn creation_metadata_transitions() -> [(ShapeTransition, usize); 5] {
         (
             ShapeTransition::Add {
                 key: PropertyKey::string(9),
-                slot: 0,
+                slot: quench_rows::SlotIndex::from_word(0),
                 attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
             },
             1,
@@ -114,7 +114,7 @@ fn root_and_string_key() -> (Shape, Shape) {
         Some(0),
         ShapeTransition::Add {
             key: PropertyKey::string(0),
-            slot: 0,
+            slot: quench_rows::SlotIndex::from_word(0),
             attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
         },
         1,
@@ -139,7 +139,7 @@ fn accessor_child(string_key: &Shape, getter: Option<Value>, setter: Option<Valu
     Shape::child(
         Some(1),
         ShapeTransition::Descriptor {
-            slot: 0,
+            slot: quench_rows::SlotIndex::from_word(0),
             attributes,
         },
         1,
@@ -155,7 +155,7 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
         Some(0),
         ShapeTransition::Add {
             key: symbol_key,
-            slot: 0,
+            slot: quench_rows::SlotIndex::from_word(0),
             attributes: crate::vm::AddAttributes::data(DEFAULT_DATA_ATTRIBUTES),
         },
         1,
@@ -167,7 +167,7 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
         Some(1),
         ShapeTransition::Delete {
             key: symbol_key,
-            slot: 0,
+            slot: quench_rows::SlotIndex::from_word(0),
         },
         1,
         None,

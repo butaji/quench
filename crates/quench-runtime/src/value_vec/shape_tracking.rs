@@ -30,11 +30,7 @@ impl ValueArena {
             length <= u32::MAX as usize,
             "object has too many properties"
         );
-        let index = shape.index();
-        if self.shape_lengths.len() <= index {
-            self.shape_lengths.resize(index + 1, 0);
-        }
-        self.shape_lengths[index] = length as u32;
+        crate::dense_map::write_at(&mut self.shape_lengths, shape.index(), length as u32);
     }
 
     pub(crate) fn reset_shapes(&mut self) {

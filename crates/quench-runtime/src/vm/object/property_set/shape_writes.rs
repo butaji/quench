@@ -221,7 +221,7 @@ impl Vm {
         let next_shape = self.append_cached_shape_transition(
             added,
             ShapeTransition::Descriptor {
-                slot: slot.word(),
+                slot,
                 attributes: recorded,
             },
         );

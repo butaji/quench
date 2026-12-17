@@ -38,20 +38,32 @@ impl Vm {
             self.walked_property_shape_slot(shape, key).is_none(),
             "a shape gains only keys it lacks"
         );
-        let slot = SlotIndex::from_usize(self.shapes[shape.index()].storage_len());
-        let transition = ShapeTransition::Add {
-            key,
-            slot: slot.word(),
-            attributes,
-        };
-        (self.append_cached_shape_transition(shape, transition), slot)
+        let slot = SlotIndex::from_word(self.shapes[shape.index()].storage_len);
+        let transition = ShapeTransition::Add { key, slot, attributes };
+        (self.project_transition(shape, transition), slot)
     }
+
+    #[inline(never)]
     pub(in crate::vm) fn append_cached_shape_transition(
         &mut self,
         shape: ShapeId,
         transition: ShapeTransition,
     ) -> ShapeId {
-        if let Some(next) = self.owned_dictionary_edit(shape, transition) {
+        self.project_transition(shape, transition)
+    }
+
+    /// One projection for known adds and general edits. Keeping the add visible
+    /// here lets the compiler specialize the cache key and storage increment
+    /// once for every property producer, including declared record layouts.
+    #[inline(always)]
+    fn project_transition(
+        &mut self,
+        shape: ShapeId,
+        transition: ShapeTransition,
+    ) -> ShapeId {
+        if crate::vm::shape_lookup::is_owned(&self.shapes[shape.index()])
+            && let Some(next) = self.owned_dictionary_edit(shape, transition)
+        {
             return next;
         }
         let vacant = match self.shape.transitions.entry(&self.shapes, shape, transition) {
@@ -81,7 +93,7 @@ impl Vm {
         } = self.shapes[added_shape.index()].transition
         {
             let parent = self.shapes[added_shape.index()].parent()?;
-            if redefined != slot.word()
+            if redefined != slot
                 || self.shapes[parent.index()].storage_len()
                     != self.shapes[added_shape.index()].storage_len()
             {
@@ -99,7 +111,7 @@ impl Vm {
         };
         let parent = self.shapes[added_shape.index()].parent()?;
         (added == key
-            && added_slot == slot.word()
+            && added_slot == slot
             && self.shape_appends_one_slot(parent, added_shape))
         .then_some(parent)
     }
@@ -150,7 +162,7 @@ impl Vm {
             shape,
             ShapeTransition::Delete {
                 key,
-                slot: slot.word(),
+                slot,
             },
         );
         self.heap.set_object_shape(object, next_id);

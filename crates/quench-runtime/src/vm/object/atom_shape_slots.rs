@@ -149,7 +149,7 @@ impl Vm {
                     key: candidate,
                     slot,
                     ..
-                } if candidate == key => break Some(SlotIndex::from_word(slot)),
+                } if candidate == key => break Some(slot),
                 ShapeTransition::Delete { key: candidate, .. } if candidate == key => break None,
                 ShapeTransition::FunctionName { .. }
                 | ShapeTransition::FunctionNameReconfigured

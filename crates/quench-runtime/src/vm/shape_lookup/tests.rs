@@ -173,6 +173,8 @@ fn an_owned_dictionary_keeps_order_attributes_and_symbols() {
 fn edits_follow_their_slot_across_holes_and_reinsertion() {
     use super::{PropertyKey, ShapeId};
     use ShapeTransition::{Add, Delete, Descriptor, Vacant};
+    let first = quench_rows::SlotIndex::from_word(0);
+    let last = quench_rows::SlotIndex::from_word(2);
 
     let key = PropertyKey::string(Atom::from_raw(9));
     let attributes = AddAttributes::data(DEFAULT_DATA_ATTRIBUTES);
@@ -181,15 +183,15 @@ fn edits_follow_their_slot_across_holes_and_reinsertion() {
     let mut shapes = vec![Shape::root()];
     let mut parent = ShapeId::from_raw(0);
     for (transition, length) in [
-        (Add { key, slot: 0, attributes }, 1),
-        (Descriptor { slot: 0, attributes: hidden }, 1),
+        (Add { key, slot: first, attributes }, 1),
+        (Descriptor { slot: first, attributes: hidden }, 1),
         (Vacant, 2),
-        (Delete { key, slot: 0 }, 2),
-        (Add { key, slot: 2, attributes }, 3),
-        (Descriptor { slot: 2, attributes: hidden }, 3),
-        (Descriptor { slot: 2, attributes: attributes.shape() }, 3),
-        (Descriptor { slot: 2, attributes: hidden }, 3),
-        (Descriptor { slot: 2, attributes: attributes.shape() }, 3),
+        (Delete { key, slot: first }, 2),
+        (Add { key, slot: last, attributes }, 3),
+        (Descriptor { slot: last, attributes: hidden }, 3),
+        (Descriptor { slot: last, attributes: attributes.shape() }, 3),
+        (Descriptor { slot: last, attributes: hidden }, 3),
+        (Descriptor { slot: last, attributes: attributes.shape() }, 3),
     ] {
         let facts = shapes[parent.index()].facts;
         shapes.push(Shape::child(Some(parent), transition, length, None, facts));
