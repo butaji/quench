@@ -128,3 +128,25 @@ fn handlers_and_placement_consumers_keep_the_whole_body() {
     compare("let i = 0; while (i < a) i++; try { f(i); } catch {} return i;", false);
     compare("let i = 0; while (i < a) i++; f({i}); return i;", false);
 }
+
+#[test]
+fn unconstrained_backedges_preserve_the_open_operand_proofs() {
+    for body in [
+        "let i = 0, j = 0; while (i < a) { j = j + 1; i++; } f(j); return j;",
+        "let i = 0; while (i < a) { if (i < 2) { i++; continue; } i++; } f(i); return i;",
+        "let i = 0; while (i < a) { let j = 2; while (j < a) j++; i++; } f(i); return i;",
+        "let i = 0; while (a) { i++; if (i === 3) break; } f(i); return i;",
+        "let i = 0; while (a) { i = i + 2; } f(i); return i;",
+        "let i = 0; while (a) { i++; if (i > 2) i = 0; } f(i); return i;",
+        "let i = 2147483646; while (i < a) i++; f(i); return i;",
+        "let i = -2147483647; while (i > a) i--; f(i); return i;",
+    ] {
+        compare(body, true);
+    }
+}
+
+#[test]
+fn bounded_growth_and_dynamic_writes_keep_their_own_proofs() {
+    compare("let i = 0; while (i < 3) i++; f(i); return i;", true);
+    compare("let i = 0; while (i < a) { i = f(i); } return i + 1;", false);
+}

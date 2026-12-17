@@ -2,7 +2,7 @@
 use quench_lua::compiler;
 use quench_runtime::staged::int32_facts::Demand;
 use quench_runtime::staged::meaning_facts::reads_operator_operands;
-use quench_runtime::staged::region_facts::{OPERAND_KINDS, RegionFacts};
+use quench_runtime::staged::region_facts::{OPERAND_KINDS, RegionFacts, has_allocation};
 use quench_runtime::staged::{Constant, DecodeContext};
 
 fn compare_lua(source: &str) {
@@ -20,6 +20,8 @@ fn compare(program: &quench_runtime::ResidualProgram) -> bool {
         constant_at: Some(&constants),
         ..DecodeContext::EMPTY
     };
+    let allocations = has_allocation(&code);
+    let whole = allocations || !function.handlers.is_empty();
     for speculate in [false, true] {
         let solve =
             |demand| RegionFacts::solve_open((function, 0), context, &code, speculate, demand);
@@ -30,10 +32,10 @@ fn compare(program: &quench_runtime::ResidualProgram) -> bool {
         for projection in [&live, &reactive] {
             check_retirement(projection, &code, usize::from(function.registers));
         }
-        let independent = !speculate || code.iter().any(|row| row.op().allocates());
+        check_region(&live, &reactive, &code, whole);
+        let independent = !speculate || allocations;
         for (pc, &instruction) in code.iter().enumerate() {
             assert_eq!(full.reaches(pc), live.reaches(pc), "reachability at {pc}");
-            assert_eq!(live.reaches(pc), reactive.reaches(pc));
             assert_eq!(placements.at(0, pc as u32), projected.at(0, pc as u32));
             if reads_operator_operands(instruction) {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
@@ -47,6 +49,23 @@ fn compare(program: &quench_runtime::ResidualProgram) -> bool {
         }
     }
     grouped_static
+}
+
+/// Output-only blocks may be absent from the operand region. These
+/// fixtures have no independent setup prefix. Retained points must
+/// still be reachable, even beyond the last operator.
+fn check_region(
+    live: &RegionFacts,
+    reactive: &RegionFacts,
+    code: &[quench_runtime::bytecode::WideInstruction],
+    whole: bool,
+) {
+    let last = code.iter().copied().rposition(reads_operator_operands);
+    for pc in 0..code.len() {
+        if whole || last.is_none_or(|end| pc <= end) || reactive.reaches(pc) {
+            assert_eq!(live.reaches(pc), reactive.reaches(pc), "reactive reachability at {pc}");
+        }
+    }
 }
 
 /// The published retirement set must match the stamped reads, even if the

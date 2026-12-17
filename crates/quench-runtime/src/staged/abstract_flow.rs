@@ -76,6 +76,7 @@ pub struct Solved {
 pub(super) struct Open {
     pub int32: Int32Facts,
     pub speculated: bool,
+    unconstrained: Option<BitSet>,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -133,6 +134,8 @@ impl<'code> Body<'code> {
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len(), self.demand),
             speculated: false,
+            unconstrained: self.operand_region.filter(|_| stage.can_speculate())
+                .map(|region| BitSet::new(region.end_block)),
         };
         let mut solved = Flow::new(self, context, stage, entry, Capture::Operands(&mut open)).solve();
         solved.entries = Vec::new();
