@@ -170,6 +170,18 @@ fn final_index_survives_replacement_before_the_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn identity_fill_covers_first_index() {
+    check_scalar_images(
+        "first-fill",
+        include_bytes!("../../../quench-bench/primitives/cd/first_fill.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/first_fill.lua"),
+        include_str!("../../../quench-bench/primitives/cd/first_fill.wat"),
+        &[(&[], "0", "1\n"), (&["run"], "1", "1\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn indexed_transfer_preserves_dynamic_input() {
     check_scalar_images(
         "copy-cell",
@@ -265,6 +277,41 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "uncovered-fill.lua",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.lua")
+                .replace("print(b[1])", "print(b[4])"),
+            ["nil", "4"],
+            false,
+        ),
+        (
+            "overwrite-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("console.log", "b[1] = 9; console.log"),
+            ["9", "9"],
+            false,
+        ),
+        (
+            "single-iteration.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("i <= n", "i <= 1"),
+            ["1", "1"],
+            true,
+        ),
+        (
+            "zero-iteration.lua",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.lua")
+                .replace("and 5", "and 0"),
+            ["1", "nil"],
+            false,
+        ),
+        (
+            "interior-fill.js",
+            include_str!("../../../quench-bench/primitives/cd/first_fill.js")
+                .replace("b[1]", "b[3]"),
+            ["3", "3"],
+            true,
+        ),
         (
             "reused-receiver.js",
             include_str!("../../../quench-bench/primitives/cd/copy_cell.js")

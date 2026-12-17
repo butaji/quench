@@ -112,17 +112,17 @@ impl Projection {
 }
 
 #[cold]
-pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, solution: &mut Solution) {
+pub(super) fn fold(stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, solution: &mut Solution) {
     for (index, body) in solution.solved.iter_mut().enumerate() {
         let Some(body) = body else { continue };
         let Some(source) = &solution.bodies[body.source as usize] else { continue };
         initial_reads(stage, program, source, body, index, &mut solution.readers, &solution.fresh);
-        stored_reads(stage, program, source, body, index, &mut solution.readers);
+        stored_reads(stage, program, context, source, body, index, &mut solution.readers);
     }
 }
 
 fn stored_reads(
-    stage: &Abstract, program: &ResidualProgram, source: &Body<'_>, body: &mut Solved,
+    stage: &Abstract, program: &ResidualProgram, context: super::DecodeContext<'_>, source: &Body<'_>, body: &mut Solved,
     index: usize, readers: &mut Readers,
 ) {
     let mut reaching = super::Reaching::new(0);
@@ -138,7 +138,7 @@ fn stored_reads(
         if !matches!(ins.op(), Op::GetField | Op::GetIndex) { continue }
         let pair = (program, source);
         let at = (index, pc);
-        if let Some(proof) = stored {
+        if let Some(proof) = stored.or_else(|| source.filled_element(stage, context, &body.before, pc)) {
             proof.replace(stage, readers, pair, body, at);
         } else if ins.op() == Op::GetField {
             literal_read(stage, readers, pair, body, at);

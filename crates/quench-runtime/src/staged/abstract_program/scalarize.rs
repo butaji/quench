@@ -128,7 +128,7 @@ pub(super) fn unobserved(
     unread_stores(context, solution);
     unused_reads(stage, program, solution);
     super::method::fold(stage, program, context, solution);
-    super::nested::fold(stage, program, solution);
+    super::nested::fold(stage, program, context, solution);
     // Resolve exact constructor-relative values before register forwarding.
     super::forward::fields(stage, program, context, solution);
     literals(stage, program, context, solution);
