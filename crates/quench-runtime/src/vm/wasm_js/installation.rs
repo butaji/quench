@@ -29,8 +29,7 @@ impl Vm {
         namespace: Value,
         interface: &Interface,
     ) -> Result<(), JsError> {
-        let constructor = self.native_value(interface.constructor);
-        self.set_builtin_function_name(constructor, interface.name)?;
+        let constructor = self.named_native_in(interface.constructor, Value::NULL, None, interface.name)?;
         let prototype = self.object();
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -58,8 +57,7 @@ impl Vm {
         accessors: &[(&str, Native, Option<Native>)],
     ) -> Result<(), JsError> {
         for &(name, getter, setter) in accessors {
-            let getter = self.native_value(getter);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let getter = self.named_native_in(getter, Value::NULL, None, &format!("get {name}"))?;
             let setter = setter.map(|setter| self.native_value(setter));
             if let Some(setter) = setter {
                 self.set_builtin_function_name(setter, &format!("set {name}"))?;
@@ -106,13 +104,9 @@ impl Vm {
     ) -> Result<(), JsError> {
         let error_prototype =
             self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::Error)];
-        for &(name, native) in WASM_ERRORS {
-            let prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
-            self.install_error_class(program, native, name, prototype)?;
-            let native_function = self.native_value(native);
-            self.set_builtin_value_named(namespace, name, native_function)?;
-        }
-        Ok(())
+        self.install_error_subclasses(program, error_prototype, WASM_ERRORS, |vm, name, value| {
+            vm.set_builtin_value_named(namespace, name, value)
+        })
     }
 
     pub(super) fn set_enumerable(&mut self, object: Value, name: &str) {

@@ -2,7 +2,7 @@
 
 use super::*;
 use std::collections::hash_map::Entry;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
@@ -76,8 +76,34 @@ impl TableRow {
         }
     }
 
+    /// Match the field order and width of the runtime index.
+    fn write_index(
+        &self,
+        index: &mut columns::Writer,
+        name: &str,
+        name_len: usize,
+        start: usize,
+        reloc_count: usize,
+    ) -> std::io::Result<()> {
+        let fields = [
+            name_len,
+            name.len(),
+            start,
+            self.code.len(),
+            self.hot_len,
+            reloc_count,
+            self.relocs.len(),
+        ];
+        let bytes = fields.map(|v| {
+            u32::try_from(v)
+                .expect("a stencil table field past u32")
+                .to_le_bytes()
+        });
+        index.write_all(bytes.as_flattened())
+    }
+
     /// The relocation column uses the little-endian layout read by RawLibrary.
-    fn write_relocs(&self, out: &mut BufWriter<fs::File>) -> std::io::Result<()> {
+    fn write_relocs(&self, out: &mut columns::Writer) -> std::io::Result<()> {
         for &(offset, class, index, addend) in &self.relocs {
             let [lo, hi] = offset.to_le_bytes();
             let [a, b, c, d] = addend.to_le_bytes();
@@ -90,11 +116,12 @@ impl TableRow {
 /// Write each column in row order. Only the first occurrence of each
 /// distinct code slice occupies space in the code column.
 pub(super) fn write_rows(
-    rows: &[(String, TableRow)],
-    [index, names, code, relocs]: &mut [BufWriter<fs::File>; columns::COLUMNS.len()],
-    sizes: &mut BufWriter<fs::File>,
+    rows: &[NamedRow<'_>],
+    [index, names, code, relocs]: &mut [columns::Writer; columns::COLUMNS.len()],
+    sizes: &mut columns::Writer,
 ) -> std::io::Result<()> {
     let mut placed = rustc_hash::FxHashMap::default();
+    placed.reserve(rows.len());
     let (mut name_len, mut code_len, mut reloc_count) = (0, 0, 0);
     for (name, row) in rows {
         let start = match placed.entry(row.code.as_slice()) {
@@ -106,21 +133,7 @@ pub(super) fn write_rows(
                 start
             }
         };
-        let fields = [
-            name_len,
-            name.len(),
-            start,
-            row.code.len(),
-            row.hot_len,
-            reloc_count,
-            row.relocs.len(),
-        ];
-        let bytes = fields.map(|v| {
-            u32::try_from(v)
-                .expect("a stencil table field past u32")
-                .to_le_bytes()
-        });
-        index.write_all(bytes.as_flattened())?;
+        row.write_index(index, name, name_len, start, reloc_count)?;
         names.write_all(name.as_bytes())?;
         name_len += name.len();
         row.write_relocs(relocs)?;
@@ -156,7 +169,7 @@ fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout
         check_value_field(decoded, &row.name, reloc.offset, reloc.class);
         fields.push(field);
     }
-    let eligible = runs < 2 || !fields.is_sorted_by(|a, b| a.0 < b.0);
+    let eligible = runs <= 1 || !fields.is_sorted_by(|a, b| a.0 < b.0);
     (fields, eligible)
 }
 

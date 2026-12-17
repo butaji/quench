@@ -137,8 +137,7 @@ impl Vm {
         native: Native,
         realm: Value,
     ) -> Result<(), JsError> {
-        let getter = self.native_in(native, realm, Some(realm));
-        self.set_builtin_function_name(getter, &format!("get {name}"))?;
+        let getter = self.named_native_in(native, realm, Some(realm), &format!("get {name}"))?;
         let atom = self.intern_atom(name);
         self.set_named(program, prototype, name, getter)?;
         self.set_property_attributes(
@@ -175,8 +174,7 @@ impl Vm {
         name: &str,
         realm: Value,
     ) -> Result<(), JsError> {
-        let method = self.native_in(native, realm, Some(realm));
-        self.set_builtin_function_name(method, name)?;
+        let method = self.named_native_in(native, realm, Some(realm), name)?;
         self.set_key_with_attributes(
             prototype,
             PropertyKey::symbol(symbol),

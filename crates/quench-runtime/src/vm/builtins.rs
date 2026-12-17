@@ -310,7 +310,7 @@ impl Vm {
     }
 
     /// The first request may already have the name and length of the method.
-    fn create_builtin(
+    pub(in crate::vm) fn create_builtin(
         &mut self,
         kind: Native,
         private: Option<(Value, Value)>,

@@ -17,8 +17,7 @@ impl Vm {
             self.realm.globals,
         )?;
         self.set_primitive_prototype(PrimitiveCell::String, prototype);
-        let iterator = self.native_value(Native::StringValues);
-        self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
+        self.named_native_in(Native::StringValues, Value::NULL, None, "[Symbol.iterator]")?;
         Ok(())
     }
 
@@ -89,8 +88,7 @@ impl Vm {
 
     /// `String.prototype[@@iterator]`: the `StringValues` iterator under its well-known symbol.
     fn install_string_iterator(&mut self, prototype: Value, realm: Value) -> Result<(), JsError> {
-        let iterator = self.native_in(Native::StringValues, realm, Some(realm));
-        self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
+        let iterator = self.named_native_in(Native::StringValues, realm, Some(realm), "[Symbol.iterator]")?;
         let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
         self.set_key_with_attributes(
             prototype,

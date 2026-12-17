@@ -187,9 +187,8 @@ fn set(
     key: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(key);
     context
-        .set_property_rooted(object, key, value, object)
+        .set_named_property_rooted(object, key, value)
         .map(drop)
 }
 

@@ -115,9 +115,8 @@ pub(crate) fn encode_into(
     }
     let results = get(c, data, "results")?;
     for (index, count) in [("0", read), ("1", bytes.len())] {
-        let key = c.string_rooted(index);
         let value = c.number(count as f64);
-        c.set_property_rooted(results, key, value, results)?;
+        c.set_named_property_rooted(results, index, value)?;
     }
     Ok(c.undefined())
 }

@@ -213,8 +213,7 @@ pub(crate) fn write_error(
         ("errno", context.number(-f64::from(errno))),
         ("syscall", context.string_rooted("write")),
     ] {
-        let key = context.string_rooted(name);
-        context.set_property_rooted(error, key, value, error)?;
+        context.set_named_property_rooted(error, name, value)?;
     }
     Ok(error)
 }

@@ -93,8 +93,7 @@ impl Vm {
         {
             return None;
         }
-        let (extras, elements) = self.heap.arenas_mut();
-        let header = InlineObjectHeader::of_run(prototype, shape, extras, elements);
+        let header = InlineObjectHeader::of_run(prototype, shape);
         Some((layout, header))
     }
 

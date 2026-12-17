@@ -4,7 +4,7 @@
 mod counted;
 use super::rows::decoded;
 use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction};
-use crate::bytecode::{ControlEdge, Register};
+use crate::bytecode::Register;
 use crate::staged::NumberOperation;
 use crate::typed_ir::{IntRange, Reals, Type};
 use crate::vm::operations::CheckedInt32Stage;
@@ -44,13 +44,13 @@ impl Induction {
         registers: usize,
     ) -> Self {
         let mut result = Self::default();
-        for (body, targets) in blocks.targets.iter().enumerate().skip(FIRST_BODY) {
+        for (body, targets) in blocks.successors().enumerate().skip(FIRST_BODY) {
             if let Some(sum) = counted::Sum::discover(blocks, code, context, body)
                 .or_else(|| counted::Sum::compared(blocks, code, context, body)) {
                 result.sums.push(sum);
             }
             let head = body - 1;
-            if targets != &[head] || blocks.targets[head - 1] != [head] {
+            if targets != &[head] || blocks.targets(head - 1) != [head] {
                 continue;
             }
             let test = &code[blocks.ranges[head].clone()];
@@ -79,16 +79,17 @@ impl Induction {
     #[cold]
     fn check_edges(&mut self, blocks: &Blocks) {
         let mut incoming = vec![0usize; blocks.ranges.len()];
-        for &target in blocks.targets.iter().flatten() {
+        for &target in blocks.successors().flatten() {
             incoming[target] += 1;
         }
         self.groups.retain(|&(head, _)| {
             incoming[head] == HEADER_INPUTS
                 && incoming[head + 1] == 1
-                && blocks.targets[head].contains(&(head + 1))
-                && blocks.kinds[head] == [ControlEdge::Normal; TEST_EDGES]
-                && blocks.kinds[head + 1] == [ControlEdge::Normal]
-                && blocks.kinds[head - 1] == [ControlEdge::Normal]
+                && blocks.targets(head).contains(&(head + 1))
+                && blocks.targets(head).len() == TEST_EDGES
+                && blocks.targets(head + 1).len() == 1
+                && blocks.targets(head - 1).len() == 1
+                && (head - 1..=head + 1).all(|block| blocks.catch_index(block).is_none())
         });
     }
 

@@ -3,52 +3,48 @@
 
 use crate::staged::Table;
 
-/// Heap bases captured by an interpreter stage. The layout table is process-wide.
-#[derive(Clone, Copy, Default)]
+/// The heap an interpreter stage resolves arena ids against: one pointer, each base read when an
+/// operation addresses its table. A row builds its stage at entry, and a snapshot of every base
+/// there was a dozen loads and stack stores on every run that the row's miss path kept alive;
+/// a pointer is one register. The layout table is process-wide. A default stage reads no arena.
+#[derive(Clone, Copy)]
 pub struct Arenas {
-    live: crate::heap::LiveBases,
-    values: u64,
-    objects: u64,
-    arrays: u64,
-    functions: u64,
-    strings: u64,
-    iterators: u64,
-    collections: u64,
+    heap: *const crate::heap::Heap,
+}
+
+impl Default for Arenas {
+    fn default() -> Self {
+        Self { heap: std::ptr::null() }
+    }
 }
 
 impl Arenas {
-    /// A snapshot for resolving existing ids. Unlike native bindings this
-    /// cannot publish bases for future runs or allocate unused tables.
+    /// The arenas of `heap`, which outlives the stage.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn of(heap: &crate::heap::Heap) -> Self {
-        Self {
-            live: heap.live_bases(),
-            values: heap.properties.values_base() as u64,
-            objects: heap.object_record_base().map_or(0, |base| base as u64),
-            arrays: heap.array_record_base().map_or(0, |base| base as u64),
-            functions: heap.function_record_base().map_or(0, |base| base as u64),
-            strings: heap.string_record_base().map_or(0, |base| base as u64),
-            iterators: heap.iterator_record_base().map_or(0, |base| base as u64),
-            collections: heap.collection_record_base().map_or(0, |base| base as u64),
-        }
+        Self { heap }
     }
 
     /// Match the static table directly so a row only materializes the base it reads.
     /// An indirect slot lookup forces the entire snapshot onto the stack across crates.
     #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(super) fn base(&self, table: Table) -> u64 {
+        debug_assert!(!self.heap.is_null(), "a default stage reads no arena");
+        // SAFETY: a stage over a heap (`of`) lives within the heap's borrow.
+        let heap = unsafe { &*self.heap };
+        let record = |base: Option<*const u8>| base.map_or(0, |base| base as u64);
         match table {
-            Table::PropertyValues => self.values,
-            Table::ObjectRecords => self.objects,
-            Table::ArrayRecords => self.arrays,
-            Table::ExtrasRecords => self.live.extras,
-            Table::ElementRuns => self.live.elements,
-            Table::FunctionRecords => self.functions,
-            Table::StringRecords => self.strings,
-            Table::IteratorRecords => self.iterators,
-            Table::CollectionRecords => self.collections,
-            Table::LatinUnits => self.live.latin1,
-            Table::WideUnits => self.live.wide,
+            Table::PropertyValues => heap.properties.values_base() as u64,
+            Table::ObjectRecords => record(heap.object_record_base().map(<*const _>::cast)),
+            Table::ArrayRecords => record(heap.array_record_base().map(<*const _>::cast)),
+            Table::ExtrasRecords => heap.live_bases().extras,
+            Table::ElementRuns => heap.live_bases().elements,
+            Table::FunctionRecords => record(heap.function_record_base().map(<*const _>::cast)),
+            Table::StringRecords => record(heap.string_record_base()),
+            Table::IteratorRecords => record(heap.iterator_record_base().map(<*const _>::cast)),
+            Table::CollectionRecords => record(heap.collection_record_base()),
+            Table::LatinUnits => heap.live_bases().latin1,
+            Table::WideUnits => heap.live_bases().wide,
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }
     }

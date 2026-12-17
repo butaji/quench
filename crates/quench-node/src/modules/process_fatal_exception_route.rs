@@ -13,8 +13,7 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    if c.set_property_rooted(object, key, value, object)? {
+    if c.set_named_property_rooted(object, name, value)? {
         return Ok(());
     }
     let error = c.type_error_rooted(&format!(

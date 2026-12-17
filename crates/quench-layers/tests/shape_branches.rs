@@ -171,21 +171,31 @@ fn moving_add_preserves_live_slots_and_notifies_inheritors() {
 #[test]
 fn error_records_keep_builtin_descriptors_across_collection_and_restore() {
     let source = r#"
-    for (const C of [Error, TypeError, RangeError, ReferenceError, SyntaxError, URIError]) {
-        const p = C.prototype;
-        const fields = Object.getOwnPropertyNames(p).slice(0, 3);
-        if (fields.join(",") !== "constructor,name,message" ||
-            p.constructor !== C || p.name !== C.name || p.message !== "")
-            throw Error("wrong error prototype " + C.name);
-        for (const field of fields) {
-            const d = Object.getOwnPropertyDescriptor(p, field);
-            if (!d.writable || d.enumerable || !d.configurable)
-                throw Error("wrong descriptor " + field);
+    {
+        const classes = [Error, TypeError, RangeError, ReferenceError, SyntaxError, URIError,
+                         EvalError, AggregateError];
+        if (typeof WebAssembly !== "undefined")
+            classes.push(WebAssembly.CompileError, WebAssembly.LinkError, WebAssembly.RuntimeError);
+        for (const C of classes) {
+            const p = C.prototype;
+            const fields = Object.getOwnPropertyNames(p).slice(0, 3);
+            if (fields.join(",") !== "constructor,name,message" ||
+                p.constructor !== C || p.name !== C.name || p.message !== "")
+                throw Error("wrong error prototype " + C.name);
+            for (const field of fields) {
+                const d = Object.getOwnPropertyDescriptor(p, field);
+                if (!d.writable || d.enumerable || !d.configurable)
+                    throw Error("wrong descriptor " + field);
+            }
+            if (Object.getPrototypeOf(p) !== (C === Error ? Object.prototype : Error.prototype))
+                throw Error("wrong parent " + C.name);
         }
-        if (Object.getPrototypeOf(p) !== (C === Error ? Object.prototype : Error.prototype))
-            throw Error("wrong parent " + C.name);
     }
     if (globalThis.restoring) {
+        RangeError.prototype.message = "own";
+        delete SyntaxError.prototype.name;
+        if (new RangeError().message !== "own" || new SyntaxError().name !== "Error" ||
+            new ReferenceError().message !== "") throw Error("shared prototype storage");
         const other = new ShadowRealm();
         other.evaluate("TypeError.prototype.message = 'foreign'");
         if (other.evaluate("new TypeError().message") !== "foreign" ||

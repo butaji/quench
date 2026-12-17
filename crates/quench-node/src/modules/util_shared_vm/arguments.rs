@@ -303,8 +303,7 @@ pub(crate) fn argument_value_error_inspected<N: ArgName>(
     units.extend(detail);
     let message = context.string_units_rooted(&units);
     let error = context.type_error_rooted("")?;
-    let key = context.string_rooted("message");
-    context.set_property_rooted(error, key, message, error)?;
+    context.set_named_property_rooted(error, "message", message)?;
     crate::modules::node_errors_shared_vm::decorate_type_error(
         context,
         error,

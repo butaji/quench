@@ -42,11 +42,23 @@ pub(in crate::staged) fn unary(
     if let Some(value) = number.and_then(|n| op.apply(n).immediate()) {
         return Some(constant(value));
     }
-    if op == ExactUnary::Sqrt && args.len() == 1 {
+    let (effect, mut result) = if op == ExactUnary::Sqrt && args.len() == 1 {
         let call = call_native::MathCall::Unary(crate::staged::math::FloatUnary::Sqrt);
-        return residual_math(stage, frame, call, args, site, program);
+        residual_math(stage, frame, call, args, site, program)?
+    } else {
+        (Effect::Callee(callee), Slot::of_type(Type::NUMBER))
+    };
+    // The result subtype holds on every normal return, independent of how the
+    // call is realized. Floor and ceil can return integers even for float inputs.
+    let float = match op {
+        ExactUnary::Sin | ExactUnary::Cos | ExactUnary::Sqrt => true,
+        ExactUnary::Abs => arg.guest_float(),
+        ExactUnary::Floor | ExactUnary::Ceil => false,
+    };
+    if float {
+        result.value = result.value.as_guest_float();
     }
-    Some((Effect::Callee(callee), Slot::of_type(Type::NUMBER)))
+    Some((effect, result))
 }
 
 fn folded_math(call: call_native::MathCall, args: &[Slot]) -> Option<(Effect, Slot)> {

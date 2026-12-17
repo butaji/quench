@@ -10,10 +10,14 @@ use crate::staged::DecodeContext;
 use crate::typed_ir::{IntRange, Reals, Type, TypeOfValue};
 
 impl Slot {
+    pub(in crate::staged) fn guest_float(self) -> bool {
+        self.ty == Type::NUMBER && self.value.points == super::super::abstract_stage::Points::FLOAT
+    }
+
     /// Integer evidence can come from the language type or a binary64
     /// operation whose complete result interval consists of exact integers.
     pub(in crate::staged) fn integer_range(self) -> Option<IntRange> {
-        if self.ty == Type::NEVER || !self.ty.is_subtype(Type::NUMBER) {
+        if self.ty == Type::NEVER || !self.ty.is_subtype(Type::NUMBER) || self.guest_float() {
             return None;
         }
         self.ty.int_range().or_else(|| self.value.reals().int32())
@@ -103,7 +107,7 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             Type::int(IntRange::singleton(int)),
         ),
         None if constant.value.as_number().is_some() => (
-            AbstractValue::constant(constant.value.to_bits()),
+            AbstractValue::constant(constant.value.to_bits()).as_guest_float(),
             Type::NUMBER,
         ),
         // Keep literal identity separate from the unknown address of the text.

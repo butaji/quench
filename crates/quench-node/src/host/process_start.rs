@@ -44,14 +44,17 @@ pub(crate) fn register_default_boundaries() {
     quench_runtime::host::set_default_phase_end(super::resident_pages::at_phase_end);
 }
 
-/// Runs from `.init_array`, before the Rust runtime and `main`: from here on a fault on the
-/// read-only file mappings maps only the touched page, and the pages the C runtime's start
-/// faulted in with their neighbours are released.
+/// Runs from `.preinit_array`, before every other initializer and `main`: from here on a fault
+/// on the read-only file mappings maps only the touched page, and the pages the dynamic loader
+/// faulted in with their neighbours are released. Running first keeps the code that runs before
+/// this point (the start code and this hook) to one window of fault-around
+/// ([`quench_pages_registered`](super::resident_pages::quench_pages_registered) ends it).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub extern "C" fn fault_only_touched_pages() {
     super::resident_pages::map_touched_pages_only();
     super::resident_pages::release_read_only_pages_at_start();
     register_default_boundaries();
+    super::resident_pages::quench_pages_registered();
 }
 
 /// The start of `main`: the CLI's signal dispositions and the allocator's
@@ -74,14 +77,14 @@ pub fn begin_main() -> Result<(), String> {
 #[path = "../../../cli_stdio.rs"]
 mod cli_stdio;
 
-/// Installs [`fault_only_touched_pages`] in the expanding executable's `.init_array`. A library
+/// Installs [`fault_only_touched_pages`] in the expanding executable's `.preinit_array`. A library
 /// cannot: its hook would run in every binary that links it, test runners included.
 #[macro_export]
 macro_rules! install_process_start {
     () => {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         #[used]
-        #[unsafe(link_section = ".init_array")]
+        #[unsafe(link_section = ".preinit_array")]
         static FAULT_ONLY_TOUCHED_PAGES: extern "C" fn() =
             $crate::host::process_start::fault_only_touched_pages;
     };

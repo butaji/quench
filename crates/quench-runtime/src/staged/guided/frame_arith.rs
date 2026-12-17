@@ -154,6 +154,11 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     // A register can have several homes over its lifetime. Its fitted slots
     // here can still prove exact arithmetic for this particular use.
     #[cfg(not(stencil_build))]
+    fn guest_float(&self, register: Register) -> bool {
+        self.slot(register).guest_float()
+    }
+
+    #[cfg(not(stencil_build))]
     fn integer_input(&mut self, operand: Operand) -> Option<crate::typed_ir::IntRange> {
         let ty = match operand.register_index() {
             Some(reg) => self.slot(reg).ty,

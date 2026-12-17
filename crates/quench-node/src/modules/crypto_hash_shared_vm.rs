@@ -189,9 +189,8 @@ fn cache(
         {
             return Ok(());
         }
-        let key = c.string_rooted(name);
         let value = c.number(f64::from(id));
-        ensure(c.set_property_rooted(cache, key, value, cache)?, || fail(c, "Digest cache rejected native alias"))?;
+        ensure(c.set_named_property_rooted(cache, name, value)?, || fail(c, "Digest cache rejected native alias"))?;
     }
     Ok(())
 }

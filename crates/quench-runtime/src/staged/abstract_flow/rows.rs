@@ -54,7 +54,13 @@ fn row(
         Some(Operation::Number(number)) => frame.exact_integer(*number).and_then(|proof| proof.reduction()),
         _ => None,
     };
-    let mut run = |op: Decoded| crate::staged::steps::run_op(op.bind_words(), stage, frame);
+    let mut run = |op: Decoded| {
+        let step = crate::staged::steps::run_op(op.bind_words(), stage, frame);
+        if matches!(step, Step::Control(AbstractControl::Branch(AbstractCond::Unknown))) {
+            frame.record_edge(op);
+        }
+        step
+    };
     let stepped = operation
         .map(&mut run)
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the

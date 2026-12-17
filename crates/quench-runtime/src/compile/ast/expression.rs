@@ -268,6 +268,9 @@ impl FunctionCompiler<'_, '_> {
                 result
             }
             Expression::UnaryExpression(value) => self.unary(value),
+            Expression::LogicalExpression(_) if <Self as crate::bytecode::ConditionCompiler<_>>::boolean_test(expression) => {
+                self.boolean_register(expression)
+            }
             Expression::LogicalExpression(value) => self.logical(value, debug_name),
             Expression::ConditionalExpression(value) => self.conditional(value, debug_name),
             Expression::CallExpression(value) if value.optional => self.optional_call(value),

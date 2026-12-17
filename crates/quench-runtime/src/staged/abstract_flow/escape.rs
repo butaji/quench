@@ -1,13 +1,20 @@
 //! The thrown values a solved block leaves to its handlers or out of the function: what each raise and each throwing
-//! call joins into the block's handlers (`Flow::caught`, `Flow::caught_kinds`), what the function throws out of itself,
+//! call joins into the block's handlers (`Flow::caught`), what the function throws out of itself,
 //! and the kinds each handler binds (`Flow::caught_targets`).
 use super::*;
 use quench_facts::thrown::{Caught, Thrown};
 use crate::staged::abstract_frame::Raised;
 use crate::staged::thrown::raised;
-use crate::bitset::BitSet;
-use crate::bytecode::ControlEdge;
-use crate::compile::aot_facts::Blocks;
+
+#[derive(Clone, Copy)]
+pub(super) struct Catch {
+    pub(super) value: Slot,
+    kinds: Caught,
+}
+
+impl Catch {
+    pub(super) const EMPTY: Self = Self { value: Slot::UNSET, kinds: Caught::NONE };
+}
 
 /// What the solved effect of a call row says about the throws of the call. Every effect is classified explicitly,
 /// so a new effect cannot fall into the unresolved case by omission.
@@ -50,7 +57,7 @@ fn call_throws(effect: Option<Effect>) -> CallThrows {
         Effect::ReturnWindow { .. } => CallThrows::Normal,
         Effect::Virtual | Effect::TakeFirst(_) | Effect::Literal(_) => CallThrows::Normal,
         Effect::Callee(_) | Effect::Direct(_) => CallThrows::Callee,
-        Effect::TimeRecord(_) | Effect::Align(_) | Effect::Trips(_) | Effect::Branch(_) | Effect::Predicate(_) => {
+        Effect::TimeRecord(_) | Effect::Align(_) | Effect::Trips(_) | Effect::Branch(_) | Effect::TableIdentity | Effect::Predicate(_) => {
             CallThrows::Any
         }
         Effect::Call(..) | Effect::SuperCall(_) | Effect::Super(_) | Effect::SuperError(_) => CallThrows::Any,
@@ -194,14 +201,15 @@ impl Flow<'_> {
     }
 
     /// Joins `thrown`, of the kinds `kinds`, into what this function throws out of itself, unless a handler of `block`
-    /// catches it, in which case it joins what the block's handlers bind (`Flow::caught`, `Flow::caught_kinds`).
+    /// catches it, in which case it joins what the block's handlers bind (`Flow::caught`).
     fn escape_kinds(&mut self, block: usize, thrown: Slot, kinds: Caught) {
-        if self.handled.contains(block) {
+        if let Some(index) = self.blocks.catch_index(block) {
             if self.owner().is_none() {
                 self.stage.get_mut().release([thrown]);
             }
-            self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
-            self.caught_kinds[block] = self.caught_kinds[block].join(kinds);
+            let catch = &mut self.caught[index];
+            catch.value = catch.value.join(self.stage.get_mut(), thrown);
+            catch.kinds = catch.kinds.join(kinds);
         } else {
             self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
             self.thrown_kinds = self.thrown_kinds.join(kinds);
@@ -213,16 +221,16 @@ impl Flow<'_> {
     #[cold]
     pub(super) fn caught_targets(&self) -> Vec<(u32, Caught)> {
         let mut targets: Vec<(u32, Caught)> = Vec::new();
-        for (block, &kind) in self.caught_kinds.iter().enumerate() {
+        if self.caught.is_empty() {
+            return targets;
+        }
+        for block in 0..self.blocks.ranges.len() {
+            let Some(index) = self.blocks.catch_index(block) else { continue };
+            let kind = self.caught[index].kinds;
             if kind.is_empty() {
                 continue;
             }
-            let handlers = self.blocks.targets[block]
-                .iter()
-                .zip(&self.blocks.kinds[block])
-                .filter(|(_, kind)| **kind == ControlEdge::Handler)
-                .map(|(&target, _)| target);
-            for target in handlers {
+            for &target in self.blocks.handlers(block) {
                 let at = self.blocks.ranges[target].start as u32;
                 match targets.iter().position(|(pc, _)| *pc == at) {
                     Some(slot) => targets[slot].1 = targets[slot].1.join(kind),
@@ -232,21 +240,4 @@ impl Flow<'_> {
         }
         targets
     }
-}
-
-/// The per-block escape tables of a function: which blocks have a handler edge, and empty slots
-/// for what each block's handlers bind and the kinds of what reaches them.
-pub(super) fn escape_tables(blocks: &Blocks) -> (BitSet, Vec<Slot>, Vec<Caught>) {
-    let count = blocks.ranges.len();
-    let handled = BitSet::from_fn(count, |block| {
-        blocks.targets[block]
-            .iter()
-            .zip(&blocks.kinds[block])
-            .any(|(_, kind)| *kind == ControlEdge::Handler)
-    });
-    (
-        handled,
-        vec![Slot::UNSET; count],
-        vec![Caught::NONE; count],
-    )
 }

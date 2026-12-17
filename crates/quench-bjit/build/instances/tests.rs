@@ -45,14 +45,16 @@ fn expected_order<T>(original: T, flipped: T, a: u8, b: u8) -> T {
 fn expected_heap_value(code: library::HeapCode) -> library::HeapCode {
     use library::*;
     let (kind, entry, dst, a, b) = code;
-    if matches!(a, MEM | CONST) || matches!(b, MEM | CONST) {
-        return code;
-    }
-    match kind {
-        STAGED_LOOSE_EQ | STAGED_STRICT_EQ => (STAGED_RELVAL_EQ, entry, dst, a, b),
-        STAGED_LOOSE_NE | STAGED_STRICT_NE => (STAGED_RELVAL_NE, entry, dst, a, b),
-        STAGED_RELVAL_GT => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
-        STAGED_RELVAL_GE => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
+    match (kind, dst, a, b) {
+        (EMPTY_ARRAY_ROW | EMPTY_OBJECT_ROW, MEMINT | PIN.., _, _) =>
+            (EMPTY_OBJECT_ROW, entry, MEMINT, a, b),
+        (_, _, MEM | CONST, _) => code,
+        (STAGED_COERCIBLE, _, MEMINT | IMM | PIN..=LAST_INT_PIN, _) => (kind, entry, dst, PIN, b),
+        (_, _, _, MEM | CONST) => code,
+        (STAGED_LOOSE_EQ | STAGED_STRICT_EQ, ..) => (STAGED_RELVAL_EQ, entry, dst, a, b),
+        (STAGED_LOOSE_NE | STAGED_STRICT_NE, ..) => (STAGED_RELVAL_NE, entry, dst, a, b),
+        (STAGED_RELVAL_GT, ..) => expected_order(code, (STAGED_RELVAL_LT, entry, dst, b, a), a, b),
+        (STAGED_RELVAL_GE, ..) => expected_order(code, (STAGED_RELVAL_LE, entry, dst, b, a), a, b),
         _ => code,
     }
 }
@@ -201,4 +203,19 @@ fn mixed_units_keep_dense_steps_together_with_numeric_context() {
         }
     }
     assert_eq!(dense_units, 1);
+}
+
+#[test]
+fn alias_names_share_the_checked_body_and_keep_their_counts() {
+    let mut aliases = Aliases::default();
+    aliases.0.insert("b".into(), vec!["c".into(), "a".into()]);
+    let body = TableRow { code: vec![0x50], hot_len: 1, relocs: Vec::new() };
+    let mut counts = Counts::default();
+    body.count(&mut counts, 1);
+    let built = [(vec![("b".into(), body)], counts)];
+    let (rows, total) = aliases.expand(&built, Arch::X86_64);
+    assert_eq!(rows.iter().map(|pair| pair.0).collect::<Vec<_>>(), ["a", "b", "c"]);
+    assert!(rows.iter().all(|pair| std::ptr::eq(pair.1, rows[0].1)));
+    assert_eq!(total.framed, 3);
+    assert_eq!(total.unchained, 0);
 }

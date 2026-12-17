@@ -376,10 +376,8 @@ pub(super) fn set_shared_property(
     name: &str,
     value: quench_runtime::Value,
 ) -> Result<(), String> {
-    let key = runtime.string_rooted(name);
     let value = runtime.root(value);
-    let updated = runtime.set_property_rooted(object, key, value, object);
-    runtime.release_root(key);
+    let updated = runtime.set_named_property_rooted(object, name, value);
     runtime.release_root(value);
     match updated {
         Ok(true) => Ok(()),

@@ -17,7 +17,7 @@ mod phase;
 mod residency;
 
 pub use compile::{at_native_compilation, at_phase_end, NativeCompilation};
-pub use phase::COMPILED_ENTRY_SYMBOL;
+pub use phase::{quench_pages_registered, COMPILED_ENTRY_SYMBOL};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use image::map_touched_pages_only;
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -91,14 +91,10 @@ pub fn release_at_collection(returns_pages: bool) {
 /// Returns `true` when pages were released.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn release_when_due<const PERIODIC: bool>() -> bool {
-    if NEW_HIGH.release_due() {
+    let pace_elapsed = PERIODIC && !released_within_pace();
+    if let Some(file) = NEW_HIGH.collection_due(PERIODIC, pace_elapsed) {
         release_read_only_pages_weighed(false);
-        NEW_HIGH.collection_released_now();
-        return true;
-    }
-    if PERIODIC && !released_within_pace() && NEW_HIGH.periodic_due() {
-        release_read_only_pages_weighed(false);
-        NEW_HIGH.collection_released_now();
+        NEW_HIGH.record_collection_release(file);
         return true;
     }
     false

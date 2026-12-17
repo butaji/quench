@@ -279,7 +279,7 @@ impl Proof<'_> {
             if !(p.prep..=p.step).contains(&(range.end - 1)) {
                 continue;
             }
-            for &to in &blocks.targets[from] {
+            for &to in blocks.targets(from) {
                 let pc = blocks.ranges[to].start;
                 if range.end > head && (p.call + 1..head).contains(&pc) {
                     return false;

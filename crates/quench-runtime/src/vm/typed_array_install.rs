@@ -22,8 +22,7 @@ impl Vm {
         program: &ResidualProgram,
         global: Value,
     ) -> Result<(), JsError> {
-        let typed_array = self.native_in(Native::TypedArray, Value::NULL, Some(global));
-        self.set_builtin_function_name(typed_array, "TypedArray")?;
+        let typed_array = self.named_native_in(Native::TypedArray, Value::NULL, Some(global), "TypedArray")?;
         let typed_array_proto = self
             .heap
             .alloc_object(Self::empty_object(self.proto.typed_array));

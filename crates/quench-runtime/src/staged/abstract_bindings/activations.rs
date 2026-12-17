@@ -108,9 +108,7 @@ impl Abstract {
         // The prefix belongs to the control-flow graph. A repeated call
         // still enters a fresh activation with the same local prefix.
         body.prefix.get_or_insert_with(|| {
-            blocks
-                .targets
-                .iter()
+            blocks.successors()
                 .enumerate()
                 .flat_map(|(from, targets)| targets.iter().filter(move |&&to| to <= from))
                 .map(|&to| blocks.ranges[to].start)

@@ -174,7 +174,7 @@ impl Abstract {
         self.plain_named_literal(site)
     }
 
-    fn plain_named_literal(&self, site: Site) -> Option<()> {
+    pub(in crate::staged) fn plain_named_literal(&self, site: Site) -> Option<()> {
         self.private_indexed_record(site)?;
         if self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
             || self.objects.cells.contains_key(&(site, self.objects.proto_atom)) { return None }

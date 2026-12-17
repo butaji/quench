@@ -370,7 +370,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         &mut self,
         stage: &mut Emit<'_, '_>,
         array: ir::Value,
-        _index: u32,
+        index: u32,
         value: ir::Value,
     ) -> Option<()> {
         let write = self.plans.element_write?;
@@ -382,7 +382,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         let proof = self.plans.proofs.mint(write.store);
         let stored = quench_facts::held::StoredValue::with(value, proof);
         let word = stored.word();
-        write.place.element_lens().put(stage, array, stored);
+        write.place.definition_lens(index)?.put(stage, array, stored);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, word)
         }

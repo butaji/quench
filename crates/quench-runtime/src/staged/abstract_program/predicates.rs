@@ -22,7 +22,7 @@ impl Body<'_> {
             return None;
         }
         let blocks = &self.blocks;
-        for &next in &blocks.targets[blocks.block_of[pc]] {
+        for &next in blocks.targets(blocks.block_of[pc]) {
             if !self.dead_at(program, body.source, blocks.ranges[next].start, dst) {
                 return None;
             }

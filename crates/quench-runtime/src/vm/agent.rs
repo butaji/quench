@@ -49,8 +49,7 @@ impl Vm {
         let agent = self.object();
         for (method, name, length) in AGENT_METHODS {
             let state = self.heap.alloc_array_of(self.proto.array, &[Value::number(*method as u8 as f64)]);
-            let function = self.native_in(Native::HostAgent, state, Some(self.realm.globals));
-            self.set_builtin_function_name(function, name)?;
+            let function = self.named_native_in(Native::HostAgent, state, Some(self.realm.globals), name)?;
             self.define_native_length(function, *length);
             self.set_builtin_value_named(agent, name, function)?;
         }

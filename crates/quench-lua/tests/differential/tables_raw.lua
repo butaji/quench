@@ -26,3 +26,26 @@ do
     local t = {before=n, result=bump(), after=n}
     print(t.before, t.result, t.after)
 end
+
+do
+    local t = {label = true, [0] = "zero", [-1] = "negative"}
+    print(#t, rawlen(t))
+    for i = 129, 1, -1 do t[i] = false end
+    print(#t, rawlen(t))
+    t[129], t[64], t[4096] = nil, nil, true
+    -- With holes Lua may choose any border. Check the law, not a particular index.
+    local function border(n)
+        return (n == 0 or rawget(t, n) ~= nil) and rawget(t, n + 1) == nil
+    end
+    print(border(#t), border(rawlen(t)))
+    t[64], t[4096] = true, nil
+    setmetatable(t, {__len = function(self)
+        self[rawlen(self) + 1] = "added"
+        return -1
+    end})
+    local before = rawlen(t)
+    local hooked = #t
+    print(before, hooked, rawlen(t))
+    setmetatable(t, nil)
+    print(#t, t[129])
+end

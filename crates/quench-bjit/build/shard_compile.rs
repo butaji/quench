@@ -4,13 +4,12 @@
 use super::*;
 
 /// Compiles every shard of this CPU variant whose object is not cached (at most `shards::workers` rustc processes at
-/// once), reads each object's rows, and merges them into the sorted library with its counts.
+/// once), reads each object's rows, and returns the checked shards for one library.
 pub(super) fn compile_shards(
     jobs: &mut [Shard],
     target: StencilTarget,
-    aliases: &Aliases,
     keep: &mut Retained,
-) -> (Rows, Counts) {
+) -> Vec<(Rows, Counts)> {
     let parallelism = worker_count();
     let pending = SharedPlan::restore(jobs);
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
@@ -26,12 +25,7 @@ pub(super) fn compile_shards(
     for stamp in resolved {
         stamp.retain(keep);
     }
-    let mut counts = total_counts(&built);
-    let extra = aliases.expand(&built, target.arch(), &mut counts);
-    (
-        shards::merge(built.into_iter().map(|(rows, _)| rows).chain([extra])),
-        counts,
-    )
+    built
 }
 
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
@@ -105,14 +99,6 @@ fn assert_rows_pass() {
     );
 }
 
-/// The counts of every shard's rows, summed.
-fn total_counts(built: &[(Rows, Counts)]) -> Counts {
-    built.iter().fold(Counts::default(), |sum, (_, c)| Counts {
-        framed: sum.framed + c.framed,
-        unchained: sum.unchained + c.unchained,
-    })
-}
-
 /// Returns the shard's object (`object`, under its key): the one in this build's store, else the shared cache's
 /// (`shared_cache`), else a fresh optimized compile, published to the shared cache. An object is moved under its key
 /// only once rustc succeeds; the rows' checks run on every read, cached or not.
@@ -135,7 +121,7 @@ fn compile(job: &Shard, stamp: &Resolved, parallelism: usize) -> PathBuf {
     if copy_from_cache(shared.as_ref(), &building, &object) {
         return object;
     }
-    let output = Pass::OBJECT.run(&job.stem, shard, |permit, peak| {
+    let output = Pass::object(job.layout).run(&job.stem, shard, |permit, peak| {
         compile_once(job, &units, peak, permit, parallelism)
     });
     assert!(

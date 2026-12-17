@@ -801,6 +801,201 @@ fn tail_calls_forward_the_zero_result_demand() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn tree_key_keeps_the_identity_of_a_linked_record() {
+    check_scalar_images(
+        "tree-key",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn optional_node_preserves_identity_and_absence() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_identity.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_identity.lua");
+    let wat = include_str!("../../../quench-bench/primitives/cd/tree_identity.wat");
+    let cases: &[(&[&str], &str, &str)] = &[(&[], "0", "24\n"), (&["run"], "1", "26\n")];
+    check_scalar_images("tree-identity", js.as_bytes(), lua.as_bytes(), wat, cases);
+    check_scalar_images(
+        "tree-absence",
+        js.replace("current === node", "current !== undefined").replace("node.key.x", "26").as_bytes(),
+        lua.replace("current == node", "current ~= nil").replace("node.key.x", "26").as_bytes(),
+        wat,
+        cases,
+    );
+    check_scalar_images(
+        "tree-stored-identity",
+        js.replace("return current === node", "const same = node === current; return same").as_bytes(),
+        lua.replace("if current == node", "local same = node == current\n    if same").as_bytes(),
+        wat,
+        cases,
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn guarded_record_read_follows_the_equal_edge() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.lua");
+    let wat = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.wat");
+    let cases: &[(&[&str], &str, &str)] = &[(&[], "0", "24\n"), (&["run"], "1", "26\n")];
+    check_scalar_images("guarded-record", js.as_bytes(), lua.as_bytes(), wat, cases);
+    check_scalar_images(
+        "guarded-record-reversed",
+        js.replace("current === node ? current.key.x : 24", "node !== current ? 24 : current.key.x").as_bytes(),
+        lua.replace("if current == node then return current.key.x end\n    return 24",
+                    "if node ~= current then return 24 else return current.key.x end").as_bytes(),
+        wat,
+        cases,
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn record_presence_does_not_cross_inequality_or_reassignment() {
+    let js = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/tree_guarded_read.lua");
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("record-presence");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    for (name, source) in [
+        ("different.js", js.replace("current === node", "current !== node")),
+        ("different.lua", lua.replace("current == node", "current ~= node")),
+        ("saved.js", js.replace("const current", "let current")
+            .replace("return current ===", "const saved = current; current = node; return current ===")
+            .replace("current.key", "saved.key")),
+        ("saved.lua", lua.replace("if current ==", "local saved = current; current = node; if current ==")
+            .replace("current.key", "saved.key")),
+    ] {
+        let file = root.join(name);
+        let image = root.join(format!("{name}.out"));
+        std::fs::write(&file, source).unwrap();
+        let check = |out: Output| {
+            assert!(out.status.code().is_some_and(|code| code != 0) && !out.stderr.is_empty(), "{name} {out:?}");
+        };
+        check(invoke(&file, None, &[]));
+        let built = aot_compile::compile_experiment(&file, &image);
+        if built.status.success() {
+            check(Command::new(image).output().unwrap());
+        } else {
+            assert!(built.stderr.starts_with(b"refused:"), "{name} {built:?}");
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn tested_link_replaces_its_receiver_on_the_loop_backedge() {
+    check_scalar_images(
+        "tree-minimum",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_minimum.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_minimum.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_minimum.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn retired_default_fields_preserve_private_state_identity() {
+    check_scalar_images(
+        "tree-state",
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/tree_state.lua"),
+        include_str!("../../../quench-bench/primitives/cd/tree_state.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn literal_ordinals_and_guest_keys_select_the_same_elements() {
+    check_scalar_images(
+        "literal-visit",
+        include_bytes!("../../../quench-bench/primitives/cd/literal_visit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/literal_visit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/literal_visit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn fused_call_returns_the_result_after_reusing_a_record_temporary() {
+    check_scalar_images(
+        "record-visit",
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/record_visit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn optional_record_initializer_preserves_absence_and_identity() {
+    check_scalar_images(
+        "optional-key",
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/optional_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/optional_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn float_proof_survives_record_and_call() {
+    check_scalar_images(
+        "float-relay",
+        include_bytes!("../../../quench-bench/primitives/cd/float_relay.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/float_relay.lua"),
+        include_str!("../../../quench-bench/primitives/cd/float_relay.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn float_literals_preserve_subtype_across_join() {
+    check_scalar_images(
+        "float-choice",
+        include_bytes!("../../../quench-bench/primitives/cd/float_choice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/float_choice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/float_choice.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn last_element_store_preserves_earlier_literal_slots() {
+    check_scalar_images(
+        "literal-update",
+        b"function run(n) { const t = [7, 8, 9, n]; t[3] = n + 1; return t[0] + t[3]; }
+          console.log(run(process.argv[2] ? 19 : 17));",
+        b"local function run(n) local t = {7, 8, 9, n} t[4] = n + 1 return t[1] + t[4] end
+          print(run(arg[1] and 19 or 17))",
+        r#"(module
+          (memory 1)
+          (func (export "reduce") (param i32) (result i32)
+            (local $n i32)
+            (local.set $n (select (i32.const 19) (i32.const 17) (local.get 0)))
+            (i32.store (i32.const 0) (i32.const 7))
+            (i32.store (i32.const 4) (i32.const 8))
+            (i32.store (i32.const 8) (i32.const 9))
+            (i32.store (i32.const 12) (local.get $n))
+            (i32.store (i32.const 12) (i32.add (local.get $n) (i32.const 1)))
+            (i32.add (i32.load (i32.const 0)) (i32.load (i32.const 12)))))"#,
+        &[(&[], "0", "25\n"), (&["run"], "1", "27\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

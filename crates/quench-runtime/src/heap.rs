@@ -218,7 +218,6 @@ use extras_arena::{ExtrasArena, ExtrasRead};
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind, RunRead};
 mod live_bases;
-pub(crate) use live_bases::LiveBases;
 mod native_layout;
 mod rc_drop;
 mod record_layouts;
