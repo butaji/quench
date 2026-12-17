@@ -18,12 +18,11 @@ pub(super) enum Fresh {
 pub(super) struct Fields(Vec<(Atom, Slot)>);
 
 impl Fields {
-    pub(super) fn literal(keys: &[Atom], ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let start = ins.register_b().index();
+    pub(super) fn literal(stage: &Abstract, site: Site, row: &Snapshot) -> Option<Self> {
         let mut fields = Self::default();
-        for (offset, &key) in keys.iter().enumerate() {
+        for (key, register) in stage.literal_inputs(site)? {
             if fields.get(key).is_some() { return None }
-            fields.define(key, row.slots[start + offset]);
+            fields.define(key, row.slots[register.index()]);
         }
         Some(fields)
     }
@@ -129,17 +128,16 @@ impl Fresh {
             && let Some(site) = views::single(stage, body.returned)
             && let Position::Allocation(owner, at) = stage.sites[site as usize].0
             && owner == body.source
-            && let Some(keys) = stage.private_fields(site)
         {
             let function = program.function(owner as usize);
             let make = function.instruction_at(at as usize);
-            if make.op() == Op::MakeObjectLiteral && make.returns_from_frame()
+            if matches!(make.op(), Op::MakeObjectLiteral | Op::MakeObject2) && make.returns_from_frame()
                 && function.instructions().enumerate().all(|(pc, ins)| {
                     pc == at as usize || body.before[pc].is_none() || !(ins.returns_from_frame() || ins.op() == Op::Return)
                 })
             {
                 let row = body.before[at as usize].as_ref()?;
-                return Some(Self::Literal(site, Fields::literal(keys, make, row)?));
+                return Some(Self::Literal(site, Fields::literal(stage, site, row)?));
             }
         }
         let context = set.context(body.source);
@@ -151,9 +149,7 @@ impl Fresh {
                 let Position::Allocation(owner, at) = stage.sites[site as usize].0 else { return None };
                 if owner != body.source { return None }
                 let row = body.before[at as usize].as_ref()?;
-                let ins = program.function(owner as usize).instruction_at(at as usize);
-                let keys = stage.private_fields(site)?;
-                Some(Self::Literal(site, Fields::literal(keys, ins, row)?))
+                Some(Self::Literal(site, Fields::literal(stage, site, row)?))
             }
             _ => None,
         }

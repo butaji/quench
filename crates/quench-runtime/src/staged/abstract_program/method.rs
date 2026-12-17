@@ -227,8 +227,8 @@ pub(in crate::staged) struct GuardedStore {
 
 impl Calls {
     /// Establish independence before either branch has been visited.
-    /// Only an own index read, an immediate return, or an optional private child
-    /// store followed by the common recurrence can occur on a visit.
+    /// An early return may skip the update. A replacement may change
+    /// the sibling, but must reach the same counter update on either arm.
     pub(in crate::staged) fn guarded_store(
         &self, stage: &mut Abstract, code: &[WideInstruction], entry: usize, row: &Snapshot,
         stored: &[Stored], set: &crate::staged::program_set::ProgramSet<'_>, source: u32,
@@ -242,8 +242,8 @@ impl Calls {
         if test.op() != Op::JumpBinaryFalse { return None }
         let Effect::Field { base, atom, access: Access::Read(dst, _) } = row.effect? else { return None };
         let site = views::single(stage, base)?;
-        let producer = stored.iter().find_map(|fact| match *fact {
-            Stored::CountedReceiver { site: at, producer, .. } if site == at => Some(producer),
+        let (producer, method) = stored.iter().find_map(|fact| match *fact {
+            Stored::CountedReceiver { site: at, producer, method, .. } if site == at => Some((producer, method)),
             _ => None,
         })?;
         let FieldLookup::Atom { base: owner, .. } = guard.field_lookup()? else { return None };
@@ -252,11 +252,11 @@ impl Calls {
         if left.register_index()? != dst
             || dst.index() <= usize::from(stage.bare.is_some()) { return None }
         let start = test.jump_target() as usize;
-        match code.get(branch + 1..start)? {
-            [ret] if ret.op() == Op::Return => {}
-            [load, ret] if load.op() == Op::LoadConst && ret.op() == Op::Return => {}
-            _ => return None,
-        }
+        let arm = match code.get(branch + 1..start)? {
+            [ret] if ret.op() == Op::Return => None,
+            [load, ret] if load.op() == Op::LoadConst && ret.op() == Op::Return => None,
+            arm => Some(arm),
+        };
         let [load, key, store, ..] = code.get(start..)? else { return None };
         if load.op() != Op::GetField || code[entry..start + 3].iter()
             .any(|ins| ins.writes_current_this() || clobbers_receiver(stage, *ins)) { return None }
@@ -283,34 +283,23 @@ impl Calls {
         };
         // A fused path and a pair of reads identify the same child.
         let reads = &code[entry + 1..branch];
+        let program = set.function(source).0;
         let path = if let Some(last) = reads.last() {
-            let program = set.function(source).0;
             if set.programs().count() != 1 || right.register_index()? != last.register_a()
                 || reads.iter().any(|r| r.register_a() == dst
                     || r.register_a().index() <= usize::from(stage.bare.is_some())) { return None }
-            let path = match reads {
-                [nested] => {
-                    let FieldLookup::Site(i) = nested.field_lookup()? else { return None };
-                    let path = program.field_sites.get(i)?;
-                    if path.base != owner || path.sink.is_some() { return None }
-                    (path.first.0, path.second?.0)
-                }
-                [outer, inner] => {
-                    let FieldLookup::Atom { base, atom, .. } = outer.field_lookup()? else { return None };
-                    let outer_atom = atom;
-                    if base != owner { return None }
-                    let FieldLookup::Atom { base, atom, .. } = inner.field_lookup()? else { return None };
-                    if base.register_index()? != outer.register_a() { return None }
-                    (outer_atom, atom)
-                }
-                _ => return None,
-            };
+            let path = guard::ChildPath::read(program, reads, owner)?;
+            if let Some(arm) = arm {
+                if indexed || path.parent == method { return None }
+                path.replacement(program, context, arm, owner)?;
+            }
             Some(path)
         } else {
+            if arm.is_some() { return None }
             context.constant(usize::from(right.constant_index()?))?.immediate()?.as_int()?;
             None
         };
-        let child_field = if indexed { Some(field) } else { path.map(|p| p.0) };
+        let child_field = if indexed { Some(field) } else { path.map(|p| p.parent) };
         let bound = if let Some(field) = child_field {
             if field == atom { return None }
             Store::own_literal(stage, site, field)?;
@@ -320,13 +309,13 @@ impl Calls {
             let child = views::single(stage, storage)?;
             stage.plain_indexed_literal(child)?;
             if child == site { return None }
-            if let Some((parent, key)) = path {
+            if let Some(guard::ChildPath { parent, key }) = path {
                 // A JS integer property can alias the indexed write.
                 if parent != field || (indexed && set.function(source).0.atoms.get(key.index())?.parse::<i32>().is_ok()) { return None }
                 leaf::own(stage, storage, key)?;
                 let value = stage.read_field(storage, key, &[]);
                 super::fresh::exact_int(value)?;
-                Some((branch - 1, value))
+                arm.is_none().then_some((branch - 1, value))
             } else { None }
         } else { None };
         Some(GuardedStore { update, bound })

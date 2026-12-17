@@ -406,7 +406,7 @@ impl super::super::Flow<'_> {
         // Match the update once and carry its prior range to either read.
         let start = self.selected_start(pc)?;
         let offset = pc.checked_sub(start)?;
-        let guarded = if (offset == 0 || self.code[pc - 1].op() == Op::Return) && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse) {
+        let guarded = if (offset == 0 || matches!(self.code[pc - 1].op(), Op::Return | Op::SetField | Op::SetThisFieldStrict)) && self.code[start..].iter().take(4).any(|i| i.op() == Op::JumpBinaryFalse) {
             let (set, _, calls) = self.program.as_ref()?;
             calls.guarded_store(self.stage.get_mut(), self.code, start, self.before[start].as_ref()?, &frame.stored, set, self.entry.at.0)
                 .filter(|proof| offset == 0 || proof.update == pc)

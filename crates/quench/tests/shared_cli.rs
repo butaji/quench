@@ -121,6 +121,18 @@ fn replacement_preserves_the_selected_storage_across_calls() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn conditional_replacement_preserves_the_counter_but_changes_the_bound() {
+    check_scalar_images(
+        "counter-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/counter_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -205,6 +217,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "replacement-counter-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("self.storage = {", "self.last_idx = 0 self.storage = {"),
+            ["20", "20"],
+            false,
+        ),
+        (
+            "replacement-add.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("2 * self.storage.n", "2 + self.storage.n"),
+            ["12", "22"],
+            true,
+        ),
         ("limit.lua", lua.to_owned(), ["20", "1"], true),
         (
             "print.lua",

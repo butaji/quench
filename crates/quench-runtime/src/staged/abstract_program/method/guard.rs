@@ -141,3 +141,65 @@ pub(super) fn selected<'a>(context: DecodeContext<'a>, rows: &'a [Option<Snapsho
         return Some((pc, ins))
     })
 }
+
+/// A nested data access, independent of whether the frontend fused it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ChildPath {
+    pub(super) parent: super::Atom,
+    pub(super) key: super::Atom,
+}
+
+impl ChildPath {
+    pub(super) fn read(
+        program: &super::ResidualProgram, reads: &[WideInstruction], owner: super::FieldBase,
+    ) -> Option<Self> {
+        use super::FieldLookup;
+        if reads.iter().any(|r| r.op() != Op::GetField) { return None }
+        match reads {
+            [nested] => {
+                let FieldLookup::Site(i) = nested.field_lookup()? else { return None };
+                let path = program.field_sites.get(i)?;
+                if path.base != owner || path.sink.is_some() { return None }
+                Some(Self { parent: path.first.0, key: path.second?.0 })
+            }
+            [outer, inner] => {
+                let FieldLookup::Atom { base, atom: parent, .. } = outer.field_lookup()? else { return None };
+                if base != owner { return None }
+                let FieldLookup::Atom { base, atom: key, .. } = inner.field_lookup()? else { return None };
+                (base.register_index()? == outer.register_a()).then_some(Self { parent, key })
+            }
+            _ => None,
+        }
+    }
+
+    /// Both successors reach the increment. The intervening arm may
+    /// replace only the sibling with a fresh record of the same key.
+    /// Leave the arithmetic and its overflow proof to the ordinary rows.
+    pub(super) fn replacement(
+        self, program: &super::ResidualProgram, context: DecodeContext<'_>,
+        arm: &[WideInstruction], owner: super::FieldBase,
+    ) -> Option<()> {
+        use crate::staged::{NumberOperation, Operation};
+        let [inputs @ .., arithmetic, make, write] = arm else { return None };
+        match (owner, write.op()) {
+            (super::FieldBase::THIS, Op::SetThisFieldStrict) => {}
+            (_, Op::SetField) if owner.register_index()? == write.register_b() => {}
+            _ => return None,
+        }
+        if Self::read(program, inputs, owner)? != self || make.op() != Op::MakeObjectLiteral
+            || write.atom_index() != self.parent || write.register_a() != make.register_a()
+        { return None }
+        let keys = &program.object_sites.get(make.object_site_index())?.atoms;
+        let window = make.register_window();
+        if keys.as_slice() != [self.key] || window.count != 1 { return None }
+        let Operation::Number(NumberOperation::Arithmetic(op)) =
+            Operation::<(), ()>::decode(*arithmetic, context)? else { return None };
+        if op.destination != window.base { return None }
+        let value = inputs.last()?.register_a();
+        let constant = if op.left.register_index() == Some(value) { op.right }
+            else if op.right.register_index() == Some(value) { op.left }
+            else { return None };
+        context.constant(usize::from(constant.constant_index()?))?.immediate()?.as_int()?;
+        Some(())
+    }
+}
