@@ -1091,3 +1091,26 @@ fn nested_reads_preserve_counter_growth_with_or_without_parentheses() {
         }
     }
 }
+
+#[cfg(feature = "jit")]
+#[test]
+fn empty_counted_loop_can_be_its_own_header() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-counted-loop.lua");
+    std::fs::write(
+        &file,
+        "local n = arg[1] and 20000 or 0\nfor i = 1, n do end\nprint(n)",
+    )
+    .unwrap();
+    for mode in ["--no-jit", "--b-jit", "--u-jit"] {
+        for (args, want) in [(&[][..], "0\n"), (&["run"][..], "20000\n")] {
+            let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+                .arg(mode)
+                .arg(&file)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{mode} {output:?}");
+            assert_eq!(output.stdout, want.as_bytes(), "{mode}");
+        }
+    }
+}
