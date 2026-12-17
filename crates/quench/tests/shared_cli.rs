@@ -121,6 +121,18 @@ fn replacement_preserves_the_selected_storage_across_calls() {
 }
 
 #[cfg(feature = "jit")]
+#[test]
+fn conditional_replacement_preserves_the_counter_but_changes_the_bound() {
+    check_scalar_images(
+        "counter-growth",
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/counter_growth.lua"),
+        include_str!("../../../quench-bench/primitives/cd/counter_growth.wat"),
+        &[(&[], "0", "20\n"), (&["run"], "1", "40\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
 fn check_scalar_images(
     name: &str,
     js: &[u8],
@@ -205,6 +217,20 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
               if (t.n < 1073741824) r = 2 * t.n;
               console.log(r);";
     for (name, source, expected, required) in [
+        (
+            "replacement-counter-write.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("self.storage = {", "self.last_idx = 0 self.storage = {"),
+            ["20", "20"],
+            false,
+        ),
+        (
+            "replacement-add.lua",
+            include_str!("../../../quench-bench/primitives/cd/counter_growth.lua")
+                .replace("2 * self.storage.n", "2 + self.storage.n"),
+            ["12", "22"],
+            true,
+        ),
         ("limit.lua", lua.to_owned(), ["20", "1"], true),
         (
             "print.lua",
@@ -301,6 +327,28 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             if built.status.success() {
                 check(Command::new(&image).args(args).output().unwrap());
             }
+        }
+    }
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn nested_reads_preserve_counter_growth_with_or_without_parentheses() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested-read-growth");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    let benchmark = include_str!("../../../quench-bench/primitives/cd/counter_growth.js");
+    let split = benchmark.replace("this.storage.n", "(this.storage).n");
+    for (name, source) in [("direct", benchmark.to_owned()), ("split", split)] {
+        let file = root.join(format!("{name}.js"));
+        let image = root.join(name);
+        std::fs::write(&file, source).unwrap();
+        let built = aot_compile::compile_experiment(&file, &image);
+        assert!(built.status.success(), "{name} {built:?}");
+        for (args, expected) in [(&[][..], "20\n"), (&["run"][..], "40\n")] {
+            let output = Command::new(&image).args(args).output().unwrap();
+            assert!(output.status.success(), "{name} {args:?} {output:?}");
+            assert_eq!(output.stdout, expected.as_bytes(), "{name} {args:?}");
         }
     }
 }

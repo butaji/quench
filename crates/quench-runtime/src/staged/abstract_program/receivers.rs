@@ -36,9 +36,9 @@ impl Initializer {
             if ins.returns_from_frame() { return None }
             match (ins.op(), row.effect) {
                 (Op::LoadConst | Op::Move, None) => {}
-                (Op::MakeObjectLiteral, None) => {
+                (Op::MakeObjectLiteral | Op::MakeObject2, None) => {
                     let site = super::quiet::literal(stage, body, pc, ins)?;
-                    children.push((site, super::fresh::Fields::literal(stage.literal_keys(site)?, ins, row)?));
+                    children.push((site, super::fresh::Fields::literal(stage, site, row)?));
                 }
                 (Op::SetThisFieldStrict, _) => Self::store(stage, &mut result, row)?,
                 (Op::Return, None) => {
