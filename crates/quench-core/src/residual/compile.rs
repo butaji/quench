@@ -227,18 +227,18 @@ impl Printer<'_> {
         let last = pairs.last().and_then(|&p| self.store.items(p)).and_then(|p| p.first().copied());
         let returned = if last == Some(body) { pairs.pop().and_then(|p| self.store.items(p)?.get(1).copied()) } else { None };
         let depth = sc.vars.len();
-        let mut steps = Vec::with_capacity(pairs.len());
+        let mut steps: Vec<(usize, Operand)> = Vec::with_capacity(pairs.len());
         for pair in pairs {
             let Some(&[name, init]) = self.store.items(pair) else { return Err("let binding".into()) };
-            let node = self.expr(sc, init, false)?;
+            let operand = self.operand(sc, init)?;
             let s = self.store.as_sym(name).ok_or("let name")?;
-            steps.push((sc.bind(s), node));
+            steps.push((sc.bind(s), operand));
         }
         let body = self.expr(sc, returned.unwrap_or(body), tail)?;
         sc.vars.truncate(depth);
         Ok(Box::new(move |prog, st, base| {
-            for (i, node) in &steps {
-                let v = node(prog, st, base)?;
+            for (i, init) in &steps {
+                let v = init.get(prog, st, base)?;
                 st.stack[base + i] = v;
             }
             body(prog, st, base)
@@ -246,14 +246,14 @@ impl Printer<'_> {
     }
 
     fn if_form(&mut self, sc: &mut Scope, c: T, then: T, els: Option<T>, tail: bool) -> Printed {
-        let c = self.expr(sc, c, false)?;
+        let c = self.operand(sc, c)?;
         let then = self.expr(sc, then, tail)?;
         let els = match els {
             Some(e) => self.expr(sc, e, tail)?,
             None => self.quoted(self.store.nil),
         };
         Ok(Box::new(move |prog, st, base| {
-            let v = c(prog, st, base)?;
+            let v = c.get(prog, st, base)?;
             if st.truthy(v) { then(prog, st, base) } else { els(prog, st, base) }
         }))
     }

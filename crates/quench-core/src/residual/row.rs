@@ -6,7 +6,7 @@
 use crate::heap::{FALSE_SYM, TRUE_SYM};
 use crate::kernel::WordFn;
 use crate::residual::exec::{Args, Flow, Node, Operand, State, push_args};
-use crate::repr::word::Boxed;
+use crate::repr::word::{Boxed, Shape};
 
 /// A binary row's operand count.
 const BINARY: usize = 2;
@@ -63,9 +63,24 @@ fn on_f64(op: Binary, x: f64, y: f64) -> Option<Boxed> {
     }
 }
 
+/// Whether `v` is a word that equals only itself: nil, a string, a symbol or a boolean (strings
+/// and symbols are interned, so equal ones have one word).
+fn is_atom(v: Boxed) -> bool {
+    matches!(v.shape(), Shape::Nil | Shape::Str(_) | Shape::Sym(_) | Shape::Bool(_))
+}
+
+/// `eq` when the words decide it: identical words, or an atom against a different word. Any
+/// other pair (integers, tuples, cells, doubles) is left to the numeric rule or the row.
+fn equal(x: Boxed, y: Boxed) -> Option<Boxed> {
+    (x == y || is_atom(x) || is_atom(y)).then(|| truth(x == y))
+}
+
 /// `op` on two words when both are integers, or both doubles; `None` leaves it to the row.
 #[inline]
 fn binary(op: Binary, x: Boxed, y: Boxed) -> Option<Boxed> {
+    if let (Binary::Eq, Some(v)) = (op, equal(x, y)) {
+        return Some(v);
+    }
     if let (Some(a), Some(b)) = (x.int_value(), y.int_value()) {
         return on_int(op, a, b);
     }
