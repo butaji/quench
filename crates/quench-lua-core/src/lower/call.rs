@@ -6,8 +6,15 @@ use quench_lua_syntax::parse_chunk;
 
 use super::{LowerError, Lowered, Lowerer, analysis};
 
+/// The most arguments a call passes positionally: `lua-callN` takes N up to this, `lua-methodN`
+/// takes N up to one less (the object is its first argument). More, or a multi-value tail, go
+/// through `lua-apply` / `lua-method-apply` with the list of all arguments.
+pub(crate) const MAX_CALL_ARGS: usize = 4;
+pub(crate) const MAX_METHOD_ARGS: usize = MAX_CALL_ARGS - 1;
+
 impl Lowerer<'_> {
-    /// A call as the list of its results: `(lua-call f args)` or `(lua-method o name args)`.
+    /// A call as the list of its results: `(lua-callN f a ...)` or `(lua-methodN o name a ...)`, or
+    /// `(lua-apply f args)` and `(lua-method-apply o name args)` for a list of arguments.
     pub(crate) fn call(&mut self, c: &CallExpr) -> Lowered<T> {
         if let Some(src) = self.literal_load(c) {
             return self.load_literal(src);
@@ -16,15 +23,37 @@ impl Lowerer<'_> {
             Some(name) => {
                 let o = self.expr(&c.callee)?;
                 let key = self.bytes(name.as_bytes());
+                if let Some(mut args) = self.positional(&c.args, MAX_METHOD_ARGS)? {
+                    args.splice(0..0, [o, key]);
+                    return Ok(self.app(&format!("lua-method{}", c.args.len()), &args));
+                }
                 let args = self.explist(&c.args)?;
-                Ok(self.app("lua-method", &[o, key, args]))
+                Ok(self.app("lua-method-apply", &[o, key, args]))
             }
             None => {
                 let f = self.expr(&c.callee)?;
+                if let Some(mut args) = self.positional(&c.args, MAX_CALL_ARGS)? {
+                    args.insert(0, f);
+                    return Ok(self.app(&format!("lua-call{}", c.args.len()), &args));
+                }
                 let args = self.explist(&c.args)?;
-                Ok(self.app("lua-call", &[f, args]))
+                Ok(self.app("lua-apply", &[f, args]))
             }
         }
+    }
+
+    /// The expressions of a call as separate terms, when they are few and the last is not a
+    /// multi-value expression (a call or `...`, which expands to a list of values).
+    fn positional(&mut self, exprs: &[Expr], limit: usize) -> Lowered<Option<Vec<T>>> {
+        let fixed = exprs.last().is_none_or(|last| !last.is_multival());
+        if exprs.len() > limit || !fixed {
+            return Ok(None);
+        }
+        let mut terms = Vec::with_capacity(exprs.len());
+        for e in exprs {
+            terms.push(self.expr(e)?);
+        }
+        Ok(Some(terms))
     }
 
     /// The list of all values of an expression list: the last expression expands to all its
