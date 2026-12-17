@@ -3,7 +3,6 @@
 //! value for every later read, while the root has run at most once, so its root environment
 //! is the program's only one.
 use super::{ProgramId, ProgramStore};
-use crate::Value;
 use crate::vm::ROOT_FUNCTION_ID;
 use crate::code_dependencies::{self as deps, space};
 use quench_rows::{Dep, Stamps};
@@ -16,10 +15,6 @@ pub(super) struct RootConstants {
     /// of those records is built, as a lazily compiled program builds its functions' records
     /// on their first calls, after another site's read derived the slots.
     written_once: std::cell::RefCell<Option<(Box<[u64]>, Box<[u32]>)>>,
-    /// The environment of the root's first activation that captured its locals
-    /// (`ProgramStore::note_root_environment`): the one a written-once slot is read from, while
-    /// the root has run at most once. A GC root (`ProgramStore::extend_roots`).
-    pub(super) environment: std::cell::Cell<Option<Value>>,
 }
 
 /// The root runs past which a program has more than one root environment.
@@ -81,28 +76,5 @@ impl ProgramStore {
             }
             holds
         })
-    }
-
-    /// Records `environment`, the environment a root activation of program `id` promoted its
-    /// locals to, where none is recorded yet: a written-once slot is read from it at compile time
-    /// (`root_environment`). Its entry is marked traced anew (`entry_mut`), so a minor collection
-    /// that finds it young keeps it.
-    pub(crate) fn note_root_environment(&mut self, id: ProgramId, environment: Value) {
-        if self
-            .entry(id)
-            .is_none_or(|entry| entry.root_constants.environment.get().is_some())
-        {
-            return;
-        }
-        if let Some(entry) = self.entry_mut(id) {
-            entry.root_constants.environment.set(Some(environment));
-        }
-    }
-
-    /// The root environment of program `id`: its module environment, or the one its root
-    /// activation recorded (`note_root_environment`).
-    pub fn root_environment(&self, id: ProgramId) -> Option<Value> {
-        self.module_environment(id)
-            .or_else(|| self.entry(id)?.root_constants.environment.get())
     }
 }
