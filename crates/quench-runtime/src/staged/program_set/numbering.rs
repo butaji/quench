@@ -26,12 +26,23 @@ pub(super) fn prefix_starts(lengths: impl Iterator<Item = usize>) -> Vec<u32> {
 
 /// The text table under construction: each id's text, and the id a text's content first took.
 #[derive(Default)]
-struct Texts {
+pub(super) struct Texts {
     texts: Vec<Option<Rc<str>>>,
     ids: HashMap<Rc<str>, u32>,
 }
 
 impl Texts {
+    /// A computed string can denote a property whose spelling appeared only
+    /// as an atom. Append missing spellings after all pool IDs are fixed,
+    /// sharing storage with the atom table and retaining the first text ID.
+    #[cold]
+    pub(super) fn finish(mut self, names: &[Rc<str>]) -> Vec<Option<Rc<str>>> {
+        for name in names {
+            self.add(Some(name), true);
+        }
+        self.texts
+    }
+
     /// A new id holding `text`, unless `unify` and an earlier id holds the same text, which it then takes.
     fn add(&mut self, text: Option<&Rc<str>>, unify: bool) -> u32 {
         let known = text.and_then(|text| self.ids.get(&**text).copied()).filter(|_| unify);
@@ -50,7 +61,7 @@ impl Texts {
 /// its own id, so file 0's ids are its pool indices (and a single program's). A later file's string takes
 /// the id of an earlier file's string with the same content.
 #[cold]
-pub(super) fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Option<TextId>>>) {
+pub(super) fn unify_texts(files: &[&ResidualProgram]) -> (Texts, Vec<Vec<Option<TextId>>>) {
     let mut table = Texts::default();
     let mut maps = Vec::with_capacity(files.len());
     for (file, program) in files.iter().enumerate() {
@@ -69,7 +80,7 @@ pub(super) fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, 
     // Appended past every pool index, so no pool index's id shifts: a construction with no message holds the empty string.
     let empty: Rc<str> = Rc::from("");
     table.add(Some(&empty), true);
-    (table.texts, maps)
+    (table, maps)
 }
 
 /// `site` with the atoms it names (its own, and its receiver path's) as the set numbers them, through

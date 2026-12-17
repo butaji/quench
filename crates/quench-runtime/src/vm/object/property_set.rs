@@ -23,28 +23,6 @@ impl Vm {
         self.set_key_with_attributes(object, PropertyKey::string(atom), value, attributes)
     }
 
-    /// String and symbol definitions share the same shape transition. A fresh
-    /// data slot is born with its final flags, with no intermediate descriptor.
-    pub(in crate::vm) fn set_key_with_attributes(
-        &mut self,
-        object: Value,
-        key: PropertyKey,
-        value: Value,
-        attributes: PropertyAttributes,
-    ) -> Result<(), JsError> {
-        if let Some(data) = DataAttributes::of(attributes)
-            && let Some(shape) = self.object_data(object).map(|data| data.shape())
-            && self.property_shape_slot(shape, key).is_none()
-        {
-            return self
-                .create_data_on_shape(object, shape, key, value, data)
-                .map(drop);
-        }
-        self.set_shape_property(object, key, value)?;
-        self.set_property_attributes(object, key, attributes);
-        Ok(())
-    }
-
     /// ECMAScript `OrdinarySet` with an explicit receiver. This is the shared
     /// write authority used by `Reflect.set` and `super` references: lookup is
     /// performed on `target`, while a writable data property is created or

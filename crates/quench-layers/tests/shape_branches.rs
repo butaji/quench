@@ -195,3 +195,35 @@ fn error_records_keep_builtin_descriptors_across_collection_and_restore() {
     "#;
     restore_and_run(source, "errors.js");
 }
+
+#[test]
+fn one_store_site_observes_changed_descriptors_and_extensibility_after_restore() {
+    let source = r#"
+    (function() {
+        "use strict";
+        function write(o, v) { o.key = v; }
+        function refused(o) {
+            try { write(o, 42); }
+            catch (e) { if (e instanceof TypeError) return; throw e; }
+            throw Error("write should fail");
+        }
+        const o = globalThis.record || {};
+        for (let i = 0; i < 256; i++) write(o, i);
+        if (o.key !== 255) throw Error("update");
+        delete o.key;
+        write(o, 9);
+        Object.defineProperty(o, "key", { writable: false });
+        refused(o);
+        if (o.key !== 9) throw Error("read-only");
+        delete o.key;
+        Object.preventExtensions(o);
+        refused(o);
+        const sealed = Object.seal({key: 7});
+        write(sealed, 5);
+        if (sealed.key !== 5) throw Error("sealed overwrite");
+        refused(Object.freeze(sealed));
+        globalThis.record = {key: 0};
+    })();
+    "#;
+    restore_and_run(source, "checked-store.js");
+}
