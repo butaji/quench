@@ -309,18 +309,35 @@ impl Emitter<'_> {
         Ok((at, n))
     }
 
-    /// A self tail call: the arguments are staged in fresh registers (each may read a parameter
-    /// the call overwrites), copied into the parameters, and the body starts again.
+    /// A self tail call: the arguments are moved into the parameters in parallel. A move whose
+    /// parameter no other pending move still reads is made first; a cycle (a swap, a rotation) is
+    /// broken by saving one of its parameters in a fresh register. Then the body starts again.
     fn self_tail(&mut self, ops: &[Opnd]) -> Res {
-        let mut staged = Vec::with_capacity(ops.len());
-        for &op in ops {
-            let t = self.alloc()?;
-            self.push(Ins::Mov { dst: t, src: op });
-            staged.push(t);
-        }
-        for (i, t) in staged.into_iter().enumerate() {
+        let mut pending: Vec<(Reg, Opnd)> = Vec::new();
+        for (i, &op) in ops.iter().enumerate() {
             let dst = Reg::try_from(i).map_err(|_| "frame")?;
-            self.push(Ins::Mov { dst, src: t });
+            if op != dst {
+                pending.push((dst, op));
+            }
+        }
+        while !pending.is_empty() {
+            let ready = pending.iter().position(|&(dst, _)| !pending.iter().any(|&(_, src)| src == dst));
+            match ready {
+                Some(k) => {
+                    let (dst, src) = pending.remove(k);
+                    self.push(Ins::Mov { dst, src });
+                }
+                None => {
+                    let (dst, _) = pending[0];
+                    let saved = self.alloc()?;
+                    self.push(Ins::Mov { dst: saved, src: dst });
+                    for (_, src) in &mut pending {
+                        if *src == dst {
+                            *src = saved;
+                        }
+                    }
+                }
+            }
         }
         self.push(Ins::Jump { to: 0 });
         Ok(())
