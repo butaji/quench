@@ -1,20 +1,7 @@
 //! Map and Set builtins: installation.
 
 use super::*;
-use crate::vm::builtins::lazy_namespace::LazyFamily;
-
-enum WeakConstructor {
-    Set,
-    Ref,
-}
-
-impl LazyFamily for WeakConstructor {
-    const INITIALIZER: Native = Native::WeakConstructorInitialize;
-
-    fn members() -> impl Iterator<Item = (&'static str, Self)> {
-        [("WeakSet", Self::Set), ("WeakRef", Self::Ref)].into_iter()
-    }
-}
+use crate::vm::builtins::constructors::{WeakConstructor, WEAK};
 
 impl Vm {
     pub(in crate::vm) fn install_weak_collections(
@@ -27,15 +14,15 @@ impl Vm {
         self.set_frozen_prototype(weak_map, self.proto.weak_map)?;
         self.set_builtin_function_name(weak_map, "WeakMap")?;
         self.global(program, "WeakMap", weak_map)?;
-        WeakConstructor::publish(self, program)
+        WEAK.publish(self, program)
     }
 
-    pub(in crate::vm) fn install_weak_constructor(
+    pub(in crate::vm) fn build_weak_constructor(
         &mut self,
         program: &ResidualProgram,
-        args: &[Value],
-    ) -> Result<(), JsError> {
-        let (name, member) = WeakConstructor::demand(self, args)?;
+        name: &str,
+        member: WeakConstructor,
+    ) -> Result<(Value, Value), JsError> {
         let prototype = self.object();
         let constructor = match member {
             WeakConstructor::Set => {
@@ -55,9 +42,8 @@ impl Vm {
         self.install_builtin_to_string_tag(prototype, name)?;
         self.set_frozen_prototype(constructor, prototype)?;
         self.set_builtin_function_name(constructor, name)?;
-        self.seal_initialized_intrinsic(constructor);
-        self.seal_initialized_intrinsic(prototype);
-        self.global(program, name, constructor)
+        self.global(program, name, constructor)?;
+        Ok((constructor, prototype))
     }
 
     pub(super) fn install_weak_ref_prototype(

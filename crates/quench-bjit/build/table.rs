@@ -149,25 +149,34 @@ pub(super) fn write_rows(
 fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout::Reloc>, bool) {
     check_no_return(decoded, &row.name);
     check_call(decoded, &row.name);
-    check_movw_groups(row);
+    let mut has_moves = false;
     let mut runs = 0;
     let mut fields = Vec::with_capacity(row.relocs.len());
     for reloc in &row.relocs {
-        let (encoding, index) = hole(&row.name, &reloc.symbol, reloc.class);
+        let (encoding, index, flow) = match hole(&row.name, &reloc.symbol, reloc.class) {
+            Hole::Value(index) => {
+                has_moves |= reloc.class >= MOVW;
+                check_value_field(decoded, &row.name, reloc.offset, reloc.class);
+                (reloc.class, index, None)
+            }
+            Hole::Transfer(encoding, index) => {
+                let flow = check_transfer(decoded, row, reloc.offset, reloc.class);
+                (encoding, index, flow)
+            }
+        };
         let field = (
             u16::try_from(reloc.offset).expect("a stencil under 64 KiB"),
             encoding,
             u8::try_from(index).expect("a small hole index"),
             i32::try_from(reloc.addend).expect("a small addend"),
         );
-        if is_successor(reloc.class) {
-            let flow = check_transfer(decoded, row, reloc.offset, reloc.class);
-            if flow.is_some_and(|f| layout::continuation(f, std::slice::from_ref(&field))) {
-                runs += 1;
-            }
+        if flow.is_some_and(|f| layout::continuation(f, std::slice::from_ref(&field))) {
+            runs += 1;
         }
-        check_value_field(decoded, &row.name, reloc.offset, reloc.class);
         fields.push(field);
+    }
+    if has_moves {
+        check_movw_groups(row);
     }
     let eligible = runs <= 1 || !fields.is_sorted_by(|a, b| a.0 < b.0);
     (fields, eligible)
@@ -175,7 +184,7 @@ fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> (Vec<layout
 
 /// A 64-bit value hole is patched in four 16-bit groups: every hole the row names has all four,
 /// the same number of times, or a patch would leave part of its value as the object's zeros.
-pub(super) fn check_movw_groups(row: &ObjectRow) {
+fn check_movw_groups(row: &ObjectRow) {
     let mut groups: BTreeMap<&str, [usize; MOVW_GROUPS as usize]> = BTreeMap::new();
     for ObjectReloc { symbol, class, .. } in row.relocs.iter().filter(|r| r.class >= MOVW) {
         groups.entry(symbol).or_default()[usize::from(class - MOVW)] += 1;
@@ -192,9 +201,15 @@ pub(super) fn check_movw_groups(row: &ObjectRow) {
 /// The suffix a hole's symbol carries where a branch names it (`stencils/call_rows.rs`).
 pub(super) const HOLE_BRANCH_SUFFIX: &str = "_BRANCH";
 
+/// Only a transfer can change encoding between the object and the table.
+enum Hole {
+    Value(u32),
+    Transfer(u8, u32),
+}
+
 /// The encoding and hole index of a relocation. Value hole `HOLE_V<n>` is index n; `HOLE_NEXT` 0, `HOLE_TAKEN` 1,
 /// `HOLE_EXIT<k>` 2 + k (the successor indexes of `quench_bjit`).
-fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
+fn hole(row: &str, symbol: &str, class: u8) -> Hole {
     let rest = symbol
         .strip_prefix("HOLE_")
         .unwrap_or_else(|| panic!("stencil {row}: relocation against {symbol}, not a hole"));
@@ -213,20 +228,54 @@ fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
         // branch (ld64 refuses a B/BL with one).
         (true, value) if value.starts_with('V') && value.ends_with(HOLE_BRANCH_SUFFIX) => {
             assert_eq!(class, class::BRANCH26);
-            return (
+            return Hole::Transfer(
                 class::CALL26,
                 number(&value[1..value.len() - HOLE_BRANCH_SUFFIX.len()]),
             );
         }
-        (false, value) if value.starts_with('V') => number(&value[1..]),
+        (false, value) if value.starts_with('V') => return Hole::Value(number(&value[1..])),
         _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
     };
-    (class, index)
+    Hole::Transfer(class, index)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arm_helper_is_checked_as_a_branch_and_emitted_as_a_call() {
+        let code = 0x9400_0000u32.to_le_bytes();
+        let row = ObjectRow {
+            code: &code,
+            name: format!("{}test", checks::CALL_ROW_PREFIX),
+            relocs: vec![ObjectReloc {
+                offset: 0,
+                symbol: "HOLE_V1_BRANCH".into(),
+                class: class::BRANCH26,
+                addend: 0,
+            }],
+        };
+        let (fields, _) = relocations(&transfer::Instructions::Arm(&code), &row);
+        assert_eq!(fields, [(0, class::CALL26, 1, 0)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "lacks a movz/movk group")]
+    fn arm_value_needs_every_move_group() {
+        let code = 0xd280_0000u32.to_le_bytes();
+        let row = ObjectRow {
+            code: &code,
+            name: "test".into(),
+            relocs: vec![ObjectReloc {
+                offset: 0,
+                symbol: "HOLE_V1".into(),
+                class: MOVW,
+                addend: 0,
+            }],
+        };
+        relocations(&transfer::Instructions::Arm(&code), &row);
+    }
 
     fn eligible(code: &[u8], offsets: &[usize]) -> bool {
         let row = ObjectRow {

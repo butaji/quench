@@ -21,10 +21,18 @@ pub(in crate::vm) trait LazyFamily: Sized {
     fn members() -> impl Iterator<Item = (&'static str, Self)>;
 
     fn publish(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
+        Self::publish_members(vm, program, Self::members())
+    }
+
+    fn publish_members(
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        members: impl Iterator<Item = (&'static str, Self)>,
+    ) -> Result<(), JsError> {
         let global = vm.realm.globals;
         let initializer = vm.native_in(Self::INITIALIZER, Value::NULL, Some(global));
         vm.with_call_roots([initializer], |vm| {
-            for (name, _) in Self::members() {
+            for (name, _) in members {
                 vm.define_lazy_builtin_namespace(program, global, name, initializer)?;
             }
             Ok(())

@@ -4,6 +4,7 @@ use super::*;
 
 mod atom_interning;
 mod builtin_properties;
+pub(in crate::vm) mod constructors;
 mod intrinsic_installers;
 pub(in crate::vm) mod lazy_namespace;
 mod symbol_install;
@@ -137,7 +138,8 @@ impl Vm {
         self.install_symbol_prototype(program, symbol)?;
         self.install_function_prototype_has_instance()?;
         self.install_symbol_globals(program, symbol)?;
-        let string = self.install_disposable_stacks_with_string(program)?;
+        constructors::STACKS.publish(self, program)?;
+        let string = self.native_value(Native::String);
         self.install_string_and_global_object(program, string)?;
         self.install_intl_uri_and_namespaces(program)?;
         self.install_webassembly_and_temporal(program)?;
@@ -211,23 +213,6 @@ impl Vm {
             install(self, program)?;
         }
         Ok(())
-    }
-
-    fn install_disposable_stacks_with_string(
-        &mut self,
-        program: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        let native_disposable_stack = self.native_value(Native::DisposableStack);
-        let native_async_disposable_stack = self.native_value(Native::AsyncDisposableStack);
-        self.install_disposable_stacks(
-            program,
-            self.realm.globals,
-            self.proto.object,
-            native_disposable_stack,
-            native_async_disposable_stack,
-        )?;
-        let string = self.native_value(Native::String);
-        Ok(string)
     }
 
     fn install_string_and_global_object(

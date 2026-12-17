@@ -93,7 +93,8 @@ impl Vm {
         async_disposable_stack: Value,
     ) -> Result<(), JsError> {
         self.install_sync_disposable_stack(p, global, object_prototype, disposable_stack)?;
-        self.install_async_disposable_stack(p, global, object_prototype, async_disposable_stack)
+        self.install_async_disposable_stack(p, global, object_prototype, async_disposable_stack)?;
+        Ok(())
     }
 
     pub(super) fn construct_disposable_stack_native(
@@ -102,6 +103,10 @@ impl Vm {
         native: Native,
         new_target: Value,
     ) -> Result<Value, JsError> {
+        // Both using forms load the intrinsic directly, bypassing the global read.
+        if native == Native::DisposableStack {
+            self.materialize_global_intrinsic(p, "DisposableStack")?;
+        }
         let prototype = self.constructed_stack_prototype(p, native, new_target)?;
         self.alloc_disposal_stack(
             prototype,

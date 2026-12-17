@@ -91,7 +91,7 @@ impl Vm {
         }
     }
 
-    /// The installers of the realm's `Proxy`, `WeakRef`, `FinalizationRegistry` and `DataView`.
+    /// The installers of the realm's deferred constructors and prototype members.
     pub(super) fn call_constructor_installer_native(
         &mut self,
         p: &ResidualProgram,
@@ -107,8 +107,8 @@ impl Vm {
                 Some(self.install_typed_array_kind_named(p, args).map(|()| Value::UNDEFINED))
             }
             Native::ProxyInitialize => Some(self.install_proxy(p).map(|()| Value::UNDEFINED)),
-            Native::WeakConstructorInitialize => {
-                Some(self.install_weak_constructor(p, args).map(|()| Value::UNDEFINED))
+            Native::LazyConstructorInitialize => {
+                Some(self.install_lazy_constructor(p, args).map(|()| Value::UNDEFINED))
             }
             Native::FinalizationRegistryInitialize => Some(
                 self.install_finalization_registry(p)
