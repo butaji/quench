@@ -14,11 +14,11 @@
 use quench_runtime::host::PhaseEnd;
 
 /// The first address of the text whose residency ends at `end`.
-pub(super) fn released_from(end: PhaseEnd) -> usize {
+pub(super) fn released_from(end: PhaseEnd) -> extern "C" fn() -> u32 {
     match end {
-        PhaseEnd::RealmBuilt => quench_boot_text_end as *const () as usize,
-        PhaseEnd::Boot => quench_compile_text_end as *const () as usize,
-        PhaseEnd::EntryCompiled => quench_run_text_end as *const () as usize,
+        PhaseEnd::RealmBuilt => quench_boot_text_end,
+        PhaseEnd::Boot => quench_compile_text_end,
+        PhaseEnd::EntryCompiled => quench_run_text_end,
     }
 }
 

@@ -11,23 +11,14 @@ use quench_runtime::host::PhaseEnd;
 pub fn at_phase_end(end: PhaseEnd) {
     phase::mark(end);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    release_from(phase::released_from(end));
+    {
+        record_release();
+        image::release_after(phase::released_from(end));
+    }
     if end == PhaseEnd::EntryCompiled {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         darwin::release_main_text();
         release_free_heap_pages();
-    }
-}
-
-/// Releases the text from `start` (rounded up to a page) and every other clean segment.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn release_from(start: usize) {
-    record_release();
-    let page = page_size();
-    let start = start.next_multiple_of(page);
-    for (from, to) in loaded_segments(ReleasedSegment::Clean) {
-        let from = if (from..to).contains(&start) { start } else { from };
-        discard_file_pages(from, to - from);
     }
 }
 
