@@ -38,8 +38,7 @@ pub(super) fn number_plan(
     Ok(planned)
 }
 
-/// The holes of a number row: a poll's interrupt, counter and attention words where `polls`, else the operands' holes and the
-/// case slot's maximum.
+/// Polls bind activation offsets. Other rows bind operands and the case bound.
 pub(super) fn number_holes(
     decoded: &Decoded,
     polls: bool,
@@ -58,12 +57,11 @@ pub(super) fn number_holes(
     })
 }
 
-/// The holes of a poll row: the interrupt word, where the run's backward-edge counter lives (`jump_row`), and the
-/// process-wide attention byte, which a poll reads first (hole 3), so its common case is one byte load.
+/// A poll needs only the run flag slot and its backedge counter.
 pub(in crate::compiled::base_region) fn poll_holes() -> [u64; 4] {
     let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
     let budget = std::mem::offset_of!(super::super::super::CallContext, head.backedges) as u64;
-    [interrupt, budget, 0, quench_runtime::execution_interrupt::attention_address()]
+    [interrupt, budget, 0, 0]
 }
 
 /// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number

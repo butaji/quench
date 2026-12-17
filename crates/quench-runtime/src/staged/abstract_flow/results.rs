@@ -100,7 +100,7 @@ impl Extra {
         (range.min == range.max).then_some(Self::Integer(i32::try_from(range.min).ok()?))
     }
 
-    fn constant(self) -> (Effect, crate::staged::Constant) {
+    pub(in crate::staged) fn constant(self) -> (Effect, crate::staged::Constant) {
         use crate::{Value, staged::Constant};
         let value = match self {
             Self::Integer(i) => Value::integer(i),
@@ -273,7 +273,7 @@ impl Flow<'_> {
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
                 Some(NormalResults::Window(second)) => {
-                    let slot = row.slots[second.index()];
+                    let slot = second.read(&row.slots);
                     Count::Multiple(Extra::of(&self.stage.borrow(), slot))
                 }
                 _ => Count::Dynamic,

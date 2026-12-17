@@ -170,6 +170,34 @@ static DEFAULT_COLLECTION: std::sync::OnceLock<fn(crate::MemoryPolicy)> = std::s
 static DEFAULT_NATIVE_COMPILATION: std::sync::OnceLock<fn(NativeCompilationBoundary)> =
     std::sync::OnceLock::new();
 
+/// The end of one of the entry's one-time phases. Every front end (JS, Lua, Wasm) ends the same
+/// phases at the same points, and the process's default action (`set_default_phase_end`)
+/// decides what leaves memory there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhaseEnd {
+    /// The realm's builtins are built; the host's start begins.
+    RealmBuilt,
+    /// The host and realm are built; the entry's compilation begins.
+    Boot,
+    /// The entry is compiled and its realm built; its run begins.
+    EntryCompiled,
+}
+
+/// Default action at the entry's phase ends.
+static DEFAULT_PHASE_END: std::sync::OnceLock<fn(PhaseEnd)> = std::sync::OnceLock::new();
+
+/// Install the default phase-end action once, before starting the first runtime.
+pub fn set_default_phase_end(action: fn(PhaseEnd)) {
+    let _ = DEFAULT_PHASE_END.set(action);
+}
+
+/// One of the entry's phases ended: run the process's default action, if one is installed.
+pub fn phase_end(end: PhaseEnd) {
+    if let Some(action) = DEFAULT_PHASE_END.get() {
+        action(end);
+    }
+}
+
 /// Install the default collection action once, before starting the first runtime.
 pub fn set_default_collection_boundary(action: fn(crate::MemoryPolicy)) {
     let _ = DEFAULT_COLLECTION.set(action);

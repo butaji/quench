@@ -8,13 +8,17 @@ const _: () = assert!(
         == std::mem::offset_of!(CallContextFields, program) + std::mem::size_of::<u64>()
 );
 
+/// Parked contexts and adapters without an interrupt owner have a
+/// permanent clear flag. Every executable context has the same ABI.
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[quench_macros::ext(CallContextOps1)]
 impl CallContext {
-    /// The head fields with every value null or zero: no interrupt, poll page, callout or adapter.
+    /// An idle head polls the permanent clear flag and has no callout or adapter.
     fn null_head() -> CallContextFields {
         CallContextFields {
             stack_limit: 0,
-            interrupt: std::ptr::null(),
+            interrupt: std::ptr::NonNull::from(&QUIET),
             table: std::ptr::null(),
             vm: std::ptr::null_mut(),
             env: Value::NULL,
@@ -70,7 +74,8 @@ impl CallContext {
         poll_page: Option<(usize, usize)>,
     ) {
         self.stack_limit = native_stack_limit();
-        self.interrupt = interrupt;
+        self.interrupt = std::ptr::NonNull::new(interrupt.cast_mut())
+            .unwrap_or_else(|| std::ptr::NonNull::from(&QUIET));
         self.adapter_payload = payload;
         self.bind_poll_page(poll_page);
     }
@@ -89,7 +94,7 @@ impl CallContext {
         Self {
             head: CallContextFields {
                 backedges: osr_loop::REGION_BUDGET,
-                interrupt: interrupt.attention_flag(),
+                interrupt: std::ptr::NonNull::from(interrupt.attention_flag()),
                 poll_start: poll.map_or(0, |(start, _)| start),
                 poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
                 ..Self::null_head()

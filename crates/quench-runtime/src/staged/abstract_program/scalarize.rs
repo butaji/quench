@@ -94,7 +94,7 @@ pub(super) fn return_windows(solved: &mut [Option<Solved>]) {
     for body in solved.iter_mut().flatten() {
         for row in body.before.iter_mut().flatten() {
             if let Some(Effect::ReturnWindow { primary, .. }) = row.effect {
-                row.effect = Some(Effect::Alias(primary));
+                row.effect = Some(primary.effect());
             }
         }
     }
@@ -479,4 +479,51 @@ fn initialized_before_observation(
         }
     }
     None
+}
+
+/// The frontend marks a RegExp used exclusively as a string method's
+/// first argument. Once the consuming call is a literal, its validated
+/// matcher has no runtime identity, even in a versioned caller.
+pub(super) fn literal_arguments(
+    stage: &Abstract,
+    set: &ProgramSet<'_>,
+    solved: &mut [Option<Solved>],
+) {
+    use crate::staged::{Allocation, Invocation, abstract_objects::Position};
+    for body in solved.iter_mut().flatten() {
+        let (program, _) = set.function(body.source);
+        if program.regexp_literal_sites.is_empty() {
+            continue;
+        }
+        let function = set.record(body.source);
+        for pc in 0..body.before.len() {
+            let Some(row) = &body.before[pc] else {
+                continue;
+            };
+            if !matches!(row.effect, Some(Effect::Literal(_))) {
+                continue;
+            }
+            let Some(call) = Invocation::of(function.instruction_at(pc), set.context(body.source))
+            else {
+                continue;
+            };
+            let Some(first) = call.arguments.registers(&program.method_arguments).next() else {
+                continue;
+            };
+            let &[site] = stage.sites(row.slots[first.index()].value) else {
+                continue;
+            };
+            if let (
+                Position::Allocation(owner, at),
+                Allocation::RegExp {
+                    callee: Some(_), ..
+                },
+            ) = stage.sites[site as usize]
+                && owner == body.source
+                && let Some(make) = &mut body.before[at as usize]
+            {
+                make.effect = Some(Effect::Virtual);
+            }
+        }
+    }
 }

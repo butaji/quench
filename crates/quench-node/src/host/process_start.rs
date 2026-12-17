@@ -39,9 +39,9 @@ pub(crate) fn default_native_compilation(
 
 /// Installs the process's default collection and compilation boundary hooks idempotently.
 pub(crate) fn register_default_boundaries() {
-    quench_runtime::set_compile_phase_boundary(super::resident_pages::at_compile_phase);
     quench_runtime::host::set_default_collection_boundary(default_collection_boundary);
     quench_runtime::host::set_default_native_compilation_boundary(default_native_compilation);
+    quench_runtime::host::set_default_phase_end(super::resident_pages::at_phase_end);
 }
 
 /// Runs from `.init_array`, before the Rust runtime and `main`: from here on a fault on the

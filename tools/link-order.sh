@@ -30,6 +30,8 @@
 # installed with `npm ci`), and the Wasm kernels. The scored engine suites are never run.
 # Requires valgrind and npm with registry access; takes about 15-30 minutes on 4 cores. Rebuild
 # afterwards (the order is a link input) and check tools/check-link-order.sh stays near 100%.
+# The last stage profiles the corpus again across the runtime's phase ends (callgrind) and lays the
+# order out by residency lifetime (quench-symbols phase-order).
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
@@ -254,5 +256,33 @@ host_last() { only "$1" "$work/host.names"; host_order "$1"; }
     unhash "$work/host-run.order"
     unhash "$work/hashed.order"
 } | awk '!seen[$0]++' >"$work/order"
-mv "$work/order" "$order"
+
+# Lay the order out by residency lifetime (phase-order): each corpus program, a hello per
+# front end and both modes, profiled across the runtime's phase ends, so each phase end
+# (`quench_runtime::host::phase_end`) releases one contiguous tail of the text.
+phases="$work/phases"
+rm -rf "$phases"
+mkdir -p "$phases/profiles" "$phases/programs"
+printf 'console.log("hi")\n' >"$phases/programs/hello.js"
+cp tools/layout-corpus/hello.lua tools/layout-corpus/rt-*.lua "$phases/programs/"
+cargo build "${LAYOUT_TOOLS[@]}" -p quench-symbols --bin phase-order >/dev/null
+export binary corpus phases
+export QUENCH_LAYOUT_NODE_MODULES="${QUENCH_LAYOUT_NODE_MODULES:-$packages/node_modules}"
+phase_profile() {
+    local script=$1 mode home
+    for mode in no-jit default; do
+        local flags=(--no-jit)
+        [ "$mode" = default ] && flags=()
+        home="$phases/homes/$mode-${script##*/}"
+        mkdir -p "$home"
+        (cd "${script%/*}" && env -i PATH="$PATH" ${VALGRIND_LIB:+VALGRIND_LIB="$VALGRIND_LIB"} HOME="$home" QUENCH_LAYOUT_NODE_MODULES="$QUENCH_LAYOUT_NODE_MODULES" \
+            timeout 900 valgrind --tool=callgrind --demangle=no --smc-check=all \
+            --dump-before=quench_realm_built --dump-before=quench_boot_done --dump-before=quench_entry_compiled \
+            --callgrind-out-file="$phases/profiles/$mode-${script##*/}.out" "$binary" "${flags[@]}" "$script" >/dev/null 2>&1 || true)
+    done
+}
+export -f phase_profile
+{ ls "$phases/programs"/*; [ -d "$corpus" ] && ls "$corpus"/*.js "$corpus"/*.cjs; } | xargs -P "$(nproc)" -I{} bash -c 'phase_profile {}'
+"$LAYOUT_ROOT/$LAYOUT_PROFILE/phase-order" "$work/order" "$work/phased.order" "$phases/profiles"/*.out
+mv "$work/phased.order" "$order"
 tools/check-link-order.sh "$binary" "$order" 0

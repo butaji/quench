@@ -129,6 +129,7 @@ fn direct_result(
         .host_call(stage, set, source, call.callee, site, &passed.listed)
         .or_else(|| frame.literal_prototype(stage, (call.caller, set.record(source)), site, call.callee, &passed.listed))
         .or_else(|| stage.numeric_native_result(frame, call.callee, site, &passed.listed, program))
+        .or_else(|| stage.literal_replace(set, site, call.callee, call.this?, &passed.listed))
         .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
 }
 

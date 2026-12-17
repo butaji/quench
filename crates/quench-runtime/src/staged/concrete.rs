@@ -171,6 +171,13 @@ impl<A: Copy> Stage for Concrete<A> {
     }
 
     #[cfg_attr(not(quench_unoptimized), inline(always))]
+    fn load_attention(&mut self, address: u64) -> u64 {
+        use core::sync::atomic::{AtomicBool, Ordering};
+        // SAFETY: the activation binds a live AtomicBool for the entire run.
+        u64::from(unsafe { &*(address as *const AtomicBool) }.load(Ordering::Relaxed))
+    }
+
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u64, offset: i32) -> u64 {
         match cell {
             // SAFETY: a staged operation loads only from a live record or table at a layout offset.

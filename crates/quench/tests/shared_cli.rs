@@ -578,6 +578,121 @@ fn membership_order_requires_a_single_entry_and_no_earlier_write() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn replacement_preserves_match_state_and_extra_results() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("replacement");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    check_source_images(
+        &root,
+        [
+            (
+                "aliased.js",
+                "const re=/^x/, copy=re; copy.lastIndex=24;
+                 'cd'.replace(re,''); console.log(copy.lastIndex);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "observed-key.js",
+                "const registry={cd:24}, r=RegExp;
+                 const key=process.argv[2]?'lastMatch':'rightContext';
+                 const name='./cd'.replace(/^../,'');
+                 console.log(r[key]===name?registry[name]:26);"
+                    .to_owned(),
+                ["24", "26"],
+                false,
+            ),
+            (
+                "match.js",
+                "const x='cd'.replace(/^c/,'');console.log(RegExp.lastMatch==='c'?24:26);"
+                    .to_owned(),
+                ["24", "24"],
+                false,
+            ),
+            (
+                "exec.js",
+                "RegExp.prototype.exec=function(){return ['cd']};
+                 const x='cd'.replace(/^x/,'');console.log(x==='cd'?24:26);"
+                    .to_owned(),
+                ["26", "26"],
+                false,
+            ),
+            (
+                "conditional.js",
+                "const x=(process.argv[2]?'cd':'xx').replace(/^x/,'');
+                 console.log(x==='cd'?24:26);"
+                    .to_owned(),
+                ["26", "24"],
+                false,
+            ),
+            (
+                "count.lua",
+                "local x,n=string.gsub('cd','^%./',''); print(n)".to_owned(),
+                ["0", "0"],
+                true,
+            ),
+            (
+                "tail-count.lua",
+                "local function f() return string.gsub('cd','^%./','') end local x,n=f(); print(n)"
+                    .to_owned(),
+                ["0", "0"],
+                true,
+            ),
+            (
+                "hit-pair.lua",
+                "local x,n=string.gsub('./cd','^%./',''); print(x=='cd' and n or 26)".to_owned(),
+                ["1", "1"],
+                true,
+            ),
+            (
+                "hit.lua",
+                "local x,n=string.gsub('./cd','^%./',''); print(n)".to_owned(),
+                ["1", "1"],
+                false,
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn normalized_key_reuses_the_property_name() {
+    check_scalar_images(
+        "prefix-key",
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_key.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_key.lua"),
+        include_str!("../../../quench-bench/primitives/cd/prefix_key.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn literal_prefix_hit_removes_only_the_leading_match() {
+    check_scalar_images(
+        "prefix-hit",
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_hit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_hit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/prefix_hit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn literal_prefix_miss_preserves_the_module_name() {
+    check_scalar_images(
+        "prefix-miss",
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_miss.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/prefix_miss.lua"),
+        include_str!("../../../quench-bench/primitives/cd/prefix_miss.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn cache_publication_surrounds_child_initialization() {
     check_scalar_images(
         "cache-publish",

@@ -252,17 +252,12 @@ pub(crate) fn instantiate(
     let instance_exports = get(context, created, "exports")?;
     context.call_rooted(set_instance, instances, &[own_namespace, instance_exports])?;
     let values = export_values(context, instance_exports, exports, undefined)?;
-    // Compiling, warning and instantiating ran host code the module's own code does not run.
-    crate::host::resident_pages::release_read_only_pages();
     context.array_rooted(&values)
 }
 
 /// The shared binding's members, built over the startup intrinsics (see `BINDING`).
 fn binding_array(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    // Loading the module graph touched code that evaluating it does not run.
-    crate::host::resident_pages::release_read_only_pages();
-    // The warning comes after the module compiles, which releases the compiler's pages:
-    // its functions compile now.
+    // The warning comes after the module compiles: its functions compile now.
     crate::modules::process_warning_shared_vm::prepare(context)?;
     context.with_startup_intrinsics(|context| {
         let global = context.global_root()?;
