@@ -52,6 +52,11 @@ impl<'a> Stream<'a> {
                         }
                         self.pending.clear();
                     } else if matches!(op, End)
+                        && let Some(limit) = UnitLimit::prove(&self.pending)
+                    {
+                        limit.emit(sink)?;
+                        self.pending.clear();
+                    } else if matches!(op, End)
                         && let Some(update) = Countdown::prove(&self.pending, memories)
                     {
                         update.emit(sink, None)?;
@@ -161,6 +166,62 @@ impl Counter {
             value = step.evaluate(value, *delta).ok()?;
         }
         None
+    }
+}
+
+/// A unit step toward an invariant endpoint cannot wrap before it
+/// reaches equality. With no other loop effects, only the final local
+/// is observable. Preserve the entry test for a zero-trip loop.
+struct UnitLimit<'s, 'a> {
+    comparison: &'s [Operator<'a>],
+    counter: u32,
+}
+
+impl<'s, 'a> UnitLimit<'s, 'a> {
+    fn prove(rows: &'s [Operator<'a>]) -> Option<Self> {
+        use Operator::*;
+        let [
+            Loop {
+                blockty: BlockType::Empty,
+            },
+            LocalGet {
+                local_index: counter,
+            },
+            LocalGet { .. } | I32Const { .. },
+            guard,
+            BrIf { relative_depth: 1 },
+            LocalGet { local_index: read },
+            I32Const { value: 1 },
+            step,
+            LocalSet { local_index: write },
+            Br { relative_depth: 0 },
+            End,
+        ] = rows
+        else {
+            return None;
+        };
+        if counter != read || read != write {
+            return None;
+        }
+        match (guard, step) {
+            (I32GeU | I32GeS, I32Add) | (I32LeU | I32LeS, I32Sub) => {}
+            _ => return None,
+        }
+        Some(Self {
+            comparison: &rows[1..4],
+            counter: *counter,
+        })
+    }
+
+    fn emit(self, sink: &mut Sink<'_, 'a>) -> Result<(), Diagnostic> {
+        for op in self.comparison {
+            sink(op.clone())?;
+        }
+        sink(Operator::BrIf { relative_depth: 0 })?;
+        sink(self.comparison[1].clone())?;
+        sink(Operator::LocalSet {
+            local_index: self.counter,
+        })
     }
 }
 

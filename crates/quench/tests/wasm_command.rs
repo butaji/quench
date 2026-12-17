@@ -505,3 +505,33 @@ fn inclusive_word_ceiling_limits_only_successful_visits() {
         compile(&format!("size-limit-{name}"), &changed, false);
     }
 }
+
+#[test]
+fn unit_limit_preserves_entry_test_and_requires_progress() {
+    let source = r#"(module (func (export "f") (param $x i32) (result i32) (local $i i32)
+        (local.set $i (i32.const 4))
+        (block $done (loop $again
+            (br_if $done (i32.ge_u (local.get $i) (local.get $x)))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br $again)))
+        (local.get $i)))"#;
+    let up = compile("unit-up", source, true);
+    let descending = source.replace("ge_u", "le_s").replace("i32.add", "i32.sub");
+    let down = compile("unit-down", &descending, true);
+    for x in [0, 3, 4, 9] {
+        check(&up, x, Some(x.max(4)));
+        check(&down, x, Some(x.min(4)));
+    }
+    check(&down, -9, Some(-9));
+    let large = Command::new(up).arg("-1").output().unwrap();
+    assert!(large.status.success());
+    assert_eq!(large.stdout, b"-1\n");
+    for (name, from, to) in [
+        ("unit-away", "ge_u", "le_u"),
+        ("unit-wrap", "ge_u", "gt_u"),
+        ("unit-skip", "const 1", "const 2"),
+        ("unit-changing", "local.set $i (i32.add", "local.set $x (i32.add"),
+    ] {
+        compile(name, &source.replace(from, to), false);
+    }
+}
