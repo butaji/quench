@@ -298,6 +298,13 @@ fn growth_copies_into_a_fresh_call_result() {
         include_str!("../../../quench-bench/primitives/cd/copy_factory.wat"),
         &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
     );
+    check_scalar_images(
+        "copy-factory-assigned",
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_assigned.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/copy_factory_assigned.lua"),
+        include_str!("../../../quench-bench/primitives/cd/copy_factory_assigned.wat"),
+        &[(&[], "0", "6\n"), (&["run"], "1", "10\n")],
+    );
 }
 
 #[cfg(feature = "jit")]

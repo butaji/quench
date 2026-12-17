@@ -79,7 +79,7 @@ impl Forward {
         if reads.iter().any(|effect| matches!(effect, CopyEffect::Write { site: target, .. } if *target != site)) {
             return None
         }
-        let (make, input) = Self::payload(stage, site, Some(atom), receiver, block, rows, code, context, proofs)?;
+        let (make, _, input) = Self::payload(stage, site, Some(atom), receiver, block, rows, code, context, proofs)?;
         let value = rows[make].as_ref()?.slots[input.index()];
         reads.push(CopyEffect::Payload { make, input });
         Some(Self::Indexed { site, write, dst: read.register_a(), value, reads, effect: Some(Effect::Alias(receiver)) })
@@ -87,25 +87,26 @@ impl Forward {
 
     pub(super) fn payload(stage: &Abstract, site: Site, atom: Option<Atom>, receiver: Register,
         block: std::ops::Range<usize>, rows: &[Option<Snapshot>], code: &[WideInstruction],
-        context: crate::staged::DecodeContext<'_>, proofs: Option<&super::Proofs>) -> Option<(usize, Register)> {
+        context: crate::staged::DecodeContext<'_>, proofs: Option<&super::Proofs>) -> Option<(usize, Atom, Register)> {
         // Locate the actual definition in this activation. A callee's
         // allocation pc belongs to a different register file.
         let make = block.rev().find(|&pc| code[pc].written_registers().any(|r| r == receiver))?;
         let ins = code[make];
         if ins.defined_register()? != receiver { return None }
-        let mut fields = stage.literal_inputs(site)?;
-        let (key, input) = fields.next()?;
-        if atom.is_some_and(|a| a != key) || fields.next().is_some() { return None }
-        let input = if ins.op() == Op::Call {
+        let (key, input) = if ins.op() == Op::Call {
             proofs?.payload(site, ins, rows[make].as_ref()?, context)?
         } else {
             let Position::Allocation(_, at) = stage.sites[site as usize].0 else { return None };
             if make != at as usize { return None }
-            input
+            let mut fields = stage.literal_inputs(site)?;
+            let field = fields.next()?;
+            if fields.next().is_some() { return None }
+            field
         };
+        if atom.is_some_and(|a| a != key) { return None }
         let value = rows[make].as_ref()?.slots[input.index()];
         if !value.ty.is_int32() { return None }
-        Some((make, input))
+        Some((make, key, input))
     }
 
     /// An identity fill supplies the observed index itself. Reuse the
