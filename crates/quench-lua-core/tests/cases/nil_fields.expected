@@ -1,0 +1,30 @@
+nil read 1	nil
+nil read 2	nil
+nil read 3	nil
+after __index	from-index from-index
+after __index removed	nil
+after __index fn	fn:val
+after __index table again	again
+p nil	nil nil
+p set	now
+p cleared	nil
+chain nil	nil nil
+chain deep	deep
+chain mid	mid
+chain mid cleared	deep
+chain all cleared	nil
+swap	m1
+swap	m2
+swap	m1
+swap	m2
+swap s1 now m2	m2 m2
+swap s2 bare	nil
+tomb plain	2
+tomb newindex	nil k=3 k=nil k=4
+tomb removed	5
+tomb2 newindex	7 1
+tomb2 again	8 2
+swap-write before	a
+swap-write after	B:b
+swap-write back	c
+plain tomb	9

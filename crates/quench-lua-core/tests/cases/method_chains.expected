@@ -1,0 +1,18 @@
+deep	root
+deep	root
+deep	root
+deep	root
+base shadows root	base base
+cls shadows base	cls
+cls removed	base
+base removed	root
+root again	root again
+mid mt swapped	other
+mid __index back	root again
+mid __index nil	false
+mid __index other	other
+receiver swapped	alt other
+own method	own
+own method gone	alt
+kinds 1	k1,k2,k3,k4,k5,k6,k7,k8,k9
+kinds 2	k1,k2,k3,k4,k5,k6,k7,k8,k9
