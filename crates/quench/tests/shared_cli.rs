@@ -924,6 +924,18 @@ fn literal_ordinals_and_guest_keys_select_the_same_elements() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn fused_call_returns_the_result_after_reusing_a_record_temporary() {
+    check_scalar_images(
+        "record-visit",
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/record_visit.lua"),
+        include_str!("../../../quench-bench/primitives/cd/record_visit.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn last_element_store_preserves_earlier_literal_slots() {
     check_scalar_images(
         "literal-update",
