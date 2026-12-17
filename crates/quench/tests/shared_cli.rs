@@ -646,6 +646,21 @@ fn repeated_indexed_appends_preserve_the_counter() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn repeated_private_copies_preserve_the_counter() {
+    check_scalar_images(
+        "call-copy-twice",
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_twice.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/call_copy_twice.lua"),
+        include_str!("../../../quench-bench/primitives/cd/call_copy_twice.wat"),
+        &[
+            (&[], "0", "6\n"),
+            (&["run"], "1", "8\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn callee_discards_unobserved_plain_indexed_accesses() {
     check_scalar_images(
         "call-unused-read",
@@ -1519,6 +1534,22 @@ fn checked_capacity_survives_a_second_read_only_while_unchanged() {
             include_str!("../../../quench-bench/primitives/cd/call_unused_read.lua")
                 .replace("v.storage = b;", "return t==nil and 19 or 20"),
             ["19", "19"],
+            false,
+        ),
+        (
+            "observed-copy-chain.js",
+            "const a={},b={},c={};
+             const k=process.argv[2]?2:1;
+             a[k]=17; b[k]=a[k]; c[k]=b[k]; console.log(c[k]);".to_owned(),
+            ["17", "17"],
+            false,
+        ),
+        (
+            "observed-copy-chain.lua",
+            "local a,b,c={},{},{}
+             local k=arg[1] and 2 or 1
+             a[k]=17; b[k]=a[k]; c[k]=b[k]; print(c[k])".to_owned(),
+            ["17", "17"],
             false,
         ),
         (
