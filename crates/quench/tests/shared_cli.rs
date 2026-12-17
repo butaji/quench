@@ -765,6 +765,18 @@ fn synchronous_callbacks_share_a_capture_without_a_local_read() {
 
 #[cfg(feature = "jit")]
 #[test]
+fn callback_uses_the_solved_argument_window() {
+    check_scalar_images(
+        "callback-result",
+        include_bytes!("../../../quench-bench/primitives/cd/callback_result.js"),
+        include_bytes!("../../../quench-bench/primitives/cd/callback_result.lua"),
+        include_str!("../../../quench-bench/primitives/cd/callback_result.wat"),
+        &[(&[], "0", "24\n"), (&["run"], "1", "26\n")],
+    );
+}
+
+#[cfg(feature = "jit")]
+#[test]
 fn unused_module_parameter_keeps_the_exports_alias() {
     check_scalar_images(
         "unused-formal",

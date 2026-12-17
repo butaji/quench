@@ -743,13 +743,16 @@ fn positional_forwarding_composes_without_erasing_work() {
     check(&image, 0, Some(24));
     check(&image, 1, Some(26));
 
-    // Keep calls whose bodies do any additional work, or cycle.
-    for (name, body) in [
-        ("side-effect", "(i32.store (local.get $record) (i32.const 8)) (call $write (local.get $record))"),
-        ("different-input", "(call $write (i32.const 4))"),
-        ("cycle", "(call $visit (local.get $record))"),
+    // Composing ordinary leaves must preserve effects and argument choice.
+    for (name, body, expected) in [
+        ("side-effect", "(call $write (local.get $record)) (i32.store (local.get $record) (i32.const 8))", 8),
+        ("different-input", "(call $write (i32.const 4))", 0),
     ] {
         let changed = source.replace("(call $write (local.get $record))", body);
-        compile(&format!("forward-{name}"), &changed, false);
+        let image = compile(&format!("forward-{name}"), &changed, true);
+        check(&image, 0, Some(expected));
+        check(&image, 1, Some(expected + 2));
     }
+    let cycle = source.replace("(call $write (local.get $record))", "(call $visit (local.get $record))");
+    compile("forward-cycle", &cycle, false);
 }
