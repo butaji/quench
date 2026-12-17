@@ -3,7 +3,7 @@
 //! (`quench-lint`'s `lane_dispatch_lines`): it is the interpreter's absence, not its expansion.
 
 #[cfg(not(feature = "lane"))]
-use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
+use crate::dispatch_fast::lane_roots::LaneStart;
 #[cfg(not(feature = "lane"))]
 use crate::dispatch_fast::LaneFloor;
 use crate::engine_prelude::*;
@@ -96,6 +96,8 @@ fn ahead_lane_view(
         loops: Box::new([]), loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
+        record_hints: Default::default(), baked_hints: Default::default(),
+        baked_arms: Default::default(),
         tier: Default::default(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers,
@@ -186,8 +188,9 @@ impl Vm {
         let view = unsafe { &*view };
         let function = self.frames[*frame].function;
         let entered = self.enter_lane_floor(code, program);
-        let start = frame_start(
-            self, code, program, *frame, view, pending, executing, inline_calls, entered.cell,
+        let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
+        let start = self.frame_lane_start(
+            code, program, *frame, view, registers, entered.cell, pending, executing, inline_calls,
         );
         // SAFETY: the view outlives the run, as the caller's contract requires.
         let (pc, next) = unsafe { self.drive_first_body(start, entered, view, function) };
@@ -223,42 +226,4 @@ fn enter_first_body(cx: *mut LaneContext, view: &LaneView, function: u32) -> Ip 
     // SAFETY: the driver provides exclusive access to the initialized context for this entry.
     unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, (*cx).registers) };
     crate::dispatch_fast::body_calls::enter_frame_body(cx, function).unwrap_or(view.records())
-}
-
-/// The frame's lane start (`run_ahead_frame`): its registers, receiver, view and floor.
-#[cfg(not(feature = "lane"))]
-#[allow(clippy::too_many_arguments)]
-fn frame_start<'a>(
-    vm: &mut Vm,
-    code: &'a ResidualProgram,
-    program: ProgramId,
-    frame: usize,
-    view: &LaneView,
-    pending: &'a mut Vec<PendingGeneralCall>,
-    executing: &'a mut ExecutingProgram,
-    inline_calls: bool,
-    floor: *const std::sync::atomic::AtomicUsize,
-) -> LaneStart<'a> {
-    LaneStart {
-        code,
-        program,
-        root: LaneRoot::Frame(frame),
-        registers: Registers(vm.frames[frame].registers.as_mut_ptr()),
-        base: view.records(),
-        this: vm.frame_lane_this(frame),
-        pending,
-        executing,
-        inline_calls,
-        conditions: Admission::script_host_condition(
-            inline_calls
-                && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-                && frame + 1 == vm.frames.len(),
-        ),
-        script_constructs: code
-            .function_get(vm.frames[frame].function as usize)
-            .is_some_and(|function| {
-                function.dispatch == quench_runtime::bytecode::DispatchClass::General
-            }),
-        floor,
-    }
 }

@@ -113,6 +113,26 @@ fn private_memory_and_signed_result() {
 }
 
 #[test]
+fn bounded_copy_replays_loads_and_preserves_the_first_trap() {
+    let source = include_str!("../../../quench-bench/primitives/cd/copy_fill.wat");
+    let copy = compile("copy-fill", source, true);
+    check(&copy, 0, Some(1));
+    check(&copy, 1, Some(1));
+
+    let last = source.replace("(i32.const 68)", "(i32.add (i32.const 64) (i32.mul (local.get $n) (i32.const 4)))");
+    let selected = compile("copy-fill-last", &last, true);
+    check(&selected, 0, Some(3));
+    check(&selected, 1, Some(5));
+
+    // The fourth load crosses the end of memory. The three-visit
+    // path skips it and reads the zero-initialized high addresses.
+    let bad = source.replace("(i32.load (i32.mul", "(i32.load offset=65520 (i32.mul");
+    let trap = compile("copy-fill-load-trap", &bad, true);
+    check(&trap, 0, Some(0));
+    check(&trap, 1, None);
+}
+
+#[test]
 fn traps_do_not_print_results() {
     let load = compile(
         "load",
